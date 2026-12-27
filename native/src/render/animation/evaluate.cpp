@@ -46,6 +46,7 @@ KHAOZ_ANIMATION_INLINE lanes::four sample_vector(const float* times, const frame
     return lanes::lerp<Form>(left, lanes::load3(values[at.right].data()), at.fraction);
 }
 
+template <form Form>
 KHAOZ_ANIMATION_INLINE lanes::four sample_rotation(const float* times, const quaternion* keys,
                                                    const khaoz_animation_channel& channel, float time) noexcept {
     if (channel.count == 0)
@@ -55,7 +56,7 @@ KHAOZ_ANIMATION_INLINE lanes::four sample_rotation(const float* times, const qua
     const auto left = lanes::load(values[at.left].data());
     if (at.left == at.right)
         return left;
-    return kernels::normalize(kernels::slerp(left, lanes::load(values[at.right].data()), at.fraction));
+    return kernels::normalize(kernels::slerp<Form>(left, lanes::load(values[at.right].data()), at.fraction));
 }
 
 struct sample_pass {
@@ -78,7 +79,7 @@ struct sample_pass {
                                          ? sample_vector<Form>(times, vectors, track.translation, time)
                                          : lanes::load3(base.translation.data());
             const auto rotation = (track.channels & KHAOZ_ANIMATION_CHANNEL_ROTATION) != 0
-                                      ? sample_rotation(times, rotations, track.rotation, time)
+                                      ? sample_rotation<Form>(times, rotations, track.rotation, time)
                                       : lanes::load(base.rotation.data());
             const auto scale = (track.channels & KHAOZ_ANIMATION_CHANNEL_SCALE) != 0
                                    ? sample_vector<Form>(times, vectors, track.scale, time)
@@ -98,9 +99,9 @@ struct composite_pass {
                 continue;
             if (reference != nullptr)
                 kernels::store_pose(composited[node],
-                                    kernels::additive(kernels::load_pose(composited[node]),
-                                                      kernels::load_pose(sampled[node]),
-                                                      kernels::load_pose(reference[node]), effective));
+                                    kernels::additive<Form>(kernels::load_pose(composited[node]),
+                                                            kernels::load_pose(sampled[node]),
+                                                            kernels::load_pose(reference[node]), effective));
             else if (effective >= 1.0F)
                 composited[node] = sampled[node];
             else

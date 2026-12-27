@@ -1,13 +1,9 @@
 #pragma once
 
 #include "pose_math.hpp"
+#include "slerp_trig.hpp"
 
 #include <array>
-
-extern "C" {
-float cr_acosf(float value);
-float cr_sinf(float value);
-}
 
 namespace khaoz::render::animation::kernels {
 
@@ -45,7 +41,7 @@ KHAOZ_ANIMATION_INLINE four inverse(four value) noexcept {
     return div(mul(value, set(-1.0F, -1.0F, -1.0F, 1.0F)), splat(length_squared));
 }
 
-KHAOZ_ANIMATION_INLINE four slerp(four from, four to, float amount) noexcept {
+template <form Form> KHAOZ_ANIMATION_INLINE four slerp(four from, four to, float amount) noexcept {
     float cos_omega = dot(from, to);
     float sign = 1.0F;
     if (cos_omega < 0.0F) {
@@ -58,6 +54,12 @@ KHAOZ_ANIMATION_INLINE four slerp(four from, four to, float amount) noexcept {
     if (cos_omega > 1.0F - 1e-6F) {
         first = 1.0F - amount;
         second = amount * sign;
+    } else if constexpr (Form == form::fused_fast) {
+        const float omega = slerp_trig::arc_cosine(cos_omega).value;
+        const four sines = slerp_trig::sine(set(omega, (1.0F - amount) * omega, amount * omega, 0.0F)).value;
+        const float inverse_sin = 1.0F / get<0>(sines);
+        first = get<1>(sines) * inverse_sin;
+        second = get<2>(sines) * inverse_sin * sign;
     } else {
         const float omega = cr_acosf(cos_omega);
         const float inverse_sin = 1.0F / cr_sinf(omega);
@@ -71,15 +73,17 @@ KHAOZ_ANIMATION_INLINE four slerp(four from, four to, float amount) noexcept {
 template <form Form>
 KHAOZ_ANIMATION_INLINE pose_lanes blend(const pose_lanes& from, const pose_lanes& to, float amount) noexcept {
     return {lanes::lerp<Form>(from.translation, to.translation, amount),
-            normalize(slerp(from.rotation, to.rotation, amount)), lanes::lerp<Form>(from.scale, to.scale, amount)};
+            normalize(slerp<Form>(from.rotation, to.rotation, amount)),
+            lanes::lerp<Form>(from.scale, to.scale, amount)};
 }
 
+template <form Form>
 KHAOZ_ANIMATION_INLINE pose_lanes additive(const pose_lanes& base, const pose_lanes& sample,
                                            const pose_lanes& reference, float weight) noexcept {
     const four translation = sub(sample.translation, reference.translation);
     const four scale = sub(sample.scale, reference.scale);
     const four full = normalize(multiply(inverse(reference.rotation), sample.rotation));
-    const four partial = weight >= 1.0F ? full : normalize(slerp(set(0.0F, 0.0F, 0.0F, 1.0F), full, weight));
+    const four partial = weight >= 1.0F ? full : normalize(slerp<Form>(set(0.0F, 0.0F, 0.0F, 1.0F), full, weight));
     return {add(base.translation, mul(translation, splat(weight))), normalize(multiply(base.rotation, partial)),
             add(base.scale, mul(scale, splat(weight)))};
 }

@@ -6,6 +6,7 @@
 #include "work.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -22,6 +23,7 @@ class weld_mesh {
 
     void add(const std::array<mesh_corner, 3>& triangle);
     [[nodiscard]] rigid_mesh finish();
+    [[nodiscard]] std::size_t corner_count() const noexcept { return mesh_.indices.size(); }
 
   private:
     struct vertex_state {

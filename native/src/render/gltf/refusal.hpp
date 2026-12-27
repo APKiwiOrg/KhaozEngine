@@ -136,7 +136,8 @@ enum class refusal_reason : std::uint8_t {
     no_skinned_mesh,
     skin_joint_limit,
     skin_joint_index,
-    animation_sparse_rotation
+    animation_sparse_rotation,
+    incompatible_skin
 };
 
 enum class gltf_table : std::uint8_t {

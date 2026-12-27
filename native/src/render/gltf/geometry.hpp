@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/matrix_inverse.hpp"
+#include "coverage_source.hpp"
 #include "document.hpp"
 #include "render/frame_math.hpp"
 #include "tables.hpp"
@@ -24,6 +25,7 @@ struct material_part {
                                                   work_count& work, std::span<const frame_vec4> base_colors = {});
 [[nodiscard]] std::vector<material_part> load_material_parts(const loaded_document& document, fp::runtime_math math,
                                                              work_count& work,
-                                                             std::span<const frame_vec4> base_colors = {});
+                                                             std::span<const frame_vec4> base_colors = {},
+                                                             coverage_source* source = nullptr);
 
 } // namespace khaoz::render::gltf

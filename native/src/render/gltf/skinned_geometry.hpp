@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/matrix_inverse.hpp"
+#include "coverage_source.hpp"
 #include "document.hpp"
 #include "geometry_vertex.hpp"
 #include "render/frame_math.hpp"
@@ -46,7 +47,8 @@ struct skinned_parts {
 [[nodiscard]] skinned_mesh load_skinned(const loaded_document& document, fp::runtime_math math, work_count& work,
                                         std::span<const frame_vec4> base_colors = {});
 [[nodiscard]] skinned_parts load_skinned_part_geometry(const loaded_document& document, fp::runtime_math math,
-                                                       work_count& work, std::span<const frame_vec4> base_colors = {});
+                                                       work_count& work, std::span<const frame_vec4> base_colors = {},
+                                                       coverage_source* source = nullptr);
 [[nodiscard]] std::vector<std::vector<std::uint32_t>> load_skinned_part_indices(const loaded_document& document,
                                                                                 work_count& work);
 

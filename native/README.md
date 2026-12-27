@@ -2354,6 +2354,18 @@ Morph and other non-pose channels alone produce no track. Clip arrays hold the o
 cubic tangents discarded and only step channels marked as step. The duration is the maximum of the last time of
 each contributing channel and zero. A channel's presence is independent of its key count.
 
+Material part calls can also return a coverage source record. Each primitive use gives its mesh, ordinal in the mesh,
+node or unplaced marker, part, element range and triangle range. For rigid parts, each surviving corner records its
+source accessor index. The corresponding displayed vertex comes from the part's index list. For skinned parts, each
+source vertex records its joint indices and weights before normalization. Its displayed vertex is in the primitive's
+contiguous vertex range. The triangle range identifies that primitive's surviving triangles in the part's index list.
+Source triangle numbering starts at zero for each primitive use and skips discarded triangles.
+
+An occurrence also carries its baked world matrix, or identity for an unplaced or skinned mesh. Each material part
+carries its source material index and whether its alpha mode is opaque. Skinned coverage requires every eligible
+mesh to resolve to the same skin, with no mesh referencing two distinct skins. Record storage is allocated only when
+requested. Rebuilding and validating coverage topology belongs to the managed caller.
+
 The geometry calls compose each world matrix once, parents first. A failed transform check is reported when the
 call uses the affected matrix. Geometry uses every mesh node, including one with no triangle candidates. Named-node
 loading uses every named node. The caller supplies the managed arithmetic flags for the fused steps and inverse form.

@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <vector>
 
 namespace khaoz::render::gltf {
@@ -16,11 +17,11 @@ namespace khaoz::render::gltf {
 skinned_plan plan_skinned(const loaded_document& document, work_count& work, bool split_material, bool read_vertices) {
     const auto& tables = document.tables;
     const auto& accessors = document.content.accessors;
-    static_cast<void>(budget_skin(tables, accessors, work, read_vertices));
+    const auto budget = budget_skin(tables, accessors, work, read_vertices);
 
     constexpr auto unused = std::numeric_limits<std::uint32_t>::max();
     std::vector<std::uint32_t> material_parts(split_material ? tables.materials.size() + 1 : 1, unused);
-    skinned_plan plan;
+    skinned_plan plan{budget, {}, {}};
     std::uint32_t ordinal = 0;
     for (std::uint32_t mesh = 0; mesh < tables.meshes.size(); ++mesh) {
         const auto& primitives = tables.meshes[mesh].primitives;
@@ -51,6 +52,34 @@ skinned_plan plan_skinned(const loaded_document& document, work_count& work, boo
         }
     }
     return plan;
+}
+
+void verify_coverage_skin(const document_tables& tables, const skinned_plan& plan) {
+    struct candidate_skin {
+        std::optional<skin_index> first;
+        bool multiple = false;
+    };
+
+    const auto fallback =
+        tables.skins.empty() ? std::nullopt : std::optional{skin_index::check(0, tables.skins.size(), {})};
+    std::vector<candidate_skin> candidates(tables.meshes.size());
+    for (const auto& node : tables.nodes) {
+        if (!node.mesh || !node.skin)
+            continue;
+        auto& candidate = candidates[node.mesh->get()];
+        if (!candidate.first)
+            candidate.first = node.skin;
+        else if (candidate.first != node.skin)
+            candidate.multiple = true;
+    }
+    std::optional<skin_index> selected;
+    for (const auto& use : plan.uses) {
+        const auto& candidate = candidates[use.mesh];
+        const auto skin = candidate.first ? candidate.first : fallback;
+        if (candidate.multiple || !skin || (selected && selected != skin))
+            refuse(refusal_reason::incompatible_skin, {gltf_table::meshes, use.mesh});
+        selected = skin;
+    }
 }
 
 skin_index choose_skin(const document_tables& tables, std::uint32_t mesh) {

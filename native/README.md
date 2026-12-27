@@ -3385,7 +3385,8 @@ injection checks that each failed allocation leaves the root unpublished.
 The Release fixtures compare the pre-validation document and manifest loaders on both sides.
 The direct codec rows separately exercise refusals that the root reader handles first. Each trace compares
 canonical storage and authored bytes, any root digests, and the refusal fields supplied by C#. The absence
-of a field remains part of the comparison. Each form has 1,000 valid roots, 4,000 roots with one to
+of a field remains part of the comparison. Exact binary midpoints also preserve the rounding effect of
+the managed JSON parser counting fractional leading zeros toward its digit buffer. Each form has 1,000 valid roots, 4,000 roots with one to
 three member edits and 2,000 roots with one to three byte edits. The generated trace covers 14,000 inputs across 38 form and edit groups.
 
 **Map number traces**

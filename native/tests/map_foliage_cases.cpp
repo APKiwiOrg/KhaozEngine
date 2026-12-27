@@ -271,6 +271,10 @@ std::string make(const corpus& input, const recipe& row, std::uint32_t seed, boo
         replace(result, "@CHARS_EXACT@", std::string(1368, 'A'));
     if (row.name == "density-escaped-ascii-over")
         replace(result, "@ESCAPED_ASCII@", repeated_token("\\u0041", 1369));
+    if (row.name == "number-long")
+        replace(result, "@LONG_EXACT@", "1" + std::string(20'000, '0') + "1e-20001");
+    if (row.name == "number-long-overflow")
+        replace(result, "@LONG_OVERFLOW@", std::string(20'000, '9'));
     if (row.name == "byte-utf8")
         replace(result, "@BADUTF8@", "\xc0\xaf");
     if (row.name == "cut")

@@ -197,6 +197,10 @@ internal sealed class MapFoliageCases
             text = text.Replace("@CHARS_EXACT@", new string('A', 1368), StringComparison.Ordinal);
         if (row.Name == "density-escaped-ascii-over")
             text = text.Replace("@ESCAPED_ASCII@", string.Concat(Enumerable.Repeat("\\u0041", 1369)), StringComparison.Ordinal);
+        if (row.Name == "number-long")
+            text = text.Replace("@LONG_EXACT@", "1" + new string('0', 20_000) + "1e-20001", StringComparison.Ordinal);
+        if (row.Name == "number-long-overflow")
+            text = text.Replace("@LONG_OVERFLOW@", new string('9', 20_000), StringComparison.Ordinal);
         if (row.Name == "cut") return text[..^(1 + (int)seed)];
         return row.Name == "second-value" ? text + " 0" : text;
     }

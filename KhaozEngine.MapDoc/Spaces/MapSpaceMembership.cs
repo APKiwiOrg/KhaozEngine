@@ -231,7 +231,7 @@ public sealed class MapSpaceMembership
             }
             foreach (MapSurfaceRef surface in _view.Surfaces.Where(s => s.IndoorSpan is not null))
             {
-                foreach (var (x, z) in MapEffectiveGeometry.CellCandidates(_view, surface.Id, xz))
+                foreach (var (x, z) in MapEffectiveGeometry.CellCandidates(_view, surface.Id, xz, skipUnread: true))
                 {
                     MapPatchKey key = MapPatchKey.ForCell(surface.Id, x, z);
                     if (!_view.TryAcquiredPatch(key, out MapSurfacePatch? patch, out _) || patch is null) continue;

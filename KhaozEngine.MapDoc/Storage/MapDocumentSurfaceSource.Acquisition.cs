@@ -13,8 +13,9 @@ public sealed partial class MapDocumentSurfaceSource
         new Acquisition(this, new(scope, SnapshotId, RootSha256, work));
 
     sealed class Acquisition(MapDocumentSurfaceSource source, MapSurfaceSessionState state) :
-        IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations
+        IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations, IMapDigestedPayloadSession
     {
+        public string? TakeDigest(MapSurfacePatch payload) => state.Handed.Take(payload);
         public bool CanObservePageVisits => true;
         public bool CanObserveWork => true;
         public event Action? MetadataInspecting { add => state.Budget.MetadataInspecting += value; remove => state.Budget.MetadataInspecting -= value; }
@@ -107,9 +108,11 @@ public sealed partial class MapDocumentSurfaceSource
             Scene.MapSceneAdmission.Current?.BeforePayload(0);
             state.Serve(entry.Key, incidents);
             if (state.Budget.Work is { } work) work.PayloadReads++;
-            return source._surfaces.Patches.TryGetValue(entry.Key, out MapSurfacePatch? patch)
-                ? new(entry.Key, MapPatchStatus.Present, patch.Clone(), entry.SemanticSha256, null, 0)
-                : new(entry.Key, entry.Loaded ? MapPatchStatus.KnownEmpty : MapPatchStatus.Unloaded, null, null, null, 0);
+            if (!source._surfaces.Patches.TryGetValue(entry.Key, out MapSurfacePatch? patch))
+                return new(entry.Key, entry.Loaded ? MapPatchStatus.KnownEmpty : MapPatchStatus.Unloaded, null, null, null, 0);
+            MapSurfacePatch copy = patch.Clone();
+            state.Handed.Carry(copy, source._digests.Of(patch));
+            return new(entry.Key, MapPatchStatus.Present, copy, entry.SemanticSha256, null, 0);
         }
 
         public bool TryGetIncidentRecords(MapPatchKey acquiredKey, out IReadOnlyList<MapRecordRef>? records) =>

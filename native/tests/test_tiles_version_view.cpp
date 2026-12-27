@@ -333,6 +333,7 @@ void compare_manifest_rows(const paired_versions& worlds) {
         if (world.snapshot == worlds.twin.snapshot) {
             CHECK(loaded == *tile_part<std::vector<region_coord>>(*worlds.patch.snapshot, order_kind));
             std::vector<region_coord> sorted;
+            sorted.reserve(known_rows.size());
             for (const auto& [key, hash] : known_rows)
                 sorted.push_back({key.first, key.second});
             CHECK(known_order == sorted);
@@ -361,6 +362,13 @@ void compare_catalog_rows(const paired_versions& worlds) {
             khaoz_tiles_catalog_buffers buffers{};
             const auto status = khaoz_tiles_copy_catalog(world.lease.token, &context, &buffers, &counts, &refusal);
             file_bytes bytes;
+            const bool selected = world.context.expected_binding != 0;
+            if (choice == 0 && selected) {
+                CHECK(status == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+            } else {
+                CHECK(status == KHAOZ_OK);
+                test::check_reason(refusal, selected ? KHAOZ_TILES_WRONG_BINDING : KHAOZ_TILES_CATALOG_UNAVAILABLE);
+            }
             if (status == KHAOZ_ERROR_INSUFFICIENT_CAPACITY) {
                 bytes.first.resize(counts.materials_required);
                 bytes.second.resize(counts.archetypes_required);
@@ -527,7 +535,9 @@ void compare_identities(const paired_versions& worlds) {
 
 test::product_input sample_world() {
     auto input = test::complete_world();
-    input.header.regions->push_back(manifest_region{-3, 2, std::string("AbC")});
+    auto& authored_sources = input.header.regions.emplace();
+    authored_sources.emplace_back(manifest_region{known.rx, known.rz, std::string("AbC")});
+    authored_sources.emplace_back(manifest_region{-3, 2, std::string("AbC")});
     if (!input.catalog)
         throw std::logic_error("The fixture requires a catalog");
     auto& archetype = input.catalog->archetypes.front();

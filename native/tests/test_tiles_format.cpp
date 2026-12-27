@@ -113,7 +113,7 @@ TEST_CASE("AReaderLineageCannotWriteFileData" * doctest::test_suite("tiles_forma
     const khaoz_tiles_manifest_desc manifest{static_cast<uint32_t>(sizeof(manifest)),
                                              KHAOZ_NATIVE_ABI_VERSION,
                                              format_bytes("world"),
-                                             format_bytes(json.data()),
+                                             format_bytes(json),
                                              5,
                                              static_cast<uint32_t>(json.size()),
                                              KHAOZ_TILES_ORIGINAL,
@@ -121,7 +121,7 @@ TEST_CASE("AReaderLineageCannotWriteFileData" * doctest::test_suite("tiles_forma
     const khaoz_tiles_region_input region{static_cast<uint32_t>(sizeof(region)),
                                           KHAOZ_NATIVE_ABI_VERSION,
                                           format_bytes("body"),
-                                          format_bytes(body.data()),
+                                          format_bytes(body),
                                           4,
                                           static_cast<uint32_t>(body.size()),
                                           {0, 0}};

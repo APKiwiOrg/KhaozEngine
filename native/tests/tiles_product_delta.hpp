@@ -44,10 +44,13 @@ inline void add_changed_parts(handover_rows& rows, const product_input& input, c
                      &tiles::manifest::clearance_action))
         rows.set_clearance(header);
 
+    if (input.same_catalog)
+        return;
     const auto* catalog = tiles::catalog(base);
-    if (!input.same_catalog &&
-        ((catalog != nullptr) != input.catalog.has_value() ||
-         (catalog && tiles::encode_catalog_rows(catalog->rows()) != tiles::encode_catalog_rows(*input.catalog))))
+    const bool changed_catalog = input.catalog ? !catalog || tiles::encode_catalog_rows(catalog->rows()) !=
+                                                                 tiles::encode_catalog_rows(*input.catalog)
+                                               : catalog != nullptr;
+    if (changed_catalog)
         rows.set_catalog(input.catalog);
 }
 

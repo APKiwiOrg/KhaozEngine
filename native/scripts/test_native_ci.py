@@ -1131,6 +1131,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ParticlesOfUnloadedTexturesShareOneSet(motionSheet: {motion})"
+                for motion in ("False", "True")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f"LiveBillboardAfterAStaleRunKeepsItsVertexOffset(blend: {blend})"
                 for blend in ("Alpha", "Additive")
             ),

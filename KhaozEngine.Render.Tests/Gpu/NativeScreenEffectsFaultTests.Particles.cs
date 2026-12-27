@@ -51,6 +51,40 @@ public sealed partial class NativeScreenEffectsFaultTests
     }
 
     [NativeRendererFaultTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ParticlesOfUnloadedTexturesShareOneSet(bool motionSheet)
+    {
+        using var gpu = OpenForOneRenderer();
+        using var rig = new Rig(gpu, 64);
+        var scene = rig.Scene;
+        scene.Camera.Frame(Vector3.Zero, new Vector3(5f, 3f, 5f));
+        var atlas = scene.LoadTexture([225, 80, 40, 180], 1, 1);
+        RecordUnloaded();
+        var first = rig.Live();
+
+        for (int next = 0; next < 3; next++) RecordUnloaded();
+        Assert.Equal(first.DescriptorSets, rig.Live().DescriptorSets);
+        rig.Close();
+
+        void RecordUnloaded()
+        {
+            var texture = scene.LoadTexture([163, 80, 0, 255], 1, 1);
+            scene.Begin();
+            scene.DrawParticle(new ParticleSprite
+            {
+                Position = Vector3.UnitY,
+                Size = .55f,
+                Color = Color.White,
+                Flipbook = motionSheet ? new ParticleFlipbook(atlas, 1, 1, texture) : new ParticleFlipbook(texture, 1, 1),
+            });
+            scene.PrepareFrame(64, 64);
+            scene.UnloadTexture(texture);
+            rig.RecordView();
+        }
+    }
+
+    [NativeRendererFaultTheory]
     [InlineData("atlas")]
     [InlineData("motion")]
     [InlineData("resize")]

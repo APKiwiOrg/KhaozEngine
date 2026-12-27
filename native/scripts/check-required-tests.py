@@ -782,6 +782,9 @@ P7_VERTEX_FAULT_CASES |= {
     f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.IdleParticlePassDropsSetsForRetiredInputs(change: "{change}")'
     for change in ("atlas", "motion", "resize")
 } | {
+    f"KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ParticlesOfUnloadedTexturesShareOneSet(motionSheet: {motion})"
+    for motion in ("False", "True")
+} | {
     "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.LiveBillboardAfterAStaleRunKeepsItsVertexOffset"
     f"(blend: {blend})" for blend in ("Alpha", "Additive")
 } | {

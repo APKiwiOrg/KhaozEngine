@@ -6,11 +6,14 @@ namespace KhaozEngine.TileWorld;
 /// <summary>Owns one region list and records its first change after each mark.</summary>
 internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
 {
+    private TileNativeBlock? _rows;
+
     private protected TileRowKeeper(TileRegion region) => (Region, List) = (region, new(this));
 
     internal TileRegion Region { get; }
     internal TileList<T> List { get; }
     internal bool IsMarked { get; private set; }
+    internal ulong Token => _rows?.Token ?? 0;
 
     internal void Mark() => IsMarked = true;
 
@@ -18,7 +21,16 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
     {
         if (!IsMarked) return;
         IsMarked = false;
+        _rows = null;
         Region.Touch();
+    }
+
+    /// <summary>Holds the packed rows and marks the list once the block is ready.</summary>
+    internal TileNativeBlock? Lend(TileRowWriter writer)
+    {
+        if (_rows is null && List.Count > 0) _rows = Write(writer).MarkShared();
+        IsMarked = true;
+        return _rows;
     }
 
     public void Take(ReadOnlySpan<T> items)
@@ -34,6 +46,7 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
     }
 
     private protected abstract TileRowKeeper<T>? GetPlace(T item);
+    private protected abstract TileNativeBlock Write(TileRowWriter writer);
     private protected abstract TileWorldException AlreadyPlaced(T item, RegionCoord region);
     private protected abstract void Place(T item);
     public abstract void Release(T item);
@@ -41,6 +54,7 @@ internal abstract class TileRowKeeper<T> : ITileListKeeper<T> where T : class
 
 internal sealed class TileObjectRows(TileRegion region) : TileRowKeeper<TileObject>(region)
 {
+    private protected override TileNativeBlock Write(TileRowWriter writer) => writer.Write(List.Items);
     private protected override TileObjectRows? GetPlace(TileObject item) => item.Place;
     private protected override TileWorldException AlreadyPlaced(TileObject item, RegionCoord region) =>
         new(TileWorldRefusal.ObjectAlreadyPlaced, "The object is already placed. Use Copy() for a second placement.")
@@ -51,6 +65,7 @@ internal sealed class TileObjectRows(TileRegion region) : TileRowKeeper<TileObje
 
 internal sealed class TileMarkerRows(TileRegion region) : TileRowKeeper<TileMarker>(region)
 {
+    private protected override TileNativeBlock Write(TileRowWriter writer) => writer.Write(List.Items);
     private protected override TileMarkerRows? GetPlace(TileMarker item) => item.Place;
     private protected override TileWorldException AlreadyPlaced(TileMarker item, RegionCoord region) =>
         new(TileWorldRefusal.MarkerAlreadyPlaced, "The marker is already placed. Use Copy() for a second placement.")

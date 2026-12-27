@@ -359,6 +359,8 @@ is an ordered `TileList<string>`. Use its list methods, or materialise a separat
 
 The native row writer packs objects and markers into one block per list. Text follows the rows as UTF-16.
 Equal text and tag runs share storage. Absent and empty text or tag lists keep distinct encodings.
+Each region keeps packed rows after lending its list. The first list edit clears the mark and the cached
+rows, including while the region is detached. Loading marks both lists without allocating row blocks.
 
 - Regions: `GetRegion`, `GetOrCreateRegion`, `RegionAt`, `RequireRegion`, `RemoveRegion`, `DeleteRegion`,
   `RegionsTouching`.

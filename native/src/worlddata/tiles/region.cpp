@@ -188,6 +188,7 @@ struct validation {
     template <class T> bool placements(std::optional<rows<T>>& list, std::vector<T>& result) const {
         if (!list)
             return missing();
+        result.reserve(list->size());
         // Region origins wrap as Int32. TileRect checks both exclusive edges only on Contains.
         const i32 x = wrap_multiply(input.requested.rx, region_edge);
         const i32 z = wrap_multiply(input.requested.rz, region_edge);

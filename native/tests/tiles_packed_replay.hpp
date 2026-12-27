@@ -16,14 +16,12 @@
 
 namespace khaoz::worlddata::tiles::trace {
 
+/// By its place among the answers of a step, each one that the frozen rows fail on an empty object slot.
 inline std::span<const unsigned> packed_skips(std::uint32_t step) {
-    static constexpr std::array<unsigned, 4> bake{0, 1, 3, 6}, walk_neighbours{1, 7, 8, 10};
-    static constexpr std::array<unsigned, 1> field{1}, last_ray{13};
+    static constexpr std::array<unsigned, 1> bake{6}, field{1}, dirty{8}, placement{7}, last_ray{13}, physics{2};
     static constexpr std::array<unsigned, 5> rebake{3, 5, 6, 7, 11};
-    static constexpr std::array<unsigned, 2> dirty{6, 8}, placement{5, 7}, physics{0, 2}, plan{2, 3};
-    static constexpr std::array<unsigned, 3> surfaces{1, 2, 3};
-    static constexpr std::array<unsigned, 8> rays{0, 1, 3, 9, 11, 12, 13, 14};
-    static constexpr std::array<unsigned, 7> boxes{3, 4, 6, 7, 12, 13, 14};
+    static constexpr std::array<unsigned, 2> surfaces{2, 3}, plan{2, 3};
+    static constexpr std::array<unsigned, 3> walk_neighbours{7, 8, 10}, rays{12, 13, 14}, boxes{12, 13, 14};
     switch (step) {
     case 16203:
         return bake;
@@ -70,16 +68,22 @@ class packed_answers {
             const auto fields = std::span(step_.expected.fields).subspan(count_, 2);
             REQUIRE(fields[0].bytes.size() == 1);
             const auto kind = std::to_integer<unsigned>(fields[0].bytes.front());
-            REQUIRE((fields[0].id == 900 && fields[1].id == 901 &&
-                     (kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE || kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE)));
+            REQUIRE((fields[0].id == 900 && fields[1].id == 901 && kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE));
+            std::string failure;
             for (const auto& field : fields) {
-                write_little(encoded_, field.id);
-                encoded_.push_back(static_cast<char>(field.type));
-                encoded_.push_back(field.present ? '\1' : '\0');
-                write_little(encoded_, static_cast<std::uint32_t>(field.bytes.size()));
+                write_little(failure, field.id);
+                failure.push_back(static_cast<char>(field.type));
+                failure.push_back(field.present ? '\1' : '\0');
+                write_little(failure, static_cast<std::uint32_t>(field.bytes.size()));
                 if (!field.bytes.empty())
-                    encoded_.append(data(field.bytes), field.bytes.size());
+                    failure.append(data(field.bytes), field.bytes.size());
             }
+            // An answer that fails as recorded without an empty slot has no place in the table.
+            CAPTURE(step_.input.step);
+            CAPTURE(ordinal_);
+            const bool needs_an_empty_slot = output.encode(step_.input.step).substr(8) != failure;
+            CHECK(needs_an_empty_slot);
+            encoded_ += failure;
             count_ += 2;
             ++seen_;
         } else {

@@ -190,7 +190,7 @@ class clearance_check {
             }
             for (const auto& pair : search.pairs) {
                 const auto subject = subjects[pair.subject];
-                const auto& object = *plan_.objects[subject].object;
+                const auto object = borrowed(plan_.objects[subject].object);
                 result_.issues.emplace_back(
                     overlap_issue{rule, subject, obstacles[pair.obstacle], region_of(object.x, object.z), pair.depth});
             }
@@ -211,23 +211,24 @@ class clearance_check {
             objects.push_back(object);
         }
         sort_as_list(std::span(objects), [&](std::size_t left, std::size_t right) {
-            return plan_.objects[left].object->id < plan_.objects[right].object->id;
+            return borrowed(plan_.objects[left].object).id < borrowed(plan_.objects[right].object).id;
         });
         return objects;
     }
 
     void place(std::size_t index) {
-        const auto& [region, slot, object, piece] = plan_.objects[index];
+        const auto& [region, slot, held, piece] = plan_.objects[index];
         const auto& [archetype, products, resource] = plan_.pieces[piece];
+        const auto object = borrowed(held);
         product_outcome outcome;
-        const auto to_world = local_to_world(scope_, *plan_.owner, {*archetype, *object}, outcome);
+        const auto to_world = local_to_world(scope_, *plan_.owner, {*archetype, object}, outcome);
         if (outcome.failed()) {
             result_.failure = unplaced_object{index, outcome};
             return;
         }
         const auto& [mesh, solid, samples] = resources_[required_row(resource)];
         placed_[index] =
-            placed_piece{object->id, to_world,
+            placed_piece{object.id, to_world,
                          clearance_world_bounds(scope_, required_row(required_row(mesh).mesh), to_world, math_),
                          samples && samples->samples ? &*samples->samples : nullptr,
                          solid && solid->solid ? &*solid->solid : nullptr};

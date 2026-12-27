@@ -7226,7 +7226,7 @@ Rotation composes `destination * slerp(identity, inverse(reference) * sample, w)
 normalized. Translation and scale add `(sample - reference) * w`, so scale is an offset and unit scale stays a
 no-op. A destination equal to the reference at unit weight reproduces the sample. The sample and reference spans
 must match the destination length, and zero effective weight leaves a node exactly unchanged. This is the
-composition an `Additive` layer applies in `LayeredAnimator`, from one implementation. Layered / masked
+composition an `Additive` layer applies in `LayeredAnimator`, in the same order of operations. Layered / masked
 animation below states the convention in full. Warmed calls allocate no managed memory.
 
 Each frame, feed it the movement state your controller already computes, then draw with its pose
@@ -7563,6 +7563,12 @@ wall-clock `dt`. The 1-arg `Update(dt)` is exactly `Update(dt, 1f)`. A NEGATIVE 
 backwards: a looping clip wraps onto its tail, and a one-shot (`PlayOnce`) holds at frame 0 the way the forward
 direction holds the final frame. `JointPose` is the TRS unit clips
 interpolate; `InterpolationMode` is LINEAR or STEP (CUBICSPLINE is read as its value keys).
+
+The sampler, the player and the layer stack evaluate in `khaoz_native` when the library is loaded, and in C#
+otherwise. The two can differ in the last bits of a blended rotation. Do not edit single keys of a track that
+`GltfLoader` made after it was first used: build a track of your own, or replace the channel. Arrays of tracks and
+skeletons you built are read again on every use.
+[Native evaluation](../KhaozEngine.Render3D/README.md) has the rules.
 
 **Directional locomotion blend (eight-way, feet in step)** (`DirectionalLocomotionBlend`, `KhaozEngine.Game`). A
 four-family clip pick plays the forward walk while a forward-left body moves half sideways, and the feet skate. The

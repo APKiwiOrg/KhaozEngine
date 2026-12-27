@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Render3D.Internal.Animation;
 
 namespace KhaozEngine.Render3D
 {
@@ -26,6 +27,9 @@ namespace KhaozEngine.Render3D
     {
         JointPose[]? _referencePose;   // additive reference (clip's first frame), sampled once per (clip, skeleton)
         AnimationClip? _referenceClip; // the clip _referencePose was sampled from (re-sampled if the clip changes)
+
+        // Changes when the reference is sampled anew.
+        internal long ReferenceStamp { get; private set; }
 
         /// <summary>The clip this layer samples. Never null.</summary>
         public AnimationClip Clip { get; private set; }
@@ -81,17 +85,21 @@ namespace KhaozEngine.Render3D
 
         /// <summary>This layer's sampled local poses at its current <see cref="Time"/>, written into
         /// <paramref name="into"/> (length must equal the skeleton node count). Steady-state allocation-free.</summary>
-        internal void SampleInto(Skeleton skel, JointPose[] into) => AnimationSampler.SampleInto(Clip, skel, Time, into);
+        internal void SampleInto(Skeleton skel, JointPose[] into, AnimationEngine engine) =>
+            AnimationSampler.SampleIntoWith(Clip, skel, Time, into, engine);
 
         /// <summary>The additive reference pose (this layer's clip sampled at time 0), cached across frames. Sampled
         /// lazily the first time an additive layer needs it and re-sampled only when the clip changes, so the steady
         /// state allocates nothing.</summary>
-        internal JointPose[] ReferencePose(Skeleton skel)
+        internal JointPose[] ReferencePose(Skeleton skel, AnimationEngine engine)
         {
             if (_referencePose is null || !ReferenceEquals(_referenceClip, Clip) || _referencePose.Length != skel.NodeCount)
             {
-                _referencePose = AnimationSampler.SamplePose(Clip, skel, 0f);
+                var sampled = new JointPose[skel.NodeCount];
+                AnimationSampler.SampleIntoWith(Clip, skel, 0f, sampled, engine);
+                _referencePose = sampled;
                 _referenceClip = Clip;
+                ReferenceStamp = NativeAnimationToken.NextStamp();
             }
             return _referencePose;
         }

@@ -51,6 +51,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Diagnostics on Vulkan: `AttachmentUsages` and `ThreadingCaps` are filled, and `DiagnosticConfiguration` answers on
     every device, with `recording` as `vulkan-cpp` and without `frames-in-flight`. Saved identities and
     Renderer.Perf replays from before differ. A present that fails for lack of memory throws.
+- Skeletal animation is computed natively. `AnimationSampler`, `AnimationPlayer` and `LayeredAnimator` evaluate in
+  `khaoz_native` when the library is loaded, through the new `animation` ABI area of the render domain.
+  - A blended rotation can change once in its last bits, because it no longer uses the platform's own `acos` and
+    `sin`. Without the library, or with a build without the domain, the C# code keeps its present numbers, so the
+    two can differ in the last bits.
+  - The key arrays of a track that the loader made count as fixed after their first use. A replaced channel, track
+    or list is noticed, a write of single values can go unnoticed. Arrays a caller built are compared on every use.
+  - A skeleton whose node stands before its parent is refused with `SkeletonRefusal.InvalidParent` when it is
+    composed, with `SkeletonArgumentException.NodeIndex` and `ParentIndex`.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted
@@ -399,7 +408,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 52 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 53 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

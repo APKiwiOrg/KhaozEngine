@@ -71,7 +71,7 @@ namespace KhaozEngine.Render3D
             else
                 foreach (var (key, value) in s.GetLinearKeys()) { times.Add(key); values.Add(value); }
             if (times.Count > 0) duration = MathF.Max(duration, times[times.Count - 1]);
-            return new Vector3Track(times.ToArray(), values.ToArray(), MapInterp(s.InterpolationMode));
+            return new Vector3Track(times.ToArray(), values.ToArray(), MapInterp(s.InterpolationMode)) { Loaded = true };
         }
 
         static QuaternionTrack ReadQuaternionTrack(IAnimationSampler<Quaternion> s, ref float duration)
@@ -83,7 +83,7 @@ namespace KhaozEngine.Render3D
             else
                 foreach (var (key, value) in s.GetLinearKeys()) { times.Add(key); values.Add(value); }
             if (times.Count > 0) duration = MathF.Max(duration, times[times.Count - 1]);
-            return new QuaternionTrack(times.ToArray(), values.ToArray(), MapInterp(s.InterpolationMode));
+            return new QuaternionTrack(times.ToArray(), values.ToArray(), MapInterp(s.InterpolationMode)) { Loaded = true };
         }
 
         static InterpolationMode MapInterp(AnimationInterpolationMode m) =>

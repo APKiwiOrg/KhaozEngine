@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Render3D.Internal.Animation;
 
 namespace KhaozEngine.Render3D
 {
@@ -38,6 +39,7 @@ namespace KhaozEngine.Render3D
         Dictionary<int, int>? _logicalToNode;
         Dictionary<string, int>? _nameToNode;
         int[]? _nodeToBone;
+        internal NativeSkeletonUpload? NativeUpload;
 
         public Skeleton(int[] parentIndices, JointPose[] restLocal, int[] nodeLogicalIndex, int[] jointToNode)
             : this(parentIndices, restLocal, nodeLogicalIndex, jointToNode, EmptyNodeNames(parentIndices))
@@ -158,7 +160,8 @@ namespace KhaozEngine.Render3D
 
         /// <summary>Compose <paramref name="localByNode"/> (one local TRS per skeleton node, in node order) up the
         /// hierarchy and gather the per-bone joint-WORLD matrices into <paramref name="bonePaletteOut"/> (length
-        /// <see cref="BoneCount"/>).</summary>
+        /// <see cref="BoneCount"/>). A node whose parent does not stand before it is refused with
+        /// <see cref="SkeletonRefusal.InvalidParent"/>.</summary>
         public void ComposeInto(ReadOnlySpan<JointPose> localByNode, Matrix4x4[] bonePaletteOut)
         {
             if (localByNode.Length != NodeCount)
@@ -174,6 +177,10 @@ namespace KhaozEngine.Render3D
             {
                 Matrix4x4 local = localByNode[i].ToMatrix();
                 int parent = ParentIndices[i];
+                if (parent >= i)
+                    throw new SkeletonArgumentException(SkeletonRefusal.InvalidParent,
+                        $"Node {i} names parent {parent}, which does not stand before it.", null)
+                    { NodeIndex = i, ParentIndex = parent };
                 world[i] = parent < 0 ? local : local * world[parent];
             }
             for (int b = 0; b < BoneCount; b++)

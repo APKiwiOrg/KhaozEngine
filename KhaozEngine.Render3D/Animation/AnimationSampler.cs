@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Render3D.Internal.Animation;
 
 namespace KhaozEngine.Render3D
 {
@@ -25,13 +26,17 @@ namespace KhaozEngine.Render3D
         /// <summary>Allocation-free variant of <see cref="SamplePose"/>: writes the per-node local poses into
         /// <paramref name="into"/> (length must equal <see cref="Skeleton.NodeCount"/>). Reuse one buffer across
         /// frames in the per-frame sample path (the layered animator does this per layer).</summary>
-        public static void SampleInto(AnimationClip clip, Skeleton skel, float time, JointPose[] into)
+        public static void SampleInto(AnimationClip clip, Skeleton skel, float time, JointPose[] into) =>
+            SampleIntoWith(clip, skel, time, into, AnimationEngines.Current);
+
+        internal static void SampleIntoWith(AnimationClip clip, Skeleton skel, float time, JointPose[] into, AnimationEngine engine)
         {
             if (clip is null) throw new ArgumentNullException(nameof(clip));
             if (skel is null) throw new ArgumentNullException(nameof(skel));
             if (into is null) throw new ArgumentNullException(nameof(into));
             if (into.Length != skel.NodeCount)
                 throw new ArgumentException($"into length {into.Length} must equal node count {skel.NodeCount}.", nameof(into));
+            if (engine == AnimationEngine.Native && NativeSampler.TrySample(clip, skel, time, into)) return;
             for (int n = 0; n < skel.NodeCount; n++) into[n] = skel.RestLocal[n];
             int count = clip.Tracks.Count;
             for (int k = 0; k < count; k++)
@@ -39,7 +44,7 @@ namespace KhaozEngine.Render3D
                 JointTrack track = clip.Tracks[k];
                 int node = skel.NodeForLogicalIndex(track.TargetNode);
                 if (node < 0) continue;   // a channel targeting a node outside the skeleton does not pose anything
-                into[node] = track.SampleLocal(skel.RestLocal[node], time);
+                into[node] = track.SampleLocal(skel.RestLocal[node], time, engine);
             }
         }
 
@@ -50,7 +55,11 @@ namespace KhaozEngine.Render3D
         /// <paramref name="into"/> is left untouched. <paramref name="into"/> and <paramref name="scratch"/> are
         /// distinct buffers of <see cref="Skeleton.NodeCount"/> entries. Every sample is validated before anything is
         /// written, so a refused call leaves <paramref name="into"/> as it was. Allocation-free.</summary>
-        public static void SampleBlendInto(Skeleton skel, ReadOnlySpan<ClipSample> samples, JointPose[] into, JointPose[] scratch)
+        public static void SampleBlendInto(Skeleton skel, ReadOnlySpan<ClipSample> samples, JointPose[] into, JointPose[] scratch) =>
+            SampleBlendIntoWith(skel, samples, into, scratch, AnimationEngines.Current);
+
+        internal static void SampleBlendIntoWith(Skeleton skel, ReadOnlySpan<ClipSample> samples, JointPose[] into,
+            JointPose[] scratch, AnimationEngine engine)
         {
             if (skel is null) throw new ArgumentNullException(nameof(skel));
             if (into is null) throw new ArgumentNullException(nameof(into));
@@ -76,11 +85,11 @@ namespace KhaozEngine.Render3D
                 if (s.Weight == 0f) continue;
                 if (total == 0f)
                 {
-                    SampleInto(s.Clip, skel, s.Time, into);
+                    SampleIntoWith(s.Clip, skel, s.Time, into, engine);
                     total = s.Weight;
                     continue;
                 }
-                SampleInto(s.Clip, skel, s.Time, scratch);
+                SampleIntoWith(s.Clip, skel, s.Time, scratch, engine);
                 total += s.Weight;
                 for (int n = 0; n < into.Length; n++) into[n] = JointPose.Lerp(into[n], scratch[n], s.Weight / total);
             }

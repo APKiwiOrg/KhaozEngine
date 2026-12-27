@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using KhaozEngine.Render3D.Internal.Animation;
 
 namespace KhaozEngine.Render3D
 {
@@ -12,6 +13,9 @@ namespace KhaozEngine.Render3D
     public sealed class BoneMask
     {
         readonly float[] _weights;
+
+        internal NativeMaskUpload? NativeUpload;
+        internal float[] Weights => _weights;
 
         /// <summary>Number of skeleton nodes this mask covers (its weight-array length).</summary>
         public int NodeCount => _weights.Length;

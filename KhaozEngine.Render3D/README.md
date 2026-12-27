@@ -2184,6 +2184,21 @@ golden bake requires the managed renderer.
     node back to its skin bone or returns `-1` for a non-joint ancestor. The skeleton includes every `skin.joints`
     node and the ancestors needed to compose it. A child outside `skin.joints` does not reach `Skeleton`, so an
     authored socket that needs name lookup remains a zero-weight skin joint.
+  - Sampling, playback and layering run in C++ inside `khaoz_native` when the loaded library has the animation
+    exports, and in C# otherwise. The choice is made once for each new player or stack and for each sampler call.
+    It depends on no scene, renderer option or GPU device. An ABI mismatch or a partial set of exports throws
+    `InvalidOperationException`, and nothing switches to C# after a native failure.
+    - The native code takes `acos` and `sin` from the portable math library. A blended rotation can differ in its
+      last bits from the C# code, which keeps the runtime's `Quaternion.Slerp`. `JointPose.Lerp`, `PoseBlend` and
+      the blend step of `SampleBlendInto` are value helpers and always use the runtime's.
+    - `Update` advances and poses in one crossing. It poses what was read since the update before it, and a read of
+      an unchanged pose costs no crossing.
+    - `Skeleton` arrays and the key arrays of tracks a caller built are public and writable, so every use compares
+      them in full. A write is seen by the next read.
+    - A track that `GltfLoader` made counts as fixed after its first use. Replacing a channel, a track or the list
+      of tracks is still seen. A write of single values into its `Times` or `Values` can go unnoticed, so build a
+      track of your own to edit keys.
+    - A node whose parent does not stand before it is refused with `SkeletonRefusal.InvalidParent` when composed.
   - `AnimationSampler` / `AnimationPlayer` - one-shot pose sampling and a stateful single-clip player with a
     crossfade (`Play(clip, crossfade)` -> `Update(dt)` -> `GetBonePalette(buffer)`). `Play` loops the clip; `PlayOnce`
     plays it ONCE and CLAMPS the playhead at the clip duration, holding the final frame (a death / knockdown pose that
@@ -2228,7 +2243,7 @@ golden bake requires the managed renderer.
     `destination * slerp(identity, inverse(reference) * sample, w)` along the shortest arc, and translation and
     scale add `(sample - reference) * w`. The finite weight, optional `BoneMask`, and `[0, 1]` clamp follow
     `BlendInto`. A destination equal to the reference at unit weight reproduces the sample. `LayeredAnimator`'s
-    additive layers run the same code. Warmed calls allocate no managed memory.
+    additive layers compose in the same order. Warmed calls allocate no managed memory.
   - `SkeletonContract` / `ContractJoint` state a skinned body's named joints, each with its parent and whether it
     deforms the skin, the root first and each parent before its children. Construction refuses an empty table, an
     unnamed or repeated joint, a first joint with a parent, a second root and a parent declared after its child.
@@ -2277,7 +2292,7 @@ golden bake requires the managed renderer.
     a no-op). `SetBaseLocals` sets an external base (the locomotion
     crossfade) the stack composites over instead of the rest pose. Zero layers is the rest pose and a single
     full-weight unmasked Override layer is byte-identical to the single-clip path, so existing skinned rendering is
-    unchanged until a game adds a layer. Rotation blending matches the crossfade (shortest-arc `Quaternion.Slerp` +
+    unchanged until a game adds a layer. Rotation blending matches the crossfade (shortest-arc slerp +
     re-normalize). Steady-state `Update`/`GetBonePalette` allocate nothing.
   - One-shot and held actions - `LayeredAnimator.PlayAction(clip, mask, fadeIn, fadeOut, speed, mode, hold)` ->
     `ActionHandle` plays a clip as a masked action over the base: fade in, then (default `hold: false`) play through
@@ -2681,6 +2696,7 @@ an owned read-only snapshot of the non-empty names, copied when set.
 | `LocalPoseCountMismatch` | Compose pose buffer length differs from node count | `ActualCount`, `ExpectedCount` |
 | `BonePaletteCountMismatch` | Compose palette length differs from bone count | `ActualCount`, `ExpectedCount` |
 | `DuplicateNodeName` | Ambiguous non-empty name lookup | `NodeName`, `FirstNodeIndex`, `DuplicateNodeIndex` |
+| `InvalidParent` | Composing a node whose parent does not stand before it | `NodeIndex`, `ParentIndex` |
 
 `SkeletonContractArgumentException` carries `SkeletonContractRefusal` for the joint-table policy.
 

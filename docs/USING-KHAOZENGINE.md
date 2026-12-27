@@ -22307,8 +22307,8 @@ The C++ Vulkan and Metal devices keep the same promise. After a loss, submits, u
 and presents do nothing and throw nothing, fences read as signaled, and the device disposes and lets its window
 close. A `Scene3D` keeps the promise on either renderer. Once the native one sees the loss it draws nothing more,
 its frame results read empty and unloads stay quiet, while creating or loading an asset refuses. The managed one
-refuses where a frame has to create something, such as a target that grows or the retire step of `Scene3D.Begin()`
-after an unload. `DeviceLossReason` names the first call that reported the loss, such as
+refuses where a frame has to create something, such as a target that grows.
+`DeviceLossReason` names the first call that reported the loss, such as
 `VK_ERROR_DEVICE_LOST at vkQueueSubmit2`. A Vulkan map or creation, a fenced read, a timestamp and a Vulkan
 pipeline compiler read still refuse, and the Vulkan refusals name that first call too. A Metal map returns its
 memory as it was.

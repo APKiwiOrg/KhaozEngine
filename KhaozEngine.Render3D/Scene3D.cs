@@ -254,7 +254,7 @@ namespace KhaozEngine.Render3D
 
         Scene3DPassTimingsMs _passTimingsMs;
 
-        /// <summary>Per-pass CPU milliseconds from the last successful view with <see cref="EnableTiming"/> on.</summary>
+        /// <summary>Per-pass CPU milliseconds of the last successful <see cref="EnableTiming"/> view, zero on a lost native device.</summary>
         public Scene3DPassTimingsMs PassTimingsMs => _passTimingsMs;
 
         // Always-on per-frame draw counters (draw calls / instances / triangles / buffer-update bytes). Plain

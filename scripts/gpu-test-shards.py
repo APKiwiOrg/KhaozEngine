@@ -11,6 +11,8 @@ the named projects in PROJECT_SLICES, through a solution derived from the curren
 test project lands in it with no edit. Metal's `projects-1` isolates MapEditor.Tests from other test hosts
 (#1897). Vulkan's `projects-1` takes MapEditor.Tests, Game.Tests and Movement.Tests.
 Only `rest` is primary and runs the once-per-leg steps. Single-job Metal runs `projects-1` first, then `rest` with Render.Tests included.
+A dispatch with the native renderer adds one job for Metal and one per native renderer part on each
+Vulkan leg. The required-results checker verifies the combined per-leg roster.
 Every `render-N` shard runs one slice of
 KhaozEngine.Render.Tests. Each leg has its own slice table,
 because the rasterizers disagree about what is expensive (below). Within a table the slices are an
@@ -143,6 +145,21 @@ WINDOWS_VULKAN = "windows-vulkan-native"
 MANAGED_VULKAN = "managed-vulkan-native"
 # Not a leg of the matrix. The headless Windows route runs both providers per shard, so it has a plan of its own.
 HEADLESS_WINDOWS = "vulkan-headless-windows"
+
+# The native renderer suite on Vulkan is too long for one Windows job, so both systems run it in these parts, an
+# ordered first-match partition like the render slices. The names are the ones the local lane scripts use.
+NATIVE_RENDERER_PARTS = [
+    ("vulkan-1", gpu("NativeRendererSkinTests", "NativeRendererSkinMotionTests")),
+    ("vulkan-2", gpu("NativeRendererSkinned", "NativeSkinned")),
+    ("vulkan-3", gpu("NativeRendererWater", "NativeWaterVolumeImageTests")),
+    ("vulkan-4", gpu("NativeRendererOcean", "NativeRendererGround")),
+    ("vulkan-5", gpu("NativeRendererResolve", "NativeRendererAtmosphere", "NativeRendererAmbientOcclusion",
+                     "NativeRendererMotion")),
+    ("vulkan-6", gpu("NativeRendererInterior", "NativeRendererHighlight", "NativeRendererCharacter",
+                     "NativeRendererProp", "NativeRendererDrawCount")),
+    ("vulkan-8", gpu("NativeRendererFoliage", "Foliage")),
+    ("vulkan-7", []),
+]
 
 # Both tables are keyed by leg, because the Vulkan legs share a backend and need different plans.
 RENDER_SLICES = {
@@ -309,19 +326,22 @@ def rule_text(op, value):
     return f"FullyQualifiedName{op}{value}"
 
 
+def partition_terms(slices, index):
+    """The filter terms of one entry of an ordered first-match partition."""
+    rules = slices[index][1]
+    own = ["(" + "|".join(rule_text(op, value) for op, value in rules) + ")"] if rules else []
+    return own + [rule_text(NEGATE[op], value) for _, earlier in slices[:index] for op, value in earlier]
+
+
 def slice_filter(backend, name):
     slices = render_slices(backend)
     index = slice_index(backend, name)
     rules = slices[index][1]
-    earlier = [rule for _, slice_rules in slices[:index] for rule in slice_rules]
     if index < len(slices) - 1 and not rules:
         fail(f"{backend} slice {name} has no rules and is not the last slice, so it would match nothing")
     if index == len(slices) - 1 and rules:
         fail(f"{backend} slice {name} is the last slice and has rules, so a test no slice names would run nowhere")
-    parts = []
-    if rules:
-        parts.append("(" + "|".join(rule_text(op, value) for op, value in rules) + ")")
-    parts.extend(rule_text(NEGATE[op], value) for op, value in earlier)
+    parts = partition_terms(slices, index)
     # This separately approved unit never belongs to a default partition, even without Category filtering.
     parts.append(rule_text("!=", COVERAGE_COST_METHOD))
     return "&".join(parts)
@@ -438,6 +458,13 @@ def planned_event():
     return plan_for
 
 
+def brings_library(entry):
+    """Whether an entry runs the candidate library its own setup fetches, rather than the verified host stage."""
+    if entry.get("nativeRenderer"):
+        return entry["vulkanEvidence"] or entry["metalEvidence"]
+    return entry["metalEvidence"] and entry["provider"] == "candidate"
+
+
 def cmd_expand(_args):
     """Turn the selected legs (JSON array on stdin) into matrix entries, one per shard where sharded."""
     legs = json.load(sys.stdin)
@@ -455,17 +482,18 @@ def cmd_expand(_args):
     if bake and {selection, metal_selection} != {"stock"}:
         fail("Golden bakes come from the stock provider")
     entries, summaries, sync = [], [], []
-    native_renderers = []
+    native_renderers, native_sharded = [], []
     rids = []
     for leg in legs:
         leg = dict(leg, leg=leg.get("leg", leg["backend"]))
         # Goldens come from the Linux leg, so a bake leaves out the legs that only verify them.
         if not runs_on(leg, event) or bake and leg["leg"] in (WINDOWS_VULKAN, MANAGED_VULKAN):
             continue
-        if renderer != "native" and leg.get("rid") and leg["rid"] not in rids:
-            rids.append(leg["rid"])
         vulkan = leg["leg"] == LINUX_VULKAN
         windows_vulkan = leg["leg"] == WINDOWS_VULKAN
+        # The Linux and Metal native renderer entries bring their own library, the Windows ones load the host stage.
+        if (renderer != "native" or windows_vulkan) and leg.get("rid") and leg["rid"] not in rids:
+            rids.append(leg["rid"])
         metal = leg["backend"] == "metal-native" and leg.get("runner") == "macos-26"
         # A leg that pins the 3D renderer shares its backend with another leg, so its jobs carry the pin's name.
         pinned = f"-{leg['renderer']}-renderer" if leg.get("renderer") else ""
@@ -474,10 +502,17 @@ def cmd_expand(_args):
             continue
         full = full_suite_trigger(leg, event)
         leg = dict(leg, full=full, testFilter=render_filter or (FULL_FILTER if full else GOLDEN_FILTER))
-        if renderer != "managed" and (vulkan or metal):
-            native_renderers.append(dict(leg, provider="candidate", vulkanEvidence=vulkan, metalEvidence=metal,
-                                         providerSuffix="-native-renderer", nativeRenderer=True, shard="",
-                                         primary="", nativeContracts=False))
+        if renderer != "managed" and (vulkan or windows_vulkan or metal):
+            entry = dict(leg, provider="stock" if windows_vulkan else "candidate", vulkanEvidence=vulkan,
+                         metalEvidence=metal, providerSuffix="-native-renderer", nativeRenderer=True,
+                         primary="", nativeContracts=False)
+            if not metal:
+                # The roster asserts an armed layer on every C++ Vulkan device, whatever the leg's managed tier is.
+                entry["vulkanValidation"] = "strict"
+            parts = [""] if metal else [name for name, _ in NATIVE_RENDERER_PARTS]
+            native_renderers.extend(dict(entry, shard=part) for part in parts)
+            if not metal:
+                native_sharded.append({key: leg[key] for key in ("leg", "os", "backend")})
         if renderer == "native":
             continue
         mode = selection if vulkan or windows_vulkan else metal_selection if metal else "stock" if pinned else ""
@@ -512,7 +547,7 @@ def cmd_expand(_args):
                     nativeContracts=vulkan and provider == "candidate" and shard == REST,
                     metalWindowContracts=window_contracts and shard == "render-2")))
     if renderer != "managed" and not native_renderers:
-        fail("Select the Vulkan or Metal leg to run native renderer tests")
+        fail("Select a Vulkan or Metal leg to run native renderer tests")
     entries.extend(native_renderers)
     if not entries:
         fail(f"no selected leg runs on {'a golden bake' if bake else event}")
@@ -523,12 +558,13 @@ def cmd_expand(_args):
             systems.add(entry["os"])
     print(f"matrix={json.dumps({'include': entries}, separators=(',', ':'))}")
     print(f"sharded={json.dumps(summaries, separators=(',', ':'))}")
+    print(f"native-sharded={json.dumps(native_sharded, separators=(',', ':'))}")
     print(f"sync={json.dumps(sync, separators=(',', ':'))}")
     print(f"physics-rids={json.dumps(rids, separators=(',', ':'))}")
     # The C++ backends need the gpu domain, which only a verified Product CI library has. Paired Metal has its own.
     gpu_rids = [rid for rid in rids if any(
-        entry.get("rid") == rid and not entry.get("nativeRenderer")
-        and not (entry["metalEvidence"] and entry["provider"] == "candidate") for entry in entries)]
+        entry.get("rid") == rid and not brings_library(entry)
+        for entry in entries)]
     print(f"gpu-rids={json.dumps(gpu_rids, separators=(',', ':'))}")
     candidate = any(entry["provider"] == "candidate" and entry["leg"] == LINUX_VULKAN for entry in entries)
     print(f"candidate={'true' if candidate else 'false'}")
@@ -821,8 +857,15 @@ def cmd_comparison_filter(args):
     print(f"({selection})&VulkanFixture!=Required&{MANAGED_RENDERER}")
 
 
+def native_renderer_part(name):
+    """The Vulkan part that runs one native renderer case."""
+    method = name.split("(", 1)[0]
+    return next(part for part, rules in NATIVE_RENDERER_PARTS
+                if not rules or any(rule_matches(op, value, method) for op, value in rules))
+
+
 def cmd_native_renderer_filter(args):
-    [backend] = args
+    backend, *part = args
     if backend not in ("metal-native", "vulkan-native"):
         fail(f"no native renderer tests for {backend}")
     headless = ("PairedPixelComparisonTests", "NativeRendererGoldenFamilyTests", "NativeRendererRefusalTests",
@@ -836,6 +879,12 @@ def cmd_native_renderer_filter(args):
     else:
         selection = (f"({selection})&FullyQualifiedName!~NativeSceneRendererTests.Metal"
                      "&FullyQualifiedName!~NativeSceneRendererTests.WarmMetal")
+    if part:
+        names = [name for name, _ in NATIVE_RENDERER_PARTS]
+        if backend != "vulkan-native" or len(part) != 1 or part[0] not in names:
+            fail(f"no native renderer part {' '.join(part)} on {backend}")
+        terms = partition_terms(NATIVE_RENDERER_PARTS, names.index(part[0]))
+        selection = "&".join((*terms, f"({selection})"))
     print(selection)
 
 

@@ -54,7 +54,8 @@ public static class SlangcResolver
         Func<string, string>? versionProbe,
         string? hostRid,
         TimeSpan lockTimeout,
-        TimeSpan? probeTimeout = null)
+        TimeSpan? probeTimeout = null,
+        TimeSpan? moveTimeout = null)
     {
         var probe = versionProbe ?? (slangc => ProbeVersion(slangc, probeTimeout ?? VersionProbeTimeout));
         if (!string.IsNullOrEmpty(slangcOverride))
@@ -74,7 +75,7 @@ public static class SlangcResolver
         var executable = ExecutablePath(folder, asset);
         // Only the lock holder moves a cache folder, and only after finding no executable, so a seen one stays put.
         if (!File.Exists(executable))
-            Install(pins, hostRid, asset, cacheRoot, folder, handler, probe, lockTimeout);
+            Install(pins, hostRid, asset, cacheRoot, folder, handler, probe, lockTimeout, moveTimeout ?? HeldFolder.DefaultTimeout);
         return new ResolvedSlangc(executable, asset.Sha256);
     }
 
@@ -86,7 +87,8 @@ public static class SlangcResolver
         string folder,
         HttpMessageHandler? handler,
         Func<string, string> probe,
-        TimeSpan lockTimeout)
+        TimeSpan lockTimeout,
+        TimeSpan moveTimeout)
     {
         var staging = Path.Combine(cacheRoot, $".staging-{Guid.NewGuid():N}");
         var archive = Path.Combine(staging, "slang.tar.gz");
@@ -111,12 +113,24 @@ public static class SlangcResolver
                     stagedExecutable,
                     File.GetUnixFileMode(stagedExecutable) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
             RequireVersion(pins, stagedExecutable, probe);
-            Publish(cacheRoot, extracted, folder, asset, Path.Combine(staging, "stale"), lockTimeout);
+            Publish(cacheRoot, extracted, folder, asset, Path.Combine(staging, "stale"), lockTimeout, moveTimeout);
         }
         finally
         {
+            DeleteStaging(staging);
+        }
+    }
+
+    private static void DeleteStaging(string staging)
+    {
+        try
+        {
             if (Directory.Exists(staging))
                 Directory.Delete(staging, recursive: true);
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            // A file still held on Windows must neither fail a finished install nor replace the refusal on its way out.
         }
     }
 
@@ -180,15 +194,16 @@ public static class SlangcResolver
         => Path.Combine(folder, asset.Executable.Replace('/', Path.DirectorySeparatorChar));
 
     // Directory.Move is a rename on one volume, so a reader only ever sees a missing folder or a complete one.
-    private static void Publish(string cacheRoot, string extracted, string folder, SlangcAsset asset, string stale, TimeSpan lockTimeout)
+    private static void Publish(
+        string cacheRoot, string extracted, string folder, SlangcAsset asset, string stale, TimeSpan lockTimeout, TimeSpan moveTimeout)
     {
         using var publishLock = SlangcCacheLock.Acquire(cacheRoot, lockTimeout);
         if (File.Exists(ExecutablePath(folder, asset)))
             return;
         if (Directory.Exists(folder))
-            Directory.Move(folder, stale);
+            HeldFolder.Move(folder, stale, moveTimeout);
         Directory.CreateDirectory(Path.GetDirectoryName(folder)!);
-        Directory.Move(extracted, folder);
+        HeldFolder.Move(extracted, folder, moveTimeout);
     }
 
     private static void RequireVersion(SlangcPins pins, string slangc, Func<string, string> probe)

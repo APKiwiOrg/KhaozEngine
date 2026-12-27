@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
@@ -7,28 +6,13 @@ using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
-using Xunit.Abstractions;
 using Feature = KhaozEngine.Render3D.NativeRendererFeature;
 
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("GraphicsBackendGlobalState")]
-public sealed class NativeRendererRosterTests(ITestOutputHelper output)
+public sealed class NativeRendererRosterTests
 {
-    static readonly Dictionary<string, NativeRendererFeature> SceneFeatures = new()
-    {
-        [nameof(GoldenSnapshotTests.Golden3D_AlphaOverlap)] = Feature.DisplayBillboards,
-        [nameof(GoldenSnapshotTests.Golden3D_Beam_DepthInterleaved)] = Feature.Beams,
-        [nameof(GoldenSnapshotTests.Golden3D_Bloom)] = Feature.DisplayBillboards,
-        [nameof(GoldenSnapshotTests.Golden3D_FilledOverlay)] = Feature.DisplayFills,
-        [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Particles,
-        [nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook)] = Feature.Particles,
-        [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
-        [nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved)] = Feature.TexturedBillboards,
-    };
-
-    public static IEnumerable<object[]> UnportedScenes => SceneFeatures.Keys.Select(name => new object[] { name });
-
     [Fact]
     public void EveryGoldenSnapshot3DSceneHasANativeRow()
     {
@@ -37,10 +21,14 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 && !method.Name.StartsWith("Golden2D_", StringComparison.Ordinal))
             .Select(method => method.Name);
         Assert.Equal(golden3d.Order(StringComparer.Ordinal),
-            SceneFeatures.Keys.Concat(NativeRendererFirstFrameTests.P1Scenes)
+            NativeRendererFirstFrameTests.P1Scenes
                 .Concat(NativeRendererOutputTests.GoldenScenes)
                 .Concat(NativeRendererAtmosphereTests.SkySnapshotScenes)
                 .Concat(NativeRendererDecalTests.SnapshotScenes)
+                .Append(NativeRendererDebugEffectsTests.FillFixture)
+                .Concat(NativeRendererVertexEffectsTests.Goldens)
+                .Concat(NativeRendererParticleTests.Goldens)
+                .Append(NativeRendererTextureEffectsTests.TexturedGolden)
                 .Append(NativeRendererScreenEffectsTests.DistortionFixture)
                 .Append(NativeRendererMaterialTests.NormalFixture)
                 .Append(NativeRendererWaterTests.SnapshotFixture)
@@ -52,26 +40,10 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [Trait("NativeRendererGpu", "Required")]
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
-    [MemberData(nameof(UnportedScenes))]
-    public void UnportedSceneRefusesItsFirstRecord(string name)
-    {
-        var scene = new GoldenSnapshotTests(output)
-        {
-            VerifyFirstRecord = (width, height, setup, draw, shadows) =>
-            {
-                VerifyRefusal(width, height, (fixture, _) => setup(fixture), draw, shadows, SceneFeatures[name]);
-                throw new NativeGoldenCapture.Verified();
-            },
-        };
-        Assert.Throws<NativeGoldenCapture.Verified>(() => NativeGoldenCapture.Run(scene, name, alternate: false));
-    }
-
-    [Trait("NativeRendererGpu", "Required")]
-    [Trait("GpuCandidate", "Required")]
-    [NativeRendererCandidateTheory]
     [InlineData("model")]
     [InlineData("bounded water")]
     [InlineData("silhouette")]
+    [InlineData("overlay")]
     [InlineData("outline")]
     [InlineData("skinned outline")]
     public void AssetGapRefusesItsFirstRecord(string drawnAs)
@@ -88,11 +60,13 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             if (drawnAs == "bounded water")
                 scene.LoadWaterDomain(mesh, WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]));
             skin = scene.LoadSkinnedMesh(tube, atlas);
+            scene.UnloadTexture(atlas);
         }, (scene, _) =>
         {
             if (drawnAs == "model") scene.Draw(mesh, Matrix4x4.Identity);
             else if (drawnAs == "bounded water") scene.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
             else if (drawnAs == "silhouette") scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .1f);
+            else if (drawnAs == "overlay") scene.DrawOverlayMesh(mesh, Matrix4x4.Identity);
             else if (drawnAs == "outline") scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
             else scene.DrawSkinnedOutline(skin, tube.RestPose, Matrix4x4.Identity, Color.White, 2f);
         }, shadows: null, Feature.Texture);

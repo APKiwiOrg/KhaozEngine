@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
@@ -60,13 +61,13 @@ namespace KhaozEngine.Tests.Gpu
         {
             // The stars do not depend on the camera, so any still frame is the reference for every frame.
             byte[] reference;
-            using (var still = new TemporalFixture(W, H, s => Stage(s, AntiAliasing.Off, sky: false)))
+            using (var still = new TemporalFixture(W, H, s => Stage(s, AntiAliasing.Off, sky: false), renderer: RendererKind.Managed))
                 reference = still.Frame(Turn);
 
             var region = new PixelRect(2, 2, W - 2, H - 2);
             var flips = new FlipCounter(W, H, region);
             byte[] last = Array.Empty<byte>(), before = Array.Empty<byte>();
-            using (var fx = new TemporalFixture(W, H, s => Stage(s, AntiAliasing.Temporal, sky: false)))
+            using (var fx = new TemporalFixture(W, H, s => Stage(s, AntiAliasing.Temporal, sky: false), renderer: RendererKind.Managed))
             {
                 fx.Frames(Warm, Turn);
                 for (int i = 0; i < Measured; i++)
@@ -104,13 +105,13 @@ namespace KhaozEngine.Tests.Gpu
         {
             const int last = Warm + Measured;
             byte[] reference;
-            using (var still = new TemporalFixture(W, H, s => Stage(s, AntiAliasing.Off, sky: true)))
+            using (var still = new TemporalFixture(W, H, s => Stage(s, AntiAliasing.Off, sky: true), renderer: RendererKind.Managed))
             {
                 still.SkipFrames(last);
                 reference = still.Frame(Turn);
             }
             byte[] taa;
-            using (var fx = new TemporalFixture(W, H, s => Stage(s, AntiAliasing.Temporal, sky: true)))
+            using (var fx = new TemporalFixture(W, H, s => Stage(s, AntiAliasing.Temporal, sky: true), renderer: RendererKind.Managed))
             {
                 fx.Frames(last, Turn);
                 taa = fx.Frame(Turn);

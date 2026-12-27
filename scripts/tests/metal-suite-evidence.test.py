@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import runpy
 import struct
 import subprocess
 import sys
@@ -14,7 +15,7 @@ import xml.etree.ElementTree as ET
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 from gpu_suite_stage import abi_version, check_loaded
-from metal_suite_receipt import attach_unsupported_proofs, candidate_failures, candidate_filter, receipt
+from metal_suite_receipt import ROSTER, attach_unsupported_proofs, candidate_failures, candidate_filter, receipt
 from packed_gpu_gate_workflows import EXECUTE, Call, Context, Dispatch, Document
 from vulkan_suite_results import TRX
 
@@ -142,6 +143,12 @@ class StageTests(unittest.TestCase):
                                   ("KE_METAL_WINDOW_FIXTURE_LIBRARY", "libkhaoz_gpu_window_fixture.dylib")):
             self.assertIn(f"${{{{ runner.temp }}}}/metal-window-fixture/{library}", upload)
             self.assertIn(f"{variable}: ${{{{ runner.temp }}}}/metal-window-fixture/{library}", run)
+
+        required = runpy.run_path(str(repo / "native/scripts/check-required-tests.py"))["REQUIRED"]
+        for roster, suite in (("window_qualification", "managed-metal-window-qualification"),
+                              ("window_capture", "managed-metal-window-capture")):
+            self.assertIn(f"run_contracts {roster} {suite} ", run)
+            self.assertEqual({case.split("(")[0] for case in required[suite]}, set(ROSTER[roster]))
 
     def test_verified_candidate_builds_when_the_independent_host_stage_is_missing(self):
         repo = Path(__file__).resolve().parents[2]
@@ -290,7 +297,8 @@ class ReceiptTests(unittest.TestCase):
     def replay(self, scope, cases, *, provider="candidate", sink=True, case_devices=True, case_tier="Debug", case_type=None,
                case_sink=True, device_free=False, case_class="MTLDebugDevice", diagnostic_recording="full",
                tier="push", recorded_fault=False, provider_diagnostics=True, recording_failed=False,
-               outcome="Passed", contract=None, sample_mask=1, boundary=None, shared_device=False):
+               outcome="Passed", contract=None, sample_mask=1, boundary=None, shared_device=False,
+               timestamps=None, skipped=()):
         provider_name, default_case_type, device_category = {
             "candidate": ("CppMetalProvider", "CppMetalDevice", "CppMetalDevice"),
             "control": ("MetalBackendProvider", "MetalGpuDevice", "MetalGpuDevice"),
@@ -330,10 +338,14 @@ class ReceiptTests(unittest.TestCase):
                 ET.SubElement(unit, TRX + "TestMethod", className=class_name, name=name,
                               codeBase=str(results / f"{self.assembly}.dll"))
                 result = ET.SubElement(trx, TRX + "UnitTestResult", testId=case_id, testName=case,
-                                       executionId=f"execution-{number}", outcome=outcome)
+                                       executionId=f"execution-{number}",
+                                       outcome="NotExecuted" if method in skipped else outcome)
+                if method in skipped:
+                    continue
                 output = ET.SubElement(result, TRX + "Output")
                 open_id = f"open-{0 if shared_device else number}"
-                devices = [{**proof, "openEvent": open_id, "openFault": None, "sampleMask": sample_mask}] if case_devices and not device_free else []
+                devices = [{**proof, "openEvent": open_id, "openFault": None, "sampleMask": sample_mask,
+                            "timestamps": timestamps}] if case_devices and not device_free else []
                 marker = {"sink": case_sink, "validationEvent": f"case-{number}", "devices": devices}
                 if devices:
                     if provider_diagnostics and (not shared_device or number == 0):
@@ -506,13 +518,29 @@ class ReceiptTests(unittest.TestCase):
         self.assertIn(key, map(tuple, missing["missing"]))
         self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
 
-    def test_candidate_render_shard_requires_the_timestamp_admission_check(self):
-        timestamp = ("MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission", "")
-        present = self.replay("render-2", [(self.live, ""), timestamp])
+    def test_candidate_render_shard_requires_the_named_refusal_checks(self):
+        checks = [
+            ("MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission", ""),
+            ("MetalCandidateRefusalTests.AConsumerDisposingTheSharedSamplersLeavesTheDeviceTheOwner", ""),
+        ]
+        present = self.replay("render-2", [(self.live, ""), *checks])
         missing = self.replay("render-2", [(self.live, "")])
         self.assertFalse(any(missing["census"].values()))
-        self.assertEqual({(self.assembly, "KhaozEngine.Tests.Gpu." + timestamp[0])},
+        self.assertEqual({(self.assembly, "KhaozEngine.Tests.Gpu." + method) for method, _ in checks},
                          set(map(tuple, missing["missing"])) - set(map(tuple, present["missing"])))
+
+    def test_a_timestamp_skip_needs_devices_without_timestamps(self):
+        timestamp = "MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted"
+        other = "MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity"
+        refused = {"REQUIRED_METAL_ORACLE_MISSING", "UNPROVEN_CANDIDATE_SKIP"}
+        for skipped, options, expected in ((timestamp, {"timestamps": False}, set()),
+                                           (timestamp, {"timestamps": True}, refused),
+                                           (timestamp, {"timestamps": None}, refused),
+                                           (other, {"timestamps": False}, refused)):
+            with self.subTest(skipped=skipped, options=options):
+                result = self.replay("focused", [(self.live, ""), (skipped, "")], skipped=[skipped], **options)
+                self.assertEqual(expected, set(result["problems"]))
+                self.assertEqual(["KhaozEngine.Tests.Gpu." + skipped], [row["test"] for row in result["skipped"]])
 
     def test_dropping_a_candidate_storage_dependency_row_fails_the_receipt(self):
         method = "BundledComputeGpuTests.DependentStorageDispatchesPreserveEarlierReadsAndWrites"

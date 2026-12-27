@@ -34,7 +34,8 @@ namespace KhaozEngine.Tests.Gpu
         public void FlippingTheEntryAndThePresetKeepsDeviceMemoryFlat()
         {
             var stage = new FrontStage(W, H, 4.5f);
-            using var fx = new TemporalFixture(W, H, s => stage.Setup(s, AntiAliasing.Temporal));
+            using var fx = new TemporalFixture(W, H, s => stage.Setup(s, AntiAliasing.Temporal),
+                renderer: RendererKind.Managed);
             Scene3D scene = fx.Scene;
             var memory = fx.Device as IGpuResourceMemoryDiagnostics;
             output.WriteLine($"{fx.Device.Backend} on {fx.Device.Capabilities.DeviceName}, {W}x{H}, {Cycles} cycles of "
@@ -128,6 +129,9 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(0, scene.TemporalEntryPendingRetirementsForTests);
             Assert.True(released.TextureBytes + payload <= held.TextureBytes);
             if (fixture.Device is VulkanGpuDevice) AssertNativeRelease(replaced);
+            // Each replaced target is large enough to own its device memory, so releasing them returns allocations.
+            if (fixture.Device.Backend == GpuBackendKind.VulkanNative)
+                Assert.True(released.NativeAllocations < held.NativeAllocations);
             output.WriteLine($"off transition replaced {string.Join(", ", replaced.Select(target => $"{target.Name} "
                 + $"{target.Texture.Format} {target.Texture.Width}x{target.Texture.Height}"))}, {payload} bytes");
             output.WriteLine($"held {held}, released {released}");

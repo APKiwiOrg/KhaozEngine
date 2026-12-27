@@ -124,13 +124,11 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(fallback, context.Backend);
         }
 
-        /// <summary>
-        /// A provider that creates a device successfully and hands back one belonging to a DIFFERENT backend.
-        /// </summary>
+        /// <summary>A provider that returns a device from a different backend fails adoption.</summary>
         [Fact]
         public void CreateForWindow_SurfacesAMismatchedAdoptedDevice_RatherThanFallingBack()
         {
-            var device = new RecordingGpuDevice(GpuBackendKind.Direct3D11);
+            var device = new RecordingGpuDevice(GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS()));
             var provider = new FakeBackendProvider(NativeKind) { Supported = true, Device = device };
 
             using (new EnvScope(GpuBackendSelector.EnvVarName, null))

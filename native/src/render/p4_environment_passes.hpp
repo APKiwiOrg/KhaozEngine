@@ -11,7 +11,7 @@ inline constexpr std::array atmosphere_sky_view_target{recording_target{std::str
 
 class atmosphere_pass final : public recording_pass {
   public:
-    atmosphere_pass() : recording_pass(recording_slot::frame_begin) {}
+    atmosphere_pass() : recording_pass(recording_slot::frame_begin, timing_group::transparents) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -59,7 +59,7 @@ class atmosphere_pass final : public recording_pass {
 class sky_background_pass final : public recording_pass {
   public:
     explicit sky_background_pass(background_stage stage)
-        : recording_pass(recording_slot::after_opaque), stage_(stage) {}
+        : recording_pass(recording_slot::after_opaque, timing_group::transparents), stage_(stage) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

@@ -9,7 +9,7 @@ namespace khaoz::render {
 // Draws the queued inverted hulls into the model targets, behind whatever geometry is nearer.
 class silhouette_pass final : public recording_pass {
   public:
-    silhouette_pass() : recording_pass(recording_slot::after_opaque) {}
+    silhouette_pass() : recording_pass(recording_slot::after_opaque, timing_group::transparents) {}
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

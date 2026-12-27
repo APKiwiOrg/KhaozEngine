@@ -31,6 +31,7 @@ WSI = "vulkan-window-system-probe"
 MINIMUM = "metal-packed-macos-15"
 WINDOWS = "vulkan-headless-windows"
 ARM = "vulkan-headless-linux-arm64"
+STOCK_METAL = "metal-native"
 WINDOWS_RUNNER = "windows-latest"
 RUNNERS = {"linux-x64":"ubuntu-24.04", "win-x64":WINDOWS_RUNNER, "linux-arm64":"ubuntu-26.04-arm", "osx-arm64":"macos-15"}
 WINDOWS_JOBS = {"win-x64": ("windows-2025", "win32-lavapipe win32-swiftshader"),
@@ -53,7 +54,7 @@ class Campaign:
         self.runs = {}
         self.downloads = {}
         self.jobs = 0
-        for number, route in enumerate(("product", "all", PACKED, ARM, WINDOWS, MINIMUM, WSI), 1):
+        for number, route in enumerate(("product", "all", PACKED, ARM, WINDOWS, MINIMUM, WSI, STOCK_METAL), 1):
             workflow = "product-ci" if route == "product" else "cross-platform-gpu"
             info = dict(id=number, path=f".github/workflows/{workflow}.yml", repository=dict(full_name=REPO),
                         event="workflow_dispatch", head_sha=self.source["commit"], head_branch=self.branch,
@@ -62,6 +63,7 @@ class Campaign:
         self.product()
         self.distribution(test)
         self.matrix()
+        self.stock_metal()
         for route, rid in ((ARM, "linux-arm64"), (WINDOWS, "win-x64"), (PACKED, "win-x64")):
             self.headless(route, rid)
         self.physical()
@@ -278,6 +280,7 @@ class Campaign:
                         uploads.append(report)
                     self.job("all", job, steps, [name, *uploads], runner)
                 self.job("all", f"{os} / {leg} / full suite")
+            self.native_renderer(folder, backend, f"{os} / {backend}", runner)
         leg = "windows-vulkan-native"
         for scope in WINDOWS_VULKAN_SCOPES:
             name, report = f"vulkan-suite-{leg}-{scope}", f"shard-report-{leg}-{scope}"
@@ -288,6 +291,31 @@ class Campaign:
                      ["Run test suite", "Validate the Vulkan suite receipt", "Record the shard report"],
                      [report, name], WINDOWS_RUNNER)
         self.job("all", f"{WINDOWS_RUNNER} / vulkan-native / full suite")
+        self.native_renderer(folder, leg, f"{WINDOWS_RUNNER} / vulkan-native", WINDOWS_RUNNER)
+
+    def native_renderer(self, folder, leg, base, runner):
+        parts = [""] if leg == STOCK_METAL else [part for part, _ in samples.SHARDS["NATIVE_RENDERER_PARTS"]]
+        for part in parts:
+            name = f"native-renderer-tests-{leg}" + (part and f"-{part}")
+            receipt = f"native-renderer-{leg.removeprefix('windows-')}.trx"
+            samples.native_trx(folder / name / receipt, f"{leg}-renderer", part)
+            self.job("all", f"{base}-native-renderer" + (part and f" / {part}"), ["Run test suite"], [name], runner)
+        if parts != [""]:
+            self.job("all", f"{base}-native-renderer / receipt")
+
+    def stock_metal(self):
+        folder = self.root / STOCK_METAL
+        self.job(STOCK_METAL, "select legs", ["Record the stock Metal suite"])
+        for scope in ("rest", "projects-1", "render-1", "render-2"):
+            name, report = f"shard-trx-metal-native-{scope}", f"shard-report-metal-native-{scope}"
+            samples.plain(folder / name)
+            samples.shard(folder / name, folder / report / f"metal-native-{scope}.json", "metal-native", scope)
+            steps = ["Run test suite", "Record the shard report"]
+            if scope == "render-2":
+                samples.window_contracts(folder / name / "metal-window-contracts")
+                steps.append("Test: Metal Cocoa window contracts")
+            self.job(STOCK_METAL, "macos-26 / metal-native / " + scope, steps, [report, name], "macos-26")
+        self.job(STOCK_METAL, "macos-26 / metal-native / full suite")
 
     def headless(self, route, rid):
         folder = self.root / route

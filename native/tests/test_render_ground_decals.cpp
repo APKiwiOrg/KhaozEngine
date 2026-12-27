@@ -75,8 +75,8 @@ TEST_SUITE("RenderGroundDecals") {
         auto packet = valid;
         packet.settings.quality = KHAOZ_RENDER_DECAL_REDUCED;
         CHECK(packet.refusal() == 0);
-        packet.required.bits |= feature_bit(KHAOZ_RENDER_FEATURE_PARTICLES);
-        CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_PARTICLES);
+        packet.required.bits |= feature_bit(KHAOZ_RENDER_FEATURE_RESERVED_1);
+        CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_RESERVED_1);
 
         for (const uint32_t quality : {0U, 3U}) {
             packet = valid;

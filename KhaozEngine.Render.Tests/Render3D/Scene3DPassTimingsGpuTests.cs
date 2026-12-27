@@ -86,7 +86,7 @@ namespace KhaozEngine.Tests.Render3D
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs) { EnableTiming = true };
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed) { EnableTiming = true };
             scene.Post.Water.WaveSource = WaterWaveSource.FftOcean;
             using IGpuCommandList cl = f.CreateCommandList();
 
@@ -137,7 +137,7 @@ namespace KhaozEngine.Tests.Render3D
 
             scene.Begin();
             scene.DrawWater(new WaterPlane(centerX: 0f, surfaceY: 0f, centerZ: 0f, halfExtentX: 400f));
-            scene.PrepareFrame();
+            scene.PrepareFrame(W, H);
             cl.Begin();
             scene.RenderInternal(cl, W, H, finalFB);
             cl.End();
@@ -169,7 +169,7 @@ namespace KhaozEngine.Tests.Render3D
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs) { EnableTiming = true };
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed) { EnableTiming = true };
             scene.Post.Water.WaveSource = WaterWaveSource.FftOcean;
             using IGpuCommandList cl = f.CreateCommandList();
 
@@ -224,7 +224,7 @@ namespace KhaozEngine.Tests.Render3D
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             scene.Post.Water.WaveSource = WaterWaveSource.FftOcean;
             using IGpuCommandList cl = f.CreateCommandList();
 
@@ -270,7 +270,7 @@ namespace KhaozEngine.Tests.Render3D
         static void Render(IGpuDevice gd, IGpuCommandList cl, Scene3D scene, IGpuFramebuffer target, int w, int h)
         {
             scene.Begin();
-            scene.PrepareFrame();
+            scene.PrepareFrame(w, h);
             cl.Begin();
             scene.RenderInternal(cl, w, h, target);
             cl.End();

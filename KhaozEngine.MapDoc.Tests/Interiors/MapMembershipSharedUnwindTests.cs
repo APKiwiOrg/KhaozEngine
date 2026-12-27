@@ -58,7 +58,7 @@ public sealed class MapMembershipSharedUnwindTests
     public void CancellationBeforeCachePublication_RemovesOnlyTheIncompleteEntry()
     {
         using var a = MapMembershipIntervalFixtures.Create("plain");
-        using var b = MapMembershipIntervalFixtures.Create("plain");
+        using var b = MapMembershipIntervalFixtures.Create("long");
         var firstScene = NativeSceneFixtures.Open(a, false).Acquire(MapMembershipIntervalTests.Scope()).Scene!;
         var secondScene = NativeSceneFixtures.Open(b, false).Acquire(MapMembershipIntervalTests.Scope()).Scene!;
         var admission = new MapSceneAdmission(new());

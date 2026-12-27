@@ -18,17 +18,22 @@ SEL driver_selector(SEL selector) {
     return sel_registerName((std::string("witnessed_") + sel_getName(selector)).c_str());
 }
 
-uint32_t intercept(Class witness, Class driver, Protocol* commands, BOOL required) {
+struct encoder_classes {
+    Class driver;
+    Class witness;
+};
+
+uint32_t intercept(encoder_classes encoder, Protocol* commands, BOOL required) {
     unsigned int count{};
     auto* methods = protocol_copyMethodDescriptionList(commands, required, YES, &count);
     uint32_t intercepted{};
     for (unsigned int i = 0; i < count; ++i) {
-        const auto method = class_getInstanceMethod(driver, methods[i].name);
+        const auto method = class_getInstanceMethod(encoder.driver, methods[i].name);
         if (method == nullptr)
             continue;
         const auto* types = method_getTypeEncoding(method);
-        class_addMethod(witness, driver_selector(methods[i].name), method_getImplementation(method), types);
-        class_addMethod(witness, methods[i].name, _objc_msgForward, types);
+        class_addMethod(encoder.witness, driver_selector(methods[i].name), method_getImplementation(method), types);
+        class_addMethod(encoder.witness, methods[i].name, _objc_msgForward, types);
         ++intercepted;
     }
     free(methods);
@@ -49,7 +54,8 @@ metal_command_witness::metal_command_witness(MTL::CommandEncoder& encoder) : enc
     Protocol* const commands = [object conformsToProtocol:@protocol(MTLRenderCommandEncoder)]
                                    ? @protocol(MTLRenderCommandEncoder)
                                    : @protocol(MTLComputeCommandEncoder);
-    REQUIRE(intercept(witness, driver, commands, YES) + intercept(witness, driver, commands, NO) != 0);
+    const encoder_classes classes{.driver = driver, .witness = witness};
+    REQUIRE(intercept(classes, commands, YES) + intercept(classes, commands, NO) != 0);
 
     // A driver method can send the encoder another command, which the recorder did not record.
     auto* const recorded = &commands_;
@@ -61,7 +67,7 @@ metal_command_witness::metal_command_witness(MTL::CommandEncoder& encoder) : enc
       [command invokeWithTarget:self];
       --depth;
     });
-    forward_ = reinterpret_cast<void*>(forward);
+    forward_ = forward;
     class_addMethod(witness, @selector(forwardInvocation:), forward, "v@:@");
     objc_registerClassPair(witness);
     object_setClass(object, witness);
@@ -72,7 +78,7 @@ metal_command_witness::~metal_command_witness() {
     const Class witness = object_getClass(object);
     object_setClass(object, (__bridge Class)driver_class_);
     objc_disposeClassPair(witness);
-    imp_removeBlock(reinterpret_cast<IMP>(forward_));
+    imp_removeBlock(forward_);
 }
 
 } // namespace khaoz::gpu::test

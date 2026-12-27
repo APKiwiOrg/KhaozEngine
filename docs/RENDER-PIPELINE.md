@@ -13,6 +13,12 @@ supported native features, post filter order, grade fallback and frame lifecycle
 [native packet contract](../native/README.md#render-domain) covers the wire layouts, recording
 order and diagnostics.
 
+A native `Scene3D` owns its CPU submission state, native renderer and retirement queue. Its loads
+and admitted uploads publish GPU assets to the native renderer. Standalone retirement creates its
+command list and fence when it submits its first batch. The preview host allocates its own offscreen
+output. Native equipment coverage reports `UnsupportedAdapter` before allocating carry resources or
+staging equipment. The ordinary skinned host still draws.
+
 The flow below describes the managed renderer. The native renderer draws water planes with procedural
 waves or the FFT ocean, on either grid, at the same point of the frame, after the ground decals and before the scene color
 resolve. It reads bound optics fields and the bathymetry, lights the water column with the same colour copy, dims the
@@ -391,6 +397,33 @@ visibility 1. A committed shadow layout replacement invalidates and retires ever
 set before retiring the old atlas graph. Failed replacements preserve the current sets. Preparation borrows
 the current resources again, and atlas, sampler and frame-buffer identity independently invalidate stale sets.
 
+## Display effects and depth lines
+
+Both renderers draw depth-tested debug lines after water, then resolve scene colour. Lines use the
+jittered view-projection at internal resolution, including on multisampled colour and depth.
+They blend against scene colour and test scene depth without writing it. Display fills blend on
+the host target after post-processing and before the display lines, at display resolution with
+the unjittered view-projection. Colour-only billboards draw over display lines with the same
+display matrix. Additive billboards draw first, then alpha billboards draw far to near. The
+billboard basis is reused across views of one Begin, and fog uses the blend of each draw.
+
+Textured billboards, beams, trails, overlay meshes and silhouettes draw in that order
+after the temporal opaque copy. These draws use the jittered raster matrix, test hardware depth
+and preserve the normal, linear depth and motion attachments. Textured billboards sort both
+blends together and coalesce adjacent draws with the same texture and blend. Beam rows that
+become degenerate after rebasing emit no geometry. Trails draw the additive batch before the
+alpha batch. These three effects evaluate fog before the display post-process. Overlay meshes
+sort by view depth and upload their 128-byte matrix pairs in separate dynamic-offset slots.
+Native skips a stale mesh or texture key and drops resource sets for unloaded billboard textures
+at the next successful record, even when the billboard queue is empty, or when the texture retires.
+
+Particles draw after water and before depth-tested debug lines. Native sorts the instances
+by view depth and blends them in one premultiplied stream, with depth testing and no depth
+writes. Soft fades sample the resolved linear depth at every sample count. Each run of equal
+flipbook atlas and motion-sheet keys shares a resource set. A since-unloaded texture supplies
+its neutral texel. Resizing the depth target or retiring a named texture releases the affected
+sets even if the particle pass does not draw.
+
 ## Water column scene colour
 
 When any queued legacy plane or bounded native surface effectively enables `WaterColumnLight`, the scene captures
@@ -402,7 +435,7 @@ behind it with the farther water omitted.
 MSAA frames resolve the actual `MsColor` attachment into the existing single-sample `ColorTex` before water
 with `preserveSource: true`. Every multisample survives for water to load and continue writing `MsColor`.
 Metal uses `StoreAndMultisampleResolve` for this early snapshot. The existing final colour resolve still runs
-after water and particles with its original store action.
+after water, particles and depth-tested debug lines with its original store action.
 Single-sample frames copy only `ColorTex` mip zero into a separate, same-format, single-mip, single-sample
 texture. The earlier temporal opaque-only copy includes ambient occlusion when it is enabled.
 

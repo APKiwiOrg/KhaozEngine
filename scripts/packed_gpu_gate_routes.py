@@ -16,6 +16,7 @@ METAL = read_json(SCRIPTS / "metal-suite-roster.json")
 PACKED = "desktop-packed"
 WSI = "vulkan-window-system-probe"
 MINIMUM = "metal-packed-macos-15"
+STOCK_METAL = "metal-native"
 HEADLESS = {"vulkan-headless-linux-arm64": "linux-arm64", "vulkan-headless-windows": "win-x64"}
 PROVIDERS = ("control", "candidate")
 RUNNERS = {"win-x64": "windows-latest", "osx-arm64": "macos-15",
@@ -115,6 +116,7 @@ def matrix():
                           rid, provider, "sync", (f"vulkan-suite-sync-{provider}",),
                           ("Validate the Vulkan suite receipt", "Run the golden and compute suite under synchronisation validation"), runner)
             yield Row("all", f"{key}/summary", f"{base} / full suite", rid, provider, "census")
+        yield from native_renderer(backend, f"{label} / {backend}", rid, tier, runner)
     leg, runner = SHARDS["WINDOWS_VULKAN"], RUNNERS["win-x64"]
     base = f"{runner} / vulkan-native"
     for scope in SHARDS["shards"](leg):
@@ -122,6 +124,30 @@ def matrix():
                   (f"shard-report-{leg}-{scope}", f"vulkan-suite-{leg}-{scope}"),
                   ("Run test suite", "Validate the Vulkan suite receipt", "Record the shard report"), runner)
     yield Row("all", "windows-vulkan/candidate/summary", f"{base} / full suite", "win-x64", "candidate", "census")
+    yield from native_renderer(leg, base, "win-x64", "strict", runner)
+
+
+def native_renderer(leg, base, rid, tier, runner):
+    key, base = f"{leg.removesuffix('-native')}/native-renderer", f"{base}-native-renderer"
+    if leg == STOCK_METAL:
+        yield Row("all", f"{key}/suite", base, rid, "candidate", tier,
+                  (f"native-renderer-tests-{leg}",), ("Run test suite",), runner)
+        return
+    for part, _ in SHARDS["NATIVE_RENDERER_PARTS"]:
+        yield Row("all", f"{key}/{part}", f"{base} / {part}", rid, "candidate", tier,
+                  (f"native-renderer-tests-{leg}-{part}",), ("Run test suite",), runner)
+    yield Row("all", f"{key}/summary", f"{base} / receipt", rid, "candidate", "census")
+
+
+def stock_metal():
+    base = f"macos-26 / {STOCK_METAL}"
+    yield Row(STOCK_METAL, "dispatch", "select legs", steps=("Record the stock Metal suite",))
+    for scope in SHARDS["shards"](STOCK_METAL):
+        contracts = ("Test: Metal Cocoa window contracts",) if scope == "render-2" else ()
+        yield Row(STOCK_METAL, scope, f"{base} / {scope}", "osx-arm64", "candidate", "push",
+                  (f"shard-report-{STOCK_METAL}-{scope}", f"shard-trx-{STOCK_METAL}-{scope}"),
+                  ("Run test suite", "Record the shard report", *contracts), "macos-26")
+    yield Row(STOCK_METAL, "summary", f"{base} / full suite", "osx-arm64", "candidate", "census")
 
 
 def references(route, rid):
@@ -165,7 +191,7 @@ def distribution():
 
 
 def required_rows():
-    rows = [*product(), *matrix(), *distribution()]
+    rows = [*product(), *matrix(), *stock_metal(), *distribution()]
     for route, rid in HEADLESS.items():
         rows.extend(references(route, rid))
         for scope in [*SHARDS["shards"](SHARDS["HEADLESS_LEGS"][rid]), "sync"]:

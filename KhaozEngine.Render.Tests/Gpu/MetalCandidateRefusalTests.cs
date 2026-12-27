@@ -22,7 +22,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("GraphicsBackendGlobalState")]
-public sealed class MetalCandidateRefusalTests
+public sealed partial class MetalCandidateRefusalTests
 {
     [MetalCandidateFact]
     [SupportedOSPlatform("macos")]
@@ -118,20 +118,26 @@ public sealed class MetalCandidateRefusalTests
         commands.End();
     }
 
-    [MetalCandidateFact]
+    [MetalTimestampFact]
     public void TimestampTailRefusalsLeaveTheRecordingAdmitted()
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
-        if (!device.Capabilities.SupportsTimestamps) return;
         using var pool = device.Factory.CreateTimestampPool(2);
         using var unused = device.Factory.CreateTimestampPool(2);
         using var commands = device.Factory.CreateCommandList();
+        using var otherCommands = device.Factory.CreateCommandList();
         using var fence = device.Factory.CreateFence();
         var tail = Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(commands);
         Assert.Equal(GpuRecordingStateRefusal.CommandOutsideRecording,
             Assert.Throws<GpuRecordingStateException>(() => tail.FinishTimestampsOnEnd(pool, 1)).Reason);
         commands.Begin();
         commands.BeginTimestamps(pool, 2);
+        otherCommands.Begin();
+        var otherTail = Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(otherCommands);
+        var wrongRecording = Assert.Throws<GpuTimestampStateException>(() => otherTail.FinishTimestampsOnEnd(pool, 1));
+        Assert.Equal((GpuTimestampRefusal.WrongRecording, device.Backend, nameof(IGpuCommandListTimestampEnd.FinishTimestampsOnEnd)),
+            (wrongRecording.Reason, wrongRecording.Backend, wrongRecording.Command));
+        otherCommands.End();
         var finalIndex = Assert.Throws<GpuTimestampRangeException>(() => tail.FinishTimestampsOnEnd(pool, 0));
         Assert.Equal(GpuTimestampRefusal.FinalIndexRequired, finalIndex.Reason);
         Assert.Equal(1u, finalIndex.FinalIndex);
@@ -145,20 +151,26 @@ public sealed class MetalCandidateRefusalTests
             Assert.Throws<GpuTimestampStateException>(() => tail.FinishTimestampsOnEnd(unused, 1)).Reason);
         Assert.Equal(GpuTimestampRefusal.ManualFinalizationWhileArmed,
             Assert.Throws<GpuTimestampStateException>(() => commands.EndTimestamps(pool)).Reason);
+        var writeWhileArmed = Assert.Throws<GpuTimestampStateException>(() => commands.WriteTimestamp(pool, 1));
+        Assert.Equal((GpuTimestampRefusal.ManualFinalizationWhileArmed, device.Backend, nameof(IGpuCommandList.WriteTimestamp)),
+            (writeWhileArmed.Reason, writeWhileArmed.Backend, writeWhileArmed.Command));
         commands.End();
         var refused = Assert.Throws<GpuTimestampArgumentException>(() => pool.TryResolve(fence, new ulong[1], out _));
         Assert.Equal((GpuTimestampRefusal.OutputTooSmall, 1, 2u), (refused.Reason, refused.SuppliedCount, refused.RequiredCount));
+        using var foreignFence = new ForeignFence();
+        var foreign = Assert.Throws<GpuResourceOwnershipArgumentException>(
+            () => pool.TryResolve(foreignFence, new ulong[2], out _));
+        Assert.Equal((GpuResourceOwnershipRefusal.ForeignBackend, "completion"), (foreign.Reason, foreign.ParamName));
         device.Submit(commands, fence);
         device.WaitForIdle();
         Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(fence, new ulong[2], out _));
     }
 
-    [MetalCandidateFact]
+    [MetalTimestampFact]
     public void TimestampOwnershipRefusalsNameTheirContextAndOwners()
     {
         using var device = MetalTestProvider.CreateHeadless();
         using var other = MetalTestProvider.CreateHeadless();
-        if (!device.Capabilities.SupportsTimestamps) return;
         var owners = (Assert.IsType<CppMetalDevice>(device).Identity, Assert.IsType<CppMetalDevice>(other).Identity);
 
         using var commands = device.Factory.CreateCommandList();
@@ -535,6 +547,27 @@ public sealed class MetalCandidateRefusalTests
 sealed class MetalCandidateFactAttribute : FactAttribute
 {
     public MetalCandidateFactAttribute() => Skip = MetalCandidateRefusalTests.SkipReason();
+}
+
+sealed class MetalTimestampFactAttribute : FactAttribute
+{
+    static readonly Lazy<bool> Unsupported = new(() =>
+    {
+        using var unobserved = MetalDeviceObservation.Use(null);
+        try
+        {
+            using var device = MetalTestProvider.CreateHeadless();
+            return !device.Capabilities.SupportsTimestamps;
+        }
+        catch (Exception)
+        {
+            return false; // A broken device fails in the test, never as a skip.
+        }
+    });
+
+    public MetalTimestampFactAttribute()
+        => Skip = MetalCandidateRefusalTests.SkipReason() ?? (Unsupported.Value
+            ? "This GPU has no timestamp counters. The test runs on a physical Mac." : null);
 }
 
 sealed class MetalCandidateTheoryAttribute : TheoryAttribute

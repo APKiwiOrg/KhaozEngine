@@ -18,7 +18,7 @@ public sealed class TargetOutlineAllocationTests
     {
         // #1749: warm group and part storage must survive frames and enum-cache collection.
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         MeshHandle mesh = scene.LoadMesh(MeshPrimitives.Box(1f));
 
         void Queue()

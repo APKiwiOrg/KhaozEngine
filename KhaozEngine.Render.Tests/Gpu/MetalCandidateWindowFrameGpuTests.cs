@@ -23,6 +23,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("NativeDeviceLifecycle")]
+[Trait("Category", "MetalWindowQualification")]
 public sealed partial class MetalCandidateWindowFrameGpuTests
 {
     [MetalWindowFixtureFact]
@@ -113,6 +114,9 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
             case "close-drain-loss": VerifyDeviceLoss(host, windowed: false); break;
             case "windowed-loss": VerifyDeviceLoss(host, windowed: true); break;
             case "counters": VerifyCounters(host); break;
+            case "steady-present": VerifySteadyPresent(host, bloom: false); break;
+            case "steady-present-bloom": VerifySteadyPresent(host, bloom: true); break;
+            case "recorder": VerifyRecorder(host); break;
             case "split":
                 byte[][] unsplit = Render(host, split: false);
                 byte[][] split = Render(host, split: true);
@@ -677,4 +681,12 @@ internal sealed class MetalWindowFixtureFactAttribute : FactAttribute
         if (!OperatingSystem.IsMacOS() || Environment.GetEnvironmentVariable("KE_GPU_TESTS") != "1" || Fixture is null)
             Skip = "Requires the Apple Metal window fixture build and KE_GPU_TESTS=1.";
     }
+}
+
+internal sealed class MetalWindowTraceFactAttribute : FactAttribute
+{
+    public MetalWindowTraceFactAttribute()
+        => Skip = new MetalWindowFixtureFactAttribute().Skip
+            ?? (Environment.GetEnvironmentVariable("MTL_CAPTURE_ENABLED") == "1" ? null
+                : "Requires MTL_CAPTURE_ENABLED=1 at launch. The hosted Metal full suite runs it.");
 }

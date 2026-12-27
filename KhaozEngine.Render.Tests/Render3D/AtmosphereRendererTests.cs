@@ -89,7 +89,7 @@ public sealed class AtmosphereRendererTests
         var factory = (FakeGpuResourceFactory)device.Factory;
         if (id.StartsWith("water.", StringComparison.Ordinal))
         {
-            using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+            using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
             if (id == "water.clipmap")
             {
                 scene.Post.Water.GridMode = WaterGridMode.Clipmap;
@@ -457,7 +457,7 @@ public sealed class AtmosphereRendererTests
     public void Constructor_CreatesAllThreeProducerPipelinesOnHeadlessMetal()
     {
         if (!KhaozEngineMetal.IsPlatformSupported) return;
-        using var device = new MetalBackendProvider().CreateHeadless().Device;
+        using var device = MetalTestProvider.CreateHeadless();
         using var renderer = new AtmosphereRenderer(device);
         Assert.Equal(AtmosphereRenderer.UboBytes, renderer.Bindings.Uniforms.SizeInBytes);
         Assert.Null(renderer.TransmittanceTexture);

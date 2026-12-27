@@ -188,6 +188,9 @@ def can_reuse_render_native_stage(pull_request_base, event, push_base, registere
     base = native_comparison_base(pull_request_base, event, push_base)
     if base is None:
         return False
+    routes = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))
+    if routes['needs_windows_window_life'](changed_paths(base)):
+        return False
     trees = git_lines('rev-parse', '--verify', f'{base}:native')
     if not trees or trees != git_lines('rev-parse', '--verify', 'HEAD:native'):
         return False

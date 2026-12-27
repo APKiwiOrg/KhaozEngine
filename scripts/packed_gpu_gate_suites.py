@@ -12,7 +12,7 @@ from xml.etree import ElementTree as ET
 
 import metal_suite_receipt
 from packed_gpu_assets import read_json, require, sha256
-from packed_gpu_gate_routes import METAL, PACKED, PROVIDERS, SCRIPTS, SHARDS, VULKAN
+from packed_gpu_gate_routes import METAL, PACKED, PROVIDERS, SCRIPTS, SHARDS, STOCK_METAL, VULKAN
 from packed_gpu_golden_evidence import GOLDEN_RECEIPT, EVIDENCE, packed_verdict, verified_inputs
 
 VK = runpy.run_path(str(SCRIPTS / "vulkan-suite-evidence.py"))
@@ -53,6 +53,15 @@ def vulkan(directory, provider, tier, scope, source, library, *, ordinary=False,
                 required=required, theories=theories)
 
 
+def window_contracts(directory):
+    for receipt, suite in (("contracts", "qualification"), ("capture", "capture")):
+        trx = ET.parse(directory / f"metal-window-contracts/metal-window-{receipt}.trx")
+        REQUIRED["check_results"](trx.getroot(), "managed-metal-window-" + suite)
+        methods = {item.attrib["testName"].split("(")[0] for item in trx.findall(".//{*}UnitTestResult")}
+        require(methods.issuperset(METAL["window_" + suite]), "COCOA_CONTRACTS")
+    return sorted({*METAL["window_qualification"], *METAL["window_capture"]})
+
+
 def metal(directory, row, scope, stage):
     report = read_json(directory / "metal-suite.json")
     actual = metal_suite_receipt.receipt(row.provider, directory / "metal-observations", directory,
@@ -64,11 +73,7 @@ def metal(directory, row, scope, stage):
                   skipped=actual["skipped"], known=actual["known_control_failures"],
                   gap="Metal reports the device class and Apple family without a standalone driver build.")
     if scope == "render-2":
-        trx = ET.parse(directory / "metal-window-contracts/metal-window-contracts.trx")
-        REQUIRED["check_results"](trx.getroot(), "managed-metal-window-qualification")
-        methods = {item.attrib["testName"].split("(")[0] for item in trx.findall(".//{*}UnitTestResult")}
-        require(methods.issuperset(METAL["window_qualification"]), "COCOA_CONTRACTS")
-        result["candidate_window_contracts"] = METAL["window_qualification"]
+        result["candidate_window_contracts"] = window_contracts(directory)
     return result
 
 
@@ -103,22 +108,43 @@ def product_gpu(directory, name):
     return result
 
 
+def shard_counts(row, archives, leg, scope):
+    shard = read_json(archives.get(row.route, row.artifacts[0]) / f"{leg}-{scope}.json")
+    require((shard["backend"], shard["shard"], shard["outcome"]) == (leg, scope, "success"), "SHARD_REPORT")
+    totals = {}
+    for path in sorted(archives.get(row.route, row.artifacts[-1]).glob("*.trx")):
+        record = SHARDS["trx_totals"](path)
+        if record:
+            assembly, stats = record
+            totals.setdefault(assembly, Counter()).update(stats)
+    require(totals and totals == shard["assemblies"], "SHARD_CENSUS")
+    return sum(totals.values(), Counter())
+
+
+def stock_metal(row, archives):
+    if row.name not in SHARDS["shards"](STOCK_METAL):
+        return {}
+    counts = shard_counts(row, archives, STOCK_METAL, row.name)
+    require(counts["passed"] > 0 and not counts["failed"], "STOCK_METAL_RESULTS")
+    result = dict(counts=dict(counts), device=None, driver=None,
+                  gap="The stock Metal job records test results without a per-shard device witness.")
+    if row.name == "render-2":
+        result["candidate_window_contracts"] = window_contracts(archives.get(row.route, row.artifacts[-1]))
+    return result
+
+
 def matrix(row, archives, identity, metal_stage):
     api, provider, scope = row.name.split("/")
     if scope == "summary":
         return {}
     directory = archives.get(row.route, row.artifacts[-1])
+    if provider == "native-renderer":
+        receipt = f"native-renderer-{api.removeprefix('windows-')}-native.trx"
+        cases = REQUIRED["check_results"](ET.parse(directory / receipt).getroot(), f"{api}-native-renderer",
+                                          native_part=None if scope == "suite" else scope)
+        return dict(required_results={receipt: cases})
     if scope != "sync":
-        shard = read_json(archives.get(row.route, row.artifacts[0]) / f"{api}-native-{scope}.json")
-        require((shard["backend"], shard["shard"], shard["outcome"]) == (api + "-native", scope, "success"),
-                "SHARD_REPORT")
-        totals = {}
-        for path in sorted(directory.glob("*.trx")):
-            record = SHARDS["trx_totals"](path)
-            if record:
-                assembly, stats = record
-                totals.setdefault(assembly, Counter()).update(stats)
-        require(totals and totals == shard["assemblies"], "SHARD_CENSUS")
+        counts = shard_counts(row, archives, api + "-native", scope)
     if api == "metal":
         return metal(directory, row, scope, metal_stage if provider == "candidate" else None)
     source = identity["source"]

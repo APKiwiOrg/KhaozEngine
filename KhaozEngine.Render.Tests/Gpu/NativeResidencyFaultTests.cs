@@ -15,7 +15,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 [Collection("GraphicsBackendGlobalState")]
 [Trait("VulkanFixture", "Required")]
-public sealed unsafe class NativeResidencyFaultTests
+public sealed unsafe partial class NativeResidencyFaultTests
 {
     const byte DelayImageFailure = 110, DelayDescriptorFailure = 111, DelayBufferFailure = 114, FailTwoImages = 120, DelaySamplerFailure = 121, DelaySubmissionFailure = 122;
     // Two of these end inside a map, so its rows are written in more than one call.

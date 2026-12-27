@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using KhaozEngine.Diagnostics;
@@ -266,8 +267,22 @@ public sealed partial class CandidateTests
         Assert.Equal(format, shape.DestinationFormat);
         Assert.Equal(1u, shape.DestinationMipLevels);
         Assert.Equal(1u, shape.DestinationSampleCount);
+        using IGpuCommandList foreign = DispatchProxy.Create<IGpuCommandList, ForeignCommandList>();
+        var ownership = Assert.Throws<GpuResourceOwnershipArgumentException>(
+            () => capture.CopySwapchainColor(foreign, destination));
+        Assert.Equal(GpuResourceOwnershipRefusal.ForeignBackend, ownership.Reason);
+        Assert.Equal("commands", ownership.ParamName);
+        Assert.Equal(GpuBackendKind.VulkanNative, ownership.ExpectedBackend);
+        Assert.Equal(foreign.GetType(), ownership.ActualType);
+        Assert.Equal("command list", ownership.ResourceKind);
+        Assert.Equal(nameof(IGpuSwapchainCapture.CopySwapchainColor), ownership.Context);
         capture.CopySwapchainColor(commands, destination);
         commands.End();
+    }
+
+    class ForeignCommandList : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => null;
     }
 
     static void AssertCopyState(GpuSwapchainCopyRefusal reason, IGpuSwapchainCapture capture,

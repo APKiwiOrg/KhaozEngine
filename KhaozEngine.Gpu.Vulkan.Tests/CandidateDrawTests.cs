@@ -85,6 +85,9 @@ public sealed partial class CandidateTests
         var framebuffer = Assert.Throws<GpuBoundFramebufferException>(() => commands.Draw(3));
         Assert.Equal(GpuBoundFramebufferRefusal.FramebufferNotBound, framebuffer.Reason);
         Assert.Equal(nameof(IGpuCommandList.Draw), framebuffer.Command);
+        var indexed = Assert.Throws<GpuBoundFramebufferException>(() => commands.DrawIndexed(3, 1, 0, 0, 0));
+        Assert.Equal((GpuBoundFramebufferRefusal.FramebufferNotBound, nameof(IGpuCommandList.DrawIndexed)),
+            (indexed.Reason, indexed.Command));
         commands.End();
         outside = Assert.Throws<GpuRecordingStateException>(() => commands.SetPipeline(pipeline));
         Assert.Equal(GpuRecordingStateRefusal.CommandOutsideRecording, outside.Reason);

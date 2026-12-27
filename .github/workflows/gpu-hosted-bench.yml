@@ -223,6 +223,7 @@ jobs:
       KE_GPU_TESTS: '1'
       KE_COVERAGE_COST_UNIT: ${{ inputs.coverage-cost-unit }}
       KE_GRAPHICS_BACKEND: ${{ matrix.backend }}
+      KE_RENDERER: managed
       KE_VULKAN_DEVICE: discrete
       KE_VULKAN_REQUIRED: ${{ matrix.backend == 'vulkan-native' && '1' || '' }}
       FILTER: ${{ inputs.filter }}
@@ -456,7 +457,8 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
-          & dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --no-build --filter "$env:FILTER" --logger "console;verbosity=detailed" *>&1 | Tee-Object -FilePath bench-output.log
+          "KE_RENDERER=$env:KE_RENDERER" | Tee-Object -FilePath bench-output.log
+          & dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --no-build --filter "$env:FILTER" --logger "console;verbosity=detailed" *>&1 | Tee-Object -FilePath bench-output.log -Append
           exit $LASTEXITCODE
 
       - name: Test (Linux)
@@ -464,7 +466,8 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --no-build --filter "$FILTER" --logger "console;verbosity=detailed" 2>&1 | tee bench-output.log
+          echo "KE_RENDERER=$KE_RENDERER" | tee bench-output.log
+          dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --no-build --filter "$FILTER" --logger "console;verbosity=detailed" 2>&1 | tee -a bench-output.log
 
       # Two uploads keep an ordinary bench's artifact identical to before: a second search path, even an absent one,
       # would move bench-output.log out of the archive root.
@@ -947,15 +950,15 @@ jobs:
         name: 'Test: adapter and driver of the C++ provider'
         timeout-minutes: 8
         run: ${{ matrix.tool }} adapter
-      - name: 'Test: uniform rings, uploads, copies, maps, fences and threads'
+      - name: 'Test: contracts, windows on screen and the pipeline cache'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 16
         run: ${{ matrix.tool }} rings
-      - name: 'Test: compute, storage buffers and timestamps'
+      - name: 'Test: device memory on both backends and the render fixture'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 6
         run: ${{ matrix.tool }} compute
-      - name: 'Test: shadow, skinning, culling and every other render pass'
+      - name: 'Test: compute, uniform rings, native cases, simulated losses and the main render passes'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 29
         run: ${{ matrix.tool }} passes
@@ -963,11 +966,11 @@ jobs:
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 13
         run: ${{ matrix.tool }} goldens
-      - name: 'Test: a window on screen'
+      - name: 'Test: motion vectors and scenes far from the origin'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 5
         run: ${{ matrix.tool }} window
-      - name: 'Test: temporal resolve'
+      - name: 'Test: depth passes, and on Linux the other passes and temporal resolve'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 17
         run: ${{ matrix.tool }} temporal

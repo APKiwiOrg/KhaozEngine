@@ -108,6 +108,7 @@ internal static class PlatformReplayProcess
             case "startup-missing-core-export":
             case "startup-missing-window-export": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.MissingExport, NativeTestAbi.Current); break;
             case "startup-missing-metrics-export": AppWindowDisposalTests.ReplayMissingMetricsExport(); break;
+            case "vulkan-life" when OperatingSystem.IsWindows(): AppWindowDisposalTests.ReplayVulkanLife(); break;
             case "host-choice-window": AppWindowDisposalTests.ReplayHostChoice(scaled: false); break;
             case "host-choice-scaled": AppWindowDisposalTests.ReplayHostChoice(scaled: true); break;
             case "startup-provider-missing-export": AppWindowDisposalTests.ReplayProviderMissingExport(); break;

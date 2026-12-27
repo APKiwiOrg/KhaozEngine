@@ -17,7 +17,7 @@ struct outline_mask_programs {
 // Draws each group of outlined parts into the masks and its border over the displayed image, group after group.
 class outline_pass final : public recording_pass {
   public:
-    outline_pass() : recording_pass(recording_slot::after_blit) {}
+    outline_pass() : recording_pass(recording_slot::after_blit, timing_group::post) {}
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

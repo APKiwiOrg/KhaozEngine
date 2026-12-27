@@ -127,7 +127,7 @@ public sealed partial class RendererPerfColdLifecycleTests
     public void Scene_disposal_drain_failure_never_destroys_children()
     {
         using var device = new FakeGpuDevice();
-        var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         var textures = ((FakeGpuResourceFactory)device.Factory).Textures.ToArray();
         var failure = new InvalidOperationException("drain");
         device.OnWaitForIdle = () => throw failure;
@@ -200,7 +200,7 @@ public sealed partial class RendererPerfColdLifecycleTests
     public void Scene_disposal_attempts_every_remaining_safe_owned_texture_in_order()
     {
         using var device = new FakeGpuDevice();
-        var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         scene.LoadTexture(new byte[4], 1, 1); scene.LoadTexture(new byte[4], 1, 1);
         var textures = ((FakeGpuResourceFactory)device.Factory).Textures.TakeLast(2).ToArray();
         var first = new InvalidOperationException("first texture"); var second = new InvalidOperationException("second texture");

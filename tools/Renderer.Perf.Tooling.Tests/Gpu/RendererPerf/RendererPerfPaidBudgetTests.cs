@@ -5,7 +5,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
-[Collection("NativeDeviceLifecycle")]
 public sealed class RendererPerfPaidBudgetTests
 {
     [Theory]
@@ -70,11 +69,11 @@ public sealed class RendererPerfPaidBudgetTests
         fixture.Environment["LEGS"] = leg;
         fixture.Manifest["budget"]!["maximumBilledMinutes"] = minutes;
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
         fixture.Manifest["budget"]!["maximumBilledMinutes"] = billed;
         fixture.Manifest["limits"]!["jobMinutes"] = minutes + 1;
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
     }
 
     [Theory]
@@ -88,7 +87,7 @@ public sealed class RendererPerfPaidBudgetTests
         fixture.Manifest["workloadSha"] = fixture.Workload;
         fixture.Environment["LEGS"] = leg;
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
     }
 
     static JsonObject ManifestJson(string preset, string leg, int minutes, int billed, decimal cost)

@@ -35,9 +35,8 @@ public sealed class FoliageNativeMutationGpuTests
                 vertex, program.Fragment, program.Bindings);
         });
 
-        byte[][] original = FoliageCutPixelIdentityGpuTests.Render(device, renderer: RendererKind.Managed);
-        byte[][] mutated = FoliageCutPixelIdentityGpuTests.Render(changed, requireCoverage: !swapInputs,
-            renderer: RendererKind.Managed);
+        byte[][] original = FoliageCutPixelIdentityGpuTests.Render(device);
+        byte[][] mutated = FoliageCutPixelIdentityGpuTests.Render(changed, requireCoverage: !swapInputs);
         int slot = swapInputs ? 2 : 3;
         Assert.Contains(Enumerable.Range(1, 3), frame =>
         {

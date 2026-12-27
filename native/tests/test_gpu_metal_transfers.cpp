@@ -579,4 +579,19 @@ TEST_SUITE("GpuMetal") {
         CHECK(first_word(mapped.data) == pixel);
         ok(khaoz_gpu_texture_unmap(device.owner, staging, nullptr));
     }
+
+    TEST_CASE("MetalOneLayerArrayKeepsItsArrayType") {
+        const metal_fixture device;
+        for (const uint32_t is_array : {0u, 1u}) {
+            auto desc = record<khaoz_gpu_texture_desc>();
+            desc.width = desc.height = desc.array_layers = desc.mip_levels = desc.sample_count = 1;
+            desc.format = abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM);
+            desc.usage = sampled_usage;
+            desc.is_array = is_array;
+            khaoz_gpu_handle id{};
+            ok(khaoz_gpu_texture_create(device.owner, &desc, &id, nullptr));
+            const auto expected = is_array == 0 ? MTL::TextureType2D : MTL::TextureType2DArray;
+            CHECK(texture_for(device.owner, id)->image->textureType() == expected);
+        }
+    }
 }

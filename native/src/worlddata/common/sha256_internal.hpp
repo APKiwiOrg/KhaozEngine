@@ -4,10 +4,6 @@
 
 namespace khaoz::worlddata::detail {
 
-inline constexpr std::size_t sha256_block_bytes = 64;
-using sha256_state = std::array<std::uint32_t, 8>;
-using sha256_compress = void (*)(sha256_state&, std::span<const std::byte>) noexcept;
-
 inline constexpr std::array<std::uint32_t, 64> sha256_round_constants{
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,

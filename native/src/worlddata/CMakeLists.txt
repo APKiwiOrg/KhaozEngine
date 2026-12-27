@@ -376,7 +376,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 18 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
-    khaoz_add_doctest(worlddata.TilesCodecs 9 --test-suite=tiles_codecs)
+    khaoz_add_doctest(worlddata.TilesCodecs 10 --test-suite=tiles_codecs)
     khaoz_add_doctest(worlddata.TilesRows 2 --test-suite=tiles_rows)
     file(GLOB_RECURSE tiles_fixtures CONFIGURE_DEPENDS
         RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/tiles" "${PROJECT_SOURCE_DIR}/tests/fixtures/tiles/*")

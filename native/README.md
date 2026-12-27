@@ -2476,7 +2476,8 @@ and the whole ordered sequence, excluding file headers. World data uses ARMv8 SH
 supported Linux arm64 processors, and the x86 SHA extensions on supported Windows and Linux x64 processors.
 The scalar HACL* implementation handles other processors. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
 identify the source. The [worlddata notices](notices/worlddata.json) include the attribution and
-both licence files.
+both licence files. `sha256_stream` in [sha256.hpp](src/worlddata/common/sha256.hpp) takes the same input piece by
+piece, for a reader that never holds a whole file, and gives the digest of everything it has so far.
 
 Before a runner replays a command, and before the CI gate accepts a receipt, a validator compares the
 inventory's declarations with its own registry. The registries are written by hand in

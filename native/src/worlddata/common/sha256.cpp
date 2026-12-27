@@ -27,6 +27,9 @@ namespace {
 
 using detail::sha256_backend;
 
+constexpr detail::sha256_state sha256_initial_state{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                                                    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+
 #if (defined(__linux__) && !defined(__ANDROID__) && (defined(__aarch64__) || defined(__x86_64__))) ||                  \
     (defined(_WIN32) && defined(_M_X64))
 sha256_backend detect_sha256_backend() noexcept {
@@ -88,24 +91,18 @@ template <typename UInt> void store_sha256_word(std::span<std::byte, sizeof(UInt
     }
 }
 
-[[maybe_unused]] digest256 hash_accelerated(std::span<const std::byte> input,
-                                            detail::sha256_compress compress) noexcept {
+// Pads the bytes that fill no block and gives the digest of `length` bytes.
+digest256 finish_sha256(detail::sha256_state state, std::span<const std::byte> tail, std::uint64_t length,
+                        detail::sha256_compress compress) noexcept {
     constexpr auto block_bytes = detail::sha256_block_bytes;
     constexpr auto length_bytes = sizeof(std::uint64_t);
-    detail::sha256_state state{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-                               0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-    const auto tail_size = input.size() % block_bytes;
-    const auto full_size = input.size() - tail_size;
-    if (full_size != 0)
-        compress(state, input.first(full_size));
-
     std::array<std::byte, 2 * block_bytes> padding{};
-    std::ranges::copy(input.last(tail_size), padding.begin());
-    padding[tail_size] = std::byte{0x80};
-    const auto padded_size = tail_size < block_bytes - length_bytes ? block_bytes : padding.size();
-    auto tail = std::span(padding).first(padded_size);
-    store_sha256_word(tail.last<length_bytes>(), static_cast<std::uint64_t>(input.size()) * 8U);
-    compress(state, tail);
+    std::ranges::copy(tail, padding.begin());
+    padding[tail.size()] = std::byte{0x80};
+    const auto padded_size = tail.size() < block_bytes - length_bytes ? block_bytes : padding.size();
+    auto last = std::span(padding).first(padded_size);
+    store_sha256_word(last.last<length_bytes>(), length * 8U);
+    compress(state, last);
 
     digest256 digest{};
     for (std::size_t index = 0; index < state.size(); ++index) {
@@ -113,6 +110,33 @@ template <typename UInt> void store_sha256_word(std::span<std::byte, sizeof(UInt
         store_sha256_word(std::span(digest).subspan(index * word_bytes).first<word_bytes>(), state[index]);
     }
     return digest;
+}
+
+[[maybe_unused]] digest256 hash_accelerated(std::span<const std::byte> input,
+                                            detail::sha256_compress compress) noexcept {
+    auto state = sha256_initial_state;
+    const auto tail_size = input.size() % detail::sha256_block_bytes;
+    const auto full_size = input.size() - tail_size;
+    if (full_size != 0)
+        compress(state, input.first(full_size));
+    return finish_sha256(state, input.last(tail_size), input.size(), compress);
+}
+
+void compress_sha256_portable(detail::sha256_state& state, std::span<const std::byte> blocks) noexcept {
+    khaoz_hacl_sha256_blocks(state.data(), blocks.data(), blocks.size() / detail::sha256_block_bytes);
+}
+
+detail::sha256_compress compress_for(sha256_backend backend) noexcept {
+#if defined(__aarch64__) && (defined(__APPLE__) || defined(__linux__))
+    if (backend == sha256_backend::arm_sha2)
+        return detail::compress_sha256_arm;
+#elif defined(__x86_64__) || defined(_M_X64)
+    if (backend == sha256_backend::x86_sha)
+        return detail::compress_sha256_x86;
+#else
+    static_cast<void>(backend);
+#endif
+    return compress_sha256_portable;
 }
 
 } // namespace
@@ -135,16 +159,40 @@ void detail::check_sha256_length(std::uint64_t length) {
 
 digest256 sha256(std::span<const std::byte> input) {
     detail::check_sha256_length(input.size());
-#if defined(__aarch64__) && (defined(__APPLE__) || defined(__linux__))
-    if (detail::selected_sha256_backend() == sha256_backend::arm_sha2)
-        return hash_accelerated(input, detail::compress_sha256_arm);
-#elif defined(__x86_64__) || defined(_M_X64)
-    if (detail::selected_sha256_backend() == sha256_backend::x86_sha)
-        return hash_accelerated(input, detail::compress_sha256_x86);
-#endif
+    const auto backend = detail::selected_sha256_backend();
+    if (backend != sha256_backend::portable)
+        return hash_accelerated(input, compress_for(backend));
     digest256 digest{};
     khaoz_hacl_sha256(input.data(), input.size(), digest.data(), false);
     return digest;
+}
+
+sha256_stream::sha256_stream(detail::sha256_backend backend) noexcept
+    : compress_(compress_for(backend)), state_(sha256_initial_state) {}
+
+void sha256_stream::append(std::span<const std::byte> bytes) {
+    // The piece first, so the sum cannot wrap.
+    detail::check_sha256_length(bytes.size());
+    detail::check_sha256_length(length_ + bytes.size());
+    const auto held = static_cast<std::size_t>(length_ % pending_.size());
+    length_ += bytes.size();
+    if (held != 0) {
+        const auto taken = std::min(pending_.size() - held, bytes.size());
+        std::ranges::copy(bytes.first(taken), std::span(pending_).subspan(held).begin());
+        bytes = bytes.subspan(taken);
+        if (held + taken < pending_.size())
+            return;
+        compress_(state_, pending_);
+    }
+    const auto full_size = bytes.size() - bytes.size() % pending_.size();
+    if (full_size != 0)
+        compress_(state_, bytes.first(full_size));
+    std::ranges::copy(bytes.subspan(full_size), pending_.begin());
+}
+
+digest256 sha256_stream::digest() const {
+    const auto held = static_cast<std::size_t>(length_ % pending_.size());
+    return finish_sha256(state_, std::span(pending_).first(held), length_, compress_);
 }
 
 } // namespace khaoz::worlddata

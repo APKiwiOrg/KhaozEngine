@@ -3260,6 +3260,13 @@ each operation and operand class. Both drivers recreate the operands from the gr
 hash little-endian signed 64-bit result words. `numbers-edges.tsv` shows individual border cases
 with input parts, status, exact-path flag and result words. Floating-point results are stored as bits.
 
+`refusals.tsv` records the managed document refusal names and numeric values.
+The private native map readers use those values and keep one presence bit per identifier.
+Each diagnostic string retains up to 192 UTF-8 bytes on a code point boundary and marks truncation.
+Refresh the table with `KE_MAP_REFUSALS_UPDATE` set to the fixture directory when the managed enum changes,
+then run `worlddata.MapRefusals` and the managed `MapRefusalTests`.
+
+
 To refresh the fixtures after an intentional reference change, run the managed test in Release
 with `KE_MAP_NUMBERS_UPDATE` set to the absolute fixture directory. Rebuild the managed test to copy
 the new fixtures, reconfigure the native build to pick them up, then run both checks without the

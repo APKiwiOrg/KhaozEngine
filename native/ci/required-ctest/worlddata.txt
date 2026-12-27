@@ -1,6 +1,7 @@
 worlddata.Store
 worlddata.Layout
 worlddata.Math
+worlddata.MapRefusals
 worlddata.MapNumbers
 worlddata.MapWideNumbers
 worlddata.Json

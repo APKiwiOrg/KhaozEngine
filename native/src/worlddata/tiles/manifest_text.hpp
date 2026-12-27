@@ -63,11 +63,15 @@ class tags_ref {
         [[nodiscard]] value_type operator*() const noexcept {
             if (const auto* text = std::get_if<const nullable_manifest_text*>(&current_))
                 return text_ref(**text);
-            return text_ref(*std::get<tag_run::iterator>(current_));
+            const auto* tag = std::get_if<tag_run::iterator>(&current_);
+            return tag ? text_ref(**tag) : text_ref{};
         }
 
         iterator& operator++() noexcept {
-            std::visit([](auto& item) { ++item; }, current_);
+            if (auto* text = std::get_if<const nullable_manifest_text*>(&current_))
+                ++*text;
+            else if (auto* tag = std::get_if<tag_run::iterator>(&current_))
+                ++*tag;
             return *this;
         }
         void operator++(int) noexcept { ++*this; }
@@ -86,25 +90,29 @@ class tags_ref {
 
     /// False for a null list only.
     [[nodiscard]] explicit operator bool() const noexcept {
-        const auto* rows = std::get_if<const manifest_text_rows*>(&held_);
-        return !rows || *rows;
+        return std::holds_alternative<tag_run>(held_) || legacy_rows();
     }
     [[nodiscard]] std::size_t size() const noexcept {
         if (const auto* run = std::get_if<tag_run>(&held_))
             return run->size();
-        const auto* rows = std::get<const manifest_text_rows*>(held_);
+        const auto* rows = legacy_rows();
         return rows ? rows->size() : 0;
     }
     /// The tags in their order. A null list has none.
     [[nodiscard]] auto texts() const noexcept {
         if (const auto* run = std::get_if<tag_run>(&held_))
             return std::ranges::subrange(iterator(run->begin()), iterator(run->end()));
-        const auto* rows = std::get<const manifest_text_rows*>(held_);
+        const auto* rows = legacy_rows();
         const auto values = rows ? std::span(*rows) : std::span<const nullable_manifest_text>{};
         return std::ranges::subrange(iterator(values.data()), iterator(values.data() + values.size()));
     }
 
   private:
+    [[nodiscard]] const manifest_text_rows* legacy_rows() const noexcept {
+        const auto* rows = std::get_if<const manifest_text_rows*>(&held_);
+        return rows ? *rows : nullptr;
+    }
+
     std::variant<const manifest_text_rows*, tag_run> held_;
 };
 

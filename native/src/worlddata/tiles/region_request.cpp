@@ -49,28 +49,30 @@ struct denial {
 constexpr unsigned heights_bit = 1, underlay_bit = 2, overlay_bit = 4, shape_bit = 8, rotation_bit = 16,
                    settings_bit = 32;
 
-unsigned layers_of(std::uint32_t channel) noexcept {
+enum class layer_mask : unsigned {};
+
+layer_mask layers_of(std::uint32_t channel) noexcept {
     switch (channel) {
     case tile_channel::Height:
     case tile_channel::Walk:
     case tile_channel::Objects:
-        return heights_bit;
+        return layer_mask{heights_bit};
     case tile_channel::Ground:
-        return region_plane::full;
+        return layer_mask{region_plane::full};
     case tile_channel::Water:
-        return heights_bit | underlay_bit | settings_bit;
+        return layer_mask{heights_bit | underlay_bit | settings_bit};
     default:
-        return 0;
+        return layer_mask{};
     }
 }
 
-bool holds_values(const region_block& body, std::int32_t plane, unsigned needed) {
+bool holds_values(const region_block& body, std::int32_t plane, layer_mask needed) {
     constexpr std::size_t tiles = std::size_t{region_edge} * region_edge;
     const auto slot = static_cast<std::size_t>(static_cast<std::uint32_t>(plane));
     if (slot >= body.planes.size())
         return false;
     const auto whole = [&](unsigned bit, const auto& layer) {
-        return (needed & bit) == 0 || !layer || layer->size() >= tiles;
+        return (static_cast<unsigned>(needed) & bit) == 0 || !layer || layer->size() >= tiles;
     };
     const auto& at = body.planes[slot];
     return whole(heights_bit, at.heights) && whole(heights_bit, body.planes.front().heights) &&
@@ -98,7 +100,7 @@ void add_unreadable_cover(const fp::FpScope& scope, const product_view& view, re
     for (const auto searched : inputs.regions.searched(view)) {
         const auto* body = view.resident(searched);
         const auto holds_ground = [&](const auto& layer) {
-            return holds_values(*body, required_row(layer).plane, region_plane::full);
+            return holds_values(*body, required_row(layer).plane, layer_mask{region_plane::full});
         };
         if (body && !std::ranges::all_of(layers, holds_ground))
             first.add(searched);

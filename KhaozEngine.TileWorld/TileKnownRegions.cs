@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 
 namespace KhaozEngine.TileWorld;
@@ -138,15 +139,16 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
         _edits[key] = at;
     }
 
-    internal IReadOnlyDictionary<RegionCoord, TileDeparture> Since(ulong time)
+    internal IReadOnlyDictionary<RegionCoord, TileDeparture> Since(ulong? time)
     {
-        var result = new Dictionary<RegionCoord, TileDeparture>();
+        Dictionary<RegionCoord, TileDeparture>? result = null;
         foreach (var (key, row) in _order)
-            if (row.At > time) result.Add(key, row);
-        foreach (var (key, at) in _departed)
-            if (at > time && world.GetRegion(key) is null)
-                result.Add(key, new(at, false, null));
-        return result;
+            if (time is null || row.At > time) (result ??= []).Add(key, row);
+        if (time is ulong after)
+            foreach (var (key, at) in _departed)
+                if (at > after && world.GetRegion(key) is null)
+                    (result ??= []).Add(key, new(at, false, null));
+        return result is null ? ReadOnlyDictionary<RegionCoord, TileDeparture>.Empty : result;
     }
 
     internal bool EditedSince(RegionCoord key, ulong time) =>

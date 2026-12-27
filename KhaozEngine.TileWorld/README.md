@@ -357,6 +357,16 @@ of its own and raises no events. Document editing methods track `Dirty` and call
 The header, foliage, clearance, and source marker index each record their own change time. `CatalogPaths`
 is an ordered `TileList<string>`. Use its list methods, or materialise a separate `List<string>` with `ToList()`.
 
+The native row writer packs objects and markers into one block per list. Text follows the rows as UTF-16.
+Equal text and tag runs share storage. Absent and empty text or tag lists keep distinct encodings.
+Each region keeps packed rows after lending its list. The first list edit clears the mark and the cached
+rows, including while the region is detached. Loading marks both lists without allocating row blocks.
+
+A handover captures the document time before it gathers changed parts, known hashes, departures and
+loaded regions. Loaded regions follow arrival order. The handover holds each captured native block
+until its caller returns from native code. If row allocation fails, earlier regions keep their marks.
+In the affected region, completed lists keep their marks and its layers acquire no new marks.
+
 - Regions: `GetRegion`, `GetOrCreateRegion`, `RegionAt`, `RequireRegion`, `RemoveRegion`, `DeleteRegion`,
   `RegionsTouching`.
   `RequireRegion` refuses a region that does not exist with `TileWorldRefusal.RegionMissing`. Both it and

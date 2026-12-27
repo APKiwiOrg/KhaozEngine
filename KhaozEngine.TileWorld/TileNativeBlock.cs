@@ -9,39 +9,57 @@ namespace KhaozEngine.TileWorld;
 
 internal enum TileBlockKind { Bytes = 1, Shorts = 2, Objects = 3, Markers = 4 }
 
-/// <summary>One native share of a layer's values, at one address for as long as this object lives.</summary>
+/// <summary>One native share of a layer or packed rows, at one address for as long as this object lives.</summary>
 internal sealed unsafe class TileNativeBlock
 {
     private static int _refusedReleases;
     [ThreadStatic]
-    private static bool _failNextCreation;
+    private static int _failOnCreation;
     private readonly NativeShare _share;
 
     internal readonly ulong Token;
     internal readonly void* Data;
     internal readonly int Slots;
+    internal readonly int TextUnits;
     internal readonly TileBlockKind Kind;
     /// <summary>True from the first time this buffer was handed out. Nobody writes it any more.</summary>
     internal bool Shared { get; private set; }
 
     /// <summary>Copies the values, or starts with zeros when there are none.</summary>
-    internal TileNativeBlock(TileBlockKind kind, int count, void* values)
+    internal TileNativeBlock(TileBlockKind kind, int count, void* values) : this(kind, count, values, default) { }
+
+    /// <summary>Copies rows and their UTF-16 text into one immutable native block.</summary>
+    internal TileNativeBlock(TileBlockKind kind, int count, void* values, ReadOnlySpan<char> texts)
     {
+        long bytes = (long)count * SlotSize(kind) + (long)texts.Length * sizeof(char);
+        if (bytes > uint.MaxValue && kind is TileBlockKind.Objects or TileBlockKind.Markers)
+            throw new TileRowSizeException();
         // First, so nothing can fail between the creation and its owner.
         _share = new(this);
         ulong token = 0;
         void* data = null;
-        int status = _failNextCreation ? (int)khaoz_status_code.KHAOZ_ERROR_OUT_OF_MEMORY
-            : khaoz_tiles_block_create((uint)kind, (uint)count, values, null, 0, &token, &data);
-        _failNextCreation = false;
+        int status;
+        fixed (char* text = texts)
+            status = _failOnCreation > 0 && --_failOnCreation == 0 ? (int)khaoz_status_code.KHAOZ_ERROR_OUT_OF_MEMORY
+                : khaoz_tiles_block_create((uint)kind, (uint)count, values, (ushort*)text, (uint)texts.Length, &token, &data);
         if (status == (int)khaoz_status_code.KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
         TileNativeRefusal.ThrowIfFailed(status, default);
-        _share.Own(token, (long)count * (kind == TileBlockKind.Bytes ? sizeof(byte) : sizeof(short)));
+        _share.Own(token, bytes);
         Token = token;
         Data = data;
         Slots = count;
+        TextUnits = texts.Length;
         Kind = kind;
     }
+
+    internal static int SlotSize(TileBlockKind kind) => kind switch
+    {
+        TileBlockKind.Bytes => sizeof(byte),
+        TileBlockKind.Shorts => sizeof(short),
+        TileBlockKind.Objects => sizeof(khaoz_tiles_object_slot),
+        TileBlockKind.Markers => sizeof(khaoz_tiles_marker_slot),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
 
     /// <summary>Call it on the thread that writes the layer, before anyone else gets this buffer.</summary>
     internal TileNativeBlock MarkShared()
@@ -53,13 +71,17 @@ internal sealed unsafe class TileNativeBlock
     /// <summary>The same values in a buffer that nobody shares.</summary>
     internal TileNativeBlock Copy()
     {
-        var copy = new TileNativeBlock(Kind, Slots, Data);
+        var texts = TextUnits == 0 ? default : new ReadOnlySpan<char>((byte*)Data + (long)Slots * SlotSize(Kind), TextUnits);
+        var copy = new TileNativeBlock(Kind, Slots, Data, texts);
         GC.KeepAlive(this);
         return copy;
     }
 
     /// <summary>The next creation on this thread ends as if native code had no memory left.</summary>
-    internal static void FailNextCreationForTests(bool fail = true) => _failNextCreation = fail;
+    internal static void FailNextCreationForTests(bool fail = true) => _failOnCreation = fail ? 1 : 0;
+
+    /// <summary>Refuses the indicated creation on this thread after earlier creations succeed.</summary>
+    internal static void FailCreationAfterForTests(int preceding) => _failOnCreation = checked(preceding + 1);
 
     /// <summary>How many finalizers could not end their share. Anything but zero is a fault of this class.</summary>
     internal static int RefusedReleasesForTests => Volatile.Read(ref _refusedReleases);

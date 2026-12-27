@@ -137,17 +137,21 @@ void check_bound(const std::string& text, root_options options, memory_terms ter
     (void)read_map_root(text, options);
     const auto live = test::live_bytes();
     test::reset_peak_bytes();
+    std::ptrdiff_t held;
+    bool was_refused;
     {
         const auto result = read_map_root(text, options);
-        const auto held = test::peak_bytes() - live;
-        const auto ceiling = terms.bound();
-        CAPTURE(held);
-        CAPTURE(ceiling);
-        // A read that stops early proves nothing about what a whole one holds.
-        CHECK(std::holds_alternative<refusal>(result) == refused);
-        CHECK(static_cast<std::size_t>(held) <= ceiling);
+        held = test::peak_bytes() - live;
+        was_refused = std::holds_alternative<refusal>(result);
     }
-    CHECK(test::live_bytes() == live);
+    const auto after = test::live_bytes();
+    const auto ceiling = terms.bound();
+    CAPTURE(held);
+    CAPTURE(ceiling);
+    // A read that stops early proves nothing about what a whole one holds.
+    CHECK(was_refused == refused);
+    CHECK(static_cast<std::size_t>(held) <= ceiling);
+    CHECK(after == live);
 }
 
 std::string patch_at(int slot) {

@@ -235,8 +235,6 @@ set_property(SOURCE map/exact_affine.cpp map/exact_geometry.cpp map/exact_interv
     map/wide_rational_float.cpp map/ground_compile.cpp map/ground_lattice.cpp map/ground_legacy.cpp
     map/ground_query.cpp map/ground_vertices.cpp map/map_root.cpp map/water_block.cpp
     map/membership_patch_geometry.cpp map/membership_preflight.cpp map/membership_prepared_view.cpp
-    map/plant_ground.cpp map/plant_normals.cpp
-    map/plant_paint.cpp map/plant_raster.cpp map/plant_scan.cpp
     map/membership_observer.cpp map/membership_cold_query.cpp map/membership_bound_context.cpp map/support_selection.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
@@ -363,6 +361,8 @@ set_property(SOURCE map/exact_affine.cpp map/exact_geometry.cpp map/exact_interv
     "${PROJECT_SOURCE_DIR}/tests/test_map_bounded.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp" "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
     "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_frames.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_plants.cpp" "${PROJECT_SOURCE_DIR}/tests/map_plant_scan_case.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/map_plant_ground_case.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")

@@ -2,6 +2,7 @@
 #include "map_plant_scan_case.hpp"
 #include "map_trace_environment.hpp"
 
+#include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
 
 #include <doctest/doctest.h>

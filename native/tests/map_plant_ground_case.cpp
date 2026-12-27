@@ -1,5 +1,6 @@
 #include "map_plant_ground_case.hpp"
 
+#include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
 #include "worlddata/terrain/cover.hpp"
 

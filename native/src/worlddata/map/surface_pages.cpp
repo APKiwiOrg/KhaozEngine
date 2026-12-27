@@ -248,9 +248,9 @@ class entry_check {
 
 template <typename Rows, typename Read> surface_result<Rows> decode(std::string_view bytes, Read&& read) noexcept {
     try {
-        Rows result;
+        std::vector<typename Rows::value_type> result;
         read_page(bytes, [&](node root) { result = read(root); });
-        return result;
+        return Rows(std::move(result));
     } catch (const refusal& failure) {
         return failure;
     } catch (const std::bad_alloc&) {

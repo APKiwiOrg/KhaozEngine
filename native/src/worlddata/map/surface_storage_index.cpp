@@ -91,7 +91,7 @@ surface_storage_index::make(std::vector<directory_page_ref> manifest, std::span<
         for (auto& page : indexes) {
             if (!result.read_index_pages_.insert(page.sha256).second)
                 return refusal(reason::identity_duplicate);
-            for (auto& entry : page.entries) {
+            for (auto& entry : page.entries.rows_) {
                 if (!result.entries_.try_emplace(entry.key, std::move(entry)).second)
                     return refusal(reason::identity_duplicate)
                         .patch(entry.key.view())

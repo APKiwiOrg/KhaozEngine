@@ -2,8 +2,9 @@
 
 #include "surface_storage.hpp"
 
-#include <compare>
+#include <initializer_list>
 #include <string>
+#include <utility>
 #include <variant>
 
 namespace khaoz::worlddata::map {
@@ -70,8 +71,25 @@ struct surface_index_entry {
     bool loaded = false;
 };
 
-using decoded_directory_page = std::vector<index_page_ref>;
-using decoded_index_page = std::vector<surface_index_entry>;
+template <typename Row> class surface_page_rows {
+  public:
+    using value_type = Row;
+
+    explicit surface_page_rows(std::vector<Row> rows) noexcept : rows_(std::move(rows)) {}
+    surface_page_rows(std::initializer_list<Row> rows) : rows_(rows) {}
+
+    [[nodiscard]] std::span<const Row> rows() const noexcept { return rows_; }
+    [[nodiscard]] std::size_t size() const noexcept { return rows_.size(); }
+    [[nodiscard]] auto begin() const noexcept { return rows_.begin(); }
+    [[nodiscard]] auto end() const noexcept { return rows_.end(); }
+
+  private:
+    friend class surface_storage_index;
+    std::vector<Row> rows_;
+};
+
+using decoded_directory_page = surface_page_rows<index_page_ref>;
+using decoded_index_page = surface_page_rows<surface_index_entry>;
 
 [[nodiscard]] surface_result<decoded_directory_page>
 decode_surface_directory(std::string_view bytes, const directory_page_ref& expected) noexcept;

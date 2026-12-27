@@ -97,7 +97,7 @@ khaoz_status khaoz::metal::legacy::commands_update_buffer(khaoz_gpu_handle owner
         }
         if (work.front.take(transfer, {static_cast<const std::byte*>(data), length}, work.uses))
             return;
-        const auto upload = work.stage_upload(transfer.window.length, id);
+        const auto upload = work.stage_upload(transfer);
         auto& source = *upload.buffer.storage.get();
         auto* destination = static_cast<std::byte*>(source.contents()) + upload.offset;
         std::memcpy(destination, data, length);

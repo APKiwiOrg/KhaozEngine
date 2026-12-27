@@ -34,6 +34,7 @@ class upload_block_case {
         return list;
     }
 
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): a test reads them as frame then value.
     void record_write(khaoz_gpu_handle list, uint32_t frame, uint32_t value) const {
         const std::vector payload(bytes / sizeof(value), value);
         ok(khaoz_gpu_commands_update_buffer(owner_, list, target_, 0, payload.data(), bytes, nullptr));
@@ -54,6 +55,7 @@ class upload_block_case {
 
     void discard(khaoz_gpu_handle list) const { ok(khaoz_gpu_resource_destroy(owner_, list, nullptr)); }
 
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): a test reads them as frame then value.
     void expect_bytes(uint32_t frame, uint32_t value) const {
         uint32_t first{}, last{}, ready{};
         const auto result = results_.at(frame);

@@ -1395,9 +1395,9 @@ VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, cons
         std::unique_lock lock(control);
         if (std::this_thread::get_id() == teardown_thread && !retirement_entered) {
             retirement_entered = true;
-            upload.state.released_before_retirement = upload.state.pool_destroys == 1 &&
-                                                      upload.state.staging_destroys == 1 &&
-                                                      upload.state.target_destroys == 1;
+            // The upload block stays with the device, which destroys it during teardown.
+            upload.state.released_before_retirement =
+                upload.state.pool_destroys == 1 && upload.state.target_destroys == 1;
             changed.notify_all();
             changed.wait(lock, [] { return permit_retirement; });
         }

@@ -13,8 +13,8 @@ namespace khaoz::gpu {
 
 template <typename Buffer> class upload_blocks {
   public:
-    static constexpr uint64_t minimum_bytes = 256 * 1024;
-    static constexpr uint64_t free_limit = 8 * 1024 * 1024;
+    static constexpr uint64_t minimum_bytes = uint64_t{256} * 1024;
+    static constexpr uint64_t free_limit = uint64_t{8} * 1024 * 1024;
     // A steady frame keeps its blocks: three frames in flight can each submit dozens of times inside this count.
     static constexpr uint64_t unused_submissions = 256;
 
@@ -39,11 +39,15 @@ template <typename Buffer> class upload_blocks {
         const Buffer& buffer;
         uint64_t offset;
     };
+    struct request {
+        uint64_t length;
+        uint64_t alignment;
+    };
 
     class recording {
       public:
-        template <typename Allocate>
-        slice take(upload_blocks& pool, uint64_t length, uint64_t alignment, Allocate allocate) {
+        template <typename Allocate> slice take(upload_blocks& pool, request wanted, Allocate allocate) {
+            const auto [length, alignment] = wanted;
             for (auto& entry : blocks_) {
                 const auto start = (entry.cursor + alignment - 1) & ~(alignment - 1);
                 if (start + length <= entry.size) {

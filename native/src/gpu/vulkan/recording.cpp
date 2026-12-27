@@ -148,7 +148,7 @@ void recording::transfer_barrier() { order_after_copies(owner_.api, commands); }
 void recording::recycle_uploads() noexcept { upload_blocks_.recycle(owner_.uploads_); }
 
 upload_pool::slice recording::stage(std::span<const std::byte> data, uint32_t alignment) {
-    const auto upload = upload_blocks_.take(owner_.uploads_, data.size(), alignment, [&](uint64_t size) {
+    const auto upload = upload_blocks_.take(owner_.uploads_, {data.size(), alignment}, [&](uint64_t size) {
         return std::make_shared<buffer>(owner_.allocator, owner_.memory(), buffer_allocation{.upload_capacity = size});
     });
     upload.buffer->write(static_cast<uint32_t>(upload.offset), data.data(), static_cast<uint32_t>(data.size()));

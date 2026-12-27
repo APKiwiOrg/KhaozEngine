@@ -80,7 +80,7 @@ struct recording {
   public:
     recording(device& owner, const std::shared_ptr<command_slots>& slots, khaoz_gpu_handle list);
     ~recording();
-    upload_pool::slice stage_upload(uint64_t length, khaoz_gpu_handle target);
+    upload_pool::slice stage_upload(const buffer_use& transfer);
     void allocate(MTL::CommandQueue&, window_trace::buffer_ticket, bool retains_resources);
     MTL::CommandBuffer& buffer();
     void swap_buffer(recording& other) noexcept;

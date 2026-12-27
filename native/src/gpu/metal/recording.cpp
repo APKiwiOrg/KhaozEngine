@@ -34,12 +34,12 @@ recording::recording(device& owner, const std::shared_ptr<command_slots>& slots,
 
 recording::~recording() { buffer_uploads.recycle(*owner_.upload_pool_); }
 
-upload_pool::slice recording::stage_upload(uint64_t length, khaoz_gpu_handle target) {
-    return buffer_uploads.take(*owner_.upload_pool_, length, 4, [&](uint64_t size) {
+upload_pool::slice recording::stage_upload(const buffer_use& transfer) {
+    return buffer_uploads.take(*owner_.upload_pool_, {transfer.window.length, 4}, [&](uint64_t size) {
         auto storage = allocate_shared(owner_.adapter(), size);
         if (storage->contents() == nullptr)
             gpu::refuse(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "A Metal upload buffer has no CPU address",
-                        target);
+                        transfer.id);
         return upload_buffer{std::move(storage), {owner_.memory(), {.capacity = size}}};
     });
 }

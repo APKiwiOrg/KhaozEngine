@@ -314,6 +314,7 @@ internal static class MapRootReference
         Text("field_path", ex.FieldPath);
         Text("actual_text", ex.ActualText);
         Text("budget", ex.Budget);
+        if (ex.Operation == "MapPrefabCapacity") Text("operation", ex.Operation);
         Text("record_id", ex.RecordId);
         Text("record_type", ex.RecordType?.Name);
         Text("enum_type", ex.EnumType?.Name);

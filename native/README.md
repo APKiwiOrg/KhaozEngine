@@ -3381,6 +3381,13 @@ one to three byte edits. The directed fixture covers 49 kinds in each form. The 
 checks the retained block's live heap against a linear input bound and injects failure at every
 allocation of a whole-root read with water.
 
+**Standalone resource transforms**
+
+The root retains authored pose order and binary64 components, including signed zero. The codec
+writes poses by kind name and owner ID in UTF-16 ordinal order. Equal keys keep their authored
+order. The prefab capacity pass counts the compact submitted JSON and visits collections before
+the serializer checks values.
+
 **Map number traces**
 
 The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.

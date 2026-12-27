@@ -38,6 +38,8 @@ class json_value {
     [[nodiscard]] bool boolean() const;
     /// Whether JsonNode can copy every string and member name in this value into a converter.
     [[nodiscard]] bool has_readable_text() const;
+    /// The byte count of the compact value System.Text.Json gives its converters.
+    [[nodiscard]] std::int64_t compact_size() const;
 
     /// Calls visit(name, value) for each member of an object, in the order of the file.
     template <typename Visit> void for_each_member(Visit&& visit) const {

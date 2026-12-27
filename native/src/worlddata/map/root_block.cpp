@@ -1,5 +1,6 @@
 #include "root_block.hpp"
 
+#include "resource_transforms.hpp"
 #include "water_block.hpp"
 
 #include <array>
@@ -12,7 +13,7 @@ constexpr std::array<root_block_slot, 6> slots{{
     {"water", "", &read_water},
     {"prefabs", "", nullptr},
     {"buildingIntent", "", nullptr},
-    {"nativeResourceTransforms", "", nullptr},
+    {"nativeResourceTransforms", "", &read_resource_transforms},
     {"foliage", "", nullptr},
 }};
 

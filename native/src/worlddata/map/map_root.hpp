@@ -86,6 +86,7 @@ enum class no_digest : std::uint8_t {
 using root_digest = std::variant<std::string, no_digest>;
 
 class water_block;
+class resource_transforms_block;
 
 /// The root of a map, read but not checked as a whole document.
 class map_root {
@@ -105,6 +106,7 @@ class map_root {
     [[nodiscard]] bool unknown_feature() const noexcept { return unknown_feature_; }
     [[nodiscard]] std::optional<std::int64_t> support_recipe() const noexcept;
     [[nodiscard]] const water_block* water() const noexcept;
+    [[nodiscard]] const resource_transforms_block* resource_transforms() const noexcept;
     /// The place of a root member in the text, found as C# finds a property.
     [[nodiscard]] std::optional<json_value> member(std::string_view name) const;
     /// C#'s OfManifest.

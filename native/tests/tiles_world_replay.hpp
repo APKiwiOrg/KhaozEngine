@@ -31,16 +31,43 @@ struct world_format {
     query_rows* answer;
 };
 
+using handover_twins = std::array<std::shared_ptr<const version>, 2>;
+
+/// Refuses a frozen world that needs a short layer, mismatched plane count or overlapping membership.
+bool can_handover_trace_world(const tile_command& step, const test::product_input& input);
+handover_twins prepare_trace_twins(const tile_command& step, const test::product_input& input, const version& patch);
+
 /// Publishes every world before the first query, so an earlier one answers as a retained read.
 inline void replay_worlds(const tile_command& step, row_reader input, const world_format& format, row_sink& sink) {
     test::product_document document;
-    std::vector<std::shared_ptr<const version>> worlds(input.count(format.world_bytes));
-    for (auto& world : worlds)
-        world = document.publish(format.read_world(input)).snapshot;
+    struct pair {
+        std::shared_ptr<const version> patch;
+        handover_twins handovers;
+    };
+    std::vector<pair> worlds(input.count(format.world_bytes));
+    for (auto& world : worlds) {
+        const auto authored = format.read_world(input);
+        world.patch = document.publish(authored).snapshot;
+        world.handovers = prepare_trace_twins(step, authored, *world.patch);
+    }
     packed_answers rows(step);
     for (const auto& world : worlds)
         for (row_reader queries(input.remaining()); !queries.remaining().empty();)
-            rows.add([&](manifest_frame& answer) { format.answer(step.scope, *world, queries, answer); });
+            rows.add([&](manifest_frame& answer) {
+                auto start = queries;
+                manifest_frame previous;
+                format.answer(step.scope, *world.patch, queries, previous);
+                for (const auto& handed : world.handovers) {
+                    if (!handed)
+                        continue;
+                    auto again = start;
+                    manifest_frame actual;
+                    format.answer(step.scope, *handed, again, actual);
+                    CHECK(again.remaining().size() == queries.remaining().size());
+                    CHECK(actual.encode(step.input.step) == previous.encode(step.input.step));
+                }
+                answer.append(previous);
+            });
     sink.append(step, rows.finish());
 }
 

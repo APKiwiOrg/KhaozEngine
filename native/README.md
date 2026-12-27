@@ -4494,8 +4494,7 @@ build leaves no new history. Builders borrow the snapshot and can return product
 
 #### Versions that nobody else sees yet
 
-A writer of the internal C++ store can build a version, check it and only then show it, or throw it away. The exports
-have no such calls.
+A writer of the internal C++ store can build a version, check it and only then show it, or throw it away.
 
 | Call of the writer | Effect |
 | --- | --- |
@@ -4505,10 +4504,25 @@ have no such calls.
 | `discard_drafts` | Drops the drafts. A prepared version stays |
 | `abandon` | Forgets the drafts and every version that was prepared since the last publication |
 | `next_generation` | Gives the generation of the next prepared version, for a block that has to name it |
+| `lease_newest` | Gives the writer the base the next draft starts from |
 
 `draft`, `remove` and these calls belong to the one writer. Any thread may call `lease_current`. The lease of a prepared
 version is an ordinary one, which the writer hands to whoever checks it. Any thread may read it, and it may outlive the
 document. There is one newest prepared version, and an older one lives only as long as somebody leases it.
+
+`khaoz_tiles_prepare_version` takes the changed parts and regions of an authored world and returns a lease of its hidden
+version. The caller supplies the newest generation and the document lineage, or zero for both and a header on the first
+call. The native writer checks the records, block kinds, layer lengths, region membership, plane counts and final loaded
+count before drafting. It shares the validated layer and row blocks. Callers release their tokens independently of leases
+and stop writing through layer pointers when handing them over.
+
+Equal geometry, manifest, foliage, clearance, catalogs and region order keep their block generations. A region keeps its
+generation when its block shares match the base. The catalog block generation is the binding. A stale base names the
+newest version in the result. A refusal or an allocation failure leaves that version and all input tokens available for retry.
+
+`khaoz_tiles_copy_manifest` lists each known region of a handed-over version by block key with its source hash and a clear
+loaded flag. Loaded regions follow in arrival order, with null hashes and set loaded flags.
+Legacy patches and original files keep the supplied manifest order and report loaded flags for those slots.
 
 `publish(checked)` refuses after another `prepare`, a waiting draft, an `abandon` or a newer publication, so nobody shows
 by accident a version that was not checked. For the published version that is still the newest it returns true and does

@@ -36,5 +36,7 @@ class document_lineages {
 };
 
 [[nodiscard]] khaoz_status acquire_document(khaoz_worldstore_token token, std::shared_ptr<registered_document>& value);
+[[nodiscard]] khaoz_status prepare_leased_version(document& owner, std::uint64_t lineage,
+                                                  khaoz_worldstore_lease_info& info);
 
 } // namespace khaoz::worlddata

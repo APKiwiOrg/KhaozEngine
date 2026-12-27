@@ -65,6 +65,12 @@ manifest_foliage read_layer(reader& in) {
 
 } // namespace
 
+bool same_manifest_identity(const manifest& a, const manifest& b) {
+    return a.id == b.id && a.display_name == b.display_name && a.next_object_id == b.next_object_id &&
+           a.catalog_paths == b.catalog_paths && a.schema == b.schema && a.format_version == b.format_version &&
+           a.source_name == b.source_name;
+}
+
 std::string encode_manifest_rows(const manifest& m) {
     writer out;
     out.number(1, static_cast<u32>(m.format_version));

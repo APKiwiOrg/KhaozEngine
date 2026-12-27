@@ -8,6 +8,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_format_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_height_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_ground_ray_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_handover_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_identity_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lattice_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_layer_abi.cpp"
@@ -75,6 +76,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/ground_ray.cpp
     tiles/ground_triangles.cpp
     tiles/patch.cpp
+    tiles/handover_prepare.cpp
+    tiles/handover_read.cpp
     tiles/product_read.cpp
     tiles/version_facts.cpp
     tiles/channel_inputs.cpp
@@ -123,6 +126,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/region_draft.cpp
     tiles/region_read.cpp
     tiles/region_rows.cpp
+    tiles/region_strays.cpp
     tiles/region_scan.cpp
     tiles/file_write.cpp
     tiles/region_write.cpp
@@ -157,6 +161,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_format_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_height_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_ground_ray_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_handover_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_identity_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lattice_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_layer_abi.cpp"
@@ -344,6 +349,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_product_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_facts.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_version_view.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_handover.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_handover_abi.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_channels.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_cache.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_read.cpp"
@@ -433,6 +440,8 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesProductRead 14 --test-suite=tiles_product_read)
     khaoz_add_doctest(worlddata.TilesFacts 10 --test-suite=tiles_facts)
     khaoz_add_doctest(worlddata.TilesVersionView 4 --test-suite=tiles_version_view)
+    khaoz_add_doctest(worlddata.TilesHandover 4 --test-suite=tiles_handover)
+    khaoz_add_doctest(worlddata.TilesHandoverAbi 4 --test-suite=tiles_handover_abi)
     khaoz_add_doctest(worlddata.TilesChannels 4 --test-suite=tiles_channels)
     khaoz_add_doctest(worlddata.TilesCache 9 --test-suite=tiles_cache)
     khaoz_add_doctest(worlddata.TilesRead 1 --test-suite=tiles_read)
@@ -539,7 +548,7 @@ if(BUILD_TESTING)
     if(MSVC)
         target_compile_options(khaoz_native_tiles_allocation_tests PRIVATE /EHsc)
     endif()
-    khaoz_add_doctest(worlddata.TilesAllocations 8 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.TilesAllocations 9 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_allocations)
     khaoz_add_doctest(worlddata.TilesFlights 15 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_flights)

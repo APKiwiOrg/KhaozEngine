@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/reach_channel.hpp"
 #include "worlddata/tiles/walk_channel.hpp"
 
@@ -99,20 +100,21 @@ void replay_walk_channels(const tile_command& step, row_sink& sink) {
     REQUIRE(inventory_member(step.entry, "operation").string() ==
             (operation == build_walk ? "build-walk" : "build-reach"));
 
-    test::product_document document;
-    std::vector<std::shared_ptr<const version>> worlds(input.count(ground_world_bytes + 4));
-    for (auto& world : worlds)
-        world = document.publish(read_walk_world(input)).snapshot;
-    manifest_frame frame;
-    text_table table(step.input.step, operation == build_walk ? "surfaces" : "sources");
-    std::uint32_t answer = 0;
-    for (const auto& world : worlds)
-        for (row_reader queries(input.remaining()); !queries.remaining().empty(); ++answer) {
-            const auto rx = integer(queries), rz = integer(queries), plane = integer(queries);
-            (operation == build_walk ? walk_answer : reach_answer)(step.scope, *world, {answer, {rx, rz}, plane}, frame,
-                                                                   table);
-        }
-    sink.append(step, frame.encode(step.input.step));
+    replay_handover_versions(
+        step, input, ground_world_bytes + 4, read_walk_world,
+        [&](const replay_versions& worlds, row_reader data) {
+            manifest_frame frame;
+            text_table table(step.input.step, operation == build_walk ? "surfaces" : "sources");
+            std::uint32_t answer = 0;
+            for (const auto& world : worlds)
+                for (row_reader queries(data.remaining()); !queries.remaining().empty(); ++answer) {
+                    const auto rx = integer(queries), rz = integer(queries), plane = integer(queries);
+                    (operation == build_walk ? walk_answer : reach_answer)(step.scope, *world,
+                                                                           {answer, {rx, rz}, plane}, frame, table);
+                }
+            return frame.encode(step.input.step);
+        },
+        sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace

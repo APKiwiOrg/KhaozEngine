@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/cover_channel.hpp"
 
 #include "common/fp_scope.hpp"
@@ -120,10 +121,13 @@ void answer_batch(const tile_command& step, const std::shared_ptr<const version>
     REQUIRE(state != nullptr);
     region_generations stamps{};
     region_read_refusal refusal{};
-    REQUIRE(read_region_generations(
-                version_lease(snapshot),
-                {{rx, rz}, 0, smooth ? tile_channel::Cover : tile_channel::CoverFlat, state->lineage, state->binding},
-                stamps, refusal) == KHAOZ_OK);
+    REQUIRE(read_region_generations(version_lease(snapshot),
+                                    {{rx, rz},
+                                     0,
+                                     smooth ? tile_channel::Cover : tile_channel::CoverFlat,
+                                     state->lineage,
+                                     binding_of(*snapshot)},
+                                    stamps, refusal) == KHAOZ_OK);
     const auto channel =
         built<cover_channel>(*snapshot, product_need::catalog, {answer, {rx, rz}, 0},
                              [&](const product_view& view, std::uint64_t generation, region_coord region, std::int32_t,
@@ -144,16 +148,19 @@ void answer_batch(const tile_command& step, const std::shared_ptr<const version>
         });
 }
 
-void replay_batches(const tile_command& step, row_reader& input, manifest_frame& rows) {
-    test::product_document document;
-    std::vector<std::shared_ptr<const version>> worlds(input.count(ground_world_bytes));
-    for (auto& world : worlds)
-        world = document.publish(read_planted_world(input)).snapshot;
-    batch_tables tables(step.input.step);
-    std::uint32_t answer = 0;
-    for (const auto& world : worlds)
-        for (row_reader queries(input.remaining()); !queries.remaining().empty(); ++answer)
-            answer_batch(step, world, queries, {rows, answer}, answer, tables);
+void replay_batches(const tile_command& step, row_reader input, row_sink& sink) {
+    replay_handover_versions(
+        step, input, ground_world_bytes, read_planted_world,
+        [&](const replay_versions& worlds, row_reader data) {
+            manifest_frame rows;
+            batch_tables tables(step.input.step);
+            std::uint32_t answer = 0;
+            for (const auto& world : worlds)
+                for (row_reader queries(data.remaining()); !queries.remaining().empty(); ++answer)
+                    answer_batch(step, world, queries, {rows, answer}, answer, tables);
+            return rows.encode(step.input.step);
+        },
+        sink);
 }
 
 /// The addresses that a version with one layer gives to a region which it does not have.
@@ -170,14 +177,25 @@ void replay_lattices(const tile_command& step, row_reader& input, manifest_frame
         world.header.tile_size = tile_size;
         test::product_document document;
         const auto publication = document.publish(world);
-        const auto view = product_view_of(*publication.snapshot, product_need::catalog);
-        std::uint8_t state = refused;
-        cover_lattice laid{0, 0, 0, 0};
-        if (const auto block = refused_setting(step.scope, view, {rx, rz}))
-            CHECK((block == tile_key(foliage_kind)));
-        else {
-            laid = required_row(lattice_over(step.scope, area_of(step.scope, view, {rx, rz}), layer.spacing));
-            state = laid.last_x < laid.first_x ? empty : addresses;
+        const auto lay = [&](const version& snapshot) {
+            const auto view = product_view_of(snapshot, product_need::catalog);
+            std::uint8_t state = refused;
+            cover_lattice laid{0, 0, 0, 0};
+            if (const auto block = refused_setting(step.scope, view, {rx, rz}))
+                CHECK((block == tile_key(foliage_kind)));
+            else {
+                laid = required_row(lattice_over(step.scope, area_of(step.scope, view, {rx, rz}), layer.spacing));
+                state = laid.last_x < laid.first_x ? empty : addresses;
+            }
+            return std::pair(state, laid);
+        };
+        const auto [state, laid] = lay(*publication.snapshot);
+        for (const auto& handed : prepare_trace_twins(step, world, *publication.snapshot)) {
+            REQUIRE(handed);
+            const auto [actual_state, actual] = lay(*handed);
+            CHECK(actual_state == state);
+            CHECK((std::tie(actual.first_x, actual.last_x, actual.first_z, actual.last_z) ==
+                   std::tie(laid.first_x, laid.last_x, laid.first_z, laid.last_z)));
         }
         answer_rows(rows, answer).add(table, [&](const auto& visit) {
             visit(50, field_type::u8, "state", state);
@@ -239,8 +257,7 @@ void replay_cover_channels(const tile_command& step, row_sink& sink) {
     switch (operation) {
     case build_cover:
         REQUIRE(inventory_member(step.entry, "operation").string() == "build-cover");
-        replay_batches(step, input, rows);
-        break;
+        return replay_batches(step, input, sink);
     case lay_lattice:
         REQUIRE(inventory_member(step.entry, "operation").string() == "lay-lattice");
         replay_lattices(step, input, rows);

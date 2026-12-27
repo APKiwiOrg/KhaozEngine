@@ -126,21 +126,35 @@ void replay_plan(const tile_command& step, row_sink& sink) {
         std::optional<clearance_plan> plan;
         product_outcome outcome;
     };
-    std::vector<answer> answers(input.count(12));
+    std::array<std::vector<answer>, 3> modes;
     {
         test::product_document document;
-        for (auto& [plan, outcome] : answers)
-            plan = plan_clearance(step.scope, document.publish(read_plan_world(input)).snapshot, outcome);
+        for (auto left = input.count(12); left > 0; --left) {
+            const auto authored = read_plan_world(input);
+            const auto patch = document.publish(authored).snapshot;
+            const auto handed = prepare_trace_twins(step, authored, *patch);
+            const std::array versions{patch, handed.front() ? handed.front() : patch,
+                                      handed.back() ? handed.back() : patch};
+            for (std::size_t form = 0; form < versions.size(); ++form) {
+                auto& next = modes.at(form).emplace_back();
+                next.plan = plan_clearance(step.scope, versions.at(form), next.outcome);
+            }
+        }
     }
     input.end();
-    // Every plan is read after the later publications and without its document.
-    packed_answers rows(step);
-    for (const auto& [plan, outcome] : answers)
-        rows.add([&](manifest_frame& answer) {
-            if (!add_failure(answer, outcome))
-                add_plan(answer, required_row(plan));
-        });
-    sink.append(step, rows.finish());
+    const auto read = [&](const std::vector<answer>& answers) {
+        packed_answers rows(step);
+        for (const auto& [plan, outcome] : answers)
+            rows.add([&](manifest_frame& frame) {
+                if (!add_failure(frame, outcome))
+                    add_plan(frame, required_row(plan));
+            });
+        return rows.finish();
+    };
+    const auto expected = read(modes.front());
+    for (const auto& form : std::span(modes).subspan(1))
+        CHECK(read(form) == expected);
+    sink.append(step, expected);
 }
 
 } // namespace khaoz::worlddata::tiles::trace

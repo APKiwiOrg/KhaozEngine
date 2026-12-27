@@ -26,6 +26,7 @@ khaoz_tiles_patch_collision_map
 khaoz_tiles_place_box
 khaoz_tiles_place_object
 khaoz_tiles_prepare_clearance
+khaoz_tiles_prepare_version
 khaoz_tiles_raycast_ground
 khaoz_tiles_raycast_walk_surface
 khaoz_tiles_read_clearance_inputs

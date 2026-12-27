@@ -196,12 +196,30 @@ khaoz_status copy_manifest(const version& snapshot, const khaoz_tiles_manifest_b
         m.clearance = clearance->clearance;
     }
     std::string flags;
-    for (const auto& row : required_row(m.regions)) {
-        const auto& item = required_row(row);
-        const auto pos = inspect_region(snapshot, {item.rx, item.rz});
-        if (!pos || pos->membership == KHAOZ_TILES_UNKNOWN)
-            return denied(error, KHAOZ_TILES_INCOMPLETE_SCOPE);
-        flags.push_back(static_cast<char>(pos->membership == KHAOZ_TILES_RESIDENT));
+    if (uses_legacy_admission(snapshot)) {
+        for (const auto& row : required_row(m.regions)) {
+            const auto& item = required_row(row);
+            const auto pos = inspect_region(snapshot, {item.rx, item.rz});
+            if (!pos || pos->membership == KHAOZ_TILES_UNKNOWN)
+                return denied(error, KHAOZ_TILES_INCOMPLETE_SCOPE);
+            flags.push_back(static_cast<char>(pos->membership == KHAOZ_TILES_RESIDENT));
+        }
+    } else {
+        auto& rows = m.regions.emplace();
+        for (const auto row : known_regions(snapshot)) {
+            const auto* source = tile_part<source_hash>(snapshot, source_kind, row.coord());
+            if (!source)
+                return KHAOZ_ERROR_INTERNAL;
+            rows.emplace_back(manifest_region{row.key.x, row.key.z, source->text});
+            flags.push_back(0);
+        }
+        const auto* loaded = tile_part<order>(snapshot, order_kind);
+        if (!loaded)
+            return KHAOZ_ERROR_INTERNAL;
+        for (const auto coord : *loaded) {
+            rows.emplace_back(manifest_region{coord.rx, coord.rz, std::nullopt});
+            flags.push_back(1);
+        }
     }
     const auto rows = encode_manifest_rows(m);
     counts.lineage = state->lineage;

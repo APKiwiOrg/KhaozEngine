@@ -154,7 +154,8 @@ close. `PlatformWindowLeaseUnavailable` reports a platform window that another d
 leases, a window with no presentation handles, a call from inside a platform operation or a
 native library built without the platform domain.
 `WaitForIdle` waits for submitted render, transfer and setup commands. Definitive close also
-waits for the scheduled present buffers and drawable retirement.
+waits for the scheduled present buffers and drawable retirement. A present never waits for a drawable that the
+system still holds.
 The typed presentation refusals carry the affected token when available. A stale frame includes
 the recorded and current sequences. Dispose the windowed context on AppKit main while its borrowed
 window remains alive. Close drains render work and the matching drawable retirements before

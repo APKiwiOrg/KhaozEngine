@@ -2348,6 +2348,12 @@ applying the draw joint cap. The joint set includes every ancestor and follows t
 its ordering of ties. Rest poses decompose the local matrix. A decomposition failure retains the translation and
 uses identity rotation and unit scale.
 
+`read_animations` returns one clip per animation. Tracks use the file's logical node indices in first channel order.
+A later channel for the same node and property replaces the earlier one, while both contribute to the duration.
+Morph and other non-pose channels alone produce no track. Clip arrays hold the original times and values, with
+cubic tangents discarded and only step channels marked as step. The duration is the maximum of the last time of
+each contributing channel and zero. A channel's presence is independent of its key count.
+
 The geometry calls compose each world matrix once, parents first. A failed transform check is reported when the
 call uses the affected matrix. Geometry uses every mesh node, including one with no triangle candidates. Named-node
 loading uses every named node. The caller supplies the managed arithmetic flags for the fused steps and inverse form.

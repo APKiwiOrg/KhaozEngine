@@ -2,6 +2,10 @@
 #include "read_context.hpp"
 
 #include <array>
+#include <charconv>
+#include <cstdint>
+#include <string_view>
+#include <system_error>
 
 namespace khaoz::render::gltf {
 namespace {
@@ -82,6 +86,48 @@ animation_sampler_row read_animation_sampler(json_node entry, const read_context
     return row;
 }
 
+void resolve_pointer(channel_row& channel, json_node target, std::size_t nodes, subject at) {
+    const auto extensions = member(target, "extensions");
+    if (!extensions)
+        return;
+    const auto pointer_extension = member(*extensions, "KHR_animation_pointer");
+    if (!pointer_extension)
+        return;
+    const auto text = member(*pointer_extension, "pointer");
+    if (!text || text->kind() == value_kind::null)
+        return;
+    auto pointer = to_text(*text, at);
+    constexpr std::string_view prefix = "/nodes/";
+    if (!pointer.starts_with(prefix))
+        return;
+    pointer.remove_prefix(prefix.size());
+
+    const auto slash = pointer.find('/');
+    auto index_text = pointer.substr(0, slash);
+    constexpr std::string_view whitespace = " \t\r\n\v\f";
+    const auto start = index_text.find_first_not_of(whitespace);
+    if (start == std::string_view::npos)
+        return;
+    index_text = index_text.substr(start, index_text.find_last_not_of(whitespace) - start + 1);
+    if (index_text.starts_with('+'))
+        index_text.remove_prefix(1);
+    std::int32_t index = 0;
+    const auto end = index_text.data() + index_text.size();
+    const auto parsed = std::from_chars(index_text.data(), end, index);
+    if (parsed.ec != std::errc{} || parsed.ptr != end)
+        return;
+    if (!channel.node && index >= 0)
+        channel.node = node_index::check(static_cast<std::uint32_t>(index), nodes, at);
+    if (slash == std::string_view::npos)
+        return;
+
+    const auto property = pointer.substr(slash + 1);
+    constexpr std::array<std::string_view, 4> names{"translation", "rotation", "scale", "weights"};
+    for (std::size_t i = 0; i < names.size(); ++i)
+        if (property == names[i])
+            channel.property = static_cast<animated_property>(i);
+}
+
 channel_row read_channel(json_node entry, std::uint32_t samplers, const read_context& context, subject at) {
     constexpr std::array<std::string_view, 5> paths{"translation", "rotation", "scale", "weights", "pointer"};
     channel_row row;
@@ -94,6 +140,8 @@ channel_row read_channel(json_node entry, std::uint32_t samplers, const read_con
     row.node = optional_index<node_index>(target, "node", context.sizes.nodes, at);
     row.property =
         static_cast<animated_property>(name_of(required_member(target, "path", value_kind::string, at), paths, at));
+    if (row.property == animated_property::pointer)
+        resolve_pointer(row, target, context.sizes.nodes, at);
     return row;
 }
 

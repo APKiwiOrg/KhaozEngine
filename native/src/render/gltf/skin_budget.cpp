@@ -4,6 +4,7 @@
 #include "geometry_budget.hpp"
 #include "limits.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -61,19 +62,32 @@ skin_budget budget_skin(const document_tables& tables, std::span<const checked_a
     return {narrow_u32(vertices.value({}), {}), narrow_u32(corners.value({}), {})};
 }
 
-void budget_animation_keys(const document_tables& tables, std::span<const checked_accessor> accessors,
-                           work_count& work) {
+std::uint32_t sampler_key_count(const animation_sampler_row& sampler,
+                                std::span<const checked_accessor> accessors) noexcept {
+    const auto output_stride = sampler.mode == interpolation::cubic_spline ? 3U : 1U;
+    return std::min(accessors[sampler.input.get()].count, accessors[sampler.output.get()].count / output_stride);
+}
+
+void budget_animation_keys(const document_tables& tables, std::span<const checked_accessor> accessors, work_count& work,
+                           std::span<clip_key_budget> clips) {
     checked keys{0};
     for (std::uint32_t index = 0; index < tables.animations.size(); ++index) {
         const auto& animation = tables.animations[index];
         const subject at{gltf_table::animations, index};
+        clip_key_budget clip{};
         for (const auto& channel : animation.channels) {
             if (!is_pose_channel(channel))
                 continue;
             const auto& sampler = tables.animation_samplers[animation.first_sampler + channel.sampler];
-            keys = keys + checked{accessors[sampler.input.get()].count};
+            const auto count = sampler_key_count(sampler, accessors);
+            keys = keys + checked{count};
             require_within(limits::animation_keys, keys.value(at), at);
+            auto& channel_keys =
+                channel.property == animated_property::rotation ? clip.quaternion_keys : clip.vector_keys;
+            channel_keys += count;
         }
+        if (!clips.empty())
+            clips[index] = clip;
     }
     work.visit(keys.value({}), {});
 }

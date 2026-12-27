@@ -28,9 +28,9 @@ public sealed partial class TileWorldDocument
         ArgumentException.ThrowIfNullOrWhiteSpace(archetypeId);
         RequirePlane(plane);
         long id = requestedId ?? NextObjectId;
-        if (requestedId.HasValue) RequireFreeObjectId(id);
+        if (requestedId.HasValue) RequireFreeObjectId(id, allocated: false);
         TileRegion region = RequireRegion(x, z);
-        if (!requestedId.HasValue) RequireFreeObjectId(id);
+        if (!requestedId.HasValue) RequireFreeObjectId(id, allocated: true);
         TileList<string>? copiedTags = null;
         if (tags is not null)
         {
@@ -38,7 +38,7 @@ public sealed partial class TileWorldDocument
             // The caller's sequence can change the destination or take an id while it runs.
             RequirePlane(plane);
             id = requestedId ?? NextObjectId;
-            RequireFreeObjectId(id);
+            RequireFreeObjectId(id, allocated: !requestedId.HasValue);
             region = RequireRegion(x, z);
         }
         var o = new TileObject
@@ -60,16 +60,19 @@ public sealed partial class TileWorldDocument
         return o;
     }
 
-    private void RequireFreeObjectId(long id)
+    private void RequireFreeObjectId(long id, bool allocated)
     {
-        if (_objectIndex.ContainsKey(id))
-            throw new TileWorldException(TileWorldRefusal.ObjectIdDuplicate, $"object {id} already exists") { ObjectId = id };
+        if (!_objectIndex.ContainsKey(id)) return;
+        // A file can carry an allocator that stands behind its ids. It has to move on, or it refuses for ever.
+        if (allocated) NextObjectId = id + 1;
+        throw new TileWorldException(TileWorldRefusal.ObjectIdDuplicate, $"object {id} already exists") { ObjectId = id };
     }
 
     /// <summary>The object with this id, or null when no such object is indexed.</summary>
     public TileObject? FindObject(long id)
     {
         if (!_objectIndex.TryGetValue(id, out TileRegion? r)) return null;
+        // No predicate, which would allocate: the tile netcode asks this for each command and each replay.
         foreach (var item in r.Objects.Items)
             if (item.Id == id) return item;
         return null;

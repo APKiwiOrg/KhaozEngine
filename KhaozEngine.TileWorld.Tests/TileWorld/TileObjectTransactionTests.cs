@@ -37,6 +37,19 @@ public sealed class TileObjectTransactionTests
     }
 
     [Fact]
+    public void AnAllocatorBehindTheIdsOfItsWorldMovesOnWithEachRefusal()
+    {
+        var document = new TileWorldDocument();
+        document.GetOrCreateRegion(default);
+        document.AddObjectWithId(1, "crate", 0, 0, 0, 0, null);
+        document.NextObjectId = 1;
+
+        var refusal = Assert.Throws<TileWorldException>(() => document.AddObject("crate", 1, 0, 0, 0));
+        Assert.Equal((TileWorldRefusal.ObjectIdDuplicate, 1L), (refusal.Reason, refusal.ObjectId));
+        Assert.Equal(2, document.AddObject("crate", 1, 0, 0, 0).Id);
+    }
+
+    [Fact]
     public void AReentrantPlacementRefusalTakesNoId()
     {
         var document = new TileWorldDocument();

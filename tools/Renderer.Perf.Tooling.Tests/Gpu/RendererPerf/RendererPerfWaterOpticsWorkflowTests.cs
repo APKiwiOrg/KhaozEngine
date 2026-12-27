@@ -36,8 +36,9 @@ public sealed class RendererPerfWaterOpticsWorkflowTests
         using var workspace = new RendererPerfWorkflowTrustTests.AdmissionWorkspace();
         Prepare(workspace.Fixture, preset, "windows-vulkan");
         var result = workspace.Select();
-        Assert.NotEqual(0, result.Code);
-        Assert.False(File.Exists(workspace.Output) && File.ReadAllText(workspace.Output).Contains("matrix=", StringComparison.Ordinal));
+        bool matrixWritten = File.Exists(workspace.Output)
+            && File.ReadAllText(workspace.Output).Contains("matrix=", StringComparison.Ordinal);
+        Assert.Equal((Refused: true, MatrixWritten: false), (result.Code != 0, matrixWritten));
     }
 
     [Theory]

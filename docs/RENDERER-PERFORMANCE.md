@@ -39,7 +39,7 @@ The recession-table implementation has headless carry, descriptor, submission-hi
 guards. Its accepted native cost results, both at commit `ea7c9d362` and one run each, are G4 on a
 Tesla T4 (1218 microseconds added GPU time at 32 actors against the 1300 limit) and G5 on an Apple
 M2 Max (734 microseconds). They measure the synthetic body-size workload, not a consumer frame rate.
-A change to carry, publication, coverage vertex or precise shader code needs the G1 to G3 correctness
+A change to carry, publication, coverage vertex or precise shader code needs the G1 and G3 correctness
 units and the G4/G5 cost units again at its own SHA. Publish no cost or measured-memory
 claim from the headless tests. See [equipment coverage](EQUIPMENT-COVERAGE.md#verification-boundaries)
 for the acceptance record and the runtime and verification boundaries, including the open Vulkan
@@ -419,9 +419,9 @@ A manifest cap must cover its unit budget and stay within that ceiling.
 
 The v2 rehearsal keeps the existing zero-budget and zero-campaign-maximum rule, with full rehearsal
 limits of 19,800 unit seconds, 60,000 steady-frame milliseconds, 120,000 cold-frame milliseconds and
-350 job minutes. They retain the same correctness and non-promotion rules as v1 rehearsals. The
-shorter Linux schedule exercises all 49 operations because the v1 full lavapipe rehearsal took
-5 hours 13 minutes, leaving insufficient room for 19,632 frames in a six-hour hosted job. 
+350 job minutes. It retains the same correctness and non-promotion rules as v1 rehearsals. The
+shorter schedule exercises all 49 operations because the v1 full lavapipe rehearsal took
+5 hours 13 minutes, leaving insufficient room for 19,632 frames in a six-hour hosted job.
 
 The lavapipe rehearsal exercises every recipe, profile, layout and control, and the complete 49-operation
 publication end to end. The campaign size gate scales the lavapipe rehearsal's measured bytes to the paid
@@ -989,6 +989,9 @@ For a received `water-optics-v2` or `water-optics-v3` pair, use the same offline
 ```sh
 dotnet tools/Renderer.Perf.Verify/bin/Release/net10.0/Renderer.Perf.Verify.dll publish-profiles --request request.json
 ```
+
+The offline format can verify a received pair. Dispatch approval is governed by the
+[water optics campaign policy](#water-optics-campaign).
 
 Profile publication shares baseline directory verification, native identity admission and promotion
 checks. It accepts matching paid `water-optics-v2` or `water-optics-v3` presets, one Linux Vulkan and one Windows Vulkan leg

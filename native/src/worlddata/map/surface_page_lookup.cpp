@@ -146,9 +146,10 @@ std::size_t page_lookup::build_node(std::span<const directory_page_ref> refs, st
         nodes_.push_back({refs[index].covers, index, 0, true});
         return nodes_.size() - 1;
     }
-    sort_lookup_axis(order, 2 * std::bit_width(order.size()), [&](std::size_t a, std::size_t b) {
-        return by_x ? refs[a].covers.min_x < refs[b].covers.min_x : refs[a].covers.min_z < refs[b].covers.min_z;
-    });
+    sort_lookup_axis(
+        order, 2 * static_cast<std::size_t>(std::bit_width(order.size())), [&](std::size_t a, std::size_t b) {
+            return by_x ? refs[a].covers.min_x < refs[b].covers.min_x : refs[a].covers.min_z < refs[b].covers.min_z;
+        });
     const auto mid = order.size() / 2;
     const auto left = build_node(refs, order.first(mid), !by_x);
     const auto right = build_node(refs, order.subspan(mid), !by_x);

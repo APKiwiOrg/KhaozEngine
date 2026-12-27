@@ -13,12 +13,12 @@ constexpr auto max_metadata_entries = max_surface_page_bytes / 24;
 
 void require_count(std::size_t size, std::string_view path) {
     if (size == 0)
-        throw invalid(reason::value_outside_range, path).actual_count(0).actual_integer(0).minimum_integer(1);
+        reject_surface(invalid(reason::value_outside_range, path).actual_count(0).actual_integer(0).minimum_integer(1));
 }
 
 void require_digest(std::string_view digest) {
     if (auto failure = validate_surface_digest(digest))
-        throw *failure;
+        reject_surface(*failure);
 }
 
 void directory_shape(node root) {
@@ -133,11 +133,12 @@ template <typename T, typename Read> page<T> materialize(node root, std::string_
 template <typename T>
 void require_expected(const page<T>& decoded, std::string_view surface, surface_slot_rect covers) {
     if (decoded.surface != surface)
-        throw invalid(reason::authored_value_mismatch, "$.surfaceId").surface_id(std::string_view(decoded.surface));
+        reject_surface(
+            invalid(reason::authored_value_mismatch, "$.surfaceId").surface_id(std::string_view(decoded.surface)));
     if (decoded.covers != covers)
-        throw invalid(reason::bounds_invalid, "$.covers").surface_id(std::string_view(decoded.surface));
+        reject_surface(invalid(reason::bounds_invalid, "$.covers").surface_id(std::string_view(decoded.surface)));
     if (!covers.valid())
-        throw invalid(reason::bounds_invalid, "$.covers");
+        reject_surface(invalid(reason::bounds_invalid, "$.covers"));
 }
 
 void validate_pages(const page<index_page_ref>& decoded) {
@@ -147,26 +148,26 @@ void validate_pages(const page<index_page_ref>& decoded) {
         const auto path = item_path("$.pages", index);
         const auto i = static_cast<std::int32_t>(index);
         if (!ref.covers.valid())
-            throw invalid(reason::bounds_invalid, path + ".covers");
+            reject_surface(invalid(reason::bounds_invalid, path + ".covers"));
         require_digest(ref.sha256);
         if (!decoded.covers.contains(ref.covers))
-            throw invalid(reason::bounds_invalid, path + ".covers").index(i);
+            reject_surface(invalid(reason::bounds_invalid, path + ".covers").index(i));
         if (ref.entry_count < 1)
-            throw invalid(reason::value_outside_range, path + ".entryCount")
-                .index(i)
-                .actual_integer(ref.entry_count)
-                .minimum_integer(1);
+            reject_surface(invalid(reason::value_outside_range, path + ".entryCount")
+                               .index(i)
+                               .actual_integer(ref.entry_count)
+                               .minimum_integer(1));
         if (ref.entry_count > max_surface_page_entries)
-            throw invalid(reason::work_capacity_exceeded, path + ".entryCount")
-                .index(i)
-                .actual_count(ref.entry_count)
-                .budget("MaxEntries")
-                .limit(max_surface_page_entries);
+            reject_surface(invalid(reason::work_capacity_exceeded, path + ".entryCount")
+                               .index(i)
+                               .actual_count(ref.entry_count)
+                               .budget("MaxEntries")
+                               .limit(max_surface_page_entries));
         for (std::size_t previous = 0; previous < index; ++previous) {
             if (decoded.rows[previous].covers.overlaps(ref.covers))
-                throw invalid(reason::storage_directory_pages_overlap, path + ".covers")
-                    .index(i)
-                    .other_index(static_cast<std::int32_t>(previous));
+                reject_surface(invalid(reason::storage_directory_pages_overlap, path + ".covers")
+                                   .index(i)
+                                   .other_index(static_cast<std::int32_t>(previous)));
         }
     }
 }
@@ -179,20 +180,20 @@ class entry_check {
     void validate(surface_slot_rect covers, const surface_page_key* previous) const {
         const auto& key = entry_.key;
         if (key.surface_id != expected_surface_)
-            throw fault(reason::authored_ownership_mismatch, ".key.surfaceId");
+            reject_surface(fault(reason::authored_ownership_mismatch, ".key.surfaceId"));
         if (!covers.contains(key.slot_x, key.slot_z))
-            throw fault(reason::bounds_invalid, ".key");
+            reject_surface(fault(reason::bounds_invalid, ".key"));
         if (previous && !key_less{}(*previous, key))
-            throw fault(reason::order_invalid, ".key");
+            reject_surface(fault(reason::order_invalid, ".key"));
         require_digest(entry_.payload_sha256);
         require_digest(entry_.semantic_sha256);
 
         const auto& bounds = entry_.cells;
         if (!bounds.valid() || slot(bounds.min_x) != key.slot_x || slot(bounds.max_x - 1) != key.slot_x ||
             slot(bounds.min_z) != key.slot_z || slot(bounds.max_z - 1) != key.slot_z)
-            throw fault(reason::bounds_invalid, ".cells");
+            reject_surface(fault(reason::bounds_invalid, ".cells"));
         if (entry_.min_height_units > entry_.max_height_units)
-            throw fault(reason::bounds_invalid, ".maxHeightUnits");
+            reject_surface(fault(reason::bounds_invalid, ".maxHeightUnits"));
 
         metadata();
     }
@@ -216,22 +217,22 @@ class entry_check {
         for (const auto& value : values)
             distinct.insert(&value);
         if (distinct.size() != values.size())
-            throw fault(reason::identity_duplicate, field)
-                .actual_count(static_cast<std::int64_t>(values.size()))
-                .expected_count(static_cast<std::int64_t>(distinct.size()));
+            reject_surface(fault(reason::identity_duplicate, field)
+                               .actual_count(static_cast<std::int64_t>(values.size()))
+                               .expected_count(static_cast<std::int64_t>(distinct.size())));
     }
 
     void metadata() const {
         if (std::ranges::any_of(entry_.dependencies, [](const auto& key) { return whitespace(key.surface_id); }))
-            throw fault(reason::schema_value_required, ".dependencies");
+            reject_surface(fault(reason::schema_value_required, ".dependencies"));
         if (std::ranges::any_of(entry_.record_ids, whitespace))
-            throw fault(reason::schema_value_required, ".recordIds");
+            reject_surface(fault(reason::schema_value_required, ".recordIds"));
         if (std::ranges::any_of(entry_.space_ids, whitespace))
-            throw fault(reason::schema_value_required, ".spaceIds");
+            reject_surface(fault(reason::schema_value_required, ".spaceIds"));
         if (std::ranges::any_of(entry_.incident_records, [](const auto& ref) {
                 return whitespace(ref.id) || whitespace(ref.anchor.surface_id);
             }))
-            throw fault(reason::schema_value_required, ".incidentRecords");
+            reject_surface(fault(reason::schema_value_required, ".incidentRecords"));
 
         unique(entry_.dependencies, ".dependencies", key_less{});
         unique(entry_.record_ids, ".recordIds", std::less<>{});
@@ -251,12 +252,14 @@ template <typename Rows, typename Read> surface_result<Rows> decode(std::string_
         std::vector<typename Rows::value_type> result;
         read_page(bytes, [&](node root) { result = read(root); });
         return Rows(std::move(result));
-    } catch (const refusal& failure) {
-        return failure;
+    } catch (const surface_refusal_error& failure) {
+        return failure.detail;
     } catch (const std::bad_alloc&) {
         return refusal(reason::out_of_memory);
     } catch (const json::invalid_text&) {
         return refusal(reason::schema_malformed);
+    } catch (...) {
+        return refusal(reason::document_read_failed);
     }
 }
 
@@ -273,17 +276,17 @@ surface_result<decoded_directory_page> decode_surface_directory(std::string_view
     });
 }
 
-surface_result<decoded_index_page> decode_surface_index(std::string_view bytes, std::string_view surface,
-                                                        const index_page_ref& expected) noexcept {
+surface_result<decoded_index_page> decode_surface_index(std::string_view bytes, const index_page_ref& expected,
+                                                        std::string_view surface) noexcept {
     return decode<decoded_index_page>(bytes, [&](node root) {
         index_shape(root);
         auto decoded = materialize<surface_index_entry>(root, "entries", read_entry);
         if (decoded.surface == surface && decoded.covers == expected.covers &&
             !std::cmp_equal(decoded.rows.size(), expected.entry_count))
-            throw invalid(reason::schema_array_length_mismatch, "$.entries")
-                .surface_id(std::string_view(decoded.surface))
-                .actual_count(static_cast<std::int64_t>(decoded.rows.size()))
-                .expected_count(expected.entry_count);
+            reject_surface(invalid(reason::schema_array_length_mismatch, "$.entries")
+                               .surface_id(std::string_view(decoded.surface))
+                               .actual_count(static_cast<std::int64_t>(decoded.rows.size()))
+                               .expected_count(expected.entry_count));
         require_expected(decoded, surface, expected.covers);
         require_count(decoded.rows.size(), "$.entries");
         for (std::size_t i = 0; i < decoded.rows.size(); ++i)

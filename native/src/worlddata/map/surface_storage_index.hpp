@@ -21,7 +21,7 @@ class surface_storage_index {
     [[nodiscard]] static surface_result<surface_storage_index>
     make(std::vector<directory_page_ref> manifest, std::span<const std::string_view> surfaces,
          std::vector<resident_surface_directory> directories = {},
-         std::vector<resident_surface_index> indexes = {}) noexcept;
+         std::vector<resident_surface_index>&& indexes = {}) noexcept;
 
     [[nodiscard]] const std::vector<directory_page_ref>& directory() const noexcept { return directory_; }
     [[nodiscard]] const std::map<surface_page_key, surface_index_entry, surface_detail::key_less>&

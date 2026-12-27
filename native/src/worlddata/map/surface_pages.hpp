@@ -93,8 +93,8 @@ using decoded_index_page = surface_page_rows<surface_index_entry>;
 
 [[nodiscard]] surface_result<decoded_directory_page>
 decode_surface_directory(std::string_view bytes, const directory_page_ref& expected) noexcept;
-[[nodiscard]] surface_result<decoded_index_page> decode_surface_index(std::string_view bytes, std::string_view surface,
-                                                                      const index_page_ref& expected) noexcept;
+[[nodiscard]] surface_result<decoded_index_page>
+decode_surface_index(std::string_view bytes, const index_page_ref& expected, std::string_view surface) noexcept;
 
 namespace surface_detail {
 

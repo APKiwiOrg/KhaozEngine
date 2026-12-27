@@ -1,6 +1,7 @@
 #pragma once
 
 #include "surface_pages.hpp"
+#include "surface_refusal_error.hpp"
 
 #include "../json/json_reader.hpp"
 
@@ -44,7 +45,7 @@ template <typename T> [[nodiscard]] bool parse_integer(std::string_view text, T&
 template <typename T> [[nodiscard]] T read_integer(node value, std::string_view path) {
     T result{};
     if (!parse_integer(value.number_text(), result))
-        throw invalid(refusal_reason::schema_malformed, path);
+        reject_surface(invalid(refusal_reason::schema_malformed, path));
     return result;
 }
 

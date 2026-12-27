@@ -29,9 +29,7 @@ namespace {
 
 using reason = refusal_reason;
 
-surface_storage_failure corrupt(std::optional<refusal> detail = {}) {
-    return {surface_patch_status::corrupt, std::move(detail)};
-}
+surface_storage_failure corrupt(std::optional<refusal> detail = {}) { return {surface_patch_status::corrupt, detail}; }
 
 surface_storage_failure missing() { return {surface_patch_status::missing, {}}; }
 
@@ -181,7 +179,7 @@ std::optional<refusal> validate_surface_digest(std::string_view digest) noexcept
 
 surface_file_read surface_file_source::read(surface_file_kind kind, std::string_view digest) const noexcept {
     if (auto invalid = validate_surface_digest(digest))
-        return corrupt(std::move(invalid));
+        return corrupt(invalid);
     if (kind != surface_file_kind::patch && kind != surface_file_kind::directory && kind != surface_file_kind::index)
         return corrupt();
     try {

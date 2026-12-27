@@ -240,7 +240,7 @@ std::string page_groups() {
             const auto entries = expected == "two" ? 2 : expected == "zero" ? 0 : expected == "wide" ? 256 : 1;
             const auto bytes = expand(source, seed, surface);
             const auto result = directory ? answer(decode_surface_directory(bytes, {surface, rect, name(0)}))
-                                          : answer(decode_surface_index(bytes, surface, {rect, name(0), entries}));
+                                          : answer(decode_surface_index(bytes, {rect, name(0), entries}, surface));
             if (i == 0)
                 first = result;
             cases += result + '\n';

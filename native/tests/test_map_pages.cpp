@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <ostream>
+#include <stdexcept>
 
 namespace {
 
@@ -60,6 +62,12 @@ const surface_storage_failure& failed(const surface_file_read& result, surface_p
     REQUIRE(failure != nullptr);
     CHECK(failure->status == status);
     return *failure;
+}
+
+const refusal& require_detail(const std::optional<refusal>& detail) {
+    if (detail)
+        return *detail;
+    throw std::runtime_error("expected a structured refusal");
 }
 
 TEST_SUITE("map_pages") {
@@ -144,22 +152,18 @@ TEST_SUITE("map_pages") {
         CHECK_FALSE(budget.before_read());
         const auto visit = budget.before_visit();
         const auto attempt = budget.before_read();
-        REQUIRE(visit);
-        REQUIRE(attempt);
-        CHECK(visit->actual_count() == 2);
-        CHECK(attempt->actual_count() == 2);
+        CHECK(require_detail(visit).actual_count() == 2);
+        CHECK(require_detail(attempt).actual_count() == 2);
         for (std::int64_t i = 0; i < surface_page_budget::ceiling(1); ++i) {
             REQUIRE_FALSE(budget.before_range());
             REQUIRE_FALSE(budget.before_metadata());
         }
         const auto range = budget.before_range();
         const auto metadata = budget.before_metadata();
-        REQUIRE(range);
-        REQUIRE(metadata);
-        CHECK(range->budget().view() == "MaxPageRangeOperations");
-        CHECK(metadata->budget().view() == "MaxPageMetadataChecks");
-        CHECK(range->actual_count() == 1026);
-        CHECK(metadata->actual_count() == 1026);
+        CHECK(require_detail(range).budget().view() == "MaxPageRangeOperations");
+        CHECK(require_detail(metadata).budget().view() == "MaxPageMetadataChecks");
+        CHECK(require_detail(range).actual_count() == 1026);
+        CHECK(require_detail(metadata).actual_count() == 1026);
         CHECK(budget.ranges() == 1025);
         CHECK(budget.metadata() == 1025);
     }
@@ -181,27 +185,27 @@ TEST_SUITE("map_pages") {
         CHECK(std::holds_alternative<std::vector<std::byte>>(
             verify(std::as_bytes(std::span(boundary)), map_page_trace::hash(boundary))));
         const auto bad_name = verify(bytes, "../surface");
-        CHECK(failed(bad_name, surface_patch_status::corrupt).detail->reason == refusal_reason::digest_malformed);
+        CHECK(require_detail(failed(bad_name, surface_patch_status::corrupt).detail).reason ==
+              refusal_reason::digest_malformed);
         const auto empty = verify({}, digest);
-        CHECK(failed(empty, surface_patch_status::corrupt).detail->reason == refusal_reason::value_outside_range);
+        CHECK(require_detail(failed(empty, surface_patch_status::corrupt).detail).reason ==
+              refusal_reason::value_outside_range);
         const auto oversized = verify(std::as_bytes(std::span(too_long)), digest);
-        CHECK(failed(oversized, surface_patch_status::corrupt).detail->reason ==
+        CHECK(require_detail(failed(oversized, surface_patch_status::corrupt).detail).reason ==
               refusal_reason::work_capacity_exceeded);
         const auto growth = verify(bytes, digest, 2);
-        const auto& changed = failed(growth, surface_patch_status::corrupt).detail;
-        REQUIRE(changed);
-        CHECK(changed->reason == refusal_reason::storage_read_changed);
-        CHECK(changed->expected_byte_count() == 2);
-        CHECK(changed->actual_byte_count() == 3);
-        CHECK_FALSE(changed->has(refusal_field::actual_hash));
+        const auto& changed = require_detail(failed(growth, surface_patch_status::corrupt).detail);
+        CHECK(changed.reason == refusal_reason::storage_read_changed);
+        CHECK(changed.expected_byte_count() == 2);
+        CHECK(changed.actual_byte_count() == 3);
+        CHECK_FALSE(changed.has(refusal_field::actual_hash));
         const auto shrunk = verify(bytes, digest, 4);
         CHECK_FALSE(failed(shrunk, surface_patch_status::corrupt).detail);
         const auto mismatch = verify(bytes, wrong);
-        const auto& problem = failed(mismatch, surface_patch_status::corrupt).detail;
-        REQUIRE(problem);
-        CHECK(problem->reason == refusal_reason::digest_mismatch);
-        CHECK(problem->actual_hash().view() == digest);
-        CHECK(problem->expected_hash().view() == wrong);
+        const auto& problem = require_detail(failed(mismatch, surface_patch_status::corrupt).detail);
+        CHECK(problem.reason == refusal_reason::digest_mismatch);
+        CHECK(problem.actual_hash().view() == digest);
+        CHECK(problem.expected_hash().view() == wrong);
         const auto absent = surface_memory_source({}).read(kind, digest);
         CHECK_FALSE(failed(absent, surface_patch_status::missing).detail);
     }

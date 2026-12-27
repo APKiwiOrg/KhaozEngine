@@ -27,10 +27,10 @@ void admit_syntax(std::string_view bytes) {
         if (std::string_view(" \t\r\n").find(byte) != std::string_view::npos)
             continue;
         if (byte == '/' || ((byte == '}' || byte == ']') && previous == ','))
-            throw refusal(reason::schema_malformed);
+            reject_surface(refusal(reason::schema_malformed));
         if (byte == '{' || byte == '[') {
             if (++depth > max_depth)
-                throw refusal(reason::schema_malformed);
+                reject_surface(refusal(reason::schema_malformed));
         } else if ((byte == '}' || byte == ']') && depth != 0) {
             --depth;
         }
@@ -59,7 +59,7 @@ void closed_values(node root) {
     std::vector<closed_frame> stack;
     const auto push = [&](node parent) {
         if (parent.kind() == value_kind::null)
-            throw invalid(reason::schema_member_null, path);
+            reject_surface(invalid(reason::schema_member_null, path));
         const bool object = parent.kind() == value_kind::object;
         if (parent.size() == 0)
             return;
@@ -87,7 +87,7 @@ void closed_values(node root) {
             path.push_back('.');
             path.append(name);
             if (!frame.names.insert(name).second)
-                throw invalid(reason::schema_member_duplicate, path);
+                reject_surface(invalid(reason::schema_member_duplicate, path));
         } else {
             path.push_back('[');
             path.append(std::to_string(index));
@@ -106,11 +106,11 @@ refusal key_fault(reason code, std::string_view path, const std::optional<std::s
 
 std::int64_t read_slot(node value, std::string_view path, const std::optional<std::string>& surface) {
     if (value.kind() != value_kind::string)
-        throw key_fault(reason::schema_value_required, path, surface);
+        reject_surface(key_fault(reason::schema_value_required, path, surface));
     const auto text = value.string();
     std::int64_t result = 0;
     if (!parse_integer(text, result) || (text.starts_with('0') && text.size() > 1) || text.starts_with("-0"))
-        throw key_fault(reason::schema_int64_malformed, path, surface).actual_text(text);
+        reject_surface(key_fault(reason::schema_int64_malformed, path, surface).actual_text(text));
     return result;
 }
 
@@ -118,43 +118,43 @@ std::int64_t read_slot(node value, std::string_view path, const std::optional<st
 
 void read_page(std::string_view bytes, const std::function<void(node)>& read) {
     if (bytes.empty())
-        throw invalid(reason::value_outside_range, "$").actual_byte_count(0).minimum_integer(1);
+        reject_surface(invalid(reason::value_outside_range, "$").actual_byte_count(0).minimum_integer(1));
     if (bytes.size() > max_surface_page_bytes)
-        throw invalid(reason::work_capacity_exceeded, "$")
-            .actual_byte_count(static_cast<std::int64_t>(bytes.size()))
-            .budget("MaxPageBytes")
-            .limit(max_surface_page_bytes);
+        reject_surface(invalid(reason::work_capacity_exceeded, "$")
+                           .actual_byte_count(static_cast<std::int64_t>(bytes.size()))
+                           .budget("MaxPageBytes")
+                           .limit(max_surface_page_bytes));
 
     admit_syntax(bytes);
     if (!json::reader::read(bytes, [&](const fp::FpScope&, node root) {
             closed_values(root);
             read(root);
         }))
-        throw refusal(reason::schema_malformed);
+        reject_surface(refusal(reason::schema_malformed));
 }
 
 void members(node object, std::string_view path, std::initializer_list<std::string_view> names) {
     const auto expected = static_cast<std::int64_t>(names.size());
     if (object.kind() != value_kind::object)
-        throw invalid(reason::schema_object_required, path).expected_count(expected);
+        reject_surface(invalid(reason::schema_object_required, path).expected_count(expected));
     if (object.size() != names.size())
-        throw invalid(reason::schema_array_length_mismatch, path)
-            .actual_count(static_cast<std::int64_t>(object.size()))
-            .expected_count(expected);
+        reject_surface(invalid(reason::schema_array_length_mismatch, path)
+                           .actual_count(static_cast<std::int64_t>(object.size()))
+                           .expected_count(expected));
     for (const auto name : names) {
         if (member(object, name).kind() == value_kind::missing)
-            throw invalid(reason::schema_member_missing, std::string(path) + '.' + std::string(name));
+            reject_surface(invalid(reason::schema_member_missing, std::string(path) + '.' + std::string(name)));
     }
 }
 
 void array(node value, std::size_t limit, std::string_view path) {
     if (value.kind() != value_kind::array)
-        throw invalid(reason::schema_array_required, path);
+        reject_surface(invalid(reason::schema_array_required, path));
     if (value.size() > limit)
-        throw invalid(reason::work_capacity_exceeded, path)
-            .actual_count(static_cast<std::int64_t>(value.size()))
-            .budget(limit == max_surface_page_entries ? "MaxEntries" : "MaxMetadataEntries")
-            .limit(static_cast<std::int64_t>(limit));
+        reject_surface(invalid(reason::work_capacity_exceeded, path)
+                           .actual_count(static_cast<std::int64_t>(value.size()))
+                           .budget(limit == max_surface_page_entries ? "MaxEntries" : "MaxMetadataEntries")
+                           .limit(static_cast<std::int64_t>(limit)));
 }
 
 void rectangle_members(node value, std::string_view path) {
@@ -186,7 +186,7 @@ surface_page_key read_key(node value) {
     value.for_each_member([&](std::string_view name, node part) {
         if (name == "surfaceId") {
             if (part.kind() != value_kind::string)
-                throw key_fault(reason::schema_value_required, "$.surfaceId", surface);
+                reject_surface(key_fault(reason::schema_value_required, "$.surfaceId", surface));
             surface = part.string();
         } else if (name == "slotX") {
             x = read_slot(part, "$.slotX", surface);
@@ -194,14 +194,14 @@ surface_page_key read_key(node value) {
             z = read_slot(part, "$.slotZ", surface);
         }
     });
-    if (whitespace(*surface))
-        throw key_fault(reason::schema_value_required, "$.surfaceId", surface);
+    if (!surface || whitespace(*surface))
+        reject_surface(key_fault(reason::schema_value_required, "$.surfaceId", surface));
     return {std::move(*surface), x, z};
 }
 
 std::string read_text(node value, std::string_view path) {
     if (value.kind() != value_kind::string || value.fault() != json::text_fault::none)
-        throw invalid(reason::schema_malformed, path);
+        reject_surface(invalid(reason::schema_malformed, path));
     return std::string(value.string());
 }
 

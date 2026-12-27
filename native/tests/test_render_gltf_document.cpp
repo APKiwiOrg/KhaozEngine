@@ -238,6 +238,13 @@ TEST_SUITE("RenderGltfDocument") {
         CHECK_FALSE(refusal_of_text(named(4096)));
         CHECK(refusal_of_text(named(4097)) == at(refusal_reason::string_too_long, materials, 0, 4097, 4096));
 
+        const auto listed = [](std::size_t length) {
+            return with(triangle_json(), R"("extensionsUsed":[)",
+                        R"("extensionsUsed":[")" + std::string(length, 'a') + "\",");
+        };
+        CHECK_FALSE(refusal_of_text(listed(4096)));
+        CHECK(refusal_of_text(listed(4097)) == at(refusal_reason::string_too_long, json, 0, 4097, 4096));
+
         const auto sampled = [](std::size_t count) {
             return with(triangle_json(), R"([{"wrapS":33071}])", "[{}" + repeated(",{}", count - 1) + "]");
         };

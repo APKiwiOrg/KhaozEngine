@@ -58,6 +58,7 @@
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/CoverageRecessionWarmAllocationTests.cs outline queue allocations of the managed scene
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/FoliageAndGroundMotionGpuTests.cs motion target
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/FoliageCutPixelIdentityGpuTests.cs lit visibility targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/FoliageShadowGpuTests.cs point shadow proxy stream retirement
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/FrameCommandCountShapeTests.cs managed command counts
 7 reads-managed-objects KhaozEngine.Render.Tests/Gpu/FrameUniformUploadShapeGpuTests.cs managed uniform uploads
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/GoldenSnapshotShaderTraceTests.cs shader requests to the device

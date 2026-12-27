@@ -11,11 +11,16 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class FoliageShadowGpuScene : IDisposable
 {
     public const int Width = 320, Height = 240;
+    readonly RendererKind? _renderer;
     GpuDeviceContext? _gpu;
     Render3DPreview? _preview;
     public MeshHandle Shrub { get; private set; }
     public MeshHandle Floor { get; private set; }
     public static GltfMesh ShrubMesh() => RendererPerfSceneInputs.ShrubMesh();
+
+    public FoliageShadowGpuScene() : this(null) { }
+
+    internal FoliageShadowGpuScene(RendererKind? renderer) => _renderer = renderer;
 
     public Scene3D Scene
     {
@@ -28,7 +33,7 @@ public sealed class FoliageShadowGpuScene : IDisposable
             }
             _gpu = GpuDeviceContext.CreateHeadless();
             _preview = new Render3DPreview(_gpu.GpuDevice, Width, Height,
-                new ShadowSettings { ShadowMapResolution = 512, ShadowCascadeCount = 3 });
+                new ShadowSettings { ShadowMapResolution = 512, ShadowCascadeCount = 3 }, _renderer);
             Shrub = _preview.Scene.LoadMesh(ShrubMesh());
             Floor = _preview.Scene.LoadMesh(MeshPrimitives.Tile(60f, .1f));
             return _preview.Scene;

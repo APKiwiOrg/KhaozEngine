@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Imaging;
 using KhaozEngine.Render3D;
@@ -271,14 +272,12 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
         Scene3D scene = fixture.Scene;
         Assert.True(scene.Post.Quality.Shadows.PointShadows.Enabled);
         FoliageInteractor[] still = Actors.Select(actor => actor with { Agitation = 0f }).ToArray();
-        static void Lamp(Scene3D s) =>
-            s.AddLight(new Vector3(1.5f, 1f, 0f), Color.White, 6f, 1f, LightShadow.Static(77));
         FoliageBatch batch = scene.CreateFoliageBatch([new(fixture.Shrub, Matrix4x4.Identity, .1f, Shrub, true)]);
         try
         {
             // The first request brings the atlas up, the second draws the row.
-            fixture.Capture(s => { s.DrawFoliage(batch, Vector3.Zero, Wind, still); Lamp(s); });
-            fixture.Capture(s => { s.DrawFoliage(batch, Vector3.Zero, Wind, still); Lamp(s); });
+            fixture.Capture(s => { s.DrawFoliage(batch, Vector3.Zero, Wind, still); PointShadowLamp(s); });
+            fixture.Capture(s => { s.DrawFoliage(batch, Vector3.Zero, Wind, still); PointShadowLamp(s); });
             ShadowPassDiagnostics rest = scene.LastShadowPassDiagnostics;
             Assert.Equal(1, rest.PointStaticRebuilds);
             Assert.Equal(0, rest.RigidDrawCalls);
@@ -289,7 +288,7 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
             Assert.Contains(restAtlas, distance => distance < 1f);
 
             // A shiver-only change moves the cascade caster and leaves the cached point map alone.
-            fixture.Capture(s => { s.DrawFoliage(batch, Vector3.Zero, Wind, Actors); Lamp(s); });
+            fixture.Capture(s => { s.DrawFoliage(batch, Vector3.Zero, Wind, Actors); PointShadowLamp(s); });
             Assert.Equal(0, scene.LastShadowPassDiagnostics.PointStaticRebuilds);
             Assert.Equal(0, scene.FoliagePointShadowDrawCalls);
             Assert.True(scene.FoliageShadowDrawCalls > 0);
@@ -297,23 +296,22 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
             Assert.NotEqual(restCascade, SkinnedFixturePreview.ReadShadowMap(scene));
 
             // The proxy is exactly the rigid caster at the authored transform.
-            fixture.Capture(s => { s.Draw(fixture.Shrub, Matrix4x4.Identity); Lamp(s); });
+            fixture.Capture(s => { s.Draw(fixture.Shrub, Matrix4x4.Identity); PointShadowLamp(s); });
             Assert.Equal(1, scene.LastShadowPassDiagnostics.PointStaticRebuilds);
             Assert.Equal(0, scene.FoliagePointShadowDrawCalls);
             AssertDepthMatches(SkinnedFixturePreview.ReadPointShadowAtlas(scene), restAtlas);
 
-            fixture.Capture(s => { s.DrawFoliage(batch, Vector3.Zero, Wind, Actors); Lamp(s); });
+            fixture.Capture(s => { s.DrawFoliage(batch, Vector3.Zero, Wind, Actors); PointShadowLamp(s); });
             Assert.Equal(1, scene.LastShadowPassDiagnostics.PointStaticRebuilds);
             Assert.Equal(restAtlas, SkinnedFixturePreview.ReadPointShadowAtlas(scene));
 
             // Removing the proxy invalidates the static row once and clears it.
             batch.Dispose();
-            fixture.Capture(Lamp);
+            fixture.Capture(PointShadowLamp);
             Assert.Equal(1, scene.LastShadowPassDiagnostics.PointStaticRebuilds);
             Assert.All(SkinnedFixturePreview.ReadPointShadowAtlas(scene), distance => Assert.Equal(1f, distance));
-            fixture.Capture(Lamp);
+            fixture.Capture(PointShadowLamp);
             Assert.Equal(0, scene.LastShadowPassDiagnostics.PointStaticRebuilds);
-            Assert.Equal(0, scene.FoliagePointShadowStreamCount);
         }
         finally
         {
@@ -321,6 +319,31 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
             fixture.Capture(_ => { });
         }
     }
+
+    [GpuFact]
+    public void DisposedManagedPointShadowStreamRetiresWithoutAPointLight()
+    {
+        using var managed = new FoliageShadowGpuScene(RendererKind.Managed);
+        Scene3D scene = managed.Scene;
+        using FoliageBatch batch = scene.CreateFoliageBatch(
+            [new(managed.Shrub, Matrix4x4.Identity, .1f, Shrub, true)]);
+
+        void Cast(Scene3D s)
+        {
+            s.DrawFoliage(batch, Vector3.Zero, Wind);
+            PointShadowLamp(s);
+        }
+
+        managed.Capture(Cast);
+        managed.Capture(Cast);
+        Assert.Equal(1, scene.FoliagePointShadowStreamCount);
+        batch.Dispose();
+        managed.Capture(_ => { });
+        Assert.Equal(0, scene.FoliagePointShadowStreamCount);
+    }
+
+    static void PointShadowLamp(Scene3D scene) =>
+        scene.AddLight(new Vector3(1.5f, 1f, 0f), Color.White, 6f, 1f, LightShadow.Static(77));
 
     [GpuTheory]
     [InlineData(false)]

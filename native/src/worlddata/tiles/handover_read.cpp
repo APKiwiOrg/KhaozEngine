@@ -87,44 +87,42 @@ template <class Read> khaoz_status read_part(const khaoz_tiles_byte_view* view, 
     return read(payload) ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT;
 }
 
+/// Takes a part from a stream of manifest rows. No rows are a manifest without anything, which clears the part.
+template <class Take> khaoz_status read_manifest_part(const khaoz_tiles_byte_view* view, const Take& take) {
+    return read_part(view, [&](auto rows) {
+        manifest part;
+        if (!rows.empty() && !decode_manifest_rows(rows, part))
+            return false;
+        take(part);
+        return true;
+    });
+}
+
 khaoz_status read_parts(const khaoz_tiles_handover& input, world_changes& changes) {
     if (input.header)
         changes.header = take_header(*input.header);
-    if (const auto status = read_part(input.foliage,
-                                      [&](auto rows) {
-                                          manifest part;
-                                          if (!rows.empty() && !decode_manifest_rows(rows, part))
-                                              return false;
-                                          auto& next = changes.foliage.emplace();
-                                          next.foliage_layers = std::move(part.foliage_layers);
-                                          next.foliage_action =
-                                              next.foliage_layers ? block_action::replace : block_action::clear;
-                                          return true;
-                                      });
-        status != KHAOZ_OK)
+    const auto take_foliage = [&](manifest& part) {
+        if (part.foliage_action == block_action::keep)
+            return;
+        auto& next = changes.foliage.emplace();
+        next.foliage_layers = std::move(part.foliage_layers);
+        next.foliage_action = part.foliage_action;
+    };
+    const auto take_clearance = [&](manifest& part) {
+        if (part.clearance_action == block_action::keep)
+            return;
+        auto& next = changes.clearance.emplace();
+        next.clearance = std::move(part.clearance);
+        next.clearance_action = part.clearance_action;
+    };
+    const auto take_index = [&](manifest& part) {
+        changes.index = named_markers{std::move(part.markers), std::move(part.marker_index)};
+    };
+    if (const auto status = read_manifest_part(input.foliage, take_foliage); status != KHAOZ_OK)
         return status;
-    if (const auto status = read_part(input.clearance,
-                                      [&](auto rows) {
-                                          manifest part;
-                                          if (!rows.empty() && !decode_manifest_rows(rows, part))
-                                              return false;
-                                          auto& next = changes.clearance.emplace();
-                                          next.clearance = std::move(part.clearance);
-                                          next.clearance_action =
-                                              next.clearance ? block_action::replace : block_action::clear;
-                                          return true;
-                                      });
-        status != KHAOZ_OK)
+    if (const auto status = read_manifest_part(input.clearance, take_clearance); status != KHAOZ_OK)
         return status;
-    if (const auto status = read_part(input.index,
-                                      [&](auto rows) {
-                                          manifest part;
-                                          if (!rows.empty() && !decode_manifest_rows(rows, part))
-                                              return false;
-                                          changes.index = std::move(part.markers);
-                                          return true;
-                                      });
-        status != KHAOZ_OK)
+    if (const auto status = read_manifest_part(input.index, take_index); status != KHAOZ_OK)
         return status;
     return read_part(input.catalogs, [&](auto rows) {
         changes.catalog_action = rows.empty() ? block_action::clear : block_action::replace;

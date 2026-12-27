@@ -79,7 +79,7 @@ void stage_header(document& owner, const version& base, world_changes& changes) 
     if (changes.header)
         stage_geometry(owner, base, *changes.header);
     const bool identity_changed = !old || (changes.header && !same_manifest_identity(*old, *changes.header));
-    const bool index_changed = changes.index && (!old || old->markers != changes.index);
+    const bool index_changed = changes.index && (!old || old->markers != changes.index->markers);
     if (!identity_changed && !index_changed)
         return;
     auto& header = owner
@@ -94,8 +94,10 @@ void stage_header(document& owner, const version& base, world_changes& changes) 
         header.next_object_id = incoming.next_object_id;
         header.catalog_paths = std::move(incoming.catalog_paths);
     }
-    if (index_changed)
-        header.markers = std::move(changes.index);
+    if (index_changed) {
+        header.markers = std::move(changes.index->markers);
+        header.marker_index = std::move(changes.index->places);
+    }
 }
 
 void stage_part(document& owner, const version& base, tile_kind kind, manifest& next, block_action action) {

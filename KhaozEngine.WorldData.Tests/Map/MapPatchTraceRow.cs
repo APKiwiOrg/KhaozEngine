@@ -5,7 +5,7 @@ using System.Text;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Surfaces;
 
-namespace KhaozEngine.Tests.WorldData.Map;
+namespace KhaozEngine.Tests.WorldData.MapReading;
 
 internal static class MapPatchTraceRow
 {
@@ -90,7 +90,7 @@ internal static class MapPatchTraceRow
         Integer("edge", (int?)error.Edge);
         Integer("resolution_status", (int?)error.ResolutionStatus);
         if (error.SupportedVersions is { Count: > 0 } versions)
-            row.Append("|supported_versions=").Append(string.Join(',', versions));
+            row.Append("|supported_versions=").Append(string.Join(",", versions));
     }
 
     private static string BoundedText(string text)

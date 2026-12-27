@@ -5,7 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 
-namespace KhaozEngine.Tests.WorldData.Map;
+namespace KhaozEngine.Tests.WorldData.MapReading;
 
 internal static class MapPatchTraceInputs
 {
@@ -55,7 +55,7 @@ internal static class MapPatchTraceInputs
             1 => source[..at],
             2 => source.Remove(at, Math.Min((int)(seed % 15 + 1), source.Length - at)),
             3 => source.Insert(1, "\"width\":1,"),
-            4 => source.Remove(at, 1).Insert((int)(seed % (uint)source.Length), source[at].ToString()),
+            4 => Move(source, at, (int)(seed % (uint)source.Length)),
             5 => source.Replace("\"width\"", "\"" + keys[(int)(seed % (uint)keys.Length)] + "\"", StringComparison.Ordinal),
             6 => source.Replace("\"width\":1", "\"width\":" + numbers[(int)(seed % (uint)numbers.Length)], StringComparison.Ordinal),
             7 => source.Replace("\"ground\"", texts[(int)(seed % (uint)texts.Length)], StringComparison.Ordinal),
@@ -88,6 +88,12 @@ internal static class MapPatchTraceInputs
         string opening = rows[4].Item2;
         rows.Add(("over-slot-count", ArrayReplacement(opening, "slotCells", 4_097)));
         return rows;
+    }
+
+    private static string Move(string source, int from, int to)
+    {
+        string moved = source.Remove(from, 1).Insert(to, source[from].ToString());
+        return moved == source ? " " + moved : moved;
     }
 
     private static string WithArray(string source, string name, int count) =>

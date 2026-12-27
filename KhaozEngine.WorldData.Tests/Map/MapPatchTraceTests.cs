@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Xunit;
 
-namespace KhaozEngine.Tests.WorldData.Map;
+namespace KhaozEngine.Tests.WorldData.MapReading;
 
 public sealed class MapPatchTraceTests
 {

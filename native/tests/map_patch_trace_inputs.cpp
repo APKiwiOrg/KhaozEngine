@@ -124,7 +124,10 @@ std::string damaged(unsigned rule, std::uint32_t seed) {
     case 4: {
         const auto ch = source[at];
         const auto to = seed % source.size();
+        const auto original = source;
         source.erase(at, 1).insert(to, 1, ch);
+        if (source == original)
+            source.insert(0, 1, ' ');
         break;
     }
     case 5:

@@ -16,11 +16,11 @@ internal sealed unsafe partial class TileNativeWorld
     /// <summary>Shows the current world with the catalog selection of the previously shown version.</summary>
     internal TileVersion Publish()
     {
-        ResetClosedOwner();
         var shown = Shown;
+        ResetClosedOwner();
         if (Newest is { } newest && newest.Binding != (shown?.Binding ?? 0)) Abandon();
 
-        // If a foreign publication made us close the document, the captured catalog still describes this request.
+        // When the native document had to go, its shown catalog still describes this request.
         if (Newest is null && shown?.Catalogs is { } image)
             return Show(HandOver(_writer ??= new TileNativeWriter(), null, image, true, shown.CatalogsOf, shown.CatalogsAt));
         return Show(AskCurrent(null));

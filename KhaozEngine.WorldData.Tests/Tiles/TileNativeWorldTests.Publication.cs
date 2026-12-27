@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using KhaozEngine.Native.Interop;
@@ -280,7 +281,9 @@ public sealed partial class TileNativeWorldTests
             doc.GetOrCreateRegion(Home);
             doc.SetUnderlay(Home.OriginX, Home.OriginZ, 0, 3);
             var world = TileNativeWorld.Of(doc);
-            ulong lineage = world.Publish().Lineage;
+            var catalogs = ReadCatalog("returned");
+            ulong lineage = world.Publish(catalogs).Lineage;
+            catalogs.Material(1)!.Name = "changed after the publication";
             _ = new ReturnsWorld(doc);
             return lineage;
         }
@@ -299,6 +302,9 @@ public sealed partial class TileNativeWorldTests
                 Assert.NotEqual(lineage, recovered.Lineage);
                 Assert.Equal(doc.Now, recovered.At);
                 Assert.Equal(edit ? 4 : 3, ReadRegion(recovered, Home).Plane(0).Underlay![0]);
+                if (!edit) return;
+                var material = Assert.Single(Catalog(recovered).Materials);
+                Assert.Equal(("returned", "Ground"), (material.SourceName, material.Value.Name));
             }
             finally { world.End(); }
         }
@@ -380,8 +386,9 @@ public sealed partial class TileNativeWorldTests
         var world = TileNativeWorld.Of(doc);
         try
         {
-            var unloaded = world.Publish();
-            Assert.All(Manifest(unloaded).Loaded, flag => Assert.Equal(0, flag));
+            var (known, loaded) = Manifest(world.Publish());
+            Assert.Equal(new byte[] { 0, 0 }, loaded);
+            Assert.Equal(new HashSet<RegionCoord> { Home, Far }, known.Regions.Select(Coordinate).ToHashSet());
             Assert.NotNull(source.EnsureLoaded(Home));
             Assert.NotNull(source.EnsureLoaded(Far));
             var first = world.Publish();

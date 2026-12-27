@@ -3338,6 +3338,10 @@ memory resource also serves about 70 KB of scratch during a compile. A shared co
 place in the patch. A reused corner is copied from the stored vertex, so only the shared middles of cell sides compare
 heights. Neither can differ for a decoded patch, in C# either, which is why a directed row calls the check itself.
 `map/ground_lattice.hpp` holds the frame math, among it the cell under a world point.
+Exact arithmetic uses the native wide integer operations where the compiler supplies them. The general divider
+normalizes the divisor and uses two half-word quotient digits when a full word instruction is unavailable.
+MSVC x64 uses its word division intrinsic in the same algorithm. Directed number rows compare that algorithm with
+the bitwise reference, including one and two corrections in the half-word estimates.
 
 `map/ground_query.hpp` answers points against one shape. It looks in the cells whose closed square holds the point,
 lowest cell first, which gives the first face in key order. The interval filter of the numbers decides the inside

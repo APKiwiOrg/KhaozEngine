@@ -112,8 +112,7 @@ digest256 finish_sha256(detail::sha256_state state, std::span<const std::byte> t
     return digest;
 }
 
-[[maybe_unused]] digest256 hash_accelerated(std::span<const std::byte> input,
-                                            detail::sha256_compress compress) noexcept {
+digest256 hash_accelerated(std::span<const std::byte> input, detail::sha256_compress compress) noexcept {
     auto state = sha256_initial_state;
     const auto tail_size = input.size() % detail::sha256_block_bytes;
     const auto full_size = input.size() - tail_size;

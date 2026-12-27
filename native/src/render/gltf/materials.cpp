@@ -33,14 +33,14 @@ std::int32_t header_word(std::span<const std::byte> bytes, std::size_t offset) n
     return static_cast<std::int32_t>(value);
 }
 
-// The header SharpGLTF reads is 48 bytes, and it holds these four numbers to its rules as signed ones.
+// SharpGLTF reads a header of 48 bytes and its numbers as signed. Zero passes its rule for a positive multiple.
 bool valid_ktx2(std::span<const std::byte> bytes) noexcept {
     if (bytes.size() < 48 ||
         !holds_at(bytes, 0, {0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A}))
         return false;
     const auto block = [&](std::size_t offset) {
         const std::int32_t value = header_word(bytes, offset);
-        return value > 0 && value % 4 == 0;
+        return value >= 0 && value % 4 == 0;
     };
     return block(20) && block(24) && header_word(bytes, 28) == 0 && header_word(bytes, 44) < 3;
 }

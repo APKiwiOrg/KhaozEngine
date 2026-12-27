@@ -15,14 +15,17 @@ public sealed class MapRootTests
     public void RootAnswersMatchNativeFixture()
     {
         var answers = new StringBuilder();
+        string? folder = Environment.GetEnvironmentVariable("KE_MAP_ROOT_PLACES");
+        var places = string.IsNullOrEmpty(folder) ? null : new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (string line in File.ReadLines(Fixture("root-cases.tsv")).Skip(1))
         {
             string[] fields = line.Split('\t', 3);
             answers.Append(fields[0]).Append('\t')
-                .Append(MapRootReference.Answer(Expand(fields[2]), fields[1])).Append('\n');
+                .Append(MapRootReference.Answer(Expand(fields[2]), fields[1], places)).Append('\n');
         }
 
         Compare("root-answers.tsv", answers.ToString());
+        WritePlaces(folder, "directed-places.tsv", places);
     }
 
     const int Documents = 18_000;
@@ -48,15 +51,15 @@ public sealed class MapRootTests
         var groups = new SortedDictionary<string, Group>(StringComparer.Ordinal);
         var rows = new StringBuilder();
         var skips = new StringBuilder();
-        string? places = Environment.GetEnvironmentVariable("KE_MAP_ROOT_PLACES");
-        if (!string.IsNullOrEmpty(places)) MapRootReference.Places = new(StringComparer.Ordinal);
+        string? folder = Environment.GetEnvironmentVariable("KE_MAP_ROOT_PLACES");
+        var places = string.IsNullOrEmpty(folder) ? null : new Dictionary<string, int>(StringComparer.Ordinal);
         for (int index = 0; index < Documents + Manifests + DamagedDocuments + DamagedManifests; index++)
         {
             bool damaged = index >= Documents + Manifests;
             bool manifest = damaged ? index >= Documents + Manifests + DamagedDocuments : index >= Documents;
             string form = manifest ? "manifest" : "document";
             (byte[] bytes, string made) = grammar.Case((uint)index, form, damaged);
-            string answer = MapRootReference.Answer(bytes, form, library: false, out bool wholeCheck);
+            string answer = MapRootReference.Answer(bytes, form, library: false, out bool wholeCheck, places);
             if (!wholeCheck && index % LibraryStep == 0)
                 Assert.Equal(MapRootReference.Answer(bytes, form), answer);
             if (wholeCheck)
@@ -84,8 +87,15 @@ public sealed class MapRootTests
         Compare("root-groups.tsv", summary.ToString());
         Compare("root-rows.tsv", rows.ToString());
         Compare("root-skips.tsv", skips.ToString());
-        if (MapRootReference.Places is { } counted)
-            File.WriteAllLines(places!, counted.OrderByDescending(place => place.Value).Select(place => $"{place.Value}\t{place.Key}"));
+        WritePlaces(folder, "generated-places.tsv", places);
+    }
+
+    static void WritePlaces(string? folder, string name, Dictionary<string, int>? places)
+    {
+        if (folder is null || places is null) return;
+        var rows = places.OrderByDescending(place => place.Value).ThenBy(place => place.Key, StringComparer.Ordinal)
+            .Select(place => FormattableString.Invariant($"{place.Value}\t{place.Key}"));
+        File.WriteAllLines(Path.Combine(folder, name), rows);
     }
 
     static void Compare(string name, string text)

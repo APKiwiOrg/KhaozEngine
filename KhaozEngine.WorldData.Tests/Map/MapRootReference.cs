@@ -18,15 +18,19 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 /// <summary>C#'s reading of a map root as one answer row, without the check of the whole document.</summary>
 internal static class MapRootReference
 {
-    /// <summary>How often each place of C# refused, gathered when a run asks for it.</summary>
-    internal static Dictionary<string, int>? Places;
-
-    static void Count(Exception ex)
+    static void Count(Exception ex, Dictionary<string, int>? places)
     {
-        if (Places is null) return;
-        string place = ex.StackTrace?.Split('\n')[0].Trim() ?? "?";
+        if (places is null) return;
+        string? place = null;
+        for (Exception? cause = ex; cause is not null; cause = cause.InnerException)
+        {
+            string? frame = cause.StackTrace?.Split('\n')
+                .FirstOrDefault(line => line.TrimStart().StartsWith("at KhaozEngine.MapDoc.", StringComparison.Ordinal));
+            if (frame is not null) place = frame.Trim();
+        }
+        place ??= ex.StackTrace?.Split('\n')[0].Trim() ?? "?";
         string name = ex is MapDocumentException document ? $"{document.Reason} {place}" : $"{ex.GetType().Name} {place}";
-        Places[name] = Places.GetValueOrDefault(name) + 1;
+        places[name] = places.GetValueOrDefault(name) + 1;
     }
 
     // C# makes new serializer options for every call it takes them in, and building their metadata costs
@@ -36,10 +40,12 @@ internal static class MapRootReference
     static readonly JsonSerializerOptions Compact = MapDocumentFile.CreateCompactOptions(Shared);
 
     /// <summary>The forms are document, manifest and custom, a document of a game with a feature of its own.</summary>
-    internal static string Answer(byte[] bytes, string form) => Answer(bytes, form, library: true, out _);
+    internal static string Answer(byte[] bytes, string form, Dictionary<string, int>? places = null) =>
+        Answer(bytes, form, library: true, out _, places);
 
     /// <summary>Also says whether C#'s check of the whole document refused, which the reader does not make.</summary>
-    internal static string Answer(byte[] bytes, string form, bool library, out bool wholeCheck)
+    internal static string Answer(byte[] bytes, string form, bool library, out bool wholeCheck,
+        Dictionary<string, int>? places = null)
     {
         wholeCheck = false;
         try
@@ -49,7 +55,7 @@ internal static class MapRootReference
         }
         catch (MapDocumentException ex)
         {
-            Count(ex);
+            Count(ex, places);
             return Refused(ex);
         }
         // Errors of C# that are no document refusal. The native reader refuses such a file as malformed.
@@ -57,7 +63,7 @@ internal static class MapRootReference
             or ArgumentException or FormatException or NullReferenceException or KeyNotFoundException
             or OverflowException)
         {
-            Count(ex);
+            Count(ex, places);
             return Refused(new MapDocumentException(MapDocumentRefusal.SchemaMalformed, ex.Message));
         }
     }

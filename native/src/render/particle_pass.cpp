@@ -33,12 +33,12 @@ constexpr std::array attributes{
     gfx::vertex_attribute{0, 64, gfx::vertex_format::float4}, gfx::vertex_attribute{0, 80, gfx::vertex_format::float4}};
 
 struct particle_set_name {
-    explicit particle_set_name(const khaoz_render_particle_run& run) noexcept {
+    particle_set_name(uint32_t atlas_key, uint32_t motion_key) noexcept {
         auto* end = text.data() + text.size();
         const auto start = std::ranges::copy(set_prefix, text.data()).out;
-        auto atlas = std::to_chars(start, end, run.atlas_key);
+        auto atlas = std::to_chars(start, end, atlas_key);
         *atlas.ptr++ = '/';
-        const auto motion = std::to_chars(atlas.ptr, end, run.motion_key);
+        const auto motion = std::to_chars(atlas.ptr, end, motion_key);
         length = static_cast<std::size_t>(motion.ptr - text.data());
     }
 
@@ -126,6 +126,8 @@ void particle_pass::bind_shared_rows(pass_context& context) {
     for (const auto& run : runs) {
         auto atlas = texture_for(context, run.atlas_key);
         auto motion = texture_for(context, run.motion_key);
+        // Every key without a texture shares one set, because nothing would release a set named after it.
+        const particle_set_name pair{atlas.id() != 0 ? run.atlas_key : 0, motion.id() != 0 ? run.motion_key : 0};
         if (atlas.id() == 0)
             atlas = ensure_texel(context, neutral_atlas, {255, 255, 255, 255});
         if (motion.id() == 0)
@@ -139,7 +141,6 @@ void particle_pass::bind_shared_rows(pass_context& context) {
                                   binding{atmosphere.uniform.id(), 0, sizeof(atmosphere_uniform)},
                                   binding{atmosphere.sky_view.id()},
                                   binding{atmosphere.sampler.id()}};
-        const particle_set_name pair{run};
         sets_.push_back(passes.resource_set(pair.view(), pipeline_->layout(0), bindings));
     }
 }

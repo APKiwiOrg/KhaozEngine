@@ -706,8 +706,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         temporal_settings_parity = settings_parity.replace("row: 32", "row: 55")
         tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
                          "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
-        for suite, expected_count in (("metal-native-renderer", 1106), ("vulkan-native-renderer", 1107),
-                                      ("windows-vulkan-native-renderer", 1107)):
+        for suite, expected_count in (("metal-native-renderer", 1172), ("vulkan-native-renderer", 1173),
+                                      ("windows-vulkan-native-renderer", 1173)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -1128,6 +1128,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'IdleParticlePassDropsSetsForRetiredInputs(change: "{change}")'
                 for change in ("atlas", "motion", "resize")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ParticlesOfUnloadedTexturesShareOneSet(motionSheet: {motion})"
+                for motion in ("False", "True")
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
@@ -1694,6 +1699,23 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 with self.assertRaises(ValueError):
                     CHECK_RESULTS(results(RENDER_FAULT_SUITE, names, skipped), RENDER_FAULT_SUITE, fault_part=part)
 
+    def test_native_renderer_suites_refuse_a_lost_row_and_a_row_without_an_entry(self):
+        prefix = "KhaozEngine.Tests.Gpu.NativeRenderer"
+        contracts = (prefix + "ConstructionTests.NativeConstructionCreatesOnlyHostResources(preview: True)",
+                     prefix + "CoverageTests.CoverageRefusesBeforeTheUncoveredHostDraws(tileWorld: True)",
+                     prefix + 'SettingsTests.SettingsProduceDistinctManagedSignals(signal: "detail", view: None)')
+        part_of = REQUIRED_TEST_GATE["native_renderer_planner"]()["native_renderer_part"]
+        for suite in ("metal-native-renderer", "vulkan-native-renderer", "windows-vulkan-native-renderer"):
+            for case in contracts:
+                parts = {None} if suite.startswith("metal") else {None, part_of(case)}
+                for part in parts:
+                    cases = sorted(row for row in REQUIRED_TEST_GATE["REQUIRED"][suite] if part in (None, part_of(row)))
+                    with self.subTest(suite=suite, case=case, part=part):
+                        self.assertEqual(len(cases), CHECK_RESULTS(results(suite, cases), suite, native_part=part))
+                        for changed in ([row for row in cases if row != case], [*cases, case.replace(")", ", added: True)")]):
+                            with self.assertRaises(ValueError):
+                                CHECK_RESULTS(results(suite, changed), suite, native_part=part)
+
     def test_native_renderer_parts_take_each_required_case_once(self):
         for suite in ("vulkan-native-renderer", "windows-vulkan-native-renderer"):
             with self.subTest(suite=suite):
@@ -1701,7 +1723,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 self.assertEqual(Counter(REQUIRED_TEST_GATE["REQUIRED"][suite]),
                                  Counter(row for part in rows.values() for row in part))
 
-    def test_native_renderer_receipt_job_fails_a_case_in_no_part_or_two_and_a_missing_receipt(self):
+    def test_native_renderer_receipt_job_fails_a_wrong_part_an_unlisted_case_and_a_missing_receipt(self):
         root = SCRIPTS.parents[1]
         workflow = (root / ".github/workflows/cross-platform-gpu.yml").read_text(encoding="utf-8")
         upload = workflow.split("- name: Upload native renderer test results\n", 1)[1].split("\n      - ", 1)[0]
@@ -1716,6 +1738,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             ("complete", {}, 0),
             ("a case in no part", {first: rows[first][1:]}, 1),
             ("a case in two parts", {second: [*rows[second], rows[first][0]]}, 1),
+            ("a case without an entry", {first: [*rows[first], rows[first][0].split("(")[0] + "(added: True)"]}, 1),
             ("a missing receipt", {first: None}, 1),
         ):
             with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:

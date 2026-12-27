@@ -771,6 +771,8 @@ Unsharded, the Windows entry would pass the job's 330 minute limit. Its lavapipe
 times slower than the one on Linux, and `strict` adds about a third on Windows
 ([measured on the driver check](#windows-vulkan-leg)). The longest part took 57 minutes of test time there in its first
 run. Each part checks its own share of the leg's roster.
+On Metal and on both Vulkan legs a case that ran without an entry in the roster fails too, so a new test needs its
+entry in `native/scripts/check-required-tests.py`.
 The `<os> / vulkan-native-native-renderer / receipt` job then checks the eight TRX files together, so a required
 case in no part, in two parts or behind a missing artifact fails. The rosters are `vulkan-native-renderer` and
 `windows-vulkan-native-renderer`, which hold the same cases. A case that Windows cannot run is subtracted from the

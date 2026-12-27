@@ -74,6 +74,8 @@ class tile_validator {
             const auto coord = rows[i].coord;
             auto base = item("sculpt", "sculpt tile", i);
             base.sculpt_tile_x(coord.x).sculpt_tile_z(coord.z);
+            if (base.reason == reason::out_of_memory)
+                reject(base);
             if (!seen.insert(coord).second) {
                 base.reason = reason::identity_duplicate;
                 findings.push_back(base);
@@ -101,6 +103,8 @@ class tile_validator {
                 if (kind == "placement")
                     base.placement_id(*id);
             }
+            if (base.reason == reason::out_of_memory)
+                reject(base);
             if (!id || blank(*id))
                 findings.push_back(field(base, reason::schema_value_required, "id"));
             else if (!seen.insert(*id).second)
@@ -117,14 +121,19 @@ class tile_validator {
             findings.push_back(field(base, reason::schema_value_required, name));
     }
 
-    void check_owner(float x, float z, refusal base, map_tile_findings& findings) const {
+    void check_owner(float x, float z, const refusal& base, map_tile_findings& findings) const {
         if (coordinates(x, z, grid_.tile_size) != content_.coord) {
-            base.reason = reason::document_tile_ownership_mismatch;
-            findings.push_back(base.position_x(x).position_z(z));
+            refusal item = base;
+            if (item.reason != reason::out_of_memory)
+                item.reason = reason::document_tile_ownership_mismatch;
+            item.position_x(x).position_z(z);
+            findings.push_back(std::move(item));
         }
     }
 
     [[nodiscard]] static refusal field(refusal base, reason code, std::string_view name) {
+        if (base.reason == reason::out_of_memory)
+            return base;
         std::string path(base.field_path().view());
         path.append(".").append(name);
         base.reason = code;

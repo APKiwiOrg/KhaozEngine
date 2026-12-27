@@ -1,4 +1,5 @@
 #include "counted_allocations.hpp"
+#include "failing_allocations.hpp"
 #include "worlddata/map/map_root.hpp"
 #include "worlddata/map/normal_form.hpp"
 #include "worlddata/map/root_surfaces.hpp"
@@ -203,6 +204,30 @@ TEST_CASE("counted bytes are those asked for") {
     CHECK(left == 0);
 }
 
+TEST_CASE("refusal storage reports allocation failure and releases partial copies") {
+    const refusal original = refusal(refusal_reason::schema_value_required).field_path("$.id").index(4);
+    bool clean = true;
+    test::fail_each_allocation([] {}, [&] {
+        const auto live = test::live_allocations();
+        refusal copy = original;
+        copy.source_name("document");
+        const bool exhausted = copy.reason == refusal_reason::out_of_memory;
+        copy = refusal(refusal_reason::out_of_memory).field_path("$.unused");
+        clean &= test::live_allocations() == live;
+        return exhausted;
+    });
+    CHECK(clean);
+    CHECK(original.field_path().view() == "$.id");
+    CHECK(original.index() == 4);
+
+    test::fail_allocation_after(0);
+    const refusal exhausted = refusal(refusal_reason::out_of_memory).field_path("$.unused");
+    const bool allocated = !test::allocation_failure_pending();
+    test::cancel_allocation_failure();
+    CHECK_FALSE(allocated);
+    CHECK_FALSE(exhausted.has(refusal_field::field_path));
+}
+
 TEST_CASE("a read holds no more beside the file than the stated bound") {
     // A large comment leaves only the text itself to grow, so a second copy of the file would exceed the bound.
     check_bound("{" + head + R"("terrain":{}} /*)" + std::string(4U << 20U, 'x') + "*/", {root_form::document, {}}, {});
@@ -319,6 +344,8 @@ TEST_CASE("a manifest reports every failed allocation") {
 TEST_CASE("a refused map reports every failed allocation") {
     const std::string text = "{" + head + R"("terrain":{},"a member name that the schema does not know":1})";
     fail_each_allocation(text, root_form::document);
+    fail_each_allocation("{" + head + R"("surfacePatches":[{"key":{"surfaceId":"a","slotX":false,"slotZ":"0"}}]})",
+                         root_form::document);
 }
 
 TEST_SUITE_END();

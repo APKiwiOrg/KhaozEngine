@@ -6,6 +6,8 @@
 #include <fstream>
 #include <ostream>
 #include <string>
+#include <type_traits>
+#include <utility>
 
 using namespace khaoz::worlddata::map;
 
@@ -63,6 +65,31 @@ TEST_SUITE("map_refusals") {
         CHECK_FALSE(error.actual_text().truncated());
         CHECK(error.has(refusal_field::index));
         CHECK(error.index() == 0);
+    }
+
+    TEST_CASE("refusal copies own all set fields independently") {
+        static_assert(sizeof(refusal) <= 32);
+        static_assert(std::is_nothrow_copy_constructible_v<refusal>);
+        static_assert(std::is_nothrow_copy_assignable_v<refusal>);
+        static_assert(std::is_nothrow_move_constructible_v<refusal>);
+        static_assert(std::is_nothrow_move_assignable_v<refusal>);
+        auto error = refusal(refusal_reason::schema_value_required).field_path("$.id");
+        const auto path = error.field_path().view();
+        CHECK_FALSE(error.has(refusal_field::index));
+        CHECK(error.index() == 0);
+#define KHAOZ_MAP_FIELD(type, name) error.name(error.name());
+#include "worlddata/map/refusal_fields.inc"
+#undef KHAOZ_MAP_FIELD
+        auto copy = error;
+        copy.field_path("$.name").index(7);
+        auto moved = std::move(copy);
+#define KHAOZ_MAP_FIELD(type, name) CHECK(moved.has(refusal_field::name));
+#include "worlddata/map/refusal_fields.inc"
+#undef KHAOZ_MAP_FIELD
+        CHECK(path == "$.id");
+        CHECK(error.index() == 0);
+        CHECK(moved.field_path().view() == "$.name");
+        CHECK(moved.index() == 7);
     }
 
     TEST_CASE("encoded patch size limit includes the boundary byte") {

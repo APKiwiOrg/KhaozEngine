@@ -475,7 +475,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Store 18 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)
-    khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
+    khaoz_add_doctest(worlddata.MapRefusals 4 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapRoot 5 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapWater 3 --test-suite=map_water)
@@ -663,7 +663,7 @@ if(BUILD_TESTING)
         --test-suite=tiles_shared_patch)
     khaoz_add_doctest(worlddata.JsonAllocations 5 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=json_allocations)
-    khaoz_add_doctest(worlddata.MapRootAllocations 6 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapRootAllocations 7 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_root_allocations)
     khaoz_add_doctest(worlddata.MapTileAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_tile_allocations)

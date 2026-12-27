@@ -3448,7 +3448,8 @@ hash little-endian signed 64-bit result words. `numbers-edges.tsv` shows individ
 with input parts, status, exact-path flag and result words. Floating-point results are stored as bits.
 
 `refusals.tsv` records the managed document refusal names and numeric values.
-The private native map readers use those values and keep one presence bit per identifier.
+The private native map readers use those values and allocate storage only for identifiers that are set.
+A failed allocation reports out of memory, and copying a refusal makes an independent record.
 Each diagnostic string retains up to 192 UTF-8 bytes on a code point boundary and marks truncation.
 Refresh the table with `KE_MAP_REFUSALS_UPDATE` set to the fixture directory when the managed enum changes,
 then run `worlddata.MapRefusals` and the managed `MapRefusalTests`.

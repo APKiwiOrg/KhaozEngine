@@ -38,8 +38,10 @@ render.Cpu.InteriorCut
 render.Cpu.Foliage
 render.Cpu.FoliageShadows
 render.Cpu.GltfAccessors
+render.Cpu.GltfAnimations
 render.Cpu.GltfContainer
 render.Cpu.GltfContent
+render.Cpu.GltfCoverage
 render.Cpu.GltfDamage
 render.Cpu.GltfDocument
 render.Cpu.GltfGeometry
@@ -48,3 +50,6 @@ render.Cpu.GltfGeometryRepositoryModels
 render.Cpu.GltfMemory
 render.Cpu.GltfParity
 render.Cpu.GltfRepositoryModels
+render.Cpu.GltfSkeleton
+render.Cpu.GltfSkinBudget
+render.Cpu.GltfSkinned

@@ -284,11 +284,12 @@ internal static class MapRootReference
 
     static long Bits(float value) => BitConverter.SingleToUInt32Bits(value);
 
-    // A digest that C# cannot compute belongs to a document that its validator refuses.
+    // A refusal is kept with its reason. The other errors belong to a document that C#'s validator refuses.
     static string Digest(Func<string> compute)
     {
         try { return compute(); }
-        catch (Exception) { return "-"; }
+        catch (MapDocumentException ex) { return "refused:" + Refused(ex); }
+        catch (Exception ex) when (ex is ArgumentException or NullReferenceException) { return "-"; }
     }
 
     // The fields by their native names, in the order of the names.

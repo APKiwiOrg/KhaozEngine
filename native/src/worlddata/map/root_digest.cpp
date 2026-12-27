@@ -83,20 +83,16 @@ class root_members {
 
 std::optional<std::string> id_of(const surface_row& row) { return row.surface ? row.surface->id : std::nullopt; }
 
-// The patches of one surface with their digests, nothing where a patch has none.
-std::optional<std::vector<patch_digest>> patches_of(const digest_source& source, const std::optional<std::string>& id) {
+// The patches of one surface with their digests.
+std::vector<patch_digest> patches_of(const digest_source& source, const std::optional<std::string>& id) {
     std::vector<patch_digest> result;
     for (const auto& patch : source.patches) {
         const auto key = patch.data().key;
         if (!id || key.surface_id != *id)
             continue;
         const auto digest = surface_patch_digest(patch);
-        if (const auto* const failed = std::get_if<refusal>(&digest)) {
-            // Running out of memory is no property of the value.
-            if (failed->reason == refusal_reason::out_of_memory)
-                reject(*failed);
-            return std::nullopt;
-        }
+        if (const auto* const failed = std::get_if<refusal>(&digest))
+            throw digest_refusal_error{*failed};
         result.push_back({key, std::get<digest256>(digest)});
     }
     return result;
@@ -130,7 +126,9 @@ bool write_surfaces(const digest_source& source, form_writer& out, value_reading
             std::optional<std::string> digest = surface.semantic_sha256;
             if (!stored) {
                 const auto patches = patches_of(source, surface.id);
-                digest = patches ? surface_digest(surface, *patches, reading.document_fp) : std::nullopt;
+                if (const auto refused = surface_digest_refusal(surface))
+                    throw digest_refusal_error{*refused};
+                digest = surface_digest(surface, patches, reading.document_fp);
                 known = known && digest.has_value();
             }
             const auto found = table_members(type, *row->value);

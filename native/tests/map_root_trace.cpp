@@ -69,6 +69,8 @@ class row {
     void digest(const root_digest& value) {
         if (const auto* digits = std::get_if<std::string>(&value))
             return text(std::string_view(*digits));
+        if (const auto* failure = std::get_if<digest_refusal>(&value))
+            return text(std::string_view("refused:" + refused(*failure->detail)));
         const auto* missing = std::get_if<no_digest>(&value);
         text(std::string_view(missing != nullptr && *missing == no_digest::block_not_read ? "?" : "-"));
     }

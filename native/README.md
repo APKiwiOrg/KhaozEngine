@@ -3315,7 +3315,8 @@ tiles ordered by (z, x). The refusal of a tile that a manifest lists twice names
 Two digests come with it, C#'s `OfManifest` and the native root digest `kemap/native-root/2`, both
 byte for byte. An unread block such as `foliage` or a value C# cannot write leaves a
 reason in place of the digest. If preparing the canonical input refuses, the digest
-carries that typed refusal.
+carries that typed refusal, as C# refuses a surface that it cannot hash, such as a paint priority
+on a support floor.
 
 `root_options::feature_types` names the terrain features the game registers, the engine's four when it
 is empty. A feature of the game's own is copied as the file has it and `unknown_feature` says so. Its

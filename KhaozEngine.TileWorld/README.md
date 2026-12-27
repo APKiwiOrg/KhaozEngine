@@ -374,6 +374,11 @@ native code and allocates nothing. A changed question hands over whole changed r
 prepare a hidden version. Versions keep the captured document time, native lineage and catalog binding.
 An explicit hold keeps a version readable after another question or after the document owner ends.
 Ending the owner releases its current version and makes the next question start from the whole document.
+`Publish` makes the current version visible to readers through `Shown`. Without an explicit catalog,
+it keeps the shown catalog selection and abandons any hidden version with a different binding. Departure
+history is forgotten through the time of the confirmed shown version. An uncertain call reconciles with
+the native shown version and closes the native owner if the returned version is unfamiliar. Holds keep
+their versions readable through an abandon, a later publication or an owner close.
 
 - Regions: `GetRegion`, `GetOrCreateRegion`, `RegionAt`, `RequireRegion`, `RemoveRegion`, `DeleteRegion`,
   `RegionsTouching`.

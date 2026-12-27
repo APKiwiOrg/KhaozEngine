@@ -21,6 +21,7 @@ internal sealed class TileVersion(ulong at)
     internal ulong Lineage => _info.lineage;
     internal ulong Generation => _info.generation;
     internal ulong Binding => _info.binding;
+    internal bool IsClosed => _handle?.IsClosed == true;
     internal TileCatalogImage? Catalogs { get; }
     internal TileWorldCatalogs? CatalogsOf { get; set; }
     internal long CatalogsAt { get; set; }

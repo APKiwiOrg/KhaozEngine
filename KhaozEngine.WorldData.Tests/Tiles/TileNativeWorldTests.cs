@@ -119,9 +119,10 @@ public sealed partial class TileNativeWorldTests
     }
 
     [NativeTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void UnknownEndRestartsFromTheWholeWorldAndLeavesAnEarlierHoldReadable(bool hasBase)
+    [InlineData("fresh")]
+    [InlineData("hidden")]
+    [InlineData("shown")]
+    public void AnUncertainPrepareReturnsToTheShownBasisAndKeepsEarlierHolds(string basis)
     {
         var doc = new TileWorldDocument { PlaneCount = 1 };
         doc.UnloadedRegionHashes.Add(Far, "ABC");
@@ -130,18 +131,29 @@ public sealed partial class TileNativeWorldTests
         var world = TileNativeWorld.Of(doc);
         try
         {
-            var earlier = hasBase ? world.Ask(ReadCatalog("old")) : null;
+            var earlier = basis switch
+            {
+                "hidden" => world.Ask(ReadCatalog("old")),
+                "shown" => world.Publish(ReadCatalog("old")),
+                _ => null,
+            };
             using var held = earlier is null ? default : earlier.Hold();
             marker.Name = "refused";
             world.FailAfterPrepareForTests();
             Assert.Throws<InvalidOperationException>(() => world.Ask(ReadCatalog("abandoned")));
+            var shown = basis == "shown" ? earlier : null;
+            Assert.Same(shown, world.Shown);
             doc.DisplayName = "after refusal";
             marker.Name = "recovered";
             if (earlier is not null) Assert.Equal("first", Assert.Single(Region(in held, region.Coord).Region.Markers).Name);
 
             var retry = world.Ask();
-            if (earlier is not null) Assert.NotEqual(earlier.Lineage, retry.Lineage);
-            Assert.Equal(0UL, retry.Binding);
+            if (earlier is not null)
+            {
+                Assert.Equal(earlier.Lineage, retry.Lineage);
+                Assert.True(retry.Generation > earlier.Generation);
+            }
+            Assert.Equal(shown?.Binding ?? 0, retry.Binding);
             var (manifest, loaded) = Manifest(retry);
             Assert.Equal(new byte[] { 0, 1 }, loaded);
             Assert.Equal("ABC", manifest.Regions[0].Hash);
@@ -173,10 +185,20 @@ public sealed partial class TileNativeWorldTests
             Assert.NotEqual(first.Lineage, next.Lineage);
             Assert.Equal(3, Region(in left, Home).Region.Plane(0).Underlay![0]);
             copy.Dispose();
+            RejectDisposedHold(in left);
+            left.Dispose();
             Assert.Equal(3, Region(in right, Home).Region.Plane(0).Underlay![0]);
             Assert.Equal(4, ReadRegion(next, Home).Plane(0).Underlay![0]);
         }
         finally { world.End(); }
+
+        static void RejectDisposedHold(in TileVersionHold hold)
+        {
+            try { _ = hold.Version; Assert.Fail("A disposed hold exposed its version."); }
+            catch (ObjectDisposedException) { }
+            try { _ = hold.ProductLease(out _); Assert.Fail("A disposed hold exposed its lease."); }
+            catch (ObjectDisposedException) { }
+        }
     }
 
     [NativeFact]
@@ -228,11 +250,11 @@ public sealed partial class TileNativeWorldTests
     {
         const ushort regionKind = 1;
         var doc = new TileWorldDocument { PlaneCount = 1 };
-        doc.GetOrCreateRegion(Home);
+        doc.AttachRegion(new TileRegion(Home, 1));
         var world = TileNativeWorld.Of(doc);
         try
         {
-            var first = world.Ask();
+            var first = world.Publish();
             using var before = first.Hold();
             Assert.True(doc.DeleteRegion(Home));
             using var after = world.Ask().Hold();

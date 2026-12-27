@@ -19,6 +19,36 @@ constexpr std::array<std::string_view, 2> paint_names{"paint-b", "paint-a"};
 constexpr std::array<map::lattice_unit, 5> cell_units{{{1, 1}, {1, 2}, {3, 2}, {2, 1}, {1, 1}}};
 constexpr std::array<map::lattice_unit, 3> height_units{{{1, 100}, {1, 8}, {1, 50}}};
 
+constexpr std::array<std::string_view, 28> space_faults{"",
+                                                        "floor-hole",
+                                                        "equal-floor",
+                                                        "missing-space",
+                                                        "alias-chain",
+                                                        "competing",
+                                                        "seam-tie",
+                                                        "independent-tie",
+                                                        "parent-cycle",
+                                                        "broken-parent",
+                                                        "child-cave",
+                                                        "nested-room",
+                                                        "concave-room",
+                                                        "room-hole",
+                                                        "self-cross-room",
+                                                        "wrong-parent",
+                                                        "present-opening",
+                                                        "portal-over-face-miss",
+                                                        "chain-mid",
+                                                        "chain-height",
+                                                        "chain-top-height",
+                                                        "chain-edge-unsourced",
+                                                        "chain-authored-sourced",
+                                                        "short-band",
+                                                        "prism-precision",
+                                                        "null-instance",
+                                                        "missing-storey",
+                                                        "pair-capacity"};
+constexpr std::array<std::string_view, 6> space_bindings{"floor", "a-cave", "b-alias", "c-outside", "d-room", "floor"};
+
 struct placing {
     std::int64_t slot_x;
     std::int64_t slot_z;
@@ -248,6 +278,50 @@ struct ground_case::maker {
         layer.edge_fade = dice.chance(2) ? 1.5F : 0.0F;
     }
 
+    /// A plant layer over one of the scenes of the prepared spaces.
+    void make_spaces(int index) {
+        const auto number = static_cast<std::size_t>(index);
+        const bool budget = theme == ground_theme::budget;
+        of.fixture_ = std::make_unique<map_space_tests::prepared_fixture>(
+            index, budget ? std::string_view{} : space_faults[number % space_faults.size()]);
+        of.effective = of.fixture_->view;
+        const auto corner = of.fixture_->portal_points[0];
+        const auto* floor = of.effective.surface("floor");
+        REQUIRE(floor != nullptr);
+        const bool flipped = floor->ground.frame.lattice.rows == map::row_direction::negative_z;
+        of.layer_.origin_x = corner.x.to_single() + 0.5F + static_cast<float>(dice.below(16)) * 0.0625F;
+        of.layer_.origin_z =
+            corner.z.to_single() + (flipped ? -1.5F : 0.5F) + static_cast<float>(dice.below(4)) * 0.0625F;
+        // The chunk and its read reach have to fit the scope, which often ends at the small patch of the scene.
+        layer(0.03125F, 10 + dice.below(8));
+        // The scope of these scenes ends close to their patches, so a fade mostly refuses the whole chunk.
+        of.layer_.edge_fade = dice.chance(8) ? 1.5F : 0.0F;
+        auto bound = (number + number / space_faults.size()) % space_bindings.size();
+        // Only every third scene has a room, and a few cases still ask for one that is not there.
+        if (space_bindings[bound] == "d-room" && number % 3 != 0 && !dice.chance(4))
+            bound = 3;
+        of.layer_.support = {space_bindings[bound] == "floor" ? map::foliage::support_kind::surface
+                                                              : map::foliage::support_kind::space,
+                             space_bindings[bound]};
+        of.layer_.support.reference_y = static_cast<float>(dice.below(5)) * 0.25F;
+        of.layer_.support.search_below = dice.chance(2) ? 0.25F : 2.0F;
+        of.layer_.support.search_above = dice.chance(2) ? 0.125F : 1.0F;
+        if (dice.chance(8))
+            of.view.limits.faces = dice.below(40);
+        if (budget) {
+            // Right of the first column, so only the portal band still needs that column's cells.
+            const auto unit = floor->ground.frame.lattice.cell_unit_metres;
+            const auto size = static_cast<float>(unit.numerator) / static_cast<float>(unit.denominator);
+            of.layer_.origin_x = corner.x.to_single() + 2.5F * size + static_cast<float>(dice.below(4)) * 0.0625F;
+            of.layer_.support = {map::foliage::support_kind::surface, "floor"};
+            of.layer_.edge_fade = 0.0F;
+            of.view.limits.faces = dice.below(40);
+        }
+        for (const auto& surface : of.effective.surfaces)
+            if (surface.ground.role == 0)
+                of.declared_.push_back(surface.ground.id);
+    }
+
     void make() {
         const bool legacy = theme == ground_theme::legacy;
         const float cell_size = dice.chance(2) ? 0.25F : 0.5F;
@@ -311,14 +385,20 @@ struct ground_case::maker {
 
 ground_case::ground_case(ground_theme of, int index) {
     maker made{*this, {0x67726f756e64ULL + static_cast<std::uint64_t>(of) * 0x100000001b3ULL, index}, of};
+    view.effective = &effective;
+    view.layer = &layer_;
+    if (of == ground_theme::spaces || of == ground_theme::budget) {
+        made.make_spaces(index);
+        view.densities = resident_;
+        view.declared_floors = declared_;
+        return;
+    }
     made.make();
     std::ranges::sort(surfaces_, [](const auto& a, const auto& b) { return a.ground.id < b.ground.id; });
     std::ranges::sort(reads_, [](const auto& a, const auto& b) { return map::key_compare(a.key, b.key) < 0; });
     effective.surfaces = surfaces_;
     effective.reads = reads_;
     effective.lists_every_surface = true;
-    view.effective = &effective;
-    view.layer = &layer_;
     view.densities = resident_;
     view.declared_floors = declared_;
     view.paint_targets = targets_;

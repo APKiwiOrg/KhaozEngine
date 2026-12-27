@@ -101,6 +101,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/plant_paint.cpp
     map/plant_raster.cpp
     map/plant_scan.cpp
+    map/plant_space.cpp
     map/root_block.cpp
     map/root_digest.cpp
     map/root_manifest.cpp

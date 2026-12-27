@@ -41,6 +41,8 @@ struct plant_ground::builder {
     const fp::FpScope& scope;
     const plant_chunk_view& chunk;
     std::int64_t faces = 0;
+    /// The faces of logical fallback cells, which no membership context holds.
+    std::int64_t fallback_faces = 0;
 
     /// The unposed paint surfaces that target a floor, lowest precedence first.
     [[nodiscard]] std::vector<const effective_surface*> paint_of(std::string_view floor) const {
@@ -119,6 +121,7 @@ struct plant_ground::builder {
         if (faces + count > chunk.limits.faces)
             return plant_status::capacity_exceeded;
         faces += count;
+        fallback_faces += count - count_faces(ground, mask, false);
         auto compiled = compile_ground(ground, {mask, static_cast<std::uint32_t>(count), true});
         if (const auto* error = std::get_if<refusal>(&compiled))
             return plant_status_of(*error);
@@ -234,18 +237,17 @@ std::variant<plant_ground, plant_status> plant_ground::prepare(const fp::FpScope
     case space_acquire_status::complete:
         break;
     }
-    // A space binding chooses its cells through membership.
-    if (layer.support.kind == foliage::support_kind::space)
-        return plant_status::not_built;
-    if (std::ranges::find(chunk.declared_floors, layer.support.id) == chunk.declared_floors.end())
+    const bool named = layer.support.kind == foliage::support_kind::surface;
+    if (named && std::ranges::find(chunk.declared_floors, layer.support.id) == chunk.declared_floors.end())
         return plant_status::missing_support;
 
     try {
         std::vector<const effective_surface*> floors;
         for (const auto& surface : view.surfaces)
             if (surface.ground.role == static_cast<std::uint8_t>(surface_role::support_floor) &&
-                surface.ground.id == layer.support.id)
+                (!named || surface.ground.id == layer.support.id))
                 floors.push_back(&surface);
+        std::ranges::sort(floors, ordinal_less{}, [](const auto* floor) { return floor->ground.id; });
 
         double centre = 0, neighbour = 0;
         for (const auto* floor : floors) {
@@ -287,20 +289,30 @@ std::variant<plant_ground, plant_status> plant_ground::prepare(const fp::FpScope
             if (status != plant_status::complete)
                 return status;
         }
+        // Only fallback faces can pass the allowance here, and the grids never pass it themselves.
+        auto space = plant_space::prepare(chunk, wanted.minimum, wanted.maximum,
+                                          static_cast<std::size_t>(chunk.limits.faces - build.fallback_faces));
+        if (const auto* status = std::get_if<plant_status>(&space))
+            return *status;
+        ground.space_.emplace(std::get<plant_space>(std::move(space)));
         return ground;
     } catch (const std::bad_alloc&) {
         return plant_status::capacity_exceeded;
     }
 }
 
-plant_surface_point plant_ground::sample(const fp::FpScope& scope, float x, float z) const noexcept {
+plant_surface_point plant_ground::sample(const fp::FpScope& scope, float x, float z,
+                                         plant_worker& worker) const noexcept try {
     const auto density = plant_raster_density(scope, *chunk_, x, z);
     if (!density)
         return plant_refused(plant_status::unavailable);
-    return decide(scope, x, z, *density);
+    return decide(scope, x, z, *density, worker);
+} catch (const std::bad_alloc&) {
+    return plant_refused(plant_status::capacity_exceeded);
 }
 
-plant_surface_point plant_ground::decide(const fp::FpScope& scope, float x, float z, float density) const noexcept {
+plant_surface_point plant_ground::decide(const fp::FpScope& scope, float x, float z, float density,
+                                         plant_worker& worker) const {
     exact_xz point;
     if (exact_value::from_single(x, point.x) != exact_status::ok ||
         exact_value::from_single(z, point.z) != exact_status::ok)
@@ -309,27 +321,53 @@ plant_surface_point plant_ground::decide(const fp::FpScope& scope, float x, floa
     const grid* chosen_grid = nullptr;
     const cell* chosen = nullptr;
     float fx = 0, fz = 0;
-    for (const auto& candidate : grids_) {
-        const float tx = x / candidate.cell_size;
-        const float tz = candidate.surface->ground.frame.lattice.rows == row_direction::negative_z
-                             ? -z / candidate.cell_size
-                             : z / candidate.cell_size;
-        const auto column = static_cast<std::int64_t>(std::floor(tx)), row = static_cast<std::int64_t>(std::floor(tz));
-        const auto& range = candidate.cells;
+    std::optional<std::string_view> owner, occupied;
+    const bool named = chunk_->layer->support.kind == foliage::support_kind::surface;
+    const auto tile = [&](const grid& of) {
+        const float tz =
+            of.surface->ground.frame.lattice.rows == row_direction::negative_z ? -z / of.cell_size : z / of.cell_size;
+        return std::pair{x / of.cell_size, tz};
+    };
+    const auto take = [&](const grid& of, std::int64_t column, std::int64_t row) {
+        const auto& range = of.cells;
         if (column < range.min_x || column >= range.max_x || row < range.min_z || row >= range.max_z)
-            continue;
-        const auto number = candidate.index[static_cast<std::size_t>((row - range.min_z) * (range.max_x - range.min_x) +
-                                                                     (column - range.min_x))];
+            return false;
+        const auto number = of.index[static_cast<std::size_t>((row - range.min_z) * (range.max_x - range.min_x) +
+                                                              (column - range.min_x))];
         if (number < 0)
-            continue;
-        chosen_grid = &candidate;
-        chosen = &candidate.rows[static_cast<std::size_t>(number)];
+            return false;
+        chosen_grid = &of;
+        chosen = &of.rows[static_cast<std::size_t>(number)];
+        const auto [tx, tz] = tile(of);
         fx = tx - static_cast<float>(column);
         fz = tz - static_cast<float>(row);
+        return true;
+    };
+    if (named) {
+        for (const auto& candidate : grids_) {
+            const auto [tx, tz] = tile(candidate);
+            if (take(candidate, static_cast<std::int64_t>(std::floor(tx)), static_cast<std::int64_t>(std::floor(tz))))
+                owner = candidate.surface->ground.id;
+        }
+    } else {
+        const auto choice = space_->bound(scope, point, worker);
+        if (choice.status != plant_status::complete)
+            return plant_refused(choice.status);
+        if (choice.patch) {
+            const auto found = std::ranges::find_if(
+                grids_, [&](const auto& row) { return row.surface->ground.id == choice.patch->surface_id; });
+            const auto column = choice.patch->slot_x * slot_cells_per_side + choice.slot_cell % slot_cells_per_side;
+            const auto row = choice.patch->slot_z * slot_cells_per_side + choice.slot_cell / slot_cells_per_side;
+            if (found == grids_.end() || !take(*found, column, row))
+                return plant_refused(plant_status::unavailable);
+            owner = choice.owner;
+            occupied = choice.space;
+        }
     }
     plant_surface_point result;
     if (chosen == nullptr) {
-        result.owner = chunk_->layer->support.id;
+        if (named)
+            result.owner = chunk_->layer->support.id;
         return result;
     }
 
@@ -348,7 +386,14 @@ plant_surface_point plant_ground::decide(const fp::FpScope& scope, float x, floa
     result.reason = plant_material_reason(*chunk_->layer, coverage, chosen->data.flags, result.material);
     if (density <= 0.0F)
         result.reason = plant_reason::raster_zero;
-    result.owner = chosen_grid->surface->ground.id;
+    if (named) {
+        const auto seen = space_->occupied(scope, point, ground->height, worker);
+        if (seen.status != plant_status::complete)
+            return plant_refused(seen.status);
+        occupied = seen.space;
+    }
+    result.owner = owner;
+    result.space = occupied;
     result.face = key;
     result.height = ground->height;
     result.normal = ground->normal;

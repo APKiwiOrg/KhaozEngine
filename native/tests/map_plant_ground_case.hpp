@@ -1,9 +1,11 @@
 #pragma once
 
+#include "map_prepared_space_fixture.hpp"
 #include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/plant_ground.hpp"
 
 #include <array>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -12,9 +14,10 @@ namespace map_plant_tests {
 
 namespace map = khaoz::worlddata::map;
 
-enum class ground_theme : std::uint8_t { plain, legacy, paint, layered, limits };
+enum class ground_theme : std::uint8_t { plain, legacy, paint, layered, limits, spaces, budget };
 
-inline constexpr std::array<std::string_view, 5> ground_theme_names{"plain", "legacy", "paint", "layered", "limits"};
+inline constexpr std::array<std::string_view, 7> ground_theme_names{"plain",  "legacy", "paint", "layered",
+                                                                    "limits", "spaces", "budget"};
 
 /// One chunk with its floors, as the managed driver makes it from the same seed.
 class ground_case {
@@ -29,6 +32,7 @@ class ground_case {
     struct maker;
 
     map::foliage::layer layer_{};
+    std::unique_ptr<map_space_tests::prepared_fixture> fixture_;
     std::vector<map::foliage::density> samples_;
     std::vector<const map::foliage::density*> resident_;
     std::vector<map::effective_surface> surfaces_;

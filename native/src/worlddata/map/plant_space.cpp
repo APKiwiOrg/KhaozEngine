@@ -1,0 +1,323 @@
+#include "plant_space.hpp"
+
+#include "ground_lattice.hpp"
+#include "membership_chain.hpp"
+#include "membership_cold_geometry.hpp"
+#include "support_reach.hpp"
+#include "support_selection.hpp"
+
+#include <algorithm>
+#include <cstdlib>
+#include <new>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+plant_status status_of(membership_status status) noexcept {
+    switch (status) {
+    case membership_status::missing_geometry:
+    case membership_status::context_unprepared:
+        return plant_status::unavailable;
+    case membership_status::ambiguous:
+        return plant_status::ambiguous;
+    case membership_status::capacity_exceeded:
+        return plant_status::capacity_exceeded;
+    case membership_status::not_representable:
+        return plant_status::not_representable;
+    case membership_status::pose_not_built:
+        return plant_status::not_built;
+    default:
+        return plant_status::invalid;
+    }
+}
+
+plant_status status_of(support_status status) noexcept {
+    switch (status) {
+    case support_status::no_support:
+        return plant_status::missing_support;
+    case support_status::missing_geometry:
+    case support_status::context_unprepared:
+        return plant_status::unavailable;
+    case support_status::ambiguous:
+        return plant_status::ambiguous;
+    case support_status::capacity_exceeded:
+        return plant_status::capacity_exceeded;
+    case support_status::not_representable:
+        return plant_status::not_representable;
+    case support_status::pose_not_built:
+        return plant_status::not_built;
+    default:
+        return plant_status::invalid;
+    }
+}
+
+/// MapFoliageSupport.Classify for a refusal of the preparation, which is not what a point's query would report.
+plant_status preparation_status(const membership_cold_failure& failure) noexcept {
+    if (!failure.reason || failure.status == membership_status::capacity_exceeded ||
+        failure.status == membership_status::not_representable || failure.status == membership_status::pose_not_built)
+        return status_of(failure.status);
+    const auto& detail = failure.reason->detail;
+    const bool unread = detail.reason == refusal_reason::patch_unavailable && detail.record_id().view().empty();
+    return detail.operation().view() == "PrepareBounds" || unread ? plant_status::unavailable : plant_status::invalid;
+}
+
+/// The demands of one chunk in MapFoliageCandidateSupport.Context's order. It stops at the first one it cannot name,
+/// so that a budget reached before it still refuses first.
+struct demand_list {
+    const map_effective_view& view;
+    exact_xz minimum;
+    exact_xz maximum;
+    std::vector<membership_bound_request> rows;
+    std::optional<plant_status> stopped;
+
+    [[nodiscard]] std::optional<lattice_rect> range(const effective_surface& surface) {
+        if (surface.pose) {
+            stopped = plant_status::not_built;
+            return std::nullopt;
+        }
+        const auto found = cell_range(surface.ground.frame, minimum, maximum);
+        if (const auto* cells = std::get_if<lattice_rect>(&found))
+            return *cells;
+        stopped = plant_status::not_representable;
+        return std::nullopt;
+    }
+
+    [[nodiscard]] static bool addressable(patch_key_view key) noexcept {
+        constexpr auto limit = std::int64_t{1} << 55;
+        return std::abs(key.slot_x) < limit && std::abs(key.slot_z) < limit;
+    }
+
+    void surface(const effective_surface& of) {
+        const auto cells = range(of);
+        if (!cells)
+            return;
+        for (std::size_t i = 0; i < view.reads.size(); ++i) {
+            const auto& read = view.reads[i];
+            if (read.status != surface_patch_status::present || read.key.surface_id != of.ground.id ||
+                read.payload == nullptr)
+                continue;
+            if (!addressable(read.key)) {
+                stopped = plant_status::not_representable;
+                return;
+            }
+            const auto px = read.key.slot_x * slot_cells_per_side, pz = read.key.slot_z * slot_cells_per_side;
+            const auto x0 = std::max(cells->min_x - 1, px), z0 = std::max(cells->min_z - 1, pz);
+            const auto x1 = std::min(cells->max_x, px + slot_cells_per_side - 1);
+            const auto z1 = std::min(cells->max_z, pz + slot_cells_per_side - 1);
+            for (auto z = z0; z <= z1; ++z)
+                for (auto x = x0; x <= x1; ++x)
+                    rows.push_back({{i, slot_cell(x, z)}, {}});
+        }
+    }
+
+    void opening(record_ref reference, const horizontal_opening& of) {
+        const auto* target = view.surface(of.patch.surface_id);
+        if (target == nullptr) {
+            stopped = plant_status::unavailable;
+            return;
+        }
+        const auto cells = range(*target);
+        if (!cells)
+            return;
+        if (!addressable(of.patch)) {
+            stopped = plant_status::not_representable;
+            return;
+        }
+        const auto* read = view.read(of.patch);
+        for (const auto slot : of.slot_cells) {
+            const auto x = of.patch.slot_x * slot_cells_per_side + slot % slot_cells_per_side;
+            const auto z = of.patch.slot_z * slot_cells_per_side + slot / slot_cells_per_side;
+            if (x < cells->min_x - 1 || x > cells->max_x || z < cells->min_z - 1 || z > cells->max_z)
+                continue;
+            if (read == nullptr) {
+                stopped = plant_status::unavailable;
+                return;
+            }
+            rows.push_back({{static_cast<std::size_t>(read - view.reads.data()), slot}, reference});
+        }
+    }
+
+    /// The source cells of each segment of a band. A segment without its patch is left to the point's own refusal.
+    void band(record_ref reference) {
+        const auto found = view.record(reference);
+        const auto* chain = found.record == nullptr ? nullptr : std::get_if<boundary_chain>(&found.record->value);
+        if (chain == nullptr)
+            return;
+        for (std::size_t i = 0; i + 1 < chain->vertices.size(); ++i) {
+            const auto cells = membership_chain_cells(view, *chain, chain->vertices.subspan(i, 2));
+            if (const auto* failure = std::get_if<membership_prepare_failure>(&cells)) {
+                if (failure->status != membership_prepare_status::not_representable)
+                    continue;
+                stopped = plant_status::not_representable;
+                return;
+            }
+            const auto& demand = std::get<membership_chain_demand>(cells);
+            if (!demand.read)
+                continue;
+            for (std::int32_t slot = 0; slot < slot_cells_per_side * slot_cells_per_side; ++slot)
+                if (demand.cells.contains(slot))
+                    rows.push_back({{*demand.read, slot}, {}});
+        }
+    }
+};
+
+} // namespace
+
+struct plant_space::state {
+    explicit state(const map_effective_view& effective) : view(effective) {}
+
+    membership_cold_view view;
+    std::optional<membership_bound_context> context;
+    std::string binding;
+    std::string_view owner;
+    std::set<std::string_view> rooms;
+    float reference_y = 0;
+    float search_below = 0;
+    float search_above = 0;
+};
+
+std::variant<plant_space, plant_status> plant_space::prepare(const plant_chunk_view& chunk, exact_xz minimum,
+                                                             exact_xz maximum, std::size_t faces) try {
+    const auto& effective = *chunk.effective;
+    const auto& support = chunk.layer->support;
+    auto made = std::make_shared<state>(effective);
+    const auto& input = made->view;
+    made->binding = support.id;
+    made->reference_y = support.reference_y;
+    made->search_below = support.search_below;
+    made->search_above = support.search_above;
+
+    for (const auto& entry : effective.records) {
+        const auto found = effective.record(entry.reference);
+        if (found.record == nullptr)
+            continue;
+        const auto* space = std::get_if<space_record>(&found.record->value);
+        if (space != nullptr && space->kind == space_kind::room)
+            made->rooms.insert(support_owner(input, entry.reference));
+    }
+    if (support.kind == foliage::support_kind::space) {
+        const auto anchor = std::ranges::find_if(effective.records,
+                                                 [&](const auto& entry) { return entry.reference.id == support.id; });
+        if (input.spaces().find(support.id) == no_space || anchor == effective.records.end())
+            return plant_status::unavailable;
+        made->owner = support_owner(input, anchor->reference);
+    }
+
+    std::set<std::string_view> bounding;
+    for (const auto* row : input.footprints()) {
+        const auto& footprint = std::get<space_footprint>(row->value);
+        if (footprint.lower.surface_id)
+            bounding.insert(*footprint.lower.surface_id);
+        if (footprint.upper.surface_id)
+            bounding.insert(*footprint.upper.surface_id);
+    }
+    demand_list demands{effective, minimum, maximum, {}, {}};
+    for (const auto& surface : effective.surfaces) {
+        const bool floor = surface.ground.role == static_cast<std::uint8_t>(surface_role::support_floor);
+        if (!demands.stopped && (floor || surface.indoor || bounding.contains(surface.ground.id)))
+            demands.surface(surface);
+    }
+    for (const auto& entry : effective.records) {
+        const auto found = effective.record(entry.reference);
+        const auto* opening = found.record == nullptr ? nullptr : std::get_if<horizontal_opening>(&found.record->value);
+        if (!demands.stopped && opening != nullptr)
+            demands.opening(entry.reference, *opening);
+    }
+    for (const auto* row : input.portals()) {
+        const auto& portal = std::get<cave_portal>(row->value);
+        if (!demands.stopped)
+            demands.band(portal.band_bottom);
+        if (!demands.stopped && portal.band_top)
+            demands.band(*portal.band_top);
+    }
+
+    auto prepared = membership_bound_context::prepare(
+        effective, demands.rows, {static_cast<std::size_t>(effective.scope.limits.candidate_patches), faces});
+    if (const auto* failure = std::get_if<membership_cold_failure>(&prepared))
+        return preparation_status(*failure);
+    if (demands.stopped)
+        return *demands.stopped;
+    made->context.emplace(std::get<membership_bound_context>(std::move(prepared)));
+    return plant_space(std::move(made));
+} catch (const membership_cold_failure& failure) {
+    return preparation_status(failure);
+} catch (const std::bad_alloc&) {
+    return plant_status::capacity_exceeded;
+}
+
+plant_space_choice plant_space::bound(const fp::FpScope& scope, exact_xz point, plant_worker& worker) const {
+    const auto& input = state_->view;
+    plant_space_choice choice;
+    exact_point world{point.x, {}, point.z};
+    support_request request;
+    if (exact_value::from_single(state_->reference_y, world.y) != exact_status::ok) {
+        choice.status = plant_status::not_representable;
+        return choice;
+    }
+    request.point = cold_presentation(scope, input.source().scope, world);
+    request.space = state_->binding;
+    request.step_up = state_->search_above;
+    request.drop_down = state_->search_below;
+    const auto selected = select_support(input, request, false, world, &*state_->context);
+    const auto& result = selected.result;
+    if (result.status == support_status::supported && result.face) {
+        choice.patch = result.face->patch;
+        choice.slot_cell = result.face->cell;
+        choice.owner = result.face->owner;
+        choice.space = result.space;
+        return choice;
+    }
+    if (result.status == support_status::legacy_fallback && result.legacy) {
+        choice.patch = result.legacy->patch;
+        choice.slot_cell = static_cast<std::uint16_t>(result.legacy->slot);
+        choice.owner = result.legacy->patch.surface_id;
+        choice.space = result.space;
+        return choice;
+    }
+    if (result.status != support_status::no_support) {
+        choice.status = status_of(result.status);
+        return choice;
+    }
+    // Inside the bound space's column there is no support, outside it there is no sample.
+    query_cold_membership(input, request.point, world, {}, &*state_->context, true, false, worker.scratch,
+                          worker.result);
+    const auto found = worker.result.observation.status;
+    if (found != membership_status::resolved && found != membership_status::outside) {
+        choice.status = status_of(found);
+        return choice;
+    }
+    if (std::ranges::any_of(worker.result.column, [&](const auto& part) { return part.owner == state_->owner; }))
+        choice.status = plant_status::missing_support;
+    return choice;
+}
+
+plant_occupied_space plant_space::occupied(const fp::FpScope& scope, exact_xz point, float height,
+                                           plant_worker& worker) const {
+    const auto& input = state_->view;
+    exact_point world{point.x, {}, point.z};
+    support_request request;
+    request.point = cold_presentation(scope, input.source().scope, world);
+    request.surface = state_->binding;
+    const auto selected = select_support(input, request, true, world, &*state_->context);
+    if (selected.result.status == support_status::supported)
+        return {plant_status::complete, selected.result.space};
+    if (selected.result.status != support_status::no_support)
+        return {status_of(selected.result.status), {}};
+    if (exact_value::from_single(height, world.y) != exact_status::ok)
+        return {plant_status::not_representable, {}};
+    query_cold_membership(input, cold_presentation(scope, input.source().scope, world), world, {}, &*state_->context,
+                          false, false, worker.scratch, worker.result);
+    const auto& seen = worker.result.observation;
+    if (seen.status == membership_status::resolved)
+        return {plant_status::complete, seen.space};
+    if (seen.status == membership_status::outside)
+        return {};
+    return {status_of(seen.status), {}};
+}
+
+bool plant_space::indoor(std::string_view space) const { return state_->rooms.contains(space); }
+
+} // namespace khaoz::worlddata::map

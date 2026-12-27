@@ -72,6 +72,7 @@ void point(map_ground_tests::words& into, const map::plant_surface_point& answer
     into.add(answer.normal);
     into.add(answer.density);
     into.add(answer.material);
+    text(into, answer.space.value_or("-"));
 }
 
 void compare(std::string_view name, const std::vector<std::string>& rows) {
@@ -177,6 +178,7 @@ TEST_SUITE("map_plants") {
                 load_scope(scopes, made.effective.scope);
                 INFO(name, " case ", index);
                 const auto prepared = map::plant_ground::prepare(scope, made.view);
+                map::plant_worker worker;
                 const auto* refused = std::get_if<map::plant_status>(&prepared);
                 const auto status = refused ? static_cast<int>(*refused) : 0;
                 map_ground_tests::words words;
@@ -193,7 +195,8 @@ TEST_SUITE("map_plants") {
                         if (candidate.place != map::plant_candidate_place::on_raster)
                             continue;
                         const auto x = candidate.at.world_x, z = candidate.at.world_z;
-                        const auto answer = std::get<map::plant_ground>(prepared).sample(scope, x, z);
+                        const auto& ground = std::get<map::plant_ground>(prepared);
+                        const auto answer = ground.sample(scope, x, z, worker);
                         group.tally(answer.status == map::plant_status::complete
                                         ? static_cast<int>(answer.reason)
                                         : 100 + static_cast<int>(answer.status));
@@ -201,6 +204,7 @@ TEST_SUITE("map_plants") {
                         one.add(x);
                         one.add(z);
                         point(one, answer);
+                        one.add(answer.space && ground.indoor(*answer.space) ? 1 : 0);
                         const auto digest = one.digest();
                         words.text(digest);
                         ++asked;

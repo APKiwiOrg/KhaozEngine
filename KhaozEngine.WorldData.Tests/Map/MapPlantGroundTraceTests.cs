@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 public sealed class MapPlantGroundTraceTests
 {
     private const int Cases = 160;
-    private static readonly string[] Themes = ["plain", "legacy", "paint", "layered", "limits"];
+    private static readonly string[] Themes = ["plain", "legacy", "paint", "layered", "limits", "spaces", "budget"];
 
     [Fact]
     public void SupportPointsOfAChunkMatchTheNativeSupport()
@@ -58,6 +58,7 @@ public sealed class MapPlantGroundTraceTests
                             one.Add(c.WorldX);
                             one.Add(c.WorldZ);
                             Write(one, answer);
+                            one.Add(prepared!.Indoor(answer.OccupiedSpaceId) ? 1 : 0);
                             words.Add(one.Digest());
                             asked++;
                             if (dump is not null)
@@ -114,6 +115,7 @@ public sealed class MapPlantGroundTraceTests
         words.Add(answer.Normal);
         words.Add(answer.Density);
         words.Add(answer.VisibleMaterial);
+        Text(words, answer.OccupiedSpaceId ?? "-");
     }
 
     private static void Text(MapGroundWords words, string value)

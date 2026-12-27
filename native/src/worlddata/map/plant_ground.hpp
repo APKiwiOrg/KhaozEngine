@@ -2,6 +2,7 @@
 
 #include "plant_normals.hpp"
 #include "plant_paint.hpp"
+#include "plant_space.hpp"
 
 #include <optional>
 #include <variant>
@@ -32,7 +33,9 @@ class plant_ground {
                                                                           const plant_chunk_view& chunk) noexcept;
 
     /// MapPreparedFoliageSupport.Sample for a point of the chunk. Views in the answer end with this object.
-    [[nodiscard]] plant_surface_point sample(const fp::FpScope& scope, float x, float z) const noexcept;
+    [[nodiscard]] plant_surface_point sample(const fp::FpScope& scope, float x, float z,
+                                             plant_worker& worker) const noexcept;
+    [[nodiscard]] bool indoor(std::string_view space) const { return space_->indoor(space); }
 
   private:
     struct cell {
@@ -59,10 +62,13 @@ class plant_ground {
     struct builder;
 
     explicit plant_ground(const plant_chunk_view& chunk) noexcept : chunk_(&chunk) {}
-    [[nodiscard]] plant_surface_point decide(const fp::FpScope& scope, float x, float z, float density) const noexcept;
+    [[nodiscard]] plant_surface_point decide(const fp::FpScope& scope, float x, float z, float density,
+                                             plant_worker& worker) const;
 
     const plant_chunk_view* chunk_;
     std::vector<grid> grids_;
+    /// Set in every prepared chunk.
+    std::optional<plant_space> space_;
 };
 
 } // namespace khaoz::worlddata::map

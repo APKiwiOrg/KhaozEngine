@@ -12,7 +12,7 @@ using KhaozEngine.Terrain;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
-internal enum MapPlantGroundTheme { Plain, Legacy, Paint, Layered, Limits }
+internal enum MapPlantGroundTheme { Plain, Legacy, Paint, Layered, Limits, Spaces, Budget }
 
 /// <summary>One chunk with its floors, as the native driver makes it from the same seed.</summary>
 internal sealed class MapPlantGroundCase
@@ -21,6 +21,15 @@ internal sealed class MapPlantGroundCase
     private static readonly string[] PaintNames = ["paint-b", "paint-a"];
     private static readonly (int Top, int Bottom)[] CellUnits = [(1, 1), (1, 2), (3, 2), (2, 1), (1, 1)];
     private static readonly (int Top, int Bottom)[] HeightUnits = [(1, 100), (1, 8), (1, 50)];
+    private static readonly string[] SpaceFaults =
+    [
+        "", "floor-hole", "equal-floor", "missing-space", "alias-chain", "competing", "seam-tie", "independent-tie",
+        "parent-cycle", "broken-parent", "child-cave", "nested-room", "concave-room", "room-hole", "self-cross-room",
+        "wrong-parent", "present-opening", "portal-over-face-miss", "chain-mid", "chain-height", "chain-top-height",
+        "chain-edge-unsourced", "chain-authored-sourced", "short-band", "prism-precision", "null-instance",
+        "missing-storey", "pair-capacity",
+    ];
+    private static readonly string[] SpaceBindings = ["floor", "a-cave", "b-alias", "c-outside", "d-room", "floor"];
 
     private readonly MapSurfaceSet _set = new();
     private readonly List<MapPatchKey> _missing = [];
@@ -41,7 +50,7 @@ internal sealed class MapPlantGroundCase
     internal MapFoliageLimits Limits { get; private set; } = new();
     internal MapFoliageLayer Layer { get; private set; } = null!;
     internal MapScopedSurfaces View { get; private set; } = null!;
-    internal IReadOnlyList<MapSurfaceRef> Declared => _set.Refs;
+    internal IReadOnlyList<MapSurfaceRef> Declared => _theme >= MapPlantGroundTheme.Spaces ? View.Surfaces : _set.Refs;
     internal Dictionary<string, MapPaintRegionSet> Paint { get; } = new(StringComparer.Ordinal);
 
     private MapPlantGroundCase(MapPlantGroundTheme theme, int index)
@@ -53,6 +62,11 @@ internal sealed class MapPlantGroundCase
     internal static MapPlantGroundCase Make(MapPlantGroundTheme theme, int index)
     {
         var made = new MapPlantGroundCase(theme, index);
+        if (theme >= MapPlantGroundTheme.Spaces)
+        {
+            made.OverSpaces(index);
+            return made;
+        }
         made.Choose();
         made.Publish();
         return made;
@@ -114,6 +128,47 @@ internal sealed class MapPlantGroundCase
         }
         _effective = _dice.Chance(2);
     }
+
+    // A plant layer over one of the scenes of the prepared spaces.
+    private void OverSpaces(int index)
+    {
+        bool budget = _theme == MapPlantGroundTheme.Budget;
+        var fixture = MapPreparedSpaceFixture.Make(index, budget ? "" : SpaceFaults[index % SpaceFaults.Length]);
+        View = fixture.View;
+        _cellSize = 0.03125f;
+        var corner = fixture.PortalPoints[0];
+        bool flipped = View.Surfaces.Single(s => s.Id == "floor").Frame.RowDirection == MapRowDirection.NegativeZ;
+        _originX = corner.X.ToSingle() + 0.5f + _dice.Below(16) * 0.0625f;
+        _originZ = corner.Z.ToSingle() + (flipped ? -1.5f : 0.5f) + _dice.Below(4) * 0.0625f;
+        // The chunk and its read reach have to fit the scope, which often ends at the small patch of the scene.
+        ChooseLayer(32f * _cellSize, 10 + _dice.Below(8));
+        // The scope of these scenes ends close to their patches, so a fade mostly refuses the whole chunk.
+        _edgeFade = _dice.Chance(8) ? 1.5f : 0f;
+        int bound = (index + index / SpaceFaults.Length) % SpaceBindings.Length;
+        // Only every third scene has a room, and a few cases still ask for one that is not there.
+        if (SpaceBindings[bound] == "d-room" && index % 3 != 0 && !_dice.Chance(4)) bound = 3;
+        float reference = _dice.Below(5) * 0.25f;
+        float below = _dice.Chance(2) ? 0.25f : 2f;
+        float above = _dice.Chance(2) ? 0.125f : 1f;
+        if (_dice.Chance(8)) Limits = Limits with { MaxFaces = _dice.Below(40) };
+        if (budget)
+        {
+            // Right of the first column, so only the portal band still needs that column's cells.
+            var unit = View.Surfaces.Single(s => s.Id == "floor").Frame.CellUnitMetres;
+            float size = (float)unit.Numerator / unit.Denominator;
+            _originX = corner.X.ToSingle() + 2.5f * size + _dice.Below(4) * 0.0625f;
+            bound = 0;
+            _edgeFade = 0f;
+            Limits = Limits with { MaxFaces = _dice.Below(40) };
+        }
+        Layer = Build(SpaceBindings[bound] == "floor"
+            ? new(MapSupportBindingKind.Surface, SpaceBindings[bound], null, null, null, null)
+            : new(MapSupportBindingKind.Space, null, SpaceBindings[bound], reference, below, above));
+    }
+
+    private MapFoliageLayer Build(MapSupportBinding binding) => new(1, "grass", binding, _originX, _originZ,
+        _cellSize, _width, _depth, MapRowDirection.PositiveZ, _seed, _spacing, 1f, 1f, 0f, [new("tuft", 1f)], _allowed,
+        _materials, new("legacy-tile", 1, _boundary), _excludeIndoors, false, 0f, _edgeFade, [], [], [], [], _chunks);
 
     private void ChooseLayer(float side, int acrossSide)
     {
@@ -308,8 +363,6 @@ internal sealed class MapPlantGroundCase
             : MapScopedSurfaces.CompleteView(_set);
         foreach (MapPatchKey key in _missing)
             View.FactsForTests.AddRead(new(key, MapPatchStatus.Missing, null, null, null, 0));
-        Layer = new(1, "grass", new(MapSupportBindingKind.Surface, _bound, null, null, null, null), _originX, _originZ,
-            _cellSize, _width, _depth, MapRowDirection.PositiveZ, _seed, _spacing, 1f, 1f, 0f, [new("tuft", 1f)], _allowed,
-            _materials, new("legacy-tile", 1, _boundary), _excludeIndoors, false, 0f, _edgeFade, [], [], [], [], _chunks);
+        Layer = Build(new(MapSupportBindingKind.Surface, _bound, null, null, null, null));
     }
 }

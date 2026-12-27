@@ -752,6 +752,8 @@ differences before repinning:
 - A `Render3DSnapshot` capture of one frame draws two on the native renderer, so the draw callback runs twice.
 - A golden bake is refused on the native renderer with `GoldenBakeRequiresManaged`. Set `KE_RENDERER=managed` for it.
 - A refused frame throws `NativeRendererException` with its `Reason`. A game that does not catch it ends.
+- A lost device refuses no frame. The native scene skips its 3D draw, its frame results read empty and unloads stay
+  quiet, while creating or loading an asset refuses with `DeviceUnavailable`.
 - Begin, prepare and record frames, upload assets (including `LoadSurfaceMaps`), release resources, unload assets
   and dispose the native scene on the thread that created it. A call refused with `WrongThread` can be repeated
   on that thread.
@@ -22297,7 +22299,10 @@ device stays lost, which is what the liveness token makes safe.
 
 The C++ Vulkan and Metal devices keep the same promise. After a loss, submits, uploads, recording, waits
 and presents do nothing and throw nothing, fences read as signaled, and the device disposes and lets its window
-close. `DeviceLossReason` names the first call that reported the loss, such as
+close. A `Scene3D` keeps the promise on either renderer. Once the native one sees the loss it draws nothing more,
+its frame results read empty and unloads stay quiet, while creating or loading an asset refuses. The managed one
+refuses where a frame has to create something, such as a target that grows or the retire step of `Scene3D.Begin()`
+after an unload. `DeviceLossReason` names the first call that reported the loss, such as
 `VK_ERROR_DEVICE_LOST at vkQueueSubmit2`. A Vulkan map or creation, a fenced read, a timestamp and a Vulkan
 pipeline compiler read still refuse, and the Vulkan refusals name that first call too. A Metal map returns its
 memory as it was.

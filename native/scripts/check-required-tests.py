@@ -1952,6 +1952,11 @@ REQUIRED = {
             f"LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: {lose_device})"
             for lose_device in ("False", "True")
         ),
+        *(
+            f'KhaozEngine.Tests.Gpu.NativeDeviceLossFaultTests.ALostDeviceSkipsTheNativeFrame(moment: "{moment}")'
+            for moment in ("before the frame", "before preparation", "before recording", "during recording",
+                           "before a later view", "released instead")
+        ),
         "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
         *(
             f'KhaozEngine.Tests.Gpu.NativeGradeFaultTests.AnUnrecordedGradeFailureLeavesLaterLooksGraded(failure: "{failure}")'

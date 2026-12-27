@@ -1164,6 +1164,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALostDeviceRefusesATextureAndAGroundLoadAlike"
                 f'(load: "{load}")' for load in ("texture", "ground")
             ),
+            *(
+                f'KhaozEngine.Tests.Gpu.NativeDeviceLossFaultTests.ALostDeviceSkipsTheNativeFrame(moment: "{moment}")'
+                for moment in ("before the frame", "before preparation", "before recording", "during recording",
+                               "before a later view", "released instead")
+            ),
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             "LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: False)",
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."

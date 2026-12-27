@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
@@ -20,15 +21,13 @@ namespace KhaozEngine.Tests.Windowing;
 public sealed partial class AppWindowDisposalTests(ITestOutputHelper output)
 {
     const int FramesPerStep = 3;
-    const int PresentShown = 0;
 
-    // An occluded present succeeds and shows nothing, so a step waits this long for one that did show.
     static readonly TimeSpan ShownWithin = TimeSpan.FromSeconds(5);
 
     [WindowsVulkanFact]
     [Trait("WindowsVulkan", "Required")]
     public async Task VulkanNative_follows_an_SDL_window_through_its_life() =>
-        output.WriteLine(await Run("vulkan-life", "windows", fixture: false, backendPin: "vulkan-native"));
+        VerifyWindowLifeReceipt(await Run("vulkan-life", "windows", fixture: false, backendPin: "vulkan-native"), "vulkan-native");
 
     sealed class WindowsVulkanFactAttribute : FactAttribute
     {
@@ -49,25 +48,15 @@ public sealed partial class AppWindowDisposalTests(ITestOutputHelper output)
         using var window = new AppWindow("Vulkan life", 320, 240) { BackgroundThrottle = BackgroundThrottlePolicy.Disabled };
         var device = Assert.IsType<CppGpuWindowDevice>(window.GpuDevice);
         Assert.Equal("sdl", PlatformWindow.Host(window));
-        ReportAdapter($"Vulkan adapter: {window.AdapterDescription}");
-        // VK_SUBOPTIMAL_KHR shows the image too.
-        const int suboptimal = 1000001003;
-        FollowWindowLife(window, device, () =>
-        {
-            int result = device.ReadPresentationObservation().present_result;
-            return result == suboptimal ? PresentShown : result;
-        });
-    }
-
-    // run-managed-tests.py prints this line for a run that passes. A failure shows only the error stream.
-    static void ReportAdapter(string adapter)
-    {
-        Console.WriteLine(adapter);
-        Console.Error.WriteLine(adapter);
+        string adapter = window.AdapterDescription;
+        Console.Error.WriteLine($"Vulkan adapter: {adapter}");
+        string driver = device.DriverVersionForTests.ToString(CultureInfo.InvariantCulture);
+        var steps = FollowWindowLife(window, device, () => device.ReadPresentationObservation().legacy.presents);
+        WindowLifeReceipt.Write("vulkan-native", adapter, driver, steps);
     }
 
     [SupportedOSPlatform("windows")]
-    static void FollowWindowLife(AppWindow window, IGpuDevice device, Func<int?> presentResult)
+    static List<WindowLifePresent> FollowWindowLife(AppWindow window, IGpuDevice device, Func<ulong> readPresents)
     {
         nint handle = Win32Handle(window);
         var display = window.Monitors[window.CurrentMonitorIndex];
@@ -88,21 +77,20 @@ public sealed partial class AppWindowDisposalTests(ITestOutputHelper output)
         int step = 0;
         int frames = 0;
         long presented = 0;
-        var presents = new List<string>();
+        ulong stepPresents = 0;
+        var completed = new List<WindowLifePresent>(life.Length);
         var clock = new Stopwatch();
         window.Run(frame =>
         {
             if (++frames == 1)
             {
                 presented = window.Counters.FramesBegun;
-                presents.Clear();
+                stepPresents = readPresents();
                 clock.Restart();
                 return;
             }
 
             var (name, _, shows) = life[step];
-            int? result = presentResult();
-            if (!presents.Contains($"0x{result:X8}")) presents.Add($"0x{result:X8}");
             if (frames <= FramesPerStep) return;
 
             // A new size reaches the swapchain after the next frame's present, so a step is read once it has settled.
@@ -128,13 +116,16 @@ public sealed partial class AppWindowDisposalTests(ITestOutputHelper output)
                 }
             }
 
-            if (shows is not null && result != PresentShown)
+            ulong totalPresents = readPresents();
+            if (shows is null)
+                Assert.Equal(stepPresents, totalPresents);
+            else if (totalPresents <= stepPresents)
             {
-                Assert.True(clock.Elapsed < ShownWithin,
-                    $"No present was shown in the step '{name}'. The results were {string.Join(", ", presents)}.");
+                Assert.True(clock.Elapsed < ShownWithin, $"No present was shown in the step '{name}'.");
                 return;
             }
 
+            completed.Add(new(name, totalPresents - stepPresents));
             if (++step == life.Length)
             {
                 window.Close();
@@ -146,6 +137,7 @@ public sealed partial class AppWindowDisposalTests(ITestOutputHelper output)
         Assert.Equal(life.Length, step);
         Assert.Null(device.Diagnostics.DeviceLossReason);
         CloseBeforeTheSurface(window, device, handle);
+        return completed;
     }
 
     [SupportedOSPlatform("windows")]

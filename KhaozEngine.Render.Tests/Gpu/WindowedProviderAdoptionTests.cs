@@ -123,9 +123,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(fallback, context.Backend);
         }
 
-        /// <summary>
-        /// A provider that returns a device from a different backend fails adoption.
-        /// </summary>
+        /// <summary>A provider that returns a device from a different backend fails adoption.</summary>
         [Fact]
         public void CreateForWindow_SurfacesAMismatchedAdoptedDevice_RatherThanFallingBack()
         {

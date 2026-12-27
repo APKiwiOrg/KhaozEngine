@@ -149,6 +149,7 @@ def check_pr_physics_routes():
     needs_windows_window_life = planner['needs_windows_window_life']
     for path in ('KhaozEngine.Windowing/AppWindow.cs', 'KhaozEngine.Platform/PlatformWindow.cs',
                  'KhaozEngine.Gpu.Vulkan/Internal/Cpp/CppGpuDevice.Presentation.cs',
+                 'KhaozEngine.Gpu.D3D11/Internal/D3D11DxgiSwapchain.cs',
                  'KhaozEngine.Render.Tests/Windowing/AppWindowLifeReplays.cs'):
         assert needs_windows_window_life([path]), path
     assert not needs_windows_window_life(['KhaozEngine.Render.Tests/Gpu/DrawTests.cs'])

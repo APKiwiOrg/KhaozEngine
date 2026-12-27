@@ -1476,10 +1476,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             self.assertEqual(windows, "WindowsVulkan=Required" in filter_expression)
             names = [*RENDER_STEEP_NAMES, *(case for case in WINDOWS_WINDOW_CASES if windows and case != absent)]
             report = results("managed", names, skipped=skipped)
-            for case, adapter in zip(WINDOWS_WINDOW_CASES, adapters):
+            pin = json.loads((SCRIPTS.parents[1] / "scripts/windows-vulkan-leg-driver.json").read_text())
+            for index, (case, adapter) in enumerate(zip(WINDOWS_WINDOW_CASES, adapters)):
                 row = report.find(f"UnitTestResult[@testName='{case}']")
                 if row is not None:
-                    ET.SubElement(ET.SubElement(row, "Output"), "StdOut").text = f"unrelated output\n{adapter}\n"
+                    proof = {"Backend": ("d3d11-native", "vulkan-native")[index],
+                             "Adapter": adapter if index == 0 else f"llvmpipe ({pin['compiler']}, 256 bits)",
+                             "DriverVersion": "1" if index == 0 else str(pin["driver_version"] + (evidence == "driver")),
+                             "Steps": [{"Name": name, "Presents": 0 if name == "minimize" else 1}
+                                       for name in REQUIRED_TEST_GATE["WINDOW_LIFE_STEPS"]]}
+                    receipt = "" if evidence == "absent" and index == 1 else "KE_WINDOW_LIFE " + json.dumps(proof)
+                    ET.SubElement(ET.SubElement(row, "Output"), "StdOut").text = f"unrelated output\n{adapter}\n{receipt}\n"
             directory = Path(args[args.index("--results-directory") + 1])
             directory.mkdir()
             ET.ElementTree(report).write(directory / "native.trx")
@@ -1489,10 +1496,13 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             (root / "CMakeCache.txt").write_text("KHAOZ_NATIVE_DOMAINS:STRING=render\n")
             cases = [(False, None, None), (True, None, None)] + [
                 row for case in WINDOWS_WINDOW_CASES for row in ((True, case, None), (True, None, case))]
-            for windows, absent, skipped in cases:
-                with self.subTest(windows=windows, absent=absent, skipped=skipped):
-                    if absent or skipped:
-                        with self.assertRaisesRegex(ValueError, re.escape(absent or skipped)):
+            cases = [(*case, "valid") for case in cases] + [
+                (True, None, None, "absent"), (True, None, None, "driver")]
+            for windows, absent, skipped, evidence in cases:
+                with self.subTest(windows=windows, absent=absent, skipped=skipped, evidence=evidence):
+                    if absent or skipped or evidence != "valid":
+                        expected = absent or skipped or ("completion record" if evidence == "absent" else "active Vulkan driver")
+                        with self.assertRaisesRegex(ValueError, re.escape(expected)):
                             runner["run_managed_tests"]([project], root, root, windows=windows)
                     else:
                         with redirect_stdout(StringIO()) as log:

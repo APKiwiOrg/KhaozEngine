@@ -64,6 +64,11 @@ internal static unsafe class TileNativeWorldReadback
     internal static TileCatalogRows Catalog(TileVersion version)
     {
         using var hold = version.Hold();
+        return Catalog(in hold);
+    }
+
+    internal static TileCatalogRows Catalog(in TileVersionHold hold)
+    {
         ulong lease = hold.ProductLease(out var context);
         khaoz_tiles_catalog_buffers buffers = default;
         khaoz_tiles_catalog_counts counts;
@@ -80,7 +85,7 @@ internal static unsafe class TileNativeWorldReadback
             };
             TileNativeRefusal.ThrowIfFailed(khaoz_tiles_copy_catalog(lease, &context, &buffers, &counts, &refusal), refusal);
         }
-        Assert.Equal(version.Binding, counts.binding);
+        Assert.Equal(hold.Version.Binding, counts.binding);
         Assert.Equal((uint)materialBytes, counts.materials_written);
         Assert.Equal((uint)(rows.Length - materialBytes), counts.archetypes_written);
         return TileCatalogRows.Decode(rows);

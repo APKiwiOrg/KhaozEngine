@@ -444,6 +444,68 @@ typedef struct khaoz_tiles_layer_counts {
     uint64_t holders;
 } khaoz_tiles_layer_counts;
 
+/* UTF-16 units, including isolated surrogates. Present distinguishes an empty text from a null text. */
+typedef struct khaoz_tiles_text_view {
+    const uint16_t* units;
+    uint32_t count;
+    uint8_t present;
+    uint8_t reserved[3];
+} khaoz_tiles_text_view;
+
+enum khaoz_tiles_region_state {
+    KHAOZ_TILES_REGION_GONE = 0,
+    KHAOZ_TILES_REGION_LOADED = 1,
+    KHAOZ_TILES_REGION_KNOWN = 2
+};
+
+/* Heights, underlay, overlay, overlay shape, overlay rotation and settings. Zero means an absent layer. */
+typedef struct khaoz_tiles_plane_blocks {
+    khaoz_worldstore_token layers[6];
+} khaoz_tiles_plane_blocks;
+
+/* Loaded regions bring every block. Zero is an empty list. Known regions bring the hash of their file. */
+typedef struct khaoz_tiles_region_blocks {
+    int32_t rx;
+    int32_t rz;
+    uint8_t state;
+    uint8_t cause;   /* A khaoz_worldstore_change_cause. */
+    uint8_t arrived; /* An arrived region goes last even when it was loaded in the base. */
+    uint8_t reserved;
+    uint32_t plane_count;
+    const khaoz_tiles_plane_blocks* planes;
+    khaoz_worldstore_token objects;
+    khaoz_worldstore_token markers;
+    khaoz_tiles_text_view hash;
+} khaoz_tiles_region_blocks;
+
+typedef struct khaoz_tiles_world_header {
+    khaoz_tiles_text_view id;
+    khaoz_tiles_text_view display_name;
+    const khaoz_tiles_text_view* catalog_paths;
+    int64_t next_object_id;
+    uint32_t catalog_path_count;
+    int32_t plane_count;
+    float tile_size;
+    float plane_height;
+} khaoz_tiles_world_header;
+
+/* Null parts are kept. An empty byte view clears its part. The first hand-over requires a header and base and lineage
+ * zero. */
+typedef struct khaoz_tiles_handover {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    uint64_t lineage;
+    uint64_t base;
+    const khaoz_tiles_world_header* header;
+    const khaoz_tiles_byte_view* foliage;
+    const khaoz_tiles_byte_view* clearance;
+    const khaoz_tiles_byte_view* index;
+    const khaoz_tiles_byte_view* catalogs;
+    const khaoz_tiles_region_blocks* regions;
+    uint32_t region_count;
+    uint32_t loaded_count;
+} khaoz_tiles_handover;
+
 typedef struct khaoz_tiles_patch_desc {
     uint32_t byte_size;
     uint32_t abi_version;

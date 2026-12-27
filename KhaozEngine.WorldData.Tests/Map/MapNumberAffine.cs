@@ -37,7 +37,7 @@ internal static class MapNumberAffine
             }
             if (op == "plane")
             {
-                Write(MapMembershipAffine.Plane(new(new(a, b, c), new(b, c, a), new(c, a, b))), output);
+                Write(MapMembershipAffine.Plane(Triangle(input)), output);
                 return;
             }
             MapMembershipAffine affine = op == "sign" && input.Step % 4 != 3
@@ -58,6 +58,21 @@ internal static class MapNumberAffine
         }
         catch (MapExactOverflowException) { output[0] = 1; }
         catch (MapDocumentException e) when (e.Reason == MapDocumentRefusal.GeometryNotRepresentable) { output[0] = 2; }
+    }
+
+    private static MapExactTriangle Triangle(MapNumberInputs input)
+    {
+        MapExactValue one = new(1, 1), two = new(2, 1);
+        MapExactPoint a = new(default, input.First, default);
+        MapExactPoint b = new(one, input.Second, default);
+        MapExactPoint c = new(default, input.Third, two);
+        return (input.Step % 8) switch
+        {
+            1 => new(a, c, b),
+            2 => new(default, new(one, one, default), new(two, default, default)),
+            3 => new(default, new(one, one, one), new(two, two, two)),
+            _ => new(a, b, c),
+        };
     }
 
     private static MapMembershipAffine Coefficients(MapNumberInputs input)

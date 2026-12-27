@@ -28,7 +28,7 @@ wide_integer& wide_integer::operator=(const wide_integer& other) noexcept {
 }
 
 wide_integer wide_integer::load(std::span<const std::byte> bytes, int sign) noexcept {
-    if (bytes.size() > storage_bytes)
+    if (bytes.size() > storage_bytes || (sign != -1 && sign != 1))
         std::abort();
     wide_integer result;
     result.length_ = static_cast<int>((bytes.size() + 7) / 8);

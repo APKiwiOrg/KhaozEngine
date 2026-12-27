@@ -31,8 +31,9 @@ public sealed class MapNumberTests
         var exact = new MapMembershipExact();
         var dump = Environment.GetEnvironmentVariable("KE_MAP_NUMBERS_DUMP");
         var dumpPath = Environment.GetEnvironmentVariable("KE_MAP_NUMBERS_OUTPUT");
-        string[] kinds = ["lattice", "binary32", "grid", "full", "borders"];
-        int[] counts = [32000, 12000, 12000, 2000, 342];
+        string[] kinds = ["lattice", "binary32", "grid", "full", "borders", "raw-bits"];
+        int[] counts = [32000, 12000, 12000, 2000, 342, 12000];
+        var pending = MapNumberCoverage.Required();
         int cases = 0;
         foreach (string op in Scalar.Concat(Affine).Concat(Wide))
         {
@@ -40,12 +41,15 @@ public sealed class MapNumberTests
             for (int k = 0; k < kinds.Length; k++)
             {
                 string kind = kinds[k];
-                if (op == "wide-capacity" && k != 4) continue;
+                if (op == "wide-capacity" && kind != "borders") continue;
+                if (kind == "raw-bits" && op is not ("single" or "coord-single")) continue;
+                Assert.True(pending.Remove((op, kind)), $"Unexpected or repeated group {op}/{kind}");
                 int count = Scalar.Contains(op) ? counts[k] : Math.Min(counts[k], k == 3 ? 256 : 512);
                 if (op == "wide-capacity") count = 1;
                 var rows = new long[count * width];
-                int overflows = 0, fallbacks = 0;
-                using var sink = dump == $"{op}/{kind}" && dumpPath is not null ? new StreamWriter(dumpPath, false) : null;
+                Assert.True(count > 0);
+                int overflows = 0, fallbacks = 0, refusals = 0;
+                using var sink = dump == $"{op}/{kind}" && dumpPath is not null ? new StreamWriter(dumpPath, false) { NewLine = "\n" } : null;
                 for (int i = 0; i < count; i++)
                 {
                     var inputs = MapNumberInputs.Make(kind, Seed, i);
@@ -55,14 +59,17 @@ public sealed class MapNumberTests
                     else MapNumberScalar.Evaluate(op, inputs, result);
                     if (result[0] == 1) overflows++;
                     if (result[1] == 1) fallbacks++;
+                    if (result[0] == 2) refusals++;
                     if (kind == "borders" && (i < 4 || i is 9 or 12 or 35 or 127)) edges.Add(Edge(op, inputs, result));
                     if (sink is not null) sink.WriteLine(Edge(op, inputs, result));
                 }
+                MapNumberCoverage.Check(op, kind, overflows, fallbacks, refusals);
                 cases += count;
                 string hash = Convert.ToHexStringLower(SHA256.HashData(MemoryMarshal.AsBytes(rows.AsSpan())));
                 groups.Add(FormattableString.Invariant($"{op}\t{kind}\t{Seed}\t{count}\t{overflows}\t{fallbacks}\t{hash}"));
             }
         }
+        Assert.Empty(pending);
         Assert.True(cases >= 1_000_000);
         Verify("numbers.tsv", groups.ToArray());
         Verify("numbers-edges.tsv", edges.ToArray());

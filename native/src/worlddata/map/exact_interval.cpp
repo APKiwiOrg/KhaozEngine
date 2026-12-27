@@ -59,12 +59,12 @@ exact_interval exact_interval::multiply(const fp::FpScope&, exact_interval other
     return enclose(std::min({a, b, c, d}), std::max({a, b, c, d}));
 }
 
-wide_integer exact_coefficient::load(std::span<const std::byte> storage) const noexcept {
+wide_integer exact_affine::coefficient_token::load(std::span<const std::byte> storage) const noexcept {
     return length == 0 ? wide_integer{inline_value} : wide_integer::load(storage.subspan(offset, length), sign);
 }
 
-exact_interval exact_coefficient::interval(const fp::FpScope& scope,
-                                           std::span<const std::byte> storage) const noexcept {
+exact_interval exact_affine::coefficient_token::interval(const fp::FpScope& scope,
+                                                         std::span<const std::byte> storage) const noexcept {
     if (length == 0)
         return exact_interval::integer(scope, inline_value);
     const auto bytes = storage.subspan(offset, length);

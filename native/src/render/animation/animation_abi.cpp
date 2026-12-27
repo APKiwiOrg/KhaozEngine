@@ -127,6 +127,7 @@ khaoz_status KHAOZ_CALL khaoz_animation_release(khaoz_animation_token token, kha
     return enter(refusal, [&] { registry::shared().release(token); });
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The public C ABI fixes this parameter order.
 khaoz_status KHAOZ_CALL khaoz_animation_sample(khaoz_animation_token skeleton, khaoz_animation_token clip, float time,
                                                uint32_t fused, khaoz_animation_pose* poses, uint32_t capacity,
                                                khaoz_animation_refusal* refusal) {

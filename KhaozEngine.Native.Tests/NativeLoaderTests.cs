@@ -14,6 +14,7 @@ namespace KhaozEngine.Tests.Native;
 public sealed partial class NativeLoaderTests
 {
     [Theory]
+    [Trait("Category", "Native")]
     [Trait("Issue", "2042")]
     [InlineData("ubuntu.26.04-x64", Architecture.X64, true, "linux-x64")]
     [InlineData("ubuntu.26.04-x64", Architecture.Arm64, true, "linux-arm64")]
@@ -693,6 +694,9 @@ public sealed partial class NativeLoaderTests
                 break;
             case "diagnostics-utf8":
                 NativeDiagnosticProbe.VerifyUtf8();
+                break;
+            case "stage-host":
+                NativeTestStageTests.Host();
                 break;
             case "native-gate":
                 NativeTestGateProbe.Verify(args.Length == 2 ? args[1] : null).GetAwaiter().GetResult();

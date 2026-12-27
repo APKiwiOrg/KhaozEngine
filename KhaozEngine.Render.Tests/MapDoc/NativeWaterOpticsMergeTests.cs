@@ -30,7 +30,7 @@ public sealed class NativeWaterOpticsMergeTests
         var resource = Assert.IsType<MapWaterResource>(Assert.Single(recorder.Snapshot().Resources).Payload);
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
-        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         scene.Post.Starfield = false;
         scene.Post.RenderScale = RenderScale.MatchViewport;
         scene.Post.Water.SwellAmplitude = 0f;

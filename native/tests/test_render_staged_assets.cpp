@@ -38,15 +38,16 @@ constexpr auto texels = [] {
     return result;
 }();
 
-khaoz_assets_texture_desc texture_request(uint32_t policy = KHAOZ_ASSETS_MIPS_FULL) {
+khaoz_assets_texture_desc texture_request(uint32_t key = 1, uint32_t levels = 3) {
     return {sizeof(khaoz_assets_texture_desc),
             KHAOZ_ASSETS_DESCRIPTOR_VERSION,
             4,
             2,
             KHAOZ_GPU_FORMAT_RGBA8_UNORM,
-            policy,
+            levels,
             texels.data(),
-            sizeof(texels)};
+            sizeof(texels),
+            key};
 }
 
 template <class Lanes> khaoz_assets_mesh_desc mesh_of(const Lanes& lanes, token material) {
@@ -111,8 +112,10 @@ void check_staged_material(const staged_scene& stage) {
     const auto image = texture_request();
     token plain{};
     ok(khaoz_assets_texture_create(renderer, &image, &plain, nullptr));
-    const auto staged = stage.begin_texture(image);
-    const auto single = stage.begin_texture(texture_request(KHAOZ_ASSETS_MIPS_NONE));
+    const auto staged_image = texture_request(2);
+    const auto staged = stage.begin_texture(staged_image);
+    const auto single = stage.begin_texture(texture_request(3, 1));
+    CHECK(state.assets.texture_for_packet(staged_image.caller_key).id() == 0);
     const auto transfer = stage.begin(staged_request(KHAOZ_ASSETS_TRANSFER));
     const auto pixels = std::as_bytes(std::span{texels});
     stage.write_all(staged, KHAOZ_ASSETS_STREAM_TEXELS, pixels, 12);
@@ -123,6 +126,7 @@ void check_staged_material(const staged_scene& stage) {
     CHECK(stage.ready(transfer));
 
     const auto actual = present(state.assets.texture(staged));
+    CHECK(state.assets.texture_for_packet(staged_image.caller_key).id() == actual.image.id());
     CHECK(actual.description.mip_levels == 3);
     CHECK(present(state.assets.texture(single)).description.mip_levels == 1);
     // Eight texels, then two, then one.
@@ -384,7 +388,7 @@ TEST_SUITE("RenderStagedAssets") {
             ok(stage.write(half, KHAOZ_ASSETS_STREAM_VERTICES, 0, std::as_bytes(std::span{lanes}).first(100)));
             const auto texture = stage.begin_texture(texture_request());
             ok(stage.write(texture, KHAOZ_ASSETS_STREAM_TEXELS, 0, pixels.first(20)));
-            const auto levels = stage.begin_texture(texture_request());
+            const auto levels = stage.begin_texture(texture_request(2));
             ok(stage.write(levels, KHAOZ_ASSETS_STREAM_TEXELS, 0, pixels));
             const auto submitted = stage.begin(staged_request(KHAOZ_ASSETS_TRANSFER));
             const auto idle = stage.begin(staged_request(KHAOZ_ASSETS_TRANSFER));

@@ -9,14 +9,14 @@ public sealed partial class Scene3D
 {
     RenderPassProfiling? _profiling;
 
-    /// <summary>Optional render boundaries. Set before recording, null by default. Callbacks may record markers
-    /// but must not submit, wait, rebind targets or change scene state. CPU callbacks record no GPU commands.</summary>
+    /// <summary>Optional managed render boundaries and native scene begin, with callbacks that preserve rendering state.</summary>
     public IRenderPassObserver? PassObserver
     {
         get => _profiling?.Observer;
         set
         {
             _profiling = value is null ? null : new(value);
+            if (_nativeRenderer is not null) return;
             _atmosphere.Profiling = _profiling;
             _water.Profiling = _profiling;
             _post.Profiling = _profiling;

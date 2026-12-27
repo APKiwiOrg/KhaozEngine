@@ -15,8 +15,9 @@ public sealed partial class AtmosphereFogGoldenTests
     [GpuFact]
     public void ParticleFogScalesHazeByFractionalCoverageAndAdditivity()
     {
-        _fixture.CaptureEffects(FogControls, _ => { });
-        var scene = _fixture.Scene;
+        using var fixture = new AtmosphereGoldenScene { Renderer = RendererKind.Managed };
+        fixture.CaptureEffects(FogControls, _ => { });
+        var scene = fixture.Scene;
         var post = scene.Post;
         var model = post.ResolveAtmosphereModel();
         var atmosphereFrame = AtmosphereRenderer.ResolveFrame(post, model);
@@ -27,7 +28,7 @@ public sealed partial class AtmosphereFogGoldenTests
         var atmosphere = AtmosphereRenderer.PackUbo(post.Atmosphere, atmosphereFrame, lighting, scattering,
             camera.Eye, Vector3.Zero, camera.View, camera.Projection, 1, 1, post.Hdr);
         var bindings = scene.AtmosphereForTests.Bindings;
-        var device = _fixture.GpuDevice;
+        var device = fixture.GpuDevice;
         var factory = device.Factory;
         const GpuPixelFormat format = GpuPixelFormat.R16G16B16A16Float;
         using var color = factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1, format, GpuTextureUsage.RenderTarget));
@@ -105,7 +106,7 @@ public sealed partial class AtmosphereFogGoldenTests
         Assert.True(Vector4.Distance(expected, partialAdditive) <= .002f,
             $"Fractional coverage and additivity produced {partialAdditive}, expected {expected}.");
 
-        var transmission = AtmosphereFog.Transmittance(_fixture.Scene.Post.Atmosphere, 20000, 0, 0);
+        var transmission = AtmosphereFog.Transmittance(fixture.Scene.Post.Atmosphere, 20000, 0, 0);
         Assert.InRange(Vector3.Distance(source * transmission, new(additive.X, additive.Y, additive.Z)), 0, .002f);
         Assert.Equal(0, additive.W);
         Assert.Equal(Vector4.Zero, Draw(0, additivity));

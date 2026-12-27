@@ -11,7 +11,8 @@ void count_skin_draw(khaoz_render_record_results& result, const skinned_mesh_vie
 // Draws the kept skins of one skinning arm over the opaque targets, after the blob decals so a caster hides its blob.
 class skin_pass : public recording_pass {
   public:
-    explicit skin_pass(bool deforms_on_cpu) : recording_pass(recording_slot::opaque), deforms_on_cpu_(deforms_on_cpu) {}
+    explicit skin_pass(bool deforms_on_cpu)
+        : recording_pass(recording_slot::opaque, timing_group::model), deforms_on_cpu_(deforms_on_cpu) {}
 
     pass_access access(const pass_context& context) const final;
     void prepare(pass_context& context) final;

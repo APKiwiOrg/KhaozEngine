@@ -11,7 +11,7 @@ class interior_cut_pass final : public recording_pass {
   public:
     static constexpr uint32_t row = 14;
 
-    interior_cut_pass() : recording_pass(recording_slot::frame_begin) {}
+    interior_cut_pass() : recording_pass(recording_slot::frame_begin, timing_group::model) {}
 
     [[nodiscard]] pass_access access(const pass_context&) const override { return {}; }
     void prepare(pass_context& context) override;

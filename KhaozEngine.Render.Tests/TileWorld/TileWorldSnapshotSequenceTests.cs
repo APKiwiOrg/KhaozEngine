@@ -14,7 +14,7 @@ public sealed class TileWorldSnapshotSequenceTests
         bool configured = false;
         ArgumentException error = Assert.Throws<ArgumentException>(() => TileWorldSnapshot.CapturePerspectiveSequence(
             new TileWorldDocument(), TileRenderTestData.Catalogs, new GreyboxMeshResolver(1f, 3f),
-            Vector3.Zero, Vector3.Zero, 80, 60, 2, (_, _) => { },
+            Vector3.Zero, Vector3.Zero, 80, 60, 2, (_, _) => { }, default,
             configureScene: _ => configured = true));
         Assert.Equal("target", error.ParamName);
         Assert.False(configured);

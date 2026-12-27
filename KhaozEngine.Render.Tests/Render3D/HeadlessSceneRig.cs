@@ -29,7 +29,7 @@ internal sealed class HeadlessSceneRig : IDisposable
             Width, Height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         _target = Device.Factory.CreateFramebuffer(null, _color);
         _commands = Device.Factory.CreateCommandList();
-        Scene = new Scene3D(Device, _target.Outputs, requestLitVisibility: requestLitVisibility);
+        Scene = new Scene3D(Device, _target.Outputs, requestLitVisibility: requestLitVisibility, renderer: RendererKind.Managed);
         // Existing frame contracts use Display. Null exercises the scene's own default.
         if (historyDetail is { } detail) Scene.Post.Temporal.HistoryDetail = detail;
         Scene.Post.Starfield = false;

@@ -5,7 +5,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
-[Collection("GpuBackendProvidersSerial")]
 public sealed class RendererPerfRehearsalWorkflowTests
 {
     internal static RendererPerfWorkflowContractTests.WorkflowFixture Fixture(bool rehearsal = true)
@@ -53,8 +52,8 @@ public sealed class RendererPerfRehearsalWorkflowTests
         using var fixture = Fixture(rehearsal);
         fixture.Manifest["execution"]![key] = value;
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
-        Assert.NotEqual(0, fixture.Run("Authorize").Code);
+        fixture.Refuse("Select");
+        fixture.Refuse("Authorize");
     }
 
     [Theory]
@@ -68,7 +67,7 @@ public sealed class RendererPerfRehearsalWorkflowTests
         using var fixture = Fixture();
         fixture.Manifest[section]![key] = value;
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
     }
 
     [Fact]
@@ -77,14 +76,14 @@ public sealed class RendererPerfRehearsalWorkflowTests
         using var rehearsal = Fixture();
         rehearsal.WriteEvidence(source: RendererPerfRehearsalExecutionTests.Report());
         rehearsal.Accept("VerifyRehearsal", "correctness evidence accepted");
-        Assert.NotEqual(0, rehearsal.Run("Verify").Code);
+        rehearsal.Refuse("Verify");
         rehearsal.Report["assessment"]!["validForPromotion"] = true;
         rehearsal.SaveReport();
-        Assert.NotEqual(0, rehearsal.Run("VerifyRehearsal").Code);
+        rehearsal.Refuse("VerifyRehearsal");
         using var paid = Fixture(false);
         paid.WriteEvidence();
         paid.Accept("Verify", "evidence accepted");
-        Assert.NotEqual(0, paid.Run("VerifyRehearsal").Code);
+        paid.Refuse("VerifyRehearsal");
     }
 
     [Fact]

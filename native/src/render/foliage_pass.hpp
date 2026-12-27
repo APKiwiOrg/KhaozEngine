@@ -15,7 +15,7 @@ class foliage_batch_store;
 // Uploads the uniform slots and the anchors before any pass that draws foliage or its shadows.
 class foliage_upload final : public recording_pass {
   public:
-    foliage_upload() : recording_pass(recording_slot::frame_begin) {}
+    foliage_upload() : recording_pass(recording_slot::frame_begin, timing_group::model) {}
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -49,7 +49,7 @@ void reserve_foliage_pipelines(pass_context& context);
 class foliage_pass final : public recording_pass {
   public:
     foliage_pass(const p1_frame_upload& buffers, const foliage_upload& uploads)
-        : recording_pass(recording_slot::opaque), buffers_(buffers), uploads_(uploads) {}
+        : recording_pass(recording_slot::opaque, timing_group::model), buffers_(buffers), uploads_(uploads) {}
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

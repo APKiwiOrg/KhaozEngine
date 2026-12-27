@@ -34,7 +34,9 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             KHAOZ_ASSETS_REASON_SUBMITTED => NativeRendererRefusal.AssetSubmitted,
             _ => null,
         };
-        NativeRendererRefusal reason = asset ?? ((khaoz_render_reason)Details.reason switch
+        var nativeReason = (khaoz_render_reason)Details.reason;
+        bool effectRow = nativeReason is >= KHAOZ_RENDER_REASON_EFFECT_BLEND and <= KHAOZ_RENDER_REASON_PARTICLE_TEXTURE_KEY;
+        NativeRendererRefusal reason = asset ?? (effectRow ? NativeRendererRefusal.PacketMalformed : nativeReason switch
         {
             KHAOZ_RENDER_REASON_FEATURE_UNPORTED => NativeRendererRefusal.FeatureUnported,
             KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND => NativeRendererRefusal.PackedImageKind,
@@ -74,7 +76,7 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             _ => NativeRendererRefusal.NativeFailure,
         });
         bool packet = reason == NativeRendererRefusal.PacketMalformed;
-        bool namesPacketRow = (khaoz_render_reason)Details.reason is KHAOZ_RENDER_REASON_SKIN_BONE_COUNT
+        bool namesPacketRow = effectRow || nativeReason is KHAOZ_RENDER_REASON_SKIN_BONE_COUNT
             or KHAOZ_RENDER_REASON_SKIN_BONE_RANGE or KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE or KHAOZ_RENDER_REASON_OUTLINE_PART_BONES
             or >= KHAOZ_RENDER_REASON_FOLIAGE_SLOT and <= KHAOZ_RENDER_REASON_FOLIAGE_ANCHOR;
         bool carriesExpectedAndActual = packet || reason is NativeRendererRefusal.ProgramBackendMismatch

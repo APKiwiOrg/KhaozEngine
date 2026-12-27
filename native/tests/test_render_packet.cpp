@@ -4,6 +4,7 @@
 #include "render/frame_feature_admission.hpp"
 #include "render/frame_packet_blocks.hpp"
 #include "render/recorded_frame_diagnostics.hpp"
+#include "render/trail_images.hpp"
 #include "render_skin_packet_fixture.hpp"
 
 #if defined(__unix__) || defined(__APPLE__)
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <limits>
 #include <numeric>
 #include <span>
 #include <thread>
@@ -78,12 +80,45 @@ struct post_packet {
     khaoz_render_required_features required{};
 };
 
+template <uint32_t Styles = 2, uint32_t Samples = 2> struct effect_packet {
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(effect_packet), 6};
+    std::array<khaoz_render_packet_block, 6> blocks{{
+        {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(effect_packet, view), sizeof(khaoz_render_frame_view), 1,
+         sizeof(khaoz_render_frame_view), 0},
+        {KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS, offsetof(effect_packet, settings), sizeof(khaoz_render_effect_settings), 1,
+         sizeof(khaoz_render_effect_settings), 0},
+        {KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS, offsetof(effect_packet, billboards),
+         4 * sizeof(khaoz_render_display_billboard), 4, sizeof(khaoz_render_display_billboard), 0},
+        {KHAOZ_RENDER_BLOCK_TRAIL_STYLES, offsetof(effect_packet, styles), Styles * sizeof(khaoz_render_trail_style),
+         Styles, sizeof(khaoz_render_trail_style), 0},
+        {KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES, offsetof(effect_packet, samples),
+         Samples * sizeof(khaoz_render_trail_sample), Samples, sizeof(khaoz_render_trail_sample), 0},
+        {KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS, offsetof(effect_packet, textured),
+         2 * sizeof(khaoz_render_textured_billboard), 2, sizeof(khaoz_render_textured_billboard), 0},
+    }};
+    alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) khaoz_render_frame_view view{};
+    alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) khaoz_render_effect_settings settings{};
+    alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) std::array<khaoz_render_display_billboard, 4> billboards{};
+    alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) std::array<khaoz_render_trail_style, Styles> styles{};
+    alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) std::array<khaoz_render_trail_sample, Samples> samples{};
+
+    alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) std::array<khaoz_render_textured_billboard, 2> textured{};
+
+    effect_packet() {
+        for (auto& row : textured)
+            row.texture_key = 1;
+        for (auto& style : styles)
+            style.sample_count = Samples;
+    }
+};
+
 struct packet_refusal_expectation {
     khaoz_render_reason reason{};
     uint32_t index{KHAOZ_RENDER_PACKET_NO_BLOCK};
     uint32_t kind{};
     uint64_t expected{};
     uint64_t actual{};
+    uint32_t row{};
 };
 
 struct renderer_refusal_expectation {
@@ -103,6 +138,8 @@ void check_packet_refusal(khaoz_renderer_token renderer, const void* packet, uin
     CHECK(refusal.block_kind == expected.kind);
     CHECK(refusal.expected == expected.expected);
     CHECK(refusal.actual == expected.actual);
+    if (expected.row != 0)
+        CHECK(refusal.descriptor_value == expected.row);
     CHECK(results.packet_digest == 0);
 }
 
@@ -141,6 +178,158 @@ TEST_SUITE("RenderPacket") {
                                   .expected = row.stride,
                                   .actual = packet.blocks[0].stride});
         }
+    }
+
+    TEST_CASE("DebugVertexBlocksRequireCompletePrimitives") {
+        renderer_fixture renderer;
+        constexpr uint32_t stride = sizeof(khaoz_render_line_vertex);
+        const std::array blocks{std::pair{KHAOZ_RENDER_BLOCK_DISPLAY_FILLS, 3U},
+                                std::pair{KHAOZ_RENDER_BLOCK_DEPTH_LINES, 2U}};
+        for (const auto& [kind, vertices] : blocks) {
+            CAPTURE(kind);
+            packet_fixture packet;
+            auto& block = packet.blocks[0];
+            block = {
+                static_cast<uint32_t>(kind), offsetof(packet_fixture, rigid), vertices * stride, vertices, stride, 0};
+            khaoz_render_prepare_results results{};
+            ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, nullptr));
+
+            --block.count;
+            block.size -= stride;
+            check_packet_refusal(
+                renderer.id, &packet, sizeof(packet),
+                {.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .index = 0, .kind = block.kind, .actual = block.count});
+        }
+    }
+
+    TEST_CASE("EffectRowsRefuseMalformedSizesBlendsAndSampleRanges") {
+        renderer_fixture renderer;
+        effect_packet packet;
+        khaoz_render_prepare_results results{};
+        ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, nullptr));
+
+        SUBCASE("invalid style row size") {
+            --packet.blocks[3].size;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_BLOCK_SIZE,
+                                  .index = 3,
+                                  .kind = KHAOZ_RENDER_BLOCK_TRAIL_STYLES,
+                                  .expected = sizeof(packet.styles),
+                                  .actual = packet.blocks[3].size});
+        }
+
+        SUBCASE("billboard blend outside its enum") {
+            packet.billboards[1].additive = 2;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_EFFECT_BLEND,
+                                  .index = 2,
+                                  .kind = KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS,
+                                  .expected = 1,
+                                  .actual = 2,
+                                  .row = 1});
+        }
+
+        SUBCASE("textured billboard row with the wrong stride") {
+            --packet.blocks[5].stride;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_BLOCK_STRIDE,
+                                  .index = 5,
+                                  .kind = KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS,
+                                  .expected = sizeof(khaoz_render_textured_billboard),
+                                  .actual = packet.blocks[5].stride});
+        }
+
+        SUBCASE("textured billboard without a caller key") {
+            packet.textured[1].texture_key = 0;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_EFFECT_TEXTURE_KEY,
+                                  .index = 5,
+                                  .kind = KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS,
+                                  .expected = 1,
+                                  .actual = 0,
+                                  .row = 1});
+        }
+
+        SUBCASE("textured billboard blend outside its enum") {
+            packet.textured[1].additive = 2;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_EFFECT_BLEND,
+                                  .index = 5,
+                                  .kind = KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS,
+                                  .expected = 1,
+                                  .actual = 2,
+                                  .row = 1});
+        }
+
+        SUBCASE("trail blend outside its enum") {
+            packet.styles[1].additive = 2;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_EFFECT_BLEND,
+                                  .index = 3,
+                                  .kind = KHAOZ_RENDER_BLOCK_TRAIL_STYLES,
+                                  .expected = 1,
+                                  .actual = 2,
+                                  .row = 1});
+        }
+
+        SUBCASE("style whose range exceeds its sample block") {
+            packet.styles[1].first_sample = 1;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE,
+                                  .index = 3,
+                                  .kind = KHAOZ_RENDER_BLOCK_TRAIL_STYLES,
+                                  .expected = 2,
+                                  .actual = 3,
+                                  .row = 1});
+        }
+
+        SUBCASE("style with fewer than two samples") {
+            packet.styles[1].sample_count = 1;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT,
+                                  .index = 3,
+                                  .kind = KHAOZ_RENDER_BLOCK_TRAIL_STYLES,
+                                  .expected = 2,
+                                  .actual = 1,
+                                  .row = 1});
+        }
+
+        SUBCASE("styles sharing samples exceed the segment limit") {
+            constexpr auto segments = 4096U;
+            constexpr auto capacity = UINT32_MAX / (6U * static_cast<uint32_t>(sizeof(khaoz::render::trail_vertex)));
+            constexpr auto last_row = capacity / segments;
+            effect_packet<last_row + 1, segments + 1> crowded;
+            check_packet_refusal(renderer.id, &crowded, sizeof(crowded),
+                                 {.reason = KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT,
+                                  .index = 3,
+                                  .kind = KHAOZ_RENDER_BLOCK_TRAIL_STYLES,
+                                  .expected = capacity % segments,
+                                  .actual = segments,
+                                  .row = last_row});
+        }
+    }
+
+    TEST_CASE("BillboardDepthSortUsesAbsolutePositionsAndKeepsEqualDepthSubmissionOrder") {
+        renderer_fixture renderer;
+        effect_packet packet;
+        packet.header.block_count = 3;
+        packet.view.render_origin[0] = 1e8F;
+        packet.settings.camera_forward[0] = 1.0F;
+        const std::array depths{1.0F, 2.0F, 1.0F, std::numeric_limits<float>::quiet_NaN()};
+        for (std::size_t index = 0; index < depths.size(); ++index) {
+            packet.billboards[index].center[0] = depths[index];
+            packet.billboards[index].color[0] = static_cast<float>(index + 1);
+        }
+        khaoz_render_prepare_results results{};
+        ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, nullptr));
+        std::array<khaoz::render::billboard_vertex, 24> vertices{};
+        uint32_t size{};
+        ok(khaoz_render_copy_packed_image(renderer.id, vertices.data(), sizeof(vertices), &size,
+                                          KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS, nullptr));
+        REQUIRE(size == sizeof(vertices));
+        const std::array order{vertices[0].color[0], vertices[6].color[0], vertices[12].color[0],
+                               vertices[18].color[0]};
+        CHECK(order == std::array{4.0F, 2.0F, 1.0F, 3.0F});
     }
 
     TEST_CASE("AdmissionSkipsARegisteredProducerAndReportsTheLowestRemainingFeature") {
@@ -228,7 +417,7 @@ TEST_SUITE("RenderPacket") {
             record.recorded_draw_count = 1;
             khaoz_render_refusal refusal{};
             REQUIRE(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepare, &refusal) == KHAOZ_OK);
-            CHECK(khaoz_render_record(renderer.id, 0, 0, &record, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(khaoz_render_record(renderer.id, 0, 0, 0, &record, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
             CHECK(refusal.reason == KHAOZ_RENDER_REASON_FEATURE_UNPORTED);
             CHECK(refusal.feature == feature);
             CHECK(refusal.renderer == renderer.id);
@@ -253,7 +442,7 @@ TEST_SUITE("RenderPacket") {
         REQUIRE(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, nullptr) == KHAOZ_OK);
         khaoz_render_record_results record{};
         khaoz_render_refusal refusal{};
-        CHECK(khaoz_render_record(renderer.id, 0, 0, &record, &refusal) == KHAOZ_ERROR_FAULTED);
+        CHECK(khaoz_render_record(renderer.id, 0, 0, 0, &record, &refusal) == KHAOZ_ERROR_FAULTED);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE);
     }
 
@@ -295,7 +484,7 @@ TEST_SUITE("RenderPacket") {
         khaoz_render_record_results results{};
         khaoz_render_refusal refusal{};
         ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, nullptr));
-        CHECK(khaoz_render_record(renderer.id, 0, 0, &results, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(khaoz_render_record(renderer.id, 0, 0, 0, &results, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_FEATURE_UNPORTED);
         CHECK(refusal.feature == static_cast<uint32_t>(feature));
         CHECK(refusal.renderer == renderer.id);
@@ -388,7 +577,7 @@ TEST_SUITE("RenderPacket") {
         REQUIRE(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, nullptr) == KHAOZ_OK);
         khaoz_render_record_results results{};
         khaoz_render_refusal refusal{};
-        CHECK(khaoz_render_record(renderer.id, 0, 0, &results, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(khaoz_render_record(renderer.id, 0, 0, 0, &results, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_FEATURE_UNPORTED);
         CHECK(refusal.feature == feature);
     }
@@ -612,12 +801,20 @@ TEST_SUITE("RenderPacket") {
             CAPTURE(subject.kind);
             std::vector<const frame_packet_block*> rows{&subject};
             for (const auto& row : frame_packet_blocks) {
-                const bool named = ((subject.kind == KHAOZ_RENDER_BLOCK_WATER_PLANES ||
-                                     subject.kind == KHAOZ_RENDER_BLOCK_WATER_SURFACES) &&
-                                    row.kind == KHAOZ_RENDER_BLOCK_WATER_LOOKS) ||
-                                   ((subject.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS ||
-                                     subject.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS) &&
-                                    row.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS);
+                const bool named =
+                    ((subject.kind == KHAOZ_RENDER_BLOCK_WATER_PLANES ||
+                      subject.kind == KHAOZ_RENDER_BLOCK_WATER_SURFACES) &&
+                     row.kind == KHAOZ_RENDER_BLOCK_WATER_LOOKS) ||
+                    ((subject.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS ||
+                      subject.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS) &&
+                     row.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS) ||
+                    ((subject.kind == KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS ||
+                      subject.kind == KHAOZ_RENDER_BLOCK_BEAMS || subject.kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES ||
+                      subject.kind == KHAOZ_RENDER_BLOCK_OVERLAY_MESHES ||
+                      subject.kind == KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS ||
+                      subject.kind == KHAOZ_RENDER_BLOCK_PARTICLES) &&
+                     row.kind == KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS) ||
+                    (subject.kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES && row.kind == KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES);
                 if ((row.required || named) && &row != &subject)
                     rows.push_back(&row);
             }
@@ -631,7 +828,9 @@ TEST_SUITE("RenderPacket") {
                 for (const auto* row : rows) {
                     const auto alignment = row->alignment;
                     const auto offset = (static_cast<uint32_t>(bytes.size()) + alignment - 1) / alignment * alignment;
-                    const auto count = std::clamp(row->count_multiple, row->min_count, row->max_count);
+                    const auto count = row->kind == KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES
+                                           ? 2U
+                                           : std::clamp(row->count_multiple, row->min_count, row->max_count);
                     const khaoz_render_packet_block block{
                         static_cast<uint32_t>(row->kind), offset, count * row->stride, count, row->stride, revision};
                     bytes.resize(offset);
@@ -670,6 +869,26 @@ TEST_SUITE("RenderPacket") {
                         row->kind == KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS)
                         std::memset(bytes.data() + offset + offsetof(khaoz_render_foliage_draw, uniform_slot), 0,
                                     sizeof(uint32_t));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS)
+                        std::memset(bytes.data() + offset + offsetof(khaoz_render_display_billboard, additive), 0,
+                                    sizeof(uint32_t));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS)
+                        std::memset(bytes.data() + offset + offsetof(khaoz_render_textured_billboard, additive), 0,
+                                    sizeof(uint32_t));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_PARTICLES) {
+                        khaoz_render_particle particle{};
+                        particle.atlas_key = 7;
+                        particle.motion_key = 11;
+                        particle.columns = 4;
+                        particle.rows = 2;
+                        std::memcpy(bytes.data() + offset, &particle, sizeof(particle));
+                    }
+                    if (row->kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES) {
+                        khaoz_render_trail_style style{};
+                        style.soft_edge = 0.5F;
+                        style.sample_count = 2;
+                        std::memcpy(bytes.data() + offset, &style, sizeof(style));
+                    }
                     std::memcpy(bytes.data() + descriptor_offset, &block, sizeof(block));
                     descriptor_offset += sizeof(block);
                     digest = fold_semantic_block(digest, block, std::span{bytes}.subspan(offset, block.size));
@@ -798,7 +1017,7 @@ TEST_SUITE("RenderPacket") {
         results.recorded_pass_count = 1;
         results.recorded_draw_count = 1;
         khaoz_render_refusal refusal{};
-        CHECK(khaoz_render_record(renderer.id, 0, 0, &results, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(khaoz_render_record(renderer.id, 0, 0, 0, &results, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED);
         CHECK(refusal.feature == 0);
         CHECK(refusal.renderer == renderer.id);
@@ -813,7 +1032,7 @@ TEST_SUITE("RenderPacket") {
         CHECK(khaoz_render_prepare(renderer.id, nullptr, 0, nullptr, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_OUTPUT_REQUIRED);
         CHECK(refusal.renderer == renderer.id);
-        CHECK(khaoz_render_record(renderer.id, 0, 0, nullptr, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(khaoz_render_record(renderer.id, 0, 0, 0, nullptr, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_OUTPUT_REQUIRED);
         CHECK(refusal.renderer == renderer.id);
     }
@@ -829,7 +1048,7 @@ TEST_SUITE("RenderPacket") {
             CHECK(refusal.device == expected.device);
 
             khaoz_render_record_results recorded{};
-            CHECK(khaoz_render_record(token, 0, 0, &recorded, &refusal) == expected.status);
+            CHECK(khaoz_render_record(token, 0, 0, 0, &recorded, &refusal) == expected.status);
             CHECK(refusal.reason == expected.reason);
             CHECK(refusal.renderer == token);
             CHECK(refusal.device == expected.device);
@@ -882,7 +1101,7 @@ TEST_SUITE("RenderDeviceLoss") {
         khaoz_render_record_results recorded{};
         recorded.recorded_pass_count = 1;
         recorded.recorded_draw_count = 1;
-        CHECK(khaoz_render_record(renderer.id, 0, 0, &recorded, &refusal) == KHAOZ_ERROR_FAULTED);
+        CHECK(khaoz_render_record(renderer.id, 0, 0, 0, &recorded, &refusal) == KHAOZ_ERROR_FAULTED);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE);
         CHECK(refusal.device == device);
         CHECK(refusal.renderer == renderer.id);

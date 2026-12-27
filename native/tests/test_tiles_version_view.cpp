@@ -502,24 +502,29 @@ bool can_handover_trace_world(const tile_command& step, const test::product_inpu
     return true;
 }
 
-handover_twins prepare_trace_twins(const tile_command& step, const test::product_input& input, const version& patch) {
-    if (!can_handover_trace_world(step, input))
-        return {};
+handover_twins prepare_trace_twins(const tile_command& step, const test::product_input& input,
+                                   test::legacy_product_document& legacy) {
+    if (!can_handover_trace_world(step, input)) {
+        const auto patch = legacy.publish(input).snapshot;
+        return {patch, patch};
+    }
     CAPTURE(step.input.step);
     handover_twins result;
     for (std::size_t i = 0; i < result.size(); ++i) {
         test::handover_document doc;
         const auto read = doc.prepare_world(input, i != 0);
+        doc.publish(read);
         result.at(i) = read.snapshot;
-        CHECK(std::ranges::distance(loaded_regions(*read.snapshot)) == std::ranges::distance(loaded_regions(patch)));
+        CHECK(static_cast<std::size_t>(std::ranges::distance(loaded_regions(*read.snapshot))) ==
+              input.residents.size());
+        CHECK(static_cast<std::size_t>(std::ranges::distance(known_regions(*read.snapshot))) ==
+              required_row(input.header.regions).size());
         for (const auto& authored : input.residents) {
             CAPTURE(authored.coord.rx);
             CAPTURE(authored.coord.rz);
-            const auto* old = find_region(patch, authored.coord);
             const auto* next = find_region(*read.snapshot, authored.coord);
-            REQUIRE((old && next));
-            const region_block legacy_body(*old), handed_body(*next);
-            CHECK(encode_region_rows(legacy_body) == encode_region_rows(handed_body));
+            REQUIRE(next);
+            CHECK(same_region_rows(store_region(authored), *next));
         }
     }
     return result;

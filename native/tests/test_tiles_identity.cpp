@@ -1,6 +1,7 @@
 #include "common/fp_scope.hpp"
 #include "fp_test_environment.hpp"
 #include "tiles_format_replay.hpp"
+#include "tiles_handover_fixture.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
@@ -265,8 +266,10 @@ std::string check_success(identity_store& store, const RetainedLease& held, cons
     return bytes;
 }
 
-std::string check_live_identity(identity_store& store, const trace::frame& frame, std::string_view payload) {
-    manifest header;
+std::string check_live_identity(identity_store& store, const trace::frame& frame, std::string_view payload,
+                                bool split) {
+    product_input input = empty_world();
+    auto& header = input.header;
     header.format_version = 1;
     header.plane_count = 1;
     const bool missing = frame.step == 8007;
@@ -274,8 +277,7 @@ std::string check_live_identity(identity_store& store, const trace::frame& frame
     regions.push_back(manifest_region{-1, 0, std::string("AbC")});
     regions.push_back(manifest_region{
         3, -1, missing ? nullable_manifest_text{} : nullable_manifest_text(u"A\u00c9\U00010400-not-hex")});
-    auto rows = encode_manifest_rows(header);
-    catalog_data data;
+    auto& data = input.catalog.emplace();
     for (auto name : {"A", "B", "C"}) {
         auto& a = data.archetypes.emplace_back();
         a.key = std::string(name);
@@ -288,23 +290,11 @@ std::string check_live_identity(identity_store& store, const trace::frame& frame
         REQUIRE(payload.size() == 4);
         std::memcpy(&data.archetypes[1].yaw_offset_degrees, payload.data(), 4);
     }
-    auto catalog_rows = encode_catalog_rows(data);
-    khaoz_tiles_patch_desc patch{};
-    patch.byte_size = static_cast<uint32_t>(sizeof(patch));
-    patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-    patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
-    patch.catalog_action = KHAOZ_TILES_UPSERT;
-    patch.catalog_covered = patch.all_residents = patch.has_order_cause = 1;
-    patch.header = bytes_of(rows);
-    patch.header_bytes = byte_count(rows);
-    patch.catalog = bytes_of(catalog_rows);
-    patch.catalog_bytes = byte_count(catalog_rows);
-    REQUIRE(khaoz_tiles_apply_patch(store.doc.token, &patch, &store.info, &store.refusal) == KHAOZ_OK);
-    REQUIRE_FALSE(store.refusal.present);
-    store.context.expected_lineage = store.info.lineage;
-    store.context.expected_binding = store.info.binding;
-    RetainedLease held;
-    store.retain(held);
+    handover_document document;
+    const auto publication = document.prepare_world(input, split);
+    document.publish(publication);
+    store.context = publication.context;
+    const auto& held = publication.lease;
     if (missing) {
         REQUIRE(store.read(held, 1).empty());
         CHECK(store.refusal.family == KHAOZ_TILES_FAMILY_WORLD);
@@ -389,8 +379,11 @@ TEST_CASE("SchemeTwoMatchesFrozenIdentityRows" * doctest::test_suite("tiles_iden
 namespace khaoz::worlddata::tiles::trace {
 std::string replay_identity(const frame& row, std::string_view input) {
     identity_store store;
-    if (row.step != 8001)
-        return check_live_identity(store, row, input);
+    if (row.step != 8001) {
+        const auto single = check_live_identity(store, row, input, false);
+        CHECK(check_live_identity(store, row, input, true) == single);
+        return single;
+    }
     store.original(input);
     RetainedLease original, held;
     const auto revision = store.retain(original);

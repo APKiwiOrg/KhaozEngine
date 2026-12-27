@@ -1,25 +1,22 @@
 #include "tiles_format_replay.hpp"
 
 #include "common/fp_scope.hpp"
+#include "tiles_handover_fixture.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_region_draft.hpp"
+#include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/format_copy.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
-#include "worlddata/tiles/patch.hpp"
 #include "worlddata/tiles/region_rows.hpp"
+#include "worlddata/tiles/region_source.hpp"
 
 #include <ostream>
 
 namespace khaoz::worlddata::tiles::trace {
 namespace {
 
-const uint8_t* data_of(std::string_view value) {
-    const void* data = value.data();
-    return static_cast<const uint8_t*>(data);
-}
-
-std::string residency(const tile_command& step, std::string_view operations) {
-    document owner;
+std::string residency(const tile_command& step, std::string_view operations, bool split) {
+    test::handover_document owner;
     manifest header;
     header.format_version = 1;
     header.plane_count = 1;
@@ -31,39 +28,27 @@ std::string residency(const tile_command& step, std::string_view operations) {
     REQUIRE(decode_region_body(step.scope, {moved, "gate", {}}, 1, edited, error) == KHAOZ_OK);
     header.markers = test::copy_region_markers<std::optional<manifest_marker>>(original);
 
-    khaoz_tiles_publication_info info{};
-    const auto publish = [&](std::string_view live, std::string_view unloaded, uint8_t cause) {
-        header.regions.emplace();
-        if (!unloaded.empty())
-            header.regions->push_back(manifest_region{0, 0, digest_hex(sha256(std::as_bytes(std::span(unloaded))))});
-        const auto metadata = encode_manifest_rows(header);
-        const auto body = live.empty() ? std::string{} : encode_region_rows(live == moved ? edited : original);
-        khaoz_tiles_patch_region row{};
-        row.action = static_cast<uint8_t>(live.empty() ? KHAOZ_TILES_REMOVE : KHAOZ_TILES_UPSERT);
-        row.source_action = static_cast<uint8_t>(unloaded.empty() ? KHAOZ_TILES_REMOVE : KHAOZ_TILES_UPSERT);
-        row.cause = cause;
-        if (!live.empty()) {
-            row.rows = data_of(body);
-            row.row_bytes = static_cast<uint32_t>(body.size());
-            row.canonical = data_of(live);
-            row.canonical_bytes = static_cast<uint32_t>(live.size());
+    std::uint32_t loaded_count = 0;
+    const auto publish = [&](std::string_view live, std::string_view unloaded, khaoz_worldstore_change_cause cause) {
+        test::handover_rows metadata;
+        if (!owner.newest().generation)
+            metadata.set_header(header);
+        metadata.set_index(header);
+        test::handover_rows separate;
+        auto& rows = split ? separate : metadata;
+        if (split)
+            owner.publish(owner.prepare(metadata, loaded_count));
+        const bool arrived = !loaded_count;
+        loaded_count = live.empty() ? 0U : 1U;
+        if (live.empty()) {
+            if (unloaded.empty())
+                rows.add_state({}, KHAOZ_TILES_REGION_GONE, cause);
+            else
+                rows.add_known({0, 0, digest_hex(sha256(std::as_bytes(std::span(unloaded))))}, cause);
+        } else {
+            rows.add_loaded(live == moved ? edited : original, arrived, cause);
         }
-        khaoz_tiles_patch_desc patch{};
-        patch.byte_size = static_cast<uint32_t>(sizeof(patch));
-        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-        patch.lineage = info.lineage;
-        patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
-        patch.expected_base = owner.lease_current()->generation();
-        patch.header = data_of(metadata);
-        patch.header_bytes = static_cast<uint32_t>(metadata.size());
-        patch.catalog_covered = patch.all_residents = patch.has_order_cause = 1;
-        patch.catalog_action = KHAOZ_TILES_REMOVE;
-        patch.order_cause = cause;
-        patch.regions = &row;
-        patch.region_count = 1;
-        REQUIRE(apply_patch(owner, step.scope, {1, patch, info}, error) == KHAOZ_OK);
-        REQUIRE_FALSE(error.admission_reason.has_value());
-        REQUIRE(info.generation == owner.lease_current()->generation());
+        owner.publish(owner.prepare(rows, loaded_count));
     };
 
     std::string_view live, saved = canonical;
@@ -100,9 +85,9 @@ std::string residency(const tile_command& step, std::string_view operations) {
         }
     }
 
-    const auto snapshot = owner.lease_current();
+    const auto snapshot = owner.writer().lease_current();
     requirement req{};
-    req.context.expected_lineage = info.lineage;
+    req.context.expected_lineage = owner.newest().lineage;
     req.operation = KHAOZ_TILES_MEMBERSHIP;
     const auto membership = admit(*snapshot, req);
     REQUIRE_FALSE(membership.reason.has_value());
@@ -171,8 +156,11 @@ std::string observed(const tile_command& step) {
     case 11:
     case 12:
     case 13:
-    case 14:
-        return residency(step, payload);
+    case 14: {
+        const auto single = residency(step, payload, false);
+        CHECK(residency(step, payload, true) == single);
+        return single;
+    }
     default:
         throw std::runtime_error("Unknown TileWorld replay opcode");
     }

@@ -168,6 +168,7 @@ void replay_lattices(const tile_command& step, row_reader& input, manifest_frame
     constexpr std::uint8_t addresses = 0, empty = 1, refused = 2;
     text_table table(step.input.step, "lattices");
     const auto count = input.count(16);
+    test::legacy_product_document legacy;
     for (std::uint32_t answer = 0; answer < count; ++answer) {
         const auto rx = integer(input), rz = integer(input);
         const float tile_size = single(input);
@@ -175,8 +176,6 @@ void replay_lattices(const tile_command& step, row_reader& input, manifest_frame
         layer.spacing = single(input);
         auto world = test::cover::planted_world({{0, 0}}, {layer});
         world.header.tile_size = tile_size;
-        test::product_document document;
-        const auto publication = document.publish(world);
         const auto lay = [&](const version& snapshot) {
             const auto view = product_view_of(snapshot, product_need::catalog);
             std::uint8_t state = refused;
@@ -189,14 +188,12 @@ void replay_lattices(const tile_command& step, row_reader& input, manifest_frame
             }
             return std::pair(state, laid);
         };
-        const auto [state, laid] = lay(*publication.snapshot);
-        for (const auto& handed : prepare_trace_twins(step, world, *publication.snapshot)) {
-            REQUIRE(handed);
-            const auto [actual_state, actual] = lay(*handed);
-            CHECK(actual_state == state);
-            CHECK((std::tie(actual.first_x, actual.last_x, actual.first_z, actual.last_z) ==
-                   std::tie(laid.first_x, laid.last_x, laid.first_z, laid.last_z)));
-        }
+        const auto twins = prepare_trace_twins(step, world, legacy);
+        const auto [state, laid] = lay(*twins.front());
+        const auto [actual_state, actual] = lay(*twins.back());
+        CHECK(actual_state == state);
+        CHECK((std::tie(actual.first_x, actual.last_x, actual.first_z, actual.last_z) ==
+               std::tie(laid.first_x, laid.last_x, laid.first_z, laid.last_z)));
         answer_rows(rows, answer).add(table, [&](const auto& visit) {
             visit(50, field_type::u8, "state", state);
             visit(51, field_type::i32, "first_x", laid.first_x);

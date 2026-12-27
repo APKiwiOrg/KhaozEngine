@@ -127,15 +127,12 @@ void replay_plan(const tile_command& step, row_sink& sink) {
         std::optional<clearance_plan> plan;
         product_outcome outcome;
     };
-    std::array<std::vector<answer>, 3> modes;
+    std::array<std::vector<answer>, 2> modes;
     {
         test::legacy_product_document document;
         for (auto left = input.count(12); left > 0; --left) {
             const auto authored = read_plan_world(input);
-            const auto patch = document.publish(authored).snapshot;
-            const auto handed = prepare_trace_twins(step, authored, *patch);
-            const std::array versions{patch, handed.front() ? handed.front() : patch,
-                                      handed.back() ? handed.back() : patch};
+            const auto versions = prepare_trace_twins(step, authored, document);
             for (std::size_t form = 0; form < versions.size(); ++form) {
                 auto& next = modes.at(form).emplace_back();
                 next.plan = plan_clearance(step.scope, versions.at(form), next.outcome);

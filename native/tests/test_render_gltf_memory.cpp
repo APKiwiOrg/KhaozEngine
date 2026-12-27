@@ -23,7 +23,7 @@ struct outcome {
     std::optional<refusal_reason> refused;
 };
 
-outcome load(const std::vector<std::byte>& file) {
+outcome load_model(const std::vector<std::byte>& file) {
     static const std::array<std::byte, 4> png{std::byte{0x89}, std::byte{0x50}, std::byte{0x4E}, std::byte{0x47}};
     outcome result;
     try {
@@ -46,7 +46,7 @@ void fail_each_allocation(const std::vector<std::byte>& file) {
         CAPTURE(allowed);
         const std::ptrdiff_t live = khaoz::test::live_allocations();
         khaoz::test::fail_allocation_after(allowed);
-        const outcome result = load(file);
+        const outcome result = load_model(file);
         const bool failed = !khaoz::test::allocation_failure_pending();
         khaoz::test::cancel_allocation_failure();
         CHECK(khaoz::test::live_allocations() == live);

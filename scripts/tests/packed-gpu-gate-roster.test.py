@@ -14,14 +14,15 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 ROOT = SCRIPTS.parent
 sys.path[:0] = [str(SCRIPTS), str(ROOT / "native/scripts")]
 from packed_gpu_gate_host import workflow
-from packed_gpu_gate_routes import HEADLESS, MINIMUM, PACKED, SHARDS, WSI, required_rows
+from packed_gpu_gate_routes import HEADLESS, MINIMUM, PACKED, SHARDS, STOCK_METAL, WSI, required_rows
 from packed_gpu_gate_workflows import EXECUTE, Dispatch, Unreadable
 
 WORKFLOWS = {path.name: path.read_text() for path in (ROOT / ".github/workflows").glob("*.yml")}
 # The dispatch inputs documented for a Gate 3 set.
 INPUTS = {
     "product": {},
-    "all": dict(legs="all", vulkanImplementation="both", metalImplementation="both"),
+    "all": dict(legs="all", renderer="both", vulkanImplementation="both", metalImplementation="both"),
+    STOCK_METAL: dict(legs=STOCK_METAL),
     **{route: dict(legs=route, productCiRunId="1") for route in HEADLESS},
     MINIMUM: dict(legs=MINIMUM),
     WSI: dict(legs=WSI),
@@ -92,14 +93,15 @@ def named_tests(node):
 
 
 def undeclared(names):
-    """The named tests whose class file no longer has a method of that name."""
-    listing = subprocess.check_output(["git", "grep", "-oE", "class [A-Za-z0-9_]+", "--", "*Test*.cs"], cwd=ROOT, text=True)
+    """The named tests whose class file no longer has a method of that name. A class or namespace stands for its tests."""
+    listing = subprocess.check_output(["git", "grep", "-oE", "(class|namespace) [A-Za-z0-9_.]+", "--", "*Test*.cs"], cwd=ROOT, text=True)
     files = defaultdict(set)
     for file, declaration in (line.split(":") for line in listing.splitlines()):
-        files[declaration.removeprefix("class ")].add(file)
+        files[declaration.split()[1]].add(file)
     methods = {name: set().union(*(re.findall(r"\b(\w+)\(", (ROOT / file).read_text(encoding="utf-8-sig"))
                                    for file in files[name])) for name in {test.split(".")[-2] for test in names}}
-    return sorted(test for test in names if test.split(".")[-1] not in methods[test.split(".")[-2]])
+    return sorted(test for test in names if test not in files
+                  and test.split(".")[-1] not in files.keys() | methods[test.split(".")[-2]])
 
 
 def edit(file, job, old, new):
@@ -114,7 +116,8 @@ class RosterTests(unittest.TestCase):
 
     def test_every_test_a_roster_names_is_declared(self):
         required = runpy.run_path(str(ROOT / "native/scripts/check-required-tests.py"))["REQUIRED"]
-        rosters = {path.name: json.loads(path.read_text()) for path in SCRIPTS.glob("*-suite-roster.json")}
+        rosters = {path.name: json.loads(path.read_text())
+                   for path in (*SCRIPTS.glob("*-suite-roster.json"), SCRIPTS / "tests-without-a-run.json")}
         for name, roster in (rosters | {"check-required-tests.py": required}).items():
             with self.subTest(name):
                 tests = named_tests(roster)
@@ -198,6 +201,8 @@ class RosterTests(unittest.TestCase):
               for shard in SHARDS["shards"](api + "-native")[-1:]}
              | {(f"all/windows-vulkan/candidate/{shard}", "job", f"windows-latest / vulkan-native / {shard}")
                 for shard in SHARDS["shards"]("windows-vulkan-native")[-1:]}
+             | {(f"{STOCK_METAL}/{shard}", "job", f"macos-26 / {STOCK_METAL} / {shard}")
+                for shard in SHARDS["shards"](STOCK_METAL)[-1:]}
              | {("all/cocoa-fixture", "job", "Build: Metal window fixture")}),
             ("ci_product_pr_routes.py", "('win32-lavapipe', 'win32-swiftshader')", "('win32-lavapipe',)",
              {(f"desktop-packed/window/{profile}", "job", f"{window} / Test: win-x64 packed window profiles")

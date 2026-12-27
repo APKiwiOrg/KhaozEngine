@@ -62,7 +62,7 @@ public sealed class PerspectiveMotionGpuTests(ITestOutputHelper output)
         Pinhole now = Pinhole.Of(camera);
         Vector2 jitter = fx.Scene.CurrentFrameView.JitterPixels;
         Assert.False(fx.Scene.CurrentFrameView.IsOrthographic);
-        Assert.NotNull(fx.Scene.PreviousFrameView);
+        Assert.True(fx.Scene.LastTemporalDiagnostics.HistoryValid);
 
         Vector2 Expected(int x, int y) => PerspectiveExpectation.StaticPlane(now, then, x, y, W, H, jitter, Vector3.UnitY, 0f);
         // Down the centre column the motion bends: the middle row is pixels off the line through rows 1 and 179, which
@@ -70,7 +70,7 @@ public sealed class PerspectiveMotionGpuTests(ITestOutputHelper output)
         Vector2 top = Expected(W / 2, 1), middle = Expected(W / 2, 90), bottom = Expected(W / 2, H - 1);
         Assert.True(Vector2.Distance(middle, (top + bottom) / 2f) > 2f, $"the column reads {top}, {middle}, {bottom}");
         output.WriteLine($"centre column expects {top} at row 1, {middle} at row 90 and {bottom} at row 179");
-        MotionScan scan = Hold("static plane", fx.Scene.ReadMotionTargetForTests(), Expected, (W / 2, H - 1));
+        MotionScan scan = Hold("static plane", SkinnedFixturePreview.ReadMotion(fx.Scene), Expected, (W / 2, H - 1));
         Assert.Equal(W * H, scan.Count);   // the floor fills the image, so no pixel passes by reading as background
     }
 
@@ -104,7 +104,7 @@ public sealed class PerspectiveMotionGpuTests(ITestOutputHelper output)
         Vector3 near = new(1f, 1f, -1f), far = new(-1f, -1f, 1f);
         Assert.True(Vector2.Distance(PerspectiveExpectation.Moved(now, then, At(1) + near, At(0) + near, W, H),
             PerspectiveExpectation.Moved(now, then, At(1) + far, At(0) + far, W, H)) > 2f, "the motion must vary with depth");
-        MotionScan scan = Hold("keyed box", fx.Scene.ReadMotionTargetForTests(), Expected, probe);
+        MotionScan scan = Hold("keyed box", SkinnedFixturePreview.ReadMotion(fx.Scene), Expected, probe);
         Assert.True(scan.Count > 2000, $"only {scan.Count} pixels drew");
     }
 
@@ -141,7 +141,7 @@ public sealed class PerspectiveMotionGpuTests(ITestOutputHelper output)
         Pinhole now = Pinhole.Of(camera);
         FoliageUniforms current = fx.Scene.FoliageUniformsForTests[0];
         Vector2 jitter = fx.Scene.CurrentFrameView.JitterPixels;
-        Assert.NotNull(fx.Scene.PreviousFrameView);
+        Assert.True(fx.Scene.LastTemporalDiagnostics.HistoryValid);
 
         // Each upload's pixel scale is the pinhole's, and last frame's reaches this frame's previous evaluation.
         float scale = now.MetresPerPixel(H);
@@ -166,7 +166,7 @@ public sealed class PerspectiveMotionGpuTests(ITestOutputHelper output)
             (eye, ray) => PerspectiveExpectation.PlaneHit(eye, ray, Vector3.UnitY, 1f + offsetNow.Y),
             p => p - offsetNow + offsetThen);
         Vector2 centre = now.Project(top + offsetNow, W, H);
-        MotionScan scan = Hold("foliage plate", fx.Scene.ReadMotionTargetForTests(), Expected, ((int)centre.X, (int)centre.Y));
+        MotionScan scan = Hold("foliage plate", SkinnedFixturePreview.ReadMotion(fx.Scene), Expected, ((int)centre.X, (int)centre.Y));
         Assert.True(scan.Count > 500, $"only {scan.Count} pixels drew");
     }
 
@@ -188,7 +188,7 @@ public sealed class PerspectiveMotionGpuTests(ITestOutputHelper output)
         Assert.True(then.Depth(At(0) + Vector3.UnitZ) <= -2f);
 
         Vector2 Expected(int x, int y) => PerspectiveExpectation.MovedBox(now, then, x, y, W, H, jitter, At(1), At(0), Vector3.One);
-        AssertFace(fx.Scene.ReadMotionTargetForTests(), now, Expected, At(1) - Vector3.UnitZ, 1f,
+        AssertFace(SkinnedFixturePreview.ReadMotion(fx.Scene), now, Expected, At(1) - Vector3.UnitZ, 1f,
             PerspectiveExpectation.OffScreen(W, H), "box from behind");
     }
 
@@ -212,7 +212,7 @@ public sealed class PerspectiveMotionGpuTests(ITestOutputHelper output)
 
         Vector2 Expected(int x, int y) => PerspectiveExpectation.Surface(now, then, x, y, W, H, jitter,
             (eye, ray) => PerspectiveExpectation.PlaneHit(eye, ray, Vector3.UnitZ, At(1).Z), p => p - At(1) + At(0));
-        AssertFace(fx.Scene.ReadMotionTargetForTests(), now, Expected, At(1), 1f,
+        AssertFace(SkinnedFixturePreview.ReadMotion(fx.Scene), now, Expected, At(1), 1f,
             PerspectiveExpectation.OffScreen(W, H), "quad from the eye plane");
     }
 
@@ -240,9 +240,9 @@ public sealed class PerspectiveMotionGpuTests(ITestOutputHelper output)
         Assert.Equal(0f, then.Depth(splatAt.Translation));
         Assert.Equal(0f, then.Depth(tileAt.Translation));
         fx.Frame(Draw);
-        Assert.NotNull(fx.Scene.PreviousFrameView);
+        Assert.True(fx.Scene.LastTemporalDiagnostics.HistoryValid);
 
-        var motion = fx.Scene.ReadMotionTargetForTests();
+        var motion = SkinnedFixturePreview.ReadMotion(fx.Scene);
         Vector2 Expected(int x, int y) => PerspectiveExpectation.OffScreen(W, H);
         int left = MotionExpectation.AssertDrawnPixels(motion, Expected, Line, (x, _) => x < W / 2);
         int right = MotionExpectation.AssertDrawnPixels(motion, Expected, Line, (x, _) => x >= W / 2);
@@ -272,7 +272,7 @@ public sealed class PerspectiveMotionGpuTests(ITestOutputHelper output)
 
         Vector2 Expected(int x, int y) => PerspectiveExpectation.Surface(now, then, x, y, W, H, jitter,
             (eye, ray) => PerspectiveExpectation.PlaneHit(eye, ray, Vector3.UnitZ, At(1).Z), p => p - At(1) + At(0));
-        AssertFace(fx.Scene.ReadMotionTargetForTests(), now, Expected, At(1), .6f, new Vector2(-2f * W, 2f * H),
+        AssertFace(SkinnedFixturePreview.ReadMotion(fx.Scene), now, Expected, At(1), .6f, new Vector2(-2f * W, 2f * H),
             "quad just in front of the eye");
     }
 

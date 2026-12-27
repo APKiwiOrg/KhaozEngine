@@ -10,7 +10,7 @@ class skin_motion_upload;
 // Uploads the vertices the CPU deformed and one rigid instance for each kept skin.
 class deformed_skin_upload final : public recording_pass {
   public:
-    deformed_skin_upload() : recording_pass(recording_slot::frame_begin) {}
+    deformed_skin_upload() : recording_pass(recording_slot::frame_begin, timing_group::model) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

@@ -17,6 +17,7 @@
 #include <memory>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 @interface UnavailableMetalLayer : CAMetalLayer
 @property(nonatomic) BOOL unavailable;
@@ -168,7 +169,7 @@ khaoz_gpu_handle begin_frame(khaoz_gpu_handle owner, khaoz_gpu_handle framebuffe
     return list;
 }
 
-khaoz_gpu_handle vertex_stream_pipeline(khaoz_gpu_handle owner, uint32_t format) {
+khaoz_gpu_handle vertex_stream_pipeline(khaoz_gpu_handle owner, const khaoz_gpu_presentation_snapshot& frame) {
     using khaoz::gpu::test::record;
     constexpr std::string_view source = R"(
 #include <metal_stdlib>
@@ -196,7 +197,7 @@ fragment float4 shade() { return float4(1, 0, 0, 1); }
     stages.vertex = &vertex;
     stages.fragment = &fragment;
     auto color = record<khaoz_gpu_pipeline_attachment>();
-    color.format = format;
+    color.format = frame.format;
     auto stream = record<khaoz_gpu_vertex_binding>();
     stream.stride = sizeof(float);
     auto attribute = record<khaoz_gpu_vertex_attribute>();
@@ -219,7 +220,7 @@ struct uniform_readback {
     khaoz_gpu_handle uniform{};
     khaoz_gpu_handle staging{};
 
-    uniform_readback(khaoz_gpu_handle device, uint32_t initial) : owner(device) {
+    uniform_readback(const window_device& window, uint32_t initial) : owner(window.owner) {
         const khaoz_gpu_buffer_desc source{sizeof(source), KHAOZ_GPU_DESCRIPTOR_VERSION, sizeof(initial),
                                            KHAOZ_GPU_BUFFER_UNIFORM};
         const khaoz_gpu_buffer_desc target{sizeof(target), KHAOZ_GPU_DESCRIPTOR_VERSION, 2 * sizeof(initial),
@@ -1186,6 +1187,35 @@ TEST_SUITE("GpuMetalWindowFrames") {
         }
     }
 
+    TEST_CASE("MetalLayerPresentsGoOnWhileTheSystemKeepsTheirDrawables") {
+        @autoreleasepool {
+            auto* layer = (__bridge_transfer CAMetalLayer*)khaoz_test_metal_new_layer();
+            void* const host = (__bridge void*)layer;
+            const auto request = window_request(layer);
+            window_device window;
+            khaoz_test_metal_control_presented_handler(host);
+            REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
+            const auto framebuffer = read_frame(window.owner).framebuffer;
+            const auto release = khaoz_test_metal_release_observed_drawable;
+            std::vector<std::unique_ptr<void, decltype(release)>> drawables;
+            for (uint64_t frame = 1; frame <= 130; ++frame) {
+                clear_and_submit(window.owner, framebuffer);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                REQUIRE(read_frame(window.owner).presents == frame);
+                REQUIRE(khaoz_test_metal_wait_present_buffer(window.owner));
+                drawables.emplace_back(khaoz_test_metal_take_observed_drawable(host), release);
+                REQUIRE(drawables.back() != nullptr);
+                khaoz_test_metal_return_image(drawables.back().get());
+            }
+
+            khaoz_gpu_refusal refusal{};
+            CHECK(khaoz_gpu_device_destroy(window.owner, &refusal) == KHAOZ_ERROR_FAULTED);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+            drawables.clear();
+            require_owner_close(window);
+        }
+    }
+
     TEST_CASE("MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer") {
         @autoreleasepool {
             auto* layer = [UnavailableMetalLayer layer];
@@ -1636,7 +1666,7 @@ TEST_SUITE("GpuMetalWindowFrames") {
             REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
             const auto owner = window.owner;
             const auto frame = read_frame(owner);
-            const auto pipeline = vertex_stream_pipeline(owner, frame.format);
+            const auto pipeline = vertex_stream_pipeline(owner, frame);
             const khaoz_gpu_texture_desc image{sizeof(image), KHAOZ_GPU_DESCRIPTOR_VERSION,    4, 4, 1, 1,
                                                frame.format,  KHAOZ_GPU_TEXTURE_RENDER_TARGET, 1, 0};
             khaoz_gpu_handle color{}, offscreen{}, scales{};
@@ -1685,7 +1715,7 @@ TEST_SUITE("GpuMetalWindowFrames") {
             REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
             const auto owner = window.owner;
             constexpr uint32_t initial = 0x5ac31f08, updated = 0xe2740b96;
-            const uniform_readback buffers(owner, initial);
+            const uniform_readback buffers(window, initial);
             const std::array lists{begin_list(owner), begin_list(owner)};
             REQUIRE(khaoz_gpu_buffer_update(owner, buffers.uniform, 0, &updated, sizeof(updated), nullptr) == KHAOZ_OK);
             for (uint32_t index = 0; index < lists.size(); ++index) {
@@ -1705,7 +1735,7 @@ TEST_SUITE("GpuMetalWindowFrames") {
             REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
             const auto owner = window.owner;
             constexpr uint32_t initial = 0x5ac31f08, updated = 0xe2740b96;
-            const uniform_readback buffers(owner, initial);
+            const uniform_readback buffers(window, initial);
             const auto older = begin_frame(owner, read_frame(owner).framebuffer);
             buffers.record(older, 0);
             const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};

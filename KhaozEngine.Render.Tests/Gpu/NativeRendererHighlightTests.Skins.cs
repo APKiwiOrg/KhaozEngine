@@ -111,12 +111,12 @@ public sealed partial class NativeRendererHighlightTests
                 {
                     stage.Draw(frame + 5, hulls: 0, groups: 0);
                     skins.Draw(frame + 5, OutlinedSkins.ManyGroups);
-                    if (path == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                    if (path == "refused" && scene.LastFrameRenderer == RendererKind.Native) RefusedNativeView.Request(scene);
                     if (path == "bone index") skins.DrawUnposable();
                     scene.PrepareFrame(Width, Height);
                     if (path != "dropped" && scene.LastFrameRenderer == RendererKind.Native)
                     {
-                        if (path == "refused") Refuse(device, scene, Width, Height, NativeRendererFeature.DisplayBillboards);
+                        if (path == "refused") RefusedNativeView.Refuse(device, scene, RendererKind.Native, Width, Height);
                         else skins.AssertRefused(Refusal(device, scene, Width, Height));
                         refused++;
                     }

@@ -298,6 +298,10 @@ not held to that value. They compare two code paths that legitimately differ by 
 The [renderer performance reference](RENDERER-PERFORMANCE.md) owns offline decoding, statistics,
 compatibility, reference gaps and compact summaries. Native admission and execution remain here.
 
+Ordinary filtered benches set `KE_RENDERER=managed`, and the renderer performance workload names the managed
+renderer in code, so a change of the engine default does not change what either measures. An ordinary bench
+writes the value it set as the first line of `bench-output.log`.
+
 `gpu-hosted-bench.yml` has a separate renderer mode. Ordinary filtered benches and the existing
 coverage mode retain their jobs, device checks and artifact layout. Renderer mode accepts only
 `renderer-perf-unit`, `renderer-perf-manifest-sha256` and `renderer-perf-workload-sha`, with one named
@@ -578,12 +582,14 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   maps source paths to `/home/runner/ke-hardware/source` and `C:\ke-hardware\source`, and the archive unpacks there,
   because the tests find their goldens through the path that the compiler recorded.
 - **Adapter first.** The first test opens the C++ provider and fails unless the device reports NVIDIA's vendor ID and
-  the proprietary driver ID, with a driver version. The managed test runs after it are checked for provider, library
-  digest and adapter, and the native device cases for the adapter. A substitution stops the job. The window stage turns
-  a wrong driver or library into a red window. `rings/fixture`, `rings/render-fixture` and the native `Wait` cases run
-  without the audit library that reports the adapter, most of them because they bring a Vulkan loader of their own. The
-  receipt counts them. For them stand the library digests checked at the start and, on Linux, that only NVIDIA's driver
-  manifest is loaded.
+  the proprietary driver ID, with a driver version. It runs under the validation layer, which most of what a pass has
+  to finish needs. If the device opens only without the layer, the job ends there with `VALIDATION_LAYER_MISSING`, on
+  real hardware and in a rehearsal, and the verdict reads `no test ran, the validation layer did not load`. The
+  managed test runs after it are checked for provider, library digest and adapter, and the native device cases for the
+  adapter. A substitution stops the job. The window stage turns a wrong driver or library into a red window.
+  `rings/fixture`, `rings/render-fixture` and the native `Wait` cases run without the audit library that reports the
+  adapter, most of them because they bring a Vulkan loader of their own. The receipt counts them. For them stand the
+  library digests checked at the start and, on Linux, that only NVIDIA's driver manifest is loaded.
 - **Driver stays loaded.** The Vulkan loader unloads a driver with its last instance and loads it again for the next.
   On Linux each load of NVIDIA's driver takes static TLS that glibc does not get back, so after 26 to 28 devices in one
   process `vkCreateInstance` answers `VK_ERROR_INCOMPATIBLE_DRIVER`. The test processes on Linux therefore run with the
@@ -594,27 +600,72 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   since Vista. So nothing is set there.
 - **Proof of it.** The adapter stage opens 40 instances in one process with the switch and again without it, and counts
   how often the driver library comes and goes. The driver has to load once and stay, or the run ends there. The counts
-  are in the receipt, the loader's log is in `adapter/reload-*.log`. lavapipe never leaves a process, so a rehearsal
-  shows the difference on Mesa's virtio driver, which it opens beside. Each run also records the most instances that one
+  are in the receipt, the loader's log is in `adapter/reload-*.log`. The lavapipe of Ubuntu 24.04 never
+  leaves a process, so a rehearsal opens Mesa's virtio driver beside it, which does. Each run also records the most instances that one
   process opened. A driver that answers `VK_ERROR_INCOMPATIBLE_DRIVER` in a process where it had opened before is
   `DRIVER_LOST` and stops the job like a substitution, because every later test would fail the same way.
 - **GPU stays on.** Without a client NVIDIA's Linux driver shuts the GPU down, and the next device waits
   [1 to 3 seconds](https://docs.nvidia.com/deploy/driver-persistence/overview.html) for it. So the paid Linux machine
   turns persistence mode on first. If that fails, the run goes on and gets through fewer tests.
-- **Stages.** Rings, uploads, copies, fences and threads come first, then compute and timestamps, the render passes,
-  goldens, a window, temporal, and last a repeat of the red render tests on the managed backend.
-  `scripts/vulkan_hardware_plan.py` holds the selections and time limits. The clock starts with the first step of the
-  job, so a slow download or driver install shortens the tests and not the end. Whatever does not fit is listed as not
-  run. Temporal is the one that gives way. The repeat may take 3 minutes past the clock, then the evidence is uploaded.
-  The render passes, goldens and temporal need hours on a T4, so one pass gets through a part of them and reads
-  `incomplete`.
-- **Memory figures.** `TemporalEntryFlipMemoryGpuTests` runs in a process of its own on each backend, at the start of the
-  render passes. Its lines with the bytes held, released and settled are in `passes/memory/run.log` and
-  `passes/memory-managed/run.log`.
+- **Order.** `runs` in `scripts/vulkan_hardware_plan.py` holds the order, selections and time limits. First comes what a pass has to finish: the contract tests, the windows, the pipeline cache, the memory
+  figures, compute, the uniform rings, the native cases and, on Linux, the fixture tests. Then a sample: the render
+  passes that players see most (models, shadows and lights, then terrain, water and sky, then sprites, text and
+  particles), the goldens with the ordinary scenes first, and the rest of the passes. Temporal gives way first, and last
+  the managed backend repeats the red render tests. On the Linux T4 the whole selection took 30 minutes.
+- **Windows runs a part.** A Windows T4 costs about six times as much a minute. So its plan stops after the depth passes
+  and leaves `passes/others` and `temporal/core` to the Linux pass. The verdict judges Windows against this plan, says
+  that it is not everything, and names what it leaves with the number of tests.
+- **Limits.** What a pass has to finish has the time it takes when every device starts the GPU anew, and a margin. A run
+  that needs less leaves its minutes to the next one of its step. The steps are the workflow's, so a run can sit in a
+  step that carries the name of another stage. The evidence folders and the receipt use the name of the run. The clock
+  starts with the first step of the job, so a slow download or driver install shortens the tests and not the end. If the
+  install of the Windows driver runs into its 15 minutes, the adapter stage finds the driver for computing alone and ends
+  the job before it opens a device. The verdict then reads `no test ran, the install of the graphics driver failed or took
+  too long`, and any other stop says how many tests ran before it.
+  Whatever does not fit is listed as not run. The repeat may take 3 minutes past the clock, then the evidence is
+  uploaded.
+- **Pipeline cache.** One shadowed skinned model is drawn in two processes with a cache folder of their own. The first
+  has to leave a file with this driver's vendor ID in its header. The audit library records the size and a 64 bit FNV-1a
+  hash of the bytes that each `vkCreatePipelineCache` starts with. In the second process at least one such call has to
+  succeed with the size and the hash of the saved file. Without that match, without a hash or without a call the run
+  fails. Each of the two processes has to end normally. On Linux they run under the crash collector, so one that dies
+  after its last result fails the run too. On Windows only an ending that the test console reports does. The receipt has
+  the size and the time of the test in both starts. NVIDIA keeps a shader cache of
+  its own. Its variable against that is set on Linux and documented for OpenGL only, so the times alone prove nothing. The contract tests
+  `PipelineCacheStartsTheNextDeviceWarm` and `PipelineCacheReplacesAFileFromElsewhere` are listed by name.
+- **Cache of the sample.** The sample runs with a pipeline cache, as a game does from its second start. Each backend has
+  a folder of its own, empty when the pass begins and kept between the processes. On a T4 building a scene takes longer
+  than opening its device, and the likely reason is the compiling of its pipelines. The receipt has the bytes that the
+  first and the last device of each run started with, so the times show whether the folder helps. What a pass has to
+  finish runs without it, also when its red tests are repeated.
+- **Memory figures.** `TemporalEntryFlipMemoryGpuTests` runs in a process of its own on each backend. Its lines with the
+  bytes held, released and settled are in `passes/memory/run.log` and `passes/memory-managed/run.log`.
+- **Simulated losses.** Six fixture cases close a managed device without a window after a simulated loss. It destroys
+  the instance before the device then, which can end the process. Two more cases (`loss-alone-cpp`,
+  `loss-alone-managed`) lose and close the device of one backend while no other one is in the process, so a crash
+  there names its backend. Each case has a process of its own (`rings/loss-*`), without the loader's switch. One case
+  runs a second time with the switch (`loss-faulted-count-kept`), because the crash can come from the unload.
+  `scripts/vulkan_crash_stack.py` runs these cases. It lets the kernel write a core dump, puts the native stack beside
+  the result as `stack-<pid>.txt`, and names the place: `vkDestroyInstance`, code of a library that had left the
+  process, or another one. The verdict shows it for each case. The first crash installs gdb and may take 60 seconds
+  for that, each later stack 15. If no stack could be read, the record says why.
+- **No memory in the evidence.** This repository is public, and so is the evidence. A core dump therefore stays on the
+  machine and is deleted, also when the debugger fails or runs out of time. A dump of a process that the case did not
+  start is deleted unread. `crash.json` and the verdict have the number of such dumps, which turns no run red. A filter
+  lets only known lines of the debugger through, and turns each address in them into a library and an offset. Such a
+  place answers whether code of an unloaded driver was called. A register or stack word that points into no library is
+  left out, and the address of a fault reads `null` below 4096. After each of these cases the collector also removes
+  every new file from the evidence folder that is neither its own nor part of a run's record, and `crash.json` names it.
+- **Native cases.** Each has 60 seconds before it counts as hung. One that the end of the group cuts off did not run. The
+  receipt has the seconds of each.
 - **Pass.** A run is `clean` only if each process got through its whole selection. A test that did not run, a skipped
-  test, a stage without a record or a process that was killed makes it `incomplete`. The summary names each skipped test
-  with its reason. A test host that dies after its last result reads `crashed`, because a driver fault at teardown shows
-  nowhere else.
+  test, a stage without a record or a process that was killed makes it `incomplete`. The verdict also names each run that
+  a pass has to finish and that is missing or was cut short. It takes that list from the tested commit and not from the
+  archive, so a run that fell out of the archive shows too. The receipt counts for each group what was selected, reached,
+  passed, failed, skipped and not reached. The summary names each skipped test with its reason. A test host that dies
+  after its last result reads `crashed`, because a driver fault at teardown shows nowhere else. The crash collector sees
+  every such death. It exists on Linux only, for the loss cases and the cache starts. All other runs see only a death that
+  the test console reports, and it reports none in `exit()`.
 - **Nothing falls out silently.** The render pass stage runs every GPU fact that no other stage selects: motion vectors
   and render origins first, then the passes that store and reload depth. Which test is a GPU fact is read from its
   attribute in the sources, and the prepare job fails with the name of a fact that matches no discovered test. What is
@@ -629,11 +680,13 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   its peak.
 - **Goldens.** The committed grids come from lavapipe, and another GPU may differ from them without a fault. So the
   managed backend records its pictures on the T4 first, into the evidence folder, and the C++ backend has to match
-  those within the usual 0.01. A red golden is a difference between the backends on one GPU. A fault of the renderer
-  cancels out there, because both backends draw it. So the verdict also lists how far both lie from the committed
-  grids. It marks a scene as `LOOK` that lies far outside the rest or more than 0.06 away, because a fault in many
-  scenes shifts the rest along. The visible line has the number of scenes beyond 0.01 and the largest distance. None of
-  this fails the run. Both sets of pictures are in the evidence. The run never writes a committed golden.
+  those within the usual 0.01, and both draw with the managed renderer. `GoldenSnapshotShaderTraceTests` draws one of
+  these scenes again and has to match the same picture. A red golden is a difference between the backends on one GPU.
+  A fault of the renderer cancels out there, because both backends draw it. So the verdict also lists how far both lie
+  from the committed grids. It marks a scene as `LOOK` that lies far outside the rest or more than 0.06 away, because
+  a fault in many scenes shifts the rest along. The visible line has the number of scenes beyond 0.01 and the largest
+  distance. None of this fails the run. Both sets of pictures are in the evidence. The run never writes a committed
+  golden.
 - **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too. A native
   case has no managed twin, so a red one is always a finding.
 - **Issue 2270.** The verdict names the result of `ShadowParity_FlagOnVsOff` by itself. Only the C++ providers show
@@ -653,9 +706,14 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
 `cpp-vulkan-rehearsal.yml` runs the same archive and stages with lavapipe on free Ubuntu 22.04 and Windows Server 2022
 runners, and passes only if the adapter is llvmpipe. Its evidence and receipt carry `REHEARSAL` in their names and a
 schema of their own, and the verdict of the paid mode does not accept them. The lavapipe of Ubuntu 22.04 lacks the
-present fences, so both rounds of windows there prove the queue idle route. A separate job opens the same windows from
-the same archive on Ubuntu 24.04, where the driver and both loaders have the fences and each window has to use them. A
-window that stays closed or takes another route fails the rehearsal. Rehearse the commit before every paid dispatch.
+present fences, so both rounds of windows there prove the queue idle route. The Windows setup puts the Vulkan SDK on
+`PATH`, and the workflow takes it off again, because the loader would find the SDK's validation layer there if the
+archive's own did not load. A separate job opens the same windows from the same archive on Ubuntu 24.04, where the
+driver and both loaders have the fences and each window has to use them. A window that stays closed or takes another
+route fails the rehearsal. That job also runs the contract tests, the cache and memory runs and the simulated losses.
+It ends long before the other two, and GitHub gives out a log only when its job ends. lavapipe saves the header of a
+pipeline cache and never a pipeline, so on software the cache run shows that the file is written and taken back, and
+no gain in time. Rehearse the commit before every paid dispatch.
 
 ## CI matrix (`.github/workflows/cross-platform-gpu.yml`)
 
@@ -690,14 +748,55 @@ selected. PRs instantiate only the matrix on the stock providers, which contribu
 
 ### Native 3D renderer checks
 
+The engine selects the app's renderer option first, then the case-insensitive `KE_RENDERER=managed|native`,
+then its default, currently `Managed`. An invalid environment value is ignored and reported once. An
+explicit `Native` request on a device without a native GPU token is a typed refusal. A future Native
+default would choose Managed on such devices. Golden bakes explicitly select Managed.
+
 The workflow's `renderer` input defaults to `managed`, which runs the existing matrix selection.
-`native` runs the focused renderer tests on the selected C++ Vulkan (lavapipe) and C++ Metal legs.
-`both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
-`renderTestFilter` still apply to the managed suite selection. The native renderer jobs use the
+`native` runs the focused renderer tests on the selected Metal, Linux Vulkan and Windows Vulkan legs, all on the
+C++ providers. `both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
+`renderTestFilter` still apply to the managed suite selection.
+
+Metal runs those tests in one job. Each Vulkan leg runs them as eight jobs, `vulkan-1` to `vulkan-8`, the parts
+that `NATIVE_RENDERER_PARTS` in `scripts/gpu-test-shards.py` defines, with the rows no part names in `vulkan-7`.
+Unsharded, the Windows entry would pass the job's 330 minute limit. Its lavapipe runs the render rows about three
+times slower than the one on Linux, and `strict` adds about a third on Windows
+([measured on the driver check](#windows-vulkan-leg)). The longest part took 57 minutes of test time there in its first
+run. Each part checks its own share of the leg's roster.
+On Metal and on both Vulkan legs a case that ran without an entry in the roster fails too, so a new test needs its
+entry in `native/scripts/check-required-tests.py`.
+The `<os> / vulkan-native-native-renderer / receipt` job then checks the eight TRX files together, so a required
+case in no part, in two parts or behind a missing artifact fails. The rosters are `vulkan-native-renderer` and
+`windows-vulkan-native-renderer`, which hold the same cases. A case that Windows cannot run is subtracted from the
+Windows roster by name, with its reason.
+
+Both Vulkan entries run under `strict` validation, which the planner sets, because their rosters assert an armed
+layer on every C++ Vulkan device. A validation error latches in the device and fails the rows that assert none. No
+log scan covers the `strict` tier on either system.
+
+The Linux entry runs the candidate library of the `vulkan-stage` job. The Windows entry takes what the
+[Windows Vulkan leg](#windows-vulkan-leg) takes: the verified `win-x64` library of a Product CI run, the pinned
+lavapipe and the device pin. It also installs the Vulkan SDK that
+`native/probes/window-system/setup-windows.ps1` pins and registers its validation layer in the 64-bit registry,
+because an elevated loader ignores `VK_LAYER_PATH`. A missing layer ends the job before the suite. Where no Product CI run has the committed native
+tree yet, dispatch Product CI on the branch and wait for it first. A failing part uploads
+`native-renderer-tests-<leg>-<part>` with its TRX and console log, `golden-evidence-*` with the managed, native and
+difference images, and `crash-sequence-*` when the test host died.
+
+A Windows part's artifact also has `windows-vulkan-provider.json`: the SHA-256 of the staged library and of the
+driver, the pinned driver version and compiler, and the device names its test hosts printed. A passing suite still
+fails the part when the library beside the test host is not the staged one or a device is not from the pinned
+compiler.
+
+The native renderer jobs use the
 C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
 contracts. Each candidate job requires passing results for the first native frames, their golden
 checks and paired cases, the refusal roster, packed-image parity, shader bundle registration and
-backend-specific frame contracts. The output-route cases compare LDR, HDR MSAA, supersampling and
+backend-specific frame contracts. Effects cases compare packet digests, overlay slot payloads,
+textured billboard runs and pixels. They cover 4x MSAA, temporal motion, a far render origin and
+six frames that combine the effects. The texture lifetime checks include unloading a billboard texture
+between preparation and recording and while the pass is idle. The output-route cases compare LDR, HDR MSAA, supersampling and
 mip-filtered downscale. The directional cases compare shadow diagnostics and upload bytes, and
 one paired scene exercises directional shadows with 4x MSAA. Material cases cover the normal and
 roughness gradient, grazing LDR anisotropy, shared texture lifetime, emissive defaults and
@@ -714,6 +813,20 @@ render origins, and queues of blobs and decals that grow, shrink and empty in HD
 atmosphere fog and MotionVectors frames. Each frame compares the frame blocks and instance bytes
 with the managed uploads. Two more pairs draw other blobs and decals in a second view of another
 size in the same open command list.
+A deterministic pairwise theory compares antialiasing, HDR, occlusion, temporal history detail, render scale,
+directional shadow mode and detail, background, indirect light, point shadows, bloom and debug views at 72 by 48.
+Each row compares two frames against Managed on the same backend. Billboards, beams, trails, overlay meshes
+and particles have pairs of their own outside this matrix. Particle pairs check the instance and uniform
+uploads and the atlas-pair runs on every frame. The direct fixtures also exercise particles in temporal debug
+views and at a far render origin. A frame is still refused for lit visibility and for a live mesh or skin
+whose material maps name a texture the scene does not hold.
+`NativeRendererCombinedSceneTests` draws every effect over water in fog on each output, and a village that
+mixes ground, foliage, water, an interior cut, highlights and effects while its camera moves, its render size
+changes and a view is dropped. It compares the village's ocean maps only at the frames for which the managed
+clock runs the sea at the frame's own time.
+A tile-world row loads a saved world, edits a corner, and draws ground, water and foliage natively.
+`TileWorldDocument.TileTracking` stays null. Drawing through `TileWorldView` uses the document data
+without starting a native tile read or its edit journal.
 The water cases compare the three water plane goldens and one scene of two looks, overlapping planes and
 a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
 4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,
@@ -1131,14 +1244,18 @@ write managed, native and difference PNGs to `KE_GOLDEN_EVIDENCE_DIR` or the def
 folder. Native golden checks read the same committed grids as the managed renderer on that backend.
 
 The first native frames cover textured rigid meshes, the asymmetric scene with display lines,
-perspective edges, both outline modes and the atmosphere-off captures. The output-route cases also check
+perspective edges, both outline modes and the atmosphere-off captures. The display-fill scene uses the
+same `scene3d_fill` grid. Paired debug effect cases also compare depth-tested lines and overlapping fills
+through LDR, HDR, MSAA, supersampling and temporal upscaling. The alpha-overlap, beam and bloom
+scenes use the committed grids with either renderer. Paired billboard, beam and trail cases compare
+the packet digest, expanded vertices and pixels, including fogged and temporal frames. The output-route cases also check
 the LDR and HDR MSAA grids on the native image, and the directional cases check the shadow map grid and
 both cascade grids. A close-up of a 12 cm box 100 km out on X and Z must match the same box at the origin,
-and must differ from it when the render origin is switched off. Unported 3D snapshot scenes remain in
-`NativeRendererRosterTests`. They refuse the first recording attempt with the specific
-`NativeRendererRefusal.FeatureUnported` feature and report zero recorded passes and draws. The
-candidate roster also verifies asset-gap refusals, main-pass culling parity and the final-frame
-snapshot's two-frame minimum. Golden bakes use
+and must differ from it when the render origin is switched off. `NativeRendererRosterTests` holds that
+every golden 3D snapshot scene has a native row. Its refusal rows cover the asset gap and lit visibility,
+which refuse the first recording attempt with the specific `NativeRendererRefusal.FeatureUnported` feature
+and report zero recorded passes and draws. The candidate roster also verifies main-pass culling parity and
+the final-frame snapshot's two-frame minimum. Golden bakes use
 `renderer=managed`. A 3D bake with the native
 renderer selected raises `NativeRendererRefusal.GoldenBakeRequiresManaged`.
 
@@ -1175,6 +1292,9 @@ It checks fault entries and requires the recorder's completion status to report 
 The test host configures its armed logging once per process, so a copy of the test assembly loaded into
 another load context cannot replace the logger and close the recorder.
 Device-free assertions are identified separately.
+A skipped case fails a candidate receipt. The two `timestamp_cases` of the roster are the exception, and only
+when every device the run observed reports no timestamps, which is the case on the hosted Mac. Their skip names
+the missing counters, and a physical Mac runs them.
 The receipt identifies the slice that owns a typed refusal. A refusal
 remains a failed case even when the device evidence corroborates the unsupported capability.
 
@@ -1220,21 +1340,33 @@ Silk `AppWindow` starts at its open-time backing pixels, forwards
 the Silk framebuffer resize, advances the presentation sequence and reads back the resized
 fallback texture through the fixture. The SDL resize row does the same on a leased platform window.
 The SDL close row holds GPU work, checks that the unfinished close keeps the window and its lease,
-then closes, checks that the window is gone and opens another in the same process. The standalone
-roster requires each of these results on each leg.
+then closes, checks that the window is gone and opens another in the same process.
+
+`Test: Metal Cocoa window contracts` runs every candidate window and capture test in two processes and
+requires each result on each leg. The first process has the API debug layer and reads
+`window_qualification` in `scripts/metal-suite-roster.json`. The second reads `window_capture`, the GPU
+traces of a present. It has `MTL_CAPTURE_ENABLED=1` and no debug layer, because the capture displaces that
+layer. Two trace tests are on both lists, since without a capture they check that an arm starts nothing. The
+other three say so in a visible skip. A test with the `MetalWindowQualification` category that is on neither
+list runs nowhere, because the shard that has this step leaves the category to it. Both TRX files are under
+`metal-window-contracts/` in the `metal-suite` artifact of a paired run and in `shard-trx` of a stock run.
 
 ### Native 3D scenes in a window
 
 Two groups of rows draw the same scene with the managed and the native renderer through the same `AppWindow` and
-compare the frames they read under the paired bar. They run on the C++ Metal device only. No row draws a native scene into a
-Vulkan window yet. There, as on Metal, `NativeRendererWindowFormatTests` covers the BGRA8 format of the usual window
-offscreen.
+compare the frames they read under the paired bar. The rows below run on the C++ Metal device.
+The [Vulkan window-system probe](#vulkan-window-system-qualification) runs the same game on Vulkan.
+`NativeRendererWindowFormatTests` also covers the BGRA8 window format offscreen on both backends.
 
 | Host | System window | Drawables | Rows |
 | --- | --- | --- | --- |
 | `layer` | None. The fixture's own `CAMetalLayer` behind an `AppWindow` | Real ones that rotate, never composited | `ANativeSceneInAWindowMatchesTheManagedOne`, `AGameWithoutASystemWindowDrawsNativeLikeManaged` |
 | `silk`, `native` (SDL), hidden | Yes, never shown | None. A hidden window draws into the device's own texture | `ANativeSceneInAWindowMatchesTheManagedOne` |
 | `silk`, `native` (SDL), visible | Yes, shown | Real ones, handed to the system for display | `AGameInAVisibleWindowDrawsNativeLikeManaged` |
+
+A custom native 3D host calls `Scene3D.PrepareFrame(width, height)` before opening the command list and
+binds the window framebuffer again before drawing subsequent passes. `GameApp3D` handles preparation and
+`Render3DSurface.Render` binds the framebuffer again for its caller.
 
 The first row runs seven scenarios per host: three frames in a row with a clipped 2D pass on top, a window whose host
 does not clear, a resize to larger and to smaller, a frame that is prepared and never recorded and one that is neither,
@@ -1380,7 +1512,20 @@ and the C++ candidate on each of its two window hosts before it qualifies for ap
 | Win32 | Windows x64 desktop | Mesa lavapipe 26.1.5 | Silk.NET GLFW and engine SDL3, HWND |
 | Win32 | Windows x64 desktop | SwiftShader 5.0.0.1 | Silk.NET GLFW and engine SDL3, HWND |
 
-Each profile runs four `AppWindow` processes under the same session and pinned ICD, one per provider and host.
+Each lavapipe profile also runs the shared 3D game through `GameApp3D` and `AppWindow.Run`, with the managed and native
+3D renderers on the C++ Vulkan device and both window hosts. The `VulkanWindowSmoke --scene` mode records the renderer
+that drew every scene and preview frame. The public capture tap copies three frames before and three after the resize
+from the swapchain and converts the reported BGRA8 or RGBA8 format to RGBA8. Each capture requires an accepted
+Vulkan present for that frame at the expected extent. The checker verifies scene content outside the HUD and preview,
+then matches packet digests before comparing captures across renderers and hosts. It allows up to 2/255 per channel
+and at most 0.1% of pixels above 1/255. Scene qualification requires a verified Product CI stage, all four runs
+on every lavapipe profile and zero synchronization validation errors through close. Without that stage the probe
+builds its own library, draws and compares the scene as well, and fails with `unverified-stage`. SwiftShader is left
+out for its speed alone: with either renderer it needs about 2.4 seconds for a frame of this scene under validation,
+and its pictures were equal in a run of all four processes. The artifact
+contains the per-frame receipts, raw RGBA captures, paired statistics and process logs.
+
+Each profile runs four device comparison `AppWindow` processes under the same session and pinned ICD, one per provider and host.
 `KE_WINDOW_PROVIDER` selects the host. On Silk both providers borrow the native handles. On SDL the managed control
 uses the window's native handles and the C++ candidate leases the platform window. The engine's SDL host is the
 vendored SDL3 linked statically in `khaoz_native`. The two standalone native probes run a separate provisioned
@@ -1557,17 +1702,18 @@ the result as diagnostic only. Qualification still requires the normal dispatch 
 its paired receipts.
 
 Each shard runs the managed control twice, each time on its own runner, with the page heap armed
-for `testhost.exe` through Image File Execution Options. The `full` job puts an inaccessible page
-at the allocation boundary. A memory access faults when it reaches a protected page. The
-`standard` job checks each block when the block is freed, so it reports an overrun late and can miss
-a read of freed memory. Both collect a full crash dump with `--blame-crash`.
+for `testhost.exe` through Image File Execution Options. Windows Server 2025 gives each block its own
+pages in the `standard` job as in the `full` one. A memory access faults when it reaches a protected
+page, and a smaller overrun is found when the block is freed. Both collect a full crash dump with
+`--blame-crash`. The dumps stay on the runner.
 
 `scripts/windows-page-heap.ps1` then reads each dump with `cdb` and writes the report to the
 `vulkan-headless-page-heap-<heap>-<scope>` artifact and the job log. A .NET crash dump has no
 exception stream, so the script takes the fault context from the `KiUserExceptionDispatch` frame.
-The report holds the exception record, the registers and the native stack of the fault, then every
-thread and the loaded modules. A dump with no such frame gets the debugger's automatic analysis
-instead. Read the native stack before the managed one. The runtime's fatal error text can name an
+The report holds the exception record, the heap block it is about with the stack that allocated or
+released it, the native stack of the fault, then every thread and the loaded modules. It leaves out
+registers and memory, because the log and the artifact are public. A dump with neither an exception
+nor such a frame has only its threads and modules. Read the native stack before the managed one. The runtime's fatal error text can name an
 earlier P/Invoke than the native call that faulted. It named `malloc` for the fault this route
 found, which was the managed provider resolving an entry point through a destroyed device inside
 the Vulkan loader.
@@ -1908,17 +2054,20 @@ do not match the request.
 Every other field means the same on both hosts, so one set of checks covers both.
 
 The bounded hosted run uses the Win32 cell's pinned lavapipe, validation layer, registry scope
-and loader witness. It starts the player once with `stock` and once on the other window host, each in
-its own process, and both have to pass. Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
+and loader witness. It starts the player once with `stock`, once on the other window host and once more with
+`stock` and `KE_RENDERER=native`, so the C++ renderer draws the room on the C++ Vulkan device. Each start is a
+process of its own with the same checks, and all of them have to pass. `renderers` in the receipt names what
+`Scene3D.LastFrameRenderer` reported for the room frames, and the native start passes only with `Native` alone.
+Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
 requires actual overworld entry and a rendered world pass, drives the same screenshot action as
 F12 and closes after an accepted present and completed save. A room miss, timeout, incorrect
 decoded dimensions, insufficient color variation in the central half of the image, mismatched
 file hash, validation error or incomplete disposal fails the job. The launchable artifact is
 `showcase-packed-win-x64`. The separate `showcase-packed-win-x64-evidence` artifact includes
-`handoff.json`, both hosted receipts, loader logs and build checks. The
+`handoff.json`, the hosted receipts, loader logs and build checks. The
 [stock window host](#gate-3-receipt) writes `showcase.json`, `hosted.json` and `window.log`, and Gate 3
 reads those. The other host adds its name, which today gives `showcase-silk.json`, `hosted-silk.json` and
-`window-silk.log`. Screenshots stay local.
+`window-silk.log`, and the native renderer start adds `-native`. Screenshots stay local.
 
 For the physical check, extract the player into a writable directory on a Windows x64 machine
 with a hardware Vulkan 1.3 driver. Use the same checkout and qualified feed as the Windows
@@ -2023,22 +2172,31 @@ two differ.
 Freeze a clean branch commit and run a full Product CI workflow dispatch. Keep the
 managed startup refusals, wait fixtures, textured controls and sanitizer results with
 the native stages and smoke results. Once it passes,
-dispatch `cross-platform-gpu.yml` six times on that same branch and commit. Leave all filters
-and heap diagnostics empty. Run the collector promptly while the one-day handoff archives
+dispatch `cross-platform-gpu.yml` seven times and `tooling-validation.yml` once on that same branch and
+commit. Leave all filters and heap diagnostics empty. Run the collector promptly while the one-day handoff archives
 are retained. A new commit needs a fresh set.
 
 | `legs` | Other inputs and evidence |
 | --- | --- |
-| `all` | Set `bake=false`, `renderer=managed`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP and Windows Vulkan rows. |
+| `all` | Set `bake=false`, `renderer=both`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP, Windows Vulkan and native renderer rows, with every part of both Vulkan legs. |
+| `metal-native` | Leave every other input at its default. This is the full suite on the stock Metal provider. The candidate rows of `all` run only the comparison cases of the Metal roster. |
 | `vulkan-headless-linux-arm64` and `vulkan-headless-windows` | Supply `productCiRunId`. Keep each managed reference, grid inventory, full pair and summary. |
 | `metal-packed-macos-15` | The resolver must select the same Product CI package and stage. |
 | `vulkan-window-system-probe` | Require both providers on all six profiles with verified stages and present fences. |
 | `desktop-packed` | Supply `productCiRunId` and `productCiAttempt`. Keep the complete feed, eight headless publishes, [isolated startup refusals](#packed-startup-refusals), seven window cells, sizes, Windows golden receipt and launchable player. |
 
+Dispatch `tooling-validation.yml` with `suite=renderer`. A pull request leaves `Test: renderer-headless`
+out on macOS to save macOS time, so the gate takes it from this run. The collector does not read this run.
+Check that it is green yourself.
+
+The list has the full suite of every backend. A landing can run a test on one backend and skip it on
+another, and this set is where the other backend runs it. The
+[check of a landing](design/CI-SELECTIVE-TESTS.md#a-landing-names-every-test-that-no-job-runs) counts such a test as run.
+
 The required rows name their jobs, steps, archives and some runners exactly, in
 [`packed_gpu_gate_routes.py`](../scripts/packed_gpu_gate_routes.py). The offline
 [roster test](../scripts/tests/packed-gpu-gate-roster.test.py) runs with the Product CI tooling tests.
-It works out from the workflow files which jobs each of the seven dispatches runs, then compares every
+It works out from the workflow files which jobs each of the eight collected dispatches runs, then compares every
 row with the jobs of its own route. A step or upload whose condition is false on that route does not
 count. A required step or archive whose condition waits for a result of the run fails too, unless the
 test's `OPEN` table lists it with that exact condition. The test also reports a `Diagnose:` job, a
@@ -2060,7 +2218,7 @@ authenticated GitHub CLI access. Replace each capitalized argument with its run 
 file path. Keep both files outside the repository.
 
 ```sh
-python3 -B scripts/run-packed-gpu-gate.py --product PRODUCT --all MATRIX --vulkan-headless-linux-arm64 ARM --vulkan-headless-windows WINDOWS --metal-packed-macos-15 METAL --vulkan-window-system-probe WSI --desktop-packed PACKED --physical PRIVATE_INDEX --output MANIFEST
+python3 -B scripts/run-packed-gpu-gate.py --product PRODUCT --all MATRIX --metal-native STOCK --vulkan-headless-linux-arm64 ARM --vulkan-headless-windows WINDOWS --metal-packed-macos-15 METAL --vulkan-window-system-probe WSI --desktop-packed PACKED --physical PRIVATE_INDEX --output MANIFEST
 ```
 
 Pass `--before PREVIOUS_SIZE_REPORT` for signed changes against a full four-RID baseline
@@ -2196,7 +2354,8 @@ named after them. The fourth is described next.
 #### Windows Vulkan leg
 
 `legs=windows-vulkan-native` runs the whole Windows suite on the C++ Vulkan provider, in jobs named
-`windows-latest / vulkan-native / <shard>`. It takes the verified `win-x64` library of a Product CI run for
+`windows-latest / vulkan-native / <shard>`. With `renderer=native` or `both` it also runs the
+[native renderer parts](#native-3d-renderer-checks). It takes the verified `win-x64` library of a Product CI run for
 the committed native inputs. Without one the stage job fails, because a library built on the test runner
 would prove a different binary.
 
@@ -2208,7 +2367,8 @@ trigger runs. FXC validation has [its own job](#fxc-shader-validation).
 
 The driver is lavapipe 25.2.5. `scripts/windows-vulkan-leg-driver.json` names its archive, SHA-256, driver
 version and compiler. The setup refuses a runner that already has a driver in any place the Vulkan loader
-reads, and the receipt refuses every device that reports another version or compiler. The window-system
+reads, and the suite receipt of a full-suite shard refuses every device that reports another version or compiler. A
+[native renderer part](#native-3d-renderer-checks) refuses another compiler and records the version. The window-system
 probe, the headless route and the rehearsal of the NVIDIA run use 26.1.5 from the same publisher, which has
 LLVM 22.1.8. On 26.2.4 with that LLVM 58 temporal and precision test cases fail with both providers on
 Windows x64, and 57 of them on Linux arm64 too ([#2268](https://github.com/APKiwiOrg/KhaozEngine/issues/2268)).
@@ -2230,13 +2390,14 @@ discovered case must have run. The roster lists required rows by the Linux shard
 which Windows shard runs each of them. The artifacts are `vulkan-suite-windows-vulkan-native-<shard>`. The golden
 subset and a bake write none. There the setup installs the pinned driver and library without the audit loader.
 
-The leg arms no validation layer. The Linux leg runs the same suite on the same backend under `strict` every
-week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
+The leg's managed shards arm no validation layer and install none. The Linux leg runs the same suite on the same
+backend under `strict` every week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
 against 98 without it (run `51439446144`), and the longest shard already takes about two hours.
 
 The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. It never writes them, so
-a bake dispatch leaves it out. The native candidate contracts and the renderer rows stay on the other legs
-and on the [headless Windows route](#dedicated-hosted-headless-qualification).
+a bake dispatch leaves it out. A default run leaves the native candidate contracts and the renderer rows to the other
+legs and to the [headless Windows route](#dedicated-hosted-headless-qualification). This leg runs the renderer rows
+when a dispatch sets `renderer=native` or `both`, and never the candidate contracts.
 
 #### FXC shader validation
 
@@ -2721,7 +2882,7 @@ INTERMEDIATE target, ask what in the final image would have to move before assum
 | Selected main push without queue coverage | Metal runs the full suite in one job. Both Vulkan legs run the golden subset, beside the FXC job |
 | `schedule` (weekly, Sun 18:00 UTC) | **full sweep**: all four legs run the full suite (both Vulkan legs serialized, the Linux one under `strict` validation, every leg sharded, `metal-native` across four jobs, `direct3d11-native` six, `vulkan-native` thirteen and `windows-vulkan-native` ten, with one `full suite` check per leg), plus the `sync` validation job and the FXC job. The Metal leg keeps its debug layer here, alone for the same #614 reason, and does NOT arm `MTL_SHADER_VALIDATION` ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)) |
 | `workflow_dispatch` `bake=false` | same as `schedule` (all four legs full suite, both Vulkan legs serialized, every leg sharded unless `renderTestFilter` is set, plus the `sync` and FXC jobs), plus the one thing no other trigger can do: `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
-| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`) on the three owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg sits it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
+| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`, `KE_RENDERER=managed`) on the three owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg sits it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
 
 Software rasterizers on the runners (no real GPU):
 
@@ -2793,7 +2954,7 @@ also writes viewable PNGs (via the BCL-only `KhaozEngine.Imaging.PngWriter`) to 
   per-cell heat map: black = no diff, scaling to red toward 2x tolerance, with over-tolerance cells painted
   full-red with a black inner border so they are unmistakable). The three paths are appended to the failure text.
 - **missing golden** writes `.got.png` so a brand-new scene can be eyeballed before its first bake.
-- **bake** (`KE_UPDATE_GOLDENS=1`) writes `.bake.png` (the full-res capture) alongside each baked grid.
+- **bake** (`KE_UPDATE_GOLDENS=1 KE_RENDERER=managed`) writes `.bake.png` (the full-res capture) alongside each baked grid.
 - **a passing compare** writes `.got.png` and its grid as `.got.txt` with `KE_GOLDEN_KEEP_PICTURES=1`.
 
 CI uploads these as artifacts on the `cross-platform-gpu` matrix: `golden-evidence-<backend>` on any failed leg
@@ -2818,7 +2979,7 @@ golden, HLSL and crash evidence. On Metal that includes `metal-validation-debug-
 device-loss detector over its own log. Each artifact holds that shard's tests alone, so a full reading is every
 shard's artifact for the backend. `vulkan-device-limits-vulkan-native` comes from the `rest` shard alone and keeps
 its name. Each shard also uploads a small `shard-report-<backend>-<shard>` for the `full suite` job and its TRX
-files as `shard-trx-<backend>-<shard>`, kept a week, which carry the per-test durations the slice tables are
+files as `shard-trx-<backend>-<shard>`, or `shard-trx-<backend>` without shards, kept a week, which carry the per-test durations the slice tables are
 balanced from. Unsharded runs keep the names below unchanged.
 
 Six artifacts carry no pixels at all and upload on `always()`, because each of them is read off a run that
@@ -2833,8 +2994,8 @@ PASSED:
   the job on an error-severity line: the gate goes red and the log that explains it survives the red.
   **Two independent producers put validation text in these logs, and only one of them is the engine.** The
   engine-formatted lines (`Vulkan validation [<Severity>] <VUID>: <text>`, written by `VulkanValidationPump`)
-  appear only when the run armed a rung, because the test host configures a console sink for the Vulkan
-  backend's log categories exactly then and leaves the ambient logger unconfigured otherwise
+  appear only when the run armed a rung, because the test host configures a console sink for the log
+  categories of the managed and the C++ Vulkan backend exactly then and leaves the ambient logger unconfigured otherwise
   ([#565](https://github.com/APKiwiOrg/KhaozEngine/issues/565)). The Khronos layer's own output
   (`Validation Error:` / `Validation Warning:`) is written by the layer on its own account and is independent of
   that sink. One line under the category `VulkanValidationLogHost` is written per armed run. That marker
@@ -2901,7 +3062,7 @@ PASSED:
   default, including on this tier. An explicit diagnostic run can also set `KE_POOL_WATCH_DUMP=1` to request
   one heap dump on the first still-queued probe or episode that reaches ten seconds. Dumping suspends the
   process and can take minutes, so logging must not opt a test host into that operation. The armed line records
-  whether dumping is enabled. An armed line with nothing after it is a clean run. The same tier adds a trx logger,
+  whether dumping is enabled. An armed line with nothing after it is a clean run. Every leg writes TRX files,
   so an episode's timestamps can be laid against every test that was running beside it. An unsharded run's
   artifact carries those files from both passes. A shard's are in its `shard-trx-direct3d11-native-<shard>`
   artifact instead, kept a week ([#1461](https://github.com/APKiwiOrg/KhaozEngine/issues/1461)). Retention is three days. Explicit dumps use the same directory and can be read
@@ -2909,9 +3070,18 @@ PASSED:
 
 A sync job on the C++ Vulkan provider retains `vulkan-sync-crash-stock` or `vulkan-sync-crash-candidate` for
 seven days on failure. It
-contains VSTest process diagnostics, any mini crash dumps, and the host's OOM-kill counter before
-and after the suite. A kernel kill can leave no dump, so use the VSTest exit code and the counter
-alongside the existing blame sequence to investigate a missing test host.
+contains VSTest process diagnostics, the native stack of each crashed process as text, and the host's
+OOM-kill counter before and after the suite. The suite runs under `scripts/vulkan_crash_stack.py`, which
+reads each core dump on the runner and deletes it, under the rules of
+[No memory in the evidence](#c-vulkan-run-on-a-real-nvidia-driver). A crash also leaves a notice in the job. The
+step ends with 1 for every failure. The exit code of VSTest is `code` in `crash.json`, and `how` says whether the suite
+finished, was killed by the kernel or was stopped as hung after 25 minutes. A kernel kill leaves no core dump, so use
+`crash.json` and the counter alongside the existing blame sequence to investigate a missing test host.
+
+No workflow may upload a process dump. `scripts/tests/dump-uploads.test.py` reads every workflow and refuses an
+upload path that can take one, by its own name or with a folder that a dump option writes to. In a job that makes dumps
+it also refuses a path or a dump folder that only a run can resolve. `actions/upload-artifact` is the one upload action it
+can read, so it refuses every other.
 
 [Product CI](../.github/workflows/product-ci.yml) selects dependency-based builds and headless tests and calls
 the native GPU, terrain and tooling workflows for pull requests, merge groups and untested pushes.
@@ -2935,7 +3105,7 @@ first attempt. Merge groups use their head SHA. Reruns and pushes to main each u
 | `cross-platform-gpu.yml` | 18:00 | Full GPU suites on Metal, Direct3D 11 and Vulkan, including Vulkan sync validation |
 | `foliage-conformance.yml` | 18:17 | One Release build of the MapDoc and Render test roots per OS. Both conformance filters must execute and pass every test on Linux, macOS and Windows |
 | `terrain-format.yml` | 18:34 | One Release build per OS followed by the committed terrain certificate fixture on Linux, macOS and Windows |
-| `windows-console.yml` | 18:51 | Build the probe and driver from source and verify subsystem and console behavior on Windows |
+| `windows-console.yml` | 18:51 | Build the probe and driver from source and verify subsystem and console behavior on Windows. Then the tests of the output streams, the console, the crash file, the window code and the start of a game, which have Windows code of their own that the Linux product suite never runs. Each must execute and pass |
 
 ## Authoring shaders that pass on all three backends
 

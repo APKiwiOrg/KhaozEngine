@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Render3D;
@@ -26,8 +27,8 @@ public sealed class MotionFrameAllocationGpuTests(ITestOutputHelper output)
         {
             s.UseGpuSkinning = gpuSkinning;
             s.Camera.OrthoSize = 10f;
-            s.Post.Bloom.Enabled = true;   // the bloom passes run on the steady frames too
-        });
+            s.Post.Bloom.Enabled = true;
+        }, renderer: RendererKind.Managed);
         Scene3D scene = fx.Scene;
         MeshHandle box = scene.LoadMesh(MeshPrimitives.Box(1f));
         SkinnedGltfMesh mesh = SkinnedMeshBuilder.BuildTube(.2f, 1.2f, 6, 4, 3, Axis.Y);

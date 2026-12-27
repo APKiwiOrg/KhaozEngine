@@ -20,7 +20,7 @@ namespace KhaozEngine.Tests.Render3D
             using IGpuTexture rt = f.CreateTexture(GpuTextureDescription.Texture2D(
                 16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer fb = f.CreateFramebuffer(null, rt);
-            using var scene = new Scene3D(gpu.GpuDevice, fb.Outputs);
+            using var scene = new Scene3D(gpu.GpuDevice, fb.Outputs, renderer: RendererKind.Managed);
             body(scene);
         }
 

@@ -209,7 +209,7 @@ namespace KhaozEngine.Tests.Gpu
 
             // Producers with GPU work of their own run here, while no list is open, which is why PrepareFrame
             // sits outside the recording rather than inside it.
-            scene.PrepareFrame();
+            scene.PrepareFrame(W, H);
 
             tally.Clear();
             ulong epochBefore = list.Encoders.Epoch;

@@ -493,12 +493,12 @@ and SDL throws `NativeWindowException` with reason `WindowPlatformFailureReason.
 When a Silk frame fails, `Run()` propagates the failure after the host callback returns so the owner
 thread can still dispose the window.
 
-The GPU can be a moment late when a window closes. macOS gives the last picture back only while the window's
-events are processed. If a close is inconclusive, disposal attempts to hide the window, processes the system's
-events and repeats the close for up to two seconds. On macOS that usually takes a few hundredths of a second. No
-input filter, frame or resize of the game runs in that time. A GPU that is ready at the first attempt costs no
-wait. Each attempt can take the backend's own budget on top, a second for the C++ Metal backend, so a GPU that never
-finishes can block `Dispose` for about four seconds.
+The GPU can be a moment late when a window closes. macOS can keep the last pictures of a window that is on screen
+for seconds, and gives them back a few hundredths of a second after the window is hidden. If a close is
+inconclusive, disposal attempts to hide the window first, processes the system's events and repeats the close for up
+to two seconds. No input filter, frame or resize of the game runs in that time. A GPU that is ready at the first
+attempt costs no wait. Each attempt can take the backend's own budget on top, a second for the C++ Metal backend, so
+a GPU that never finishes can block `Dispose` for about four seconds.
 
 A window whose constructor fails closes the same way, and the error of the constructor surfaces. Nobody holds that
 window, so if its GPU never finishes, it stays hidden with its device until the process ends.

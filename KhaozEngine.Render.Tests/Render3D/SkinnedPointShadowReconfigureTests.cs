@@ -309,7 +309,7 @@ public sealed class SkinnedPointShadowReconfigureTests
                 16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             _target = Factory.CreateFramebuffer(null, _targetTexture);
             Settings = new ShadowSettings { Mode = ShadowMode.Off };
-            Scene = new Scene3D(Device, _target.Outputs, Settings);
+            Scene = new Scene3D(Device, _target.Outputs, Settings, renderer: RendererKind.Managed);
             _mesh = Scene.LoadMesh(MeshPrimitives.Box(1f));
         }
 

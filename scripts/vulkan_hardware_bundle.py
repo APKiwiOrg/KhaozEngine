@@ -17,8 +17,8 @@ from gpu_suite_stage import check_qualification, host_library
 from native_source import pack_source_identity
 from native_stage import LIBRARIES, sha256
 from vulkan_hardware_host import Bundle, FRAMEWORK, console, describe, environment
-from vulkan_hardware_plan import (BY_CATEGORY, CANDIDATE, LEFT_OUT, ORDINARY, REHEARSAL, RENDER, SYSTEMS, Run, open_issues,
-                                  runs, windows)
+from vulkan_hardware_plan import (BY_CATEGORY, CACHE_STARTS, CANDIDATE, LEFT_OUT, ORDINARY, REHEARSAL, RENDER, SYSTEMS,
+                                  Run, elsewhere, open_issues, runs, windows)
 from vulkan_suite_discovery import host_cases
 
 SCHEMA = "khaozengine.cpp-vulkan-bundle/1"
@@ -80,7 +80,10 @@ def copy_runner(tools, windows):
 
 def copy_layer(manifest, library, target):
     record = json.loads(manifest.read_text(encoding="utf-8-sig"))
-    record["layer"]["library_path"] = f"./{library.name}"
+    # The Windows loader knows a folder only by its backslash and searches for any other path like a bare file name.
+    # https://github.com/KhronosGroup/Vulkan-Loader/blob/v1.4.341/loader/vk_loader_platform.h#L248
+    folder = ".\\" if library.suffix == ".dll" else "./"
+    record["layer"]["library_path"] = folder + library.name
     target.mkdir(parents=True)
     shutil.copyfile(library, target / library.name)
     (target / "VkLayer_khronos_validation.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
@@ -157,8 +160,9 @@ def list_cases(bundle, run):
 
 
 FACT = re.compile(r"[\[,]\s*(?:\w+\.)*(\w*(?:Fact|Theory))\b")
-# Every fact with an attribute of its own opens a device, but for those that only load the native library.
-HEADLESS = "Fact", "Theory", "NativeFact", "NativeTheory"
+# Every fact with an attribute of its own opens a device, but for those of the native library's own suite. That suite's
+# Windows facts are not even discovered on another system.
+HEADLESS = "Fact", "Theory", "NativeFact", "NativeTheory", "WindowsNativeFact"
 CLASS = re.compile(r"\s*(?:\[.*\]\s*)?(?:(?:public|internal|sealed|partial|abstract|static|file|unsafe)\s+)*class (\w+)")
 METHOD = re.compile(r"\bpublic (?:async |unsafe |static |override )*[\w<>\[\]?.]+ (\w+)\s*\(")
 
@@ -228,8 +232,12 @@ def split(run, rows):
     for row in rows:
         classes.setdefault(row[1].rpartition(".")[0], []).append(row)
     parts = [[] for _ in range(run.parts)]
-    for name in sorted(classes, key=lambda name: (-len(classes[name]), name)):
-        min(parts, key=lambda part: sum(len(classes[other]) for other in part)).append(name)
+    if run.first:
+        for name in classes:
+            parts[0 if re.search(run.first, name) else 1].append(name)
+    else:
+        for name in sorted(classes, key=lambda name: (-len(classes[name]), name)):
+            min(parts, key=lambda part: sum(len(classes[other]) for other in part)).append(name)
     dealt = [sorted(row for name in part for row in classes[name]) for part in parts if part]
     return [(replace(run, name=f"{run.name}-{number}", group=run.name, parts=1, selection=part_filter(run, rows)), rows)
             for number, rows in enumerate(dealt, 1)]
@@ -242,21 +250,29 @@ def part_filter(run, rows):
     return f"({run.selection})&({'|'.join(f'FullyQualifiedName~{name}.' for name in classes)})"
 
 
-def write_inventories(bundle):
+def write_inventories(bundle, others=()):
+    """List what each run selects, and how much the runs of another system would have taken."""
     (bundle.root / "discovery").mkdir()
-    listed = {run: list_cases(bundle, run) for run in bundle.runs if run.kind == "tests" and not run.rest}
+    planned = [*bundle.runs, *others]
+    listed = {run: list_cases(bundle, run) for run in planned if run.kind == "tests" and not run.rest}
+    for run in bundle.runs:
+        if run.kind == "cache":
+            list_cases(bundle, run)
     everything, ordinary = (list_cases(bundle, Run("all", "all", 0, selection=selection))
                             for selection in ("FullyQualifiedName~KhaozEngine", ORDINARY))
     taken = [row for run, rows in listed.items() if run.assembly == RENDER for row in rows]
     rest, left = remaining(everything, ordinary, taken, gpu_facts(ROOT / RENDER))
-    for run in bundle.runs:
+    for run in planned:
         if run.rest:
             listed[run] = [row for row in rest if re.search(run.rest, row[1].rpartition(".")[0])]
             rest = [row for row in rest if row not in listed[run]]
             if not listed[run]:
                 raise ValueError(f"{run.stage}/{run.name} selects no test")
+    if rest and any(run.rest for run in planned):
+        raise ValueError(f"{len(rest)} GPU tests are in no run, the first is {rest[0][1]}")
     runs, counts = [], {}
-    unlisted = {"native": len(bundle.facts["native_cases"]), "window": len(windows(bundle.facts["system"]))}
+    unlisted = {"native": len(bundle.facts["native_cases"]), "window": len(windows(bundle.facts["system"])),
+                "cache": len(CACHE_STARTS)}
     for run in bundle.runs:
         if run not in listed:
             runs.append(run)
@@ -267,7 +283,8 @@ def write_inventories(bundle):
             runs.append(part)
             bundle.inventory(part).write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             counts[f"{part.stage}/{part.name}"] = len(rows)
-    return [describe(run) for run in runs], counts, {name: len(rows) for name, rows in left.items()}
+    return ([describe(run) for run in runs], counts, {name: len(rows) for name, rows in left.items()},
+            {f"{run.stage}/{run.name}": len(listed[run]) for run in others})
 
 
 def build(args, golden_filter):
@@ -309,12 +326,13 @@ def build(args, golden_filter):
              "open_issues": open_issues(ROOT), "layer": layer, "loader": loader, "runner": runner, "native_cases": cases,
              "runs": [describe(run) for run in runs(golden_filter) if args.system in run.systems]}
     (root / "bundle.json").write_text(json.dumps(facts, indent=2) + "\n", encoding="utf-8")
-    facts["runs"], facts["selected"], facts["left_out"] = write_inventories(Bundle(root))
+    others = elsewhere(args.system, golden_filter)
+    facts["runs"], facts["selected"], facts["left_out"], facts["elsewhere"] = write_inventories(Bundle(root), others)
     (root / "bundle.json").write_text(json.dumps(facts, indent=2) + "\n", encoding="utf-8")
 
     with tarfile.open(args.archive, "w:gz", compresslevel=4) as archive:
         archive.add(root, arcname=".")
     files = sum(1 for path in root.rglob("*") if path.is_file())
     print(f"{args.archive.name}: {args.archive.stat().st_size >> 20} MiB, {files} files, {facts['selected']}, "
-          f"left out {facts['left_out']}", file=sys.stderr)
+          f"left out {facts['left_out']}, left to the other system {facts['elsewhere']}", file=sys.stderr)
     return sha256(args.archive)

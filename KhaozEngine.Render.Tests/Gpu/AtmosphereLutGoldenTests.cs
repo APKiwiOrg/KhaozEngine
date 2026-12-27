@@ -9,16 +9,14 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("NativeDeviceLifecycle")]
-public sealed class AtmosphereLutGoldenTests : IClassFixture<AtmosphereGoldenScene>
+public sealed class AtmosphereLutGoldenTests
 {
-    readonly AtmosphereGoldenScene _fixture;
-    public AtmosphereLutGoldenTests(AtmosphereGoldenScene fixture) => _fixture = fixture;
-
     [GpuFact]
     public void Golden_LutTexelsMatchCpu()
     {
-        _fixture.Capture(.5f);
-        var scene = _fixture.Scene;
+        using var fixture = new AtmosphereGoldenScene { Renderer = RendererKind.Managed };
+        fixture.Capture(.5f);
+        var scene = fixture.Scene;
         var renderer = scene.AtmosphereForTests;
         var model = scene.Post.ResolveAtmosphereModel();
         var frame = model.CreateFrame(scene.Post.AtmosphereCycle!.Value);
@@ -29,7 +27,7 @@ public sealed class AtmosphereLutGoldenTests : IClassFixture<AtmosphereGoldenSce
             ("sky", renderer.Bindings.SkyView, 192, 108, true),
         })
         {
-            byte[] rgba = Visualize(_fixture.GpuDevice, texture, width, height, compress);
+            byte[] rgba = Visualize(fixture.GpuDevice, texture, width, height, compress);
             bool positive = false;
             for (int i = 0; i < rgba.Length; i += 4)
             {
@@ -63,7 +61,7 @@ public sealed class AtmosphereLutGoldenTests : IClassFixture<AtmosphereGoldenSce
     [GpuFact]
     public void Golden_StaticLutsRebuildOnlyForPhysicalMutation()
     {
-        using var fixture = new AtmosphereGoldenScene();
+        using var fixture = new AtmosphereGoldenScene { Renderer = RendererKind.Managed };
         fixture.Capture(.5f);
         var renderer = fixture.Scene.AtmosphereForTests;
         Assert.Equal(1, renderer.StaticBuildCount);

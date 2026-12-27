@@ -126,12 +126,12 @@ public sealed class NativeRendererSkinnedShadowTests(ITestOutputHelper output)
                 var (skin, between, _) = Visits[frame];
                 if (between.Length != 0)
                 {
-                    if (between == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                    if (between == "refused" && scene.LastFrameRenderer == RendererKind.Native) RefusedNativeView.Request(scene);
                     stage.DrawVisit(skin == "inside" ? "none" : "inside");
                     scene.PrepareFrame(Width, Height);
                     if (between == "refused" && scene.LastFrameRenderer == RendererKind.Native)
                     {
-                        Refuse(device, scene, Width, Height, NativeRendererFeature.DisplayBillboards);
+                        RefusedNativeView.Refuse(device, scene, RendererKind.Native, Width, Height);
                         refused++;
                     }
                     scene.Begin();

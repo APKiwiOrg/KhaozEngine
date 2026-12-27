@@ -80,6 +80,19 @@ enum khaoz_render_reason {
     /* Descriptor_value is a skinned outline part. In block_kind OUTLINE_PARTS its bone count is refused, as in */
     /* SKIN_BONE_COUNT, and in OUTLINE_BONES its range, as in SKIN_BONE_RANGE. */
     KHAOZ_RENDER_REASON_OUTLINE_PART_BONES = 53,
+    /* descriptor_value is the row with the invalid blend. expected is the largest supported blend. */
+    KHAOZ_RENDER_REASON_EFFECT_BLEND = 80,
+    /* descriptor_value is the style row. expected is the sample count, actual is the range end. */
+    KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE = 81,
+    /* descriptor_value is the style row. expected and actual are minimum and supplied samples, */
+    /* or remaining capacity and requested segments when the total is too large. */
+    KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT = 82,
+    /* descriptor_value is the billboard row. expected and actual are minimum and supplied texture keys. */
+    KHAOZ_RENDER_REASON_EFFECT_TEXTURE_KEY = 83,
+    /* descriptor_value is the particle row. expected is the violated grid bound, actual the dimension. */
+    KHAOZ_RENDER_REASON_PARTICLE_GRID = 84,
+    /* descriptor_value is the particle row. expected is the largest allowed key, actual the supplied key. */
+    KHAOZ_RENDER_REASON_PARTICLE_TEXTURE_KEY = 85,
     /* Descriptor_value is the foliage row in each of these. expected is the slot count of the packet. */
     KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
     /* expected is the patch count of the row's live batch. */
@@ -153,7 +166,7 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS = 7,
     KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS = 8,
     KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES = 9,
-    KHAOZ_RENDER_BLOCK_DISPLAY_LINES = 10,
+    KHAOZ_RENDER_BLOCK_DISPLAY_LINES = 10, /* khaoz_render_line_vertex pairs, drawn unjittered on the host. */
     KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE = 11,
     KHAOZ_RENDER_BLOCK_POINT_LIGHTS = 12,
     KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW = 13,
@@ -183,6 +196,16 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_SILHOUETTES = 37,
     KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS = 38,
     KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
+    KHAOZ_RENDER_BLOCK_DISPLAY_FILLS = 40, /* khaoz_render_line_vertex triples, drawn unjittered on the host. */
+    KHAOZ_RENDER_BLOCK_DEPTH_LINES = 41,   /* khaoz_render_line_vertex pairs, drawn with the jitter of the scene. */
+    KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS = 42,
+    KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS = 43,
+    KHAOZ_RENDER_BLOCK_BEAMS = 44,
+    KHAOZ_RENDER_BLOCK_TRAIL_STYLES = 45,
+    KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES = 46,
+    KHAOZ_RENDER_BLOCK_OVERLAY_MESHES = 47,
+    KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS = 48,
+    KHAOZ_RENDER_BLOCK_PARTICLES = 49,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -1187,7 +1210,113 @@ typedef struct khaoz_render_required_features {
     uint64_t bits;
 } khaoz_render_required_features;
 
-/* Paired vertices in render-relative space using the unjittered frame view-projection. */
+/* Required for billboard, beam, trail, overlay mesh and particle rows. */
+/* The caller retains the cached display basis across views. */
+typedef struct khaoz_render_effect_settings {
+    float camera_forward[3];        /* Raw forward of this view. */
+    uint32_t billboard_basis_valid; /* 1 after the first additive billboard or first recorded billboard view. */
+    float billboard_right[3];
+    uint32_t reserved0; /* Zero. */
+    float billboard_up[3];
+    uint32_t reserved1;      /* Zero. */
+    float particle_right[4]; /* Fresh view basis, with a zero fourth lane. */
+    float particle_up[4];
+    float particle_inverse_raster[16]; /* Inverse of the jittered matrix before clip correction. */
+    float particle_soft_fade;
+    uint32_t particle_full_quality;
+    uint32_t particle_reserved[2]; /* Zero. */
+} khaoz_render_effect_settings;
+
+typedef struct khaoz_render_display_billboard {
+    float center[3]; /* Absolute world position. */
+    float size;      /* Half-size in world units. */
+    float color[4];
+    uint32_t additive;    /* 0 alpha, 1 additive. */
+    uint32_t reserved[3]; /* Zero. */
+} khaoz_render_display_billboard;
+
+typedef struct khaoz_render_beam {
+    float a[3];        /* Absolute world endpoint. */
+    float width;       /* Full width in world units. */
+    float b[3];        /* Absolute world endpoint. */
+    uint32_t reserved; /* Zero. */
+    float core[4];
+    float glow[4];
+    float shape[4];     /* Core fraction of half-width, glow exponent, taper fraction of length, zero. */
+    float animation[4]; /* Pulse radians/sec, pulse amplitude fraction, scroll cycles/sec, zero. */
+} khaoz_render_beam;
+
+typedef struct khaoz_render_trail_style {
+    float color[4];
+    float soft_edge;
+    uint32_t first_sample;
+    uint32_t sample_count;
+    uint32_t additive; /* 0 alpha, 1 additive. */
+} khaoz_render_trail_style;
+
+typedef struct khaoz_render_trail_sample {
+    float position[3]; /* Absolute world position. */
+    float half_width;  /* In world units. */
+    float facing[3];
+    float alpha;
+} khaoz_render_trail_sample;
+
+typedef struct khaoz_render_textured_billboard {
+    float center[3];    /* Absolute world position. */
+    float size;         /* Half-size in world units. */
+    float source_uv[4]; /* u0, v0, u1, v1. */
+    float color[4];
+    uint32_t texture_key; /* Nonzero caller key of a texture asset. */
+    uint32_t additive;    /* 0 alpha, 1 additive. */
+    uint32_t reserved[2]; /* Zero. */
+} khaoz_render_textured_billboard;
+
+typedef struct khaoz_render_textured_billboard_run {
+    uint32_t texture_key;
+    uint32_t additive;
+    uint32_t first_vertex;
+    uint32_t vertex_count;
+} khaoz_render_textured_billboard_run;
+
+enum khaoz_render_particle_flags {
+    KHAOZ_RENDER_PARTICLE_ADDITIVE = 1,
+    KHAOZ_RENDER_PARTICLE_LOOP = 2,
+    KHAOZ_RENDER_PARTICLE_FLIP_U = 4,
+    KHAOZ_RENDER_PARTICLE_FLIP_V = 8
+};
+
+typedef struct khaoz_render_particle {
+    float center[3]; /* Absolute world position. */
+    float size;      /* Half-size in world units. */
+    float velocity[3];
+    float rotation;
+    float color[4];
+    float shape[4]; /* Shape id, parameter, normalized age and seed. */
+    float stretch;
+    float soft_fade_scale;
+    float frame;
+    float motion_strength;
+    uint64_t atlas_key;  /* A texture caller key, or zero for a procedural particle. */
+    uint64_t motion_key; /* A texture caller key, or zero for a neutral motion sheet. */
+    uint32_t columns;
+    uint32_t rows;
+    uint32_t flags; /* khaoz_render_particle_flags. */
+    float orientation;
+} khaoz_render_particle;
+
+typedef struct khaoz_render_particle_run {
+    uint32_t atlas_key;
+    uint32_t motion_key;
+    uint32_t first_instance;
+    uint32_t instance_count;
+} khaoz_render_particle_run;
+
+typedef struct khaoz_render_overlay_mesh {
+    uint64_t mesh_key;
+    float world[16]; /* Absolute world transform. */
+} khaoz_render_overlay_mesh;
+
+/* A vertex in render-relative space. The block that carries it says how vertices group and which matrix applies. */
 typedef struct khaoz_render_line_vertex {
     float position[3];
     float color[4];
@@ -1253,6 +1382,20 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_OUTLINE_VERTICES = 49,
     /* A 256-byte slot per bounded surface with its two matrices, of which the shader reads 128 bytes. */
     KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS = 50,
+    KHAOZ_RENDER_IMAGE_DISPLAY_FILLS = 60,
+    KHAOZ_RENDER_IMAGE_DEPTH_LINES = 61,
+    /* 36-byte position, UV and color vertices, in additive then alpha draw order. */
+    KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS = 62,
+    /* 84-byte beam vertices with world-relative positions, UVs and the resolved style. */
+    KHAOZ_RENDER_IMAGE_BEAMS = 63,
+    /* 40-byte position, UV including soft edge, and color vertices, in additive then alpha draw order. */
+    KHAOZ_RENDER_IMAGE_TRAILS = 64,
+    KHAOZ_RENDER_IMAGE_OVERLAY_MESHES = 65,          /* A 256-byte slot in sorted order with 128 bytes used per draw. */
+    KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARDS = 66,     /* 36-byte vertices in sorted draw order. */
+    KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARD_RUNS = 67, /* khaoz_render_textured_billboard_run in draw order. */
+    KHAOZ_RENDER_IMAGE_PARTICLE_INSTANCES = 68,      /* 96-byte instances in sorted draw order. */
+    KHAOZ_RENDER_IMAGE_PARTICLE_FRAME = 69,          /* 192-byte frame uniform. */
+    KHAOZ_RENDER_IMAGE_PARTICLE_RUNS = 70,           /* khaoz_render_particle_run in draw order. */
     /* A 512-byte slot per submission with the 288 bytes of its row, as submitted. */
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     /* The khaoz_render_foliage_draw rows of live batches the camera sees, in submission order. */
@@ -1477,6 +1620,16 @@ typedef struct khaoz_render_history_detail_failure {
     uint32_t gpu_reason; /* Nested khaoz_gpu_reason, or zero. */
 } khaoz_render_history_detail_failure;
 
+enum khaoz_render_record_flags { KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS = 1u };
+
+/* CPU wall time in nanoseconds. A group outside the recording is zero. */
+typedef struct khaoz_render_pass_timings {
+    uint64_t shadow_depth_ns;
+    uint64_t model_ns;
+    uint64_t transparents_ns;
+    uint64_t post_ns;
+} khaoz_render_pass_timings;
+
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
     uint32_t recorded_draw_count;
@@ -1500,6 +1653,7 @@ typedef struct khaoz_render_record_results {
     /* Deformed vertices and an instance of every kept skin, and 12 bytes a vertex for its last position in a view */
     /* that writes motion. Zero when the vertex shader deforms. */
     uint64_t skinned_stream_upload_bytes;
+    khaoz_render_pass_timings pass_timings; /* Zero without KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS. */
 } khaoz_render_record_results;
 
 enum khaoz_render_program_options { KHAOZ_RENDER_PROGRAM_EAGER = 1u };
@@ -1747,7 +1901,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
 /* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle host_command_list,
-                                                      khaoz_gpu_handle host_target,
+                                                      khaoz_gpu_handle host_target, uint32_t flags,
                                                       khaoz_render_record_results* results,
                                                       khaoz_render_refusal* refusal);
 

@@ -3,9 +3,11 @@
 from collections import Counter
 import json
 from pathlib import Path
+import re
 import statistics
 
-from vulkan_hardware_plan import COMPLETE, HARDWARE, REHEARSAL, RENDER, WATCHED
+from vulkan_hardware_plan import (COMPLETE, DRIVER_MISSING, HARDWARE, LAYER_MISSING, NAMED, REHEARSAL, RENDER, WATCHED,
+                                  required)
 
 SCHEMAS = {HARDWARE: "khaozengine.cpp-vulkan-hardware/1", REHEARSAL: "khaozengine.cpp-vulkan-rehearsal/1"}
 ARTIFACTS = {HARDWARE: "cpp-vulkan-hardware-evidence-", REHEARSAL: "REHEARSAL-cpp-vulkan-evidence-"}
@@ -91,6 +93,27 @@ def watched(evidence, facts):
     return results
 
 
+def named(evidence, facts):
+    """The results of the contract tests that the verdict names, on the C++ backend."""
+    totals = {name: Counter() for name in NAMED}
+    for run in facts["runs"]:
+        record = read(evidence / run["stage"] / run["name"] / "run.json") or {}
+        if run["provider"] == "candidate":
+            for name, counts in record.get("named", {}).items():
+                totals[name].update(counts)
+    return {name: dict(counts) for name, counts in totals.items()}
+
+
+def groups(rows):
+    """What each group selected and how far it got. The processes of a split run count as one."""
+    found = {}
+    for row in rows:
+        group = found.setdefault(re.sub(r"-\d+$", "", row["run"]), Counter())
+        group.update(selected=row["selected"], reached=row["selected"] - row["not_run"], passed=row["passed"],
+                     failed=len(row["failed"]), skipped=len(row["skipped"]), not_reached=row["not_run"])
+    return {name: dict(counts) for name, counts in found.items()}
+
+
 def explain(seen, still_open):
     """What a watched result means. Only the C++ providers are affected, so the managed one is green in either case."""
     issue = seen["issue"]
@@ -127,16 +150,20 @@ def judge_system(folder, kind, system, committed):
                      "failed": list(causes(evidence, record, facts["open_issues"])), "not_run": len(record["not_run"]),
                      "seconds": record.get("seconds", 0), "peak_mb": record.get("peak_mb", 0),
                      "unproven": record.get("unproven", 0), "adapters": record.get("adapters", []),
-                     "most_instances": record.get("most_instances", 0),
+                     "most_instances": record.get("most_instances", 0), "starts": record.get("starts", []),
+                     "cache_bytes": record.get("cache_bytes"), "cases": record.get("cases", []), "stacks": record.get("stacks"),
                      "running": record.get("running", []), "windows": record.get("windows", []),
                      "surface_maintenance": record.get("surface_maintenance"),
                      "validation": validation_findings(evidence, record)})
-    result = {"system": system, "adapter": session["adapter"], "runs": rows,
+    result = {"system": system, "adapter": session["adapter"], "groups": groups(rows), "runs": rows,
+              "named": named(evidence, facts), "gpu_kept_on": session.get("gpu_kept_on"),
               "commit": facts["source"]["commit"], "native_sha256": facts["qualification"]["sha256"],
               "product_run": facts["qualification"]["producer"]["run"], "stopped": session["stopped"],
               "validation": session["validation"], "left_out": facts["left_out"],
+              "elsewhere": facts.get("elsewhere", {}),
               "driver_reloads": session.get("driver_reloads"),
               "watched": watched(evidence, facts), "open_issues": facts["open_issues"], "golden_distances": golden_distances(evidence, committed)}
+    result["unfinished"] = unfinished(rows, required(system))
     result["conclusion"] = conclude(result)
     return result
 
@@ -147,9 +174,32 @@ def complete(row):
     return bool(row["ended"] in COMPLETE and ran and not row["skipped"] and not row["not_run"])
 
 
+def unfinished(rows, names):
+    """The runs a pass cannot do without that are missing or did not get through, with the reason."""
+    found = {row["run"]: row for row in rows}
+    reasons = {}
+    for name in names:
+        row = found.get(name)
+        if row is None:
+            reasons[name] = "is not in the archive"
+        elif not complete(row):
+            reasons[name] = f"ended {row['ended']}, {row['not_run']} of {row['selected']} not run"
+    return reasons
+
+
+def tests_reached(result):
+    """How many tests have a result, without the one that names the adapter."""
+    return sum(row["passed"] + len(row["failed"]) for row in result["runs"] if not row["run"].startswith("adapter/"))
+
+
+NOTHING_RAN = {DRIVER_MISSING: "the install of the graphics driver failed or took too long",
+               LAYER_MISSING: "the validation layer did not load"}
+
+
 def conclude(result):
     if result["stopped"]:
-        return "stopped"
+        cause = NOTHING_RAN.get(result["stopped"].partition(",")[0])
+        return f"no test ran, {cause}" if cause and not tests_reached(result) else "stopped"
     causes = {finding["cause"] for row in result["runs"] for finding in (*row["failed"], *row["validation"])}
     if CPP in causes:
         return "C++ backend fault"
@@ -157,7 +207,7 @@ def conclude(result):
         return "red tests to read"
     if any(row["ended"] == "crashed" for row in result["runs"]):
         return "a test process crashed"
-    if not all(map(complete, result["runs"])):
+    if result["unfinished"] or not all(map(complete, result["runs"])):
         return "incomplete"
     if EXPECTED in causes:
         return f"no new C++ fault, but this commit still has {', '.join(result['open_issues'])}"
@@ -170,6 +220,8 @@ def rehearsal_problems(result):
         return ["no evidence"]
     problems = [f"stopped: {result['stopped']}"] if result["stopped"] else []
     problems += [f"{row['run']} ran no test" for row in result["runs"] if not row["passed"]]
+    ran = {row["run"] for row in result["runs"]}
+    problems += [f"{name} {reason}" for name, reason in result["unfinished"].items() if name not in ran]
     # Software shows the windows as well, and each machine has to take the route it stands for.
     return problems + [f"{row['run']} ended {row['ended']}" for row in result["runs"]
                        if row.get("windows") and row["ended"] != "passed"]
@@ -183,6 +235,65 @@ def window_table(row):
         lines.append(f"| {seen['window']} | {route} | {seen['expected']} | {cell(' '.join(seen['failures'])) or 'ok'} |")
     loaders = ", ".join(f"{name} {offered[state]}" for name, state in row["surface_maintenance"].items())
     return [*lines, "", f"Vulkan loaders with this driver: {loaders}."]
+
+
+def part_of_the_whole(result):
+    """What a plan leaves to the other system, so nobody takes its result for that of all tests."""
+    if not (left := result["elsewhere"]):
+        return ""
+    ran = sum(row["selected"] for row in result["runs"])
+    return (f"This plan is **not everything**. It has {ran} tests and leaves {sum(left.values())} to the pass on the other "
+            f"system: {', '.join(f'{count} in {name}' for name, count in left.items())}.")
+
+
+def required_lines(result):
+    if not result["unfinished"]:
+        return ["What a pass has to finish is **complete**.", ""]
+    return ["What a pass has to finish is **not complete**:", "",
+            *(f"- {name} {reason}" for name, reason in result["unfinished"].items()), ""]
+
+
+def group_table(result):
+    keys = "selected", "reached", "passed", "failed", "skipped", "not_reached"
+    return ["| Group | Selected | Reached | Passed | Failed | Skipped | Not reached |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+            *(f"| {name} | {' | '.join(str(counts[key]) for key in keys)} |" for name, counts in result["groups"].items()),
+            ""]
+
+
+def named_table(result):
+    return ["", "| Contract test | Passed | Failed | Not run |", "| --- | ---: | ---: | ---: |",
+            *(f"| {name} | {counts.get('Passed', 0)} | {counts.get('Failed', 0)} | {counts.get('NotRun', 0)} |"
+              for name, counts in result["named"].items())]
+
+
+def cache_table(row):
+    lines = ["", "| Pipeline cache | Test took | Saved bytes | Vendor in its header | Given to the driver, answer | Result |",
+             "| --- | ---: | ---: | --- | --- | --- |"]
+    for start in row["starts"]:
+        vendor = "none" if start["vendor"] is None else f"0x{start['vendor']:04X}"
+        seeds = ", ".join(f"{size} bytes, {'taken' if answer == 0 else answer}" for size, answer, _ in start["seeds"])
+        result = "not run" if start["ended"] == "dropped" else cell(". ".join(start["failures"])) or "ok"
+        lines.append(f"| {start['start']} | {start['seconds']} s | {start['bytes']} | {vendor} | {seeds or 'nothing'} | {result} |")
+    return lines
+
+
+def stack_table(rows):
+    """Where each process that may crash did so, or that it did not."""
+    lines = ["", "| May crash | Ended | Driver kept loaded | Crash |", "| --- | --- | --- | --- |"]
+    for row in rows:
+        seen = row["stacks"]
+        crashes = [f"{crash['signal']} in {crash['place']}, stack-{crash['process']}.txt"
+                   f"{', ' + crash['error'] if 'error' in crash else ''}" for crash in seen["crashes"]]
+        missing = [seen["error"]] if "error" in seen else ["no core dump"] if row["ended"] == "crashed" else []
+        others = [f"{seen['unread']} dumps of unknown processes deleted unread"] if seen.get("unread") else []
+        lines.append(f"| {row['run']} | {row['ended']} | {'yes' if seen['driver_kept'] else 'no'} | "
+                     f"{cell('. '.join([*(crashes or missing), *others])) or 'none'} |")
+    return lines
+
+
+def cache_text(seen):
+    return f"{seen['first']}, {seen['last']} bytes" if seen else "not recorded"
 
 
 def cell(text):
@@ -201,19 +312,23 @@ def reload_text(seen):
 def table(result, kind):
     adapter = result.get("adapter") or {}
     title = "REHEARSAL on software, no statement about NVIDIA" if kind == REHEARSAL else "C++ Vulkan on a real driver"
-    why = f", {result['stopped']}" if result.get("stopped") else ""
+    why = f", {result['stopped']}. Tests that ran before that: {tests_reached(result)}" if result.get("stopped") else ""
     lines = [f"## {title}: {result['system']}", "", f"Conclusion: **{result['conclusion']}**{why}", ""]
     if not result["runs"]:
         return lines
+    if note := part_of_the_whole(result):
+        lines += [note, ""]
     lines += [f"Adapter {adapter.get('name')}, {adapter.get('driver_name')} {adapter.get('driver_info')}. Commit "
               f"{result['commit']}, library {result['native_sha256']} from Product CI run {result['product_run']}. "
-              f"Validation layer {'on where asked' if result['validation'] else 'unavailable'}.", "",
-              "| Run | Ended | Selected | Passed | Skipped | Red | Not run | Validation errors | Seconds | Peak MB |",
-              "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+              f"Validation layer {'on where asked' if result['validation'] else 'unavailable'}.", "", *required_lines(result), *group_table(result),
+              "| Run | Ended | Selected | Passed | Skipped | Red | Not run | Validation errors | Seconds | Peak MB | "
+              "Cache of the first and last device |",
+              "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
     for row in result["runs"]:
         errors = sum(finding["count"] for finding in row["validation"])
         lines.append(f"| {row['run']} | {row['ended']} | {row['selected']} | {row['passed']} | {len(row['skipped'])} | "
-                     f"{len(row['failed'])} | {row['not_run']} | {errors} | {row['seconds']:.0f} | {row.get('peak_mb', 0)} |")
+                     f"{len(row['failed'])} | {row['not_run']} | {errors} | {row['seconds']:.0f} | {row.get('peak_mb', 0)} | "
+                     f"{cache_text(row.get('cache_bytes'))} |")
     lines += [f"- {row['run']} ended ({row['ended']}) during {', '.join(row['running'])}"
               for row in result["runs"] if row.get("running")]
     busiest = max(result["runs"], key=lambda row: row.get("most_instances", 0))
@@ -226,7 +341,10 @@ def table(result, kind):
         counts = ", ".join(f"{row['unproven']} of {row['selected']} in {row['run']}" for row in unproven)
         lines += ["", f"Without a report of their adapter: {counts}. These tests run without the audit library."]
     for row in result["runs"]:
-        lines += window_table(row) if row.get("windows") else []
+        lines += window_table(row) if row.get("windows") else cache_table(row) if row.get("starts") else []
+    if stacks := [row for row in result["runs"] if row.get("stacks")]:
+        lines += stack_table(stacks)
+    lines += named_table(result)
     for name, seen in result["watched"].items():
         lines += ["", f"`{name}`: **{seen['cpp']}** on C++, {seen['managed']} on managed. "
                   f"{explain(seen, seen['issue'] in result['open_issues'])}"]

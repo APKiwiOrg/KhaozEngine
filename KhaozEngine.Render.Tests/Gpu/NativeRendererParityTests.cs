@@ -1,4 +1,6 @@
+using System;
 using System.Numerics;
+using System.Threading;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
@@ -70,10 +72,18 @@ public sealed class NativeRendererParityTests(ITestOutputHelper output)
             Capture();
     }
 
+    static int s_deviceNamed;
+
     internal static GpuDeviceContext OpenCandidate()
     {
         var gpu = GpuDeviceContext.CreateHeadless();
-        if (gpu.GpuDevice is CppGpuDevice or CppMetalDevice) return gpu;
+        if (gpu.GpuDevice is CppGpuDevice or CppMetalDevice)
+        {
+            // CI reads the device of a test host from its output (scripts/native_renderer_provider.py).
+            if (Interlocked.Exchange(ref s_deviceNamed, 1) == 0)
+                Console.WriteLine($"KE_NATIVE_RENDERER_DEVICE {gpu.GpuDevice.Capabilities.DeviceName}");
+            return gpu;
+        }
 
         var actual = gpu.GpuDevice.GetType();
         gpu.Dispose();

@@ -18,7 +18,9 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         long x = dice.Below(129) - 64, z = dice.Below(129) - 64;
         int column = dice.Below(57) + 2, row = dice.Below(57) + 2;
         int drift = dice.Below(31) - 15;
-        bool legacy = index % 4 == 0, room = index % 3 == 0, opening = !legacy && index % 2 == 1;
+        bool legacy = index % 4 == 0, room = index % 3 == 0;
+        bool opening = !legacy && index % 2 == 1 && fault != "portal-over-face-miss";
+        bool faceMiss = fault == "portal-over-face-miss";
         var frame = legacy ? MapLatticeFrame.ImportedMetreCentimetre : new MapLatticeFrame(
             index % 5 == 0 ? new(3, 2) : new(1, 1), new(1, 100),
             index % 2 == 0 ? MapRowDirection.PositiveZ : MapRowDirection.NegativeZ, MapHeightDatum.WorldY0);
@@ -28,6 +30,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         if (fault == "floor-hole") floor.Presence = [62];
         if (fault == "equal-floor") Array.Fill(floor.Heights, 100);
         var ceiling = Patch(ceilingKey, column, row, 320 + drift, false, opening && fault != "present-opening");
+        if (faceMiss) Array.Fill(ceiling.Cells, default);
         var surfaces = new MapSurfaceSet();
         MapRecordRef FloorRef(string id) => new(id, floorKey);
         MapRecordRef CeilingRef(string id) => new(id, ceilingKey);
@@ -39,7 +42,8 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         surfaces.Refs.Add(new("floor", frame, MapSurfaceRole.SupportFloor,
             legacy ? MapPresencePolicy.LegacyTileWorld : MapPresencePolicy.Native, null,
             index % 3 == 1 && !legacy ? new MapIndoorSpan("span", cave, 3, 9, ["span-tag"]) : null, ""));
-        surfaces.Refs.Add(new("ceiling", frame, MapSurfaceRole.Ceiling, MapPresencePolicy.Native, null, null, ""));
+        surfaces.Refs.Add(new("ceiling", frame, MapSurfaceRole.Ceiling,
+            faceMiss ? MapPresencePolicy.LegacyTileWorld : MapPresencePolicy.Native, null, null, ""));
         surfaces.Patches.Add(floorKey, floor);
         surfaces.Patches.Add(ceilingKey, ceiling);
         long lx = x * 64 + column, lz = z * 64 + row;
@@ -62,6 +66,22 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 legacy ? new(MapBoundKind.OpenTop, null, null) :
                 opening ? new(MapBoundKind.HorizontalOpening, null, CeilingRef("opening")) : new(MapBoundKind.Ceiling, "ceiling", null)),
         ]);
+        if (fault is "seam-tie" or "independent-tie")
+        {
+            var peerKey = new MapPatchKey("peer-floor", x, z);
+            var peer = Patch(peerKey, column, row, 30 + drift, false, false);
+            surfaces.Refs.Add(new("peer-floor", frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, ""));
+            surfaces.Patches.Add(peerKey, peer);
+            var prior = (MapSpaceFootprint)floor.Records.Single(r => r.Id == "footprint");
+            peer.Records.Add(prior with { Id = "peer-footprint", Lattice = peerKey, Lower = new(MapBoundKind.SupportFloor, "peer-floor", null) });
+            if (fault == "seam-tie")
+            {
+                MapLatticeVertex Peer(int dx) => new("peer-floor", Vertex(dx).Address);
+                var first = new MapSurfaceEdgeRef(floorKey, Vertex(0), Vertex(2));
+                var second = new MapSurfaceEdgeRef(peerKey, Peer(0), Peer(2));
+                floor.Records.Add(new MapSurfaceSeam("floor-seam", first, second, [(Vertex(0), Peer(0)), (Vertex(2), Peer(2))]));
+            }
+        }
         if (fault == "competing")
             floor.Records.Add(((MapSpaceFootprint)floor.Records.Single(r => r.Id == "footprint")) with { Id = "peer", Space = outside });
         if (fault == "alias-chain")
@@ -71,15 +91,76 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         if (room)
         {
             floor.Records.Add(new MapSpaceDoc(roomRef.Id, MapSpaceKind.Room, cave, null, [], [], [], []));
-            MapWaterRing[] rings = fault == "pair-capacity"
-                ? [new MapWaterRing(Enumerable.Repeat(MapLatticeAddress.Corner(lx, lz), 4097).ToArray())] : [];
-            var domain = new MapWaterDomainDoc(frame, [new(lx, lz, lx + 1, lz + 1)], rings);
+            MapWaterRing Ring(params (int X, int Z)[] values) => new(values.Select(p =>
+                MapLatticeAddress.Create(4 * lx + p.X, 4 * lz + p.Z, 4)).ToArray());
+            MapWaterRing Strip(int minX, int minZ, int maxX, int maxZ) =>
+                Ring((minX, minZ), (maxX, minZ), (maxX, maxZ), (minX, maxZ));
+            MapWaterRing[] rings = fault switch
+            {
+                "pair-capacity" => [new(Enumerable.Repeat(MapLatticeAddress.Corner(lx, lz), 4097).ToArray())],
+                "concave-room" => [Ring((0, 0), (4, 0), (4, 4), (2, 2), (0, 4))],
+                "room-hole" => [Strip(0, 0, 4, 1), Strip(0, 3, 4, 4), Strip(0, 1, 1, 3), Strip(3, 1, 4, 3)],
+                "self-cross-room" => [Ring((0, 0), (4, 4), (4, 0), (0, 4))],
+                _ => [],
+            };
+            MapWaterRect[] rects = fault is "concave-room" or "room-hole" or "self-cross-room" ? [] : [new(lx, lz, lx + 1, lz + 1)];
+            var domain = new MapWaterDomainDoc(frame, rects, rings);
             floor.Records.Add(new MapPrismDomain("room-prism", 1, roomRef, fault == "wrong-parent" ? outside : cave,
-                "", fault == "missing-storey" ? "missing" : "storey", domain, fault == "prism-precision" ? 1e-25f : 1, 2));
+                fault == "null-instance" ? null! : "", fault == "missing-storey" ? "missing" : "storey", domain, fault == "prism-precision" ? 1e-25f : 1, 2));
+            if (fault == "nested-room")
+            {
+                var inner = FloorRef("e-room");
+                floor.Records.Add(new MapSpaceDoc(inner.Id, MapSpaceKind.Room, roomRef, null, ["inner"], [], [], []));
+                floor.Records.Add(new MapPrismDomain("inner-prism", 1, inner, roomRef, "", "storey",
+                    new(frame, [], [Strip(1, 1, 3, 3)]), 1.25f, 1.75f));
+            }
         }
+        void Parent(string id, MapRecordRef parent)
+        {
+            int at = floor.Records.FindIndex(r => r.Id == id);
+            floor.Records[at] = (MapSpaceDoc)floor.Records[at] with { Parent = parent };
+        }
+        if (fault == "parent-cycle")
+        {
+            Parent(cave.Id, outside);
+            Parent(outside.Id, cave);
+        }
+        if (fault == "broken-parent")
+        {
+            var self = FloorRef("b-self");
+            floor.Records.Add(new MapSpaceDoc(self.Id, MapSpaceKind.Cave, FloorRef("missing"), self, [], [], [], []));
+            Parent(cave.Id, self);
+        }
+        if (fault == "child-cave")
+        {
+            var child = FloorRef("e-child");
+            floor.Records.Add(new MapSpaceDoc(child.Id, MapSpaceKind.Cave, cave, null, [], [], [], []));
+            floor.Records.Add(((MapSpaceFootprint)floor.Records.Single(r => r.Id == "footprint")) with { Id = "child-footprint", Space = child });
+        }
+        void Chain(string id, Func<MapBoundaryChain, MapBoundaryChain> change)
+        {
+            int at = floor.Records.FindIndex(r => r.Id == id);
+            floor.Records[at] = change((MapBoundaryChain)floor.Records[at]);
+        }
+        MapChainVertex[] Heights(MapBoundaryChain chain, params int?[] units) =>
+            chain.Vertices.Select((v, i) => v with { HeightUnits = units[i] }).ToArray();
+        if (fault == "chain-mid")
+        {
+            var middle = new MapLatticeVertex("floor", MapLatticeAddress.Create(2 * lx + 1, 2 * lz, 2));
+            Chain("bottom", c => c with { Vertices = [c.Vertices[0], new(middle, null), c.Vertices[1], c.Vertices[2]] });
+        }
+        if (fault == "chain-height")
+            Chain("bottom", c => c with { Vertices = Heights(c, null, 38, null) });
+        if (fault == "chain-top-height")
+            Chain("top", c => c with { Vertices = Heights(c, null, 220) });
+        if (fault == "chain-edge-unsourced")
+            Chain("bottom", c => c with { SourcePatch = null, Vertices = Heights(c, 25, 38, 25) });
+        if (fault == "chain-authored-sourced")
+            Chain("bottom", c => c with { Kind = MapChainKind.Authored });
         if (index % 2 == 0)
             floor.Records.Reverse();
-        var view = room || limits is not null
+        bool effective = fault is "parent-cycle" or "broken-parent" or "child-cave";
+        var view = room || effective || limits is not null
             ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(surfaces, new Dictionary<string, MapEffectiveTransform>(),
                 new string('0', 64), [new MapStoreyDoc(1, "storey", "Storey", null)]), limits)
             : MapScopedSurfaces.CompleteView(surfaces);

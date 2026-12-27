@@ -1,0 +1,153 @@
+#include "counted_allocations.hpp"
+#include "map_prepared_space_fixture.hpp"
+#include "worlddata/map/membership_cold_geometry.hpp"
+#include "worlddata/map/membership_cold_query.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cstddef>
+#include <variant>
+
+namespace {
+
+namespace map = khaoz::worlddata::map;
+namespace counted = khaoz::test;
+
+map::exact_point centre(const map_space_tests::prepared_fixture& fixture) {
+    map::exact_value height;
+    REQUIRE(map::exact_value::make(3, 2, height) == map::exact_status::ok);
+    return {fixture.centres[0].x, height, fixture.centres[0].z};
+}
+
+// The fixture leaves its scope empty, which would refuse every question.
+void open_scope(map_space_tests::prepared_fixture& fixture) {
+    fixture.view.scope.minimum = {-1e6F, -1e6F};
+    fixture.view.scope.maximum = {1e6F, 1e6F};
+}
+
+} // namespace
+
+TEST_SUITE("map_space_allocations") {
+
+    TEST_CASE("counting a point's faces from a shared context takes no memory once the tally is warm") {
+        map_space_tests::prepared_fixture fixture(2);
+        open_scope(fixture);
+        const map::membership_cold_view cold(fixture.view);
+        const khaoz::fp::FpScope fp;
+        const auto world = centre(fixture);
+        const auto first =
+            map::query_cold_membership(cold, map::cold_presentation(fp, fixture.view.scope, world), world);
+        REQUIRE(first.prepared);
+        map::membership_cold_plan plan;
+        REQUIRE(!map::plan_cold_membership(fp, cold, {world.x, world.z}, {}, &*first.prepared, plan));
+        const auto& demands = plan.demands;
+        REQUIRE(!demands.empty());
+        map::membership_face_tally tally;
+        CHECK(!map::count_membership_point_faces(*first.prepared, demands, 4096, tally));
+        const auto before = counted::scalar_allocations();
+        CHECK(!map::count_membership_point_faces(*first.prepared, demands, 4096, tally));
+        CHECK(counted::scalar_allocations() == before);
+        CHECK(map::count_membership_point_faces(*first.prepared, demands, 0, tally).has_value());
+    }
+
+    TEST_CASE("planning a question over a shared context takes no memory once the plan is warm") {
+        map_space_tests::prepared_fixture fixture(2);
+        open_scope(fixture);
+        const map::membership_cold_view cold(fixture.view);
+        const khaoz::fp::FpScope fp;
+        const auto world = centre(fixture);
+        const auto first =
+            map::query_cold_membership(cold, map::cold_presentation(fp, fixture.view.scope, world), world);
+        REQUIRE(first.prepared);
+        const map::exact_xz portal = fixture.portal_points[2];
+        map::membership_cold_plan plan;
+        REQUIRE(!map::plan_cold_membership(fp, cold, portal, {}, &*first.prepared, plan));
+        REQUIRE(!plan.chains.empty());
+        const auto before = counted::scalar_allocations();
+        REQUIRE(!map::plan_cold_membership(fp, cold, portal, {}, &*first.prepared, plan));
+        CHECK(counted::scalar_allocations() == before);
+    }
+
+    TEST_CASE("a view makes each boundary once and hands out the one it keeps") {
+        map_space_tests::prepared_fixture fixture(2);
+        open_scope(fixture);
+        const map::membership_cold_view cold(fixture.view);
+        const auto first = cold.boundary("floor", "canonical-floor");
+        const auto before = counted::scalar_allocations();
+        const auto again = cold.boundary("floor", "canonical-floor");
+        CHECK(counted::scalar_allocations() == before);
+        const auto& kept = std::get<map::membership_boundary_identity>(first);
+        CHECK(!kept.digest.empty());
+        CHECK(std::get<map::membership_boundary_identity>(again).digest.data() == kept.digest.data());
+    }
+
+    TEST_CASE("a question takes room for its own parts, not for every footprint of the view") {
+        map_space_tests::prepared_fixture fixture(6, "far-footprints");
+        open_scope(fixture);
+        const map::membership_cold_view cold(fixture.view);
+        const khaoz::fp::FpScope fp;
+        const auto world = centre(fixture);
+        const auto frame = map::cold_presentation(fp, fixture.view.scope, world);
+        const auto first = map::query_cold_membership(cold, frame, world);
+        REQUIRE(first.prepared);
+        counted::reset_peak_bytes();
+        const auto before = counted::live_bytes();
+        const auto answer = map::query_cold_membership(cold, frame, world, {}, &*first.prepared);
+        CHECK(answer.observation.status == first.observation.status);
+        CHECK(answer.observation.status == map::membership_status::resolved);
+        CHECK(counted::peak_bytes() - before < 512 * 1024);
+    }
+
+    TEST_CASE("a view compiles a room's rings once") {
+        map_space_tests::prepared_fixture fixture(6);
+        open_scope(fixture);
+        const map::membership_cold_view cold(fixture.view);
+        const khaoz::fp::FpScope fp;
+        REQUIRE(!cold.prisms().empty());
+        const auto& first = cold.prism_rings(fp, *cold.prisms().front());
+        const auto before = counted::scalar_allocations();
+        const auto& again = cold.prism_rings(fp, *cold.prisms().front());
+        CHECK(counted::scalar_allocations() == before);
+        CHECK(&again == &first);
+    }
+
+    TEST_CASE("a warm question over a shared context takes no memory") {
+        struct scene {
+            int seed;
+            const char* fault;
+        };
+        for (const auto [seed, fault] : {scene{2, ""}, scene{6, ""}, scene{6, "nested-room"}}) {
+            map_space_tests::prepared_fixture fixture(seed, fault);
+            open_scope(fixture);
+            const map::membership_cold_view cold(fixture.view);
+            const khaoz::fp::FpScope fp;
+            map::membership_cold_scratch scratch;
+            map::membership_cold_result single, column;
+            for (const auto at : {fixture.centres[0], fixture.portal_points[2]}) {
+                auto world = centre(fixture);
+                world.x = at.x;
+                world.z = at.z;
+                const auto frame = map::cold_presentation(fp, fixture.view.scope, world);
+                const auto first = map::query_cold_membership(cold, frame, world);
+                const auto whole = map::query_cold_membership(cold, frame, {}, {}, nullptr, true);
+                REQUIRE(first.prepared);
+                REQUIRE(whole.prepared);
+                const auto ask = [&] {
+                    map::query_cold_membership(cold, frame, world, {}, &*first.prepared, false, true, scratch, single);
+                    map::query_cold_membership(cold, frame, {}, {}, &*whole.prepared, true, false, scratch, column);
+                };
+                ask();
+                const auto before = counted::scalar_allocations();
+                ask();
+                const auto taken = counted::scalar_allocations() - before;
+                INFO("seed " << seed << " " << fault);
+                CHECK(taken == 0);
+                CHECK(single.observation.status == first.observation.status);
+                CHECK(single.observation.space == first.observation.space);
+                CHECK(column.observation.status == whole.observation.status);
+                CHECK(column.column.size() == whole.column.size());
+            }
+        }
+    }
+
+} // TEST_SUITE

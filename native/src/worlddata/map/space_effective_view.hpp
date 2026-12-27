@@ -74,6 +74,8 @@ struct effective_surface {
     ground_surface ground;
     std::optional<space_indoor_span> indoor;
     std::optional<space_pose> pose;
+    std::optional<std::string_view> paint_target{};
+    std::string_view semantic_digest{};
 };
 
 enum class space_acquire_status : std::uint8_t { complete, incomplete, capacity_exceeded, not_representable };

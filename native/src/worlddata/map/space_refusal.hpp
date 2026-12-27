@@ -17,6 +17,7 @@ enum class membership_status : std::uint8_t {
     not_representable,
     invalid,
     pose_not_built,
+    context_unprepared,
 };
 
 enum class space_refinement_status : std::uint8_t {

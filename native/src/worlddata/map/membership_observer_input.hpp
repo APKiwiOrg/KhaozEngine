@@ -32,6 +32,8 @@ class membership_observer_input {
     [[nodiscard]] int direction(const membership_part& part, bool upper) const noexcept;
     [[nodiscard]] bool ancestor(std::size_t ancestor, std::size_t child) const noexcept;
     [[nodiscard]] bool before_space(std::size_t a, std::size_t b) const noexcept { return a < b; }
+    // The preflight refused every parent cycle and broken link.
+    static void require_lineage(std::size_t) noexcept {}
     [[nodiscard]] std::size_t parent(std::size_t space) const noexcept;
     [[nodiscard]] std::size_t owner(std::size_t space) const noexcept;
     [[nodiscard]] std::size_t target(std::size_t space) const noexcept;

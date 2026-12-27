@@ -56,13 +56,20 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/json_value.cpp
     map/lattice_values.cpp
     map/map_root.cpp
+    map/membership_bound_context.cpp
     map/membership_bounds.cpp
     map/membership_cells.cpp
     map/membership_chain.cpp
+    map/membership_cold_geometry.cpp
+    map/membership_cold_input.cpp
+    map/membership_cold_query.cpp
+    map/membership_cold_view.cpp
+    map/membership_view_cache.cpp
     map/membership_coordinates.cpp
     map/membership_demands.cpp
     map/membership_observer.cpp
     map/membership_observer_input.cpp
+    map/membership_occupied.cpp
     map/membership_openings.cpp
     map/membership_patch_geometry.cpp
     map/membership_polygon.cpp
@@ -100,7 +107,9 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/root_surfaces.cpp
     map/root_table.cpp
     map/string_enum.cpp
+    map/support_reach.cpp
     map/support_recipe_block.cpp
+    map/support_selection.cpp
     map/water_block.cpp
     map/water_block_write.cpp
     map/surface_manifest_overlap.cpp
@@ -226,8 +235,9 @@ set_property(SOURCE map/exact_affine.cpp map/exact_geometry.cpp map/exact_interv
     map/wide_rational_float.cpp map/ground_compile.cpp map/ground_lattice.cpp map/ground_legacy.cpp
     map/ground_query.cpp map/ground_vertices.cpp map/map_root.cpp map/water_block.cpp
     map/membership_patch_geometry.cpp map/membership_preflight.cpp map/membership_prepared_view.cpp
-    map/membership_observer.cpp map/plant_ground.cpp map/plant_normals.cpp
+    map/plant_ground.cpp map/plant_normals.cpp
     map/plant_paint.cpp map/plant_raster.cpp map/plant_scan.cpp
+    map/membership_observer.cpp map/membership_cold_query.cpp map/membership_bound_context.cpp map/support_selection.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"
@@ -348,6 +358,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_geometry.cpp map/exact_interv
     "${PROJECT_SOURCE_DIR}/tests/measure_tiles_channels.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_root.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_water.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_intervals.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_bounded.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp" "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
@@ -505,6 +516,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapGround 7 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapSpaces 4 --test-suite=map_spaces)
     khaoz_add_doctest(worlddata.MapPlants 3 --test-suite=map_plants)
+    khaoz_add_doctest(worlddata.MapSupport 1 --test-suite=map_support)
     khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
@@ -514,14 +526,15 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapGround
-        worlddata.MapSpaces worlddata.MapPlants PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+        worlddata.MapSpaces worlddata.MapPlants worlddata.MapSupport PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv ground-cases.tsv ground-groups.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
             root-grammar.txt root-groups.tsv root-rows.tsv root-skips.tsv
             space-primitive-cases.tsv space-primitive-groups.tsv space-prepared-cases.tsv space-prepared-groups.tsv
             space-prepared-refusals.tsv space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
             plant-scan-cases.tsv plant-scan-groups.tsv
-            plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv)
+            plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv
+            space-cold-cases.tsv space-cold-groups.tsv space-cold-scopes.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
@@ -677,6 +690,11 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_root_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_water_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_water_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_patch_rich.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_case.cpp" "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_row.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_frames.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_json_damage.cpp" "${PROJECT_SOURCE_DIR}/tests/map_page_rich.cpp")
     target_include_directories(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_tiles_allocation_tests PRIVATE
@@ -703,6 +721,8 @@ if(BUILD_TESTING)
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
+    khaoz_add_doctest(worlddata.MapSpaceAllocations 6 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_space_allocations)
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")

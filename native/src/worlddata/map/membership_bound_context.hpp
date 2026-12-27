@@ -1,0 +1,86 @@
+#pragma once
+
+#include "membership_cells.hpp"
+#include "space_lower_cell.hpp"
+
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <variant>
+#include <vector>
+
+namespace khaoz::worlddata::map {
+
+struct membership_cold_failure {
+    membership_status status;
+    std::optional<space_refusal> reason;
+};
+
+struct membership_bound_request {
+    membership_cell_demand cell;
+    std::optional<record_ref> opening;
+};
+
+struct membership_context_bound {
+    std::optional<membership_bound_request> request;
+    std::optional<space_legacy_tag> legacy;
+};
+
+struct membership_context_limits {
+    std::size_t patches;
+    std::size_t faces;
+};
+
+using membership_patch_validation = std::vector<std::optional<validated_ground>>;
+
+class membership_bound_context {
+  public:
+    [[nodiscard]] static std::variant<membership_bound_context, membership_cold_failure>
+    prepare(const map_effective_view& view, std::span<const membership_bound_request> requests,
+            membership_context_limits limits, membership_patch_validation validated = {});
+
+    [[nodiscard]] const map_effective_view& view() const noexcept { return *view_; }
+    [[nodiscard]] const validated_ground* validated(std::size_t read) const noexcept;
+    [[nodiscard]] const ground_shape_view* physical(membership_cell_demand cell) const noexcept;
+    [[nodiscard]] const membership_prepared_triangles* opening(record_ref ref,
+                                                               membership_cell_demand cell) const noexcept;
+
+  private:
+    struct patch {
+        cell_mask mask;
+        std::optional<ground_shape> shape;
+    };
+
+    struct opening_plane {
+        record_ref ref;
+        membership_cell_demand cell;
+        membership_prepared_triangles triangles;
+    };
+
+    const map_effective_view* view_ = nullptr;
+    membership_patch_validation validated_;
+    std::vector<patch> patches_;
+    std::vector<opening_plane> openings_;
+};
+
+[[nodiscard]] std::variant<std::size_t, membership_cold_failure>
+validate_membership_patch(const map_effective_view& view, patch_key_view key, membership_patch_validation& validated,
+                          std::size_t limit, std::string_view operation);
+
+/// The distinct demands of one point, kept by the caller so that counting them again takes no memory.
+struct membership_face_tally {
+    std::vector<membership_cell_demand> cells;
+    std::vector<membership_bound_request> openings;
+    membership_patch_validation unheld;
+};
+
+/// Counts the faces one point's own context would hold, from the patches a shared context has already checked.
+[[nodiscard]] std::optional<membership_cold_failure>
+count_membership_point_faces(const membership_bound_context& context, std::span<const membership_bound_request> demands,
+                             std::size_t max_faces, membership_face_tally& tally);
+
+[[nodiscard]] membership_cold_failure unprepared_membership(const map_effective_view& view, membership_cell_demand cell,
+                                                            std::string_view operation,
+                                                            std::optional<record_ref> opening = {}) noexcept;
+
+} // namespace khaoz::worlddata::map

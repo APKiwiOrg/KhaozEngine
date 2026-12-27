@@ -5,8 +5,10 @@ worlddata.MapRefusals
 worlddata.MapGround
 worlddata.MapSpaces
 worlddata.MapPlants
+worlddata.MapSupport
 worlddata.MapPatch
 worlddata.MapMemory
+worlddata.MapSpaceAllocations
 worlddata.MapPages
 worlddata.MapRoot
 worlddata.MapRootAllocations

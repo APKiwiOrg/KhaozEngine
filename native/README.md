@@ -3567,6 +3567,17 @@ ancestor pruning. Observation keeps the acquired witness and exact observer poin
 The first two seeded scenes and the nine directed scenes have readable rows. The scope fixture supplies
 the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` refreshes these files.
 
+The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
+physical cell and opening once and can serve repeated queries against the same acquisition. The raw
+column preserves portal order and carved room intervals. Support inspects all captured floors, groups
+reachable spaces through incident apertures, and applies the height, normal, seam and current-face rules.
+
+`space-cold-groups.tsv` compares the cold point, raw column, reused context and support against the
+managed entries. The trace includes exact bounds, fragment and boundary digests, candidate order,
+height and normal bits, and the first aperture used to reach a support owner. `worlddata.MapSupport`
+replays the trace. Refresh it with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`.
+
+
 
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original

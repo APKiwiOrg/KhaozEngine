@@ -308,6 +308,7 @@ if(BUILD_TESTING)
                     models/geometry-placement.glb models/geometry-quantized.glb models/geometry-unused-node.glb
                     models/geometry-vec3-tangents.glb
                     skin-arm-fused.txt skin-sse-fused.txt skin-sse-plain.txt
+                    skin-models/clips-pointer-missing.glb skin-models/clips-pointer.glb skin-models/skin-sparse-binds.glb
                     skin-models/clips.glb skin-models/skeleton-17.glb skin-models/skeleton-300.glb
                     skin-models/skeleton-40.glb skin-models/skeleton-fallback.glb skin-models/skeleton-heap.glb
                     skin-models/skeleton-reflection.glb skin-models/skeleton-small-scales.glb

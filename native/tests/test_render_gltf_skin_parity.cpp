@@ -152,8 +152,13 @@ std::string skin_facts(const loaded_document& document, work_count baseline, run
         REQUIRE(error.record().reason == refusal_reason::no_skinned_mesh);
         out += "attachment none\n";
     }
-    auto clip_work = baseline;
-    out += clip_rows(read_animations(document, clip_work));
+    try {
+        auto work = baseline;
+        out += clip_rows(read_animations(document, work));
+    } catch (const refused& error) {
+        REQUIRE(error.record().reason == refusal_reason::index_out_of_range);
+        out += "clips NodeOutOfRange\n";
+    }
 
     append_result(out, "rigid-source", baseline, [&](auto& work) {
         coverage_source record;
@@ -237,7 +242,7 @@ TEST_SUITE("RenderGltfSkinParity") {
              std::filesystem::directory_iterator(std::filesystem::path{fixture_root} / "skin-models"))
             if (entry.is_regular_file() && entry.path().extension() == ".glb")
                 models.insert("skin-models/" + entry.path().filename().generic_string());
-        REQUIRE(models.size() == 14);
+        REQUIRE(models.size() == 17);
         for (const auto& arithmetic : arithmetic_forms)
             compare_skins(arithmetic, fixture_root, "built ", models);
     }

@@ -87,12 +87,18 @@ constexpr std::array<refusal_reason, 42> rows_elsewhere{
     refusal_reason::node_scale_not_finite,
     refusal_reason::morph_weights_without_mesh,
     refusal_reason::inverse_binds_view_target,
+    // skin_budget: SkinBudgetChargesEachPrimitiveEvenWithOneSharedAccessor
     refusal_reason::vertices_over_budget,
+    // skin_budget: AnimationBudgetChargesEveryUseOfASharedSamplerAcrossClips
     refusal_reason::keys_over_budget,
+    // skinned: SkinAdmissionRefusesMissingSkinAndJointLimitBeforeJointIndices
     refusal_reason::no_skinned_mesh,
     refusal_reason::skin_joint_limit,
+    // skinned: JointChecksUseTheFirstMeshSkinAndReportTheFirstBadVertex
     refusal_reason::skin_joint_index,
+    // animations: SparseQuaternionRefusalIdentifiesItsSamplerAndAccessor
     refusal_reason::animation_sparse_rotation,
+    // coverage: SkinnedCoverageRefusesDistinctSkinReferencesOnEligibleMeshes
     refusal_reason::incompatible_skin,
 };
 constexpr std::size_t least_cases = 20'000;

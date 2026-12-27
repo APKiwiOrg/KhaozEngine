@@ -2303,7 +2303,8 @@ It refuses, among others:
 - JSON that is not strict (comments, trailing commas, invalid UTF-8, a member name twice), a required extension it does
   not know, an extension object missing from `extensionsUsed`, and a primitive or morph target without an attribute.
 - A view, accessor or sparse part that does not fit its bytes, a stride or alignment the format forbids, and an element
-  outside its accessor's `min` or `max`.
+  outside its accessor's `min` or `max`. An accessor offset has only to be a multiple of its component size. SharpGLTF
+  asks for four in the typed arrays it opens, so it refuses some files that this reader reads.
 - A normal or tangent further than 0.00674 from unit length, a node rotation further than 0.00769, skin weights that do
   not sum to one, a joint or vertex index past its table, a node with two parents, a cycle and a node transform that
   cannot be decomposed.
@@ -2349,14 +2350,15 @@ first skin's skeleton without decoding geometry or applying the draw joint cap. 
 and follows the managed depth sort, including its ordering of ties. Rest poses decompose the local matrix. A
 decomposition failure retains the translation and uses identity rotation and unit scale.
 
-`read_animations` returns one clip per animation. Tracks use the file's logical node indices in first channel order.
-A `KHR_animation_pointer` path under `/nodes/` names a node like a `node` member does and counts as a channel. Its
+`read_animations` returns one clip per animation. Tracks use the file's logical node indices in first channel order. A
+`KHR_animation_pointer` path under `/nodes/` names a node like a `node` member does and counts as a channel. Its
 number is read as `int.Parse` reads it. A pointer to a node that the file does not have loads, and only
-`read_animations` refuses it, with `index_out_of_range`.
-A later channel for the same node and property replaces the earlier one, while both contribute to the duration.
-Morph and other non-pose channels alone produce no track. Clip arrays hold the original times and values, with
-cubic tangents discarded and only step channels marked as step. The duration is the maximum of the last time of
-each contributing channel and zero. A channel's presence is independent of its key count.
+`read_animations` refuses it, with `index_out_of_range`. A later channel for the same node and property replaces the
+earlier one, while both contribute to the duration. A rotation sampler over a sparse accessor is refused with
+`animation_sparse_rotation`, as SharpGLTF cannot read one. Morph and other non-pose channels alone produce no track.
+Clip arrays hold the original times and values, with cubic tangents discarded and only step channels marked as step.
+The duration is the maximum of the last time of each contributing channel and zero. A channel's presence is
+independent of its key count.
 
 Material part calls can also return a coverage source record. Each primitive use gives its mesh, ordinal in the mesh,
 node or unplaced marker, part, element range and triangle range. For rigid parts, each surviving corner records its
@@ -2380,12 +2382,12 @@ tangents from sums accumulated in triangle order. Probing uses a per-process see
 with a refusal after 256 probes for a single lookup or insertion.
 
 `render.Cpu.GltfDamage` answers more than 20,000 damaged copies of two models built from a constant seed, reads all
-that each accepted one reaches, and passes it to all four geometry and named-node calls under the address and
-undefined behaviour sanitizers.
-`render.Cpu.GltfMemory` fails every allocation in turn. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels`
-compare the reader with lists written through SharpGLTF, described in
-[`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md). The repository case takes the checkout from
-`KHAOZ_REPOSITORY_ROOT`, by default the one it was built from, and skips when no model is there.
+that each accepted one reaches, and passes it to the geometry, named-node, skin and clip calls under the address and
+undefined behaviour sanitizers. `render.Cpu.GltfMemory` fails every allocation in turn, of the load and of the skin,
+clip and coverage calls. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels` compare the reader with lists
+written through SharpGLTF, described in [`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md). The
+repository case takes the checkout from `KHAOZ_REPOSITORY_ROOT`, by default the one it was built from, and skips when
+no model is there.
 `render.Cpu.GltfGeometryParity` compares the built models with managed geometry and named-node bits across all three
 arithmetic forms. `render.Cpu.GltfGeometryRepositoryModels` checks all 24 repository models once any is present.
 It reports a skip when the root has none. Hosted checks require it to pass.

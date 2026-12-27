@@ -28,6 +28,9 @@
 #include <sanitizer/asan_interface.h>
 #endif
 
+// Clang's Linux standard library headers omit the sized overload unless the compiler uses it for delete expressions.
+void operator delete(void* pointer, std::size_t size) noexcept;
+
 namespace {
 
 namespace test = khaoz::test;
@@ -109,7 +112,8 @@ struct memory_terms {
         constexpr std::size_t patch_byte = 128 + 32;
         constexpr std::size_t patch = 8'192;
         // A directory page is held by the manifest index, its ordered copy, its lookup and the result.
-        constexpr std::size_t page = 8 * sizeof(directory_page_ref) + 4 * 2 * 65;
+        constexpr std::size_t page_hash = 65;
+        constexpr std::size_t page = 8 * (sizeof(directory_page_ref) + page_hash);
         constexpr std::size_t copied = growth * sizeof(std::pair<std::string, json_value>) +
                                        2 * sizeof(form_writer::member) + 2 * sizeof(std::string);
         constexpr std::size_t text_copies = 4;

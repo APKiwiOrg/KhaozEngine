@@ -72,12 +72,18 @@ std::string comment_after_comma(std::string text, std::uint32_t pick) {
     return text;
 }
 
-std::string damaged_bytes(std::string text, std::uint32_t op, std::uint32_t pick, std::uint32_t with) {
+struct byte_damage {
+    std::uint32_t operation;
+    std::uint32_t position;
+    std::uint32_t replacement;
+};
+
+std::string damaged_bytes(std::string text, const byte_damage& change) {
     if (text.empty())
         return text;
-    const auto at = static_cast<std::size_t>(pick % static_cast<std::uint32_t>(text.size()));
-    const char letter = alphabet[with % alphabet.size()];
-    switch (op) {
+    const auto at = static_cast<std::size_t>(change.position % static_cast<std::uint32_t>(text.size()));
+    const char letter = alphabet[change.replacement % alphabet.size()];
+    switch (change.operation) {
     case 6:
         return text.erase(at, 1);
     case 7:
@@ -197,11 +203,6 @@ grammar_case grammar::make(std::uint32_t index, std::string_view form, bool dama
     nodes_.clear();
     targets_.clear();
     const auto root = expand(form);
-    struct byte_damage {
-        std::uint32_t op;
-        std::uint32_t at;
-        std::uint32_t with;
-    };
     std::vector<byte_damage> bytes;
     std::string group = "valid";
     if (damaged) {
@@ -226,7 +227,7 @@ grammar_case grammar::make(std::uint32_t index, std::string_view form, bool dama
     if (!damaged && next() % 4 == 0)
         text = comment_after_comma(std::move(text), next());
     for (const auto& change : bytes)
-        text = damaged_bytes(std::move(text), change.op, change.at, change.with);
+        text = damaged_bytes(std::move(text), change);
     return {std::move(text), std::move(group)};
 }
 

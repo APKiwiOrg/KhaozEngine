@@ -115,7 +115,7 @@ class trace_differences {
         REQUIRE(differences_.is_open());
     }
 
-    void compare(const std::string& group, std::string_view row, std::string_view input) {
+    void compare(const std::string& group, std::string_view row, const map_root_trace::grammar_case& input) {
         if (!expected_.is_open())
             return;
         REQUIRE(static_cast<bool>(std::getline(expected_, expected_row_)));
@@ -124,7 +124,7 @@ class trace_differences {
 
         differences_ << group << '\t' << expected_row_ << '\t' << row.substr(row.find('\t') + 1) << '\t';
         constexpr std::string_view hex = "0123456789abcdef";
-        for (const auto byte : input) {
+        for (const auto byte : input.bytes) {
             const auto value = static_cast<unsigned char>(byte);
             differences_.put(hex[value >> 4U]);
             differences_.put(hex[value & 15U]);
@@ -201,12 +201,13 @@ TEST_CASE("the support recipe block reads an enum as C# does") {
 TEST_CASE("every hand-written root has C#'s answer") {
     const auto cases = lines_of("root-cases.tsv");
     const auto answers = lines_of("root-answers.tsv");
+    REQUIRE_FALSE(answers.empty());
     REQUIRE(cases.size() == answers.size() + 1);
     for (std::size_t i = 0; i < answers.size(); ++i) {
         const auto& line = cases[i + 1];
         const auto name_end = line.find('\t');
         const auto form_end = line.find('\t', name_end + 1);
-        const auto name = line.substr(0, name_end);
+        const auto name = std::string_view(line).substr(0, name_end);
         const auto form = line.substr(name_end + 1, form_end - name_end - 1);
         CAPTURE(name);
         // A game that registers a feature of its own names the engine's four too.
@@ -214,8 +215,9 @@ TEST_CASE("every hand-written root has C#'s answer") {
         const auto types =
             form == "custom" ? std::span<const std::string_view>(custom) : std::span<const std::string_view>();
         const auto read_as = form == "manifest" ? root_form::manifest : root_form::document;
-        const auto row = map_root_trace::answer(expanded(line.substr(form_end + 1)), read_as, types);
-        CHECK(name + '\t' + row == answers[i]);
+        std::string row(name);
+        row.append(1, '\t').append(map_root_trace::answer(expanded(line.substr(form_end + 1)), read_as, types));
+        CHECK(row == answers[i]);
     }
 }
 
@@ -244,18 +246,21 @@ TEST_CASE("generated roots answer as C# does") {
         const std::string_view form = manifest ? "manifest" : "document";
         const auto made = grammar.make(index, form, damaged);
         const auto answer = map_root_trace::answer(made.bytes, manifest ? root_form::manifest : root_form::document);
-        const auto name = std::string(form) + '/' + made.group;
+        std::string name(form);
+        name.append(1, '/').append(made.group);
         auto& group = groups[name];
         ++group.count;
         if (answer.starts_with('D'))
             ++group.accepted;
         if (group.answers.size() < answers_kept)
             group.answers.insert(answer);
-        const auto row = std::to_string(index) + '\t' + answer + '\n';
+        const auto seed = std::to_string(index);
+        std::string row = seed;
+        row.append(1, '\t').append(answer).push_back('\n');
         group.hash.append(std::as_bytes(std::span(row)));
-        differences.compare(name, std::string_view(row).substr(0, row.size() - 1), made.bytes);
+        differences.compare(name, std::string_view(row).substr(0, row.size() - 1), made);
         if (index % row_step == 0)
-            rows.push_back(std::to_string(index) + '\t' + name + '\t' + answer);
+            rows.emplace_back(seed).append(1, '\t').append(name).append(1, '\t').append(answer);
     }
     differences.finish();
 
@@ -271,8 +276,15 @@ TEST_CASE("generated roots answer as C# does") {
             digest.push_back(hex[std::to_integer<unsigned>(byte) >> 4U]);
             digest.push_back(hex[std::to_integer<unsigned>(byte) & 15U]);
         }
-        summary.push_back(name + '\t' + std::to_string(group.count) + '\t' + std::to_string(group.accepted) + '\t' +
-                          std::to_string(group.answers.size()) + '\t' + digest);
+        summary.emplace_back(name)
+            .append(1, '\t')
+            .append(std::to_string(group.count))
+            .append(1, '\t')
+            .append(std::to_string(group.accepted))
+            .append(1, '\t')
+            .append(std::to_string(group.answers.size()))
+            .append(1, '\t')
+            .append(digest);
     }
     CHECK(joined(summary) == joined(lines_of("root-groups.tsv")));
 }

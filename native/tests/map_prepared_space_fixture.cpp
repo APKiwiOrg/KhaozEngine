@@ -15,6 +15,13 @@
 namespace map_space_tests {
 namespace {
 
+// The fixture changes values in storage that it made itself.
+template <typename T> T* writable(const T* values) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    return const_cast<T*>(values);
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 std::unique_ptr<map::patch_storage> patch_of(map::patch_key_view key, int column, int row, int height, bool legacy,
                                              bool opening, std::size_t input_size = 4096) {
     auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), input_size);
@@ -38,8 +45,8 @@ std::unique_ptr<map::patch_storage> patch_of(map::patch_key_view key, int column
 // Lone cells with every edge split in 64 pass the face limit of one patch. One cell is refused on a native surface.
 std::unique_ptr<map::patch_storage> crowded_patch(map::patch_key_view key, int bad) {
     constexpr int width = 40, depth = 16, count = width * depth;
-    auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), std::size_t{1} << 20);
-    auto* heights = storage->allocate<std::int32_t>((width + 1) * (depth + 1));
+    auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), std::size_t{1} << 20U);
+    auto* heights = storage->allocate<std::int32_t>(std::size_t{width + 1} * std::size_t{depth + 1});
     std::fill_n(heights, (width + 1) * (depth + 1), 0);
     auto* cells = storage->allocate<map::surface_cell>(count);
     auto* edges = storage->allocate<map::edge_subdivision>(std::size_t{4} * count);
@@ -50,13 +57,13 @@ std::unique_ptr<map::patch_storage> crowded_patch(map::patch_key_view key, int b
         cells[i] = {1, 0, 0, 0, static_cast<std::uint8_t>(i == bad ? 8 : 0), 0};
         if ((i % width + i / width) % 2 != 0)
             continue;
-        presence[i / 64] |= std::uint64_t{1} << (i % 64);
+        presence[i / 64] |= std::uint64_t{1} << static_cast<unsigned>(i % 64);
         for (int edge = 0; edge < 4; ++edge)
             edges[listed++] = {i % width, i / width, static_cast<std::uint8_t>(edge), 64};
     }
     storage->view = {key,
                      {0, 0, width, depth},
-                     {heights, std::size_t{(width + 1) * (depth + 1)}},
+                     {heights, std::size_t{width + 1} * std::size_t{depth + 1}},
                      {cells, std::size_t{count}},
                      {presence, std::size_t{count / 64}},
                      {},
@@ -106,21 +113,21 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                     index % 2 == 0 ? map::row_direction::positive_z : map::row_direction::negative_z}};
     const map::patch_key_view floor_key{"floor", x, z}, ceiling_key{"ceiling", x, z};
     const bool crowded = fault == "far-footprints";
-    auto floor = patch_of(floor_key, column, row, 30 + drift, legacy, false, crowded ? std::size_t{1} << 20 : 4096);
+    auto floor = patch_of(floor_key, column, row, 30 + drift, legacy, false, crowded ? std::size_t{1} << 20U : 4096);
     if (fault == "floor-hole")
-        *const_cast<std::uint64_t*>(floor->view.presence.data()) = 62;
+        *writable<std::uint64_t>(floor->view.presence.data()) = 62;
     const auto flatten = [](map::patch_storage& patch, int height) {
-        std::fill_n(const_cast<std::int32_t*>(patch.view.heights.data()), 12, height);
+        std::fill_n(writable<std::int32_t>(patch.view.heights.data()), 12, height);
     };
     if (wide)
         flatten(*floor, 30);
     if (fault == "equal-floor")
-        std::fill_n(const_cast<std::int32_t*>(floor->view.heights.data()), 12, 100);
+        std::fill_n(writable<std::int32_t>(floor->view.heights.data()), 12, 100);
     auto ceiling = patch_of(ceiling_key, column, row, 320 + drift, false, opening && fault != "present-opening");
     if (wide)
         flatten(*ceiling, 320);
     if (face_miss)
-        std::fill_n(const_cast<map::surface_cell*>(ceiling->view.cells.data()), 6, map::surface_cell{});
+        std::fill_n(writable<map::surface_cell>(ceiling->view.cells.data()), 6, map::surface_cell{});
     const auto floor_ref = [floor_key](std::string_view id) { return map::record_ref{id, floor_key}; };
     const auto ceiling_ref = [ceiling_key](std::string_view id) { return map::record_ref{id, ceiling_key}; };
     const auto cave = floor_ref("a-cave"), outside = floor_ref("c-outside"), room_ref = floor_ref("d-room"),

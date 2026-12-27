@@ -19,6 +19,7 @@ class bounded_exact {
     };
 
     static face_result face(const exact_point& a, const exact_point& b, const exact_point& c, exact_xz point,
+                            // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
                             int outside, std::uint64_t height_unit_denominator) noexcept {
         axis x, z;
         if (!differences({a.x, b.x, c.x, point.x}, x) || !differences({a.z, b.z, c.z, point.z}, z))
@@ -59,6 +60,7 @@ class bounded_exact {
     }
 
     static bool affine(const std::array<std::int64_t, 4>& c, exact_xz point, bool include_denominator,
+                       // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
                        int128& numerator, int128& denominator) noexcept {
         const auto xn = point.x.numerator(), xd = point.x.denominator();
         const auto zn = point.z.numerator(), zd = point.z.denominator();
@@ -138,7 +140,7 @@ class bounded_exact {
             const auto shift = common - exponent[i];
             if (absolute != 0 && bits(absolute) + shift > coordinate_bits)
                 return false;
-            const auto scaled_abs = static_cast<std::int64_t>(absolute << shift);
+            const auto scaled_abs = static_cast<std::int64_t>(absolute << static_cast<unsigned>(shift));
             scaled[i] = values[i].sign() < 0 ? -scaled_abs : scaled_abs;
         }
         out.b = scaled[1] - scaled[0];

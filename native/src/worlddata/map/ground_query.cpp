@@ -120,7 +120,8 @@ lattice_line line_of(exact_value coordinate, lattice_unit unit, bool negate, int
         const auto numerator = magnitude(coordinate.numerator());
         const auto denominator = static_cast<std::uint64_t>(coordinate.denominator());
         const bool binary = std::has_single_bit(denominator);
-        const auto quotient = binary ? numerator >> std::countr_zero(denominator) : numerator / denominator;
+        const auto quotient =
+            binary ? numerator >> static_cast<unsigned>(std::countr_zero(denominator)) : numerator / denominator;
         const auto remainder = binary ? numerator & (denominator - 1) : numerator % denominator;
         return lattice_offset({uint128::from(quotient), uint128::from(remainder)}, (coordinate.sign() < 0) != negate,
                               origin);

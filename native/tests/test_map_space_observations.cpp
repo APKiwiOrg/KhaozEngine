@@ -147,29 +147,23 @@ TEST_SUITE("map_spaces") {
                 seed = extra_seeds[at];
                 fault = extra_faults[at];
             }
-            std::optional<map::space_query_limits> limits;
             const bool allowance = scenario >= seeds + 9 && scenario < seeds + 14;
-            if ((scenario >= 67 && scenario <= 70) || allowance || fault == "deep-rooms")
-                limits.emplace();
-            switch (scenario) {
-            case 67:
-                limits->candidate_patches = 0;
-                break;
-            case 68:
-                limits->inspected_faces = 0;
-                break;
-            case 69:
-                limits->record_reads = 0;
-                break;
-            case 70:
-                limits->inspected_faces = 3;
-                break;
-            default:
-                if (fault == "deep-rooms")
-                    limits->record_depth = 0;
-                else if (allowance)
-                    limits->inspected_faces = 4 + 2 * (scenario - seeds - 9);
-                break;
+            std::optional<map::space_query_limits> limits;
+            if ((scenario >= 67 && scenario <= 70) || allowance || fault == "deep-rooms") {
+                map::space_query_limits wanted;
+                if (scenario == 67)
+                    wanted.candidate_patches = 0;
+                else if (scenario == 68)
+                    wanted.inspected_faces = 0;
+                else if (scenario == 69)
+                    wanted.record_reads = 0;
+                else if (scenario == 70)
+                    wanted.inspected_faces = 3;
+                else if (fault == "deep-rooms")
+                    wanted.record_depth = 0;
+                else
+                    wanted.inspected_faces = 4 + 2 * (scenario - seeds - 9);
+                limits = wanted;
             }
             map_space_tests::prepared_fixture fixture(seed, fault, limits);
             const auto fields = load_scope(scopes);
@@ -392,8 +386,9 @@ TEST_SUITE("map_support") {
                 scenario < cold_seeds ? "" : extra_faults[static_cast<std::size_t>(scenario - cold_seeds)];
             std::optional<map::space_query_limits> limits;
             if (fault == "deep-rooms") {
-                limits.emplace();
-                limits->record_depth = 0;
+                map::space_query_limits wanted;
+                wanted.record_depth = 0;
+                limits = wanted;
             }
             auto& scene = *scenes.emplace_back(std::make_unique<kept_scene>(seed, fault, limits));
             auto& fixture = scene.fixture;

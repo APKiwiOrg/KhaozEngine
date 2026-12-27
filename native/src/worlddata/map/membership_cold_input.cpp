@@ -1,5 +1,6 @@
 #include "membership_cold_input.hpp"
 
+#include "filled.hpp"
 #include "membership_chain.hpp"
 #include "membership_patch_geometry.hpp"
 #include "space_geometry.hpp"
@@ -13,9 +14,9 @@ namespace {
 
 using enum membership_status;
 using enum refusal_reason;
-constexpr membership_cold_failure missing{missing_geometry, {}};
-constexpr membership_cold_failure precision{not_representable, {}};
-constexpr membership_cold_failure posed{pose_not_built, {}};
+const membership_cold_failure missing{missing_geometry, {}};
+const membership_cold_failure precision{not_representable, {}};
+const membership_cold_failure posed{pose_not_built, {}};
 
 bool same_bound(const bound_ref& a, const bound_ref& b) noexcept {
     return a.kind == b.kind && a.surface_id == b.surface_id &&
@@ -70,7 +71,7 @@ bound_result plan_bound(const map_effective_view& view, const topology_record& r
         if (!bound.surface_id && opening == nullptr)
             return bound_field(row, footprint, lower ? "Lower.SurfaceId" : "Upper.SurfaceId");
         space_refusal error{reference_missing};
-        error.detail.surface_id(opening == nullptr ? *bound.surface_id : opening->patch.surface_id);
+        error.detail.surface_id(opening == nullptr ? filled(bound.surface_id) : opening->patch.surface_id);
         return membership_cold_failure{missing_geometry, error};
     }
     const auto found_cell = cold_cell(*surface, point);
@@ -158,8 +159,9 @@ chain_result demand_chain(const fp::FpScope& fp, const map_effective_view& view,
             if (error->status == membership_prepare_status::not_representable)
                 return precision;
             space_refusal detail{patch_unavailable};
-            detail.detail.record_id(row->id).patch(*chain.source_patch);
-            detail.patch_status = view.patch(*chain.source_patch).status;
+            const auto& source = filled(chain.source_patch);
+            detail.detail.record_id(row->id).patch(source);
+            detail.patch_status = view.patch(source).status;
             return membership_cold_failure{missing_geometry, detail};
         }
         const auto& demand = std::get<membership_chain_demand>(demand_result);
@@ -240,7 +242,7 @@ membership_incidence cold_portal_incident(const fp::FpScope& fp, const map_effec
         const auto b = cold_vertex(view, portal.interval[i]);
         if (const auto* failure = std::get_if<membership_cold_failure>(&b))
             return *failure;
-        if (on_segment(fp, point, std::get<exact_xz>(a), std::get<exact_xz>(b)))
+        if (on_segment(fp, point, *std::get_if<exact_xz>(&a), *std::get_if<exact_xz>(&b)))
             return true;
     }
     return false;
@@ -334,7 +336,11 @@ std::optional<membership_cold_failure> plan_cold_membership(const fp::FpScope& f
         const auto slot = slot_cell(cell.x, cell.z);
         const auto local = patch_coordinates(patch, slot);
         if (!patch_has_cell(patch, local) ||
-            (patch.cells[static_cast<std::size_t>(local.z * patch.rectangle.width + local.x)].flags & 2U) == 0)
+            (patch
+                 .cells[static_cast<std::size_t>(local.z) * static_cast<std::size_t>(patch.rectangle.width) +
+                        static_cast<std::size_t>(local.x)]
+                 .flags &
+             2U) == 0)
             continue;
         const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
         result.demands.push_back({{read, slot}, {}});

@@ -1,5 +1,6 @@
 #include "membership_observer_input.hpp"
 
+#include "filled.hpp"
 #include "ground_query.hpp"
 #include "membership_patch_geometry.hpp"
 #include "space_geometry.hpp"
@@ -27,6 +28,7 @@ std::size_t membership_observer_input::target(std::size_t space) const noexcept 
     return spaces_[space].alias == no_space ? space : spaces_[space].alias;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 bool membership_observer_input::ancestor(std::size_t ancestor, std::size_t child_space) const noexcept {
     for (auto index = parent(child_space); index != no_space; index = parent(index))
         if (owner(index) == ancestor)
@@ -49,7 +51,7 @@ exact_status membership_observer_input::height(const membership_bound_plan& boun
             return exact_status::overflow;
         return exact_value::from_single(sampled.metres, result.emplace());
     }
-    const auto& shape = scene_.cells().patch(cell.demand.read).physical->data();
+    const auto& shape = filled(scene_.cells().patch(cell.demand.read).physical).data();
     face_height first;
     const auto sampled = ground_cell_heights(shape, cell.demand.slot, point_, {&first, 1});
     if (sampled.count != 0) {
@@ -144,7 +146,7 @@ int membership_observer_input::direction(const membership_part& part, bool upper
     if (source.cell == no_membership_cell)
         return 0;
     const auto& cell = scene_.cells().rows()[source.cell];
-    const auto& shape = scene_.cells().patch(cell.demand.read).physical->data();
+    const auto& shape = filled(scene_.cells().patch(cell.demand.read).physical).data();
     const auto& rect = shape.rectangle;
     const auto slot = cell.demand.slot;
     const auto offset = static_cast<std::size_t>((slot / 64 - rect.min_z) * rect.width + slot % 64 - rect.min_x);

@@ -1,5 +1,6 @@
 #include "membership_observer.hpp"
 #include "common/fp_scope.hpp"
+#include "filled.hpp"
 
 #include "membership_observer_input.hpp"
 #include "space_geometry.hpp"
@@ -221,7 +222,7 @@ membership_status membership_observer::check_spans(const fp::FpScope& fp, std::s
         if (!surface.indoor)
             continue;
         auto ancestor = space;
-        while (ancestor != no_space && spaces[ancestor].record->id != surface.indoor->parent_space.id)
+        while (ancestor != no_space && spaces[ancestor].record->id != filled(surface.indoor).parent_space.id)
             ancestor = spaces[ancestor].parent;
         if (ancestor == no_space)
             continue;

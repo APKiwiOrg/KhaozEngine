@@ -40,10 +40,12 @@ struct membership_selection {
 class membership_point_work {
   public:
     /// A prepared view knows the room its parts need. A cold question starts from its candidates and grows.
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     membership_point_work(std::size_t parts, std::size_t prisms, bool grows = false)
         : raw(parts), included(parts), cuts(parts), visits(prisms), removed(parts), grows_(grows) {}
 
     /// Makes room for one question, keeping what an earlier one needed.
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     void reserve(std::size_t parts, std::size_t prisms) {
         if (parts > raw.size())
             resize(parts);
@@ -228,6 +230,7 @@ template <typename Input> class membership_point_kernel {
         return input_.carve(part, floor, ceiling, low_cut, high_cut);
     }
 
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     [[nodiscard]] bool add_prism(std::size_t prism, std::size_t depth) {
         auto& visit = work_.visits[prism];
         if (visit == 2)
@@ -255,6 +258,7 @@ template <typename Input> class membership_point_kernel {
         return true;
     }
 
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     [[nodiscard]] bool clip_prism(std::size_t prism, std::size_t parent) {
         bool parent_found = false;
         const auto count = raw_;

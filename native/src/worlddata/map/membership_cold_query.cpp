@@ -1,5 +1,6 @@
 #include "membership_cold_query.hpp"
 #include "common/fp_scope.hpp"
+#include "filled.hpp"
 
 #include "map_text.hpp"
 #include "membership_cold_geometry.hpp"
@@ -17,10 +18,10 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using enum membership_status;
-constexpr membership_cold_failure missing{missing_geometry, {}};
-constexpr membership_cold_failure precision{not_representable, {}};
-constexpr membership_cold_failure capacity{capacity_exceeded, {}};
-constexpr membership_cold_failure posed{pose_not_built, {}};
+const membership_cold_failure missing{missing_geometry, {}};
+const membership_cold_failure precision{not_representable, {}};
+const membership_cold_failure capacity{capacity_exceeded, {}};
+const membership_cold_failure posed{pose_not_built, {}};
 
 bool beyond(std::size_t value, std::int32_t limit) noexcept {
     return limit < 0 || value > static_cast<std::size_t>(limit);
@@ -71,6 +72,7 @@ class cold_kernel_input {
 
     bool before_space(std::size_t a, std::size_t b) const noexcept { return a < b; }
 
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     bool ancestor(std::size_t ancestor_id, std::size_t child_space) const {
         const auto chain = get_chain(child_space, space_link::parent);
         for (const auto* record : std::span{chain}.subspan(1))
@@ -355,7 +357,7 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
 
     const auto& view = input.indexed();
     for (const auto* surface : input.indoor_surfaces()) {
-        const auto& indoor = *surface->indoor;
+        const auto& indoor = filled(surface->indoor);
         if (std::ranges::none_of(chain, [&](const auto* record) { return record->id == indoor.parent_space.id; }))
             continue;
         static_cast<void>(cold_value(cold_record(view, indoor.parent_space, "MapSpaceDoc")));
@@ -375,7 +377,11 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
         const auto slot = slot_cell(cell.x, cell.z);
         const auto local = patch_coordinates(patch, slot);
         if (!patch_has_cell(patch, local) ||
-            (patch.cells[static_cast<std::size_t>(local.z * patch.rectangle.width + local.x)].flags & 2U) == 0)
+            (patch
+                 .cells[static_cast<std::size_t>(local.z) * static_cast<std::size_t>(patch.rectangle.width) +
+                        static_cast<std::size_t>(local.x)]
+                 .flags &
+             2U) == 0)
             continue;
         const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
         const membership_context_bound bound{membership_bound_request{{read, slot}, {}}, {}};
@@ -442,10 +448,11 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
         const membership_part* previous = nullptr;
         exact_value cursor = item.lower;
         bool unbounded_cut = false;
+        const auto upper = item.upper;
         for (const auto* cut : cuts) {
             if (cut->upper && *cut->upper <= cursor)
                 continue;
-            if (item.upper && cut->lower >= *item.upper)
+            if (upper && cut->lower >= *upper)
                 break;
             if (cursor < cut->lower)
                 append(adapter.carve(item, cursor, cut->lower, previous, cut));
@@ -456,7 +463,7 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
             cursor = *cut->upper;
             previous = cut;
         }
-        if (!unbounded_cut && (!item.upper || cursor < *item.upper))
+        if (!unbounded_cut && (!upper || cursor < *upper))
             append(adapter.carve(item, cursor, item.upper, previous, nullptr));
     }
     out.column.resize(count);
@@ -562,7 +569,7 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
             if (const auto failure = count_membership_point_faces(*shared, plan.demands, remaining, scratch.tally))
                 throw *failure;
         }
-        const auto& context = shared == nullptr ? *into.prepared : *shared;
+        const auto& context = shared == nullptr ? filled(into.prepared) : *shared;
         into.context_available = true;
         scratch.work.reserve(std::max<std::size_t>(1, plan.candidates.size() + input.prisms().size()),
                              input.prisms().size());

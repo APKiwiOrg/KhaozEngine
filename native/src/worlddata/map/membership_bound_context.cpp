@@ -1,5 +1,6 @@
 #include "membership_bound_context.hpp"
 #include "common/fp_scope.hpp"
+#include "filled.hpp"
 
 #include "membership_patch_geometry.hpp"
 #include "space_links.hpp"
@@ -15,9 +16,9 @@ namespace {
 
 using enum membership_status;
 using enum refusal_reason;
-constexpr membership_cold_failure capacity{capacity_exceeded, {}};
-constexpr membership_cold_failure precision{not_representable, {}};
-constexpr membership_cold_failure posed{pose_not_built, {}};
+const membership_cold_failure capacity{capacity_exceeded, {}};
+const membership_cold_failure precision{not_representable, {}};
+const membership_cold_failure posed{pose_not_built, {}};
 
 bool same_ref(record_ref a, record_ref b) noexcept { return a.anchor == b.anchor && a.id == b.id; }
 
@@ -67,9 +68,10 @@ std::variant<std::size_t, membership_cold_failure> opening_count(const validated
     const auto location = opening_cell(input, slot);
     if (const auto* failure = std::get_if<membership_cold_failure>(&location))
         return *failure;
-    const auto cell = std::get<patch_cell>(location);
+    const auto cell = *std::get_if<patch_cell>(&location);
     const auto& patch = input.patch();
-    const auto& value = patch.cells[static_cast<std::size_t>(cell.z * patch.rectangle.width + cell.x)];
+    const auto& value = patch.cells[static_cast<std::size_t>(cell.z) * static_cast<std::size_t>(patch.rectangle.width) +
+                                    static_cast<std::size_t>(cell.x)];
     const auto split = split_sw_ne(heights_of(patch, cell.x, cell.z), {value.cut, value.rotation, value.topology});
     if (const auto* error = std::get_if<refusal>(&split))
         return with_reason(*error);
@@ -83,7 +85,7 @@ make_opening_parents(const fp::FpScope& fp, const validated_ground& input, std::
     const auto location = opening_cell(input, slot);
     if (const auto* failure = std::get_if<membership_cold_failure>(&location))
         return *failure;
-    const auto local = std::get<patch_cell>(location);
+    const auto local = *std::get_if<patch_cell>(&location);
     const auto anchor = submission_anchor_of(input);
     if (!std::holds_alternative<submission_anchor>(anchor))
         return precision;
@@ -195,7 +197,7 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
             validate_membership_patch(view, key, result.validated_, limits.patches, "PrepareBounds");
         if (const auto* failure = std::get_if<membership_cold_failure>(&patch_result))
             return *failure;
-        const auto& patch = *result.validated_[cell.read];
+        const auto& patch = filled(result.validated_[cell.read]);
         auto& mask = result.patches_[cell.read].mask;
         const auto physical_faces =
             mask.contains(cell.slot) ? 0U : static_cast<std::size_t>(count_cell_faces(patch, cell.slot));
@@ -232,7 +234,7 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
         auto& patch = result.patches_[i];
         if (!std::ranges::any_of(patch.mask.rows, [](auto row) { return row != 0; }))
             continue;
-        auto shape = compile_ground(*result.validated_[i], {patch.mask});
+        auto shape = compile_ground(filled(result.validated_[i]), {patch.mask});
         if (const auto* error = std::get_if<refusal>(&shape))
             return with_reason(*error);
         patch.shape.emplace(std::get<ground_shape>(std::move(shape)));
@@ -243,7 +245,7 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
     });
     result.openings_.reserve(opening_requests.size());
     for (const auto& request : opening_requests) {
-        auto plane = build_plane(fp, *result.validated_[request.cell.read], request.cell.slot);
+        auto plane = build_plane(fp, filled(result.validated_[request.cell.read]), request.cell.slot);
         if (const auto* failure = std::get_if<membership_cold_failure>(&plane))
             return *failure;
         result.openings_.push_back(
@@ -255,7 +257,10 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
 }
 
 const validated_ground* membership_bound_context::validated(std::size_t read) const noexcept {
-    return read < validated_.size() && validated_[read] ? &*validated_[read] : nullptr;
+    if (read >= validated_.size())
+        return nullptr;
+    const auto& slot = validated_[read];
+    return slot ? &*slot : nullptr;
 }
 
 const ground_shape_view* membership_bound_context::physical(membership_cell_demand cell) const noexcept {
@@ -298,7 +303,7 @@ std::optional<membership_cold_failure> count_membership_point_faces(const member
                                                            view.reads.size(), "WithinPointFaces");
             if (const auto* failure = std::get_if<membership_cold_failure>(&checked))
                 return *failure;
-            patch = &*tally.unheld[cell.read];
+            patch = &filled(tally.unheld[cell.read]);
         }
         if (fresh_cell) {
             total += static_cast<std::size_t>(count_cell_faces(*patch, cell.slot));

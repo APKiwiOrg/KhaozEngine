@@ -1,6 +1,7 @@
 #include "common/fp_scope.hpp"
 #include "counted_allocations.hpp"
 #include "map_prepared_space_fixture.hpp"
+#include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"
 #include "worlddata/map/membership_cold_query.hpp"
 
@@ -40,15 +41,15 @@ TEST_SUITE("map_space_allocations") {
             map::query_cold_membership(cold, map::cold_presentation(fp, fixture.view.scope, world), world);
         REQUIRE(first.prepared);
         map::membership_cold_plan plan;
-        REQUIRE(!map::plan_cold_membership(fp, cold, {world.x, world.z}, {}, &*first.prepared, plan));
+        REQUIRE(!map::plan_cold_membership(fp, cold, {world.x, world.z}, {}, &map::filled(first.prepared), plan));
         const auto& demands = plan.demands;
         REQUIRE(!demands.empty());
         map::membership_face_tally tally;
-        CHECK(!map::count_membership_point_faces(*first.prepared, demands, 4096, tally));
+        CHECK(!map::count_membership_point_faces(map::filled(first.prepared), demands, 4096, tally));
         const auto before = counted::scalar_allocations();
-        CHECK(!map::count_membership_point_faces(*first.prepared, demands, 4096, tally));
+        CHECK(!map::count_membership_point_faces(map::filled(first.prepared), demands, 4096, tally));
         CHECK(counted::scalar_allocations() == before);
-        CHECK(map::count_membership_point_faces(*first.prepared, demands, 0, tally).has_value());
+        CHECK(map::count_membership_point_faces(map::filled(first.prepared), demands, 0, tally).has_value());
     }
 
     TEST_CASE("planning a question over a shared context takes no memory once the plan is warm") {
@@ -62,10 +63,10 @@ TEST_SUITE("map_space_allocations") {
         REQUIRE(first.prepared);
         const map::exact_xz portal = fixture.portal_points[2];
         map::membership_cold_plan plan;
-        REQUIRE(!map::plan_cold_membership(fp, cold, portal, {}, &*first.prepared, plan));
+        REQUIRE(!map::plan_cold_membership(fp, cold, portal, {}, &map::filled(first.prepared), plan));
         REQUIRE(!plan.chains.empty());
         const auto before = counted::scalar_allocations();
-        REQUIRE(!map::plan_cold_membership(fp, cold, portal, {}, &*first.prepared, plan));
+        REQUIRE(!map::plan_cold_membership(fp, cold, portal, {}, &map::filled(first.prepared), plan));
         CHECK(counted::scalar_allocations() == before);
     }
 
@@ -93,7 +94,7 @@ TEST_SUITE("map_space_allocations") {
         REQUIRE(first.prepared);
         counted::reset_peak_bytes();
         const auto before = counted::live_bytes();
-        const auto answer = map::query_cold_membership(cold, frame, world, {}, &*first.prepared);
+        const auto answer = map::query_cold_membership(cold, frame, world, {}, &map::filled(first.prepared));
         CHECK(answer.observation.status == first.observation.status);
         CHECK(answer.observation.status == map::membership_status::resolved);
         CHECK(counted::peak_bytes() - before < 512 * 1024);
@@ -136,8 +137,10 @@ TEST_SUITE("map_space_allocations") {
                 REQUIRE(first.prepared);
                 REQUIRE(whole.prepared);
                 const auto ask = [&] {
-                    map::query_cold_membership(cold, frame, world, {}, &*first.prepared, false, true, scratch, single);
-                    map::query_cold_membership(cold, frame, {}, {}, &*whole.prepared, true, false, scratch, column);
+                    map::query_cold_membership(cold, frame, world, {}, &map::filled(first.prepared), false, true,
+                                               scratch, single);
+                    map::query_cold_membership(cold, frame, {}, {}, &map::filled(whole.prepared), true, false, scratch,
+                                               column);
                 };
                 ask();
                 const auto before = counted::scalar_allocations();

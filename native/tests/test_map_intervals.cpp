@@ -12,6 +12,10 @@
 
 namespace {
 
+constexpr std::int64_t power_of_two(int exponent) {
+    return static_cast<std::int64_t>(std::uint64_t{1} << static_cast<unsigned>(exponent));
+}
+
 using khaoz::worlddata::map::exact_interval;
 using khaoz::worlddata::map::exact_status;
 using khaoz::worlddata::map::exact_value;
@@ -46,7 +50,7 @@ exact_interval reference_multiply(exact_interval left, exact_interval right) noe
 
 exact_interval reference_integer(std::int64_t value) noexcept {
     const auto rounded = static_cast<double>(value);
-    constexpr auto exact_limit = std::int64_t{1} << 53U;
+    constexpr auto exact_limit = power_of_two(53);
     if (value >= -exact_limit && value <= exact_limit)
         return {rounded, rounded};
     if (rounded == 0x1p63)
@@ -103,7 +107,7 @@ TEST_CASE("interval endpoints retain their bits at floating-point boundaries" * 
         }
     }
 
-    constexpr auto first_inexact = (std::int64_t{1} << 53U) + 1;
+    constexpr auto first_inexact = (power_of_two(53)) + 1;
     constexpr std::array numerators{std::int64_t{0}, first_inexact, -first_inexact,
                                     std::numeric_limits<std::int64_t>::min(), std::numeric_limits<std::int64_t>::max()};
     for (const auto numerator : numerators) {

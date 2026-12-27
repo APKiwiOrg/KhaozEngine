@@ -40,7 +40,7 @@ membership_bound_plan classify_bound(const map_effective_view& view, const topol
                                      const topology_record* opening, std::size_t rank,
                                      const membership_cell_product& cell,
                                      std::span<const membership_opening> openings) noexcept {
-    const auto& footprint = std::get<space_footprint>(row.value);
+    const auto& footprint = *std::get_if<space_footprint>(&row.value);
     const bool lower = same_bound(footprint.lower, bound);
     membership_bound_plan plan;
     plan.cell = rank;
@@ -160,7 +160,7 @@ const membership_bound_plan& membership_bound_table::plan(const map_effective_vi
 }
 
 bool membership_footprint::contains(const map_effective_view& view, exact_xz point) const noexcept {
-    const auto& footprint = std::get<space_footprint>(record->value);
+    const auto& footprint = *std::get_if<space_footprint>(&record->value);
     const auto slot = footprint_cell(view, footprint, point);
     if (const auto* result = std::get_if<std::optional<std::int32_t>>(&slot))
         return result->has_value();

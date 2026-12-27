@@ -121,8 +121,8 @@ const prism_polygon_result& membership_view_cache::prism_rings(const fp::FpScope
     if (!slot.made.load(std::memory_order_acquire)) {
         const std::scoped_lock lock(guard_);
         if (!slot.made.load(std::memory_order_relaxed)) {
-            slot.rings =
-                prepare_prism_rings(scope, std::get<prism_domain>(record.value).footprint, 64 * 1024 * 1024, true);
+            slot.rings = prepare_prism_rings(scope, std::get<prism_domain>(record.value).footprint,
+                                             std::size_t{64} * 1024 * 1024, true);
             slot.made.store(true, std::memory_order_release);
         }
     }

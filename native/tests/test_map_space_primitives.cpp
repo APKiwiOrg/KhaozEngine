@@ -80,8 +80,9 @@ struct grid {
     int flip = 1;
 
     exact_xz point(int u, int v) const {
-        return {fraction(x * 8LL + u * unit, 8), fraction(z * 8LL + v * unit * flip, 8)};
+        return {fraction(x * 8LL + std::int64_t{u} * unit, 8), fraction(z * 8LL + std::int64_t{v} * unit * flip, 8)};
     }
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     map::exact_point vertex(int u, int v, int y) const {
         const auto p = point(u, v);
         return {p.x, fraction(y, 3), p.z};

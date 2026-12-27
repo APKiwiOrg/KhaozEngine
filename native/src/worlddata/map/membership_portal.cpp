@@ -1,5 +1,6 @@
 #include "membership_portal.hpp"
 
+#include "filled.hpp"
 #include "membership_chain.hpp"
 #include "membership_patch_geometry.hpp"
 #include "space_geometry.hpp"
@@ -57,7 +58,7 @@ portal_point authored_point(const map_effective_view& view, const lattice_vertex
 
 portal_point source_point(const map_effective_view& view, record_ref reference, const boundary_chain& chain,
                           const chain_vertex& vertex, const membership_patch_geometry& geometry) {
-    if (vertex.vertex.surface_id != chain.source_patch->surface_id)
+    if (vertex.vertex.surface_id != filled(chain.source_patch).surface_id)
         return unresolved_chain(reference);
     const auto demands = membership_chain_cells(view, chain, {&vertex, 1});
     if (const auto* failure = std::get_if<membership_prepare_failure>(&demands))

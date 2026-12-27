@@ -199,7 +199,7 @@ support_outcome select_support(const membership_cold_view& input, const support_
                 if (intersections.size() >= static_cast<std::size_t>(view.scope.limits.support_intersections)) {
                     space_refusal reason{refusal_reason::work_capacity_exceeded};
                     reason.detail.budget("MaxSupportIntersections")
-                        .actual_count(static_cast<std::int64_t>(intersections.size() + 1))
+                        .actual_count(static_cast<std::int64_t>(intersections.size()) + 1)
                         .limit(view.scope.limits.support_intersections);
                     return fail(capacity_exceeded, reason);
                 }

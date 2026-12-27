@@ -1,6 +1,7 @@
 #include "common/fp_scope.hpp"
 #include "map_prepared_space_fixture.hpp"
 #include "map_trace_environment.hpp"
+#include "worlddata/map/filled.hpp"
 
 #include "map_ground_trace.hpp"
 #include "worlddata/map/ground_query.hpp"
@@ -52,7 +53,8 @@ std::optional<map::exact_value> height(const khaoz::fp::FpScope& scope, const ma
     }
     map::face_height answer;
     const auto& patch = scene.cells().patch(cell.demand.read);
-    const auto found = map::ground_cell_heights(patch.physical->data(), cell.demand.slot, point, {&answer, 1});
+    const auto found =
+        map::ground_cell_heights(map::filled(patch.physical).data(), cell.demand.slot, point, {&answer, 1});
     return found.count == 0 ? std::nullopt : std::optional{answer.height};
 }
 
@@ -80,9 +82,9 @@ void record_trace(int seed, std::string_view fault, const auto& emit) {
     REQUIRE(failure == nullptr);
     const auto& scene = std::get<map::membership_prepared_view>(built);
     const auto indexed = scene.indexed_view();
-    const auto record_index = map::membership_record_index::build(view, 64 * 1024 * 1024);
+    const auto record_index = map::membership_record_index::build(view, std::size_t{64} * 1024 * 1024);
     const auto& input = std::get<map::membership_record_index>(record_index);
-    const auto plan = map::plan_membership_demands(indexed, input.witness_order(), 64 * 1024 * 1024);
+    const auto plan = map::plan_membership_demands(indexed, input.witness_order(), std::size_t{64} * 1024 * 1024);
     const auto& demand = std::get<map::membership_demands>(plan);
     emit("inventory:" + std::to_string(scene.cells().patch_count()) + ":" + std::to_string(demand.cells) + ":" +
          std::to_string(demand.associations) + ":" + std::to_string(scene.prism_vertices()));

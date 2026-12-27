@@ -97,11 +97,12 @@ membership_prepare_failure domain_failure(membership_prepare_status status, refu
 }
 
 membership_prepare_failure domain_budget(std::string_view budget, std::size_t actual, std::size_t limit) noexcept {
-    auto failure = domain_failure(capacity_exceeded, refusal_reason::work_capacity_exceeded, "Domain");
-    failure.reason->detail.budget(budget)
+    space_refusal detail{refusal_reason::work_capacity_exceeded};
+    detail.detail.field_path("Domain")
+        .budget(budget)
         .actual_count(static_cast<std::int64_t>(actual))
         .limit(static_cast<std::int64_t>(limit));
-    return failure;
+    return {capacity_exceeded, detail};
 }
 
 membership_rect edge_box(exact_xz a, exact_xz b) noexcept {
@@ -116,6 +117,7 @@ class ring_stab_index {
         nodes_.resize(2 * size_);
     }
 
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     void update(std::size_t low, std::size_t high, std::size_t item, bool add) {
         for (auto l = low + size_, r = high + size_ + 1; l < r; l /= 2, r /= 2) {
             if (l % 2 != 0)

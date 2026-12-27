@@ -39,32 +39,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
     internal readonly record struct VulkanTestError(string? Method, string Vuid);
 
-    /// <summary>
-    /// DECISION V-G3 and V-G5's PUMP: the sink every <c>VK_EXT_debug_utils</c> message lands in, rate limited,
-    /// with warning and error severities promoted, and <c>strict</c>'s latch. Driven by
-    /// <see cref="VulkanDebugMessenger"/>, which owns the native messenger and the CDECL callback, and never
-    /// created at all when <c>KE_VULKAN_VALIDATION</c> is off.
-    /// <para>
-    /// <b>IT LOGS AND NEVER THROWS, WHICH IS THE DECISION.</b> The incumbent's callback threw a managed exception
-    /// and called <c>Debugger.Break()</c> from inside a native driver callback. Unwinding a managed exception
-    /// through native driver frames is not a diagnostic: it is undefined behaviour that destroys the stack the
-    /// diagnostic was about, on a code path that only runs when something has already gone wrong.
-    /// <c>strict</c>'s throw is what that behaviour is FOR, and it happens at a controlled point through
-    /// <see cref="ThrowIfLatched"/> rather than inside the callback.
-    /// </para>
-    /// <para>
-    /// <b>PROMOTED TO WARN AND ERROR.</b> A validation warning is a real defect report, and burying it at INFO is
-    /// how a session with validation on produces nothing anybody reads. Error severity goes to ERROR, unlike the
-    /// Direct3D 11 pump which caps at WARN, and the difference is what the two layers mean: a Direct3D
-    /// debug-layer corruption message is frequently a driver's opinion about something benign, while a Vulkan
-    /// validation error is a spec violation with a VUID number attached.
-    /// </para>
-    /// <para>
-    /// <b>EVERYTHING HERE IS DEVICE-FREE</b>, over <see cref="VulkanValidationMessage"/> values, so the promotion,
-    /// the rate limit, the strict latch and the controlled throw all run on a machine with no Vulkan loader. The
-    /// native half is the messenger, which is the only part that cannot be tested off a driver.
-    /// </para>
-    /// </summary>
+    /// <summary>Takes every validation message. It logs and latches but never throws, because the driver's callback calls it.</summary>
     internal sealed class VulkanValidationPump
     {
         readonly VulkanValidationMode _mode;

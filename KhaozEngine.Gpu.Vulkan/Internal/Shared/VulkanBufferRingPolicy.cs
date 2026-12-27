@@ -2,41 +2,7 @@ using System;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
-    /// <summary>
-    /// WHICH BUFFERS ARE RING-BACKED, AND THE COMBINATION THAT IS REFUSED AT CREATION. Decision V-M7, section 9.2.
-    /// Two invariants, both adopted verbatim from the Direct3D 11 backend's U3 because the POLICY is identical even
-    /// where the mechanism is not.
-    ///
-    /// <para><b>FIRST: ONLY <see cref="GpuBufferUsage.UniformBuffer"/> USAGE IS RING-BACKED.</b> A storage buffer's
-    /// descriptor names the whole allocation, so it would address segment zero forever while a uniform read
-    /// addressed segment N. Nothing else is cut into segments at all.</para>
-    ///
-    /// <para><b>SECOND: A RING-BACKED BUFFER NEVER RECEIVES A NON-UNIFORM BINDING.</b> A buffer created
-    /// <c>UniformBuffer | StructuredBufferReadOnly</c>, with either read-write structured bit, or with the vertex,
-    /// index or indirect bits, throws HERE rather than rendering one frame's data as another's. Only the DYNAMIC
-    /// UNIFORM descriptor carries the per-frame base, as its <c>pDynamicOffsets</c> entry (V-D4). A vertex bind, an
-    /// index bind, an indirect argument read and a storage descriptor all address byte zero of the buffer, so each
-    /// of them would read the first segment while the uniform read read the current one. Nothing about that is an
-    /// error at run time: it is a frame of data being read as another frame's, with nothing thrown and nothing
-    /// logged.</para>
-    ///
-    /// <para><b>AND THAT MAKES IT A BACKEND-DIVERGENT CREATION FAILURE, WHICH IS THE PART THAT MATTERS MOST.</b>
-    /// The combination is legal on the seam and refused here. That divergence is DOCUMENTED (the package
-    /// README's ring section and <c>docs/USING-KHAOZENGINE.md</c>) rather than left for a consumer to discover,
-    /// which is V-M7's own emphasis.
-    /// The combination is vacuous in the engine today, so nothing legitimate reaches the throw, but it is
-    /// expressible on the seam and refusing it silently would be worse than refusing it loudly.</para>
-    ///
-    /// <para><b>THE HOOK ROW 9 CALLS.</b> Buffer creation is
-    /// <see href="https://github.com/APKiwiOrg/KhaozEngine/issues/519">row 9</see>'s
-    /// <c>IGpuResourceFactory.CreateBuffer</c>. This type is the check <see cref="VulkanBuffer"/>'s constructor
-    /// makes as its FIRST statement, before it allocates anything: <see cref="ForBuffer"/> either throws or
-    /// answers whether to build a <see cref="VulkanUniformRing"/> for the buffer and size the <c>VkBuffer</c> at
-    /// <see cref="VulkanRingStride.TotalBytesFor"/> instead of the caller's own size. It is a static function over
-    /// a flags word rather than a method on the factory precisely so it could be complete and tested one row
-    /// early.
-    /// </para>
-    /// </summary>
+    /// <summary>Which buffers have a segment per frame. A uniform buffer takes no other binding, which would read another frame's segment.</summary>
     internal static class VulkanBufferRingPolicy
     {
         /// <summary>The bits that describe HOW a buffer's bytes are bound, as opposed to where its memory lives.

@@ -167,12 +167,12 @@ internal sealed unsafe partial class CppGpuFactory
             case KHAOZ_GPU_REASON_PIPELINE_FEATURE:
                 throw Unsupported((khaoz_gpu_pipeline_field)refusal.binding switch
                 {
-                    KHAOZ_GPU_PIPELINE_FIELD_DEPTH_CLAMP => VulkanFeatureChain.DepthClamp,
-                    KHAOZ_GPU_PIPELINE_FIELD_INDEPENDENT_BLEND => VulkanFeatureChain.IndependentBlend,
+                    KHAOZ_GPU_PIPELINE_FIELD_DEPTH_CLAMP => "depthClamp",
+                    KHAOZ_GPU_PIPELINE_FIELD_INDEPENDENT_BLEND => "independentBlend",
                     KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT => "Multisampling",
                     KHAOZ_GPU_PIPELINE_FIELD_PORTABILITY_STRIDE => "minVertexInputBindingStrideAlignment",
                     KHAOZ_GPU_PIPELINE_FIELD_PORTABILITY_ATTRIBUTE => "vertexAttributeAccessBeyondStride",
-                    _ => VulkanFeatureChain.FillModeNonSolid,
+                    _ => "fillModeNonSolid",
                 });
         }
     }

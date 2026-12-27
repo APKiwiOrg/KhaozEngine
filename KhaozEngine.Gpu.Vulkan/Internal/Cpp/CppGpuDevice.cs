@@ -14,7 +14,7 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
 {
     ulong INativeGpuToken.NativeToken => Volatile.Read(ref _handle);
 
-    static readonly ILogger SurfaceLog = Log.For<VulkanPresentBoundary>();
+    static readonly ILogger SurfaceLog = Log.Get(VulkanSurfaceLoss.LoggerName);
 
     ulong _handle;
     Queue<ulong>? _deferredChildReleases;
@@ -297,7 +297,7 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_device_frame_boundary(Handle, &refusal), in refusal, nameof(Present));
         if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_SURFACE_LOST)
-            SurfaceLog.Error(VulkanPresentBoundary.SurfaceLostMessage(Marshal.PtrToStringUTF8((nint)refusal.driver_call)!));
+            SurfaceLog.Error(VulkanSurfaceLoss.Message(Marshal.PtrToStringUTF8((nint)refusal.driver_call)!));
         if (SwapchainFramebuffer is not null)
             _validation?.ThrowIfLatched(nameof(Present));
     }

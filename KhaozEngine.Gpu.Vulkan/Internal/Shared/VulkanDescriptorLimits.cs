@@ -3,36 +3,7 @@ using System.Globalization;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
-    /// <summary>
-    /// THE ONE DEVICE LIMIT DECISION V-D4 SPENDS, AND THE THIRD OF ITS FOUR DEFENCES (8.3).
-    ///
-    /// <para><b>WHAT IS KNOWN AND WHAT IS NOT.</b> <c>maxDescriptorSetUniformBuffersDynamic</c> has a Vulkan
-    /// REQUIRED MINIMUM of 8 across a whole pipeline layout, and required minimums are never lowered across core
-    /// versions, so 8 is a floor every conformant device clears. Beyond that floor NOTHING about real device
-    /// values is verifiable from this repository, so no claim is made here about what lavapipe, NVIDIA or AMD
-    /// report. Both design drafts asserted vendor-specific numbers and neither was checkable.</para>
-    ///
-    /// <para><b>THE FOUR DEFENCES, IN THE ORDER THEY FIRE.</b>
-    /// <list type="number">
-    /// <item>Only <see cref="GpuBufferUsage.UniformBuffer"/> buffers are ring-backed
-    /// (<see cref="VulkanBufferRingPolicy"/>), so a storage buffer never becomes dynamic and the count can only
-    /// ever be the uniform elements.</item>
-    /// <item>A DEVICE-FREE TEST computes the dynamic uniform descriptor count for every pipeline the shipped
-    /// renderers declare and asserts it stays at or under <see cref="SpecRequiredMinimum"/>, so a layout that
-    /// would break a minimum-spec device fails on the free Linux leg rather than on a player's machine. That is
-    /// the defence that matters, because it is the only one that fires before anybody runs anything.</item>
-    /// <item><see cref="RequirePipelineWithinLimit"/>, called at PIPELINE-LAYOUT creation
-    /// (<see cref="VulkanPipelineLayoutCache"/>), which refuses by name above the device's actual limit.</item>
-    /// <item><c>IsSupported()</c> reads the limit at probe time
-    /// (<see cref="VulkanDeviceRequirements.RequiredDynamicUniformBuffers"/>), so a machine below what the engine
-    /// needs answers false and falls back rather than throwing partway into a run.</item>
-    /// </list>
-    /// </para>
-    ///
-    /// <para><b>AND THE LIMIT IS BECOMING MEASURABLE (V-D7).</b> The CI <c>vulkaninfo</c> step drops
-    /// <c>--summary</c>, so the full <c>VkPhysicalDeviceLimits</c> block is dumped on every Vulkan run and the
-    /// next design resting on a device limit rests on a number somebody can read.</para>
-    /// </summary>
+    /// <summary>Checks a pipeline layout against the device limit that dynamic uniform buffers spend.</summary>
     internal static class VulkanDescriptorLimits
     {
         /// <summary>
@@ -42,12 +13,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// </summary>
         internal const uint SpecRequiredMinimum = VulkanDeviceRequirements.RequiredDynamicUniformBuffers;
 
-        /// <summary>
-        /// The limit to measure against: the device's own reported value, or <see cref="SpecRequiredMinimum"/>
-        /// when nothing was read. A zero is treated as "not read" rather than as "this device supports none",
-        /// which is the same reading <see cref="VulkanRingStride.AlignmentFor"/> gives an unread alignment: a
-        /// device reporting a genuine 0 fails the support probe long before a pipeline layout is created here.
-        /// </summary>
+        /// <summary>The reported limit, or <see cref="SpecRequiredMinimum"/> for a 0, which means that nothing was read.</summary>
         internal static uint EffectiveLimit(uint reportedLimit)
             => reportedLimit == 0 ? SpecRequiredMinimum : reportedLimit;
 

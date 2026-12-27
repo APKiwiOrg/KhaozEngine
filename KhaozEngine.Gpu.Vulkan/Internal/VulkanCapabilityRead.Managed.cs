@@ -35,21 +35,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// set into the shared capability value and derives the compatibility maximum from it.
     /// </para>
     /// </summary>
-    internal static class VulkanCapabilityRead
+    internal static partial class VulkanCapabilityRead
     {
-        /// <summary>
-        /// FALSE, and it is the one capability that flips every image. Vulkan's clip space really does point Y the
-        /// other way, and this backend answers false because it corrects for that at the source: the viewport it
-        /// emits on a framebuffer change carries NEGATIVE height (7.2, row 12), which puts the rendered image the
-        /// same way up as Direct3D's and leaves <c>GpuClip.Correct</c> as the identity. The incumbent answered
-        /// false for the same reason through Veldrid's own negative-height viewport, so this is a reproduction
-        /// rather than a divergence.
-        /// </summary>
-        internal const bool ClipSpaceYInverted = false;
-
-        /// <summary>Vulkan normalized device depth is [0, 1], not the legacy GL [-1, 1].</summary>
-        internal const bool DepthRangeZeroToOne = true;
-
         /// <summary>Every Vulkan implementation honours a sampler mip LOD bias: <c>mipLodBias</c> is a plain field
         /// of <c>VkSamplerCreateInfo</c> with no feature bit behind it, bounded only by the
         /// <c>maxSamplerLodBias</c> limit. There is no device to ask and no fallback to write.</summary>
@@ -71,35 +58,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <summary>One sample, which is how "no MSAA" is spelled everywhere in the seam, and the floor
         /// <see cref="VulkanMsaaLimit.Reduce"/> answers with for a mask carrying no recognised bit.</summary>
         internal const int NoMultisampling = 1;
-
-        /// <summary>
-        /// THE DEVICE NAME AS THE SEAM WANTS IT: exactly what the driver reported, or the empty string when it
-        /// reported nothing.
-        /// <para>
-        /// THIS IS NOT <see cref="VulkanDeviceFacts.DeviceName"/>, AND THE DIFFERENCE WAS A PARITY ONE. That one
-        /// is the LOGGABLE name and substitutes <c>"unnamed device 0x…"</c> for a driver that reports nothing,
-        /// because a rejection line naming an empty string is a line nobody can act on. The incumbent performed
-        /// no such substitution (Veldrid's Vulkan device reported <c>VkPhysicalDeviceProperties.deviceName</c>
-        /// read as a C string, and <c>VeldridMap.ReadCapabilities</c> turned a null into <c>""</c>), and
-        /// <see cref="GpuCapabilities.DeviceName"/> was compared string for string by the parity test, so
-        /// carrying the substituted name across the seam would have been a capability difference on exactly the
-        /// devices that report no name. The seam's own doc already says empty is what "the backend does not
-        /// report one" looks like.
-        /// </para>
-        /// <para>
-        /// NO WHITESPACE TRIM, for the reason the Direct3D 11 backend does not trim either: the incumbent did
-        /// not, and trimming on one path alone would have converted a cosmetic improvement into a parity failure
-        /// on every machine whose vendor pads its name. The NUL cut is defensive and expects to find nothing,
-        /// since the marshaller on both paths already stops at the first terminator.
-        /// </para>
-        /// </summary>
-        internal static string ReportedDeviceName(string? name)
-        {
-            if (string.IsNullOrEmpty(name)) return string.Empty;
-
-            int terminator = name.IndexOf('\0', StringComparison.Ordinal);
-            return terminator >= 0 ? name.Substring(0, terminator) : name;
-        }
 
         /// <summary>How many colour attachments one framebuffer and one pipeline may write at once: the smaller of
         /// the device's <c>maxColorAttachments</c> and <c>maxFragmentOutputAttachments</c>. The fragment shader writes

@@ -36,37 +36,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     }
 
     /// <summary>
-    /// The buffer usage bits, same shape and same reason as <see cref="VulkanImageUsage"/>.
-    /// </summary>
-    [Flags]
-    internal enum VulkanBufferBinding
-    {
-        /// <summary>Nothing.</summary>
-        None = 0,
-
-        /// <summary><c>VK_BUFFER_USAGE_TRANSFER_SRC_BIT</c>. On every buffer, matching the incumbent.</summary>
-        TransferSrc = 1 << 0,
-
-        /// <summary><c>VK_BUFFER_USAGE_TRANSFER_DST_BIT</c>. On every buffer, matching the incumbent.</summary>
-        TransferDst = 1 << 1,
-
-        /// <summary><c>VK_BUFFER_USAGE_VERTEX_BUFFER_BIT</c>.</summary>
-        Vertex = 1 << 2,
-
-        /// <summary><c>VK_BUFFER_USAGE_INDEX_BUFFER_BIT</c>.</summary>
-        Index = 1 << 3,
-
-        /// <summary><c>VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT</c>.</summary>
-        Uniform = 1 << 4,
-
-        /// <summary>The Vulkan storage-buffer bit shared by both structured buffer kinds.</summary>
-        Storage = 1 << 5,
-
-        /// <summary><c>VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT</c>.</summary>
-        Indirect = 1 << 6,
-    }
-
-    /// <summary>
     /// THE CANONICAL RESTING LAYOUT of decision V-F7, as the backend's own enum. Every texture is assigned one at
     /// CREATION from its usage bits, a command list assumes every texture is at rest when it starts, and
     /// <c>End</c> restores it. That is what makes lists composable in any submit order, which record-time layout
@@ -93,18 +62,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <summary><c>VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL</c>.</summary>
         DepthStencilAttachmentOptimal,
 
-        /// <summary>
-        /// <c>VK_IMAGE_LAYOUT_PRESENT_SRC_KHR</c>, which is NOT reachable from any usage combination and belongs
-        /// to exactly one kind of image: a SWAPCHAIN image (https://github.com/APKiwiOrg/KhaozEngine/issues/557).
-        /// Its resting layout is where the PRESENTATION ENGINE expects to find it, so a list that rendered into it
-        /// leaves it presentable at <c>End</c> and the present needs no submit of its own.
-        /// <para>
-        /// A TRANSITION OUT OF IT DISCARDS, which is V-F8's second permitted <c>UNDEFINED</c> site and the reason
-        /// this is a resting layout at all rather than a barrier the boundary records: an image handed to
-        /// <c>vkQueuePresentKHR</c> is next seen through an acquire, whose contents are undefined by
-        /// specification. See <see cref="VulkanLayoutTracker"/> for the rule and its one limitation.
-        /// </para>
-        /// </summary>
+        /// <summary><c>VK_IMAGE_LAYOUT_PRESENT_SRC_KHR</c>, only for a swapchain image. A transition out of it discards the contents.</summary>
         PresentSrcKhr,
     }
 
@@ -190,35 +148,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             => Cubemap ? logicalArrayLayers * 6 : logicalArrayLayers;
     }
 
-    /// <summary>
-    /// THE DERIVATION, and nothing else: seam usage bits in, image or buffer usage bits plus the eager view set
-    /// plus the resting layout out. Decisions V-M11 and V-F7, section 9.3.
-    ///
-    /// <para><b>EVERY VIEW IS CREATED AT RESOURCE CREATION, NONE AT A BIND AND NONE AT A DRAW (V-M11).</b> The
-    /// bound is real rather than optimistic because THE SEAM CANNOT EXPRESS ANYTHING ELSE: <c>CreateFramebuffer</c>
-    /// carries no mip or layer parameter, <c>ResolveTexture</c> is subresource 0 only, and per-face cubemap
-    /// rendering is not expressible. Widening any of those is a seam change, and a seam change is where the extra
-    /// view would be added.</para>
-    ///
-    /// <para><b>AND IT IS WORTH RESTATING IN A VULKAN SEAT, where <c>vkCreateImageView</c> looks cheap enough to do
-    /// at a bind.</b> All 25 <c>DEVICE_REMOVED</c> stacks in
-    /// https://github.com/APKiwiOrg/KhaozEngine/issues/423 surfaced inside the lazy view constructor on the DRAW
-    /// PATH, so lazy creation put an allocation on the hot path and put it on the exact path a broken device makes
-    /// fail. The enforcement is V-D2's shape rather than a counter: no view factory is reachable from the recording
-    /// type, asserted by the architecture test over the type graph, so a draw-time view is a compile error.</para>
-    ///
-    /// <para><b>THE RESTING LAYOUT IS A PROPERTY OF THE RESOURCE (V-F7), which is why it is decided here.</b>
-    /// Sampled wins outright, then storage, then the attachment reading. A texture that is BOTH a render target and
-    /// sampled rests in <c>SHADER_READ_ONLY_OPTIMAL</c>, which is the whole post chain, and a list that renders
-    /// into it transitions and restores. <see cref="VulkanLayoutTracker"/> consumes this, and
-    /// <see cref="VulkanTrackedImage"/> carries it.</para>
-    ///
-    /// <para><b>TRANSFER SOURCE AND DESTINATION ARE ON EVERY IMAGE AND EVERY BUFFER</b>, reproduced from the
-    /// incumbent (<c>VkFormats.VdToVkTextureUsage</c> opens with both, and <c>VkBuffer</c>'s constructor opens with
-    /// both). It is what makes a readback, an upload, a creation-time clear and a mip blit legal on any resource
-    /// without the seam having to declare an intention it does not have a word for.</para>
-    /// </summary>
-    internal static class VulkanViewPolicy
+    /// <summary>Derives image usage, the views made at creation and the resting layout from the usage bits of the seam.</summary>
+    internal static partial class VulkanViewPolicy
     {
         /// <summary>
         /// The eager view set, image usage and resting layout for a texture with <paramref name="usage"/>.
@@ -278,57 +209,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 image,
                 RestingLayoutFor(sampled, storage, renderTarget, depthStencil),
                 Cubemap: (usage & GpuTextureUsage.Cubemap) != 0);
-        }
-
-        /// <summary>
-        /// The buffer usage bits for <paramref name="usage"/>, reproduced from the incumbent's <c>VkBuffer</c>
-        /// constructor.
-        /// <para>
-        /// THE RING COMBINATION IS NOT REFUSED HERE. <see cref="VulkanBufferRingPolicy.ForBuffer"/> owns that
-        /// refusal and is the factory's FIRST statement, so this function is reached only for a usage that has
-        /// already been accepted. Two throws for one rule is how the two drift apart.
-        /// </para>
-        /// </summary>
-        internal static VulkanBufferBinding ForBuffer(GpuBufferUsage usage)
-        {
-            // TransferSrc | TransferDst on EVERY buffer, matching the incumbent, and load-bearing on both ends: a
-            // staged upload copies INTO one and a readback copies OUT of one, and the seam declares neither.
-            VulkanBufferBinding binding = VulkanBufferBinding.TransferSrc | VulkanBufferBinding.TransferDst;
-
-            // A STAGING BUFFER TAKES THE TRANSFER BITS AND NOTHING ELSE. It is CPU-mapped and never bound, so a
-            // binding bit on it would describe a use it cannot have. The incumbent reached the same set by the
-            // longer road of testing each bit against a usage that carries none of them.
-            if ((usage & GpuBufferUsage.Staging) != 0) return binding;
-
-            if ((usage & GpuBufferUsage.VertexBuffer) != 0) binding |= VulkanBufferBinding.Vertex;
-            if ((usage & GpuBufferUsage.IndexBuffer) != 0) binding |= VulkanBufferBinding.Index;
-            if ((usage & GpuBufferUsage.UniformBuffer) != 0) binding |= VulkanBufferBinding.Uniform;
-            if ((usage & (GpuBufferUsage.StructuredBufferReadOnly | GpuBufferUsage.StructuredBufferReadWrite)) != 0)
-                binding |= VulkanBufferBinding.Storage;
-            if ((usage & GpuBufferUsage.IndirectBuffer) != 0) binding |= VulkanBufferBinding.Indirect;
-
-            return binding;
-        }
-
-        /// <summary>
-        /// Which memory ladder a buffer of <paramref name="usage"/> allocates from (section 9.1). A staging buffer
-        /// is READBACK, because the seam's only documented use for one is
-        /// <see cref="IGpuDevice.Map(IGpuBuffer,GpuMapMode)"/> after a copy, and readback is the one rung that
-        /// prefers a CACHED type and makes row 6's invalidate real code. A ring-backed uniform buffer is RING,
-        /// which has no fallback at all (V-M4). Everything else is device-local.
-        /// <para>
-        /// <see cref="GpuBufferUsage.Dynamic"/> deliberately does NOT make a buffer host-visible here, which is one
-        /// place this backend differs from the incumbent. On the incumbent a dynamic buffer is host-visible so its
-        /// <c>Map</c> can write it, and the only dynamic buffers the engine creates are uniform buffers, which are
-        /// RING-BACKED here and host-visible for a better reason. A dynamic vertex buffer would be written through
-        /// the staging arena like any other, which costs a copy and buys the device-local read.
-        /// </para>
-        /// </summary>
-        internal static VulkanMemoryUsage MemoryFor(GpuBufferUsage usage)
-        {
-            if ((usage & GpuBufferUsage.Staging) != 0) return VulkanMemoryUsage.Readback;
-            if (VulkanBufferRingPolicy.IsRingBacked(usage)) return VulkanMemoryUsage.Ring;
-            return VulkanMemoryUsage.DeviceLocal;
         }
 
         // V-F7's ladder, in the one order the design states it: sampled, then storage, then the attachment

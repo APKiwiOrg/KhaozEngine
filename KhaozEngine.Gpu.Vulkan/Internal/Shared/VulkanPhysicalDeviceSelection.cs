@@ -30,9 +30,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         Cpu = 6,
     }
 
-    /// <summary><c>VkPhysicalDeviceType</c> as the selection policy needs to see it, with its own spelling so the
-    /// policy names no Silk.NET type and runs under <c>dotnet test</c> on a machine with no loader. The same
-    /// split <see cref="VulkanDeviceFacts"/> takes for the probe, for the same reason.</summary>
+    /// <summary><c>VkPhysicalDeviceType</c> without a Silk.NET type, so the choice is tested with no loader.</summary>
     internal enum VulkanPhysicalDeviceClass
     {
         /// <summary><c>VK_PHYSICAL_DEVICE_TYPE_OTHER</c>, and what an unrecognized value maps to.</summary>

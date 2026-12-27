@@ -3,13 +3,8 @@ using Silk.NET.Vulkan;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal;
 
-internal sealed unsafe class VulkanGlobalEntryPoints
+internal sealed unsafe partial class VulkanGlobalEntryPoints
 {
-    internal const string BootstrapName = "vkGetInstanceProcAddr";
-    internal const string EnumerateLayersName = "vkEnumerateInstanceLayerProperties";
-    internal const string CreateInstanceName = "vkCreateInstance";
-    internal const string EnumerateExtensionsName = "vkEnumerateInstanceExtensionProperties";
-
     readonly delegate* unmanaged<InstanceCreateInfo*, AllocationCallbacks*, Instance*, Result> _create;
     readonly delegate* unmanaged<byte*, uint*, ExtensionProperties*, Result> _enumerateExtensions;
 
@@ -39,9 +34,6 @@ internal sealed unsafe class VulkanGlobalEntryPoints
         return true;
     }
 
-    internal static VulkanMissingRequirement MissingEntryPoint(string name)
-        => new(VulkanBackendCreationRefusal.MachineUnsupported, $"the Vulkan loader does not expose {name}");
-
     internal Result CreateInstance(in InstanceCreateInfo info, out Instance instance)
     {
         instance = default;
@@ -57,7 +49,7 @@ internal sealed unsafe class VulkanGlobalEntryPoints
     {
         var enumerate = (delegate* unmanaged<uint*, LayerProperties*, Result>)Resolve(vk, EnumerateLayersName);
         if (enumerate == null)
-            throw VulkanBackendProvider.ThisMachineCannot(MissingEntryPoint(EnumerateLayersName));
+            throw VulkanBackendCreationChecks.ThisMachineCannot(MissingEntryPoint(EnumerateLayersName));
         return enumerate;
     }
 }

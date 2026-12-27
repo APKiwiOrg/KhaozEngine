@@ -1,7 +1,6 @@
 #include "metal_window_fixture.hpp"
 
 #include "gpu/metal/cocoa_frame_drawable.hpp"
-#include "gpu/metal/window_retirement.hpp"
 #include "gpu/presentation/windowed_api.hpp"
 
 #import <Metal/Metal.h>

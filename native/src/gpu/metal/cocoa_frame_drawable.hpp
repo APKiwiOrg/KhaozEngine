@@ -1,15 +1,13 @@
 #pragma once
 
 #include "cocoa_attachment.hpp"
+#include "drawable_release.hpp"
 
 #include <Metal/Metal.hpp>
 
-#include <memory>
 #include <optional>
 
 namespace khaoz::metal {
-
-class drawable_release;
 
 struct cocoa_frame_policy {
     bool split{true};

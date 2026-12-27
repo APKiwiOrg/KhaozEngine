@@ -1,5 +1,4 @@
 #include "cocoa_frame_drawable.hpp"
-#include "window_retirement.hpp"
 
 #import <Metal/Metal.h>
 #import <objc/runtime.h>

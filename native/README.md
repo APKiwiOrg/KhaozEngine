@@ -496,8 +496,10 @@ timestamp is display evidence only. An acquired drawable with no scheduled prese
 after its writers complete. Close uses a bounded GPU wait and returns `WINDOW_CLOSE_INCONCLUSIVE`
 while retirement or mandatory cleanup remains pending. The refusal identifies the device, Cocoa
 kind and outstanding operation, with any previously latched Metal error in `driver_result`.
-Retry on AppKit main with the host alive. Successful cleanup restores only an engine-installed
-layer still owned by the device. A layer the host has removed or replaced stays under host control.
+Retry on AppKit main with the host alive. A window that stops presenting and stays on screen can keep its last
+drawables for good, so order it out before the retry. They then come back within milliseconds. Successful cleanup
+restores only an engine-installed layer still owned by the device. A layer the host has removed or replaced stays
+under host control.
 The attachment and lease are released on main. If there was a device
 fault, definitive teardown revokes the token before returning the original fault.
 
@@ -561,10 +563,9 @@ stays zero, and the Vulkan queue families and mode stay unavailable. A render re
 present-buffer completion and the drawable's presented callback are distinct observations. A callback
 reports its actual drawable ID and time.
 Earlier presents refuse the boundary with `WINDOW_QUEUE_BUSY` only while 64 of them have unfinished GPU work. A
-finished present stops counting even while its drawable is still alive. `CAMetalLayer` keeps every presented drawable until the
-window server reports it as shown, or until a present that comes more than a second after the last report, and then
-drops all of them. A window that shows nothing therefore holds about a second of drawables at any frame rate. Only
-close waits for them.
+finished present stops counting even while its drawable is still alive, because `CAMetalLayer` decides when a
+presented drawable goes. A new window can hold every drawable of its first two seconds at any frame rate, a later one
+holds a few. Only close waits for them.
 A recorded frame sequence stops being submit-eligible
 at the boundary, including when the boundary discards an acquired image with no accepted writer.
 

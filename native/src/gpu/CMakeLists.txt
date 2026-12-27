@@ -432,7 +432,8 @@ if(BUILD_TESTING)
             MetalPipelineCopiesItsWitnessAndBoundsDiagnosticEnumeration
             MetalRawAndBudgetedReadsNameTheSameFrozenHardwareSchema
             MetalSetupOnlyFlushRetiresThePreviousCompletedUpload
-            MetalAbandonsPendingTextureSetupOnDeviceDisposal MetalPendingTextureUploadSurvivesLateResourceRelease)
+            MetalAbandonsPendingTextureSetupOnDeviceDisposal MetalPendingTextureUploadSurvivesLateResourceRelease
+            MetalOneLayerArrayKeepsItsArrayType)
             khaoz_add_doctest("gpu.Metal.${case}" 1
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
         endforeach()

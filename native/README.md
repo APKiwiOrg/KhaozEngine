@@ -3274,6 +3274,23 @@ For a mismatched group, set `KE_MAP_NUMBERS_DUMP` to its operation and class, su
 `sign/full`. Set `KE_MAP_NUMBERS_OUTPUT` to a different output file for each driver. Both write
 the individual result rows in the same order for a text diff.
 
+Wide water fractions keep one 64-bit limb per part inline. Larger parts use the caller's result
+span. The caller supplies a separate scratch span for intermediate arithmetic. Both spans stay
+separate from live operands. Arithmetic publishes its result only when the supplied storage fits.
+Negation, absolute value, minimum and maximum can share a large operand's result storage, which
+must outlive the returned value. Binary64 conversion truncates the numerator and denominator to
+their leading 53 bits, saturates each part to infinity when required, then divides them.
+
+`wide-rationals.tsv` and `wide-rational-edges.tsv` carry the same proof for wide water fractions,
+including results beyond fixed predicate storage, narrowing limits and every binary64 exponent.
+The readable rows show rational parts in hexadecimal. Use `KE_WIDE_RATIONALS_UPDATE` to refresh
+the files, and use the same dump variables to diagnose a differing operation and class.
+
+```sh
+KE_WIDE_RATIONALS_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~WideRationalTests'
+ctest --test-dir "$build" -R '^worlddata\.MapWideNumbers$'
+```
+
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
 managed world. It removes the reader's input copy before reconstructing a streaming source. Forced

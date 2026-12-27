@@ -36,7 +36,7 @@ public sealed partial class Scene3D
 
     /// <summary>How many exact touch tests the point caster queries ran on the last built frame. Internal for the
     /// count tests, which assert it follows the casters near each light rather than every instance.</summary>
-    internal int PointCasterTouchTests => _pointCasterIndex.TouchTests;
+    internal int PointCasterTouchTests => ManagedOnly()._pointCasterIndex.TouchTests;
 
     /// <summary>
     /// Build this point-shadow frame's caster index, once. Every rigid slot the point pass could draw goes in with
@@ -127,6 +127,7 @@ public sealed partial class Scene3D
     internal IReadOnlyList<ShadowCasterSpan> DebugPointCasterSpans(Vector3 lightPosAbsolute, float radius,
         float nearRadius = 0f, Vector3 exclusionMin = default, Vector3 exclusionMax = default)
     {
+        ManagedOnly();
         BuildPointCasterSpans(lightPosAbsolute, radius, nearRadius, exclusionMin, exclusionMax);
         return _pointCasterSpans;
     }

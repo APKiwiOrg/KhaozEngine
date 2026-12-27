@@ -25,12 +25,13 @@ public sealed partial class Scene3D
     public RendererKind? LastFrameRenderer { get; private set; }
 
     internal ulong? LastNativePacketDigest => _nativeRenderer?.LastPacketDigest;
-    internal ulong? LastManagedPacketDigest { get; private set; }
+    ulong? _lastManagedPacketDigest;
+    internal ulong? LastManagedPacketDigest => ManagedOnly()._lastManagedPacketDigest;
 
-    internal void EnableManagedFrameDigestCapture() => _managedFramePacket ??= new();
+    internal void EnableManagedFrameDigestCapture() => ManagedOnly()._managedFramePacket ??= new();
 
     internal ReadOnlySpan<byte> LastManagedFramePacket =>
-        _managedFramePacket is { } packet ? packet.Packet : default;
+        ManagedOnly()._managedFramePacket is { } packet ? packet.Packet : default;
 
     internal ReadOnlySpan<byte> LastNativeFramePacket => _nativeRenderer is { } native ? native.LastPacket : default;
 
@@ -93,7 +94,7 @@ public sealed partial class Scene3D
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
             CaptureNativePointClusterView(water.DimsReceivers), CaptureScreenEffects(), CaptureGroundDecals(), water, CaptureNativeEffects());
         NotePacketDraws();
-        LastManagedPacketDigest = packet.ComputeDigest();
+        _lastManagedPacketDigest = packet.ComputeDigest();
     }
 
     internal void RenderInternal(IGpuCommandList commands, int width, int height, IGpuFramebuffer target)

@@ -135,7 +135,7 @@ public sealed partial class Scene3D
 
     /// <summary>InteriorCutHighlightGpuTests reads the actual coverage mask without exposing the outline renderer.
     /// Borrowed for observation and GPU readback. Never dispose or mutate it.</summary>
-    internal IGpuTexture? OutlineCoverageForTests(bool visible) => _targetOutlines.CoverageForTests(visible);
+    internal IGpuTexture? OutlineCoverageForTests(bool visible) => ManagedOnly()._targetOutlines.CoverageForTests(visible);
 
     sealed class MeshOutlineDrawGroup
     {

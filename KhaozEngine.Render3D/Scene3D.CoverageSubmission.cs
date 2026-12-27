@@ -85,7 +85,7 @@ public sealed partial class Scene3D
 
     internal CoverageHistorySnapshot CoverageHistoryForTests(MotionKey actor)
     {
-        foreach (var owner in _coverageHosts) if (owner.Actor == actor) return owner.Request.History.Committed;
+        foreach (var owner in ManagedOnly()._coverageHosts) if (owner.Actor == actor) return owner.Request.History.Committed;
         return default;
     }
 }

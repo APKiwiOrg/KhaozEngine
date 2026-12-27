@@ -42,11 +42,12 @@ namespace KhaozEngine.Render3D
         readonly List<ShadowCasterSpan> _pointCasterSpans = new();
 
         /// <summary>RendererPerfPointTraceTests requires a nonempty packed layout before corrupting profiling metadata.</summary>
-        internal int PackedPointSlotCountForTests => _packedPointSlots.Count;
+        internal int PackedPointSlotCountForTests => ManagedOnly()._packedPointSlots.Count;
 
         /// <summary>RendererPerfPointTraceTests faults only profiling request lookup, leaving rigid recording usable.</summary>
         internal void CorruptPointProfilingRequestsForTests(int requestIndex)
         {
+            ManagedOnly();
             for (int i = 0; i < _packedPointSlots.Count; i++)
                 _packedPointSlots[i] = _packedPointSlots[i] with
                 { RequestIndex = requestIndex, Casters = PointShadowCasterSet.StaticRigid };
@@ -58,22 +59,25 @@ namespace KhaozEngine.Render3D
 
         /// <summary>The point-shadow atlas texture, or null when no atlas has been allocated. The receivers bind
         /// this (or their 1x1 default in its place).</summary>
-        internal IGpuTexture? PointShadowTexture => _pointShadowAtlas?.Texture;
-        internal IGpuTexture? PointShadowTransientTexture => _pointShadowTransientAtlas?.Texture;
+        internal IGpuTexture? PointShadowTexture => ManagedOnly()._pointShadowAtlas?.Texture;
+        internal IGpuTexture? PointShadowTransientTexture => ManagedOnly()._pointShadowTransientAtlas?.Texture;
 
         /// <summary>What the RECEIVERS are bound to, which is <see cref="PointShadowTexture"/> once a bind has
         /// landed and the 1x1 default before the first one. The two are separate questions and a reshape is where
         /// they can part company, so a test that only asked the first would not see a receiver left on a freed
         /// atlas.</summary>
-        internal IGpuTexture BoundPointShadowTexture => _model.BoundPointShadowTexture;
-        internal IGpuTexture BoundPointShadowTransientTexture => _model.BoundPointShadowTransientTexture;
+        internal IGpuTexture BoundPointShadowTexture => ManagedOnly()._model.BoundPointShadowTexture;
+        internal IGpuTexture BoundPointShadowTransientTexture => ManagedOnly()._model.BoundPointShadowTransientTexture;
 
         /// <summary>One cell's size per axis in the live atlas, or 0 when there is none.</summary>
-        internal int PointShadowFaceResolution => _pointShadowAtlas?.FaceResolution ?? 0;
+        internal int PointShadowFaceResolution => ManagedOnly().ManagedFaceResolution;
+        int ManagedFaceResolution => _pointShadowAtlas?.FaceResolution ?? 0;
 
         /// <summary>How many light rows the live atlas carries, or 0 when there is none.</summary>
-        internal int PointShadowRows => _pointShadowAtlas?.Rows ?? 0;
-        internal int PointShadowTransientRows => _pointShadowTransientAtlas?.Rows ?? 0;
+        internal int PointShadowRows => ManagedOnly().ManagedPointRows;
+        int ManagedPointRows => _pointShadowAtlas?.Rows ?? 0;
+        internal int PointShadowTransientRows => ManagedOnly().ManagedTransientRows;
+        int ManagedTransientRows => _pointShadowTransientAtlas?.Rows ?? 0;
 
         /// <summary>
         /// Make sure an atlas of exactly this layout exists, allocating one (or replacing a differently shaped one)
@@ -260,6 +264,7 @@ namespace KhaozEngine.Render3D
         internal int DebugRenderPointShadowSlot(int slot, Vector3 lightPosAbsolute, float radius,
             float nearRadius = 0f, Vector3 exclusionMin = default, Vector3 exclusionMax = default)
         {
+            ManagedOnly();
             if (_pointShadows is null) return 0;
             int draws;
             using (IGpuCommandList cl = _gd.Factory.CreateCommandList())
@@ -284,6 +289,7 @@ namespace KhaozEngine.Render3D
         /// atlas has been allocated.</summary>
         internal float[] DebugReadPointShadowAtlas(out int width, out int height, bool transient = false)
         {
+            ManagedOnly();
             width = 0;
             height = 0;
             if ((transient ? _pointShadowTransientAtlas : _pointShadowAtlas) is not { } atlas)

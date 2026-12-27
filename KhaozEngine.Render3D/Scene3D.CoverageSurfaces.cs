@@ -141,6 +141,7 @@ public sealed partial class Scene3D
     {
         set
         {
+            ManagedOnly();
             _coverageObservePass = value is null ? null : (pass, draw) => ObserveCoveragePass(value, pass, draw);
             _model.CoveragePullObserverForTests = _coverageObservePass;
             _targetOutlines.CoveragePullObserverForTests = _coverageObservePass;

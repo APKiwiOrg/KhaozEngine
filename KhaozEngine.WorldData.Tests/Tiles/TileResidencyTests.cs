@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using KhaozEngine.Native.Interop;
@@ -210,7 +209,7 @@ public sealed class TileResidencyTests
         var doc = new TileWorldDocument { PlaneCount = 1 };
         var journal = doc.StartTileTracking();
         var region = doc.GetOrCreateRegion(A);
-        region.Planes[0].Heights = [1];
+        region.Planes[0].Heights = new(TileRegion.TileCount);
         region.Markers.Add(new() { Name = "gate", Tags = ["north"] });
         doc.AttachRegion(new(B, 1));
         var initial = Capture(journal, doc, TileReadScope.Full);
@@ -229,24 +228,19 @@ public sealed class TileResidencyTests
         Assert.True(Assert.Single(nested.Entries).Serial > edit.Serial);
         nested.Adopt();
         Assert.Empty(journal.Capture(TileReadScope.Full).Entries);
-        var residents = (IDictionary<RegionCoord, TileRegion>)doc.Regions;
-        residents[B] = new(B, 1);
+        Assert.True(doc.DetachRegion(B));
+        doc.AttachRegion(new(B, 1));
         var replacement = Capture(journal, doc, TileReadScope.Full);
         Assert.Equal(B, Assert.Single(replacement.Entries).Key);
         replacement.Adopt();
-        var other = residents[B];
-        residents.Clear();
-        residents.Add(B, other);
-        residents.Add(A, region);
+        doc.Reorder(B, A);
         Assert.Empty(journal.Capture(OnlyA).Entries);
         var order = Capture(journal, doc, TileReadScope.Full);
         Assert.Equal(2, order.Entries.Length);
         Assert.All(order.Entries, entry => Assert.Equal(KHAOZ_WORLDSTORE_EDIT, entry.Cause));
         order.Adopt();
         Assert.Empty(journal.Capture(TileReadScope.Full).Entries);
-        residents.Clear();
-        residents.Add(A, region);
-        residents.Add(B, other);
+        doc.Reorder(A, B);
         region.Planes[0].Heights![0]++;
         Assert.Empty(journal.Capture(OnlyA).Entries);
         Assert.Equal(2, journal.Capture(TileReadScope.Full).Entries.Length);
@@ -417,7 +411,7 @@ public sealed class TileResidencyTests
         Assert.Null(order.Publish());
         Assert.NotNull(source.EnsureLoaded(B));
         Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_RESIDENCY), order.Publish());
-        Reverse(doc);
+        doc.Reorder([.. doc.Regions.Keys.Reverse()]);
         Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_EDIT), order.Publish());
         Assert.True(source.Unload(B));
         var image = TileLiveImage.Capture(doc, null, TileReadScope.Full);
@@ -449,20 +443,16 @@ public sealed class TileResidencyTests
             bool published = order.Changes.Any(change => change.key.kind == 1 && change.key.x == B.Rx);
             Assert.Equal(keyed.Keys.Contains(B), published);
             Assert.Equal([A, B], doc.Regions.Keys);
-            Reverse(doc);
+            // A region that comes between them moves A behind B and leaves B and its load alone.
+            var first = doc.GetRegion(A)!;
+            Assert.True(doc.DetachRegion(A));
+            doc.GetOrCreateRegion(new(2, 0));
+            doc.RestoreRegion(first);
             Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_EDIT), order.Publish());
             if (published) return;
             var loaded = Assert.Single(order.Changes, change => change.key.kind == 1 && change.key.x == B.Rx);
             Assert.Equal(((byte)KHAOZ_WORLDSTORE_ADDED, (byte)KHAOZ_WORLDSTORE_RESIDENCY), (loaded.kind, loaded.cause));
         }
-    }
-
-    private static void Reverse(TileWorldDocument doc)
-    {
-        var residents = (IDictionary<RegionCoord, TileRegion>)doc.Regions;
-        var reversed = residents.Reverse().ToArray();
-        residents.Clear();
-        foreach (var (key, region) in reversed) residents.Add(key, region);
     }
 
     private sealed class OrderProbe : IDisposable

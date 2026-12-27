@@ -134,7 +134,7 @@ public sealed unsafe class TilePatchTests
     {
         using var owner = Create(out var token);
         var doc = new TileWorldDocument { PlaneCount = 1 };
-        doc.GetOrCreateRegion(default).Markers.Add(null!);
+        doc.GetOrCreateRegion(default);
         var image = TileLiveImage.Capture(doc, null, new([default], Layers: 1, Plane: 0));
         var commit = TilePatchWriter.Apply(token, image, Standalone(image), 0);
         using var held = Lease(token, out var info);

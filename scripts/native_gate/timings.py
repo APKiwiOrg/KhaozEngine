@@ -8,6 +8,8 @@ from .tools import cache_folder
 
 CLASS_BUDGET = 100
 SPLIT_HEADROOM = 5
+# Times grow with the load of the machine, and a new split throws away the receipts of the old one.
+RENEW_ABOVE = 150
 TEST_STARTUP = 10
 
 
@@ -29,7 +31,7 @@ def remember(samples):
 
 
 def class_parts(suite, weights):
-    """Keep a split until it misses a measured class or one part no longer fits."""
+    """Keep a split until it misses a measured class or one part takes far too long."""
     saved = cache_folder() / "splits" / class_file(suite)
     parts = read_json(saved) or []
     if _fits(parts, weights):
@@ -53,4 +55,4 @@ def class_parts(suite, weights):
 
 def _fits(parts, weights):
     return (weights.keys() <= {name for part in parts for name in part}
-            and all(len(part) == 1 or sum(weights.get(name, 0) for name in part) <= CLASS_BUDGET for part in parts))
+            and all(len(part) == 1 or sum(weights.get(name, 0) for name in part) <= RENEW_ABOVE for part in parts))

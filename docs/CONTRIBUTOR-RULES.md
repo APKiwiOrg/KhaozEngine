@@ -386,8 +386,8 @@ change of nothing but prose it runs the checks of the documents and the tree. Wi
 
 The gate uses the host's measured class times to divide long managed suites. It aims for about 110 seconds per
 part, including test-host startup, and gives any longer class its own part. The last part runs every class the
-other parts leave out. Worktrees share the split and renew it when it misses a measured class or a part outgrows
-its budget. New splits leave five seconds of headroom so small timing changes can keep the same filters.
+other parts leave out. Worktrees share the split. The gate renews it when it misses a measured class or a part of
+several classes takes more than 150 seconds, so a busy machine does not change the filters and drop their receipts.
 A complete test result supplies class times even when a test failed.
 
 The renderer faults start with the filters of Product CI from

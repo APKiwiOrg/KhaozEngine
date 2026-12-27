@@ -78,11 +78,11 @@ class Selection(GateCase):
                      for name in pair}
         self.assertEqual(len(locations), len(pair))
 
-    def test_a_saved_split_keeps_its_filters_when_they_still_fit(self):
+    def test_a_saved_split_keeps_its_filters_on_a_busier_machine(self):
         self.fixture.append("KhaozEngine.Render3D/Scene.cs", "class More { }\n")
         weights = read_json(self.fixture.times / VULKAN_TIMES)
         old = [step.filter for step in self.renderer_parts()]
-        self.cache(VULKAN_TIMES, weights | {"G.One": weights["G.Two"], "G.Two": weights["G.One"]})
+        self.cache(VULKAN_TIMES, {name: seconds * 1.4 for name, seconds in weights.items()})
         self.assertEqual([step.filter for step in self.renderer_parts()], old)
 
 

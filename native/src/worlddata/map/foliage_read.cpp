@@ -58,6 +58,12 @@ void read_chunk(layer& result, const json_value& value, location at, const value
 
 bool before(coord left, coord right) noexcept { return std::tie(left.z, left.x) < std::tie(right.z, right.x); }
 
+bool block::has_repeated_chunks() const noexcept {
+    return std::ranges::any_of(layers, [](const layer& row) {
+        return std::ranges::adjacent_find(row.chunks, std::ranges::equal_to{}, &chunk::key) != row.chunks.end();
+    });
+}
+
 std::string_view block::intern(std::string_view value) {
     const auto found = text_.lower_bound(value);
     if (found != text_.end() && *found == value)

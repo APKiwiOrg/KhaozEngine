@@ -3358,7 +3358,9 @@ The inline reader retains density in 32 by 32 byte chunks. The manifest reader r
 references and checks their counts, lengths, digests and offsets. Both root digests cover the same
 authored projection with the raw density digest for each chunk. The projection preserves authored layer
 and metadata order and writes chunks by Z then X. Stored packs sort by UTF-16 ordinal layer ID, Z and X.
-The pack bodies are opened by the storage reader when data is needed.
+Stored references carry each pack's region, digest and byte length for the residency pass.
+Inline records with repeated chunk keys keep their authored order within the key. C#'s clone refuses them
+when computing the native root digest, so that digest is unavailable.
 
 The foliage codec measures the compact section before it materializes records. It preflights list counts
 across the layers and checks the decoded density budget before reserving any layer data.

@@ -173,9 +173,14 @@ struct root_reader {
         result->sculpt_cell_size_ = source.sculpt_cell_size;
         result->unknown_feature_ = reading.unknown_feature;
         result->manifest_digest_ = manifest_digest_of(source, reading);
-        result->native_digest_ = native_digest_of(source, reading);
-        if (const auto found = source.blocks.find("foliage"); found != source.blocks.end())
-            result->foliage_ = std::move(found->second);
+        const auto foliage = source.blocks.find("foliage");
+        const bool repeated_chunks = foliage != source.blocks.end() &&
+                                     static_cast<const foliage::block&>(*foliage->second).has_repeated_chunks();
+        // MapTiledFile.GlobalsOnly clones the set for the native digest and refuses duplicate advertised chunks.
+        result->native_digest_ = repeated_chunks && !source.missing_block ? root_digest(no_digest::value_unwritable)
+                                                                          : native_digest_of(source, reading);
+        if (foliage != source.blocks.end())
+            result->foliage_ = std::move(foliage->second);
         result->scheme_version_ = index.scheme_version;
         result->tiles_ = std::move(index.tiles);
         result->directory_ = std::move(index.directory);

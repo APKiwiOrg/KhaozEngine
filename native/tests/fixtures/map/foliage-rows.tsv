@@ -168,7 +168,7 @@ second-value/inline	0	E|25
 second-value/stored	0	E|25
 byte-utf8/inline	0	E|25
 byte-utf8/stored	0	E|25
-inline-duplicate-stable/inline	0	D|c5145a9a3a8e66b1579a78d728689790a334fcedcc03c15da142a6398c49b982|105dd859a388930e8af06cc81143bd1896e600f4c119f8d36dc81f395de78a7d
+inline-duplicate-stable/inline	0	D|c5145a9a3a8e66b1579a78d728689790a334fcedcc03c15da142a6398c49b982|105dd859a388930e8af06cc81143bd1896e600f4c119f8d36dc81f395de78a7d|b2bf0706ff73d5341417bb7daa5d7dd5f7f7f2ef4bd9b9a09b391e87d60eb018|-
 semantic-model-duplicate/stored	0	E|48|asset_id=6d6f64656c2d61|field_path=4d6f64656c735b315d2e41737365744964|index=1|layer_id=6c61796572|subject_kind=666f6c69616765206d6f64656c
 semantic-material-duplicate/stored	0	E|48|actual_integer=1|field_path=4d6174657269616c735b315d2e4964|index=1|layer_id=6c61796572|resource_id=647279|subject_kind=666f6c69616765206d6174657269616c
 semantic-ordinal-empty/stored	0	E|31|field_path=436f6d7061746962696c6974794f7264696e616c735b315d2e537572666163654964|index=1|layer_id=6c61796572|surface_id=

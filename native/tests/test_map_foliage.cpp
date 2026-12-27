@@ -57,8 +57,12 @@ std::string answer(std::string_view text, bool stored, bool whole, std::size_t s
                 return row + "|root:" + map_root_trace::refusal_row(*error);
             const auto& root = *std::get<std::shared_ptr<const map_root>>(result);
             REQUIRE(root.foliage() != nullptr);
-            row +=
-                "|" + std::get<std::string>(root.manifest_digest()) + "|" + std::get<std::string>(root.native_digest());
+            row += "|" + std::get<std::string>(root.manifest_digest()) + "|";
+            const auto& native = root.native_digest();
+            if (const auto* digest = std::get_if<std::string>(&native))
+                row += *digest;
+            else
+                row += std::get<no_digest>(native) == no_digest::value_unwritable ? "-" : "?";
         }
         return row;
     } catch (const surface_detail::surface_refusal_error& error) {
@@ -140,7 +144,8 @@ TEST_CASE("foliage storage and authored digest agree with the managed codec") {
             std::size_t accepted = 0;
             for (std::uint32_t seed = 0; seed < recipe.places; ++seed) {
                 const auto text = map_foliage_cases::make(input, recipe, seed, stored);
-                const bool whole = recipe.name == "valid" || recipe.name == "empty-set";
+                const bool whole =
+                    recipe.name == "valid" || recipe.name == "empty-set" || recipe.name == "inline-duplicate-stable";
                 const auto section_ceiling = recipe.name == "section-limit" ? 31 : foliage::max_section_bytes;
                 const auto actual = answer(text, stored, whole, static_cast<std::size_t>(section_ceiling));
                 accepted += actual.starts_with('D');

@@ -40,7 +40,7 @@ public sealed class MapFoliageCodecTests
                 for (uint seed = 0; seed < recipe.Places; seed++)
                 {
                     string json = corpus.Make(recipe, seed, stored);
-                    bool whole = recipe.Name is "valid" or "empty-set";
+                    bool whole = recipe.Name is "valid" or "empty-set" or "inline-duplicate-stable";
                     string answer = Answer(json, stored, whole, recipe.Name == "section-limit");
                     if (answer.StartsWith('D')) accepted++;
                     string line = FormattableString.Invariant($"{seed}\t{answer}\n");
@@ -86,7 +86,13 @@ public sealed class MapFoliageCodecTests
             string row = "D|" + Storage(set, index) + "|" + Write(w => MapFoliageProjection.Write(w, set));
             if (!whole) return row;
             var root = new MapDocument { Id = "fixture", Bounds = new MapBounds { MaxX = 512, MaxZ = 512 }, Foliage = set };
-            return row + "|" + MapDocumentHash.OfManifest(root) + "|" + MapSurfaceSemantics.RootDigest(root);
+            string manifest = MapDocumentHash.OfManifest(root);
+            try { return row + "|" + manifest + "|" + MapSurfaceSemantics.RootDigest(root); }
+            catch (MapDocumentException error) when (error.Reason == MapDocumentRefusal.IdentityDuplicate &&
+                error.SubjectKind == "advertised foliage chunk")
+            {
+                return row + "|" + manifest + "|-";
+            }
         }
         catch (MapDocumentException error)
         {

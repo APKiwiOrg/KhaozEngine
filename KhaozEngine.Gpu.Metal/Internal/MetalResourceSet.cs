@@ -237,66 +237,6 @@ namespace KhaozEngine.Gpu.Metal.Internal
             return typed;
         }
 
-        /// <summary>
-        /// THE BIND WINDOW HAS TO BE A REAL WINDOW INSIDE THE BUFFER THE CALLER NAMED, whatever the element kind.
-        /// Checked before the ring-specific M-M4 assertion, because a range that already leaves the LOGICAL
-        /// buffer is a caller error with a better message than "leaves its segment".
-        /// <para>
-        /// STATIC AND OVER PLAIN INTEGERS so the arithmetic runs under an ordinary <c>[Fact]</c> on a machine
-        /// with no Metal at all, which is the whole of what this refusal is: the rest of a resolution is type
-        /// checks against wrappers only a device can make.
-        /// </para>
-        /// </summary>
-        /// <exception cref="ArgumentException">The window does not exist inside the buffer.</exception>
-        internal static void RequireWindowInBuffer(uint rangeOffset, uint range, uint bufferSizeBytes,
-            string where, string? elementName = null, int? binding = null)
-        {
-            if (range != 0 && rangeOffset <= bufferSizeBytes && range <= bufferSizeBytes - rangeOffset) return;
-
-            throw new GpuResourceSetException(GpuResourceSetRefusal.BufferWindowOutsideResource,
-                $"{where} binds {range.ToString(CultureInfo.InvariantCulture)} bytes at offset "
-                + $"{rangeOffset.ToString(CultureInfo.InvariantCulture)} of a "
-                + $"{bufferSizeBytes.ToString(CultureInfo.InvariantCulture)}-byte buffer. The window is resolved "
-                + "once at creation and Metal's own setters carry no length at all, so nothing downstream would "
-                + "report a window that does not exist: the shader would read whatever follows the buffer.",
-                nameof(range))
-            {
-                ElementName = elementName,
-                Binding = binding,
-                RangeOffset = rangeOffset,
-                RangeBytes = range,
-                BufferBytes = bufferSizeBytes,
-            };
-        }
-
-        /// <summary>Requires sampled or mip-generation usage for a read-only bind and storage usage for a read-write bind.</summary>
-        internal static void RequireTextureUsage(GpuResourceKind kind, GpuTextureUsage usage, string where,
-            string? elementName = null, int? binding = null)
-        {
-            bool write = kind == GpuResourceKind.TextureReadWrite;
-
-            GpuTextureUsage needed = write
-                ? GpuTextureUsage.Storage
-                : GpuTextureUsage.Sampled | GpuTextureUsage.GenerateMipmaps;
-
-            if ((usage & needed) != 0) return;
-
-            throw new GpuResourceSetException(GpuResourceSetRefusal.TextureUsageMissing,
-                $"{where} declares a {kind} bound to a texture created with usage {usage}, which cannot be "
-                + (write ? "written" : "read") + " by a shader. A Metal texture's usage bits are fixed at "
-                + "creation from the declared seam usage and no view narrows or widens one here (M-M10), so this "
-                + "is a texture that was not created for the job rather than something the bind could arrange. "
-                + "Add GpuTextureUsage." + (write ? "Storage" : "Sampled") + " to its description.",
-                nameof(usage))
-            {
-                ElementName = elementName,
-                Binding = binding,
-                ResourceKind = kind,
-                ActualUsage = usage,
-                RequiredUsage = needed,
-            };
-        }
-
         // ONE BINDING, FULLY RESOLVED. Every refusal names the element by its declared name, because a message
         // about "element 4" is unactionable in a seven-element material layout, and by the KIND it declares,
         // because the mismatch is nearly always the resource array being one out of step with the layout.
@@ -350,7 +290,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
             }
 
             RequireHandle(buffer.Handle.Handle, element, where, binding, "MTLBuffer");
-            RequireWindowInBuffer(rangeOffset, range, buffer.SizeInBytes, where, element.Name, binding);
+            MetalBindingPolicy.RequireWindowInBuffer(rangeOffset, range, buffer.SizeInBytes, where, element.Name, binding);
 
             MetalUniformRing? ring = buffer.Ring;
             if (ring is not null)
@@ -393,7 +333,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 };
             }
 
-            RequireTextureUsage(element.Kind, texture.Usage, where, element.Name, binding);
+            MetalBindingPolicy.RequireTextureUsage(element.Kind, texture.Usage, where, element.Name, binding);
             RequireHandle(texture.Handle.Handle, element, where, binding, "MTLTexture");
 
             return new MetalBoundResource(

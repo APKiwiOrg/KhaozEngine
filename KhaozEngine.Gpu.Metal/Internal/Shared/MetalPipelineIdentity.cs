@@ -5,11 +5,8 @@ using KhaozEngine.Gpu.Metal.Internal.ObjC;
 namespace KhaozEngine.Gpu.Metal.Internal;
 
 /// <summary>Hash the resolved Metal state, not native handles or mutable caller descriptions.</summary>
-internal static class MetalPipelineIdentity
+internal static partial class MetalPipelineIdentity
 {
-    internal static string Layout(MetalResourceLayout[] layouts)
-        => LayoutDescriptions(Array.ConvertAll(layouts, layout => layout.Description));
-
     internal static string LayoutDescriptions(GpuResourceLayoutDescription[] layouts) => MetalShaderKey.Digest(w =>
     {
         w.Write(layouts.Length);
@@ -29,10 +26,6 @@ internal static class MetalPipelineIdentity
             w.Write("metal-compute,no-specialization,default-mutability");
             WriteShader(w, shader); w.Write(layout); w.Write(x); w.Write(y); w.Write(z);
         });
-
-    internal static string Graphics(MetalGraphicsPipelinePlan plan, string layout)
-        => Graphics(plan.Shaders.Evidence, layout, new(plan.Streams, plan.Attributes, plan.State,
-            plan.ColourAttachments, plan.DepthFormat, plan.StencilFormat, plan.SampleCount));
 
     internal static string Graphics(ImmutableArray<MetalShaderEvidence> shaders, string layout,
         MetalGraphicsIdentityState plan) => MetalShaderKey.Digest(w =>

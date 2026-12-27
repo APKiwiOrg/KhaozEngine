@@ -4416,13 +4416,15 @@ indented modes share .NET shortest round-trip numbers and default JavaScript str
 Indented output defaults to LF on every host. The caller supplies key spelling and order
 and chooses which properties to emit.
 
-A document has one writer. Its first draft of a key copies the published block, and
-subsequent drafts before publication use the same copy. A draft after a pending removal
-starts with a default block. A draft reference is valid until the key is removed, the writer discards its drafts,
-or the next publication succeeds. When edits and residency changes touch the same key
-before a publication, the edit cause wins.
+### The block store
 
-Publication assigns a new generation and shares unchanged blocks with older versions.
+A document has one writer. Its first draft of a key copies the block of the newest version, prepared or published, and
+subsequent drafts before the next version use the same copy. A draft after a pending removal
+starts with a default block. A draft reference is valid until the key is removed, the writer discards or abandons its
+drafts, or the next version is prepared. When edits and residency changes touch the same key
+before the next version, the edit cause wins.
+
+A new version gets a new generation and shares unchanged blocks with older versions.
 Readers acquire immutable versions using leases, including across document destruction.
 Acquiring a lease and swapping the current version share a mutex. Building a version
 and releasing retired blocks take place outside that mutex. The internal
@@ -4449,12 +4451,47 @@ including when it was older than the other inputs. Reuse requires matching depen
 and their change stamp. A caller can give the generation itself instead of a list. Then the generation alone decides, so it
 has to change whenever the product does, and such a product never answers a request with a list. For each product key and
 type, the cache retains the result used by the
-latest requested snapshot within the document, even when that snapshot reuses an older product.
+latest requested snapshot that has been published within the document, even when that snapshot reuses an older product.
 A matching historical product stays reusable while a caller holds it and can be rebuilt on the
 next request after release.
 Builders and dependency scans run outside the cache lock. Concurrent misses can each build,
 and publication reuses an existing matching product if another caller publishes first. A failed
 build leaves no new history. Builders borrow the snapshot and can return products that outlive it.
+
+#### Versions that nobody else sees yet
+
+A writer of the internal C++ store can build a version, check it and only then show it, or throw it away. The exports
+have no such calls.
+
+| Call of the writer | Effect |
+| --- | --- |
+| `prepare` | Makes a version of the drafts that `lease_current` does not give out. The next drafts start from it |
+| `publish(checked)` | Shows that version to everybody, without a copy. Returns false and changes nothing unless it is the newest version of this document and no draft waits |
+| `publish()` | Prepares the drafts and shows the result. Without drafts it shows the newest prepared version. With nothing prepared it shows a new version with the same blocks, which terrain relies on |
+| `discard_drafts` | Drops the drafts. A prepared version stays |
+| `abandon` | Forgets the drafts and every version that was prepared since the last publication |
+| `next_generation` | Gives the generation of the next prepared version, for a block that has to name it |
+
+`draft`, `remove` and these calls belong to the one writer. Any thread may call `lease_current`. The lease of a prepared
+version is an ordinary one, which the writer hands to whoever checks it. Any thread may read it, and it may outlive the
+document. There is one newest prepared version, and an older one lives only as long as somebody leases it.
+
+`publish(checked)` refuses after another `prepare`, a waiting draft, an `abandon` or a newer publication, so nobody shows
+by accident a version that was not checked. For the published version that is still the newest it returns true and does
+nothing.
+
+Generations come from a counter that only goes up, so they can have gaps. The number of an abandoned version is never
+given again, because the product cache and the shared builds recognise contents by document and generation. A generation
+that a caller gives to the cache itself has to keep the same promise. `diff` works between any two versions of one
+document, abandoned ones too.
+
+`abandon` lets go at once. Blocks that only the abandoned versions had are freed when their last lease ends, on the
+thread that ends it. When `prepare` runs out of memory, the drafts and both versions stay as they were.
+
+The product cache holds a product strongly only for a published version. Otherwise the product of a version under check
+would push out the one of the visible version, and a reader of that would build it again on every read, after an
+`abandon` until the next edit. A reader of a prepared version holds its product itself, and a second reader finds it as
+long as the first does. Once the version is published, its products count like those of any other.
 
 Create a document with a sized descriptor carrying the library ABI version.
 Keep its token with the single writer. Only that token can publish, acquire the current
@@ -4468,6 +4505,8 @@ prevents accidental writes through a reader within the process.
 `khaoz_worldstore_read_changes` takes two live leases from the same document.
 On a short read, the required count is reported in rows and the destination is left
 untouched. Release each lease with `khaoz_worldstore_release_lease`.
+
+### Terrain reads
 
 Terrain uses an ordinary worldstore document. Area 1 holds the config at kind 0,
 sculpt cell size at kind 1 when tiles exist, and individual Z-major delta tiles at
@@ -4532,7 +4571,7 @@ path. Calling either cache from a replacement allocation function or a new-handl
 unsupported and can deadlock, because publication allocates while it holds the product lock.
 Calls for different keys or snapshot generations can build independently.
 
-The product cache keeps the newest snapshot's grid strong and keeps older grids while readers
+The product cache keeps the newest published snapshot's grid strong and keeps older grids while readers
 hold them. An older snapshot may rebuild after its last reader releases the grid. Unchanged
 inputs produce identical sample bits. Retiring a key drops the cache's retention. Reads
 already in flight can finish for their callers, and held grids stay valid.
@@ -4716,7 +4755,8 @@ Anything else that chooses a list would need a new proof.
 #### The product cache
 
 One `tile_product_cache` serves one document. The first read that passes the check binds it, and a refused one does not. It
-holds the newest product of each channel for each region and plane that was read, under the key exactly as it was asked. So
+holds the newest product of each channel for each region and plane that was read from a published version, under the key
+exactly as it was asked. So
 a region key whose origin wraps has products of its own. Cover and CoverFlat have one product for all planes of a region.
 Materials, Archetypes, the world description and the interiors have one product each for the whole cache. Nothing else
 limits it, and a region that unloads keeps its products until `retire`. For one region and plane Height takes about

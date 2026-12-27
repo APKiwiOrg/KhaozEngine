@@ -4,7 +4,9 @@
 
 namespace khaoz::worlddata {
 
-document::document() : current_(new version(std::make_shared<const version::lineage>(), 0, {})) {}
+document::document() : current_(new version(std::make_shared<const version::lineage>(), 0, {})) {
+    current_->shown_.store(true, std::memory_order_relaxed);
+}
 
 change_cause document::combined_cause(change_cause first, change_cause second) noexcept {
     return first == change_cause::edit || second == change_cause::edit ? change_cause::edit : change_cause::residency;
@@ -19,11 +21,15 @@ void document::set_draft(block_key key, draft_owner value, change_cause cause) {
 
 void document::remove(block_key key, change_cause cause) { set_draft(key, {}, cause); }
 
-version_lease document::publish() {
-    if (current_->generation() == std::numeric_limits<uint64_t>::max())
+uint64_t document::next_generation() const {
+    if (last_generation_ == std::numeric_limits<uint64_t>::max())
         throw std::overflow_error("World data generation exhausted");
-    const auto generation = current_->generation() + 1;
-    const auto& previous = current_->states_;
+    return last_generation_ + 1;
+}
+
+version_lease document::prepare() {
+    const auto generation = next_generation();
+    const auto& previous = newest()->states_;
     std::vector<version::block_state> states;
     states.reserve(previous.size() + drafts_.size());
 
@@ -51,13 +57,40 @@ version_lease document::publish() {
             draft.value->generation_ = generation;
     }
 
-    version_lease published(next);
+    last_generation_ = generation;
+    prepared_ = std::move(next);
+    drafts_.clear();
+    return version_lease(prepared_);
+}
+
+void document::show_prepared() {
+    prepared_->shown_.store(true, std::memory_order_relaxed);
     {
         std::scoped_lock lock(head_mutex_);
-        current_.swap(next);
+        current_.swap(prepared_);
     }
+    // The version that was visible ends here, outside the lock.
+    prepared_.reset();
+}
+
+bool document::publish(const version& prepared) {
+    if (!drafts_.empty() || newest().get() != &prepared)
+        return false;
+    if (prepared_)
+        show_prepared();
+    return true;
+}
+
+version_lease document::publish() {
+    if (!prepared_ || !drafts_.empty())
+        prepare();
+    show_prepared();
+    return version_lease(current_);
+}
+
+void document::abandon() noexcept {
     drafts_.clear();
-    return published;
+    prepared_.reset();
 }
 
 version_lease document::lease_current() const {

@@ -3252,6 +3252,27 @@ KETT_ROWS=/tmp/rows dotnet test KhaozEngine.WorldData.Tests -c Release --no-buil
 python3 native/scripts/compare-tile-rows.py /tmp/rows
 ```
 
+**Map surface pages**
+
+The private world data reader opens directory, index and patch files by their lowercase SHA-256
+names. It checks the opened file's length, end of stream and raw byte digest before using the bytes.
+The folder source accepts UTF-8 roots and refuses links under the root. The memory source uses the
+same snapshot checks.
+
+The directory and index decoders use the shared JSON reader in strict mode with a depth limit of
+16. They check the closed tree before reading typed fields. Directory entries and patch metadata
+retain their stored order. Index entries must be in patch-key order. The sparse manifest index
+treats a covering unread page as unloaded. The lookup visits pages in managed traversal order
+and charges metadata checks before testing node bounds.
+Manifest overlap detection uses a reverse sweep of compressed X intervals. It finds the earliest
+overlapping page in the managed manifest order, then scans its successors once for the second page.
+
+The Release `worlddata.MapPages` and managed `MapPageTests` suites compare grouped SHA-256
+traces over the same generated inputs. `pages-recipes.tsv` defines the page edits and boundary
+cases. `pages.tsv` and `page-questions.tsv` include a sample answer per group.
+With `KE_MAP_PAGES_OUTPUT` set to an existing directory, the tests write the traces there for
+comparison or an intentional fixture refresh.
+
 **Map number traces**
 
 The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.
@@ -3402,7 +3423,9 @@ region count.
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
-commas allowed and a maximum depth of 64. Only whitespace can separate a property name from its
+commas allowed and a maximum depth of 64. A caller can change this with the options `strict`, which
+refuses comments and trailing commas and is off by default, and `max_depth`, which is 64 by default
+and cannot go higher. Only whitespace can separate a property name from its
 colon. A raw U+2028 or U+2029 in a single-line comment is invalid. Both are allowed in strings
 and block comments. Nodes and their text views borrow the document during the read callback.
 Number nodes preserve their original tokens. Within that callback, fast_float rounds complete

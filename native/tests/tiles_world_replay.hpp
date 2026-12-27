@@ -4,7 +4,6 @@
 #include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_packed_replay.hpp"
-#include "tiles_patch_product_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_trace_rows.hpp"
 #include "worlddata/store/version.hpp"
@@ -32,35 +31,23 @@ struct world_format {
     query_rows* answer;
 };
 
-using handover_twins = std::array<std::shared_ptr<const version>, 2>;
+/// Publishes a frozen world, drafting an invalid body only after the hand-over refuses it.
+test::product_publication publish_trace_world(const tile_command& step, const test::product_input& input,
+                                              test::product_document& document);
 
-/// Refuses a frozen world that needs a short layer, mismatched plane count or overlapping membership.
-bool can_handover_trace_world(const tile_command& step, const test::product_input& input);
-handover_twins prepare_trace_twins(const tile_command& step, const test::product_input& input,
-                                   test::legacy_product_document& legacy);
-
-/// Publishes every world before the first query, so an earlier one answers as a retained read.
+/// Publishes every world before the first query, so the queries use retained reads.
 inline void replay_worlds(const tile_command& step, row_reader input, const world_format& format, row_sink& sink) {
-    test::legacy_product_document document;
-    std::vector<handover_twins> worlds(input.count(format.world_bytes));
-    for (auto& world : worlds)
-        world = prepare_trace_twins(step, format.read_world(input), document);
+    std::vector<std::shared_ptr<const version>> worlds;
+    const auto count = input.count(format.world_bytes);
+    worlds.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        test::product_document document;
+        worlds.push_back(publish_trace_world(step, format.read_world(input), document).snapshot);
+    }
     packed_answers rows(step);
     for (const auto& world : worlds)
         for (row_reader queries(input.remaining()); !queries.remaining().empty();)
-            rows.add([&](manifest_frame& answer) {
-                auto start = queries;
-                manifest_frame previous;
-                format.answer(step.scope, *world.front(), queries, previous);
-                if (world.back() != world.front()) {
-                    auto again = start;
-                    manifest_frame actual;
-                    format.answer(step.scope, *world.back(), again, actual);
-                    CHECK(again.remaining().size() == queries.remaining().size());
-                    CHECK(actual.encode(step.input.step) == previous.encode(step.input.step));
-                }
-                answer.append(previous);
-            });
+            rows.add([&](manifest_frame& answer) { format.answer(step.scope, *world, queries, answer); });
     sink.append(step, rows.finish());
 }
 

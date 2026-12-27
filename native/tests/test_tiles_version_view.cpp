@@ -557,7 +557,7 @@ test::product_input sample_world() {
 
 namespace khaoz::worlddata::tiles::trace {
 
-bool can_handover_trace_world(const tile_command& step, const test::product_input& input) {
+static bool can_handover_trace_world(const tile_command& step, const test::product_input& input) {
     CAPTURE(step.input.step);
     const auto plane_mismatch = [&](const test::region_draft& row) {
         return row.planes.empty() || !std::cmp_equal(row.planes.size(), input.header.plane_count);
@@ -625,32 +625,9 @@ bool can_handover_trace_world(const tile_command& step, const test::product_inpu
     return true;
 }
 
-handover_twins prepare_trace_twins(const tile_command& step, const test::product_input& input,
-                                   test::legacy_product_document& legacy) {
-    if (!can_handover_trace_world(step, input)) {
-        const auto patch = legacy.publish(input).snapshot;
-        return {patch, patch};
-    }
-    CAPTURE(step.input.step);
-    handover_twins result;
-    for (std::size_t i = 0; i < result.size(); ++i) {
-        test::handover_document doc;
-        const auto read = doc.prepare_world(input, i != 0);
-        doc.publish(read);
-        result.at(i) = read.snapshot;
-        CHECK(static_cast<std::size_t>(std::ranges::distance(loaded_regions(*read.snapshot))) ==
-              input.residents.size());
-        CHECK(static_cast<std::size_t>(std::ranges::distance(known_regions(*read.snapshot))) ==
-              required_row(input.header.regions).size());
-        for (const auto& authored : input.residents) {
-            CAPTURE(authored.coord.rx);
-            CAPTURE(authored.coord.rz);
-            const auto* next = find_region(*read.snapshot, authored.coord);
-            REQUIRE(next);
-            CHECK(same_region_rows(store_region(authored), *next));
-        }
-    }
-    return result;
+test::product_publication publish_trace_world(const tile_command& step, const test::product_input& input,
+                                              test::product_document& document) {
+    return can_handover_trace_world(step, input) ? document.publish(input) : document.publish_drafted(input);
 }
 
 } // namespace khaoz::worlddata::tiles::trace

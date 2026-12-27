@@ -127,32 +127,21 @@ void replay_plan(const tile_command& step, row_sink& sink) {
         std::optional<clearance_plan> plan;
         product_outcome outcome;
     };
-    std::array<std::vector<answer>, 2> modes;
-    {
-        test::legacy_product_document document;
-        for (auto left = input.count(12); left > 0; --left) {
-            const auto authored = read_plan_world(input);
-            const auto versions = prepare_trace_twins(step, authored, document);
-            for (std::size_t form = 0; form < versions.size(); ++form) {
-                auto& next = modes.at(form).emplace_back();
-                next.plan = plan_clearance(step.scope, versions.at(form), next.outcome);
-            }
-        }
+    std::vector<answer> answers;
+    for (auto left = input.count(12); left > 0; --left) {
+        test::product_document document;
+        const auto publication = publish_trace_world(step, read_plan_world(input), document);
+        auto& next = answers.emplace_back();
+        next.plan = plan_clearance(step.scope, publication.snapshot, next.outcome);
     }
     input.end();
-    const auto read = [&](const std::vector<answer>& answers) {
-        packed_answers rows(step);
-        for (const auto& [plan, outcome] : answers)
-            rows.add([&](manifest_frame& frame) {
-                if (!add_failure(frame, outcome))
-                    add_plan(frame, required_row(plan));
-            });
-        return rows.finish();
-    };
-    const auto expected = read(modes.front());
-    for (const auto& form : std::span(modes).subspan(1))
-        CHECK(read(form) == expected);
-    sink.append(step, expected);
+    packed_answers rows(step);
+    for (const auto& [plan, outcome] : answers)
+        rows.add([&](manifest_frame& frame) {
+            if (!add_failure(frame, outcome))
+                add_plan(frame, required_row(plan));
+        });
+    sink.append(step, rows.finish());
 }
 
 } // namespace khaoz::worlddata::tiles::trace

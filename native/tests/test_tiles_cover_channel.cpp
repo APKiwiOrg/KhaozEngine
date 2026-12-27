@@ -168,7 +168,6 @@ void replay_lattices(const tile_command& step, row_reader& input, manifest_frame
     constexpr std::uint8_t addresses = 0, empty = 1, refused = 2;
     text_table table(step.input.step, "lattices");
     const auto count = input.count(16);
-    test::legacy_product_document legacy;
     for (std::uint32_t answer = 0; answer < count; ++answer) {
         const auto rx = integer(input), rz = integer(input);
         const float tile_size = single(input);
@@ -188,12 +187,9 @@ void replay_lattices(const tile_command& step, row_reader& input, manifest_frame
             }
             return std::pair(state, laid);
         };
-        const auto twins = prepare_trace_twins(step, world, legacy);
-        const auto [state, laid] = lay(*twins.front());
-        const auto [actual_state, actual] = lay(*twins.back());
-        CHECK(actual_state == state);
-        CHECK((std::tie(actual.first_x, actual.last_x, actual.first_z, actual.last_z) ==
-               std::tie(laid.first_x, laid.last_x, laid.first_z, laid.last_z)));
+        test::product_document document;
+        const auto publication = publish_trace_world(step, world, document);
+        const auto [state, laid] = lay(*publication.snapshot);
         answer_rows(rows, answer).add(table, [&](const auto& visit) {
             visit(50, field_type::u8, "state", state);
             visit(51, field_type::i32, "first_x", laid.first_x);

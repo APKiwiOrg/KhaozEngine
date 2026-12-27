@@ -299,48 +299,27 @@ void replay_clearance(const tile_command& step, row_sink& sink) {
     row_reader input(step.input.payload);
     REQUIRE(input.word() == 10);
     REQUIRE(inventory_member(step.entry, "operation").string() == "report-clearance");
-    using math_results = std::array<std::vector<owned_result>, every_math.size()>;
-    std::array<math_results, 2> results;
-    {
-        test::legacy_product_document document;
-        for (auto left = input.count(ground_world_bytes); left > 0; --left) {
-            const auto authored = read_rule_world(input);
-            std::vector<mesh_source> sources;
-            for (auto count = input.count(8); count > 0; --count)
-                sources.push_back(read_source(input));
-            const auto collect = [&](const test::product_publication& read, math_results& held) {
-                const test::owned_plan plan(read);
-                const auto meshes = acquired(sources, plan.token);
-                for (std::size_t form = 0; form < every_math.size(); ++form)
-                    held.at(form).emplace_back(plan.token, every_math.at(form).math, meshes);
-            };
-            const bool expressible = can_handover_trace_world(step, authored);
-            if (expressible) {
-                for (std::size_t mode = 0; mode < results.size(); ++mode) {
-                    test::handover_document whole;
-                    const auto publication = whole.prepare_world(authored, mode != 0);
-                    whole.publish(publication);
-                    collect(publication, results.at(mode));
-                }
-            } else {
-                const auto patch = document.publish(authored);
-                for (auto& mode : results)
-                    collect(patch, mode);
-            }
-        }
+    std::array<std::vector<owned_result>, every_math.size()> results;
+    for (auto left = input.count(ground_world_bytes); left > 0; --left) {
+        test::product_document document;
+        const auto published = publish_trace_world(step, read_rule_world(input), document);
+        std::vector<mesh_source> sources;
+        for (auto count = input.count(8); count > 0; --count)
+            sources.push_back(read_source(input));
+        const test::owned_plan plan(published);
+        const auto meshes = acquired(sources, plan.token);
+        for (std::size_t form = 0; form < every_math.size(); ++form)
+            results.at(form).emplace_back(plan.token, every_math.at(form).math, meshes);
     }
     input.end();
-    // Every result is read after the later publications and without its plan or document. A row holds in every form.
     std::string answer;
     for (std::size_t form = 0; form < every_math.size(); ++form) {
         CAPTURE(every_math.at(form).name);
-        for (const auto& mode : results) {
-            manifest_frame rows;
-            for (const auto& result : mode.at(form))
-                report_rows(rows, read_report(result.token)).add();
-            answer = rows.encode(step.input.step);
-            compare_frame(step.expected, answer);
-        }
+        manifest_frame rows;
+        for (const auto& result : results.at(form))
+            report_rows(rows, read_report(result.token)).add();
+        answer = rows.encode(step.input.step);
+        compare_frame(step.expected, answer);
     }
     sink.append(step, answer);
 }

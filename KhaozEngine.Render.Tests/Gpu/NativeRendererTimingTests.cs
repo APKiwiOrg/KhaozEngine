@@ -44,7 +44,7 @@ public sealed class NativeRendererTimingTests
         Assert.True(previous.ModelMs > 0);
         Assert.True(previous.TransparentsMs > 0);
         Assert.True(previous.PostMs > 0);
-        Assert.Equal((float)timed.LastWaterStats.OceanStallMs, previous.WaterSyncMs);
+        Assert.Equal(0f, previous.WaterSyncMs);
         Assert.True((double)previous.ShadowDepthMs + previous.ModelMs + previous.TransparentsMs + previous.PostMs <= recordMs);
 
         RefusedNativeView.Request(timed);

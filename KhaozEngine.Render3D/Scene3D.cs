@@ -262,25 +262,10 @@ namespace KhaozEngine.Render3D
         // EnableTiming (which brackets Stopwatch reads), these cost a handful of adds and stay on unconditionally.
         RenderFrameStats _frameStats;
 
-        /// <summary>
-        /// Last-frame GPU draw counters for this scene: draw-call, instance, and estimated-triangle totals over the
-        /// geometry passes (rigid instanced, terrain splat, CPU-skinned, and the shadow-caster depth pass), one
-        /// draw-call increment per effect/overlay submission (decals, water, sky, billboards, beams, trails,
-        /// debug fills/lines), and the per-frame instance + skinned vertex upload bytes. Always on (no enable flag).
-        /// Reset and finalized each frame inside the render pass (like <see cref="DrawnInstances"/> /
-        /// <see cref="PassTimingsMs"/>), so read it after the scene has rendered the frame. A <see cref="Begin"/>
-        /// without a render leaves the previous frame's totals. Aggregate it with a 2D batch's <c>FrameStats</c> via
-        /// <see cref="RenderFrameStats.op_Addition"/> for a whole-frame total. Post-process fullscreen blits are not
-        /// itemized (their CPU encode time shows in <see cref="PassTimingsMs"/>'s post field instead).
-        /// </summary>
+        /// <summary>Always-on draw, instance, triangle and upload totals from the last render, counted by the renderer that drew it.</summary>
         public RenderFrameStats LastFrameStats => _frameStats;
 
-        /// <summary>Last-frame water diagnostics (ocean FFT stall cost + clipmap rebuild count). Issue #374: these
-        /// used to be internal-only counters on the water renderer, reachable by KhaozEngine's own tests but not by
-        /// a consuming game. Always populated regardless of <see cref="EnableTiming"/> (the underlying counters are
-        /// plain fields/a Stopwatch read that already run unconditionally inside the water renderer, the same
-        /// always-on shape as <see cref="LastFrameStats"/>). See <see cref="WaterFrameStats"/> for exactly what each
-        /// field means and when it goes stale.</summary>
+        /// <summary>Water diagnostics from the most recent report. Native scenes report clipmap rebuilds and zero ocean stall counters.</summary>
         public WaterFrameStats LastWaterStats => _nativeRenderer is null ? new(_water.LastOceanCost.Stalls, _water.LastOceanCost.StallMs, _water.LastClipmapRebuilds) : _nativeWaterStats;
 
         /// <summary>

@@ -1107,12 +1107,10 @@ golden bake requires the managed renderer.
   A dry view reports zero. The native renderer has no ocean sync wait and reports zero.
   Feed the samples into a `KhaozEngine.Diagnostics.PassTimings` meter for the overlay's rolling averages.
   For GPU execution time, use `Render3DSnapshot.CaptureWithGpuTime` or `CaptureSequenceWithGpuTime`. The result includes the scene renderer and nullable `GpuTimeMs`.
-- Per-frame draw counters: `Scene3D.LastFrameStats` (a `Primitives.RenderFrameStats`) - always-on draw-call /
-  instance / estimated-triangle / buffer-upload-byte totals over the geometry passes (rigid instanced, terrain
-  splat, CPU-skinned, shadow-caster depth), plus one draw-call increment per effect/overlay submission. Reset +
-  finalized inside the render pass like `DrawnInstances`/`PassTimingsMs`, so read it after the scene rendered.
-  Fullscreen post blits are not itemized (their encode time is the Pass-timings `PostMs`). Aggregate it with a
-  2D batch's `FrameStats` via `+` for a whole-frame total.
+- Per-frame draw counters: `Scene3D.LastFrameStats` gives always-on draw, instance, triangle and upload
+  totals. Read it after rendering. The [migration guide](../docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer)
+  explains the differences between native and managed counts. Add it to a 2D batch's `FrameStats` to
+  aggregate both surfaces.
 - Background: `PixelPostProcessSettings.Background` (a `BackgroundMode`: `Solid`, `Starfield` (default), `Sky`) is
   the one knob for what fills a pixel no scene geometry drew. It is a derived view over `Starfield`,
   `Sky.Enabled` and `Atmosphere.Enabled`. Either sky flag resolves to `Sky`, ahead of `Starfield` and `Solid`,

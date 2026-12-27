@@ -73,7 +73,7 @@ public sealed partial class Scene3D
         _coverageCompletion = null;
     }
 
-    /// <summary>The most recent preparation/publication refusal for this actor in the current frame.</summary>
+    /// <summary>The latest coverage refusal for this actor in the current frame, or UnsupportedAdapter on native scenes.</summary>
     public CoverageFailure CoverageFailureFor(MotionKey actor)
     {
         RequireCoverageThread();

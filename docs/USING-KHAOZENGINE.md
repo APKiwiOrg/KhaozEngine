@@ -765,8 +765,20 @@ differences before repinning:
   window framebuffer again before recording later passes on the list. `GameApp3D` and `Render3DSurface` do both.
 - A host that wraps the command list or the framebuffer in a class of its own has no native token to pass, so the
   draw is refused with `HostTokenUnavailable`. A wrapped GPU device has none either and draws managed.
-- `Scene3D.PassObserver` reports only the scene begin. `PassTimingsMs` is filled.
-- Equipment coverage reports `CoverageFailureCode.UnsupportedAdapter`.
+- `Scene3D.PassObserver` reports only the `device.scene.begin` CPU phase. Native render passes emit no observer
+  boundaries. `PassObserverFailure` still reports an exception thrown by a scene-begin callback.
+- `LastWaterStats.OceanStalls`, `LastWaterStats.OceanStallMs` and `PassTimingsMs.WaterSyncMs` are always zero.
+  Native ocean priming schedules GPU commands without the managed drain. `LastWaterStats.ClipmapRebuilds`
+  still reports rebuilt grids.
+- `PassTimingsMs` measures CPU time for the native groups' preparation, binding and recording.
+  The managed recorder measures its own brackets. Compare timings within the same renderer.
+- `LastFrameStats` reflects the recording path. Native counts individual draws in several passes where
+  managed counts a pass submission, and also counts native ambient occlusion and temporal draws.
+  Native instance and triangle totals include foliage draws. Native streaming byte counts use the native
+  buffer formats, so a given instance or skin can contribute different byte totals after the switch.
+  Use `LastShadowPassDiagnostics.PointFaceDrawCalls` for point-shadow face draws.
+- `TryStageCoverageEquipment` returns false with `CoverageFailureCode.UnsupportedAdapter`.
+  `CoverageFailureFor` reports that reason for any actor on a native scene.
 
 A native scene uploads GPU assets to
 the native renderer through both the direct loads and `PrepareResourceUpload`. The native renderer draws splat terrain, tile ground
@@ -21265,12 +21277,10 @@ RenderFrameStats frame = twoD + threeD;                   // whole-frame total
 var section = DiagnosticsOverlay.DrawStatsSection(frame); // KhaozEngine.Gui
 ```
 
-`Scene3D.LastFrameStats` counts the geometry passes exactly (rigid instanced, terrain splat, CPU-skinned, and
-the shadow-caster depth pass carry precise draw-call / instance / triangle numbers) plus one draw-call increment
-per effect/overlay submission (decals, water, sky, billboards, beams, trails, debug fills/lines). It is
-finalized inside the render pass (like `DrawnInstances` / `PassTimingsMs`), so read it after the scene rendered.
-The fullscreen post-process blits are **not** itemized in the draw-call count - their CPU encode time shows in
-the Pass-timings **post** row instead.
+`Scene3D.LastFrameStats` reports the rendered view's always-on draw, instance, triangle and upload totals.
+Read it after rendering. The counters use the recording path's draw accounting and buffer formats.
+See [Moving to the native renderer](#moving-to-the-native-renderer) for the differences. Ordinary final
+post-process blits are excluded from the draw totals. Their CPU encode time appears in the post timing row.
 
 **The pass-timing caveat (read it).** The per-pass numbers are **CPU encode time** (wall-clock spent recording a
 pass's commands), **not** true GPU execution time. The optional `IGpuTimestampPool` seam described under
@@ -21549,9 +21559,11 @@ retains its value across untimed or refused views, and a successful timed view i
 
 Native timings include the work each pass does to prepare, bind and record its commands. Admission,
 frame target allocation and publication sit outside those groups. Managed timings follow the recorder's
-own brackets. A timed view that draws water reports the stall in `LastWaterStats.OceanStallMs` as
-`WaterSyncMs`. A dry view reports zero. The native renderer does not wait for ocean priming and reports
-zero. The scene's output blit belongs to post. The window's presentation happens later, in
+own brackets. A timed managed view that draws water reports `LastWaterStats.OceanStallMs` as `WaterSyncMs`.
+The managed ocean waits once when first drawn, after a sea-state change or after a wave-clock jump.
+The managed stall counters and clipmap rebuilds retain the last water draw's values on a dry view, and
+the timing's water-sync field is zero. Native scenes always report zero for the ocean wait counters.
+The scene's output blit belongs to post. The window's presentation happens later, in
 `KhaozEngine.Windowing.AppWindow.Run`.
 
 To measure scene GPU execution in a headless capture, call `Render3DSnapshot.CaptureWithGpuTime`,

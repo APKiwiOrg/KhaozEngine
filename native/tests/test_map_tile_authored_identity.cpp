@@ -1,5 +1,6 @@
 #include "worlddata/map/authored_identity.hpp"
 #include "worlddata/map/content_digest.hpp"
+#include "worlddata/map/world_hash.hpp"
 
 #include <doctest/doctest.h>
 
@@ -103,6 +104,39 @@ TEST_CASE("authored identity refuses resolver metadata before options and identi
     CHECK(hash->reason == refusal_reason::schema_value_required);
     CHECK(hash->field_path().view() == "OptionsHash");
     CHECK_FALSE(hash->has(refusal_field::actual_text));
+}
+
+TEST_CASE("whole identity refuses indexed unloaded tiles before resolver validation") {
+    const std::string hash(64, 'a');
+    const auto read_manifest = [&](std::string_view text) {
+        auto result = read_map_root(text, {root_form::manifest, {}});
+        REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(result));
+        return std::get<std::shared_ptr<const map_root>>(result);
+    };
+    const auto partial =
+        read_manifest(R"({"formatVersion":9,"id":"partial","tiles":[{"x":0,"z":0,"hash":")" + hash + "\"}]}");
+    const auto identity = hash_map_document_identity(*partial, closure, {});
+    REQUIRE(std::holds_alternative<refusal>(identity));
+    const auto& error = std::get<refusal>(identity);
+    CHECK(error.reason == refusal_reason::complete_document_required);
+    CHECK(error.document_id().view() == "partial");
+    CHECK(error.operation().view() == "ComputeWholeAuthoredIdentity");
+    CHECK_FALSE(error.has(refusal_field::field_path));
+
+    const auto expected = hash_map_world(*partial, root_form::manifest);
+    const auto actual = hash_map_world(*partial, root_form::document);
+    REQUIRE(std::holds_alternative<std::string>(expected));
+    REQUIRE(std::holds_alternative<std::string>(actual));
+    CHECK(std::get<std::string>(actual) == std::get<std::string>(expected));
+
+    const auto empty = read_manifest(R"({"formatVersion":9,"id":"partial","tiles":[],
+        "resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2"})");
+    const auto content = hash_map_document_content(*partial);
+    const auto empty_content = hash_map_document_content(*empty);
+    REQUIRE(std::holds_alternative<std::string>(content));
+    REQUIRE(std::holds_alternative<std::string>(empty_content));
+    CHECK(std::get<std::string>(content) == std::get<std::string>(empty_content));
+    CHECK(std::holds_alternative<std::string>(hash_map_document_identity(*empty, closure, options)));
 }
 
 TEST_SUITE_END();

@@ -15,6 +15,33 @@ public sealed partial class MapTileCodecTests
     static readonly MapResolveOptions IdentityOptions = new("headless", 3, "options", 2);
 
     [Fact]
+    public void Whole_identity_refuses_unloaded_tiles_before_resolver_validation()
+    {
+        var closure = MapAssetClosure.Load([], new MapDirectoryAssetSource(AppContext.BaseDirectory));
+        var doc = new MapDocument { Id = "partial" };
+        doc.Tiles = new MapTileIndex(doc.TileSize, MapDocumentHash.SchemeVersion, null,
+            [new(new(0, 0), new string('a', 64), Loaded: false)]);
+        var refused = Assert.Throws<MapDocumentException>(() =>
+            MapAuthoredIdentityV2.Compute(doc, closure, new("", 0, null!, 1)));
+
+        Assert.Equal(MapDocumentRefusal.CompleteDocumentRequired, refused.Reason);
+        Assert.Equal("partial", refused.DocumentId);
+        Assert.Equal("ComputeWholeAuthoredIdentity", refused.Operation);
+        Assert.Null(refused.FieldPath);
+        Assert.Equal(MapDocumentHash.Compose(MapDocumentHash.OfManifest(doc), doc.Tiles.Entries), MapDocumentHash.OfWorld(doc));
+        Assert.Equal(MapAuthoredContentDigest.Compute(new MapDocument()), MapAuthoredContentDigest.Compute(doc));
+
+        doc = MapDocumentFile.LoadText("""
+            {"formatVersion":9,"id":"partial","bounds":{"minX":-8,"minZ":-8,"maxX":8,"maxZ":8},
+             "playableBounds":{"minX":-8,"minZ":-8,"maxX":8,"maxZ":8},
+             "resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2"}
+            """);
+        string whole = MapAuthoredIdentityV2.Compute(doc, closure, IdentityOptions);
+        doc.Tiles = new MapTileIndex(doc.TileSize, MapDocumentHash.SchemeVersion, null, []);
+        Assert.Equal(whole, MapAuthoredIdentityV2.Compute(doc, closure, IdentityOptions));
+    }
+
+    [Fact]
     public void Authored_identity_projection_orders_keys_by_UTF16_then_Z_then_X()
     {
         KeyValuePair<MapPatchKey, string>[] patches =

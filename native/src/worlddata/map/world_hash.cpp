@@ -87,7 +87,7 @@ world_hash_result hash_world(const map_root& root, root_form form) {
     if (const auto* error = std::get_if<digest_refusal>(&digest))
         return *error->detail;
     world_hasher hash(std::get<std::string>(digest));
-    if (form == root_form::manifest) {
+    if (form == root_form::manifest || !root.tiles().empty()) {
         for (const auto& tile : root.tiles())
             hash.add({tile.x, tile.z}, tile.hash);
     } else {

@@ -3309,9 +3309,9 @@ A manifest also holds directory pages ordered by ordinal surface ID, minimum Z a
 tiles ordered by (z, x). `member` gives the place of any other root member.
 
 Two digests come with it, C#'s `OfManifest` and the native root digest `kemap/native-root/2`, both
-byte for byte. Instead of a digest there is a reason when a block has no reader yet (`water`,
-`prefabs`, `buildingIntent`, `nativeResourceTransforms`, `foliage`) or a value is one that C# cannot
-write. An empty text never stands for a missing digest.
+byte for byte. An unread block such as `foliage` or a value C# cannot write leaves a
+reason in place of the digest. If preparing the canonical input refuses, the digest
+carries that typed refusal.
 
 `root_options::feature_types` names the terrain features the game registers, the engine's four when it
 is empty. A feature of the game's own is copied as the file has it and `unknown_feature` says so. Its
@@ -3407,8 +3407,9 @@ display names omitted, and refuses the first duplicate within each record kind.
 
 The authored identity combines the native root digest, authored content digest, patch digests
 in key order, a caller-supplied asset closure hash, and resolver and builder options. Pinned
-reads take verified patch facts from their caller. This is the identity of a map that has
-been read, before whole-document validation.
+reads take verified patch facts from their caller. Whole authored identity refuses an
+unloaded tile index before evaluating resolver or builder options. A manifest without
+tile entries is complete. The world hash uses the index when tiles are unloaded.
 
 For F encoded bytes, the tile parser's requested heap is bounded by 8,192 F + 128 KiB
 on the supported Release libraries. The decoder's temporary strings and retained text

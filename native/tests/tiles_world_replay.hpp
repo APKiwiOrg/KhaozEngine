@@ -33,6 +33,8 @@ struct world_format {
 
 using handover_twins = std::array<std::shared_ptr<const version>, 2>;
 
+/// Refuses a frozen world that needs a short layer, mismatched plane count or overlapping membership.
+bool can_handover_trace_world(const tile_command& step, const test::product_input& input);
 handover_twins prepare_trace_twins(const tile_command& step, const test::product_input& input, const version& patch);
 
 /// Publishes every world before the first query, so an earlier one answers as a retained read.

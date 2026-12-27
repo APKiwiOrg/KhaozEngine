@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/interior_volumes.hpp"
 
 #include "abi/abi_guard.hpp"
@@ -240,15 +241,18 @@ void replay_interiors(const tile_command& step, row_sink& sink) {
     const bool collects = operation == collect_interiors;
     REQUIRE(inventory_member(step.entry, "operation").string() == (collects ? "collect-interiors" : "fill-interior"));
 
-    test::product_document document;
-    held_worlds worlds(input.count(16));
-    for (auto& world : worlds) {
-        const auto published = document.publish(collects ? read_interior_world(input) : read_ground_world(input));
-        world = {published.snapshot, published.context.expected_lineage};
-    }
-    manifest_frame rows;
-    (collects ? answer_windows : answer_seeds)(step, worlds, input, rows);
-    sink.append(step, rows.encode(step.input.step));
+    replay_handover_versions(
+        step, input, 16, collects ? read_interior_world : read_ground_world,
+        [&](const replay_versions& versions, row_reader data) {
+            held_worlds worlds;
+            worlds.reserve(versions.size());
+            for (const auto& snapshot : versions)
+                worlds.push_back({snapshot, admission_of(*snapshot)->lineage});
+            manifest_frame rows;
+            (collects ? answer_windows : answer_seeds)(step, worlds, data, rows);
+            return rows.encode(step.input.step);
+        },
+        sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace

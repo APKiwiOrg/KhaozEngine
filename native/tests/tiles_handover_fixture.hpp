@@ -183,26 +183,37 @@ class handover_document {
     [[nodiscard]] product_publication prepare_world(const product_input& input, bool split = false) {
         handover_rows header;
         header.set_parts(input);
-        for (const auto& row : tiles::required_row(input.header.regions))
-            header.add_known(tiles::required_row(row));
-        if (!split || input.residents.size() < 2) {
+        const auto& known = tiles::required_row(input.header.regions);
+        if (!split || input.residents.size() + known.size() < 2) {
+            for (const auto& row : known)
+                header.add_known(tiles::required_row(row));
             for (const auto& row : input.residents)
                 header.add_loaded(row);
             return prepare(header, static_cast<std::uint32_t>(input.residents.size()));
         }
-        header.add_loaded(input.residents.front());
-        auto loaded = std::uint32_t{1};
-        static_cast<void>(prepare(header, loaded));
+        bool first = true;
+        for (std::size_t i = 0; i < known.size(); ++i) {
+            handover_rows next;
+            auto& rows = first ? header : next;
+            rows.add_known(tiles::required_row(known.at(i)));
+            if (input.residents.empty() && i + 1 == known.size())
+                return prepare(rows, 0);
+            static_cast<void>(prepare(rows, 0));
+            first = false;
+        }
+        std::uint32_t loaded = 0;
         const auto residents = std::span(input.residents);
-        for (const auto& row : residents.subspan(1, residents.size() - 2)) {
-            handover_rows region;
-            region.add_loaded(row);
-            ++loaded;
-            static_cast<void>(prepare(region, loaded));
+        for (const auto& resident : residents.first(residents.size() - 1)) {
+            handover_rows next;
+            auto& rows = first ? header : next;
+            rows.add_loaded(resident);
+            static_cast<void>(prepare(rows, ++loaded));
+            first = false;
         }
         handover_rows last;
-        last.add_loaded(residents.back());
-        return prepare(last, loaded + 1);
+        auto& rows = first ? header : last;
+        rows.add_loaded(residents.back());
+        return prepare(rows, loaded + 1);
     }
 
   private:

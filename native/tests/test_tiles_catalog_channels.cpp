@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/materials_channel.hpp"
 #include "worlddata/tiles/water_channel.hpp"
 
@@ -171,18 +172,20 @@ void replay_catalog_channels(const tile_command& step, row_sink& sink) {
     const bool water = operation == 4;
     REQUIRE(inventory_member(step.entry, "operation").string() == (water ? "build-water" : "build-materials"));
 
-    test::product_document document;
-    held_worlds worlds(input.count(4));
-    for (auto& world : worlds)
-        world = document.publish(water ? read_water_world(input) : read_material_world(input)).snapshot;
-    manifest_frame rows;
-    if (water)
-        answer_water(step, worlds, input.remaining(), rows);
-    else {
-        input.end();
-        answer_materials(step, worlds, rows);
-    }
-    sink.append(step, rows.encode(step.input.step));
+    const auto read = water ? read_water_world : read_material_world;
+    replay_handover_versions(
+        step, input, 4, read,
+        [&](const replay_versions& worlds, row_reader data) {
+            manifest_frame rows;
+            if (water)
+                answer_water(step, worlds, data.remaining(), rows);
+            else {
+                data.end();
+                answer_materials(step, worlds, rows);
+            }
+            return rows.encode(step.input.step);
+        },
+        sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace

@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/archetypes_channel.hpp"
 #include "worlddata/tiles/objects_channel.hpp"
 #include "worlddata/tiles/world_description.hpp"
@@ -200,18 +201,19 @@ void replay_object_channels(const tile_command& step, row_sink& sink) {
     REQUIRE(inventory_member(step.entry, "operation").string() == names.at(operation - build_objects));
 
     constexpr std::array readers{read_placement_world, read_archetype_world, read_described_world};
-    test::product_document document;
-    held_worlds worlds(input.count(4));
-    for (auto& world : worlds)
-        world = document.publish(readers.at(operation - build_objects)(input)).snapshot;
-    manifest_frame rows;
-    if (operation == build_objects) {
-        answer_objects(step, worlds, input.remaining(), rows);
-    } else {
-        input.end();
-        (operation == build_archetypes ? answer_archetypes : answer_descriptions)(step, worlds, rows);
-    }
-    sink.append(step, rows.encode(step.input.step));
+    replay_handover_versions(
+        step, input, 4, readers.at(operation - build_objects),
+        [&](const replay_versions& worlds, row_reader data) {
+            manifest_frame rows;
+            if (operation == build_objects) {
+                answer_objects(step, worlds, data.remaining(), rows);
+            } else {
+                data.end();
+                (operation == build_archetypes ? answer_archetypes : answer_descriptions)(step, worlds, rows);
+            }
+            return rows.encode(step.input.step);
+        },
+        sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace

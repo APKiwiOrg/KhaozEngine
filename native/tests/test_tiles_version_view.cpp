@@ -449,7 +449,7 @@ test::product_input sample_world() {
 
 namespace khaoz::worlddata::tiles::trace {
 
-handover_twins prepare_trace_twins(const tile_command& step, const test::product_input& input, const version& patch) {
+bool can_handover_trace_world(const tile_command& step, const test::product_input& input) {
     CAPTURE(step.input.step);
     const auto plane_mismatch = [&](const test::region_draft& row) {
         return row.planes.empty() || !std::cmp_equal(row.planes.size(), input.header.plane_count);
@@ -496,8 +496,15 @@ handover_twins prepare_trace_twins(const tile_command& step, const test::product
         CHECK(lease.lease == 0);
         if (refusal.detail)
             khaoz_tiles_release_refusal(refusal.detail);
-        return {};
+        return false;
     }
+    return true;
+}
+
+handover_twins prepare_trace_twins(const tile_command& step, const test::product_input& input, const version& patch) {
+    if (!can_handover_trace_world(step, input))
+        return {};
+    CAPTURE(step.input.step);
     handover_twins result;
     for (std::size_t i = 0; i < result.size(); ++i) {
         test::handover_document doc;

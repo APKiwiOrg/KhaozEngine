@@ -202,4 +202,27 @@ TEST_SUITE("tiles_handover_abi") {
         REQUIRE(acquire_leased_version(reader.token, held) == KHAOZ_OK);
         CHECK(held->generation() == before);
     }
+
+    TEST_CASE("KnownHashUnitsSurviveTheHandOverAndUseTheSuppliedCase") {
+        constexpr std::uint16_t isolated = 0xd800;
+        const std::array<std::uint16_t, 2> raw{'A', isolated}, lower{'a', isolated};
+        auto input = test::empty_world();
+        input.header.regions = {
+            manifest_region{far_region.rx, far_region.rz, std::u16string{u'A', static_cast<char16_t>(isolated)}}};
+        test::product_document legacy;
+        test::handover_document handover;
+        const auto patch = legacy.publish(input);
+        const auto hidden = handover.prepare_world(input);
+        const khaoz_tiles_hash_case hash{
+            {far_region.rx, far_region.rz}, raw.data(), lower.data(), static_cast<std::uint32_t>(raw.size()), 1};
+        const auto read = [&](const test::product_publication& publication) {
+            khaoz_tiles_digest256 digest{};
+            khaoz_tiles_refusal refusal{};
+            REQUIRE(khaoz_tiles_read_identity(publication.lease.token, &publication.context, KHAOZ_TILES_IDENTITY_WORLD,
+                                              &hash, 1, &digest, &refusal) == KHAOZ_OK);
+            REQUIRE_FALSE(refusal.present);
+            return std::to_array(digest.bytes);
+        };
+        CHECK(read(hidden) == read(patch));
+    }
 }

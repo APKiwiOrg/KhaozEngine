@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/collision_rebake.hpp"
 
 #include "common/fp_scope.hpp"
@@ -103,20 +104,21 @@ void replay_rebake(const tile_command& step, row_sink& sink) {
     row_reader input(step.input.payload);
     REQUIRE(input.word() == 6);
     REQUIRE(inventory_member(step.entry, "operation").string() == "rebake-collision");
-    test::product_document document;
-    std::vector<std::shared_ptr<const version>> worlds(input.count(ground_world_bytes + 4));
-    for (auto& world : worlds)
-        world = document.publish(read_bake_world(input)).snapshot;
-    std::deque<test::prior_map> maps;
-    for (auto left = input.count(8); left > 0; --left)
-        maps.emplace_back(read_prior(input));
-    packed_answers rows(step);
-    for (const auto& world : worlds)
-        for (row_reader queries(input.remaining()); !queries.remaining().empty();)
-            rows.add([&](manifest_frame& answer) { rebake_rows(step.scope, *world, maps, queries, answer); });
-    for (const auto& map : maps)
-        map.check_unchanged();
-    sink.append(step, rows.finish());
+    replay_handover_versions(
+        step, input, ground_world_bytes + 4, read_bake_world,
+        [&](const replay_versions& worlds, row_reader data) {
+            std::deque<test::prior_map> maps;
+            for (auto left = data.count(8); left > 0; --left)
+                maps.emplace_back(read_prior(data));
+            packed_answers rows(step);
+            for (const auto& world : worlds)
+                for (row_reader queries(data.remaining()); !queries.remaining().empty();)
+                    rows.add([&](manifest_frame& answer) { rebake_rows(step.scope, *world, maps, queries, answer); });
+            for (const auto& map : maps)
+                map.check_unchanged();
+            return rows.finish();
+        },
+        sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace

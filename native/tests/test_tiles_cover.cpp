@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/cover_objects.hpp"
 #include "worlddata/tiles/cover_surface.hpp"
 
@@ -32,16 +33,6 @@
 namespace khaoz::worlddata::tiles::trace {
 namespace {
 
-struct cover_world {
-    std::shared_ptr<const version> snapshot;
-    foliage_rows layers;
-};
-
-cover_world read_cover_world(row_reader& input, test::product_document& document) {
-    auto [world, layers] = read_cover_scene(input);
-    return {document.publish(world).snapshot, std::move(layers)};
-}
-
 template <class Visit> void sample_fields(const cover_sample& sample, const Visit& visit) {
     visit(1, field_type::f32, "height", sample.height);
     visit(2, field_type::f32, "normal.x", sample.normal.x);
@@ -58,29 +49,37 @@ void replay_cover(const tile_command& step, row_sink& sink) {
     row_reader input(step.input.payload);
     REQUIRE(input.word() == 1);
     REQUIRE(inventory_member(step.entry, "operation").string() == "sample-cover");
-    test::product_document document;
-    std::vector<cover_world> worlds(input.count(ground_world_bytes));
-    for (auto& world : worlds)
-        world = read_cover_world(input, document);
-    manifest_frame rows;
-    text_table table(step.input.step, "samples");
-    std::uint32_t answer = 0;
-    for (const auto& [snapshot, layers] : worlds)
-        for (row_reader queries(input.remaining()); !queries.remaining().empty(); ++answer) {
-            const auto rx = integer(queries), rz = integer(queries);
-            const auto& layer = required_row(layers.at(queries.word()));
-            const bool smooth = queries.word() != 0;
-            const auto x = single(queries), z = single(queries);
-            const auto view = product_view_of(*snapshot, product_need::catalog);
-            product_outcome outcome;
-            const auto objects = collect_cover_objects(step.scope, view, layers, {rx, rz}, view.order, outcome);
-            REQUIRE_FALSE(outcome.failed());
-            const auto sample =
-                sample_cover(step.scope, view, {layer, objects.on(layer.plane), smooth}, {x, z}, outcome);
-            if (!add_failure(rows, outcome))
-                answer_rows(rows, answer).add(table, [&](const auto& visit) { sample_fields(sample, visit); });
-        }
-    sink.append(step, rows.encode(step.input.step));
+    std::vector<foliage_rows> foliage;
+    const auto read = [&](row_reader& source) {
+        auto [world, layers] = read_cover_scene(source);
+        foliage.push_back(std::move(layers));
+        return world;
+    };
+    replay_handover_versions(
+        step, input, ground_world_bytes, read,
+        [&](const replay_versions& worlds, row_reader data) {
+            manifest_frame rows;
+            text_table table(step.input.step, "samples");
+            std::uint32_t answer = 0;
+            for (std::size_t i = 0; i < worlds.size(); ++i)
+                for (row_reader queries(data.remaining()); !queries.remaining().empty(); ++answer) {
+                    const auto& layers = foliage.at(i);
+                    const auto rx = integer(queries), rz = integer(queries);
+                    const auto& layer = required_row(layers.at(queries.word()));
+                    const bool smooth = queries.word() != 0;
+                    const auto x = single(queries), z = single(queries);
+                    const auto view = product_view_of(*worlds.at(i), product_need::catalog);
+                    product_outcome outcome;
+                    const auto objects = collect_cover_objects(step.scope, view, layers, {rx, rz}, view.order, outcome);
+                    REQUIRE_FALSE(outcome.failed());
+                    const auto sample =
+                        sample_cover(step.scope, view, {layer, objects.on(layer.plane), smooth}, {x, z}, outcome);
+                    if (!add_failure(rows, outcome))
+                        answer_rows(rows, answer).add(table, [&](const auto& visit) { sample_fields(sample, visit); });
+                }
+            return rows.encode(step.input.step);
+        },
+        sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace

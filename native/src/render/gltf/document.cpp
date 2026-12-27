@@ -226,7 +226,7 @@ loaded_document load_document(opened_document opened, std::span<const std::span<
         byte_view bytes{image.source.data, at};
         if (image.source.origin == byte_origin::external)
             bytes = {files[image.source.request], at};
-        else if (image.source.origin == byte_origin::view)
+        else if (image.source.origin == byte_origin::view && image.view)
             bytes = result.content.views[image.view->get()].bytes.about(at);
         result.images.push_back(bytes);
         result.content.images[index] = sniff_image(bytes.bytes());

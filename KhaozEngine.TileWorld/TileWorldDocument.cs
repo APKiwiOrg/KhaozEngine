@@ -84,6 +84,7 @@ public sealed partial class TileWorldDocument
             throw new TileWorldException(TileWorldRefusal.RegionNotLoaded, UnloadedMessage(c)) { Region = c };
         r = new TileRegion(c, PlaneCount) { Dirty = true };
         _regions.Add(c, r);
+        r.SetWorld(this, TileArrival.Made);
         TileTracking?.Record(c, TileTransition.Create);
         return r;
     }
@@ -97,7 +98,7 @@ public sealed partial class TileWorldDocument
         if (region.Planes.Length != PlaneCount)
             throw new TileWorldException(TileWorldRefusal.RegionPlaneCountMismatch, $"region {region.Coord}: has {region.Planes.Length} planes, the document has {PlaneCount}")
             { Region = region.Coord, ActualPlaneCount = region.Planes.Length, ExpectedPlaneCount = PlaneCount };
-        Attach(region);
+        Attach(region, TileArrival.Loaded);
         TileTracking?.Record(region.Coord, TileTransition.Attach);
     }
 
@@ -112,13 +113,14 @@ public sealed partial class TileWorldDocument
         if (region.Planes.Length != PlaneCount)
             throw new TileWorldException(TileWorldRefusal.RegionPlaneCountMismatch, $"region {region.Coord}: cannot restore a region with {region.Planes.Length} planes into a document with {PlaneCount}")
             { Region = region.Coord, ActualPlaneCount = region.Planes.Length, ExpectedPlaneCount = PlaneCount };
-        Attach(region);
+        Attach(region, TileArrival.Made);
         TileTracking?.Record(region.Coord, TileTransition.Restore);
     }
 
-    void Attach(TileRegion region)
+    void Attach(TileRegion region, TileArrival arrival)
     {
         _regions.Add(region.Coord, region);
+        region.SetWorld(this, arrival);
         UnloadedRegionHashes.Remove(region.Coord);
         foreach (TileObject o in region.Objects) _objectIndex[o.Id] = region;
     }
@@ -147,6 +149,7 @@ public sealed partial class TileWorldDocument
     internal bool DetachRegion(RegionCoord c)
     {
         if (!_regions.Remove(c, out TileRegion? r)) return false;
+        r.SetWorld(null, default);
         foreach (TileObject o in r.Objects) _objectIndex.Remove(o.Id);
         TileTracking?.Record(c, Source is null ? TileTransition.Delete : TileTransition.Detach);
         return true;

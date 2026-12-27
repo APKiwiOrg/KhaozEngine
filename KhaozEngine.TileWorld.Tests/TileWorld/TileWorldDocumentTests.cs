@@ -394,4 +394,56 @@ public class TileWorldDocumentTests
         Assert.Null(doc.FindObject(a.Id));
         Assert.Null(doc.GetRegion(new RegionCoord(0, 0)));
     }
+
+    [Fact]
+    public void The_clock_counts_changes_of_parts_and_of_regions_in_a_world_only()
+    {
+        var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
+        var region = new TileRegion(new RegionCoord(1, 0), doc.PlaneCount);
+        ulong before = doc.Now;
+        region.Touch();
+        region.TouchKeepingFile();
+        Assert.Equal((before, 0UL, 0UL), (doc.Now, region.ChangedAt, region.EditedAt));
+
+        // A region from its file counts as a change of the world, and as no edit of the file.
+        doc.AttachRegion(region);
+        Assert.Same(doc, region.World);
+        Assert.True(region.JoinedAt > before);
+        Assert.Equal((doc.Now, doc.Now, 0UL), (region.JoinedAt, region.ChangedAt, region.EditedAt));
+
+        before = doc.Now;
+        region.Touch();
+        Assert.True(doc.Now > before);
+        Assert.Equal((doc.Now, doc.Now), (region.ChangedAt, region.EditedAt));
+        ulong edited = region.EditedAt;
+        region.TouchKeepingFile();
+        Assert.True(region.ChangedAt > edited);
+        Assert.Equal((doc.Now, edited), (region.ChangedAt, region.EditedAt));
+
+        Assert.True(doc.RemoveRegion(region.Coord));
+        before = doc.Now;
+        region.Touch();
+        Assert.Null(region.World);
+        Assert.Equal(before, doc.Now);
+
+        // One that is made or put back is an edit, because the file does not have it.
+        doc.RestoreRegion(region);
+        Assert.True(region.JoinedAt > before);
+        Assert.Equal((doc.Now, doc.Now), (region.JoinedAt, region.EditedAt));
+        before = doc.Now;
+        TileRegion made = doc.GetOrCreateRegion(new RegionCoord(0, 0));
+        Assert.Same(doc, made.World);
+        Assert.True(made.EditedAt > before);
+
+        // A refused region stays outside.
+        var second = new TileRegion(made.Coord, doc.PlaneCount);
+        Assert.Throws<ArgumentException>(() => doc.AttachRegion(second));
+        Assert.Null(second.World);
+
+        ulong header = doc.ChangedAt(TileWorldPart.Header);
+        before = doc.Now;
+        doc.Touch(TileWorldPart.Foliage);
+        Assert.True(doc.Now > before);
+        Assert.Equal((doc.Now, header), (doc.ChangedAt(TileWorldPart.Foliage), doc.ChangedAt(TileWorldPart.Header)));
+    }
 }

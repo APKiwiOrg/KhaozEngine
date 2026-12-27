@@ -4,18 +4,26 @@ using System.Linq;
 using KhaozEngine.MapDoc;
 using KhaozEngine.Tests.Native;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.WorldData.MapScenes;
 
-public sealed class MapScenesTests
+public sealed class MapScenesTests(ITestOutputHelper output)
 {
     [NativeFact]
     public void AnswersMatchTheRecordedOracle()
     {
-        string root = MapScenesStorage.Fixtures;
+        string? renew = Environment.GetEnvironmentVariable("KE_MAP_SCENES_RENEW");
+        string? print = Environment.GetEnvironmentVariable("KE_MAP_SCENES_PRINT");
+        if (renew is not null) MapScenesStorage.Renew(renew);
+        string root = renew ?? MapScenesStorage.Fixtures;
         string[] expected = File.ReadLines(Path.Combine(root, MapScenesStorage.Answers))
             .Where(line => !line.StartsWith('#')).ToArray();
-        Assert.Equal(expected, MapScenesStorage.Rows(root));
+        Assert.Equal(expected, MapScenesStorage.Parts(root).Select(row =>
+        {
+            if (print == $"{row.Map}|{row.Part.Product}|{row.Part.Part}") output.WriteLine(row.Part.Rows ?? row.Part.Value);
+            return row.Part.Record(row.Map);
+        }));
     }
 
     [NativeFact]

@@ -4594,11 +4594,10 @@ The render motion padding is 1 m and its water look has zero swell and
 procedural waves. The render window allows 4,096 candidate patches because
 a roof placement-cell read spans a full placement region.
 
-With the Release WorldData.Tests assembly built and the WorldData native
-library staged, pass `map-scenes-renew <empty-directory>` to the test assembly
-to write the fixtures and answers. Pass `map-scenes-print <map> <product> <part>`
-to the assembly to print the selected result from the copied test fixtures and
-its unhashed rows when it has them. Set `KE_MAP_SCENES_RENDER_RENEW` to an output
+Set `KE_MAP_SCENES_RENEW` to an empty directory when running `MapScenesTests`
+to write the fixtures and answers there. Set `KE_MAP_SCENES_PRINT` to
+`map|product|part` with detailed console test logging to print the unhashed
+rows of that result, or its value when it has none. Set `KE_MAP_SCENES_RENDER_RENEW` to an output
 file when running `MapScenesRenderTests` to emit the render answers, or set
 `KE_MAP_SCENES_RENDER_PRINT` to `map|product|part` with detailed console test
 logging to print a specific underlying render stream.

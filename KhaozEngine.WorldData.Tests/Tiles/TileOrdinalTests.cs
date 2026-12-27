@@ -24,22 +24,6 @@ internal static class TileTestProcess
     {
         try
         {
-            if (args is ["map-scenes-renew", string destination])
-            {
-                MapScenes.MapScenesStorage.Renew(destination);
-                return 0;
-            }
-            if (args is ["map-scenes-print", string map, string product, string part])
-            {
-                string directory = MapScenes.MapScenesStorage.Fixtures;
-                var row = product == "refusal" && map == "river"
-                    ? System.Linq.Enumerable.Single(MapScenes.MapScenesRefusals.Read(directory), r => r.Part == part)
-                    : System.Linq.Enumerable.Single(MapScenes.MapScenesOracle.Stored(map, Path.Combine(directory, map)),
-                        r => r.Product == product && r.Part == part);
-                Console.WriteLine(row.Record(map));
-                if (row.Rows is { } rows) Console.Write(rows);
-                return 0;
-            }
             if (args is ["tile-managed-height"])
             {
                 TileFormatParityTests.ReadManagedHeight();

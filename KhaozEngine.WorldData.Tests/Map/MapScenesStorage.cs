@@ -39,17 +39,17 @@ internal static class MapScenesStorage
         }
         MapScenesRefusals.Write(directory);
         File.WriteAllText(Path.Combine(directory, Answers),
-            "# map\tproduct\tpart\tsha256 or refusal identifiers\n" + string.Join('\n', Rows(directory)) + "\n");
+            "# map\tproduct\tpart\tsha256 or refusal identifiers\n" + string.Join('\n', Parts(directory).Select(row => row.Part.Record(row.Map))) + "\n");
     }
 
-    internal static IEnumerable<string> Rows(string directory)
+    internal static IEnumerable<(string Map, MapScenesPart Part)> Parts(string directory)
     {
         foreach (string name in MapScenesBuilder.Names.Order(StringComparer.Ordinal))
         {
             IEnumerable<MapScenesPart> parts = MapScenesOracle.Stored(name, Path.Combine(directory, name));
             if (name == "river") parts = parts.Concat(MapScenesRefusals.Read(directory));
             foreach (var part in parts.OrderBy(part => part.Product, StringComparer.Ordinal).ThenBy(part => part.Part, StringComparer.Ordinal))
-                yield return part.Record(name);
+                yield return (name, part);
         }
     }
 

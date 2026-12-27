@@ -31,10 +31,9 @@ internal unsafe partial class CppMetalDevice : IGpuResourceMemoryDiagnostics
                 memory.peak_payload_bytes, memory.resource_count), MetalNativeMemoryQuery.Report(memory.committed_bytes, unified), false);
         }
 
-        // The command buffers own the upload buffers, so no count here can say when one goes.
         static GpuResourceMemorySnapshot Report(MetalMemoryTotals totals, MetalNativeMemorySnapshot native, bool invalid)
             => MetalMemoryDiagnostics.Report(totals, native, invalid,
-                "Metal live staging allocations and ring capacity, overlaps logical staging payload and ring windows, do not add to payload, excludes upload buffers that command buffers own",
-                "Metal live owned buffers, textures and timestamp buffers, excludes upload buffers that command buffers own, borrowed drawables, views, shaders and opaque counter sample storage");
+                "Metal live staging allocations, recording upload blocks and ring capacity, overlaps logical staging payload and ring windows, do not add to payload, excludes texture setup upload buffers",
+                "Metal live owned buffers, textures, recording upload blocks and timestamp buffers, excludes texture setup upload buffers, borrowed drawables, views, shaders and opaque counter sample storage");
     }
 }

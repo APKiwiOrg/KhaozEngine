@@ -1,4 +1,5 @@
 #include "gpu/abi_u32.hpp"
+#include "gpu_upload_block_case.hpp"
 #include "gpu_wait_control.hpp"
 
 #include <array>
@@ -34,6 +35,30 @@ khaoz_gpu_texture_desc staging_depth_description() {
 } // namespace
 
 TEST_SUITE("GpuWait") {
+    TEST_CASE("VulkanUploadBlocksReturnAfterCompletionOrDiscard") {
+        const wait_control control;
+        headless gpu(sync_staging_request());
+        const upload_block_case uploads(gpu.id);
+        const auto base = uploads.capacity();
+        const auto first = uploads.begin();
+        uploads.record_write(first, 19);
+        uploads.submit(first);
+        const auto second = uploads.begin();
+        const auto abandoned = uploads.begin();
+        uploads.record_write(second, 20);
+        uploads.record_write(abandoned, 21);
+        CHECK(uploads.capacity() - base == 3 * uploads.capacity_per_block);
+        uploads.discard(abandoned);
+        uploads.discard(second);
+        control.complete_submitted_work();
+        uint32_t complete{};
+        ok(khaoz_gpu_device_wait(gpu.id, forever, &complete, nullptr));
+        REQUIRE(complete == 1);
+        uploads.expect_bytes(19);
+        uploads.expect_three_reusable_blocks();
+        gpu.verify_and_close();
+    }
+
     TEST_CASE("RevokedStagingTextureReleasesItsBufferOutsideDeviceLock") {
         const wait_control control;
         headless gpu(sync_staging_request());

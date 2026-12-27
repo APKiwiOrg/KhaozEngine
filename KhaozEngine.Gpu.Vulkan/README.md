@@ -536,6 +536,12 @@ is ever dropped, the VMA decline must be re-argued.** The live and lifetime `vkA
 allocator keeps are what measurement gate MV6 is settled on. The memory report carries the live one. Neither is on
 `GpuDeviceCounters`, which has no field for them and which the other backends would have nothing to put in.
 
+On the C++ backend, staged writes in a recording share aligned ranges in blocks of at least 256 KiB, rounded up
+to a power of two for larger writes. The device keeps up to 8 MiB free after completion or discard, enough for
+the smaller writes across three streamed frames, and writes that need a larger block allocate it once per recording.
+Each free block expires after 256 completed submissions without reuse, allowing dozens of submissions per frame
+across the three slots. The staging capacity includes active and free blocks.
+
 ## Per-frame memory: the uniform ring
 
 **Every `UniformBuffer`-usage buffer is ONE `VkBuffer` of `stride * FramesInFlight`**, in host-visible coherent

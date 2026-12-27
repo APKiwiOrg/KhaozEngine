@@ -1,6 +1,8 @@
 #include "uniform_upload.hpp"
 #include "device.hpp"
 
+#include <array>
+
 namespace khaoz::metal {
 namespace {
 
@@ -10,9 +12,9 @@ constexpr auto copy_source = R"(
 using namespace metal;
 kernel void copy_uniform_bytes(const device uchar* source [[buffer(0)]],
                                device uchar* target [[buffer(1)]],
-                               constant uint& offset [[buffer(2)]],
+                               constant uint2& offsets [[buffer(2)]],
                                uint index [[thread_position_in_grid]]) {
-    target[offset + index] = source[index];
+    target[offsets.y + index] = source[offsets.x + index];
 }
 )";
 
@@ -54,18 +56,19 @@ MTL::ComputePipelineState& uniform_upload::pipeline_for(MTL::Device& adapter) {
     return *next;
 }
 
-void uniform_upload::encode(device& owner, recording& work, MTL::Buffer& source, const buffer_use& target) {
+void uniform_upload::encode(device& owner, recording& work, MTL::Buffer& source, uint64_t source_offset,
+                            const buffer_use& target) {
     auto& pipeline = pipeline_for(owner.adapter());
     owner.route().require_live();
     const auto encoder = NS::RetainPtr(work.buffer().computeCommandEncoder());
     if (!encoder)
         gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open the Metal byte-copy encoder",
                            0, "computeCommandEncoder");
-    const auto offset = static_cast<uint32_t>(target.window.offset);
+    const std::array offsets{static_cast<uint32_t>(source_offset), static_cast<uint32_t>(target.window.offset)};
     encoder->setComputePipelineState(&pipeline);
     encoder->setBuffer(&source, 0, 0);
     encoder->setBuffer(target.target->storage.get(), 0, 1);
-    encoder->setBytes(&offset, sizeof(offset), 2);
+    encoder->setBytes(offsets.data(), sizeof(offsets), 2);
     encoder->dispatchThreads(MTL::Size(target.window.length, 1, 1), MTL::Size(pipeline.threadExecutionWidth(), 1, 1));
     encoder->endEncoding();
     work.encoded = true;

@@ -14,7 +14,7 @@ class uniform_upload {
     uniform_upload(const uniform_upload&) = delete;
     uniform_upload& operator=(const uniform_upload&) = delete;
 
-    void encode(device& owner, recording& work, MTL::Buffer& source, const buffer_use& target);
+    void encode(device& owner, recording& work, MTL::Buffer& source, uint64_t source_offset, const buffer_use& target);
     void reset() noexcept;
 
   private:

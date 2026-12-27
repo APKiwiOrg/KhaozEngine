@@ -32,6 +32,18 @@ void command_slot::release() noexcept {
 recording::recording(device& owner, const std::shared_ptr<command_slots>& slots, khaoz_gpu_handle list)
     : owner_(owner), command_id(list), slot(std::make_shared<command_slot>(slots, list)) {}
 
+recording::~recording() { buffer_uploads.recycle(*owner_.upload_pool_); }
+
+upload_pool::slice recording::stage_upload(uint64_t length, khaoz_gpu_handle target) {
+    return buffer_uploads.take(*owner_.upload_pool_, length, 4, [&](uint64_t size) {
+        auto storage = allocate_shared(owner_.adapter(), size);
+        if (storage->contents() == nullptr)
+            gpu::refuse(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "A Metal upload buffer has no CPU address",
+                        target);
+        return upload_buffer{std::move(storage), {owner_.memory(), {.capacity = size}}};
+    });
+}
+
 void recording::allocate(MTL::CommandQueue& queue, window_trace::buffer_ticket ticket, bool retains_resources) {
     commands = NS::RetainPtr(retains_resources ? queue.commandBuffer() : queue.commandBufferWithUnretainedReferences());
     if (!commands)
@@ -48,6 +60,7 @@ MTL::CommandBuffer& recording::buffer() {
 
 void recording::swap_buffer(recording& other) noexcept {
     std::swap(commands, other.commands);
+    std::swap(buffer_uploads, other.buffer_uploads);
     std::swap(slot, other.slot);
     std::swap(trace_buffer_, other.trace_buffer_);
 }

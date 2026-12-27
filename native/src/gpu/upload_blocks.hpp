@@ -1,0 +1,137 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <utility>
+#include <vector>
+
+namespace khaoz::gpu {
+
+template <typename Buffer> class upload_blocks {
+  public:
+    static constexpr uint64_t minimum_bytes = 256 * 1024;
+    static constexpr uint64_t free_limit = 8 * 1024 * 1024;
+    // Three streamed frames can reuse their blocks even with dozens of submissions per frame.
+    static constexpr uint64_t unused_submissions = 256;
+
+    static constexpr uint64_t block_size(uint64_t length) noexcept {
+        return std::bit_ceil(std::max(minimum_bytes, length));
+    }
+
+  private:
+    struct block {
+        Buffer buffer;
+        uint64_t size{};
+        uint64_t cursor{};
+    };
+    struct free_block {
+        block storage;
+        uint64_t returned{};
+    };
+
+  public:
+    struct slice {
+        const Buffer& buffer;
+        uint64_t offset;
+    };
+
+    class recording {
+      public:
+        template <typename Allocate>
+        slice take(upload_blocks& pool, uint64_t length, uint64_t alignment, Allocate allocate) {
+            for (auto& entry : blocks_) {
+                const auto start = (entry.cursor + alignment - 1) & ~(alignment - 1);
+                if (start + length <= entry.size) {
+                    entry.cursor = start + length;
+                    return {entry.buffer, start};
+                }
+            }
+            blocks_.emplace_back();
+            try {
+                blocks_.back() = pool.acquire(length, allocate);
+            } catch (...) {
+                blocks_.pop_back();
+                throw;
+            }
+            blocks_.back().cursor = length;
+            return {blocks_.back().buffer, 0};
+        }
+
+        void recycle(upload_blocks& pool) noexcept {
+            for (auto& entry : blocks_)
+                pool.recycle(entry);
+            blocks_.clear();
+        }
+
+        bool empty() const noexcept { return blocks_.empty(); }
+
+      private:
+        std::vector<block> blocks_;
+    };
+
+    void advance(uint64_t completed) noexcept {
+        std::array<block, free_limit / minimum_bytes> expired{};
+        const std::lock_guard lock(gate_);
+        through_ = std::max(through_, completed);
+        size_t count{};
+        for (size_t i = 0; i < free_count_;) {
+            if (through_ - free_[i].returned >= unused_submissions)
+                expired[count++] = remove(i);
+            else
+                ++i;
+        }
+    }
+
+    void clear() noexcept {
+        const std::lock_guard lock(gate_);
+        while (free_count_ != 0)
+            static_cast<void>(remove(free_count_ - 1));
+    }
+
+  private:
+    template <typename Allocate> block acquire(uint64_t length, Allocate allocate) {
+        {
+            const std::lock_guard lock(gate_);
+            size_t best = free_count_;
+            for (size_t i = 0; i < free_count_; ++i) {
+                const auto size = free_[i].storage.size;
+                if (size >= length && (best == free_count_ || size < free_[best].storage.size))
+                    best = i;
+            }
+            if (best != free_count_)
+                return remove(best);
+        }
+        const auto size = block_size(length);
+        return {allocate(size), size, 0};
+    }
+
+    void recycle(block& entry) noexcept {
+        const std::lock_guard lock(gate_);
+        if (entry.size <= free_limit - free_bytes_) {
+            entry.cursor = 0;
+            free_bytes_ += entry.size;
+            free_[free_count_++] = {std::move(entry), through_};
+        }
+    }
+
+    block remove(size_t index) noexcept {
+        auto entry = std::move(free_[index].storage);
+        free_bytes_ -= entry.size;
+        --free_count_;
+        if (index != free_count_)
+            free_[index] = std::move(free_[free_count_]);
+        return entry;
+    }
+
+    std::mutex gate_;
+    std::array<free_block, free_limit / minimum_bytes> free_{};
+    size_t free_count_{};
+    uint64_t free_bytes_{};
+    uint64_t through_{};
+};
+
+} // namespace khaoz::gpu

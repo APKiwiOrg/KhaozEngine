@@ -575,8 +575,15 @@ high-water mark, repeated native staging creation and release allocate no manage
 including blocks above the arena's native retention cap. Resource-lifetime buffer and texture leases remain.
 
 The C++ backend reports the same fields through one library read. It counts a buffer until the last GPU work that
-uses it has finished. A texture can leave the totals at its release, as on the control. Its Metal command buffers own the setup and recording uploads, so the staging capacity and the
-resource count leave those out, and `Source` says so. The device-wide allocation below includes them.
+uses it has finished. A texture can leave the totals at its release, as on the control. Staging capacity and
+resource count include both active and free recording upload blocks. The device-wide allocation also includes
+texture setup uploads that the command buffers own.
+
+Staged buffer writes in one recording share aligned ranges in blocks of at least 256 KiB, rounded up to a
+power of two for larger writes. The device retains up to 8 MiB of free blocks after completion or discard,
+which covers the small writes across three streamed frames, and writes that need a larger block allocate it
+once per recording. Each free block expires after 256 completed submissions without reuse, allowing dozens of
+submissions per frame across all three slots.
 
 Cold `MTLDevice.currentAllocatedSize` snapshots use the existing NSUInteger binding under the device's
 lifecycle lock. They describe device-wide native allocation, including internal/driver resources, and

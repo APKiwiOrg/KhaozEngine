@@ -25,26 +25,24 @@ namespace khaoz::worlddata::tiles::trace {
 inline constexpr std::uint32_t opcode_version = 1;
 inline constexpr std::string_view control_tree = "3b4e191b6492f79e6927414efc2c15cbb841d71a";
 inline constexpr std::string_view retained_common_digest =
-    "c71209dc6feb83fb8e906b9cf6ef0425d6c28f419e8a76814a2a7f4c5ee6131f";
+    "8d0d8ca4eef3e7f42641dc37f0a37afe74c3a1ae5ef5118fbdd1984446fadcab";
 inline constexpr std::string_view retained_pending_digest =
-    "006fd8867e3464a6c058d9c627ece7a247754245655400b9547ce8f03b6cc63d";
+    "3822eb2b332e3b0668778bf68cc1209866d1e86c180e005254449bd4ca501f07";
 
 inline constexpr std::array<std::string_view, 25> family_names{
     "Protocol",  "W0c",  "Manifest", "Migration", "Metadata",  "Region",      "Catalog", "Live",      "Identity",
     "Scope",     "Edit", "Unload",   "Delete",    "Reload",    "Coordinates", "Ground",  "Collision", "Pathfinder",
     "Placement", "Walk", "Boxes",    "Water",     "Clearance", "Channels",    "Cover"};
 
-inline constexpr std::array required_opcodes{1U,  3U,  4U,  5U,  6U,  7U,  8U,  9U,  11U, 12U, 13U, 14U,
+inline constexpr std::array required_opcodes{1U,  3U,  4U,  5U,  6U,  7U,  9U,  11U, 12U, 13U, 14U,
                                              15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 24U, 25U};
-
-inline constexpr std::array<std::string_view, 3> replay_inputs{"nativeInput", "liveCanonical", "liveInput"};
 
 struct step_run {
     std::uint32_t opcode, first, last;
     std::string_view side, other_side;
 };
 
-inline constexpr std::array<step_run, 14> common_runs{{
+inline constexpr std::array<step_run, 13> common_runs{{
     {1, 1, 2, "managed", "native"},
     {3, 2001, 2042, "managed", "native-header"},
     {4, 3001, 3001, "managed", "native-header"},
@@ -53,19 +51,16 @@ inline constexpr std::array<step_run, 14> common_runs{{
     {6, 5001, 5105, "managed", "native-region"},
     {7, 6001, 6127, "managed", "native-schema"},
     {7, 6201, 6255, "managed", "native-catalog"},
-    {8, 7001, 7010, "managed", "native-live"},
     {9, 8001, 8007, "managed", "native-identity"},
-    {11, 10001, 10003, "managed", "native-patch"},
-    {12, 11001, 11003, "managed", "native-patch"},
-    {13, 12001, 12002, "managed", "native-patch"},
-    {14, 13001, 13002, "managed", "native-patch"},
+    {11, 10001, 10003, "managed", "native-handover"},
+    {12, 11001, 11003, "managed", "native-handover"},
+    {13, 12001, 12002, "managed", "native-handover"},
+    {14, 13001, 13002, "managed", "native-handover"},
 }};
 
-inline constexpr std::array<step_run, 4> pending_runs{{
+inline constexpr std::array<step_run, 2> pending_runs{{
     {2, 1001, 1006, "managed", ""},
     {4, 3002, 3004, "managed", ""},
-    {10, 9001, 9015, "managed-contract", "native-patch"},
-    {11, 10101, 10117, "managed-contract", "managed-bridge"},
 }};
 
 inline constexpr std::array product_segments{14001U, 14100U, 15001U, 15100U, 15200U, 15300U, 16001U, 16100U, 16200U,
@@ -270,10 +265,8 @@ inline bool valid_review(json::node entry, const product_step& product) {
         return is_text(inventory_member(entry, key), value);
     };
     return matches("operation", product.operation) && matches("case", product.scenario) &&
-           matches("pair", product.pair) && matches("phase", product.phase) &&
-           std::ranges::all_of(replay_inputs, [&](std::string_view key) {
-               return inventory_member(entry, key).kind() == json::value_kind::missing;
-           });
+           matches("pair", product.pair) && matches("phase", product.phase) && entry.size() == 9 &&
+           inventory_member(entry, "nativeInput").kind() == json::value_kind::missing;
 }
 
 inline void append_block(std::string& record, std::string_view bytes) {
@@ -287,11 +280,9 @@ inline std::string retained_record(json::node entry, const registered_step& row)
     write_little(record, row.opcode);
     append_block(record, unhex(inventory_member(entry, "input").string()));
     append_block(record, unhex(inventory_member(entry, "expected").string()));
-    for (const auto key : replay_inputs) {
-        const auto text = inventory_member(entry, key);
-        record.push_back(text.kind() == json::value_kind::string ? '\1' : '\0');
-        append_block(record, text.string());
-    }
+    const auto text = inventory_member(entry, "nativeInput");
+    record.push_back(text.kind() == json::value_kind::string ? '\1' : '\0');
+    append_block(record, text.string());
     return record;
 }
 

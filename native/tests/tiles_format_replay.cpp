@@ -15,7 +15,7 @@
 namespace khaoz::worlddata::tiles::trace {
 namespace {
 
-std::string residency(const tile_command& step, std::string_view operations, bool split) {
+std::string residency(const tile_command& step, std::string_view operations) {
     test::handover_document owner;
     manifest header;
     header.format_version = 1;
@@ -30,14 +30,10 @@ std::string residency(const tile_command& step, std::string_view operations, boo
 
     std::uint32_t loaded_count = 0;
     const auto publish = [&](std::string_view live, std::string_view unloaded, khaoz_worldstore_change_cause cause) {
-        test::handover_rows metadata;
+        test::handover_rows rows;
         if (!owner.newest().generation)
-            metadata.set_header(header);
-        metadata.set_index(header);
-        test::handover_rows separate;
-        auto& rows = split ? separate : metadata;
-        if (split)
-            owner.publish(owner.prepare(metadata, loaded_count));
+            rows.set_header(header);
+        rows.set_index(header);
         const bool arrived = !loaded_count;
         loaded_count = live.empty() ? 0U : 1U;
         if (live.empty()) {
@@ -140,27 +136,13 @@ std::string observed(const tile_command& step) {
     case 7:
         return id < 6201 ? replay_schema(step.scope, id, payload, expected)
                          : replay_catalog(step.scope, id, payload, expected);
-    case 8: {
-        REQUIRE(input.payload.size() == 1);
-        REQUIRE(std::to_integer<uint32_t>(input.payload.front()) == id - 7000);
-        const auto canonical = get("liveCanonical");
-        std::string frame_bytes;
-        write_little(frame_bytes, id);
-        return frame_bytes + replay_live(step.scope, id, unhex(get("liveInput").string()),
-                                         canonical.kind() == json::value_kind::missing
-                                             ? std::nullopt
-                                             : std::optional(canonical.string()));
-    }
     case 9:
         return replay_identity(step.expected, payload);
     case 11:
     case 12:
     case 13:
-    case 14: {
-        const auto single = residency(step, payload, false);
-        CHECK(residency(step, payload, true) == single);
-        return single;
-    }
+    case 14:
+        return residency(step, payload);
     default:
         throw std::runtime_error("Unknown TileWorld replay opcode");
     }

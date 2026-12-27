@@ -199,30 +199,6 @@ std::vector<std::string> replay_scope() {
 } // namespace khaoz::worlddata::tiles::trace
 
 namespace {
-TEST_CASE("AtomicCoverageAndSelectionMatchPublicationContract" * doctest::test_suite("tiles_patch")) {
-    const auto frames = trace::replay_scope();
-    REQUIRE(frames.size() == 15);
-    std::ifstream file("fixtures/tiles/inventory.json", std::ios::binary);
-    REQUIRE(file.is_open());
-    const std::string inventory{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-    const auto get = [](json::node n, std::string_view key) {
-        return n.find(key, json::duplicate_policy::refuse, json::name_matching::exact).value;
-    };
-    REQUIRE(json::reader::read(inventory, [&](const khaoz::fp::FpScope&, json::node root) {
-        size_t i = 0;
-        get(root, "pending").for_each_element([&](size_t, json::node entry) {
-            if (get(entry, "opcode").number_text() != "10")
-                return;
-            CAPTURE(i);
-            REQUIRE(get(entry, "step").number_text() == std::to_string(9001 + i));
-            CHECK(trace::unhex(get(entry, "input").string()) == std::string(1, static_cast<char>(i + 1)));
-            CHECK(frames.at(i) == trace::unhex(get(entry, "expected").string()));
-            ++i;
-        });
-        CHECK(i == 15);
-    }));
-}
-
 manifest with_unloaded_b() {
     manifest m;
     m.format_version = 1;

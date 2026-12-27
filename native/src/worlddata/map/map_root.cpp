@@ -59,14 +59,25 @@ bool manifest_only(std::string_view name) {
 }
 
 // C#'s serializer writes what is left of the root before its first converter reads a value, and it refuses text
-// that no string can hold. A manifest's foliage leaves the root too, but C# writes it out on its own first.
+// that no string can hold.
 void require_readable_rest(const json_value& root, bool manifest) {
     root.for_each_member([&](const raw_text& raw, const json_value& value) {
         const auto name = readable_text(raw);
-        const bool unwritten = manifest ? manifest_only(name) && !same_member_name(name, "foliage")
-                                        : same_member_name(name, "surfacePatches");
+        const bool unwritten = manifest ? manifest_only(name) : same_member_name(name, "surfacePatches");
         if (!unwritten && !value.has_readable_text())
             refuse_unreadable();
+    });
+}
+
+// A manifest's foliage leaves the root on its own. C# writes it out and reads its stored form before the rest.
+void read_manifest_foliage(const json_value& root, digest_source& source) {
+    root.for_each_member([&](const raw_text& raw, const json_value& value) {
+        const auto name = readable_text(raw);
+        if (!same_member_name(name, "foliage"))
+            return;
+        if (!value.has_readable_text())
+            refuse_unreadable();
+        source.blocks.emplace("foliage", read_stored_foliage(value, member_path("$", name)));
     });
 }
 
@@ -136,15 +147,9 @@ struct root_reader {
             result->patches_ = read_embedded_patches(member_named(root, "surfacePatches"));
             source.patches = result->patches_;
         }
+        if (manifest)
+            read_manifest_foliage(root, source);
         require_readable_rest(root, manifest);
-        if (manifest) {
-            // C# reads the stored form of the foliage here, before the values of the document.
-            root.for_each_member([&](const raw_text& raw, const json_value& value) {
-                const auto name = readable_text(raw);
-                if (same_member_name(name, "foliage"))
-                    source.blocks.emplace("foliage", read_stored_foliage(value, member_path("$", name)));
-            });
-        }
         read_values(root, manifest, reading, source);
 
         source.found = table_members(type_named("MapDocument"), root);

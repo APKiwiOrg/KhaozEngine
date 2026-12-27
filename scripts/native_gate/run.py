@@ -1,0 +1,278 @@
+"""Plan a gate, run its parts and say what became of every step."""
+
+from datetime import datetime
+from pathlib import Path
+import shutil
+import time
+
+from .gate import STATE, Gate, Options
+from .jobs import choose_runner
+from .locks import run_lock
+from .parts import read_results, receipt_path, run_part
+from .planner import Plan, Planner, make_step, native_part
+from .receipts import read_json, write_json
+from .steps import StepFailed
+from .suites import measured
+from .tools import cache_folder
+from .tree import GateError
+
+MOST_SLICES = 20
+LISTED = 12
+CUT_SHORT = "its part ended before it was done"
+PASSED, FAILED, IN_PART = 0, 1, 3
+
+
+class Summary:
+    """The verdict on every step, in the order it was planned."""
+
+    def __init__(self, gate):
+        self.gate = gate
+        self.head = gate.tree.head
+        self.rows = []
+        self.plan = Plan()
+
+    def add(self, part, step, result):
+        self.rows.append({"part": part, "step": step, **result})
+
+    def fail(self, part, step, reason):
+        self.add(part, step, {"state": "failed", "seconds": 0, "log": "none", "reason": reason})
+
+    def unchanged(self, part, step, receipt):
+        self.add(part, step.name, {"state": "unchanged", "passed": receipt["passed"], "head": receipt["head"],
+                                   "receipt": receipt_path(self.gate, step), "data": receipt["data"], "seconds": 0})
+
+    @property
+    def code(self):
+        if not all(row["state"] in ("passed", "unchanged") for row in self.rows):
+            return FAILED
+        return IN_PART if self.plan.notes.partial else PASSED
+
+    def notes(self):
+        notes = self.plan.notes
+        return {"known failures that did not fail": [test for row in self.rows for test in (row.get("data") or {}).get("fixed", ())],
+                "left out of this run": notes.partial, "left to --final": notes.later, "left to Product CI": notes.hosted,
+                "to start by hand, one after the other because a new run on a branch cancels the last": notes.by_hand}
+
+    def show(self, elapsed):
+        gate = self.gate
+        for state in ("unchanged", "passed", "failed", "not run"):
+            rows = [row for row in self.rows if row["state"] == state]
+            shown = rows[:LISTED] if state == "unchanged" else rows
+            _show(state, [f"{row['step']}{self._detail(row)}" for row in shown], len(rows))
+            if len(shown) < len(rows):
+                print(f"  and {len(rows) - len(shown)} more, all in {gate.run.relative_to(gate.root)}/summary.json")
+        self.show_notes()
+        kind = "final" if gate.options.final else "working"
+        verdict = {PASSED: "passed", FAILED: "FAILED", IN_PART: "passed in part, which is not evidence"}[self.code]
+        if tolerated := sum((row.get("data") or {}).get("known failures", 0) for row in self.rows):
+            verdict += f", {tolerated} known failures"
+        if self.plan.notes.by_hand and self.code != FAILED:
+            verdict += ", but the change still needs a full hosted GPU run"
+        print(f"\nnative-gate: {verdict}. {kind.capitalize()} run of {len(self.rows)} steps at {self.head[:12]} against "
+              f"{gate.fork[:12]} on preset {gate.preset} in {elapsed:.0f}s")
+        if not gate.options.final:
+            print("A working run chooses its steps by folders and names, so it can miss a test. --final decides")
+
+    def show_notes(self):
+        for title, lines in self.notes().items():
+            _show(title, lines)
+
+    @staticmethod
+    def _detail(row):
+        if row["state"] == "unchanged":
+            return f": passed {row['passed']} at {row['head'][:9]}, {row['receipt']}"
+        if row["state"] == "not run":
+            return f": {row['reason']}"
+        detail = f": {row['seconds']:.1f}s"
+        data = row.get("data") or {}
+        if "tests" in data:
+            skipped = f", {data['skipped']} skipped" if data.get("skipped") else ""
+            detail += f", {data['tests']} tests{skipped}"
+        if data.get("known failures"):
+            detail += f", {data['known failures']} known failures"
+        if row.get("reason"):
+            detail += f", {row['reason']}"
+        if row["state"] == "failed":
+            detail += f"\n    log {row['log']}"
+        return detail
+
+
+def _show(title, lines, count=None):
+    if lines:
+        print(f"\n{title} ({count or len(lines)})")
+        for line in lines:
+            print(f"  {line}")
+
+
+def _open(root, options, name):
+    """The state of a run, or an error when it could give no verdict."""
+    gate = Gate(root, options, name)
+    if options.final and (dirty := sorted(gate.tree.changed_since("HEAD"))):
+        more = f" and {len(dirty) - LISTED} more" if len(dirty) > LISTED else ""
+        raise GateError(f"A final run is evidence about a commit, and HEAD does not hold {', '.join(dirty[:LISTED])}{more}")
+    if not gate.changed:
+        raise GateError(f"{options.base} already holds this tree, so there is nothing to check. Name the commit you left with --base")
+    return gate
+
+
+def list_steps(root, options):
+    """Print what a run would do, without running it."""
+    with run_lock(Path(root) / STATE, "list"):
+        gate = _open(root, options, "list")
+        summary = Summary(gate)
+        plan = _plan(gate, lambda: native_part(gate).steps[0].receipt())
+        if plan is None:
+            print("native-build: native build\nThe other steps are planned from its dependency log, once it is built")
+            return PASSED
+        summary.plan = plan
+        for part in plan.parts:
+            print(f"{part.name} ({part.kind}, about {part.seconds:.0f}s{', after ' + ', '.join(part.needs) if part.needs else ''})")
+            for step in part.steps:
+                print(f"  {step.name}: {gate.receipts.explain(step.name, step.inputs)}")
+        print(f"{sum(len(part.steps) for part in plan.parts)} steps in {len(plan.parts)} parts, about "
+              f"{sum(part.seconds for part in plan.parts):.0f}s, and {len(plan.unchanged)} steps unchanged")
+        summary.show_notes()
+    return PASSED
+
+
+def run_gate(root, options):
+    started = time.monotonic()
+    name = f"{datetime.now():%m%d-%H%M%S-%f}"
+    with run_lock(Path(root) / STATE, name):
+        gate = _open(root, options, name)
+        _drop_old_runs(gate)
+        summary = Summary(gate)
+        _run(gate, choose_runner(gate.root, gate.ci), summary)
+        write_json(gate.run / "summary.json", {"code": summary.code, "options": vars(options), "base": gate.fork,
+                                               "head": summary.head, "steps": summary.rows, **summary.notes()})
+        summary.show(time.monotonic() - started)
+        return summary.code
+
+
+def _plan(gate, build):
+    """Plan a run. Build first when the steps depend on it, and return None when that did not pass."""
+    planner = Planner(gate)
+    if planner.needs_build:
+        if not build():
+            return None
+        gate.trust_build()
+    return planner.make()
+
+
+def _run(gate, runner, summary):
+    plan = _plan(gate, lambda: _build_native(gate, runner, summary))
+    if plan is None:
+        return
+    summary.plan = plan
+    for step, receipt in plan.unchanged:
+        summary.unchanged("", step, receipt)
+    if plan.parts:
+        count = sum(len(part.steps) for part in plan.parts)
+        print(f"native-gate: {count} steps in {len(plan.parts)} parts, {len(plan.unchanged)} steps unchanged", flush=True)
+        runner.run(plan.parts, _write_plan(gate, plan.parts))
+        for part in plan.parts:
+            _collect(gate, part, summary)
+    _judge_suites(gate, plan.suites, summary)
+    if moved := sorted(gate.tree.moved()):
+        summary.fail("", "the working tree", f"{', '.join(moved[:3])} changed while the gate ran, so run it again")
+    if gate.tree.commit("HEAD") != summary.head:
+        summary.fail("", "HEAD", "it moved while the gate ran, so run it again")
+    if gate.built and gate.build_folder.stamps() != gate.built:
+        summary.fail("", "the native build folder", "something else built in it while the gate ran, so run it again")
+    _remember(gate, summary)
+
+
+def _build_native(gate, runner, summary):
+    """Build first, since the dependency log and the library decide what the other steps have to do."""
+    part = native_part(gate)
+    step, = part.steps
+    if receipt := step.receipt():
+        summary.unchanged(part.name, step, receipt)
+        return True
+    plan = _write_plan(gate, [part])
+    seconds = 0
+    for _ in range(MOST_SLICES):
+        (gate.run / "results" / f"{part.name}.json").unlink(missing_ok=True)
+        runner.run([part], plan)
+        result = read_results(gate.run, part.name)[0].get(step.name) or _missing(part)
+        seconds += result["seconds"]
+        if result["state"] != "unfinished":
+            break
+    _collect(gate, part, summary)
+    summary.rows[0]["seconds"] = seconds
+    return summary.code == PASSED
+
+
+def _write_plan(gate, parts):
+    path = gate.run / "plan.json"
+    write_json(path, {"options": vars(gate.options), "run": gate.run.name, "base": gate.fork, "built": gate.built,
+                      "parts": {part.name: part.describe() for part in parts}})
+    return path
+
+
+def _missing(part):
+    return {"state": "not run", "seconds": 0, "log": "none",
+            "reason": f"{part.name} did not run" + (f", it needs {', '.join(part.needs)}" if part.needs else "")}
+
+
+def _collect(gate, part, summary):
+    results, finished = read_results(gate.run, part.name)
+    for step in part.steps:
+        result = results.get(step.name) or _missing(part)
+        summary.add(part.name, step.name, {**result, "state": "failed"} if result["state"] == "unfinished" else result)
+    if results and not finished:
+        summary.fail(part.name, f"{part.name} as a whole", CUT_SHORT)
+
+
+def _judge_suites(gate, suites, summary):
+    """Check what ran in several parts as a whole: that it had tests, and those its roster names."""
+    rows = {row["step"]: row for row in summary.rows}
+    for name, suite in suites.items():
+        members = [rows.get(step) for step in suite["steps"]]
+        if not all(member and member["state"] in ("passed", "unchanged") for member in members):
+            continue
+        if not any(member["data"]["tests"] for member in members):
+            summary.fail("", f"{name} parts", "no test ran in any of them")
+        if not suite["expected"]:
+            continue
+        cases = [case for member in members for case in member["data"]["cases"]]
+        try:
+            fixed = gate.rosters.judge(suite["expected"], cases)
+            summary.add("", f"{name} roster", {"state": "passed", "seconds": 0, "data": {"tests": len(cases), "fixed": fixed}})
+        except StepFailed as error:
+            summary.fail("", f"{name} roster", str(error))
+
+
+def _remember(gate, summary):
+    """Keep step times and class times, which shape the parts of the next run and never a verdict."""
+    if not gate.receipts.enabled:
+        return
+    timings, classes = {}, {}
+    for row in summary.rows:
+        if row["state"] == "passed":
+            timings[row["step"]] = row["seconds"]
+            for name, seconds in (row.get("data") or {}).get("classes", {}).items():
+                suite = row["step"].rstrip("0123456789").strip()
+                classes.setdefault(suite, {})[name] = seconds
+    for name, found in (("timings.json", timings), *((f"classes/{suite.replace(' ', '-')}.json", found) for suite, found in classes.items())):
+        write_json(cache_folder() / name, measured(name) | found)
+
+
+def _drop_old_runs(gate, kept=10):
+    runs = gate.state / "runs"
+    if runs.is_dir():
+        for old in sorted(runs.iterdir(), key=lambda path: path.stat().st_mtime, reverse=True)[kept:]:
+            shutil.rmtree(old, ignore_errors=True)
+
+
+def run_planned_part(root, name, plan_path):
+    """Run one part of a written plan, as its own process, on the tree that the run started with."""
+    plan = read_json(plan_path)
+    if not plan or name not in plan["parts"]:
+        raise GateError(f"{plan_path} has no part {name}")
+    gate = Gate(root, Options(**plan["options"]), plan["run"], refresh=False)
+    if gate.fork != plan["base"]:
+        raise GateError(f"The base moved from {plan['base'][:12]} to {gate.fork[:12]}. Run the gate again")
+    if plan["built"]:
+        gate.trust_build(plan["built"])
+    return PASSED if run_part(gate, name, plan["parts"][name], make_step) else FAILED

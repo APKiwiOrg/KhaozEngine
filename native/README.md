@@ -58,6 +58,80 @@ The library lands in `native/out/build/$preset`. Pass that folder as `KhaozNativ
 `dotnet run`, which copies the library into the output. Without the property a clean checkout has no native
 library, so it opens neither a window nor a GPU device. Configuring the same folder with fewer domains later replaces the library.
 
+### Local development build
+
+`macos-arm64-dev` is `macos-arm64` with precompiled headers, for repeated builds on a Mac. Configure it once per
+worktree and build the same folder, `native/out/build/macos-arm64-dev`, again after each change:
+
+```sh
+cd native
+cmake --preset macos-arm64-dev -DKHAOZ_NATIVE_DOMAINS="gpu;image;render;worlddata"
+cmake --build --preset macos-arm64-dev
+ctest --preset macos-arm64-dev --no-tests=error -LE gpu-driver
+python3 -B scripts/check-native-dev-sources.py
+```
+
+The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LOADER` to name a Vulkan loader.
+
+| Preset | Use |
+| --- | --- |
+| `macos-arm64-dev` | Repeated local builds and tests. Never evidence for a gate |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate |
+| `linux-x64-asan` | The sanitizer and lint job |
+
+A build with precompiled headers is never evidence for a gate. The precompiled header gives a source file includes
+that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
+`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
+refuses the variable, and its receipt names the preset it used.
+
+[`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
+more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
+volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build without
+one.
+
+The header is parsed with the options, flags and definitions its users share, and a source with others builds
+without it. Clang marks a function for strict floating point when it parses it. With a header parsed without
+`-frounding-math`, `std::isnan` compiles to other instructions in the world data sources and fewer library calls are
+inlined. Contraction options are read at each use, so a source that only adds `-ffp-contract=off` keeps the header.
+[`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) refuses that option on the generated header, so give it
+the lint database below.
+
+[`check-native-dev-sources.py`](scripts/check-native-dev-sources.py) finds a missing include before a shipping build
+does. Run it after a dev build that succeeded, because it refuses a build folder in which Ninja still has an object to
+build. It takes every path under `native/` that changed since the merge base with `origin/main`, and every other
+changed file that the build reads. A path passes only when the script can show that everything that reads it was parsed
+or compiled without the precompiled header:
+
+- Ninja's dependency log names the units that read a file, whatever kind of file it is.
+- A file that decided the configuration, such as a `CMakeLists.txt`, a template or an export list, counts as read by
+  every unit.
+- The includes and the build files of the whole folder name the readers that this build does not compile, such as the
+  sources of another platform or of a domain that is not configured.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | Every changed path passed |
+| 1 | A `FAILED` line names a source that does not parse, or an `UNCHECKED` line names a path and why it was not shown |
+| 3 | Nothing failed, but a `TOO MANY` line names a path whose units were left out |
+
+The check parses 40 units at most, to stay within two minutes on a busy Mac. At load 70 a run took 127 s with 51 units
+and 156 s with 92. It leaves out the paths with the most readers first, such as a build file or `khaoz_core.h`, which
+more than 400 units read.
+`--most-units` changes that number. The ordinary build decides about every `UNCHECKED` and `TOO MANY` path. Markdown,
+C# and the tests of the scripts are left out, because no native build reads them.
+
+The check also writes `lint/compile_commands.json` in the build folder. LLVM's clang-tidy cannot read the precompiled
+headers of Apple's compiler, so this database leaves them out. It lists each first-party file once and names the macOS
+SDK. `--database-only` skips the parse:
+
+```sh
+python3 -B scripts/check-native-dev-sources.py --database-only
+clang-tidy -quiet -p out/build/macos-arm64-dev/lint --config-file=.clang-tidy src/gpu/vulkan/device.cpp
+```
+
+`cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
+warning has no object, and the next build compiles it again.
+
 ### Test runners and sanitizers
 
 The portable Linux GPU tests use both the shared-library runner and the object-linked

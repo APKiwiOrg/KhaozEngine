@@ -7,7 +7,7 @@ import shutil
 from packed_gpu_assets import CellRefusal, LIBRARIES, NOTICE_FILE, check_hash, contained_file, read_json, require
 
 APP = "KhaozEngine.Gpu.Qualification"
-# Headless cells built without the stock scenario, with the reason the gate reports for them.
+
 def provider_for(rid):
     if rid == "osx-arm64":
         return "metal-native", "MetalNative", "Metal", "CppMetalProvider", "CppMetalDevice"

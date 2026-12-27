@@ -67,11 +67,7 @@ namespace KhaozEngine.Gpu
         /// (<c>VeldridMap.SupportsShadowMaps</c>).</summary>
         public bool SupportsShadowMaps { get; }
 
-        /// <summary>True if the device can run compute shaders (until 18.0.0, Veldrid
-        /// <c>Features.ComputeShader</c>). Metal,
-        /// Vulkan both report true; an OpenGL / GLES device below the compute-capable version does
-        /// not. Gate any compute path on this and degrade to a non-compute fallback rather than crashing:
-        /// <c>CreateComputeShader</c> / <c>CreateComputePipeline</c> throw on a device without it.</summary>
+        /// <summary>Whether the device can run compute shaders, which both Metal and Vulkan support.</summary>
         public bool SupportsCompute { get; }
 
         /// <summary>Maximum admitted whole storage-buffer binding in bytes, or zero when unknown.

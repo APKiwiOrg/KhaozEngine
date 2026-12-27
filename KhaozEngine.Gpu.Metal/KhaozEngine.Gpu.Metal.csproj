@@ -7,19 +7,12 @@
          macOS-only TFM would stop this assembly compiling on the Linux ci.yml leg and both Windows legs, and
          would stop KhaozEngine.Render.Tests referencing it unconditionally, which is where its device-free tests
          live. The macOS boundary is carried instead by [SupportedOSPlatformGuard("macos")] over
-         [MethodImpl(MethodImplOptions.NoInlining)] [SupportedOSPlatform("macos")] bodies, which is P1's
-         apparatus rather than V-P1's: Vulkan is not an OS-specific API and Metal is, so the Direct3D 11 pattern
-         applies here verbatim while the Vulkan package's deliberate absence of it does not. With warnings as
-         errors, CA1416 turns that boundary into a compiler-enforced rule rather than a convention. The pattern
-         is already proven twice in this repository: D3D11ThreadingProbe on the Windows side, and
-         MetalFrameCapture, which lives in KhaozEngine.Gpu today with objc_msgSend declarations and loads
-         harmlessly on Linux and Windows because nothing calls it there. -->
+         [MethodImpl(MethodImplOptions.NoInlining)] [SupportedOSPlatform("macos")] bodies. -->
     <!-- Unsafe, and by construction rather than by choice (M-P2). The Objective-C interop is [LibraryImport] over
          objc_msgSend with blittable-only signatures, and two things on that path have no safe spelling: an
          Objective-C BLOCK is a struct whose third field is a raw function pointer (which is what carries the
          [UnmanagedCallersOnly] completion handler M-F3 specifies), and the array setters take pointers to
-         caller-owned handle and offset arrays. Same flag KhaozEngine.Gpu, Render2D, Render3D, Gpu.D3D11 and
-         Gpu.Vulkan already carry. -->
+         caller-owned handle and offset arrays. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>Metal backend for KhaozEngine.Gpu, the default on macOS. Runs the C++ backend from KhaozEngine.Native. The assembly loads on every system.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -44,10 +37,7 @@
     <InternalsVisibleTo Include="MetalWindowSmoke" />
     <InternalsVisibleTo Include="MetalWindowSystemProbe" />
     <InternalsVisibleTo Include="Renderer.Perf.Tooling.Tests" />
-    <!-- The uniform ring's SEMANTIC tests are shared with both other native backends (M-P5, M-T5): one internal
-         test-only interface and all THREE adapters live in KhaozEngine.TestSupport.Gpu, which is
-         IsPackable=false and ships nothing, so 2.8's no-shared-PRODUCTION-home ruling is untouched. The
-         Direct3D 11 and Vulkan packages carry the same grant, added by their own ring rows. -->
+    <!-- The shared uniform ring tests reach backend internals through test-only adapters. -->
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Gpu" />
     <InternalsVisibleTo Include="KhaozEngine.Gpu.Qualification" />
     <ProjectReference Include="../native/KhaozEngine.Native.csproj" />

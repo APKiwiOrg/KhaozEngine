@@ -142,8 +142,7 @@ namespace KhaozEngine.Gpu
 
         /// <summary>Sealed batches the queue holds behind unsignaled fences before the safety valve trades the poll
         /// for one drain (see the valve note on this type). Eight is comfortably above the deepest a PRESENTED frame
-        /// loop reaches: the CPU is stopped at <c>KE_METAL_FRAMES_IN_FLIGHT</c> / <c>KE_VULKAN_FRAMES_IN_FLIGHT</c> /
-        /// <c>KE_D3D11_FRAMES_IN_FLIGHT</c> frames ahead (<see cref="DefaultFramesInFlight"/>), and every one of
+        /// loop reaches: the CPU is stopped at <c>KE_METAL_FRAMES_IN_FLIGHT</c> or <c>KE_VULKAN_FRAMES_IN_FLIGHT</c> frames ahead (<see cref="DefaultFramesInFlight"/>), and every one of
         /// those frames would have to have retired something to seal a batch. A consumer who raises that knob past
         /// the default wants this raised with it, or it buys a drain it did not need, and
         /// <see cref="SealedBatchCapFor(IGpuDevice)"/> now does that FOR them: the renderer sizes its own queue off
@@ -153,10 +152,10 @@ namespace KhaozEngine.Gpu
         /// reaches the cap however fast the device is, which is the case the bound exists for.</summary>
         public const int DefaultMaxSealedBatches = 8;
 
-        /// <summary>The frames-in-flight depth all three backends default to, which is the depth
+        /// <summary>The frames-in-flight depth both backends default to, which is the depth
         /// <see cref="DefaultMaxSealedBatches"/> was chosen against. Restated here rather than referenced because
         /// each backend owns its own constant inside its own package and this one cannot see any of them, which is
-        /// what <c>GpuRetireQueueTests</c> pins by comparing the four against each other.</summary>
+        /// what <c>GpuRetireQueueTests</c> pins by comparing the defaults against each other.</summary>
         public const int DefaultFramesInFlight = 3;
 
         /// <summary>The upper end each backend accepts on its frames-in-flight knob. A value outside
@@ -165,8 +164,8 @@ namespace KhaozEngine.Gpu
         /// for a depth that is not in force.</summary>
         public const int MaximumFramesInFlight = 16;
 
-        /// <summary>The lowest depth any backend accepts. Metal and Direct3D 11 take 1 and Vulkan's floor is 2, so
-        /// the loosest of the three is the right bound HERE: a 1 that Vulkan refuses resolves to a cap of
+        /// <summary>The lowest depth any backend accepts. Metal takes 1 and Vulkan's floor is 2.
+        /// A 1 that Vulkan refuses resolves to a cap of
         /// <see cref="DefaultMaxSealedBatches"/> either way, where refusing it would need this reader to carry a
         /// per-backend floor for no observable difference.</summary>
         public const int MinimumFramesInFlight = 1;
@@ -318,7 +317,7 @@ namespace KhaozEngine.Gpu
         /// <paramref name="frameDelay"/> boundaries must be MORE than the deepest the CPU ever runs ahead of the
         /// GPU, because that count is the whole argument here. That depth is not the swapchain's image count: on
         /// the engine's own backends it is the pipeline depth their frames-in-flight knob sets
-        /// (<c>KE_METAL_FRAMES_IN_FLIGHT</c>, <c>KE_VULKAN_FRAMES_IN_FLIGHT</c>, <c>KE_D3D11_FRAMES_IN_FLIGHT</c>:
+        /// (<c>KE_METAL_FRAMES_IN_FLIGHT</c> or <c>KE_VULKAN_FRAMES_IN_FLIGHT</c>:
         /// default 3, settable up to 16), because that is where the backend stops the CPU and waits. A delay of 4
         /// therefore holds at the default and at a depth of 4, and stops holding above it, so a consumer who
         /// raises the knob past 4 raises this with it. <c>SpriteBatch</c> passes 4 (<c>RingDepth + 1</c>), which

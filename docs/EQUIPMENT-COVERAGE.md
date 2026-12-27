@@ -6,7 +6,7 @@ fixed refinement. It performs no exact construction, correction, filtered select
 certification or runtime membership test. The exact constructor and validator are offline tooling.
 
 Headless reference, binding, publication and tooling tests are implemented. The separately approved
-native units G1 to G5 have accepted evidence, listed under [verification boundaries](#verification-boundaries).
+native units G1 and G3 to G5 have accepted evidence, listed under [verification boundaries](#verification-boundaries).
 Their cost results describe a synthetic workload on two devices, not a consumer frame rate. No measured
 memory footprint is claimed here. Verification at samples is not a continuous proof.
 
@@ -533,7 +533,6 @@ guide a separately approved quiet Metal run. They cannot identify the cause of a
 The units have accepted evidence at commit `ea7c9d362`, each run once on 2026-11-10 UTC:
 
 - G1, hosted Metal: 9 of 9 selected tests passed.
-
 - G3, lavapipe Vulkan: 10 of 10 passed, including the validation control. The synchronization job
   reported no error-severity message and no hazard.
 - G4, Tesla T4 Vulkan: 1218 microseconds added GPU time at 32 actors against the 1300 limit, and 110

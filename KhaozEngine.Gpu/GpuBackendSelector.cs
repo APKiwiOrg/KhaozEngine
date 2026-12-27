@@ -66,7 +66,7 @@ namespace KhaozEngine.Gpu
         /// What removed it is that there is no incumbent to create instead. Every backend is provider-backed
         /// since 18.0.0, so a default with no registered provider is a wiring gap with no second answer, and it
         /// throws <see cref="GpuBackendProviderMissingException"/> naming the package and the one call. In
-        /// practice a game does not reach that either: the three native packages ship in the
+        /// practice a game does not reach that either: the two native packages ship in the
         /// <c>KhaozEngine.Game2D</c> and <c>KhaozEngine.Game3D</c> umbrellas, and <c>AppWindow</c> registers the
         /// platform's own at boot, so a repinned game boots with no new call of its own.
         /// </para>

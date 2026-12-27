@@ -59,6 +59,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/world_hash.cpp
     map/content_digest.cpp
     map/content_digest_file.cpp
+    map/authored_identity.cpp
     map/member_check.cpp
     map/member_name.cpp
     map/normal_form.cpp
@@ -382,6 +383,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_hash.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_content_digest.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_tile_authored_identity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_storage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_world_hash.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_validation.cpp"
@@ -475,7 +477,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapRoot 5 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapWater 3 --test-suite=map_water)
-    khaoz_add_doctest(worlddata.MapTiles 12 --test-suite=map_tiles)
+    khaoz_add_doctest(worlddata.MapTiles 14 --test-suite=map_tiles)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot

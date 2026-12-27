@@ -3401,6 +3401,11 @@ The authored content digest keeps IDs and per-record digests while processing on
 at a time. It covers the four content lists independently of the tile size, with placement
 display names omitted, and refuses the first duplicate within each record kind.
 
+The authored identity combines the native root digest, authored content digest, patch digests
+in key order, a caller-supplied asset closure hash, and resolver and builder options. Pinned
+reads take verified patch facts from their caller. This is the identity of a map that has
+been read, before whole-document validation.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.

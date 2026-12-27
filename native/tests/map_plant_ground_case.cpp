@@ -1,10 +1,12 @@
 #include "map_plant_ground_case.hpp"
 
 #include "map_ground_trace.hpp"
+#include "worlddata/terrain/cover.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <memory_resource>
 
@@ -22,6 +24,7 @@ struct placing {
     std::int32_t column;
     std::int32_t row;
     std::int32_t across;
+    std::int32_t across_side;
 };
 
 struct span_of_cells {
@@ -66,6 +69,8 @@ struct ground_case::maker {
                 heights[next++] =
                     static_cast<std::int32_t>(slope[0] + slope[1] * column + slope[2] * row) + dice.below(noise);
             }
+        const bool uniform = painted && dice.chance(2);
+        const auto one = static_cast<std::uint16_t>(uniform ? 1 + dice.below(3) : 0);
         auto* cells = storage->allocate<map::surface_cell>(count);
         for (std::size_t i = 0; i < count; ++i) {
             map::surface_cell cell{};
@@ -80,6 +85,11 @@ struct ground_case::maker {
             const bool no_draw = legacy && dice.chance(6);
             const bool feathered = dice.chance(10);
             cell.flags = static_cast<std::uint8_t>((indoor ? 2 : 0) | (no_draw ? 8 : 0) | (feathered ? 16 : 0));
+            if (uniform) {
+                cell.underlay = one;
+                cell.overlay = 0;
+                cell.flags = 0;
+            }
             cells[i] = cell;
         }
         const auto words = (count + 63) / 64;
@@ -121,22 +131,59 @@ struct ground_case::maker {
     }
 
     void paint(std::string_view id, std::string_view target, map::ground_frame frame) {
-        const auto priority = dice.below(3);
-        if (dice.chance(10)) {
+        const auto priority = dice.below(2);
+        const bool finer = dice.chance(3);
+        if (finer) {
             auto& unit = frame.lattice.cell_unit_metres;
             unit = unit.numerator % 2 == 0 ? map::lattice_unit{unit.numerator / 2, unit.denominator}
                                            : map::lattice_unit{unit.numerator, unit.denominator * 2};
         }
         of.surfaces_.push_back({{id, frame, 2, 0, priority}, {}, {}});
         of.targets_.push_back({id, target});
-        const map::patch_key_view key{id, at.slot_x, at.slot_z};
-        const auto x = cells(0, at.column), z = cells(0, at.row);
-        keep(ground(key, x, z, {0, 0, 0}, false, true));
+        // A limits case also paints beside its own slot, so that a paint refusal can come before a budget.
+        const auto dx = theme == ground_theme::limits ? -dice.below(2) : 0;
+        const auto dz = theme == ground_theme::limits ? -dice.below(2) : 0;
+        auto x = cells(dx, at.column), z = cells(dz, at.row);
+        auto slot_x = at.slot_x + dx, slot_z = at.slot_z + dz;
+        if (finer) {
+            const auto halve = [](std::int64_t& slot, span_of_cells& run) {
+                const auto first = 2 * (slot * 64 + run.first);
+                slot = map::floor_slot(first);
+                run.first = static_cast<std::int32_t>(first - slot * 64);
+                run.count = std::min(2 * run.count, 64 - run.first);
+            };
+            halve(slot_x, x);
+            halve(slot_z, z);
+        }
+        keep(ground({id, slot_x, slot_z}, x, z, {0, 0, 0}, false, true));
     }
 
+    /// Half of the regions stand in the cell of a candidate and have it as a corner, on the closed border.
     void region(std::string_view floor, const map::ground_frame& frame) {
-        const auto column = std::clamp(at.column + dice.below(at.across), 0, 63);
-        const auto row = std::clamp(at.row + dice.below(at.across), 0, 63);
+        auto column = std::int64_t{0}, row = std::int64_t{0};
+        std::optional<map::exact_xz> pinned;
+        if (dice.chance(2)) {
+            const auto& layer = of.layer_;
+            const auto i = static_cast<std::int32_t>(layer.origin_x / layer.spacing) + dice.below(at.across_side + 1);
+            const auto j = static_cast<std::int32_t>(layer.origin_z / layer.spacing) + dice.below(at.across_side + 1);
+            const khaoz::fp::FpScope scope;
+            const auto candidate =
+                khaoz::worlddata::terrain::make_cover_candidate(scope, {i, j, layer.seed}, layer.spacing);
+            const auto unit = frame.lattice.cell_unit_metres;
+            const float size = static_cast<float>(unit.numerator) / static_cast<float>(unit.denominator);
+            const bool flipped = frame.lattice.rows == map::row_direction::negative_z;
+            column = static_cast<std::int64_t>(std::floor(candidate.world_x / size)) - at.slot_x * 64;
+            row = static_cast<std::int64_t>(std::floor((flipped ? -candidate.world_z : candidate.world_z) / size)) -
+                  at.slot_z * 64;
+            pinned.emplace();
+            REQUIRE(map::exact_value::from_single(candidate.world_x, pinned->x) == map::exact_status::ok);
+            REQUIRE(map::exact_value::from_single(candidate.world_z, pinned->z) == map::exact_status::ok);
+        } else {
+            column = at.column + dice.below(at.across);
+            row = at.row + dice.below(at.across);
+        }
+        column = std::clamp<std::int64_t>(column, 0, 63);
+        row = std::clamp<std::int64_t>(row, 0, 63);
         const auto parent = static_cast<std::uint8_t>(dice.below(2));
         std::array<map::exact_xz, 3> corners{};
         for (auto& corner : corners) {
@@ -145,16 +192,25 @@ struct ground_case::maker {
             REQUIRE(map::frame_world(frame, {4 * (at.slot_x * 64 + column) + x, 4 * (at.slot_z * 64 + row) + z, 4},
                                      corner) == map::exact_status::ok);
         }
+        if (pinned)
+            corners[0] = *pinned;
         map::paint_coverage material{};
         material.underlay = static_cast<std::uint16_t>(dice.below(4));
         material.overlay = static_cast<std::uint16_t>(dice.below(4));
         material.overlay_covers = dice.chance(2);
         of.polygons_.push_back(corners);
-        of.regions_.push_back(
-            {floor, {floor, at.slot_x, at.slot_z}, row * 64 + column, parent, 0, 0, material, of.polygons_.back()});
+        of.regions_.push_back({floor,
+                               {floor, at.slot_x, at.slot_z},
+                               static_cast<std::int32_t>(row * 64 + column),
+                               parent,
+                               0,
+                               0,
+                               material,
+                               of.polygons_.back()});
     }
 
     void layer(float cell_size, std::int32_t across_side) {
+        at.across_side = across_side;
         auto& layer = of.layer_;
         const float side = 32.0F * cell_size;
         layer.cell_size = cell_size;
@@ -206,8 +262,10 @@ struct ground_case::maker {
         const auto unit = frames[0].lattice.cell_unit_metres;
         at.slot_x = dice.below(5) - 2;
         at.slot_z = dice.below(5) - 2;
-        at.column = dice.below(48) - 4;
-        at.row = dice.below(48) - 4;
+        // The limits cases stand near a slot corner, where the order of several patches shows.
+        const auto reach = theme == ground_theme::limits ? 8 : 48;
+        at.column = dice.below(reach) - 4;
+        at.row = dice.below(reach) - 4;
         at.across = static_cast<std::int32_t>(side) * unit.denominator / unit.numerator + 1;
         const auto metres = [unit](std::int64_t cell) {
             return static_cast<float>(static_cast<double>(cell * unit.numerator) / unit.denominator);
@@ -232,9 +290,9 @@ struct ground_case::maker {
             of.declared_.push_back(id);
             floor(id, legacy);
         }
-        if (theme == ground_theme::paint) {
+        if (theme == ground_theme::paint || (theme == ground_theme::limits && dice.chance(2))) {
             const auto target = floor_names[static_cast<std::size_t>(bound)];
-            const auto paints = dice.below(3);
+            const auto paints = dice.chance(4) ? 0 : 1 + dice.below(2);
             for (std::int32_t i = 0; i < paints; ++i)
                 paint(paint_names[static_cast<std::size_t>(i)], target, frames[static_cast<std::size_t>(bound)]);
             const auto regions = dice.below(40);

@@ -104,7 +104,7 @@ std::optional<float3> plant_lattice::normal(const fp::FpScope& scope, std::int64
 }
 
 std::optional<float> plant_lattice::height(std::int64_t x, std::int64_t z) {
-    for (const auto [cell_x, cell_z] : {std::pair{x, z}, {x - 1, z}, {x, z - 1}, {x - 1, z - 1}}) {
+    for (const auto& [cell_x, cell_z] : {std::pair{x, z}, {x - 1, z}, {x, z - 1}, {x - 1, z - 1}}) {
         const auto slot_x = floor_slot(cell_x), slot_z = floor_slot(cell_z);
         const auto found = patch(slot_x, slot_z, x, z);
         if (!found)

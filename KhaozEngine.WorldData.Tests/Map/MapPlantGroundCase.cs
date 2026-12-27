@@ -8,6 +8,7 @@ using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Support;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Terrain;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
@@ -27,7 +28,7 @@ internal sealed class MapPlantGroundCase
     private MapGroundRandom _dice;
     private readonly MapPlantGroundTheme _theme;
     private long _slotX, _slotZ;
-    private int _column, _row, _across;
+    private int _column, _row, _across, _acrossSide;
 
     private float _originX, _originZ, _cellSize, _spacing, _boundary, _edgeFade;
     private int _width, _depth, _seed;
@@ -77,8 +78,10 @@ internal sealed class MapPlantGroundCase
         var unit = units[0];
         _slotX = _dice.Below(5) - 2;
         _slotZ = _dice.Below(5) - 2;
-        _column = _dice.Below(48) - 4;
-        _row = _dice.Below(48) - 4;
+        // The limits cases stand near a slot corner, where the order of several patches shows.
+        int reach = _theme == MapPlantGroundTheme.Limits ? 8 : 48;
+        _column = _dice.Below(reach) - 4;
+        _row = _dice.Below(reach) - 4;
         _across = (int)side * unit.Bottom / unit.Top + 1;
         float Metres(long cell) => (float)((double)(cell * unit.Top) / unit.Bottom);
         bool flipped = frames[0].RowDirection == MapRowDirection.NegativeZ;
@@ -96,10 +99,10 @@ internal sealed class MapPlantGroundCase
                 legacy ? MapPresencePolicy.LegacyTileWorld : MapPresencePolicy.Native, null, null, ""));
             Floor(FloorNames[i], legacy);
         }
-        if (_theme == MapPlantGroundTheme.Paint)
+        if (_theme == MapPlantGroundTheme.Paint || (_theme == MapPlantGroundTheme.Limits && _dice.Chance(2)))
         {
             string target = FloorNames[bound];
-            int paints = _dice.Below(3);
+            int paints = _dice.Chance(4) ? 0 : 1 + _dice.Below(2);
             for (int i = 0; i < paints; i++) PaintSurface(PaintNames[i], target, frames[bound]);
             int regions = _dice.Below(40);
             for (int i = 0; i < regions; i++) Region(target, frames[bound]);
@@ -114,6 +117,7 @@ internal sealed class MapPlantGroundCase
 
     private void ChooseLayer(float side, int acrossSide)
     {
+        _acrossSide = acrossSide;
         _width = _dice.Chance(3) ? 1 + _dice.Below(40) : 33;
         _depth = _dice.Chance(3) ? 1 + _dice.Below(40) : 33;
         _spacing = side / acrossSide;
@@ -169,6 +173,8 @@ internal sealed class MapPlantGroundCase
                 long row = (key.SlotZ - _slotZ) * 64 + z.First + j;
                 heights[next++] = (int)(slope.Base + slope.X * column + slope.Z * row) + _dice.Below(noise);
             }
+        bool uniform = painted && _dice.Chance(2);
+        ushort one = (ushort)(uniform ? 1 + _dice.Below(3) : 0);
         for (int i = 0; i < cells.Length; i++)
         {
             ushort underlay = (ushort)(_dice.Chance(10) ? 0 : 1 + _dice.Below(3));
@@ -182,7 +188,8 @@ internal sealed class MapPlantGroundCase
             bool noDraw = legacy && _dice.Chance(6);
             bool feathered = _dice.Chance(10);
             var flags = (MapCellFlags)((indoor ? 2 : 0) | (noDraw ? 8 : 0) | (feathered ? 16 : 0));
-            cells[i] = new(underlay, overlay, cut, rotation, flags, topology);
+            cells[i] = new(uniform ? one : underlay, uniform ? (ushort)0 : overlay, cut, rotation,
+                uniform ? default : flags, topology);
         }
         var presence = new ulong[(cells.Length + 63) / 64];
         for (int i = 0; i < cells.Length; i++)
@@ -214,8 +221,9 @@ internal sealed class MapPlantGroundCase
 
     private void PaintSurface(string id, string target, MapLatticeFrame frame)
     {
-        int priority = _dice.Below(3);
-        if (_dice.Chance(10))
+        int priority = _dice.Below(2);
+        bool finer = _dice.Chance(3);
+        if (finer)
         {
             var unit = frame.CellUnitMetres;
             frame = new(unit.Numerator % 2 == 0 ? new(unit.Numerator / 2, unit.Denominator) : new(unit.Numerator, unit.Denominator * 2),
@@ -223,16 +231,56 @@ internal sealed class MapPlantGroundCase
         }
         _set.Refs.Add(new(id, frame, MapSurfaceRole.PaintOverride, MapPresencePolicy.Native, target, null, "")
         { PaintPriority = priority });
-        var key = new MapPatchKey(id, _slotX, _slotZ);
-        var x = Cells(0, _column);
-        var z = Cells(0, _row);
+        // A limits case also paints beside its own slot, so that a paint refusal can come before a budget.
+        int dx = _theme == MapPlantGroundTheme.Limits ? -_dice.Below(2) : 0;
+        int dz = _theme == MapPlantGroundTheme.Limits ? -_dice.Below(2) : 0;
+        var x = Cells(dx, _column);
+        var z = Cells(dz, _row);
+        long slotX = _slotX + dx, slotZ = _slotZ + dz;
+        if (finer)
+        {
+            (slotX, x) = Halve(slotX, x);
+            (slotZ, z) = Halve(slotZ, z);
+        }
+        var key = new MapPatchKey(id, slotX, slotZ);
         _set.Patches.Add(key, Ground(key, x, z, (0, 0, 0), false, true));
     }
 
+    private static (long Slot, (int First, int Count) Run) Halve(long slot, (int First, int Count) run)
+    {
+        long first = 2 * (slot * 64 + run.First);
+        long next = (long)Math.Floor(first / 64.0);
+        int local = (int)(first - next * 64);
+        return (next, (local, Math.Min(2 * run.Count, 64 - local)));
+    }
+
+    // Half of the regions stand in the cell of a candidate and have it as a corner, on the closed border.
     private void Region(string floor, MapLatticeFrame frame)
     {
-        int column = Math.Clamp(_column + _dice.Below(_across), 0, 63);
-        int row = Math.Clamp(_row + _dice.Below(_across), 0, 63);
+        long column, row;
+        MapExactXz? pinned = null;
+        if (_dice.Chance(2))
+        {
+            int i = (int)(_originX / _spacing) + _dice.Below(_acrossSide + 1);
+            int j = (int)(_originZ / _spacing) + _dice.Below(_acrossSide + 1);
+            var candidate = GroundCoverDistribution.Prepare(new()
+            {
+                Seed = _seed, Spacing = _spacing, Models = [new("tuft", 1f)],
+            }).Candidate(i, j);
+            var unit = frame.CellUnitMetres;
+            float size = (float)unit.Numerator / unit.Denominator;
+            bool flipped = frame.RowDirection == MapRowDirection.NegativeZ;
+            column = (long)MathF.Floor(candidate.WorldX / size) - _slotX * 64;
+            row = (long)MathF.Floor((flipped ? -candidate.WorldZ : candidate.WorldZ) / size) - _slotZ * 64;
+            pinned = new(MapExactValue.FromSingle(candidate.WorldX), MapExactValue.FromSingle(candidate.WorldZ));
+        }
+        else
+        {
+            column = _column + _dice.Below(_across);
+            row = _row + _dice.Below(_across);
+        }
+        column = Math.Clamp(column, 0, 63);
+        row = Math.Clamp(row, 0, 63);
         byte parent = (byte)_dice.Below(2);
         var corners = new MapExactPoint[3];
         for (int i = 0; i < corners.Length; i++)
@@ -242,9 +290,10 @@ internal sealed class MapPlantGroundCase
             MapExactXz at = frame.WorldXz(MapLatticeAddress.Create(4 * (_slotX * 64 + column) + x, 4 * (_slotZ * 64 + row) + z, 4));
             corners[i] = new(at.X, default, at.Z);
         }
+        if (pinned is { } point) corners[0] = new(point.X, default, point.Z);
         ushort underlay = (ushort)_dice.Below(4), overlay = (ushort)_dice.Below(4);
         bool covers = _dice.Chance(2);
-        var face = new MapFaceKey(floor, new MapPatchKey(floor, _slotX, _slotZ), row * 64 + column, parent, 0, MapSide.Front);
+        var face = new MapFaceKey(floor, new MapPatchKey(floor, _slotX, _slotZ), (int)(row * 64 + column), parent, 0, MapSide.Front);
         if (!_regions.TryGetValue(floor, out var list)) _regions.Add(floor, list = []);
         list.Add(new(face, "paint", 0, new(face, underlay, overlay, covers, false), corners));
     }

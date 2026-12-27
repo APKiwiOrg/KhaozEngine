@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace khaoz::render::gltf {
@@ -76,11 +77,17 @@ struct pending_node {
 
 } // namespace
 
-std::vector<matrix_values> world_matrices(const fp::FpScope& scope, const loaded_document& document,
-                                          fp::runtime_math math) {
+const matrix_values& node_world::get() const {
+    if (failure)
+        throw refused(*failure);
+    return matrix;
+}
+
+std::vector<node_world> world_matrices(const fp::FpScope& scope, const loaded_document& document,
+                                       fp::runtime_math math) {
     const auto& nodes = document.tables.nodes;
     const auto& forest = document.content.forest;
-    std::vector<matrix_values> result(nodes.size());
+    std::vector<node_world> result(nodes.size());
     std::vector<pending_node> pending;
     for (std::uint32_t index = 0; index < nodes.size(); ++index)
         if (!forest.child[index])
@@ -89,20 +96,29 @@ std::vector<matrix_values> world_matrices(const fp::FpScope& scope, const loaded
     for (std::size_t next = 0; next < pending.size(); ++next) {
         const auto [index, parent] = pending[next];
         const auto& node = nodes[index];
-        const subject at{gltf_table::nodes, index};
-        const auto local = local_matrix(node, math.fused_steps);
-        if (node.matrix || parent != index)
-            if (!affine(local) || !can_invert(scope, local, math))
-                refuse(refusal_reason::node_matrix_not_invertible, at);
-        if (parent != index && !decomposable(local))
-            refuse(refusal_reason::node_matrix_not_decomposable, at);
+        auto& resolved = result[index];
+        const auto failure = [index](refusal_reason reason) { return refusal{reason, gltf_table::nodes, index, 0, 0}; };
 
-        result[index] = parent == index ? local : frame_multiply(local, result[parent], math.fused_steps);
-        // SharpGLTF guards the world transform when it becomes the parent operand of LocalToWorld.
-        if (!node.children.empty() && (!affine(result[index]) || !can_invert(scope, result[index], math)))
-            refuse(refusal_reason::invalid_world_transform, at);
-        for (const node_index child : node.children)
+        if (!resolved.failure) {
+            const auto local = local_matrix(node, math.fused_steps);
+            if ((node.matrix || parent != index) && (!affine(local) || !can_invert(scope, local, math)))
+                resolved.failure = failure(refusal_reason::node_matrix_not_invertible);
+            else if (parent != index && !decomposable(local))
+                resolved.failure = failure(refusal_reason::node_matrix_not_decomposable);
+            else
+                resolved.matrix =
+                    parent == index ? local : frame_multiply(local, result[parent].matrix, math.fused_steps);
+        }
+
+        // SharpGLTF guards a world matrix only when it becomes a parent operand of LocalToWorld.
+        std::optional<refusal> child_failure = resolved.failure;
+        if (!child_failure && !node.children.empty() &&
+            (!affine(resolved.matrix) || !can_invert(scope, resolved.matrix, math)))
+            child_failure = failure(refusal_reason::invalid_world_transform);
+        for (const node_index child : node.children) {
+            result[child.get()].failure = child_failure;
             pending.push_back({child.get(), index});
+        }
     }
     return result;
 }
@@ -114,7 +130,7 @@ std::vector<named_node> load_named_nodes(const loaded_document& document, fp::ru
     for (std::size_t index = 0; index < worlds.size(); ++index) {
         const auto& name = document.tables.nodes[index].name;
         if (!name.empty())
-            result.push_back({name, worlds[index]});
+            result.push_back({name, worlds[index].get()});
     }
     return result;
 }

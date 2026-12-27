@@ -2322,9 +2322,10 @@ includes those corners, even when repeated indices later remove a triangle. A pr
 is left out of the instance and material walks. Modes 4, 5 and 6 produce triangles. A geometry call with no remaining
 triangles returns `no_triangles`.
 
-The geometry calls compose each world matrix once, parents first. The caller supplies the managed arithmetic flags
-for the fused steps and inverse form. Positions use the world transform and normals and tangent directions use the
-transposed inverse. Identity transforms preserve the source bits. Welding preserves the first corner for each key,
+The geometry calls compose each world matrix once, parents first. A failed transform check is reported when the
+call uses the affected matrix. Geometry uses every mesh node, including one with no triangle candidates. Named-node
+loading uses every named node. The caller supplies the managed arithmetic flags for the fused steps and inverse form.
+Positions use the world transform. Normals and tangent directions use the transposed inverse. Identity transforms preserve the source bits. Welding preserves the first corner for each key,
 smooths missing normals and derives missing tangents in triangle order. Probing uses a per-process seed and stops
 with a refusal after 256 probes for a single lookup or insertion.
 

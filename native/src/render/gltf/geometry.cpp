@@ -62,10 +62,14 @@ class geometry_plan {
         const auto worlds = world_matrices(scope, document, math);
         for (std::uint32_t node = 0; node < tables.nodes.size(); ++node) {
             const auto mesh = tables.nodes[node].mesh;
-            if (!mesh || meshes[mesh->get()].primitives.empty())
+            if (!mesh)
                 continue;
-            meshes[mesh->get()].nodes.push_back(node);
-            transforms[node] = transform_for(scope, worlds[node], math);
+            const auto& world = worlds[node].get();
+            auto& plan = meshes[mesh->get()];
+            if (plan.primitives.empty())
+                continue;
+            plan.nodes.push_back(node);
+            transforms[node] = transform_for(scope, world, math);
         }
     }
 
@@ -151,16 +155,11 @@ void append_mesh(weld_mesh& output, const mesh_plan& mesh, const corner_transfor
         append(output, use.stream, transform, math, work);
 }
 
-void admit(const loaded_document& document, work_count& work) {
-    if (budget_geometry(document.tables, document.content, work) == 0)
-        refuse(refusal_reason::no_triangles, {});
-}
-
 } // namespace
 
 rigid_mesh load_geometry(const loaded_document& document, fp::runtime_math math, work_count& work,
                          std::span<const frame_vec4> base_colors) {
-    admit(document, work);
+    static_cast<void>(budget_geometry(document.tables, document.content, work));
     const fp::FpScope scope;
     const geometry_plan plan(scope, document, math, work, base_colors);
     weld_mesh output(work);
@@ -175,7 +174,7 @@ rigid_mesh load_geometry(const loaded_document& document, fp::runtime_math math,
 
 std::vector<rigid_mesh> load_groups(const loaded_document& document, fp::runtime_math math, work_count& work,
                                     std::span<const frame_vec4> base_colors) {
-    admit(document, work);
+    static_cast<void>(budget_geometry(document.tables, document.content, work));
     const fp::FpScope scope;
     const geometry_plan plan(scope, document, math, work, base_colors);
     std::vector<rigid_mesh> groups;
@@ -201,7 +200,7 @@ std::vector<rigid_mesh> load_groups(const loaded_document& document, fp::runtime
 
 std::vector<material_part> load_material_parts(const loaded_document& document, fp::runtime_math math, work_count& work,
                                                std::span<const frame_vec4> base_colors) {
-    admit(document, work);
+    static_cast<void>(budget_geometry(document.tables, document.content, work));
     const fp::FpScope scope;
     const geometry_plan plan(scope, document, math, work, base_colors);
     const auto pieces = index_parts(plan, document.tables);

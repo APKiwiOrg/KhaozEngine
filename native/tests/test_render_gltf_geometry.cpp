@@ -70,6 +70,67 @@ TEST_SUITE("RenderGltfGeometry") {
                       (refusal{refusal_reason::invalid_world_transform, gltf_table::nodes, 1, 0, 0}));
     }
 
+    TEST_CASE("OnlyRequestedWorldMatricesCarryAnAncestorRefusal") {
+        rigid_fixture source;
+        source.tables.nodes.resize(3);
+        source.tables.nodes[0].scale = std::array{0.0F, 0.0F, 0.0F};
+        source.tables.nodes[0].children = {node(source, 1)};
+        source.tables.nodes[2].mesh = mesh_index::check(0, 1, {});
+        source.tables.nodes[2].name = "mesh";
+        constexpr refusal blocked{refusal_reason::invalid_world_transform, gltf_table::nodes, 0, 0, 0};
+
+        const auto check_geometry_refusal = [&](const loaded_document& document, work_count& work) {
+            CHECK_REFUSAL(refusal_of([&] { static_cast<void>(load_geometry(document, math, work)); }), blocked);
+            CHECK_REFUSAL(refusal_of([&] { static_cast<void>(load_groups(document, math, work)); }), blocked);
+            CHECK_REFUSAL(refusal_of([&] { static_cast<void>(load_material_parts(document, math, work)); }), blocked);
+        };
+
+        SUBCASE("An unused collapsed family does not interfere with any entry") {
+            work_count work;
+            const auto document = source.load(work);
+            CHECK(load_geometry(document, math, work).indices.size() == 3);
+            CHECK(load_groups(document, math, work).size() == 1);
+            CHECK(load_material_parts(document, math, work).size() == 1);
+            const auto names = load_named_nodes(document, math);
+            REQUIRE(names.size() == 1);
+            CHECK(names.front().name == "mesh");
+        }
+
+        SUBCASE("Geometry uses a mesh node with a collapsed parent") {
+            source.tables.nodes[1].mesh = mesh_index::check(0, 1, {});
+            work_count work;
+            const auto document = source.load(work);
+            check_geometry_refusal(document, work);
+            CHECK(load_named_nodes(document, math).size() == 1);
+        }
+
+        SUBCASE("Geometry asks for the child matrix even when the call has zero potential corners") {
+            source.tables.meshes.front().primitives.front().mode = 0;
+            source.tables.nodes[1].mesh = mesh_index::check(0, 1, {});
+            work_count work;
+            const auto document = source.load(work);
+            check_geometry_refusal(document, work);
+            CHECK(work.primitive_uses() == 0);
+        }
+
+        SUBCASE("A name uses the child matrix but geometry does not") {
+            source.tables.nodes[1].name = "socket";
+            work_count work;
+            const auto document = source.load(work);
+            CHECK_REFUSAL(refusal_of([&] { static_cast<void>(load_named_nodes(document, math)); }), blocked);
+            CHECK(load_geometry(document, math, work).indices.size() == 3);
+        }
+
+        SUBCASE("A collapsed root can be named without using its child matrix") {
+            source.tables.nodes[0].name = "root";
+            work_count work;
+            const auto names = load_named_nodes(source.load(work), math);
+            REQUIRE(names.size() == 2);
+            CHECK(names.front().name == "root");
+            CHECK(names.front().world[0] == 0.0F);
+        }
+    }
+
     TEST_CASE("FusedPositionStepsRoundOnlyAfterTheAdd") {
         constexpr float up = 0x1.000002p0F;
         rigid_fixture source;

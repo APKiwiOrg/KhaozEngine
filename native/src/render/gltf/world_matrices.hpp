@@ -2,8 +2,10 @@
 
 #include "common/matrix_inverse.hpp"
 #include "document.hpp"
+#include "refusal.hpp"
 #include "tables.hpp"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,8 +18,15 @@ struct named_node {
     matrix_values world;
 };
 
-[[nodiscard]] std::vector<matrix_values> world_matrices(const fp::FpScope& scope, const loaded_document& document,
-                                                        fp::runtime_math math);
+struct node_world {
+    matrix_values matrix{};
+    std::optional<refusal> failure;
+
+    [[nodiscard]] const matrix_values& get() const;
+};
+
+[[nodiscard]] std::vector<node_world> world_matrices(const fp::FpScope& scope, const loaded_document& document,
+                                                     fp::runtime_math math);
 [[nodiscard]] std::vector<named_node> load_named_nodes(const loaded_document& document, fp::runtime_math math);
 
 } // namespace khaoz::render::gltf

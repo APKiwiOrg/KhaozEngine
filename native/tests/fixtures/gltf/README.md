@@ -17,5 +17,5 @@ The rigid geometry lists `arm-fused.txt`, `sse-fused.txt` and `sse-plain.txt` co
 `GltfLoader` on ARM64, x64 with FMA and x64 with `DOTNET_EnableAVX=0`. Each list covers the built and repository
 models. It records the vertex count, index count and two FNV-1a hashes over their packed bytes for the scene,
 each group and each material part. For named nodes it records the count and one hash over length-prefixed UTF-8
-names and world matrices. Native tests check all three lists on each platform. The four `geometry-*.glb` models
-add placement and mirrors, triangle strips and fans, colour encodings and quantized positions.
+names and world matrices. Native tests check all three lists on each platform. The `geometry-*.glb` models add
+placement and mirrors, triangle strips and fans, colour encodings, quantized positions and an unused collapsed node.

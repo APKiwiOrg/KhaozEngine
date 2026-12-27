@@ -345,7 +345,7 @@ void compare_geometry(const arithmetic_case& arithmetic, const std::filesystem::
         }
         line = end;
     }
-    CHECK(built_count == 10);
+    CHECK(built_count == 11);
     CHECK(repo_count == 24);
 }
 

@@ -11,6 +11,7 @@ internal sealed class MapMembershipExact
     internal const long StorageBytes = RegisterCount * MapMembershipInteger.Words * sizeof(uint) + 64L;
     readonly uint[] _words = new uint[RegisterCount * MapMembershipInteger.Words];
     internal bool NotRepresentable;
+    internal long CellsTested;
     MapMembershipInteger R(int i) => new(_words.AsSpan(i * MapMembershipInteger.Words, MapMembershipInteger.Words));
 
     // Preparation can certify a triangle before allocating any retained numeric workspace. Clearing the six

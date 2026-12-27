@@ -260,13 +260,11 @@ if(BUILD_TESTING)
                        "${PROJECT_BINARY_DIR}/fixtures/gltf/${fixture}" COPYONLY)
     endforeach()
     khaoz_add_doctest(render.Cpu.GltfParity 1 --test-suite=RenderGltfParity)
-    set_tests_properties(render.Cpu.GltfParity PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    # The models of the repository stand outside native/, which a build of the exported tree does not have.
-    if(EXISTS "${PROJECT_SOURCE_DIR}/../KhaozEngine.Showcase/assets")
-        khaoz_add_doctest(render.Cpu.GltfRepositoryModels 1 --test-suite=RenderGltfRepositoryModels)
-        set_tests_properties(render.Cpu.GltfRepositoryModels PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
-            ENVIRONMENT "KHAOZ_REPOSITORY_ROOT=${PROJECT_SOURCE_DIR}/..")
-    endif()
+    khaoz_add_doctest(render.Cpu.GltfRepositoryModels 1 --test-suite=RenderGltfRepositoryModels)
+    set_tests_properties(render.Cpu.GltfParity render.Cpu.GltfRepositoryModels
+                         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/test_render_gltf_parity.cpp"
+        TARGET_DIRECTORY khaoz_native_tests PROPERTIES COMPILE_DEFINITIONS "KHAOZ_REPOSITORY_ROOT=\"${PROJECT_SOURCE_DIR}/..\"")
 
     function(khaoz_add_render_driver_tests)
         set(portable)

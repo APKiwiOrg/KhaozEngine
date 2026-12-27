@@ -8,7 +8,6 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -227,12 +226,12 @@ TEST_SUITE("RenderGltfParity") {
     }
 }
 
-// The models stand outside native/, so this is registered only where the whole repository is checked out.
+// The models stand outside native/, which a build of the exported tree does not have.
 TEST_SUITE("RenderGltfRepositoryModels") {
     TEST_CASE("EveryModelOfTheRepositoryReadsAsSharpGltfReadsIt") {
-        const char* root = std::getenv("KHAOZ_REPOSITORY_ROOT");
-        if (root == nullptr) {
-            MESSAGE("KHAOZ_REPOSITORY_ROOT is not set, as ctest sets it where the models are");
+        const std::filesystem::path root = KHAOZ_REPOSITORY_ROOT;
+        if (!std::filesystem::exists(root / "KhaozEngine.slnx")) {
+            MESSAGE("only native/ is here, so there are no repository models");
             return;
         }
         compare({"fixtures/gltf/repository-models.txt", root, 24});

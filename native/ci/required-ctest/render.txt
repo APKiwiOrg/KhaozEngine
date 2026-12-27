@@ -43,3 +43,4 @@ render.Cpu.GltfContent
 render.Cpu.GltfDamage
 render.Cpu.GltfDocument
 render.Cpu.GltfParity
+render.Cpu.GltfRepositoryModels

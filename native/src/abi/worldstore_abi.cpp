@@ -5,6 +5,7 @@
 #include "worldstore_tokens.hpp"
 
 #include <limits>
+#include <utility>
 
 namespace {
 
@@ -57,12 +58,18 @@ khaoz_status khaoz::worlddata::acquire_leased_version(khaoz_worldstore_token tok
 
 khaoz_status khaoz::worlddata::prepare_leased_version(document& owner, std::uint64_t lineage,
                                                       khaoz_worldstore_lease_info& info) {
+    // Takes the place in the table first, so no allocation can fail once prepare has changed the head.
     auto pending = std::make_shared<leased_version>(lineage, version_lease{});
-    // Reserve the entry before prepare changes the head, and expose it only with its snapshot installed.
-    return leases().insert_ready(pending, info.lease, [&] {
+    if (const auto status = leases().insert(pending, info.lease); status != KHAOZ_OK)
+        return status;
+    try {
         pending->snapshot = owner.prepare();
-        info.generation = pending->snapshot->generation();
-    });
+    } catch (...) {
+        static_cast<void>(leases().erase(std::exchange(info.lease, 0)));
+        throw;
+    }
+    info.generation = pending->snapshot->generation();
+    return KHAOZ_OK;
 }
 
 khaoz_status KHAOZ_CALL khaoz_worldstore_create_document(const khaoz_worldstore_document_desc* desc,

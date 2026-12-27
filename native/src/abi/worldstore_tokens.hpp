@@ -34,23 +34,12 @@ template <class T, token_kind Kind, class Emplace = token_emplace> class token_t
         : emplace_(std::move(emplace)), next_(first_id) {}
 
     khaoz_status insert(std::shared_ptr<T> value, khaoz_worldstore_token& token) {
-        return insert_ready(std::move(value), token, [] {});
-    }
-
-    template <class Finish>
-    khaoz_status insert_ready(std::shared_ptr<T> value, khaoz_worldstore_token& token, const Finish& finish) {
         token = 0;
         std::scoped_lock lock(mutex_);
         if (next_ > max_identity)
             return KHAOZ_ERROR_UNSUPPORTED;
         // Keep the input alive until unlock even if emplace unwinds after copying it.
         emplace_(live_, next_, std::as_const(value));
-        try {
-            finish();
-        } catch (...) {
-            live_.erase(next_);
-            throw;
-        }
         token = tag | next_;
         ++next_;
         return KHAOZ_OK;

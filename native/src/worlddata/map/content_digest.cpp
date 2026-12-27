@@ -68,11 +68,13 @@ std::optional<refusal> map_content_digest::add(const map_tile_lists& lists) noex
     if (failed_)
         return failed_;
     try {
-        add_entities(lists, lists.placements, "placement", "placement", placements_);
-        add_entities(lists, lists.spawns, "spawn", "spawn", spawns_);
-        add_entities(lists, lists.player_spawns, "playerSpawn", "player spawn", players_);
+        if (!tables_)
+            tables_.emplace();
+        add_entities(lists, lists.placements, "placement", "placement", tables_->placements);
+        add_entities(lists, lists.spawns, "spawn", "spawn", tables_->spawns);
+        add_entities(lists, lists.player_spawns, "playerSpawn", "player spawn", tables_->players);
         for (const auto& row : lists.sculpt) {
-            if (!sculpt_.try_emplace(row.coord, digest_entry(lists, row, "sculpt")).second)
+            if (!tables_->sculpt.try_emplace(row.coord, digest_entry(lists, row, "sculpt")).second)
                 reject(refusal(refusal_reason::identity_duplicate)
                            .subject_kind("sculpt tile")
                            .sculpt_tile_x(row.coord.x)
@@ -92,16 +94,18 @@ map_hash_result map_content_digest::finish() const noexcept {
     if (failed_)
         return *failed_;
     try {
+        const tables none;
+        const auto& known = tables_ ? *tables_ : none;
         const fp::FpScope scope;
         std::string buffer;
         sha256_stream hash;
         form_writer out(scope, buffer, member_order::written, hash);
         out.object({{"domain", [&] { out.text(domain); }}, {"entries", [&] {
                                                                 out.array([&] {
-                                                                    write_entries(out, "placement", placements_);
-                                                                    write_entries(out, "spawn", spawns_);
-                                                                    write_entries(out, "playerSpawn", players_);
-                                                                    for (const auto& [coord, digest] : sculpt_) {
+                                                                    write_entries(out, "placement", known.placements);
+                                                                    write_entries(out, "spawn", known.spawns);
+                                                                    write_entries(out, "playerSpawn", known.players);
+                                                                    for (const auto& [coord, digest] : known.sculpt) {
                                                                         out.array([&] {
                                                                             out.text("sculpt");
                                                                             out.integer(coord.x);

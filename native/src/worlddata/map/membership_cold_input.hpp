@@ -3,6 +3,7 @@
 #include "membership_bound_context.hpp"
 #include "membership_point_kernel.hpp"
 #include "membership_prepared_view.hpp"
+#include "membership_view_cache.hpp"
 
 #include <optional>
 #include <span>
@@ -27,6 +28,9 @@ class membership_cold_view {
     [[nodiscard]] std::size_t prism_vertices() const noexcept { return prism_vertices_; }
     [[nodiscard]] membership_room_failure room_failure() const noexcept { return room_failure_; }
     [[nodiscard]] std::size_t part_limit() const noexcept;
+    [[nodiscard]] membership_boundary_result boundary(std::string_view owner, std::string_view role) const {
+        return cache_.boundary(owner, role);
+    }
 
   private:
     const map_effective_view& source_;
@@ -39,6 +43,7 @@ class membership_cold_view {
     std::vector<const topology_record*> prisms_;
     std::size_t prism_vertices_ = 0;
     membership_room_failure room_failure_ = membership_room_failure::none;
+    membership_view_cache cache_;
 };
 
 struct membership_cold_candidate {

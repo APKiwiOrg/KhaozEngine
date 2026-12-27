@@ -195,8 +195,8 @@ std::string part_text(const map::membership_occupied_part& part) {
     return std::string(part.space) + "," + std::string(part.owner) + "," + ratio(part.lower) + "," +
            (part.upper ? ratio(*part.upper) : "-") + "," + std::string(part.floor.owner) + "," +
            std::string(part.ceiling.owner) + "," + field(part.floor.role) + "," + field(part.ceiling.role) + "," +
-           field(part.floor.digest) + "," + field(part.ceiling.digest) + "," + field(part.fragment) + "," +
-           (part.portal ? "1" : "0") + "," + path;
+           field(part.floor.digest) + "," + field(part.ceiling.digest) + "," + field(map::occupied_fragment(part)) +
+           "," + (part.portal ? "1" : "0") + "," + path;
 }
 
 std::string keys(std::span<const std::string_view> values) {
@@ -211,7 +211,7 @@ std::string cold_text(const map::membership_cold_observation& a, bool include_pa
     return "member:" + std::to_string(static_cast<int>(a.status)) + ":" + std::string(a.space.value_or("-")) + ":" +
            keys(a.parents) + ":" + keys(a.domain_keys) + ":" + std::string(a.legacy ? a.legacy->policy : "-") + ":" +
            ratio(a.point.x) + "," + ratio(a.point.y) + "," + ratio(a.point.z) + ":" +
-           (selected == nullptr ? "-" : selected->fragment) + ":" +
+           (selected == nullptr ? std::string("-") : map::occupied_fragment(*selected)) + ":" +
            (include_part && selected != nullptr ? part_text(*selected) : "-") + ":" +
            std::string(a.witness.scoped_digest);
 }

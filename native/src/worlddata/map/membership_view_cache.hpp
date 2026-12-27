@@ -1,0 +1,36 @@
+#pragma once
+
+#include "membership_occupied.hpp"
+
+#include <atomic>
+#include <cstddef>
+#include <memory>
+#include <mutex>
+#include <span>
+#include <string_view>
+#include <variant>
+
+namespace khaoz::worlddata::map {
+
+using membership_boundary_result = std::variant<membership_boundary_identity, membership_cold_failure>;
+
+/// What a cold view makes from its records on first use and keeps. Several workers may ask at once.
+class membership_view_cache {
+  public:
+    membership_view_cache(const map_effective_view& view, std::span<const topology_record* const> records);
+    ~membership_view_cache();
+    membership_view_cache(const membership_view_cache&) = delete;
+    membership_view_cache& operator=(const membership_view_cache&) = delete;
+
+    [[nodiscard]] membership_boundary_result boundary(std::string_view owner, std::string_view role) const;
+
+  private:
+    struct boundary_slot;
+
+    const map_effective_view& view_;
+    std::unique_ptr<boundary_slot[]> boundaries_;
+    std::size_t boundary_count_ = 0;
+    mutable std::mutex guard_;
+};
+
+} // namespace khaoz::worlddata::map

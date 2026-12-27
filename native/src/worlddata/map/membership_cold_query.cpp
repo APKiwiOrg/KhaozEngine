@@ -231,12 +231,10 @@ class cold_kernel_input {
         part.space = part.owner = id(own);
         part.lower = lower;
         part.upper = upper;
-        part.floor = parent_low
-                         ? base.part.floor
-                         : cold_value(occupied_boundary(input_.indexed(), input_.prisms()[index]->id, "prism-lower"));
-        part.ceiling = parent_high
-                           ? base.part.ceiling
-                           : cold_value(occupied_boundary(input_.indexed(), input_.prisms()[index]->id, "prism-upper"));
+        part.floor =
+            parent_low ? base.part.floor : cold_value(input_.boundary(input_.prisms()[index]->id, "prism-lower"));
+        part.ceiling =
+            parent_high ? base.part.ceiling : cold_value(input_.boundary(input_.prisms()[index]->id, "prism-upper"));
         part.authored_parent = authored.parent;
         part.path = base.part.path;
         part.path.insert(part.path.end(), {authored.parent.id, base.part.floor.owner, base.part.floor.role,
@@ -270,10 +268,8 @@ class cold_kernel_input {
 
     membership_occupied_part materialize(const membership_part& item, bool identifying = true) const {
         auto part = facts_[item.provenance].part;
-        if (identifying && (!part.portal || y_)) {
+        if (identifying && (!part.portal || y_))
             identify(part);
-            part.fragment = occupied_fragment(part);
-        }
         return part;
     }
 
@@ -297,10 +293,10 @@ class cold_kernel_input {
 
     void identify(membership_occupied_part& part) const {
         if (part.floor.role.empty())
-            part.floor = cold_value(occupied_boundary(input_.indexed(), part.floor.owner, "canonical-floor"));
+            part.floor = cold_value(input_.boundary(part.floor.owner, "canonical-floor"));
         if (part.ceiling.role.empty())
-            part.ceiling = cold_value(
-                occupied_boundary(input_.indexed(), part.ceiling.owner, part.upper ? "canonical-ceiling" : "open-top"));
+            part.ceiling =
+                cold_value(input_.boundary(part.ceiling.owner, part.upper ? "canonical-ceiling" : "open-top"));
     }
 
     static membership_cold_failure prism_failure(membership_prepare_failure failure) {

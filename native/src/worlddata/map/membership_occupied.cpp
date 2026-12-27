@@ -87,7 +87,7 @@ void fragment_boundary(writer& json, std::string_view key, const membership_boun
 
 } // namespace
 
-std::variant<membership_boundary_identity, membership_cold_failure>
+std::variant<std::string, membership_cold_failure>
 occupied_boundary(const map_effective_view& view, std::string_view owner, std::string_view role) try {
     const auto* declared = view.surface(owner);
     const topology_record* record = nullptr;
@@ -124,7 +124,7 @@ occupied_boundary(const map_effective_view& view, std::string_view owner, std::s
         }
         json.end_object();
     });
-    return membership_boundary_identity{owner, role, digest_of("kemap/occupied-boundary/1", text)};
+    return digest_of("kemap/occupied-boundary/1", text);
 } catch (const refusal_error& error) {
     space_refusal failure{error.detail.reason};
     failure.detail = error.detail;
@@ -132,6 +132,8 @@ occupied_boundary(const map_effective_view& view, std::string_view owner, std::s
 }
 
 std::string occupied_fragment(const membership_occupied_part& part) {
+    if (part.floor.digest.empty())
+        return {};
     const auto text = writer::write({}, [&](writer& json) {
         json.begin_object();
         value(json, "space", part.space);

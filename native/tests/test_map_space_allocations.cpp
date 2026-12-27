@@ -68,4 +68,17 @@ TEST_SUITE("map_space_allocations") {
         CHECK(counted::scalar_allocations() == before);
     }
 
+    TEST_CASE("a view makes each boundary once and hands out the one it keeps") {
+        map_space_tests::prepared_fixture fixture(2);
+        open_scope(fixture);
+        const map::membership_cold_view cold(fixture.view);
+        const auto first = cold.boundary("floor", "canonical-floor");
+        const auto before = counted::scalar_allocations();
+        const auto again = cold.boundary("floor", "canonical-floor");
+        CHECK(counted::scalar_allocations() == before);
+        const auto& kept = std::get<map::membership_boundary_identity>(first);
+        CHECK(!kept.digest.empty());
+        CHECK(std::get<map::membership_boundary_identity>(again).digest.data() == kept.digest.data());
+    }
+
 } // TEST_SUITE

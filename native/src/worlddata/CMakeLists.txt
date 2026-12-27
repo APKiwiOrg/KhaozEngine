@@ -64,6 +64,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/membership_cold_input.cpp
     map/membership_cold_query.cpp
     map/membership_cold_view.cpp
+    map/membership_view_cache.cpp
     map/membership_coordinates.cpp
     map/membership_demands.cpp
     map/membership_observer.cpp
@@ -707,7 +708,7 @@ if(BUILD_TESTING)
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
-    khaoz_add_doctest(worlddata.MapSpaceAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSpaceAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)
 
     add_executable(khaoz_native_terrain_chunk_tests

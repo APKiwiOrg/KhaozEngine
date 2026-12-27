@@ -12,7 +12,7 @@ namespace khaoz::worlddata::map {
 struct membership_boundary_identity {
     std::string_view owner;
     std::string_view role;
-    std::string digest;
+    std::string_view digest;
 };
 
 struct membership_occupied_part {
@@ -25,7 +25,6 @@ struct membership_occupied_part {
     std::vector<std::string_view> path;
     std::optional<record_ref> authored_parent;
     bool portal = false;
-    std::string fragment;
 };
 
 struct membership_cold_observation {
@@ -41,8 +40,10 @@ struct membership_cold_observation {
     std::optional<space_refusal> refusal;
 };
 
-[[nodiscard]] std::variant<membership_boundary_identity, membership_cold_failure>
+/// The digest of one boundary. A view makes each once and keeps it.
+[[nodiscard]] std::variant<std::string, membership_cold_failure>
 occupied_boundary(const map_effective_view& view, std::string_view owner, std::string_view role);
+/// The identity of a part that carries its boundaries, empty otherwise. Made when somebody asks.
 [[nodiscard]] std::string occupied_fragment(const membership_occupied_part& part);
 [[nodiscard]] std::string_view canonical_boundary_id(const bound_ref& bound) noexcept;
 

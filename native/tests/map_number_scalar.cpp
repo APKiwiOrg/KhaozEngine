@@ -60,7 +60,7 @@ void evaluate(const khaoz::fp::FpScope& scope, std::string_view op, const inputs
     else if (op == "single" || op == "coord-single")
         status = exact_value::from_single(std::bit_cast<float>(in.bits), value);
     else if (op == "coord-rational")
-        status = exact_value::rational(signed_product(in.a, in.b), signed_product(in.raw_denominator(), in.db), value);
+        status = exact_value::rational_product(in.a, in.b, signed_product(in.raw_denominator(), in.db), value);
     else if (op == "coord-divide")
         status = a.divide_by_positive(in.divisor(), value);
     else {
@@ -78,15 +78,36 @@ void evaluate(const khaoz::fp::FpScope& scope, std::string_view op, const inputs
             exact_value unit;
             exact_value::make(13, 17, unit);
             exact_xz point;
-            const auto result = world(unit, in.step % 2 == 0, in.a, in.b, in.divisor(), point);
+            const auto result = world(unit, in.step % 2 == 0, {in.a, in.b, in.divisor()}, point);
             out[0] = static_cast<std::int64_t>(result);
             if (result == exact_status::ok) {
                 write(point.x, out);
                 write(point.z, out.subspan(2));
             }
-        } else if (op == "point")
-            out[2] = exact_point{a, b, in.third()} == exact_point{b, in.third(), a};
-        else if (op == "xz-order")
+        } else if (op == "point") {
+            const exact_point point{a, b, in.third()};
+            auto other = point;
+            const auto change = [](exact_value& part) {
+                if (part.sign() == 0)
+                    exact_value::make(1, 1, part);
+                else
+                    part = {};
+            };
+            switch (in.step % 4) {
+            case 1:
+                change(other.x);
+                break;
+            case 2:
+                change(other.y);
+                break;
+            case 3:
+                change(other.z);
+                break;
+            default:
+                break;
+            }
+            out[2] = point == other;
+        } else if (op == "xz-order")
             out[2] = order(exact_xz{a, b} <=> exact_xz{in.third(), in.step % 2 == 0 ? b : a});
         else {
             REQUIRE(op == "portable");

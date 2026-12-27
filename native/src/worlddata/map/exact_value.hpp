@@ -14,7 +14,8 @@ class exact_value {
 
     static exact_status make(std::int64_t numerator, std::int64_t denominator, exact_value& out) noexcept;
     static exact_status from_single(float value, exact_value& out) noexcept;
-    static exact_status rational(int128 numerator, int128 denominator, exact_value& out) noexcept;
+    static exact_status rational_product(std::int64_t a, std::int64_t b, int128 denominator, exact_value& out,
+                                         bool negate = false) noexcept;
 
     constexpr std::int64_t numerator() const noexcept { return numerator_; }
     constexpr std::int64_t denominator() const noexcept { return denominator_; }
@@ -58,7 +59,12 @@ struct exact_xz {
     bool operator==(const exact_xz&) const noexcept = default;
 };
 
-exact_status world(exact_value cell_unit, bool negative_z, std::int64_t x, std::int64_t z, std::int32_t denominator,
-                   exact_xz& out) noexcept;
+struct lattice_address {
+    std::int64_t x;
+    std::int64_t z;
+    std::int32_t denominator;
+};
+
+exact_status world(exact_value cell_unit, bool negative_z, lattice_address address, exact_xz& out) noexcept;
 
 } // namespace khaoz::worlddata::map

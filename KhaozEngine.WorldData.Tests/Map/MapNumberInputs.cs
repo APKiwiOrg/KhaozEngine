@@ -22,10 +22,13 @@ internal readonly record struct MapNumberInputs(long A, long Da, long B, long Db
     internal static MapNumberInputs Make(string kind, ulong seed, int index)
     {
         ulong state = unchecked(seed + (ulong)index * 0x9e3779b97f4a7c15UL);
-        uint bits = kind == "borders" ? FloatBorders[index % FloatBorders.Length] : (uint)Next(ref state);
-        var a = Pair(kind, ref state, index);
-        var b = Pair(kind, ref state, index + index / Borders.Length);
-        var c = Pair(kind, ref state, index * 7 + 2);
+        uint raw = kind == "borders" ? FloatBorders[index % FloatBorders.Length] : (uint)Next(ref state);
+        string operands = kind == "raw-bits" ? "lattice" : kind;
+        var a = Pair(operands, ref state, index);
+        var b = Pair(operands, ref state, index + index / Borders.Length);
+        var c = Pair(operands, ref state, index * 7 + 2);
+        uint bits = kind is "borders" or "raw-bits" ? raw
+            : System.BitConverter.SingleToUInt32Bits(new MapExactValue(a.N, a.D).ToSingle());
         return new(a.N, a.D, b.N, b.D, c.N, c.D, bits, index);
     }
 

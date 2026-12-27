@@ -53,13 +53,23 @@ internal static class MapNumberScalar
                 break;
             case "world": World(input, output); break;
             case "point":
-                output[2] = new MapExactPoint(a, b, input.Third) == new MapExactPoint(b, input.Third, a) ? 1 : 0;
+                MapExactPoint point = new(a, b, input.Third);
+                MapExactPoint other = (input.Step % 4) switch
+                {
+                    1 => point with { X = Different(point.X) },
+                    2 => point with { Y = Different(point.Y) },
+                    3 => point with { Z = Different(point.Z) },
+                    _ => point,
+                };
+                output[2] = point == other ? 1 : 0;
                 break;
             case "xz-order": output[2] = new MapExactXz(a, b).CompareTo(new(input.Third, input.Step % 2 == 0 ? b : a)); break;
             case "portable": Portable(input, output); break;
             default: throw new InvalidOperationException(op);
         }
     }
+
+    private static MapExactValue Different(MapExactValue value) => value.Sign == 0 ? new(1, 1) : default;
 
     private static void World(MapNumberInputs input, Span<long> output)
     {

@@ -1,4 +1,5 @@
 #include "map_number_cases.hpp"
+#include "map_number_coverage.hpp"
 
 #include "worlddata/common/sha256.hpp"
 
@@ -75,6 +76,7 @@ TEST_CASE_FIXTURE(number_fixture, "managed number groups" * doctest::test_suite(
     REQUIRE(line == "operation\tclass\tseed\tcount\toverflow\texact\tsha256");
     const auto requested = environment("KE_MAP_NUMBERS_DUMP");
     const auto output = environment("KE_MAP_NUMBERS_OUTPUT");
+    auto pending = required_groups();
     std::int64_t cases = 0;
     while (read_line(file, line)) {
         std::istringstream row(line);
@@ -82,6 +84,9 @@ TEST_CASE_FIXTURE(number_fixture, "managed number groups" * doctest::test_suite(
         std::uint64_t seed = 0;
         int count = 0, expected_overflow = 0, expected_exact = 0;
         REQUIRE(static_cast<bool>(row >> op >> kind >> seed >> count >> expected_overflow >> expected_exact >> hash));
+        CAPTURE(op);
+        CAPTURE(kind);
+        REQUIRE(pending.erase({op, kind}) == 1);
         REQUIRE(count > 0);
         const auto row_width = static_cast<std::size_t>(width(op));
         std::vector<std::int64_t> rows(static_cast<std::size_t>(count) * row_width);
@@ -92,23 +97,29 @@ TEST_CASE_FIXTURE(number_fixture, "managed number groups" * doctest::test_suite(
             sink.open(output, std::ios::binary);
             REQUIRE(sink.is_open());
         }
-        int overflows = 0, fallbacks = 0;
+        int overflows = 0, fallbacks = 0, refusals = 0;
         for (int i = 0; i < count; ++i) {
             const auto in = generate(kind, seed, i);
             const auto result = std::span(rows).subspan(static_cast<std::size_t>(i) * row_width, row_width);
             evaluate(scope, op, in, result);
             overflows += result[0] == 1;
             fallbacks += result[1] == 1;
+            refusals += result[0] == 2;
             if (sink.is_open())
                 sink << edge(op, seed, in, result) << '\n';
         }
         cases += count;
-        CAPTURE(op);
-        CAPTURE(kind);
+        if (must_overflow(op, kind))
+            CHECK(overflows >= 1);
+        if (op == "sign" || op == "orientation")
+            CHECK(fallbacks >= 32);
+        if (op == "plane")
+            CHECK(refusals >= 32);
         CHECK(overflows == expected_overflow);
         CHECK(fallbacks == expected_exact);
         CHECK(hex(khaoz::worlddata::sha256(std::as_bytes(std::span(rows)))) == hash);
     }
+    CHECK(pending.empty());
     CHECK(cases >= 1'000'000);
 }
 

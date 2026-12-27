@@ -98,11 +98,14 @@ exact_value inputs::third() const noexcept { return value(c, dc); }
 
 inputs generate(std::string_view kind, std::uint64_t seed, int index) {
     std::uint64_t state = seed + static_cast<std::uint64_t>(index) * 0x9e3779b97f4a7c15ULL;
-    const auto bits = kind == "borders" ? float_borders[static_cast<std::size_t>(index) % float_borders.size()]
-                                        : static_cast<std::uint32_t>(next(state));
-    const auto a = pair(kind, state, index);
-    const auto b = pair(kind, state, index + index / static_cast<int>(borders.size()));
-    const auto c = pair(kind, state, index * 7 + 2);
+    const auto raw = kind == "borders" ? float_borders[static_cast<std::size_t>(index) % float_borders.size()]
+                                       : static_cast<std::uint32_t>(next(state));
+    const auto operands = kind == "raw-bits" ? std::string_view{"lattice"} : kind;
+    const auto a = pair(operands, state, index);
+    const auto b = pair(operands, state, index + index / static_cast<int>(borders.size()));
+    const auto c = pair(operands, state, index * 7 + 2);
+    const auto bits =
+        kind == "borders" || kind == "raw-bits" ? raw : std::bit_cast<std::uint32_t>(value(a.n, a.d).to_single());
     return {a.n, a.d, b.n, b.d, c.n, c.d, bits, index};
 }
 

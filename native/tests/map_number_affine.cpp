@@ -15,6 +15,23 @@ void write(const wide_integer& value, std::span<std::int64_t> out) {
     }
 }
 
+std::array<exact_point, 3> triangle(const inputs& in) {
+    exact_value one, two;
+    exact_value::make(1, 1, one);
+    exact_value::make(2, 1, two);
+    const exact_point a{{}, in.first(), {}}, b{one, in.second(), {}}, c{{}, in.third(), two};
+    switch (in.step % 8) {
+    case 1:
+        return {a, c, b};
+    case 2:
+        return {exact_point{}, {one, one, {}}, {two, {}, {}}};
+    case 3:
+        return {exact_point{}, {one, one, one}, {two, two, two}};
+    default:
+        return {a, b, c};
+    }
+}
+
 exact_status coefficients(const inputs& in, std::span<std::byte> storage, exact_affine& affine) {
     if (in.step % 8 == 0)
         return exact_affine::make({wide_integer{}, wide_integer{}, wide_integer{in.c}, wide_integer{in.dc}}, storage,
@@ -52,8 +69,7 @@ bool evaluate_affine(const khaoz::fp::FpScope& scope, std::string_view op, const
     if (op == "edge")
         status = exact_affine::edge(start, {b, c}, storage, affine);
     else if (op == "plane")
-        status =
-            exact_affine::plane({exact_point{a, b, c}, exact_point{b, c, a}, exact_point{c, a, b}}, storage, affine);
+        status = exact_affine::plane(triangle(in), storage, affine);
     else if (op == "sign" && in.step % 4 != 3)
         status = exact_affine::edge(start, end, storage, affine);
     else

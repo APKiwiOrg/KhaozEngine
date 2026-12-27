@@ -22,16 +22,6 @@ struct exact_interval {
     int strict_sign() const noexcept { return (low > 0) - (high < 0); }
 };
 
-struct exact_coefficient {
-    std::int64_t inline_value{};
-    std::uint16_t offset{};
-    std::uint16_t length{};
-    int sign{};
-
-    wide_integer load(std::span<const std::byte> storage) const noexcept;
-    exact_interval interval(const fp::FpScope& scope, std::span<const std::byte> storage) const noexcept;
-};
-
 struct predicate_sign {
     int sign;
     bool exact;
@@ -56,10 +46,20 @@ class exact_affine {
     int direction() const noexcept;
 
   private:
+    struct coefficient_token {
+        std::int64_t inline_value{};
+        std::uint16_t offset{};
+        std::uint16_t length{};
+        int sign{};
+
+        wide_integer load(std::span<const std::byte> storage) const noexcept;
+        exact_interval interval(const fp::FpScope& scope, std::span<const std::byte> storage) const noexcept;
+    };
+
     std::optional<exact_value> constant() const noexcept;
     wide_integer evaluate_numerator(exact_xz point, const wide_integer& denominator) const noexcept;
 
-    std::array<exact_coefficient, 4> coefficients_{{{}, {}, {}, {1, 0, 0, 1}}};
+    std::array<coefficient_token, 4> coefficients_{{{}, {}, {}, {1, 0, 0, 1}}};
     std::span<const std::byte> storage_;
 };
 

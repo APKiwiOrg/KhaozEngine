@@ -40,12 +40,15 @@ exact_status exact_value::make(std::int64_t numerator, std::int64_t denominator,
     return normalize(int128{numerator}, int128{denominator}, out);
 }
 
-exact_status exact_value::rational(int128 numerator, int128 denominator, exact_value& out) noexcept {
+exact_status exact_value::rational_product(std::int64_t a, std::int64_t b, int128 denominator, exact_value& out,
+                                           bool negate) noexcept {
     if (denominator <= int128{}) {
         out = {};
         return exact_status::invalid_denominator;
     }
-    return normalize(numerator, denominator, out);
+    // Two signed 64-bit factors keep the magnitude at or below 2^126.
+    const auto numerator = signed_product(a, b);
+    return normalize(negate ? -numerator : numerator, denominator, out);
 }
 
 exact_status exact_value::add(exact_value other, exact_value& out) const noexcept {
@@ -62,18 +65,64 @@ exact_status exact_value::subtract(exact_value other, exact_value& out) const no
                      signed_product(denominator_, other.denominator_), out);
 }
 
+namespace {
+
+struct cross_pair {
+    std::uint64_t numerator;
+    std::uint64_t opposite_denominator;
+
+    std::uint64_t common() const noexcept {
+        if (numerator == 1 || opposite_denominator == 1)
+            return 1;
+        return gcd(uint128::from(numerator), uint128::from(opposite_denominator)).low;
+    }
+};
+
+struct reduced_products {
+    uint128 numerator;
+    uint128 denominator;
+};
+
+reduced_products cross_cancel(cross_pair a, cross_pair b) noexcept {
+    const auto common_a = a.common(), common_b = b.common();
+    return {product(a.numerator / common_a, b.numerator / common_b),
+            product(a.opposite_denominator / common_a, b.opposite_denominator / common_b)};
+}
+
+} // namespace
+
 exact_status exact_value::multiply(exact_value other, exact_value& out) const noexcept {
-    return normalize(signed_product(numerator_, other.numerator_), signed_product(denominator_, other.denominator_),
-                     out);
+    if (numerator_ == 0 || other.numerator_ == 0) {
+        out = {};
+        return exact_status::ok;
+    }
+    const auto [numerator, denominator] =
+        cross_cancel({magnitude(numerator_), static_cast<std::uint64_t>(other.denominator_)},
+                     {magnitude(other.numerator_), static_cast<std::uint64_t>(denominator_)});
+    const bool negative = (numerator_ < 0) != (other.numerator_ < 0);
+    out = {};
+    return bounded(numerator, denominator, negative, out);
 }
 
 exact_status exact_value::divide_by(exact_value other, exact_value& out) const noexcept {
-    return normalize(signed_product(numerator_, other.denominator_), signed_product(denominator_, other.numerator_),
-                     out);
+    if (other.numerator_ == 0) {
+        out = {};
+        return exact_status::zero_denominator;
+    }
+    if (numerator_ == 0) {
+        out = {};
+        return exact_status::ok;
+    }
+    const auto [numerator, denominator] =
+        cross_cancel({magnitude(numerator_), magnitude(other.numerator_)},
+                     {static_cast<std::uint64_t>(other.denominator_), static_cast<std::uint64_t>(denominator_)});
+    const bool negative = (numerator_ < 0) != (other.numerator_ < 0);
+    out = {};
+    return bounded(numerator, denominator, negative, out);
 }
 
 exact_status exact_value::divide_by_positive(std::int32_t divisor, exact_value& out) const noexcept {
-    return rational(int128{numerator_}, signed_product(denominator_, divisor), out);
+    return rational_product(numerator_, 1, signed_product(denominator_, divisor), out);
 }
 
 exact_status exact_value::negate(exact_value& out) const noexcept {
@@ -144,18 +193,17 @@ std::strong_ordering exact_xz::operator<=>(const exact_xz& other) const noexcept
     return row == 0 ? x <=> other.x : row;
 }
 
-exact_status world(exact_value cell_unit, bool negative_z, std::int64_t x, std::int64_t z, std::int32_t denominator,
-                   exact_xz& out) noexcept {
+exact_status world(exact_value cell_unit, bool negative_z, lattice_address address, exact_xz& out) noexcept {
+    const auto [x, z, denominator] = address;
     out = {};
     if (denominator < 1 || denominator > 64)
         return exact_status::invalid_denominator;
     exact_xz point;
     const auto d = signed_product(denominator, cell_unit.denominator());
-    const auto x_status = exact_value::rational(signed_product(x, cell_unit.numerator()), d, point.x);
+    const auto x_status = exact_value::rational_product(x, cell_unit.numerator(), d, point.x);
     if (x_status != exact_status::ok)
         return x_status;
-    const auto nz = signed_product(z, cell_unit.numerator());
-    const auto z_status = exact_value::rational(negative_z ? -nz : nz, d, point.z);
+    const auto z_status = exact_value::rational_product(z, cell_unit.numerator(), d, point.z, negative_z);
     if (z_status == exact_status::ok)
         out = point;
     return z_status;

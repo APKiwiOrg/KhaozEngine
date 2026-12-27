@@ -3379,6 +3379,10 @@ In a whole-map file the same record codec reads the members retained by `map_roo
 The terrain override converter recognizes exact member names and keeps the last sculpt
 tile at a repeated coordinate. The list exposes those tiles in ascending (Z, X) order.
 
+The tile validator gives findings in managed order. It checks each row's IDs and values before
+ownership, then moves to the next row. Ownership uses binary32 division and floor, and the origin
+corner owns a sculpt tile even if its other cells cross the document tile edge.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.

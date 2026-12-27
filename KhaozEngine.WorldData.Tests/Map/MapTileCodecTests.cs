@@ -7,7 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
-public sealed class MapTileCodecTests
+public sealed partial class MapTileCodecTests
 {
     static readonly MapTileCoord Coord = new(-3, 4);
     static readonly MapDocRegistry Registry = MapDocRegistry.CreateDefault();

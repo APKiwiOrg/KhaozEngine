@@ -1,4 +1,5 @@
 #include "map_tile_cases.hpp"
+#include "map_trace_environment.hpp"
 #include "worlddata/map/authored_identity.hpp"
 #include "worlddata/map/content_digest.hpp"
 #include "worlddata/map/map_tile_validation.hpp"
@@ -11,7 +12,6 @@
 #include <doctest/doctest.h>
 
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -154,8 +154,8 @@ TEST_CASE("seeded tile and whole-map records digests and damaged members match t
             std::uint32_t accepted_count = 0;
             const auto name = std::string(document ? "document-" : "tile-").append(group);
             std::ofstream dump;
-            if (const char* directory = std::getenv("KE_MAP_TILE_TRACE"))
-                dump.open(std::filesystem::path(directory) / (name + ".native"));
+            if (const auto directory = map_trace::environment("KE_MAP_TILE_TRACE"))
+                dump.open(std::filesystem::path(*directory) / (name + ".native"));
             for (std::uint32_t index = 0; index < count; ++index) {
                 const auto actual = answer(map_tile_cases::input(document, group, index), document);
                 accepted_count += actual.starts_with("D|");

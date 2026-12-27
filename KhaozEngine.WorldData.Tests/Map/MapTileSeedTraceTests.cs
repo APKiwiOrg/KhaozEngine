@@ -26,6 +26,16 @@ public sealed class MapTileSeedTraceTests
         {"formatVersion":9,"id":"trace","tileSize":17,"bounds":{"minX":-100,"minZ":-100,"maxX":100,"maxZ":100},"playableBounds":{"minX":-100,"minZ":-100,"maxX":100,"maxZ":100},"resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2","numericIdHighWaterMark":"9223372036854775807","schemeVersion":1,"sculptCellSize":0.5,"tiles":[
         """;
 
+    static readonly (string Manifest, string Root) TileTraceGlobals = ReadTileTraceGlobals();
+
+    static (string Manifest, string Root) ReadTileTraceGlobals()
+    {
+        int storage = ManifestStart.IndexOf(",\"schemeVersion\":", StringComparison.Ordinal);
+        var document = MapDocumentFile.LoadText(ManifestStart[..storage] + "}", Load);
+        document.TerrainOverrides = new(0.5f);
+        return (MapDocumentHash.OfManifest(document, Load.Registry), MapSurfaceSemantics.RootDigest(document));
+    }
+
     [Fact]
     public void Seeded_tile_and_whole_map_reads_match_the_reference_trace()
     {
@@ -120,28 +130,40 @@ public sealed class MapTileSeedTraceTests
         if (accumulator.AddFinding(lists.Placements, lists.Spawns, lists.PlayerSpawns, lists.SculptTiles) is { } error)
             return Error(error.Reason, error.FieldPath, error.Index);
         string content = accumulator.Finish();
+        string world;
+        string identity;
         if (document is null)
         {
-            string row = lists.IsEmpty ? "" : "{\"x\":0,\"z\":0,\"hash\":\"" + hash + "\"}";
-            File.WriteAllText(Path.Combine(folder, "map.json"), ManifestStart + row + "]}");
-            document = MapTiledFile.ReadManifest(folder, Load, out var index);
-            document.Tiles = index;
+            MapTileEntry[] entries = lists.IsEmpty ? [] : [new(default, hash, Loaded: false)];
+            world = MapDocumentHash.Compose(TileTraceGlobals.Manifest, entries);
+            identity = MapAuthoredIdentityProjection.Compute(TileTraceGlobals.Root, content, [], Closure, Identity);
             if (verifyFile)
-            {
-                const float sculptCellSize = 0.5f;
-                string path = MapTileFile.PathOf(folder, default, hash);
-                Directory.CreateDirectory(MapTileFile.ShardPath(folder, default));
-                File.WriteAllBytes(path, bytes);
-                var check = MapTileFile.Read(folder, default, hash, Load, 17f, sculptCellSize);
-                Assert.Equal(hash, MapDocumentHash.OfLists(check.Lists, Load.Registry));
-                File.Delete(path);
-            }
+                VerifyTileFile(lists.IsEmpty, folder, hash, bytes, world, content, identity);
         }
-        string world = MapDocumentHash.OfWorld(document);
-        string identity = document.Tiles is null && lists.Placements.Count == 0
-            ? MapAuthoredIdentityV2.Compute(document, Closure, Identity)
-            : MapAuthoredIdentityProjection.Compute(MapSurfaceSemantics.RootDigest(document), content, [], Closure, Identity);
+        else
+        {
+            world = MapDocumentHash.OfWorld(document, Load.Registry);
+            identity = lists.Placements.Count == 0
+                ? MapAuthoredIdentityV2.Compute(document, Closure, Identity)
+                : MapAuthoredIdentityProjection.Compute(MapSurfaceSemantics.RootDigest(document), content, [], Closure, Identity);
+        }
         return $"D|{Snapshot(lists)}|{hash}|{content}|{world}|{identity}";
+    }
+
+    static void VerifyTileFile(bool empty, string folder, string hash, byte[] bytes, string world, string content, string identity)
+    {
+        string row = empty ? "" : "{\"x\":0,\"z\":0,\"hash\":\"" + hash + "\"}";
+        File.WriteAllText(Path.Combine(folder, "map.json"), ManifestStart + row + "]}");
+        var manifest = MapTiledFile.ReadManifest(folder, Load, out _);
+        Assert.Equal(world, MapDocumentHash.OfWorld(manifest, Load.Registry));
+        Assert.Equal(identity, MapAuthoredIdentityProjection.Compute(MapSurfaceSemantics.RootDigest(manifest), content, [], Closure, Identity));
+
+        string path = MapTileFile.PathOf(folder, default, hash);
+        Directory.CreateDirectory(MapTileFile.ShardPath(folder, default));
+        File.WriteAllBytes(path, bytes);
+        var check = MapTileFile.Read(folder, default, hash, Load, 17f, 0.5f);
+        Assert.Equal(hash, MapDocumentHash.OfLists(check.Lists, Load.Registry));
+        File.Delete(path);
     }
 
     internal static string Snapshot(MapTileLists lists)

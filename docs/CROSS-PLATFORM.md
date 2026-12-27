@@ -2175,7 +2175,7 @@ are retained. A new commit needs a fresh set.
 
 | `legs` | Other inputs and evidence |
 | --- | --- |
-| `all` | Set `bake=false`, `renderer=both`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP, Windows Vulkan and native renderer rows. |
+| `all` | Set `bake=false`, `renderer=both`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP, Windows Vulkan and native renderer rows, with every part of both Vulkan legs. |
 | `metal-native` | Leave every other input at its default. This is the full suite on the stock Metal provider. The candidate rows of `all` run only the comparison cases of the Metal roster. |
 | `vulkan-headless-linux-arm64` and `vulkan-headless-windows` | Supply `productCiRunId`. Keep each managed reference, grid inventory, full pair and summary. |
 | `metal-packed-macos-15` | The resolver must select the same Product CI package and stage. |

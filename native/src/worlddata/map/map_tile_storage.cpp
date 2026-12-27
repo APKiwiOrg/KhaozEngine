@@ -80,6 +80,10 @@ map_tile_storage_result read_tile(std::string_view directory, map_tile_coord coo
     const auto read_path = pinned ? path_text(tile_location(read_context, coord, digest)) : path_name;
     auto parsed = parse_map_tile(input, coord, read_context, read_path);
     if (const auto* error = std::get_if<refusal>(&parsed)) {
+        // PinnedTile wraps unreadable DTO text before a converter can attach a document refusal.
+        if (pinned && error->reason == reason::schema_malformed && !error->has(refusal_field::field_path) &&
+            !error->has(refusal_field::line_number))
+            return map_tile_failure{pinned_unavailable(coord, digest, surface_patch_status::corrupt), {}};
         const auto detail = pinned ? pinned_corrupt(*error, digest) : *error;
         return map_tile_failure{detail, {}};
     }

@@ -90,6 +90,20 @@ TEST_CASE("a tile snapshot is size-checked before parsing and hashes the decoded
     CHECK(failure.expected_hash().view() == digest);
     CHECK(failure.digest_kind().view() == "tile lists");
 
+    {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file << R"({"placements":[{"numericId":"\uD800"}]})";
+        REQUIRE(static_cast<bool>(file));
+    }
+    const auto raw = read_map_tile(source, coord, digest, grid, map_tile_read_mode::pinned);
+    REQUIRE(std::holds_alternative<map_tile_failure>(raw));
+    const auto& unavailable = std::get<map_tile_failure>(raw).first;
+    CHECK(unavailable.reason == refusal_reason::pinned_content_unavailable);
+    CHECK(unavailable.patch_status() == 4);
+    CHECK(unavailable.expected_hash().view() == digest);
+    CHECK(unavailable.subject_kind().view() == "tile");
+    CHECK_FALSE(unavailable.has(refusal_field::field_path));
+
     fs::resize_file(path, max_map_tile_bytes + 1);
     const auto too_big = read_map_tile(source, coord, digest, grid);
     REQUIRE(std::holds_alternative<map_tile_failure>(too_big));

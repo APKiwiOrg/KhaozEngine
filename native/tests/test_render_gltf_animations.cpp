@@ -167,7 +167,10 @@ TEST_SUITE("RenderGltfAnimations") {
                 CHECK(track.channels == static_cast<std::uint32_t>(clip_channels::scale));
                 nodes.push_back(track.node);
             }
-            const auto expected = row.node ? std::vector<std::int32_t>{*row.node} : std::vector<std::int32_t>{};
+            std::vector<std::int32_t> expected;
+            if (const auto node = row.node) {
+                expected.push_back(*node);
+            }
             CHECK(nodes == expected);
         }
 

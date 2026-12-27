@@ -1,10 +1,9 @@
 #pragma once
 
-#include "map_tile_content.hpp"
+#include "map_tile_findings.hpp"
 
 #include <string_view>
 #include <variant>
-#include <vector>
 
 namespace khaoz::worlddata::map {
 
@@ -16,7 +15,6 @@ struct map_tile_grid {
     [[nodiscard]] map_tile_coord owner_of_sculpt(map_tile_coord coord) const noexcept;
 };
 
-using map_tile_findings = std::vector<refusal>;
 using map_tile_validation = std::variant<map_tile_findings, refusal>;
 
 /// The first finding is the refusal. A failure to complete validation has no findings.

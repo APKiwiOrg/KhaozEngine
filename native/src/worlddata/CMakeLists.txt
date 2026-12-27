@@ -53,6 +53,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/map_tile_file.cpp
     map/map_tile_read.cpp
     map/map_tile_validation.cpp
+    map/map_tile_findings.cpp
     map/map_tile_hash.cpp
     map/map_tile_write.cpp
     map/map_tile_storage.cpp
@@ -206,6 +207,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.
     map/map_tile_file.cpp
     map/map_tile_read.cpp
     map/map_tile_validation.cpp
+    map/map_tile_findings.cpp
     map/map_tile_hash.cpp
     map/map_tile_write.cpp
     map/water_block.cpp

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <limits>
 #include <ostream>
+#include <string>
 #include <string_view>
 #include <variant>
 
@@ -36,7 +37,10 @@ TEST_CASE("tile validation retains every finding in managed order with exact ide
     REQUIRE(std::holds_alternative<map_tile_content>(read));
     auto& tile = std::get<map_tile_content>(read);
     tile.lists.sculpt = {{{2, 0}, 0}, {{2, 0}, 0}};
-    const auto checked = validate_map_tile(tile, {17, 0.5F}, "test", "file");
+    constexpr auto source = "validation caller source identifier";
+    constexpr auto filename = "validation caller tile filename.json";
+    const auto checked = validate_map_tile(tile, {17, 0.5F}, std::string(source), std::string(filename));
+    read = refusal(refusal_reason::out_of_memory);
     REQUIRE(std::holds_alternative<map_tile_findings>(checked));
     const auto& findings = std::get<map_tile_findings>(checked);
     using reason = refusal_reason;
@@ -78,8 +82,8 @@ TEST_CASE("tile validation retains every finding in managed order with exact ide
             CHECK(item.entity_id().view() == row.id);
         if (row.id != nullptr && row.kind == "placement")
             CHECK(item.placement_id().view() == row.id);
-        CHECK(item.source_name().view() == "test");
-        CHECK(item.path().view() == "file");
+        CHECK(item.source_name().view() == source);
+        CHECK(item.path().view() == filename);
         CHECK(item.tile_x() == 0);
         CHECK(item.tile_z() == 0);
     }

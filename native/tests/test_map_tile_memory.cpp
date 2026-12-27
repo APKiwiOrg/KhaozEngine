@@ -25,6 +25,7 @@ static_assert(sizeof(map_tile_spawn) <= 128);
 static_assert(sizeof(map_tile_player_spawn) <= 128);
 static_assert(sizeof(map_tile_sculpt) <= 32);
 static_assert(sizeof(map_tile_text) <= 16);
+static_assert(sizeof(map_tile_finding_row) <= 48);
 static_assert(sizeof(std::string) <= 32);
 
 std::string many_rows(std::string_view element, std::size_t count) {
@@ -76,8 +77,21 @@ TEST_CASE("tile decoding and findings stay within a linear live heap bound") {
     };
     check(many_rows("0", 2048), refusal_reason::schema_malformed, parse_heap_multiple);
     check(many_rows(R"({"id":"\u0041","kind":"\u96ea","tags":["\u0000","\uD800\uDC00"]})", 2048),
-          refusal_reason::identity_duplicate, parse_heap_multiple + 12 * sizeof(refusal));
-    check(many_rows("{}", 2048), refusal_reason::schema_value_required, parse_heap_multiple + 12 * sizeof(refusal));
+          refusal_reason::identity_duplicate, parse_heap_multiple + 96);
+
+    constexpr std::size_t rows = 2048;
+    const auto text = many_rows("{}", rows);
+    const auto parsed = parse_map_tile(text, {-1, -1}, "test", "tile");
+    REQUIRE(std::holds_alternative<map_tile_content>(parsed));
+    const auto baseline = counted::live_bytes();
+    counted::reset_peak_bytes();
+    const auto validated = validate_map_tile(std::get<map_tile_content>(parsed), {17, 0.5F}, "test", "tile");
+    const auto peak = counted::peak_bytes() - baseline;
+    REQUIRE(std::holds_alternative<map_tile_findings>(validated));
+    CHECK(std::get<map_tile_findings>(validated).size() == 3 * rows);
+    CAPTURE(peak);
+    CAPTURE(text.size());
+    CHECK(static_cast<std::size_t>(peak) <= 32 * text.size() + 4096);
 }
 
 TEST_CASE("tile decoding and both digests release storage after every failed allocation") {
@@ -104,6 +118,16 @@ TEST_CASE("tile decoding and both digests release storage after every failed all
     });
     CHECK(clean);
     CHECK(completed);
+
+    const auto invalid = many_rows(R"({"id":"duplicate ID with retained text","scale":-1})", 2);
+    REQUIRE(exercise(invalid) == refusal_reason::schema_value_required);
+    counted::fail_each_allocation([] {}, [&] {
+        const auto baseline = counted::live_bytes();
+        const auto failure = exercise(invalid);
+        clean &= counted::live_bytes() == baseline;
+        return failure == refusal_reason::out_of_memory;
+    });
+    CHECK(clean);
 }
 
 TEST_SUITE_END();

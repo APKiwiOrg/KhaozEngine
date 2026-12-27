@@ -3412,10 +3412,12 @@ are linear in F. Duplicate checks hold only one object's names at a time, with b
 JSON depth. Each row, tag and scalar consumes at least one input byte, and vector growth
 holds at most an old and a new allocation at once. The row size limits used in this
 bound are checked in [the allocation suite](tests/test_map_tile_memory.cpp).
-Validation adds at most four findings per row and can hold two finding buffers during
-growth, covered by a further `12 F sizeof(refusal)` bytes. The allocation suite also
-injects failure at every allocation of a representative tile parse, validation and
-digest sequence.
+Validation stores up to four findings in one byte per invalid row, with shared
+identifiers and a copy of the ID capped at 193 bytes. The first finding is the tile
+refusal, and the others materialize on request in managed order. The requested
+validation heap is bounded by a further 96 F + 4 KiB, including the duplicate sets,
+owned ID bytes and both buffers during growth. The allocation suite
+checks full invalid tiles and injects failure in tile parsing, validation and digesting.
 
 The seeded trace compares authored-order fields, tile and world hashes, the content
 digest and the authored identity projection. For each file form it covers 1,000 valid

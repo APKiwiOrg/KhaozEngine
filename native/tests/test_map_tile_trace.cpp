@@ -116,8 +116,8 @@ std::string answer(std::string_view text, bool document) {
     const auto& findings = std::get<map_tile_findings>(checked);
     if (!findings.empty()) {
         auto row = error_row(findings.front());
-        for (const auto& item : findings)
-            row.append("|").append(error_row(item));
+        for (std::size_t i = 0; i < findings.size(); ++i)
+            row.append("|").append(error_row(findings[i]));
         return row;
     }
     return accepted(tile.lists, nullptr);

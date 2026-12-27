@@ -27,6 +27,8 @@ class ground_case {
 
     map::map_effective_view effective{};
     map::plant_chunk_view view{};
+    /// The layer the view borrows, which the clearance scenes add to.
+    [[nodiscard]] map::foliage::layer& layer() noexcept { return layer_; }
 
   private:
     struct maker;

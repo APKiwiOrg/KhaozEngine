@@ -214,6 +214,36 @@ struct plant_ground::builder {
     }
 };
 
+plant_ground::located plant_ground::grid::locate(float x, float z) const noexcept {
+    const float tx = x / cell_size;
+    const float tz = surface->ground.frame.lattice.rows == row_direction::negative_z ? -z / cell_size : z / cell_size;
+    return {static_cast<std::int64_t>(std::floor(tx)), static_cast<std::int64_t>(std::floor(tz)), tx, tz};
+}
+
+std::optional<std::size_t> plant_ground::grid::find(std::int64_t column, std::int64_t row) const noexcept {
+    if (column < cells.min_x || column >= cells.max_x || row < cells.min_z || row >= cells.max_z)
+        return std::nullopt;
+    const auto place =
+        static_cast<std::size_t>((row - cells.min_z) * (cells.max_x - cells.min_x) + (column - cells.min_x));
+    return index[place] < 0 ? std::nullopt : std::optional{place};
+}
+
+std::optional<std::pair<float, float>> plant_ground::grid::centre(std::int64_t column,
+                                                                  std::int64_t row) const noexcept {
+    constexpr auto limit = std::int64_t{1} << 61;
+    const auto unit = surface->ground.frame.lattice.cell_unit_metres;
+    exact_value size, x, z;
+    if (column >= limit || column <= -limit || row >= limit || row <= -limit ||
+        exact_value::make(unit.numerator, unit.denominator, size) != exact_status::ok ||
+        exact_value::make(column * 2 + 1, 2, x) != exact_status::ok || x.multiply(size, x) != exact_status::ok ||
+        exact_value::make(row * 2 + 1, 2, z) != exact_status::ok || z.multiply(size, z) != exact_status::ok)
+        return std::nullopt;
+    if (surface->ground.frame.lattice.rows == row_direction::negative_z &&
+        exact_value{}.subtract(z, z) != exact_status::ok)
+        return std::nullopt;
+    return std::pair{x.to_single(), z.to_single()};
+}
+
 plant_surface_point plant_refused(plant_status status) noexcept {
     plant_surface_point point;
     point.status = status;
@@ -323,30 +353,22 @@ plant_surface_point plant_ground::decide(const fp::FpScope& scope, float x, floa
     float fx = 0, fz = 0;
     std::optional<std::string_view> owner, occupied;
     const bool named = chunk_->layer->support.kind == foliage::support_kind::surface;
-    const auto tile = [&](const grid& of) {
-        const float tz =
-            of.surface->ground.frame.lattice.rows == row_direction::negative_z ? -z / of.cell_size : z / of.cell_size;
-        return std::pair{x / of.cell_size, tz};
-    };
     const auto take = [&](const grid& of, std::int64_t column, std::int64_t row) {
-        const auto& range = of.cells;
-        if (column < range.min_x || column >= range.max_x || row < range.min_z || row >= range.max_z)
-            return false;
-        const auto number = of.index[static_cast<std::size_t>((row - range.min_z) * (range.max_x - range.min_x) +
-                                                              (column - range.min_x))];
-        if (number < 0)
+        const auto place = of.find(column, row);
+        if (!place)
             return false;
         chosen_grid = &of;
-        chosen = &of.rows[static_cast<std::size_t>(number)];
-        const auto [tx, tz] = tile(of);
-        fx = tx - static_cast<float>(column);
-        fz = tz - static_cast<float>(row);
+        chosen = &of.rows[static_cast<std::size_t>(of.index[*place])];
+        // The fractions inside the chosen cell, even when the point itself rounds out of it.
+        const auto at = of.locate(x, z);
+        fx = at.tx - static_cast<float>(column);
+        fz = at.tz - static_cast<float>(row);
         return true;
     };
     if (named) {
         for (const auto& candidate : grids_) {
-            const auto [tx, tz] = tile(candidate);
-            if (take(candidate, static_cast<std::int64_t>(std::floor(tx)), static_cast<std::int64_t>(std::floor(tz))))
+            const auto at = candidate.locate(x, z);
+            if (take(candidate, at.column, at.row))
                 owner = candidate.surface->ground.id;
         }
     } else {

@@ -25,6 +25,12 @@ struct plant_space_choice {
     std::optional<std::string_view> space;
 };
 
+/// The surface a clearing mask aims at, empty where its binding has no support.
+struct plant_target {
+    plant_status status = plant_status::complete;
+    std::optional<std::string_view> surface;
+};
+
 struct plant_occupied_space {
     plant_status status = plant_status::complete;
     std::optional<std::string_view> space;
@@ -42,6 +48,8 @@ class plant_space {
     /// The space a point of a surface binding occupies on its surface.
     [[nodiscard]] plant_occupied_space occupied(const fp::FpScope& scope, exact_xz point, float height,
                                                 plant_worker& worker) const;
+    /// MapFoliageSupportIdentity.ForClearance over the selection of a mask's binding.
+    [[nodiscard]] plant_target target(const fp::FpScope& scope, const foliage::binding& of, exact_xz point) const;
     /// Whether the space is one a room belongs to.
     [[nodiscard]] bool indoor(std::string_view space) const;
 

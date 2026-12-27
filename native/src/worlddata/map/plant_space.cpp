@@ -7,6 +7,7 @@
 #include "support_selection.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <new>
 #include <set>
@@ -316,6 +317,62 @@ plant_occupied_space plant_space::occupied(const fp::FpScope& scope, exact_xz po
     if (seen.status == membership_status::outside)
         return {};
     return {status_of(seen.status), {}};
+}
+
+plant_target plant_space::target(const fp::FpScope& scope, const foliage::binding& of, exact_xz point) const {
+    const auto& input = state_->view;
+    const auto& effective = input.source();
+    const bool named = of.kind == foliage::support_kind::surface;
+    exact_point world{point.x, {}, point.z};
+    support_request request;
+    if (!named && exact_value::from_single(of.reference_y, world.y) != exact_status::ok)
+        return {plant_status::not_representable, {}};
+    request.point = cold_presentation(scope, effective.scope, world);
+    if (named) {
+        request.surface = of.id;
+    } else {
+        request.space = of.id;
+        request.step_up = of.search_above;
+        request.drop_down = of.search_below;
+    }
+    const auto selected = select_support(input, request, named, world, &*state_->context);
+    const auto& result = selected.result;
+    if (result.status == support_status::supported && result.face)
+        return {plant_status::complete, result.face->owner};
+    if (result.status == support_status::legacy_fallback && result.legacy)
+        return {plant_status::complete, result.legacy->patch.surface_id};
+    if (result.status != support_status::no_support)
+        return {status_of(result.status), {}};
+    // A logical fallback cell has its surface as owner although no selection ever supports it.
+    const auto* surface = named ? effective.surface(of.id) : nullptr;
+    if (surface == nullptr || surface->ground.role != static_cast<std::uint8_t>(surface_role::support_floor))
+        return {};
+    if (surface->pose)
+        return {plant_status::not_built, {}};
+    const auto unit = surface->ground.frame.lattice.cell_unit_metres;
+    exact_value size;
+    if (exact_value::make(unit.numerator, unit.denominator, size) != exact_status::ok)
+        return {plant_status::not_representable, {}};
+    const float x = point.x.to_single() / size.to_single(), z = point.z.to_single() / size.to_single();
+    const auto column = static_cast<std::int64_t>(std::floor(x));
+    const auto row =
+        static_cast<std::int64_t>(std::floor(surface->ground.frame.lattice.rows == row_direction::negative_z ? -z : z));
+    const patch_key_view key{surface->ground.id, floor_slot(column), floor_slot(row)};
+    const auto found = effective.patch(key);
+    if (found.payload == nullptr)
+        return {};
+    const auto& data = found.payload->data();
+    const auto local_x = column - key.slot_x * slot_cells_per_side - data.rectangle.min_x;
+    const auto local_z = row - key.slot_z * slot_cells_per_side - data.rectangle.min_z;
+    if (local_x < 0 || local_z < 0 || local_x >= data.rectangle.width || local_z >= data.rectangle.depth)
+        return {};
+    const auto index = static_cast<std::size_t>(local_z * data.rectangle.width + local_x);
+    if ((data.presence[index / 64] >> (index % 64) & 1U) == 0)
+        return {};
+    const auto checked = validate_ground(surface->ground, *found.payload);
+    if (const auto* valid = std::get_if<validated_ground>(&checked); valid && valid->fallback(data.cells[index]))
+        return {plant_status::complete, surface->ground.id};
+    return {};
 }
 
 bool plant_space::indoor(std::string_view space) const { return state_->rooms.contains(space); }

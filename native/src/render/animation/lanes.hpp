@@ -95,6 +95,9 @@ KHAOZ_ANIMATION_INLINE bool all_finite(four a, four b, four c, four d) noexcept 
     return vminvq_u32(vandq_u32(vandq_u32(finite(a), finite(b)), vandq_u32(finite(c), finite(d)))) != 0;
 }
 KHAOZ_ANIMATION_INLINE four add(four a, four b) noexcept { return vaddq_f32(a, b); }
+KHAOZ_ANIMATION_INLINE four clear_zero_sign(four value) noexcept {
+    return vreinterpretq_f32_u32(vbicq_u32(vreinterpretq_u32_f32(value), vceqzq_f32(value)));
+}
 KHAOZ_ANIMATION_INLINE four sub(four a, four b) noexcept { return vsubq_f32(a, b); }
 KHAOZ_ANIMATION_INLINE four mul(four a, four b) noexcept { return vmulq_f32(a, b); }
 KHAOZ_ANIMATION_INLINE four div(four a, four b) noexcept { return vdivq_f32(a, b); }
@@ -186,6 +189,9 @@ KHAOZ_ANIMATION_INLINE bool all_finite(four a, four b, four c, four d) noexcept 
     return _mm_movemask_ps(_mm_castsi128_ps(mask)) == 15;
 }
 KHAOZ_ANIMATION_INLINE four add(four a, four b) noexcept { return _mm_add_ps(a, b); }
+KHAOZ_ANIMATION_INLINE four clear_zero_sign(four value) noexcept {
+    return _mm_and_ps(value, _mm_cmpneq_ps(value, _mm_setzero_ps()));
+}
 KHAOZ_ANIMATION_INLINE four sub(four a, four b) noexcept { return _mm_sub_ps(a, b); }
 KHAOZ_ANIMATION_INLINE four mul(four a, four b) noexcept { return _mm_mul_ps(a, b); }
 KHAOZ_ANIMATION_INLINE four div(four a, four b) noexcept { return _mm_div_ps(a, b); }

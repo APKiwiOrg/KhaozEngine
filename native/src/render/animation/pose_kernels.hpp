@@ -117,9 +117,8 @@ KHAOZ_ANIMATION_INLINE matrix_rows local_matrix(const pose& local, bool fused) n
     // Only the full products propagate nonfinite values through their zero terms.
     if (!all_finite(x, y, z, w))
         return load_matrix(to_matrix_by_products(local, fused).data());
-    // The zero terms of the full products turn -0 into +0.
-    const four zero = splat(0.0F);
-    return {add(x, zero), add(y, zero), add(z, zero), add(w, zero)};
+    // The full products turn -0 into +0, but MSVC folds away addition of +0.
+    return {clear_zero_sign(x), clear_zero_sign(y), clear_zero_sign(z), clear_zero_sign(w)};
 }
 
 } // namespace khaoz::render::animation::kernels

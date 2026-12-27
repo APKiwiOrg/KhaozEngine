@@ -16,8 +16,6 @@ struct region_object {
 struct region_draft {
     region_coord coord;
     std::vector<region_plane> planes;
-    bool objects_covered = true;
-    bool markers_covered = true;
     std::vector<region_object> objects;
     std::vector<manifest_marker> markers;
 };

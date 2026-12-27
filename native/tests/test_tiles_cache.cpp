@@ -1,5 +1,4 @@
 #include "khaoz/worlddata/tiles_read.hpp"
-#include "tiles_patch_product_fixture.hpp"
 
 #include "common/fp_scope.hpp"
 #include "doctest_shared_ptr.hpp"
@@ -498,7 +497,7 @@ TEST_SUITE("tiles_cache") {
     TEST_CASE("BothReadsRefuseAlike") {
         for (const auto& world : requests::request_worlds()) {
             CAPTURE(world.name);
-            test::legacy_product_document document;
+            test::product_document document;
             const auto before = document.publish(requests::asked_world());
             const version_lease earlier(before.snapshot);
             tile_product_cache warm;
@@ -514,7 +513,7 @@ TEST_SUITE("tiles_cache") {
             const old_answers old{kept.front(), admitted_description(warm, earlier, before.context.expected_lineage),
                                   admitted_interiors(warm, earlier, before.context)};
 
-            const auto publication = document.publish(world.input);
+            const auto publication = document.publish_drafted(world.input);
             const auto snapshot = drafted(document.token(), publication, world.draft);
             for (std::size_t index = 0; index < world.requests.size(); ++index) {
                 CAPTURE(index);

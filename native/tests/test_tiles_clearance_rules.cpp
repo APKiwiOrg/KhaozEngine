@@ -1,4 +1,3 @@
-#include "tiles_patch_product_fixture.hpp"
 #include "worlddata/tiles/clearance_query.hpp"
 
 #include "common/fp_scope.hpp"
@@ -135,16 +134,16 @@ void add_result(manifest_frame& rows, const clearance_plan& plan, const clearanc
 void replay_check(const tile_command& step, row_reader input, row_sink& sink) {
     std::array<std::vector<planned_scene>, 2> scenes;
     {
-        test::legacy_product_document document;
+        test::product_document document;
         for (auto left = input.count(ground_world_bytes); left > 0; --left) {
             const auto authored = read_rule_world(input);
-            const auto versions = prepare_trace_twins(step, authored, document);
+            const auto versions = publish_trace_pair(step, authored, document);
             std::vector<mesh_source> meshes;
             for (auto count = input.count(8); count > 0; --count)
                 meshes.push_back(read_source(input));
             for (std::size_t form = 0; form < versions.size(); ++form) {
                 product_outcome outcome;
-                auto plan = plan_clearance(step.scope, versions.at(form), outcome);
+                auto plan = plan_clearance(step.scope, versions.at(form).snapshot, outcome);
                 scenes.at(form).push_back({test::taken(std::move(plan)), meshes});
             }
         }

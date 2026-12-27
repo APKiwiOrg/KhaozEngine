@@ -101,28 +101,3 @@ khaoz_status KHAOZ_CALL khaoz_tiles_block_usage(khaoz_tiles_layer_counts* counts
     const khaoz::fp::FpScope scope;
     return count_blocks(counts);
 }
-
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The public C ABI fixes this parameter order.
-khaoz_status KHAOZ_CALL khaoz_tiles_layer_create(uint32_t element_size, uint32_t count, const void* values,
-                                                 khaoz_worldstore_token* layer, void** data) {
-    const khaoz::fp::FpScope scope;
-    const output_range source(static_cast<const uint8_t*>(values), size_t{element_size} * count);
-    const bool token_cleared = clear_output(layer, {source, output_range(data)});
-    const bool data_cleared = clear_output(data, {source, output_range(layer)});
-    if (!token_cleared || !data_cleared || (values && !source.valid))
-        return KHAOZ_ERROR_INVALID_ARGUMENT;
-    const auto kind = element_size == 1 ? KHAOZ_TILES_BLOCK_BYTES : KHAOZ_TILES_BLOCK_SHORTS;
-    if ((element_size != 1 && element_size != 2) || !block_bytes(kind, count, 0))
-        return KHAOZ_ERROR_INVALID_ARGUMENT;
-    return khaoz::abi::guard([&] { return make_values(kind, count, values, *layer, *data); });
-}
-
-khaoz_status KHAOZ_CALL khaoz_tiles_layer_release(khaoz_worldstore_token layer) {
-    const khaoz::fp::FpScope scope;
-    return release_block(layer);
-}
-
-khaoz_status KHAOZ_CALL khaoz_tiles_layer_usage(khaoz_tiles_layer_counts* counts) {
-    const khaoz::fp::FpScope scope;
-    return count_blocks(counts);
-}

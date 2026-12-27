@@ -1,4 +1,3 @@
-#include "tiles_patch_product_fixture.hpp"
 #include "worlddata/tiles/channel_inputs.hpp"
 
 #include "common/fp_scope.hpp"
@@ -330,8 +329,8 @@ TEST_SUITE("tiles_channels") {
         const region_read_refusal old{{}, refused::ReentrantRead, true, tile_key(map_kind)};
         for (const auto& world : test::requests::request_worlds()) {
             CAPTURE(world.name);
-            test::legacy_product_document document;
-            const auto publication = document.publish(world.input);
+            test::product_document document;
+            const auto publication = document.publish_drafted(world.input);
             version_lease snapshot(publication.snapshot);
             if (world.draft) {
                 std::shared_ptr<khaoz::worlddata::document> writer;

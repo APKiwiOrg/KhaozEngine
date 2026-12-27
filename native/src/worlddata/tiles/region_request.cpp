@@ -133,9 +133,12 @@ denial find_version_denial(const version& snapshot, std::uint64_t expected_linea
         return {refused::WrongFamily, {}};
     if (state->lineage != expected_lineage)
         return {refused::WrongLineage, {}};
-    if (const auto gap = check_complete(snapshot); gap.reason)
+    if (const auto gap = check_complete(snapshot); gap.reason) {
+        if (gap.field == "order")
+            return {refused::IncompleteCoverage, tile_key(order_kind)};
         return {refused::IncompleteCoverage,
                 gap.region ? std::optional(tile_key(region_kind, *gap.region)) : std::nullopt};
+    }
     if (const auto mismatch = first_mismatch(snapshot))
         return {refused::IncompleteCoverage, mismatch};
     return {};
@@ -152,8 +155,6 @@ denial find_denial(const fp::FpScope& scope, const version& snapshot, const regi
     if (const auto denied = find_version_denial(snapshot, request.expected_lineage); denied.why != refused::None)
         return denied;
     const bool asks_cover = (request.mask & cover_channels) != 0;
-    if (asks_cover && !scope_of(snapshot).foliage)
-        return {refused::IncompleteCoverage, tile_key(foliage_kind)};
     if (!selects(snapshot, request.expected_binding))
         return {refused::WrongCatalog, {}};
 

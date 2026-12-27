@@ -1220,7 +1220,7 @@ instructions of the processor where it has them, and else the scalar HACL* imple
 uses the same alphabet, padding and whitespace rules as `Convert.FromBase64String`.
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
 `KhaozEngine.TileWorld` references `KhaozEngine.Native` for correctly rounded `worldmath` trigonometry and for the
-memory of its tile layers, which come from the `tiles` exports `khaoz_tiles_layer_create` and `khaoz_tiles_layer_release`.
+memory of its tile layers, which come from the `tiles` exports `khaoz_tiles_block_create` and `khaoz_tiles_block_release`.
 Its internal comparison mirrors of documents and collision maps also call the `worldstore` and `tiles` exports, and so
 do its internal adapters for the collision bake, the path search and the clearance check. Only comparison tests reach them,
 and no TileWorld read, bake, search or check routes through them yet.

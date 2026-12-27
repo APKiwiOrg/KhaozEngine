@@ -8,6 +8,7 @@
 #include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
 #include "worlddata/tiles/region_rows.hpp"
+#include "worlddata/tiles/region_write.hpp"
 #include "worldstore_test_document.hpp"
 
 #include <algorithm>
@@ -80,34 +81,6 @@ struct identity_store {
         return held.generation;
     }
 
-    uint64_t observed_revision(const RetainedLease& lease, int32_t x) {
-        khaoz_tiles_region_counts counts{};
-        khaoz_tiles_region_buffers buffers{};
-        REQUIRE(khaoz_tiles_read_region(lease.token, {x, 0}, &buffers, &counts, &refusal) ==
-                KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
-        REQUIRE_FALSE(refusal.present);
-        return counts.revision;
-    }
-
-    uint32_t attach(const RetainedLease& lease, int32_t x, uint64_t revision, std::string_view text) {
-        khaoz_tiles_canonical_desc desc{static_cast<uint32_t>(sizeof(desc)),
-                                        KHAOZ_NATIVE_ABI_VERSION,
-                                        lease.token,
-                                        context.expected_lineage,
-                                        {x, 0},
-                                        revision,
-                                        {static_cast<uint32_t>(sizeof(khaoz_tiles_byte_view)), KHAOZ_NATIVE_ABI_VERSION,
-                                         bytes_of(text), byte_count(text), 0}};
-        REQUIRE(khaoz_tiles_set_canonical(doc.token, &desc, &refusal) == KHAOZ_OK);
-        if (refusal.present) {
-            CHECK(refusal.family == KHAOZ_TILES_FAMILY_ADMISSION);
-            CHECK(refusal.has_reason == 1);
-            CHECK(refusal.rx == x);
-            CHECK((refusal.scalar_presence & KHAOZ_TILES_HAS_REGION) != 0);
-        }
-        return refusal.reason;
-    }
-
     void begin() {
         REQUIRE(khaoz_tiles_begin_catalog(doc.token, 0, &info, &refusal) == KHAOZ_OK);
         REQUIRE_FALSE(refusal.present);
@@ -138,18 +111,7 @@ template <class T> T* shared_storage(void* storage) { return static_cast<T*>(sto
 
 TEST_CASE("IdentityOutputsNeverOverwriteBorrowedInputs" * doctest::test_suite("tiles_identity")) {
     identity_store store;
-    khaoz_tiles_canonical_desc desc{};
-    desc.byte_size = static_cast<uint32_t>(sizeof(desc));
-    desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-    desc.canonical = {static_cast<uint32_t>(sizeof(desc.canonical)), KHAOZ_NATIVE_ABI_VERSION,
-                      shared_storage<const uint8_t>(&store.refusal), 1, 0};
     store.context.expected_lineage = 37;
-    store.refusal.present = 81;
-    CHECK(khaoz_tiles_set_canonical(store.doc.token, &desc, &store.refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
-    CHECK(store.refusal.present == 81);
-    CHECK(khaoz_tiles_set_canonical(store.doc.token, &desc, shared_storage<khaoz_tiles_refusal>(&desc)) ==
-          KHAOZ_ERROR_INVALID_ARGUMENT);
-    CHECK(desc.byte_size == sizeof(desc));
     alignas(8) khaoz_tiles_digest256 digest{};
     uint16_t unit = '1';
     khaoz_tiles_hash_case row{{5, 0}, &unit, &unit, 1, 1};
@@ -177,52 +139,28 @@ TEST_CASE("IdentityOutputsNeverOverwriteBorrowedInputs" * doctest::test_suite("t
     CHECK(store.refusal.present == 91);
 }
 
-TEST_CASE("CanonicalPairsRequireSameOwnerBodyAndDecodedContent" * doctest::test_suite("tiles_identity")) {
-    identity_store a, foreign;
-    a.original(canonical_a, true);
-    foreign.original(canonical_a, true);
-    RetainedLease before, other, after;
-    const RestoreFpEnvironment restore;
-    set_upward_with_flush();
-    const auto hostile = observe_fp();
-    const int flags = seed_fp_exceptions();
-    auto gen = a.retain(before);
-    REQUIRE(foreign.retain(other) == gen);
-    auto first = a.observed_revision(before, 0);
-    auto second = a.observed_revision(before, 1);
-    REQUIRE(first < gen);
-    REQUIRE(a.read(before, 1).empty());
-    CHECK(a.refusal.reason == KHAOZ_TILES_MISSING_CANONICAL);
-    CHECK(a.attach(other, 0, first, canonical_a) == KHAOZ_TILES_WRONG_LINEAGE);
-    CHECK(a.attach(before, 0, gen, canonical_a) == KHAOZ_TILES_STALE_BASE);
-    CHECK(a.attach(before, 0, first, canonical_b) == KHAOZ_TILES_CANONICAL_MISMATCH);
-    CHECK(a.attach(before, 0, first, R"({"planes":[null],"objects":[{"id":1}]})") == KHAOZ_TILES_CANONICAL_MISMATCH);
-    RetainedLease unchanged;
-    REQUIRE(a.retain(unchanged) == gen);
-    CHECK(a.attach(before, 0, first, {}) == KHAOZ_TILES_MISSING_CANONICAL);
-    REQUIRE(a.attach(before, 0, first, canonical_a) == 0);
-    REQUIRE(a.attach(before, 1, second, canonical_b) == 0);
-    REQUIRE(a.retain(after) == gen + 2);
-    CHECK_FALSE(a.read(after, 1).empty());
-    CHECK(a.read(before, 1).empty());
-    check_fp_unchanged(hostile, flags);
-}
-
-TEST_CASE("CanonicalComparisonPreservesTiesTagsAndOrdinalMarkerOrder" * doctest::test_suite("tiles_identity")) {
+TEST_CASE("OriginalRegionDigestsMatchTheirOwnCanonicalFiles" * doctest::test_suite("tiles_identity")) {
     identity_store store;
-    store.original(R"({"planes":[null],"objects":[{"id":7,"rotation":5,"tags":["z",null]},{"id":7,"tags":[]}],)"
-                   R"("markers":[{"name":"\ue000"},{"name":"\ud800\udc00"}]})");
+    constexpr std::string_view noncanonical = R"({"planes":[null]})";
+    store.original(noncanonical, true);
     RetainedLease held;
-    auto generation = store.retain(held);
-    const std::string canonical = R"({"planes":[null],"objects":[{"id":7,"rotation":1,"tags":["z",null]},{"id":7}],)"
-                                  R"("markers":[{"name":"\ud800\udc00"},{"name":"\ue000"}]})";
-    auto changed = canonical;
-    changed.at(changed.find('z')) = 'a';
-    CHECK(store.attach(held, 0, generation, changed) == KHAOZ_TILES_CANONICAL_MISMATCH);
-    constexpr auto swapped = R"({"planes":[null],"objects":[{"id":7},{"id":7,"rotation":1,"tags":["z",null]}],)"
-                             R"("markers":[{"name":"\ud800\udc00"},{"name":"\ue000"}]})";
-    CHECK(store.attach(held, 0, generation, swapped) == KHAOZ_TILES_CANONICAL_MISMATCH);
-    CHECK(store.attach(held, 0, generation, canonical) == 0);
+    const auto generation = store.retain(held);
+    std::shared_ptr<const version> snapshot;
+    REQUIRE(acquire_leased_version(held.token, snapshot) == KHAOZ_OK);
+    for (const auto& [coord, file] : std::array{std::pair(region_coord{0, 0}, std::string_view(canonical_a)),
+                                                std::pair(region_coord{1, 0}, std::string_view(canonical_b))}) {
+        CAPTURE(coord.rx);
+        refusal_detail error;
+        CHECK(write_region_file(*snapshot, coord, error) == file);
+        const auto expected = sha256(std::as_bytes(std::span(file)));
+        CHECK(region_digest(*snapshot, coord) == expected);
+        CHECK(region_digest(*snapshot, coord) == expected);
+    }
+    const auto digest = store.read(held, KHAOZ_TILES_IDENTITY_WORLD);
+    REQUIRE_FALSE(digest.empty());
+    RetainedLease unchanged;
+    CHECK(store.retain(unchanged) == generation);
+    CHECK(store.read(unchanged, KHAOZ_TILES_IDENTITY_WORLD) == digest);
 }
 
 TEST_CASE("CompletedEmptySelectionDoesNotAdmitHeldPrefixOrAnotherBinding" * doctest::test_suite("tiles_identity")) {
@@ -266,8 +204,7 @@ std::string check_success(identity_store& store, const RetainedLease& held, cons
     return bytes;
 }
 
-std::string check_live_identity(identity_store& store, const trace::frame& frame, std::string_view payload,
-                                bool split) {
+std::string check_live_identity(identity_store& store, const trace::frame& frame, std::string_view payload) {
     product_input input = empty_world();
     auto& header = input.header;
     header.format_version = 1;
@@ -291,7 +228,7 @@ std::string check_live_identity(identity_store& store, const trace::frame& frame
         std::memcpy(&data.archetypes[1].yaw_offset_degrees, payload.data(), 4);
     }
     handover_document document;
-    const auto publication = document.prepare_world(input, split);
+    const auto publication = document.prepare_world(input);
     document.publish(publication);
     store.context = publication.context;
     const auto& held = publication.lease;
@@ -379,15 +316,10 @@ TEST_CASE("SchemeTwoMatchesFrozenIdentityRows" * doctest::test_suite("tiles_iden
 namespace khaoz::worlddata::tiles::trace {
 std::string replay_identity(const frame& row, std::string_view input) {
     identity_store store;
-    if (row.step != 8001) {
-        const auto single = check_live_identity(store, row, input, false);
-        CHECK(check_live_identity(store, row, input, true) == single);
-        return single;
-    }
+    if (row.step != 8001)
+        return check_live_identity(store, row, input);
     store.original(input);
-    RetainedLease original, held;
-    const auto revision = store.retain(original);
-    REQUIRE(store.attach(original, 0, revision, canonical_a) == 0);
+    RetainedLease held;
     store.begin();
     store.finish();
     store.retain(held);

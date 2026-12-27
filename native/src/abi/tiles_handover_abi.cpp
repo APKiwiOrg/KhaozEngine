@@ -102,7 +102,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_publish_version(khaoz_worldstore_token docum
             return status;
         if (lineage != owner->lineage)
             return refuse_publish(*refusal, KHAOZ_TILES_WRONG_LINEAGE);
-        if (uses_legacy_admission(*snapshot))
+        if (!is_handed_over(*snapshot))
             return refuse_publish(*refusal, KHAOZ_TILES_WRONG_FAMILY);
         if (!owner->data.publish(*snapshot))
             return refuse_publish(*refusal, KHAOZ_TILES_STALE_BASE);

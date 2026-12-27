@@ -93,8 +93,6 @@ constexpr std::array corruptions{
     corruption{"product payload", R"("step": 14013,)", R"("input": "06)", R"("input": "05)"},
     corruption{"product frame byte", R"("step": 14013,)", R"(0800000000000000ffffffff)", R"(0800000001000000ffffffff)"},
     corruption{"product native input", R"("step": 14013,)", R"("input")", R"("nativeInput": "{}", "input")"},
-    corruption{"product live canonical", R"("step": 14013,)", R"("input")", R"("liveCanonical": "{}", "input")"},
-    corruption{"product live input", R"("step": 14013,)", R"("input")", R"("liveInput": "00", "input")"},
 };
 
 void replace_after(std::string& text, std::string_view anchor, std::string_view original, std::string_view changed) {

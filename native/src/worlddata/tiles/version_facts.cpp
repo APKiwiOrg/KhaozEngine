@@ -114,15 +114,15 @@ bool is_plain(block_key key) noexcept { return key == tile_key(region_kind, regi
 
 /// The unloaded regions are the ones with a source and no resident. A resident read from a file keeps its source.
 std::optional<block_key> source_mismatch(const version& snapshot) {
-    const bool legacy = uses_legacy_admission(snapshot);
+    const bool from_files = admission_of(snapshot)->from_files;
     std::optional<block_key> first;
     for (const auto& source : tile_entries(snapshot, source_kind))
         if (const auto held = state_of(snapshot, region_at(source.key));
-            held != KHAOZ_TILES_UNLOADED && (!legacy || held != KHAOZ_TILES_RESIDENT)) {
+            held != KHAOZ_TILES_UNLOADED && (!from_files || held != KHAOZ_TILES_RESIDENT)) {
             first = source.key;
             break;
         }
-    if (!legacy)
+    if (!from_files)
         return first;
     for (const auto entry : known_regions(snapshot)) {
         const auto source = tile_key(source_kind, entry.coord());
@@ -164,15 +164,16 @@ bool order_has_repeats(const version& snapshot) {
 namespace {
 
 std::optional<block_key> find_mismatch(const version& snapshot) {
-    const bool legacy = uses_legacy_admission(snapshot);
-    if (!legacy && !tile_part<manifest>(snapshot, geometry_kind))
+    const auto& state = *admission_of(snapshot);
+    const bool handed_over = state.family == family::tiles && !state.from_files;
+    if (handed_over && !tile_part<manifest>(snapshot, geometry_kind))
         return tile_key(geometry_kind);
     const auto bodies = tile_entries(snapshot, region_kind);
     for (const auto& body : bodies)
         if (state_of(snapshot, region_at(body.key)) != KHAOZ_TILES_RESIDENT || !is_at_home(body) ||
-            (!legacy && !is_plain(body.key)))
+            (handed_over && !is_plain(body.key)))
             return body.key;
-    if (!legacy) {
+    if (handed_over) {
         const auto* order = tile_part<std::vector<region_coord>>(snapshot, order_kind);
         if (!order || order->size() != bodies.size() ||
             !std::ranges::all_of(*order, [&](region_coord coord) { return find_region(snapshot, coord) != nullptr; }))
@@ -182,7 +183,7 @@ std::optional<block_key> find_mismatch(const version& snapshot) {
         return tile_key(order_kind);
     if (const auto source = source_mismatch(snapshot))
         return source;
-    if (legacy && !std::ranges::all_of(regions_of(snapshot), is_plain, &region_record::key))
+    if (state.from_files && !std::ranges::all_of(regions_of(snapshot), is_plain, &region_record::key))
         return tile_key(admission_kind);
     constexpr auto strays = tile_key(strays_kind);
     const bool stored = std::ranges::any_of(tile_entries(snapshot, region_kind), is_astray);

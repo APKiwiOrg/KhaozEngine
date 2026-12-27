@@ -59,8 +59,6 @@ template <class Row = worlddata::tiles::manifest_marker>
     region_draft draft;
     draft.coord = body.coord;
     draft.planes = body.planes;
-    draft.objects_covered = body.objects_covered;
-    draft.markers_covered = body.markers_covered;
     draft.objects.reserve(object_count(body));
     for (std::size_t slot = 0; slot < object_count(body); ++slot) {
         const auto object = borrowed(object_in(body, slot));

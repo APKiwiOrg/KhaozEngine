@@ -4,7 +4,6 @@
 #include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_packed_replay.hpp"
-#include "tiles_patch_product_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_trace_rows.hpp"
 #include "worlddata/store/version.hpp"
@@ -32,34 +31,36 @@ struct world_format {
     query_rows* answer;
 };
 
-using handover_twins = std::array<std::shared_ptr<const version>, 2>;
+/// Publishes a frozen world, drafting an invalid body only after the hand-over refuses it.
+test::product_publication publish_trace_world(const tile_command& step, const test::product_input& input,
+                                              test::product_document& document);
 
-/// Refuses a frozen world that needs a short layer, mismatched plane count or overlapping membership.
-bool can_handover_trace_world(const tile_command& step, const test::product_input& input);
-handover_twins prepare_trace_twins(const tile_command& step, const test::product_input& input,
-                                   test::legacy_product_document& legacy);
+/// Keeps the successive versions of one writer and an independent copy of each world.
+inline auto publish_trace_pair(const tile_command& step, const test::product_input& input,
+                               test::product_document& incremental) {
+    test::product_document fresh;
+    return std::array{publish_trace_world(step, input, incremental), publish_trace_world(step, input, fresh)};
+}
 
-/// Publishes every world before the first query, so an earlier one answers as a retained read.
+/// Publishes every world before the first query, so the queries use retained reads.
 inline void replay_worlds(const tile_command& step, row_reader input, const world_format& format, row_sink& sink) {
-    test::legacy_product_document document;
-    std::vector<handover_twins> worlds(input.count(format.world_bytes));
-    for (auto& world : worlds)
-        world = prepare_trace_twins(step, format.read_world(input), document);
+    test::product_document document;
+    std::vector<std::array<test::product_publication, 2>> worlds;
+    const auto count = input.count(format.world_bytes);
+    worlds.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+        worlds.push_back(publish_trace_pair(step, format.read_world(input), document));
     packed_answers rows(step);
     for (const auto& world : worlds)
         for (row_reader queries(input.remaining()); !queries.remaining().empty();)
             rows.add([&](manifest_frame& answer) {
-                auto start = queries;
-                manifest_frame previous;
-                format.answer(step.scope, *world.front(), queries, previous);
-                if (world.back() != world.front()) {
-                    auto again = start;
-                    manifest_frame actual;
-                    format.answer(step.scope, *world.back(), again, actual);
-                    CHECK(again.remaining().size() == queries.remaining().size());
-                    CHECK(actual.encode(step.input.step) == previous.encode(step.input.step));
-                }
-                answer.append(previous);
+                auto fresh_queries = queries;
+                manifest_frame actual, fresh;
+                format.answer(step.scope, *world.front().snapshot, queries, actual);
+                format.answer(step.scope, *world.back().snapshot, fresh_queries, fresh);
+                CHECK(fresh_queries.remaining().size() == queries.remaining().size());
+                CHECK(fresh.encode(step.input.step) == actual.encode(step.input.step));
+                answer.append(actual);
             });
     sink.append(step, rows.finish());
 }

@@ -149,6 +149,18 @@ class patch_text {
     std::size_t limit_;
 };
 
+surface_page_key embedded_key(const json_value& patch) {
+    const auto found = member_named(patch, "key");
+    if (!found || found->kind() == json_kind::null)
+        refuse_unreadable();
+    // In MapSurfaceEmbedding.Read this converter runs outside the typed JSON refusal wrapper.
+    try {
+        return patch_key_of(*found);
+    } catch (const surface_detail::surface_refusal_error&) {
+        refuse_unreadable();
+    }
+}
+
 } // namespace
 
 std::vector<surface_patch> read_embedded_patches(const std::optional<json_value>& patches) {
@@ -183,15 +195,7 @@ std::vector<surface_patch> read_embedded_patches(const std::optional<json_value>
         text.value(patch, 0, false);
         remaining -= static_cast<std::int64_t>(text.bytes().size());
 
-        // C# looks the key up by its exact name and fails without it.
-        std::optional<json_value> found;
-        patch.for_each_member([&](const raw_text& raw, const json_value& value) {
-            if (readable_text(raw) == "key")
-                found = value;
-        });
-        if (!found || found->kind() == json_kind::null)
-            refuse_unreadable();
-        const auto key = patch_key_of(*found);
+        const auto key = embedded_key(patch);
         auto decoded = decode_surface_patch(text.bytes(), key.view());
         if (const auto* error = std::get_if<patch_error>(&decoded))
             surface_detail::reject_surface(error->first);

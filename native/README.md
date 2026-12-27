@@ -3307,6 +3307,19 @@ game's class would add or reorder.
 Refusals carry C#'s reason and identifiers. Text that is no JSON also has C#'s line and byte position.
 A wrong value has no position, since C# counts it in a copy of its own.
 
+Beside the file a read holds a copy of its text, a digest buffer of 64 KiB and a few bytes for each
+thing that grows with the file. No tree of the file is built. For a file of F bytes of valid UTF-8 the
+peak stays within
+
+    F + 1 + 3 (65,536 + 6 L) + 65,536
+      + N name + T tile + H + S surface + A asset + P patch + B patch_byte + D page + M member
+
+L is the longest text value, N the members of the largest object, T the tiles of a manifest, H the
+bytes of their hashes, S the surfaces, A the native assets, P and B the embedded patches and their
+payload bytes, D the directory pages and M the members of a game's own feature. The per-item costs come
+from the sizes of the types that hold them and are written out in `test_map_root_memory.cpp`, which
+checks the peak. A file in another encoding, or with ill-formed UTF-8, can cost up to 6 F.
+
 The type table `root_types.inc` and the schema table `root_schema.inc` are generated from the C#
 serializer and schema. `MapTypeTableTests` fails when they differ, and writes them again with
 `KE_MAP_TYPES_UPDATE` set to `native/src/worlddata/map`. `MapRootTests` does the same for the

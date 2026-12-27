@@ -2103,7 +2103,7 @@ jobs:
           path: TestResults/**/Sequence_*.xml
           if-no-files-found: ignore
 
-      - name: Upload native renderer test results
+      - name: 'Keep test results: native-renderer-tests-${{ matrix.leg }}${{ env.SHARD_SUFFIX }}'
         if: always() && matrix.nativeRenderer
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -2114,6 +2114,7 @@ jobs:
             TestResults/windows-vulkan-provider.json
           retention-days: 7
           if-no-files-found: ignore
+          overwrite: ${{ github.run_attempt > 1 }}
 
       # On a verify FAILURE: upload the got/want/diff evidence PNGs the golden compare wrote, so the visual
       # regression can be eyeballed from the run without re-running. ignore = no spurious failure when a leg

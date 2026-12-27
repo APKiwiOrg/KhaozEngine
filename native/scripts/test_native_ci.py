@@ -1704,7 +1704,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
     def test_native_renderer_receipt_job_fails_a_case_in_no_part_or_two_and_a_missing_receipt(self):
         root = SCRIPTS.parents[1]
         workflow = (root / ".github/workflows/cross-platform-gpu.yml").read_text(encoding="utf-8")
-        upload = workflow.split("- name: Upload native renderer test results\n", 1)[1].split("\n      - ", 1)[0]
+        upload = workflow.split("- name: 'Keep test results: native-renderer-tests-${{ matrix.leg }}${{ env.SHARD_SUFFIX }}'\n", 1)[1].split("\n      - ", 1)[0]
         artifact = upload.split("          name: ", 1)[1].split("\n", 1)[0]
         verdict = self.workflow_job(workflow, "gpu-native-renderer-receipt")
         self.assertIn("pattern: native-renderer-tests-${{ matrix.leg }}-*", verdict)

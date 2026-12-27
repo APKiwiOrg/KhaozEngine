@@ -3,6 +3,7 @@
 #include "map_root.hpp"
 #include "map_write.hpp"
 #include "prefab_child_codec.hpp"
+#include "root_digest.hpp"
 
 namespace khaoz::worlddata::map {
 namespace prefab_wire {
@@ -161,17 +162,16 @@ template <> struct dto<prefab_set_records> {
 };
 
 prefab_set_records read_set(const json_value& value, std::string_view path, texts& strings) {
-    preflight(value);
+    preflight_collections(value);
     require_dto<prefab_set_records>(value, path);
     const fp::FpScope scope;
     dto_reading reading{scope, strings};
     return read_dto<prefab_set_records>(reading, value, "$");
 }
 
-void write_set(form_writer& out, const prefab_set_records& value) {
-    if (out.order() != member_order::ordinal || !std::ranges::any_of(value.instances, changes_on_clone))
-        return write_dto(out, value);
+bool needs_clone(const prefab_set_records& value) { return std::ranges::any_of(value.instances, changes_on_clone); }
 
+void write_clone(form_writer& out, const prefab_set_records& value) {
     // MapTiledFile.GlobalsOnly clones the written set. Its child converter writes the key's kind.
     const fp::FpScope scope;
     std::string canonical;
@@ -179,6 +179,7 @@ void write_set(form_writer& out, const prefab_set_records& value) {
     write_dto(writer, value);
     if (!writer.finite())
         return write_dto(out, value);
+    require_payload_bytes(static_cast<std::int64_t>(canonical.size()), max_prefab_payload_bytes);
     texts strings;
     const auto clone = read_set(json_value::document(canonical), "$", strings);
     write_dto(out, clone);
@@ -189,6 +190,7 @@ void write_set(form_writer& out, const prefab_set_records& value) {
 struct prefab_set_block::storage {
     prefab_wire::texts strings;
     prefab_set_records records;
+    std::int64_t submitted_bytes = 0;
 };
 
 prefab_set_block::prefab_set_block() : storage_(std::make_unique<storage>()) {}
@@ -196,10 +198,43 @@ prefab_set_block::~prefab_set_block() = default;
 
 const prefab_set_records& prefab_set_block::data() const noexcept { return storage_->records; }
 
-void prefab_set_block::write(form_writer& out) const { prefab_wire::write_set(out, data()); }
+void prefab_set_block::check_copy_size(std::int64_t limit) const {
+    constexpr std::int64_t copy_expansion = 64;
+    if (storage_->submitted_bytes <= limit / copy_expansion)
+        return;
+    const fp::FpScope scope;
+    std::size_t bytes = 0;
+    std::string buffer;
+    form_writer counter(scope, buffer, bytes);
+    prefab_wire::write_dto(counter, data());
+    if (!counter.finite())
+        return;
+    counter.flush();
+    prefab_wire::require_payload_bytes(static_cast<std::int64_t>(bytes), limit);
+}
+
+void prefab_set_block::write(form_writer& out) const {
+    try {
+        if (out.order() == member_order::ordinal) {
+            if (prefab_wire::needs_clone(data()))
+                return prefab_wire::write_clone(out, data());
+            check_copy_size(prefab_wire::max_prefab_payload_bytes);
+        }
+        prefab_wire::write_dto(out, data());
+    } catch (const refusal_error& error) {
+        if (error.detail.reason == refusal_reason::out_of_memory)
+            throw;
+        throw digest_refusal_error{error.detail};
+    } catch (const json::read_error&) {
+        throw digest_refusal_error{refusal(refusal_reason::schema_malformed)};
+    }
+}
 
 std::unique_ptr<const root_block> read_prefab_set(const json_value& value, std::string_view /*path*/) {
+    const auto submitted_bytes = value.compact_size();
+    prefab_wire::require_payload_bytes(submitted_bytes, prefab_wire::max_prefab_payload_bytes);
     auto result = std::unique_ptr<prefab_set_block>(new prefab_set_block);
+    result->storage_->submitted_bytes = submitted_bytes;
     result->storage_->records = prefab_wire::read_set(value, "$.prefabs", result->storage_->strings);
     return result;
 }

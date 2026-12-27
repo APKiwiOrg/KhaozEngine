@@ -82,8 +82,12 @@ enum class no_digest : std::uint8_t {
     value_unwritable
 };
 
-/// 64 lowercase hex digits, or why there are none.
-using root_digest = std::variant<std::string, no_digest>;
+struct digest_refusal {
+    std::shared_ptr<const refusal> detail;
+};
+
+/// Hex digits, an unavailable digest, or the typed refusal from preparing its canonical input.
+using root_digest = std::variant<std::string, no_digest, digest_refusal>;
 
 class water_block;
 class resource_transforms_block;

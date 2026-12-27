@@ -10,6 +10,7 @@ class prefab_set_block final : public root_block {
 
     [[nodiscard]] const prefab_set_records& data() const noexcept;
     void write(form_writer& out) const override;
+    void check_copy_size(std::int64_t limit) const;
 
   private:
     friend std::unique_ptr<const root_block> read_prefab_set(const json_value&, std::string_view);

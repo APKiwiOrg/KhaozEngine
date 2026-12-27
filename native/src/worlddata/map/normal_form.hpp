@@ -32,7 +32,10 @@ class form_writer {
     /// Feeds the text into a hash as it grows, holding only its last part in buffer.
     form_writer(const fp::FpScope& document_fp, std::string& buffer, member_order order, sha256_stream& hash) noexcept
         : document_fp_(document_fp), output_(buffer), order_(order), hash_(&hash) {}
-    /// Hands the rest of the text to the hash.
+    /// Counts the written form without retaining the complete output.
+    form_writer(const fp::FpScope& document_fp, std::string& buffer, std::size_t& byte_count) noexcept
+        : document_fp_(document_fp), output_(buffer), order_(member_order::written), byte_count_(&byte_count) {}
+    /// Hands the rest of the text to the sink.
     void flush();
 
     /// Takes the members in C#'s written order. A member that C# leaves out is not passed in.
@@ -61,7 +64,10 @@ class form_writer {
     void quoted(std::string_view utf8);
     void literal(std::string_view text) {
         begin_value();
-        output_.append(text);
+        if (byte_count_ != nullptr)
+            *byte_count_ += text.size();
+        else
+            output_.append(text);
     }
 
     enum class place : std::uint8_t { member, first_element, later_element };
@@ -72,6 +78,7 @@ class form_writer {
     std::vector<place> places_;
     bool finite_ = true;
     sha256_stream* hash_ = nullptr;
+    std::size_t* byte_count_ = nullptr;
 };
 
 } // namespace khaoz::worlddata::map

@@ -173,8 +173,9 @@ struct root_reader {
         result->tile_size_ = size ? binary32_of(reading, *size) : default_tile_size;
         result->sculpt_cell_size_ = source.sculpt_cell_size;
         result->unknown_feature_ = reading.unknown_feature;
-        result->manifest_digest_ = manifest_digest_of(source, reading);
-        result->native_digest_ = native_digest_of(source, reading);
+        auto digests = root_digests_of(source, reading);
+        result->manifest_digest_ = std::move(digests.manifest);
+        result->native_digest_ = std::move(digests.native);
         result->blocks_ = std::move(source.blocks);
         result->scheme_version_ = index.scheme_version;
         result->tiles_ = std::move(index.tiles);

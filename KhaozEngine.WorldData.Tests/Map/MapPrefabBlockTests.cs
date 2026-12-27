@@ -126,8 +126,15 @@ public sealed class MapPrefabBlockTests
                 // A whole-document finding is past codec admission. Read the admitted DTO to get its digests.
                 doc = Jsonc.ParseNode(text)!.Deserialize<MapDocument>(ReadOptions)!;
             }
-            return $"D|{Digest(doc.Prefabs)}|{Digest(doc.BuildingIntent)}|{Digest(doc.NativeResourceTransforms)}|" +
-                $"{MapDocumentHash.OfManifest(doc, LoadOptions.Registry)}|{MapSurfaceSemantics.RootDigest(doc)}";
+            string admitted = $"D|{Digest(doc.Prefabs)}|{Digest(doc.BuildingIntent)}|{Digest(doc.NativeResourceTransforms)}";
+            try
+            {
+                return $"{admitted}|{MapDocumentHash.OfManifest(doc, LoadOptions.Registry)}|{MapSurfaceSemantics.RootDigest(doc)}";
+            }
+            catch (MapDocumentException ex)
+            {
+                return $"{admitted}|digest-refused|{MapRootReference.Refused(ex)}";
+            }
         }
         catch (MapDocumentException ex)
         {

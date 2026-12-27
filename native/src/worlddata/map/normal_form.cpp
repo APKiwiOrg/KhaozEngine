@@ -25,15 +25,18 @@ std::string readable(const raw_text& text) {
 } // namespace
 
 void form_writer::flush() {
-    if (hash_ == nullptr)
+    if (hash_ != nullptr)
+        hash_->append(std::as_bytes(std::span(output_)));
+    else if (byte_count_ != nullptr)
+        *byte_count_ += output_.size();
+    else
         return;
-    hash_->append(std::as_bytes(std::span(output_)));
     output_.clear();
 }
 
 void form_writer::begin_value() {
     constexpr std::size_t flush_at = 65536;
-    if (hash_ != nullptr && output_.size() >= flush_at)
+    if ((hash_ != nullptr || byte_count_ != nullptr) && output_.size() >= flush_at)
         flush();
     if (places_.empty() || places_.back() == place::member)
         return;

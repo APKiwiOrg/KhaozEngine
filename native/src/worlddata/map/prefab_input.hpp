@@ -69,6 +69,8 @@ template <std::size_t Count> class object_fields {
 [[nodiscard]] std::string_view exact_enum(const json_value& value, std::span<const std::string_view> names,
                                           std::string_view enum_type, std::string_view path);
 void check_kind(const json_value& value, json_kind kind, std::string_view path);
+inline constexpr std::int64_t max_prefab_payload_bytes = 268'435'456;
+
 struct limits {
     std::int64_t instances = 65'536;
     std::int64_t children = 1'048'576;
@@ -79,9 +81,11 @@ struct limits {
     std::int64_t entries = 2'097'152;
     std::int64_t overrides = 1'048'576;
     std::int64_t transfers = 1'048'576;
-    std::int64_t payload_bytes = 268'435'456;
+    std::int64_t payload_bytes = max_prefab_payload_bytes;
 };
 
+void require_payload_bytes(std::int64_t bytes, std::int64_t limit);
+void preflight_collections(const json_value& value, const limits& budget = {});
 void preflight(const json_value& value, const limits& budget = {});
 
 inline std::string_view text(texts& storage, const json_value& value, std::string_view path) {

@@ -27,7 +27,15 @@ struct digest_source {
 /// The MapDocument member of the type table with this name, and its value in the file.
 [[nodiscard]] std::optional<json_value> root_value(const digest_source& source, std::string_view name);
 
-[[nodiscard]] root_digest manifest_digest_of(const digest_source& source, value_reading& reading);
-[[nodiscard]] root_digest native_digest_of(const digest_source& source, value_reading& reading);
+struct digest_refusal_error {
+    refusal detail;
+};
+
+struct root_digest_pair {
+    root_digest manifest;
+    root_digest native;
+};
+
+[[nodiscard]] root_digest_pair root_digests_of(const digest_source& source, value_reading& reading);
 
 } // namespace khaoz::worlddata::map

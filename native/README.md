@@ -3404,6 +3404,13 @@ Overrides retain their authored payloads. Children supply identity local transfo
 reference lists when omitted. The shared patch codec reads and writes embedded patches and the
 one-cell envelope used for standalone topology records.
 
+The native digest checks the managed clone's written-byte ceiling. A canonical scalar uses at
+most 32 bytes in place of at least one submitted byte, or retains its compact escaped string.
+The writer adds at most 96 bytes of defaults per child, which has at least eight distinct submitted
+syntax bytes. A 64-fold bound therefore skips counting for small sets. Larger sets are counted as
+written, including embedded raw patches. A clone refusal leaves the root and its blocks available
+with a typed refusal on both digests.
+
 The prefab block trace compares all three compact block digests and both root digests with the
 managed document and manifest readers. Each form covers 1,000 valid inputs, 2,000 with one to three
 member edits, and 1,000 with one to three byte edits. The 65 directed kinds cover all three blocks, nine topology

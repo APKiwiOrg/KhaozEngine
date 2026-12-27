@@ -36,6 +36,24 @@ public sealed class MapPrefabCapacityTraceTests
         Assert.Equal("MapPrefabCapacity", error.Operation);
     }
 
+    [Fact]
+    public void Copy_capacity_measures_the_written_set()
+    {
+        using var root = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "prefab-copy-size.tsv")));
+        JsonElement input = root.RootElement;
+        MapPrefabSet set = MapPrefabJson.Read<MapPrefabSet>(input);
+        byte[] written = MapPrefabJson.Bytes(set);
+        Assert.True(written.Length > input.GetRawText().Length);
+        MapPrefabCapacity.RequirePayloadBytes(written.Length, "Prefab", maximumPayloadBytes: written.Length);
+        var error = Assert.Throws<MapDocumentException>(() =>
+            MapPrefabCapacity.RequirePayloadBytes(written.Length, "Prefab", maximumPayloadBytes: written.Length - 1));
+        Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, error.Reason);
+        Assert.Equal("PayloadBytes", error.Budget);
+        Assert.Equal("ByteLength", error.FieldPath);
+        Assert.Equal(written.Length, error.ActualByteCount);
+        Assert.Equal(written.Length - 1, error.Limit);
+    }
+
     static void Check(JsonElement value, string name, int limit)
     {
         var defaults = MapPrefabJson.Limits;

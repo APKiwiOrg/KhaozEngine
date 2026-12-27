@@ -193,7 +193,7 @@ std::optional<json_value> root_value(const digest_source& source, std::string_vi
     return at < source.found.size() ? source.found[at] : std::nullopt;
 }
 
-root_digest manifest_digest_of(const digest_source& source, value_reading& reading) {
+static root_digest manifest_digest_of(const digest_source& source, value_reading& reading) {
     if (source.missing_block)
         return no_digest::block_not_read;
     std::string buffer;
@@ -209,7 +209,7 @@ root_digest manifest_digest_of(const digest_source& source, value_reading& readi
     return hex_text(hash.digest());
 }
 
-root_digest native_digest_of(const digest_source& source, value_reading& reading) {
+static root_digest native_digest_of(const digest_source& source, value_reading& reading) {
     if (source.missing_block)
         return no_digest::block_not_read;
     std::string buffer;
@@ -237,6 +237,16 @@ root_digest native_digest_of(const digest_source& source, value_reading& reading
         return no_digest::value_unwritable;
     out.flush();
     return hex_text(hash.digest());
+}
+
+root_digest_pair root_digests_of(const digest_source& source, value_reading& reading) {
+    try {
+        auto manifest = manifest_digest_of(source, reading);
+        return {std::move(manifest), native_digest_of(source, reading)};
+    } catch (const digest_refusal_error& error) {
+        const digest_refusal failed{std::make_shared<const refusal>(error.detail)};
+        return {failed, failed};
+    }
 }
 
 } // namespace khaoz::worlddata::map

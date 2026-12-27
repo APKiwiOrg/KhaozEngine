@@ -172,16 +172,21 @@ class capacity_walk {
 
 } // namespace
 
-void preflight(const json_value& value, const limits& budget) {
-    const auto bytes = value.compact_size();
-    if (bytes > budget.payload_bytes)
+void require_payload_bytes(std::int64_t bytes, std::int64_t limit) {
+    if (bytes > limit)
         reject(refusal(reason::work_capacity_exceeded)
                    .budget("PayloadBytes")
                    .actual_byte_count(bytes)
-                   .limit(budget.payload_bytes)
+                   .limit(limit)
                    .field_path("ByteLength")
                    .operation("MapPrefabCapacity"));
-    capacity_walk(budget).read(value);
+}
+
+void preflight_collections(const json_value& value, const limits& budget) { capacity_walk(budget).read(value); }
+
+void preflight(const json_value& value, const limits& budget) {
+    require_payload_bytes(value.compact_size(), budget.payload_bytes);
+    preflight_collections(value, budget);
 }
 
 std::string_view exact_enum(const json_value& value, std::span<const std::string_view> names,

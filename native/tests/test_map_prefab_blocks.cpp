@@ -60,16 +60,19 @@ std::string answer(std::string_view bytes, root_form form) {
         const auto* hex = std::get_if<std::string>(&value);
         return hex == nullptr ? std::string("-") : *hex;
     };
-    return std::string("D|")
-        .append(block_digest(root.prefabs()))
-        .append("|")
-        .append(block_digest(root.building_intent()))
-        .append("|")
-        .append(block_digest(root.resource_transforms()))
-        .append("|")
-        .append(digest(root.manifest_digest()))
-        .append("|")
-        .append(digest(root.native_digest()));
+    auto result = std::string("D|")
+                      .append(block_digest(root.prefabs()))
+                      .append("|")
+                      .append(block_digest(root.building_intent()))
+                      .append("|")
+                      .append(block_digest(root.resource_transforms()));
+    if (const auto* failure = std::get_if<digest_refusal>(&root.native_digest())) {
+        const auto* manifest_failure = std::get_if<digest_refusal>(&root.manifest_digest());
+        REQUIRE(manifest_failure != nullptr);
+        REQUIRE(manifest_failure->detail == failure->detail);
+        return result.append("|digest-refused|").append(map_root_trace::refusal_row(*failure->detail));
+    }
+    return result.append("|").append(digest(root.manifest_digest())).append("|").append(digest(root.native_digest()));
 }
 
 } // namespace
@@ -180,6 +183,28 @@ TEST_CASE("a prefab child without an authored transform retains the identity") {
     CHECK(child.local_transform.position.y == 0.0F);
     CHECK(child.local_transform.position.z == 0.0F);
     CHECK(child.references.empty());
+}
+
+TEST_CASE("prefab copy size measures written defaults and embedded raw patches at its boundary") {
+    std::ifstream fixture("fixtures/map/prefab-copy-size.tsv");
+    std::string bytes;
+    REQUIRE(static_cast<bool>(std::getline(fixture, bytes)));
+    const auto value = json_value::document(bytes);
+    const auto block = read_prefab_set(value, "$.prefabs");
+    const auto& prefabs = static_cast<const prefab_set_block&>(*block);
+    const auto expected = static_cast<std::int64_t>(written(prefabs).size());
+    CHECK(expected > value.compact_size());
+    CHECK_NOTHROW(prefabs.check_copy_size(expected));
+    try {
+        prefabs.check_copy_size(expected - 1);
+        FAIL_CHECK("prefab copy grew past the limit");
+    } catch (const refusal_error& error) {
+        CHECK(error.detail.reason == refusal_reason::work_capacity_exceeded);
+        CHECK(error.detail.budget().view() == "PayloadBytes");
+        CHECK(error.detail.field_path().view() == "ByteLength");
+        CHECK(error.detail.actual_byte_count() == expected);
+        CHECK(error.detail.limit() == expected - 1);
+    }
 }
 
 TEST_CASE("prefab blocks and both root digests match the managed answers") {

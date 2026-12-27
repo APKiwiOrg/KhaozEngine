@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
@@ -29,9 +30,11 @@ internal sealed unsafe partial class TileNativeWorld
         return AskCurrent(catalogs);
     }
 
-    private TileVersion AskCurrent(TileWorldCatalogs? catalogs)
+    private TileVersion AskCurrent(TileWorldCatalogs? catalogs) => TryAskCurrent(catalogs, out var version)
+        ? version : throw new InvalidOperationException("The catalog entries cannot be staged.");
+
+    private bool TryAskCurrent(TileWorldCatalogs? catalogs, [NotNullWhen(true)] out TileVersion? version)
     {
-        var writer = _writer ??= new TileNativeWriter();
         var previous = Newest;
         long sampled = TileCatalogWrites.Count;
         bool replace = catalogs is not null && !EqualCatalogs(previous, catalogs, sampled);
@@ -42,12 +45,24 @@ internal sealed unsafe partial class TileNativeWorld
                 previous.CatalogsOf = catalogs;
                 previous.CatalogsAt = sampled;
             }
-            return previous;
+            version = previous;
+            return true;
         }
 
-        var image = replace ? CaptureCatalogs(catalogs!) : previous?.Catalogs;
-        return HandOver(writer, previous, image, replace, catalogs ?? previous?.CatalogsOf,
+        var image = previous?.Catalogs;
+        if (replace)
+        {
+            var staged = TileCatalogRows.Stage(catalogs!);
+            if (staged is null)
+            {
+                version = null;
+                return false;
+            }
+            image = new(catalogs!, staged);
+        }
+        version = HandOver(_writer ??= new TileNativeWriter(), previous, image, replace, catalogs ?? previous?.CatalogsOf,
             catalogs is null ? previous?.CatalogsAt ?? 0 : sampled);
+        return true;
     }
 
     private static bool EqualCatalogs(TileVersion? version, TileWorldCatalogs selection, long sampled)
@@ -55,9 +70,6 @@ internal sealed unsafe partial class TileNativeWorld
         if (version?.Catalogs is not { } image) return false;
         return (version.CatalogsOf == selection && version.CatalogsAt == sampled) || image.MatchesValues(selection);
     }
-
-    private static TileCatalogImage CaptureCatalogs(TileWorldCatalogs catalogs) => new(catalogs,
-        TileCatalogRows.Stage(catalogs) ?? throw new InvalidOperationException("The catalog entries cannot be staged."));
 
     private TileVersion HandOver(TileNativeWriter writer, TileVersion? previous, TileCatalogImage? image,
         bool replaceCatalog, TileWorldCatalogs? catalogsOf, long catalogsAt)

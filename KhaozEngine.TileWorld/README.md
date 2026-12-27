@@ -133,38 +133,28 @@ A native refusal gets no second try in another form. The next read sends the reg
 ### Renderer lease
 
 A native renderer needs a complete world that stays valid while its workers read it.
-`TileNativeMirror.TryAcquireRendererLease` leases it one, as a `TileRendererLease`. Both types are internal. They are
-there for the tile world view of `KhaozEngine.TileWorld.Render3D`. Only tests take a lease so far, and no game sees one.
+`TileNativeWorld.TryPublishForRenderer` shows the current version and gives the renderer a `TileRendererLease`.
+Both types are internal to the engine. Only tests take a lease so far.
 
-A lease always covers the whole world, with the catalog that the caller names. A partial copy that a comparison left
-behind is published again in full. The lease holds its own share of that copy. Its token, lineage, generation and catalog
-binding are those of exactly this version. A changed catalog gets a new binding, and the version that holds it refuses
-the old one.
+A lease covers the whole world with the catalog selection the caller names. It holds its own share of the shown version.
+Its token, lineage, generation and catalog binding belong to that version. A changed catalog gets a new binding, and the
+version that holds it refuses the old one.
 
-- Acquiring runs on the document's thread, like every use of the mirror. The lease itself may go to any thread.
-- A lease stays valid through edits, later publications and the end of the mirror. Only its `Dispose` ends it, on any
+- Acquiring runs on the document's thread. The lease itself may go to any thread.
+- A lease stays valid through edits, later publications and the end of the native document. Only its `Dispose` ends it, on any
   thread, and a second one does nothing. After that `Token` throws `ObjectDisposedException`.
 - `Token` is a plain number and holds nothing. Keep the lease until the native call that takes the version has returned,
-  and end it on no other thread before that. All managed leases and reads of a version share one native lease, and the
-  mirror holds the one of the newest version. So a kept number can still work after the lease has ended, and it fails
-  once the last of them has ended, for example at the next lease after an edit. A version that native code has taken does
-  not keep the number alive. Do not rely on either.
-- The call returns false only for a world that cannot be copied, with the `TileLiveIssue`: a null plane, an invalid
-  resident or an invalid catalog entry. A lease from before stays valid. A disposed mirror throws
-  `ObjectDisposedException`, and a failed native call throws what a comparison read throws.
+  and end it on no other thread before that. All managed leases and reads of a version share one native lease. The world
+  holds a lease on the shown and newest versions. The token stops working when its last managed holder ends.
+- A null catalog entry returns false. A world refusal throws as it does through `Publish`. An earlier lease stays valid.
 
-Holding a lease that is still the newest version costs no extra copy of the world. The mirror keeps that version anyway,
-and every read and lease of the unchanged document with the same catalog object shares it. An equal catalog in another
-object publishes a new version. Two versions share each block that did not change, and two bodies of a region share each
-layer that nobody wrote. So an older lease keeps in memory what has changed since: the rows of each region that was
-edited with the layers that were written, the whole body of each region that was unloaded or removed, the catalog and
-the world settings if they changed, and its own list of blocks. A comparison that publishes a partial copy in between
-can replace the body of a region that nobody edited, because the body also records what the copy covers. The older lease
-then keeps the old one too.
+An unchanged world and equal catalog selection reuse the same version. Two versions share every unchanged block.
+An older lease retains the layers and row blocks that changed, the bodies of regions that were unloaded or removed,
+the earlier catalog and world settings if they changed, and its own list of blocks.
 
 Acquire once for each batch of dirty regions and hold the lease until the next region is marked dirty, never once per
-frame. Each acquisition compares the whole document with the last copy, and after a change it publishes
-[what changed](#what-a-publication-sends). The native side takes a share of its own before the lease ends, as
+frame. Acquisition checks the document and catalog clocks and hands over only changed data. The native side takes
+a share of its own before the lease ends, as
 [its rule for leases](../native/README.md#taking-a-lease-into-native-code) says.
 
 ### Compared products

@@ -62,15 +62,7 @@ internal readonly unsafe ref struct TileNativeRead
     internal TileRendererLease MoveToRenderer()
     {
         ProductLease(out _);
-        try
-        {
-            return new(_borrow, Current.Commit.Info);
-        }
-        catch
-        {
-            Dispose();
-            throw;
-        }
+        return TileRendererLease.Take(_borrow, Current.Commit.Info);
     }
 
     internal bool SharesBaselineForTests(TileResidencyJournal journal) => journal.SharesBaselineForTests(Current.Image);

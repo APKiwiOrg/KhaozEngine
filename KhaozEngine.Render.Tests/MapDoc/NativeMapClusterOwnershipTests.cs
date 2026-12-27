@@ -31,8 +31,10 @@ public sealed class NativeMapClusterOwnershipTests
         Assert.True(residency.TryGetHandle(proxies[1].Reference, out var second));
         Assert.Equal(first, second);
         int uploads = device.Begins;
+        var kept = residency.AcceptedPlans.Single(plan => plan.Key.ScopeDigest == b.Digest);
 
         residency.SetWindows([b]); ResidencyFixture.Complete(residency, scheduler);
+        Assert.Same(kept.Inventory.Placements, Assert.Single(residency.AcceptedPlans).Inventory.Placements);
         Assert.Equal(uploads, device.Begins); Assert.Equal(0, device.Releases);
         Assert.Single(Draw(residency).Draws);
         residency.SetWindows([]); ResidencyFixture.Complete(residency, scheduler);

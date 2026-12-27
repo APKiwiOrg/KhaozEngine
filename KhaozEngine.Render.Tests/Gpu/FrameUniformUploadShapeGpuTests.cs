@@ -125,7 +125,7 @@ namespace KhaozEngine.Tests.Gpu
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             scene.Post.Starfield = false;
             scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
             scene.Post.LightDirection = new Vector3(-0.55f, -0.8f, -0.25f);
@@ -172,7 +172,7 @@ namespace KhaozEngine.Tests.Gpu
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             scene.UseGpuSkinning = true;
             scene.Post.Starfield = false;
             scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
@@ -257,7 +257,7 @@ namespace KhaozEngine.Tests.Gpu
             // The cascade count is a CONSTRUCTION-time atlas knob (the atlas handle is bound into every material
             // set), so it is seeded through the ctor seam rather than written on a live scene.
             var shadows = new ShadowSettings { Mode = ShadowMode.ShadowMap, ShadowCascadeCount = cascades };
-            using var scene = new Scene3D(gd, finalFB.Outputs, shadows);
+            using var scene = new Scene3D(gd, finalFB.Outputs, shadows, renderer: RendererKind.Managed);
             scene.UseGpuSkinning = true;
             scene.Post.Starfield = false;
             scene.Post.LightDirection = new Vector3(-0.55f, -0.8f, -0.25f);
@@ -305,7 +305,7 @@ namespace KhaozEngine.Tests.Gpu
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             scene.Post.Starfield = false;
             scene.Post.Water.WaveSource = WaterWaveSource.Procedural;
             scene.Camera.Frame(new Vector3(0f, 0.4f, 0f), new Vector3(10f, 6f, 10f));
@@ -339,7 +339,7 @@ namespace KhaozEngine.Tests.Gpu
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             scene.Post.Starfield = false;
             scene.Camera.Frame(new Vector3(0f, 0.4f, 0f), new Vector3(6f, 4.5f, 6f));
 
@@ -374,7 +374,7 @@ namespace KhaozEngine.Tests.Gpu
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             scene.Post.Starfield = false;
             scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
             scene.Post.LightDirection = new Vector3(-0.55f, -0.8f, -0.25f);
@@ -436,7 +436,7 @@ namespace KhaozEngine.Tests.Gpu
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             scene.Post.Starfield = false;
             scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
             scene.Camera.Frame(new Vector3(0f, 0.4f, 0f), new Vector3(6f, 4.5f, 6f));

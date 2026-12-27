@@ -304,6 +304,44 @@ including 30 minutes for its headless step. Keeping the full suites for landing 
 five-slot macOS pool. Sharding Metal in the merge queue reduces the estimated landing critical path
 from about 145 minutes to 108 minutes. See [#1910](https://github.com/APKiwiOrg/KhaozEngine/issues/1910).
 
+### A landing names every test that no job runs
+
+A skipped test is green, so a test that every job skips looks like one that passes. In the merge queue `CI passed`
+reads the result files of the landing with [`tests-without-a-run.py`](../../scripts/tests-without-a-run.py). It turns
+red for a test that passed in no job, unless
+[`tests-without-a-run.json`](../../scripts/tests-without-a-run.json) has it with a reason and the place where it runs
+instead.
+
+- **Skipped in every job.** The message names the test, its project and each job that skipped it with the reason.
+- **Selected by no job.** Such a test leaves no skip behind. In a run with every suite, `Linux x64 product` therefore
+  lists the names of all tests in the test projects it builds, `tools/` included, and the check compares. The `groups`
+  of the list are left out of these names by their trait: `Diagnostic`, `LiveSocket` and `NativeRendererGpu=Required`.
+- **A list that is out of date.** An entry is red when its test ran after all or no longer exists. An entry can name a
+  class or a namespace, but then none of its tests may run. Where two projects have a test of the same name, `project`
+  says which of them the entry means.
+- **A missing result file.** A job that runs tests uploads its TRX or CTest files in a step named
+  `Keep test results: ARCHIVE`. The check asks the run for these steps, so it knows each archive it must have, and a
+  rerun of a job replaces its archive. A request that fails, breaks off or brings damaged data is repeated after 5, 15
+  and 45 seconds, or as late as GitHub asks for with a rate limit. If a file is still missing then, or GitHub still
+  shows a job as open, the message says that, and blames no test.
+
+Only a landing in which every suite ran is judged. A short landing is judged together with the pull request run that it
+reuses, if that run has the full-pass marker. Any other landing prints the names and stays green, also when a result
+file is missing or damaged, and the next full one is judged. So a landing can turn red for a test that an earlier one
+brought in, and the message says so. A pull request run is never judged, because the full Metal suite runs only in the
+queue.
+
+The check does not see everything:
+
+- **A test that runs on one backend only.** It counts as run when one job passed it. The full suites of the
+  [Gate 3 run set](../CROSS-PLATFORM.md#gate-3-receipt) cover every backend.
+- **A row of a theory.** A theory counts as run when one of its rows passed. A row that every job skips is not named.
+- **A test that only a Windows or macOS build has.** The names come from the Linux build, so the check does not notice
+  when no job selects such a test.
+- **A test that returns early.** It counts as passed. A test that lacks something it needs has to skip with its reason.
+- **A native test that no CTest run selects.** Only C# names are listed. `native/ci/required-ctest` requires the GPU and
+  render cases by name.
+
 ### Merge groups reuse an exact-tree PR run
 
 The queue builds one group at a time, one PR per group. Before the queue, main had not moved between a

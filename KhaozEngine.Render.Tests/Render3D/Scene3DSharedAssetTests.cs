@@ -41,7 +41,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new FakeGpuDevice();
             using IGpuFramebuffer fb = NewTarget(device.Factory);
-            using var scene = new Scene3D(device, fb.Outputs);
+            using var scene = new Scene3D(device, fb.Outputs, renderer: RendererKind.Managed);
 
             int loads = 0;
             Scene3D.TextureHandle Load()
@@ -63,7 +63,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new FakeGpuDevice();
             using IGpuFramebuffer fb = NewTarget(device.Factory);
-            using var scene = new Scene3D(device, fb.Outputs);
+            using var scene = new Scene3D(device, fb.Outputs, renderer: RendererKind.Managed);
 
             Scene3D.TextureHandle a = scene.GetOrLoadTexture(
                 "a", () => scene.LoadTexture(new byte[4 * 4 * 4], 4, 4, TextureMipPolicy.None));
@@ -78,7 +78,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new FakeGpuDevice();
             using IGpuFramebuffer fb = NewTarget(device.Factory);
-            using var scene = new Scene3D(device, fb.Outputs);
+            using var scene = new Scene3D(device, fb.Outputs, renderer: RendererKind.Managed);
 
             int loads = 0;
             MeshHandle Load() { loads++; return scene.LoadMesh(Triangle()); }
@@ -95,7 +95,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new FakeGpuDevice();
             using IGpuFramebuffer fb = NewTarget(device.Factory);
-            using var scene = new Scene3D(device, fb.Outputs);
+            using var scene = new Scene3D(device, fb.Outputs, renderer: RendererKind.Managed);
 
             int loads = 0;
             MeshHandle Load() { loads++; return scene.LoadMesh(Triangle()); }
@@ -137,7 +137,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new FakeGpuDevice();
             using IGpuFramebuffer fb = NewTarget(device.Factory);
-            using var scene = new Scene3D(device, fb.Outputs);
+            using var scene = new Scene3D(device, fb.Outputs, renderer: RendererKind.Managed);
 
             Assert.False(scene.UnloadSharedMesh("never-loaded"));
             Assert.False(scene.UnloadSharedTexture("never-loaded"));
@@ -149,7 +149,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new FakeGpuDevice();
             using IGpuFramebuffer fb = NewTarget(device.Factory);
-            using var scene = new Scene3D(device, fb.Outputs);
+            using var scene = new Scene3D(device, fb.Outputs, renderer: RendererKind.Managed);
             SkinnedMeshHandle Load() => scene.LoadSkinnedMesh(SkinnedMeshBuilder.BuildTube(0.5f, 2f, 2, 4, 3));
             SkinnedMeshHandle shared = scene.GetOrLoadSkinnedMesh("body", Load);
             int cached = scene.SharedAssetCount;
@@ -169,7 +169,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new FakeGpuDevice();
             using IGpuFramebuffer fb = NewTarget(device.Factory);
-            using var scene = new Scene3D(device, fb.Outputs);
+            using var scene = new Scene3D(device, fb.Outputs, renderer: RendererKind.Managed);
             SkinnedMeshHandle shared = scene.GetOrLoadSkinnedMesh("body",
                 () => scene.LoadSkinnedMesh(SkinnedMeshBuilder.BuildTube(0.5f, 2f, 2, 4, 3)));
             SkinnedMeshHandle view = scene.CreateSkinnedMeshView(shared, new uint[] { 0, 1, 2 });
@@ -193,7 +193,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new FakeGpuDevice();
             using IGpuFramebuffer fb = NewTarget(device.Factory);
-            using var scene = new Scene3D(device, fb.Outputs);
+            using var scene = new Scene3D(device, fb.Outputs, renderer: RendererKind.Managed);
 
             Assert.Equal(0, scene.SharedAssetCount);
             scene.GetOrLoadMesh("m", () => scene.LoadMesh(Triangle()));
@@ -213,7 +213,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new FakeGpuDevice();
             using IGpuFramebuffer fb = NewTarget(device.Factory);
-            using var scene = new Scene3D(device, fb.Outputs);
+            using var scene = new Scene3D(device, fb.Outputs, renderer: RendererKind.Managed);
 
             int attempts = 0;
             MeshHandle Flaky()
@@ -237,7 +237,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new FakeGpuDevice();
             using IGpuFramebuffer fb = NewTarget(device.Factory);
-            using var scene = new Scene3D(device, fb.Outputs);
+            using var scene = new Scene3D(device, fb.Outputs, renderer: RendererKind.Managed);
 
             scene.GetOrLoadMesh("Ship.glb", () => scene.LoadMesh(Triangle()));
             scene.GetOrLoadMesh("ship.glb", () => scene.LoadMesh(Triangle()));
@@ -249,7 +249,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new FakeGpuDevice();
             using IGpuFramebuffer fb = NewTarget(device.Factory);
-            using var scene = new Scene3D(device, fb.Outputs);
+            using var scene = new Scene3D(device, fb.Outputs, renderer: RendererKind.Managed);
 
             Assert.Throws<ArgumentNullException>(() => scene.GetOrLoadMesh(null!, () => scene.LoadMesh(Triangle())));
             Assert.Throws<ArgumentNullException>(() => scene.GetOrLoadMesh("k", null!));

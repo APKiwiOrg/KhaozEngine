@@ -49,12 +49,12 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(3, tokens.Distinct().Count());
 
         var atlas = scene.LoadTexture(pixels, 1, 1, TextureMipPolicy.AtlasGrid(1, 1));
-        var gap = scene.LoadSkinnedMesh(tube, atlas);
-        Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(gap).Gap);
-        var gapView = scene.CreateSkinnedMeshView(gap, tube.Indices32.AsSpan(0, 3));
-        Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(gapView).Gap);
-        scene.UnloadSkinnedMesh(gapView);
-        scene.UnloadSkinnedMesh(gap);
+        var withAtlas = scene.LoadSkinnedMesh(tube, atlas);
+        var withAtlasView = scene.CreateSkinnedMeshView(withAtlas, tube.Indices32.AsSpan(0, 3));
+        Assert.NotEqual(0ul, scene.NativeResource(withAtlas).Token);
+        Assert.NotEqual(0ul, scene.NativeResource(withAtlasView).Token);
+        scene.UnloadSkinnedMesh(withAtlasView);
+        scene.UnloadSkinnedMesh(withAtlas);
 
         // A source with live views stays whole, and so does one unloaded from another thread.
         Assert.Throws<SkinnedMeshViewArgumentException>(() => scene.UnloadSkinnedMesh(source));

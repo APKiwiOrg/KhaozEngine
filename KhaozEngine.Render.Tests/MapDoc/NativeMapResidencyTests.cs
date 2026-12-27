@@ -298,8 +298,9 @@ internal sealed class ResidencyDevice : IMapRenderDevice
     long _next;
     internal int Begins, Publications, Releases;
     internal long TransferBytes = 32;
+    internal long UploadCpuBytes = 100;
     internal bool HoldRetirement;
-    public SceneUploadDemand MeasureUpload(MapPreparedResource resource) => new(resource.PayloadDigest, 100, 10, 100, 100, TransferBytes);
+    public SceneUploadDemand MeasureUpload(MapPreparedResource resource) => new(resource.PayloadDigest, 100, 10, UploadCpuBytes, 100, TransferBytes);
     public IMapRenderUpload BeginUpload(MapPreparedResource resource, ISceneUploadReservation reservation)
     { reservation.Claim(MeasureUpload(resource)); Begins++; return new Upload(this, resource, reservation); }
     public void Release(MapRenderHandle handle)
@@ -403,7 +404,7 @@ internal sealed class ResidencyFixture : IDisposable
         {
             var state = residency.Update();
             if (state.Transition.Status != MapSceneStatus.Incomplete)
-            { Assert.Equal(MapSceneStatus.CompleteForScope, state.Transition.Status); return; }
+            { Assert.True(state.Transition.Status == MapSceneStatus.CompleteForScope, $"{state.Transition.Status}: {string.Join("\n", state.Transition.Findings)}"); return; }
             scheduler.RunAll();
         }
         Assert.Fail("The bounded preparation/upload schedule did not complete.");

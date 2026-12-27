@@ -20,9 +20,10 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_assets_texture_desc.width),
                  nameof(khaoz_assets_texture_desc.height),
                  nameof(khaoz_assets_texture_desc.format),
-                 nameof(khaoz_assets_texture_desc.mip_policy),
+                 nameof(khaoz_assets_texture_desc.level_count),
                  nameof(khaoz_assets_texture_desc.pixels),
-                 nameof(khaoz_assets_texture_desc.pixel_bytes)]);
+                 nameof(khaoz_assets_texture_desc.pixel_bytes),
+                 nameof(khaoz_assets_texture_desc.caller_key)]);
             CheckNativeLayout<khaoz_assets_material_desc>(native, ref member,
                 [nameof(khaoz_assets_material_desc.size),
                  nameof(khaoz_assets_material_desc.version),

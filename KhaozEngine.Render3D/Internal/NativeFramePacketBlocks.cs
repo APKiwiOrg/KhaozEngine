@@ -15,7 +15,7 @@ internal sealed unsafe class NativeFramePacketBlocks
         ReadOnlySpan<NativeRigidDraw> draws, in NativeFrameSettings settings, NativeFrameFeatures features,
         ReadOnlySpan<LineRenderer.LineVertex> lines, ReadOnlySpan<ModelRenderer.PointLightData> lights,
         in khaoz_render_point_cluster_view pointClusterView, NativeScreenEffects effects, NativeGroundDecals decals,
-        NativeWater water)
+        NativeWater water, NativeDebugEffects debugEffects)
     {
         internal readonly ref readonly FrameView View = ref view;
         internal readonly ref readonly NativeFrameViewInputs Viewport = ref viewport;
@@ -27,6 +27,7 @@ internal sealed unsafe class NativeFramePacketBlocks
         internal readonly NativeScreenEffects Effects = effects;
         internal readonly NativeGroundDecals Decals = decals;
         internal readonly NativeWater Water = water;
+        internal readonly NativeDebugEffects DebugEffects = debugEffects;
         internal readonly NativeFrameFeatures Features = features;
     }
 
@@ -187,6 +188,45 @@ internal sealed unsafe class NativeFramePacketBlocks
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Highlights!.Parts).CopyTo(bytes),
             count: static (in Inputs input) => input.Viewport.Highlights!.Parts.Length,
             present: static (in Inputs input) => input.Viewport.Highlights is { Parts.IsEmpty: false }),
+        Block.Of<khaoz_render_line_vertex>(KHAOZ_RENDER_BLOCK_DISPLAY_FILLS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.DebugEffects.Fills).CopyTo(bytes),
+            count: static (in Inputs input) => input.DebugEffects.Fills.Length,
+            present: static (in Inputs input) => !input.DebugEffects.Fills.IsEmpty),
+        Block.Of<khaoz_render_line_vertex>(KHAOZ_RENDER_BLOCK_DEPTH_LINES,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.DebugEffects.DepthLines).CopyTo(bytes),
+            count: static (in Inputs input) => input.DebugEffects.DepthLines.Length,
+            present: static (in Inputs input) => !input.DebugEffects.DepthLines.IsEmpty),
+        Block.Of<khaoz_render_effect_settings>(KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, input.DebugEffects.Settings),
+            present: static (in Inputs input) => input.DebugEffects.HasRows),
+        Block.Of<khaoz_render_display_billboard>(KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS,
+            static (Span<byte> bytes, in Inputs input) => input.DebugEffects.Billboards.WriteRows(bytes),
+            count: static (in Inputs input) => input.DebugEffects.Billboards.Count,
+            present: static (in Inputs input) => input.DebugEffects.Billboards.Count > 0),
+        Block.Of<khaoz_render_beam>(KHAOZ_RENDER_BLOCK_BEAMS,
+            static (Span<byte> bytes, in Inputs input) => NativeEffectRows.WriteBeams(bytes, input.DebugEffects.Beams),
+            count: static (in Inputs input) => input.DebugEffects.Beams.Length,
+            present: static (in Inputs input) => !input.DebugEffects.Beams.IsEmpty),
+        Block.Of<khaoz_render_trail_style>(KHAOZ_RENDER_BLOCK_TRAIL_STYLES,
+            static (Span<byte> bytes, in Inputs input) => NativeEffectRows.WriteTrails(bytes, input.DebugEffects.Trails),
+            count: static (in Inputs input) => input.DebugEffects.Trails.Length,
+            present: static (in Inputs input) => !input.DebugEffects.Trails.IsEmpty),
+        Block.Of<khaoz_render_trail_sample>(KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES,
+            static (Span<byte> bytes, in Inputs input) => NativeEffectRows.WriteSamples(bytes, input.DebugEffects.TrailSamples),
+            count: static (in Inputs input) => input.DebugEffects.TrailSamples.Length,
+            present: static (in Inputs input) => !input.DebugEffects.Trails.IsEmpty),
+        Block.Of<khaoz_render_overlay_mesh>(KHAOZ_RENDER_BLOCK_OVERLAY_MESHES,
+            static (Span<byte> bytes, in Inputs input) => NativeEffectRows.WriteOverlays(bytes, input.DebugEffects.Overlays),
+            count: static (in Inputs input) => input.DebugEffects.Overlays.Length,
+            present: static (in Inputs input) => !input.DebugEffects.Overlays.IsEmpty),
+        Block.Of<khaoz_render_particle>(KHAOZ_RENDER_BLOCK_PARTICLES,
+            static (Span<byte> bytes, in Inputs input) => NativeParticleRows.Write(bytes, input.DebugEffects.Particles),
+            count: static (in Inputs input) => input.DebugEffects.Particles.Length,
+            present: static (in Inputs input) => !input.DebugEffects.Particles.IsEmpty),
+        Block.Of<khaoz_render_textured_billboard>(KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS,
+            static (Span<byte> bytes, in Inputs input) => NativeEffectRows.WriteTexturedBillboards(bytes, input.DebugEffects.TexturedBillboards),
+            count: static (in Inputs input) => input.DebugEffects.TexturedBillboards.Length,
+            present: static (in Inputs input) => !input.DebugEffects.TexturedBillboards.IsEmpty),
         Block.Of<khaoz_render_bone_matrix>(KHAOZ_RENDER_BLOCK_OUTLINE_BONES,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Highlights!.Bones).CopyTo(bytes),
             count: static (in Inputs input) => input.Viewport.Highlights!.Bones.Length,

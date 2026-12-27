@@ -72,7 +72,7 @@ def on_machine(args):
     bundle = Bundle(ROOT.parent)
     if args.command == "begin":
         return begin(bundle, args.kind, args.minutes, args.since, args.fences)
-    return stage(bundle, args.command)
+    return stage(bundle, args.command, args.only)
 
 
 def main():
@@ -92,7 +92,8 @@ def main():
     start.add_argument("--since", type=float, help="When the job began, in seconds since 1970. Now by default")
     start.add_argument("--fences", action="store_true", help="Each loader and the driver here offer present fences")
     for name in STAGES:
-        commands.add_parser(name)
+        step = commands.add_parser(name)
+        step.add_argument("--only", default="", help="Run only this group of the step, for a short rehearsal")
     result = commands.add_parser("verdict", help="Judge the uploaded evidence")
     result.add_argument("kind", choices=(HARDWARE, REHEARSAL))
     result.add_argument("systems", type=json.loads, help="JSON list of the systems that had to run")

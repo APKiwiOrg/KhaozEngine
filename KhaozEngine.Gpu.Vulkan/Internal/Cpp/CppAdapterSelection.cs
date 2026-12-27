@@ -11,7 +11,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, string? adapterKey, bool windowed = false,
     bool quiet = false)
 {
-    static readonly ILogger LogSink = Log.For<CppAdapterSelection>();
+    internal static readonly ILogger LogSink = Log.For<CppAdapterSelection>();
     VulkanPhysicalDeviceInfo[] _candidates = [];
     VulkanBackendCreationRefusal?[] _candidateWindowRefusals = [];
     Exception? _error;

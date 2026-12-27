@@ -102,7 +102,7 @@ public sealed class VulkanWindowCloseTests
         using var driver = new CloseDriver(waitResult) { FailSurfaceRelease = true };
         VulkanDeviceFixture fixture = Open(driver, out var lease, out _);
         var host = DispatchProxy.Create<IWindow, CloseHost>();
-        var window = new AppWindow(host, fixture.Device);
+        var window = new AppWindow(host, fixture.Device) { CloseRetry = new() { LimitMilliseconds = 0 } };
 
         var failure = Assert.Throws<VulkanResultException>(window.Dispose);
         var subsequent = Assert.Throws<VulkanResultException>(fixture.Dispose);

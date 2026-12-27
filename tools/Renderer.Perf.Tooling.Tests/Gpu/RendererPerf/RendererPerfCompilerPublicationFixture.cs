@@ -82,8 +82,9 @@ internal sealed class RendererPerfCompilerPublicationFixture : IDisposable
     }
     internal RendererPerfColdResult Collect(IRendererPerfUnitPublication publication, RendererPerfUnitBudget? budget = null)
     {
-        using var provider = new BackendProviderScope(GpuBackendKind.VulkanNative, new Provider(Diagnostic));
-        using var context = GpuDeviceContext.CreateHeadless(GpuBackendKind.VulkanNative);
+        // Adopted without the process-wide provider registry, so callers can run beside other test classes.
+        using var context = new GpuDeviceContext(Diagnostic, null, null,
+            new GpuBackendSelection(GpuBackendKind.VulkanNative, GpuBackendSource.UserPreference, null), ownsDevice: true);
         return RendererPerfColdCollector.Collect(Inventory, Report.Manifest.Schedule, context, Report.Compiler.Production!, budget ?? Budget,
             publication.ReserveReport, publication.CommitReportBytes, RendererPerfReplayPrograms.Source);
     }
@@ -94,12 +95,6 @@ internal sealed class RendererPerfCompilerPublicationFixture : IDisposable
         var cold = Collect(writer);
         if (!cold.Failures.IsEmpty) throw new GpuDiagnosticFailureException(cold.Failures);
         return writer.Publish(Report with { Compiler = cold.Compiler, Pipelines = cold.Pipelines }, Inventory, Budget);
-    }
-    sealed class Provider(IGpuDevice device) : IGpuBackendProvider
-    {
-        public bool IsSupported() => true;
-        public GpuProviderDevice CreateHeadless() => new(device, null, null);
-        public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request) => throw new NotSupportedException();
     }
     public void Dispose()
     {

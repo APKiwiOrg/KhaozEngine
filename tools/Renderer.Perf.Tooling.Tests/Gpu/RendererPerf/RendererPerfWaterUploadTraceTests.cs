@@ -170,7 +170,7 @@ public sealed class RendererPerfWaterUploadTraceTests
             _texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(32, 32,
                 GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
             _target = device.Factory.CreateFramebuffer(null, _texture);
-            Scene = new Scene3D(device, _target.Outputs);
+            Scene = new Scene3D(device, _target.Outputs, renderer: RendererKind.Managed);
             Scene.Camera.Frame(Vector3.Zero, new Vector3(8f, 8f, 8f));
             Scene.Post.Water.WaveSource = WaterWaveSource.Procedural;
             Scene.Post.Water.GridMode = WaterGridMode.CameraFocused;

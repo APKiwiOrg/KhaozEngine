@@ -154,6 +154,40 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
         if (!display_lines.empty())
             bytes = std::as_bytes(std::span{display_view_projection});
         return true;
+    case KHAOZ_RENDER_IMAGE_DISPLAY_FILLS:
+        bytes = display_fills;
+        return true;
+    case KHAOZ_RENDER_IMAGE_DEPTH_LINES:
+        bytes = depth_lines;
+        return true;
+    case KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS:
+        bytes = std::as_bytes(std::span{billboards.vertices});
+        return true;
+    case KHAOZ_RENDER_IMAGE_BEAMS:
+        bytes = std::as_bytes(std::span{beams.vertices});
+        return true;
+    case KHAOZ_RENDER_IMAGE_TRAILS:
+        bytes = std::as_bytes(std::span{trails.vertices});
+        return true;
+    case KHAOZ_RENDER_IMAGE_OVERLAY_MESHES:
+        bytes = std::as_bytes(std::span{overlays.slots});
+        return true;
+    case KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARDS:
+        bytes = std::as_bytes(std::span{textured_billboards.vertices});
+        return true;
+    case KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARD_RUNS:
+        bytes = std::as_bytes(std::span{textured_billboards.runs});
+        return true;
+    case KHAOZ_RENDER_IMAGE_PARTICLE_INSTANCES:
+        bytes = std::as_bytes(std::span{particles.instances});
+        return true;
+    case KHAOZ_RENDER_IMAGE_PARTICLE_FRAME:
+        if (!particles.instances.empty())
+            bytes = std::as_bytes(std::span{particles.frame});
+        return true;
+    case KHAOZ_RENDER_IMAGE_PARTICLE_RUNS:
+        bytes = std::as_bytes(std::span{particles.runs});
+        return true;
     case KHAOZ_RENDER_IMAGE_DISPLAY_LINES:
         bytes = std::as_bytes(std::span{display_lines});
         return true;

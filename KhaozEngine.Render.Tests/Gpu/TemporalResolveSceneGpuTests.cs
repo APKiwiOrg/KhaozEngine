@@ -34,7 +34,7 @@ namespace KhaozEngine.Tests.Gpu
         [GpuFact]
         public void A_second_render_at_another_size_leaves_the_history_valid()
         {
-            using var h = new TemporalFixture(240, 160);
+            using var h = new TemporalFixture(240, 160, renderer: RendererKind.Managed);
             h.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
             MeshHandle box = h.Scene.LoadMesh(MeshPrimitives.Box(1f));
             void Draw(Scene3D s) => s.Draw(box, Matrix4x4.CreateScale(2f), new Color(0.8f, 0.6f, 0.4f, 1f));
@@ -52,7 +52,7 @@ namespace KhaozEngine.Tests.Gpu
         // A bright box, with bloom and a distortion ripple over it as asked, resolved at Quality.
         static byte[] EffectsFrame(bool bloom, bool distortion)
         {
-            using var h = new TemporalFixture(240, 160);
+            using var h = new TemporalFixture(240, 160, renderer: RendererKind.Managed);
             h.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
             h.Scene.Post.Temporal.Upscale = TemporalUpscale.Quality;
             h.Scene.Post.Bloom.Enabled = bloom;
@@ -183,7 +183,7 @@ namespace KhaozEngine.Tests.Gpu
             const int W = 160, H = 96;
             byte[] capture;
             int internalWidth, internalHeight;
-            using (var h = new TemporalFixture(W, H))
+            using (var h = new TemporalFixture(W, H, renderer: RendererKind.Managed))
             {
                 MeshHandle box = CaptureScene(h.Scene);
                 h.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
@@ -198,7 +198,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal((107, 64), (internalWidth, internalHeight));
 
             byte[] reference = Array.Empty<byte>();
-            using (var h = new TemporalFixture(W, H))
+            using (var h = new TemporalFixture(W, H, renderer: RendererKind.Managed))
             {
                 MeshHandle box = CaptureScene(h.Scene);
                 h.Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
@@ -250,7 +250,7 @@ namespace KhaozEngine.Tests.Gpu
         [GpuFact]
         public void A_solid_background_frame_with_nothing_opaque_copies_the_cleared_background()
         {
-            using var h = new TemporalFixture(96, 64);
+            using var h = new TemporalFixture(96, 64, renderer: RendererKind.Managed);
             h.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
             h.Scene.Post.BackgroundColor = new Color(0.2f, 0.4f, 0.6f, 1f);
             Assert.Equal(BackgroundMode.Solid, h.Scene.Post.Background);
@@ -281,7 +281,7 @@ namespace KhaozEngine.Tests.Gpu
         public void Toggling_hdr_then_bloom_while_resolving_keeps_every_frame_sane_and_resets_only_on_hdr()
         {
             const int W = 160, H = 96;
-            using var h = new TemporalFixture(W, H);
+            using var h = new TemporalFixture(W, H, renderer: RendererKind.Managed);
             MeshHandle box = h.Scene.LoadMesh(MeshPrimitives.Box(1f));
             h.Scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
             h.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;

@@ -216,18 +216,28 @@ def check_activity(report, directory, hosted, native=None):
         check_capture(path, image, native)
 
 
-def check_environment(report, requested, hosted):
+def check_environment(report, requested, hosted, renderer=None):
     """A hardware run holds no engine variable but the one that names its window host."""
     variables = report.get("environment")
     require(isinstance(variables, dict), "PLAYER_ENVIRONMENT", actual=variables)
     expected = {} if requested is None else {"KE_WINDOW_PROVIDER": WINDOW_HOSTS[requested]}
+    if renderer is not None:
+        expected["KE_RENDERER"] = renderer
     actual = {name.upper(): value for name, value in variables.items()
-              if name.upper() in ("KE_GRAPHICS_BACKEND", "KE_WINDOW_PROVIDER") or not hosted and name.upper().startswith("KE_")}
+              if name.upper() in ("KE_GRAPHICS_BACKEND", "KE_WINDOW_PROVIDER", "KE_RENDERER")
+              or not hosted and name.upper().startswith("KE_")}
     require(actual == expected, "PLAYER_ENVIRONMENT", expected=expected, actual=actual)
 
 
-def check_bundle(receipt, player, player_hash, *, requested, hosted, images, launch):
-    """`requested` is the window host the run asked for, None for a run that set no variable."""
+def check_renderer(report, renderer):
+    """The receipt names what Scene3D.LastFrameRenderer reported for the room frames."""
+    drew = report.get("renderers")
+    expected = [["Native"]] if renderer == "native" else [["Managed"], ["Native"]]
+    require(drew in expected, "RENDERER", requested=renderer, actual=drew)
+
+
+def check_bundle(receipt, player, player_hash, *, requested, hosted, images, launch, renderer=None):
+    """`requested` and `renderer` are the window host and KE_RENDERER the run set, None where it set neither."""
     check_hash(player / "player.json", player_hash, "PLAYER_MANIFEST")
     expected = read_json(player / "player.json")
     report = read_json(receipt)
@@ -236,7 +246,8 @@ def check_bundle(receipt, player, player_hash, *, requested, hosted, images, lau
             and report.get("runtime", "").startswith(".NET 10.") and report.get("windowsBuild")
             and report.get("playerSha256") == player_hash and report.get("bundle") == expected, "PLAYER_IDENTITY")
     check_window_host(report, requested or packed_gpu_window.STOCK_HOST, "cpp")
-    check_environment(report, requested, hosted)
+    check_environment(report, requested, hosted, renderer)
+    check_renderer(report, renderer)
     require(report.get("loaded") == expected["managed"], "MANAGED_LOAD_IDENTITY")
     require(report.get("runtimeModules") == {name: expected["files"][name] for name in ("coreclr.dll", "clrjit.dll")},
             "RUNTIME_LOAD_IDENTITY")
@@ -272,8 +283,10 @@ def image_decoder(player, bundle):
         yield library
 
 
-def check_receipt(receipt, player, player_hash, *, requested=None, hosted=False, images=None, launch=None):
-    report = check_bundle(receipt, player, player_hash, requested=requested, hosted=hosted, images=images, launch=launch)
+def check_receipt(receipt, player, player_hash, *, requested=None, hosted=False, images=None, launch=None,
+                  renderer=None):
+    report = check_bundle(receipt, player, player_hash, requested=requested, hosted=hosted, images=images, launch=launch,
+                          renderer=renderer)
     with image_decoder(player, report["bundle"]) as native:
         check_activity(report, receipt.parent, hosted, native)
     return report

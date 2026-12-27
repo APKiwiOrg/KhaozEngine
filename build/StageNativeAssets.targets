@@ -22,10 +22,10 @@
   <Target Name="StageNativeAssets" DependsOnTargets="ResolveKhaozNativeAsset">
     <Error Condition="'$(_KhaozNativeExtension)' == ''" Text="No native assets for RID '$(_KhaozNativeRid)'." />
     <Error Condition="!Exists('$(_KhaozNativeSource)')" Text="Missing native asset '$(_KhaozNativeSource)' for '$(_KhaozNativeRid)'." />
-    <Copy SourceFiles="$(_KhaozNativeSource)" DestinationFolder="$(TargetDir)">
+    <Copy SkipUnchangedFiles="true" SourceFiles="$(_KhaozNativeSource)" DestinationFolder="$(TargetDir)">
       <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
     </Copy>
-    <Copy SourceFiles="$(_KhaozNativeSource)" DestinationFolder="$(TargetDir)runtimes/$(_KhaozNativeRid)/native">
+    <Copy SkipUnchangedFiles="true" SourceFiles="$(_KhaozNativeSource)" DestinationFolder="$(TargetDir)runtimes/$(_KhaozNativeRid)/native">
       <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
     </Copy>
   </Target>

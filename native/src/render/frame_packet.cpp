@@ -1,6 +1,7 @@
 #include "frame_packet.hpp"
 #include "asset_checks.hpp"
 #include "buffer_limits.hpp"
+#include "effect_rows.hpp"
 #include "frame_packet_blocks.hpp"
 #include "outline_rows.hpp"
 #include "packet_rows.hpp"
@@ -244,6 +245,23 @@ PIN_FIELD(foliage_draw, uniform_slot, 16);
 PIN_FIELD(foliage_draw, bounds_min, 24);
 PIN_FIELD(foliage_draw, cull_radius, 48);
 
+PIN_SIZE(textured_billboard, 64);
+PIN_FIELD(textured_billboard, source_uv, 16);
+PIN_FIELD(textured_billboard, texture_key, 48);
+PIN_SIZE(textured_billboard_run, 16);
+
+PIN_SIZE(effect_settings, 160);
+PIN_FIELD(effect_settings, particle_right, 48);
+PIN_FIELD(effect_settings, particle_inverse_raster, 80);
+PIN_FIELD(effect_settings, particle_soft_fade, 144);
+PIN_SIZE(particle, 112);
+PIN_FIELD(particle, atlas_key, 80);
+PIN_FIELD(particle, flags, 104);
+PIN_SIZE(particle_run, 16);
+
+PIN_SIZE(overlay_mesh, 72);
+PIN_FIELD(overlay_mesh, world, 8);
+
 PIN_SIZE(silhouette, 96);
 PIN_FIELD(silhouette, transform, 8);
 PIN_FIELD(silhouette, color, 72);
@@ -270,7 +288,12 @@ PIN_FIELD(prepare_results, rigid_instance_count, 12);
 PIN_FIELD(prepare_results, drawn_skinned_count, 16);
 PIN_FIELD(prepare_results, culled_skinned_count, 20);
 
-PIN_SIZE(record_results, 64);
+PIN_SIZE(pass_timings, 32);
+PIN_FIELD(pass_timings, shadow_depth_ns, 0);
+PIN_FIELD(pass_timings, model_ns, 8);
+PIN_FIELD(pass_timings, transparents_ns, 16);
+PIN_FIELD(pass_timings, post_ns, 24);
+PIN_SIZE(record_results, 96);
 PIN_FIELD(record_results, recorded_pass_count, 0);
 PIN_FIELD(record_results, recorded_draw_count, 4);
 PIN_FIELD(record_results, scene_draw_count, 8);
@@ -284,6 +307,7 @@ PIN_FIELD(record_results, skinned_triangle_count, 40);
 PIN_FIELD(record_results, drawn_skinned_instance_count, 48);
 PIN_FIELD(record_results, skinned_upload_bytes, 52);
 PIN_FIELD(record_results, skinned_stream_upload_bytes, 56);
+PIN_FIELD(record_results, pass_timings, 64);
 
 PIN_SIZE(refusal, 56);
 PIN_FIELD(refusal, reason, 0);
@@ -653,6 +677,15 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
         !validate_outlines(frame, ranges, skinned_meshes, refusal) ||
         !validate_foliage(frame, ranges, foliage, refusal))
         return false;
+    if (const auto failure =
+            check_effect_rows(frame, table_index(ranges, KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS) != no_block)) {
+        refusal.descriptor_value = failure->row;
+        return invalid(refusal, {.reason = failure->reason,
+                                 .expected = failure->expected,
+                                 .actual = failure->actual,
+                                 .index = table_index(ranges, failure->block),
+                                 .kind = static_cast<uint32_t>(failure->block)});
+    }
     frame.results.rigid_instance_count =
         static_cast<uint32_t>(frame.rigid.size() / sizeof(khaoz_render_rigid_instance));
     frame.results.packet_digest = digest;
@@ -725,6 +758,15 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
         frame_target_layout{frame.target_key()}.describe_resolved(frame_target::color).mip_levels;
     frame.images.outlines.pack(*this, frame.images.interior, frame.images.display_view_projection, coverage_levels > 1);
     frame.images.foliage.pack(*this);
+    frame.images.display_fills.assign(fills.begin(), fills.end());
+    frame.images.depth_lines.assign(depth_lines.begin(), depth_lines.end());
+    frame.images.billboards.pack(display_billboards, effect_settings, view);
+    frame.images.textured_billboards.pack(textured_billboards, effect_settings, view);
+    frame.images.particles.pack(particles, effect_settings, view, post, std::span{frame.images.model}.first<16>(),
+                                frame.images.environment.has_atmosphere);
+    frame.images.beams.pack(beams, effect_settings, view);
+    frame.images.trails.pack({.styles = trail_styles, .samples = trail_samples}, effect_settings, view);
+    frame.images.overlays.pack(overlay_meshes, effect_settings, view, std::span{frame.images.model}.first<16>());
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.lighting.pack(*this, frame.images.caustics, frame.images.point_lights, frame.images.model);

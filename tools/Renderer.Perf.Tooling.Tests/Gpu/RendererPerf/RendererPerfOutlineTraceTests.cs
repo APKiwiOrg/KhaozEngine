@@ -20,7 +20,7 @@ public sealed class RendererPerfOutlineTraceTests
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(32, 32,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var target = device.Factory.CreateFramebuffer(null, texture);
-        using var scene = new Scene3D(device, target.Outputs);
+        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
         using var commands = new GeometryTraceCommands(new NullGpuCommandList());
         var mesh = scene.LoadMesh(MeshPrimitives.Box(.5f));
 

@@ -4,6 +4,7 @@
 #include "renderer_state.hpp"
 #include "temporal_resolve_passes.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace khaoz::render {
@@ -36,7 +37,8 @@ frame_recording::frame_recording(const khaoz_render_renderer_desc& desc, pass_li
       keeps_uploads_((desc.flags & KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS) != 0) {}
 
 khaoz_render_record_results frame_recording::record(renderer_state& renderer, const prepared_frame& prepared,
-                                                    gfx::command_handle list, gfx::framebuffer_handle target) {
+                                                    gfx::command_handle list, gfx::framebuffer_handle target,
+                                                    bool measure_timing) {
     const gfx::recorder commands{renderer.gpu.borrow(), list};
     commands.require_recording();
     const asset_store::packet_hold hold{renderer.assets, prepared.newest_asset};
@@ -88,20 +90,34 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     steps.reserve(passes_.size());
     for (const auto& pass : passes_)
         steps.push_back({pass->slot(), pass->access(context)});
+    recording_timing timing{measure_timing};
     try {
         record_slots(
-            steps, [&](size_t index) { passes_[index]->prepare(context); },
+            steps,
+            [&](size_t index) {
+                timing.enter(passes_[index]->timing());
+                passes_[index]->prepare(context);
+            },
             [&] {
+                timing.enter(timing_group::none);
                 renderer.assets.ensure_material_sets();
-                for (size_t index = 0; index < passes_.size(); ++index)
-                    if (steps[index].access.active)
-                        passes_[index]->bind_shared_rows(context);
+                for (size_t index = 0; index < passes_.size(); ++index) {
+                    if (!steps[index].access.active)
+                        continue;
+                    timing.enter(passes_[index]->timing());
+                    passes_[index]->bind_shared_rows(context);
+                }
+                timing.enter(timing_group::none);
                 // The sets of a pass that sits this record out would keep a replaced atlas or buffer alive.
                 const auto retired = renderer.rigid.bindings().retired_since(rows_);
                 if (!retired.empty())
                     targets.passes().release_sets_naming(retired);
             },
-            [&](size_t index) { passes_[index]->record(context); });
+            [&](size_t index) {
+                timing.enter(passes_[index]->timing());
+                passes_[index]->record(context);
+            });
+        timing.enter(timing_group::none);
     } catch (...) {
         const auto refused = renderer.rigid.bindings();
         for (const auto& pass : passes_)
@@ -121,7 +137,12 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     targets_ = std::move(candidate);
     rows_ = renderer.rigid.bindings();
     renderer.grade = context.grade;
+    context.result.pass_timings = timing.results();
     return context.result;
+}
+
+bool frame_recording::all_passes_have_timing_groups() const noexcept {
+    return std::ranges::all_of(passes_, [](const auto& pass) { return pass->timing() != timing_group::none; });
 }
 
 void frame_recording::abandon() noexcept {

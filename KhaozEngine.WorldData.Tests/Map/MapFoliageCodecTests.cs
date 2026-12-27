@@ -41,7 +41,7 @@ public sealed class MapFoliageCodecTests
                 {
                     string json = corpus.Make(recipe, seed, stored);
                     bool whole = recipe.Name is "valid" or "empty-set";
-                    string answer = Answer(json, stored, whole);
+                    string answer = Answer(json, stored, whole, recipe.Name == "section-limit");
                     if (answer.StartsWith('D')) accepted++;
                     string line = FormattableString.Invariant($"{seed}\t{answer}\n");
                     all.Append(line);
@@ -63,7 +63,7 @@ public sealed class MapFoliageCodecTests
         return (MapFoliageJson.Read(value), null);
     }
 
-    static string Answer(string text, bool stored, bool whole)
+    static string Answer(string text, bool stored, bool whole, bool checkSection)
     {
         try
         {
@@ -75,6 +75,13 @@ public sealed class MapFoliageCodecTests
                 json = [..before, 0xc0, 0xaf, ..json.AsSpan(tail)];
             }
             using JsonDocument document = JsonDocument.Parse(json, JsonOptions);
+            if (checkSection)
+            {
+                using var compact = new MemoryStream();
+                using (var writer = new Utf8JsonWriter(compact)) document.RootElement.WriteTo(writer);
+                using var normalized = JsonDocument.Parse(compact.GetBuffer().AsMemory(0, checked((int)compact.Length)));
+                _ = MapFoliageJson.Read(normalized.RootElement, 31);
+            }
             (MapFoliageSet set, MapFoliageStorageIndex? index) = Read(document.RootElement, stored);
             string row = "D|" + Storage(set, index) + "|" + Write(w => MapFoliageProjection.Write(w, set));
             if (!whole) return row;

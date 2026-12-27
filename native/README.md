@@ -3366,8 +3366,8 @@ The allocation suite holds the codec under 64 times the input bytes plus 32 KiB 
 tiny invalid chunk rows. Its fault injection checks that each failed allocation leaves the root unpublished.
 
 The Release codec suites compare storage bytes, authored projection, both root digests and typed refusals.
-The shared recipes cover 176 form and mutation kinds across 302 inputs, including two valid form groups
-with 32 seeded inputs each. The row fixture shows 182 inputs, and the group fixture covers every input by digest.
+The shared recipes cover 190 form and mutation kinds across 274 inputs, including two valid form groups
+with 32 seeded inputs each. The row fixture shows 196 inputs, and the group fixture covers every input by digest.
 
 **Map number traces**
 

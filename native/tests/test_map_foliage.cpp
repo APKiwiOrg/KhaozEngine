@@ -45,10 +45,10 @@ std::string hash_text(std::string_view text) {
     return hex_text(hash.digest());
 }
 
-std::string answer(std::string_view text, bool stored, bool whole) {
+std::string answer(std::string_view text, bool stored, bool whole, std::size_t section_ceiling) {
     try {
         check_syntax(text);
-        const auto block = foliage::read(json_value::document(text), stored);
+        const auto block = foliage::read(json_value::document(text), stored, section_ceiling);
         std::string row = "D|" + hash_text(encode(*block, true)) + "|" + hash_text(encode(*block, false));
         if (whole) {
             const auto result = read_map_root(map_foliage_cases::whole_root(text, stored),
@@ -141,7 +141,8 @@ TEST_CASE("foliage storage and authored digest agree with the managed codec") {
             for (std::uint32_t seed = 0; seed < recipe.places; ++seed) {
                 const auto text = map_foliage_cases::make(input, recipe, seed, stored);
                 const bool whole = recipe.name == "valid" || recipe.name == "empty-set";
-                const auto actual = answer(text, stored, whole);
+                const auto section_ceiling = recipe.name == "section-limit" ? 31 : foliage::max_section_bytes;
+                const auto actual = answer(text, stored, whole, static_cast<std::size_t>(section_ceiling));
                 accepted += actual.starts_with('D');
                 const auto line = std::to_string(seed) + "\t" + actual + "\n";
                 all += line;

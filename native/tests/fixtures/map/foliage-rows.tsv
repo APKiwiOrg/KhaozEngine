@@ -181,3 +181,17 @@ semantic-mask-binding/stored	0	E|31|entity_id=6d61736b|field_path=45786365707469
 semantic-owner-empty/stored	0	E|31|child_kind=7|entity_id=|expected_reference_scope=1|field_path=4f776e6572537570706f7274735b305d2e4f776e6572|index=0|layer_id=6c61796572|reference_scope=1|subject_kind=666f6c69616765206f776e6572
 stored-chunk-pack-digest/stored	0	E|40|actual_hash=626164|field_path=242e666f6c69616765
 stored-pack-duplicate/stored	0	E|48|field_path=5061636b73|layer_id=6c61796572|subject_kind=666f6c6961676520726567696f6e207061636b|tile_x=0|tile_z=0
+capacity-set-layers/inline	0	E|103|actual_count=257|budget=6c6179657273|field_path=242e6c6179657273|limit=256
+capacity-materials/inline	0	E|103|actual_count=65536|budget=6d6174657269616c73|field_path=242e6c61796572735b305d2e6d6174657269616c73|index=0|limit=65535
+capacity-allowed-materials/inline	0	E|103|actual_count=65536|budget=616c6c6f77656456697369626c654d6174657269616c73|field_path=242e6c61796572735b305d2e616c6c6f77656456697369626c654d6174657269616c73|index=0|limit=65535
+capacity-rules/inline	0	E|103|actual_count=4097|budget=636c656172616e636552756c6573|field_path=242e6c61796572735b305d2e636c656172616e636552756c6573|index=0|limit=4096
+capacity-masks/inline	0	E|103|actual_count=4097|budget=657863657074696f6e4d61736b73|field_path=242e6c61796572735b305d2e657863657074696f6e4d61736b73|index=0|limit=4096
+capacity-owner-supports/inline	0	E|103|actual_count=65537|budget=6f776e6572537570706f727473|field_path=242e6c61796572735b305d2e6f776e6572537570706f727473|index=0|limit=65536
+capacity-layer-chunks/inline	0	E|103|actual_count=16385|budget=6368756e6b73|field_path=242e6c61796572735b305d2e6368756e6b73|index=0|limit=16384
+capacity-document-chunks/inline	0	E|103|actual_byte_count=67109888|budget=6465636f6465642064656e736974792062797465732070657220646f63756d656e74|field_path=242e6c61796572735b345d2e6368756e6b73|index=4|limit=67108864
+capacity-regions/stored	0	E|103|actual_count=4097|budget=726567696f6e73|field_path=242e666f6c69616765|limit=4096
+capacity-packs/stored	0	E|103|actual_count=65537|budget=7061636b73|field_path=242e666f6c69616765|limit=65536
+semantic-models-empty/stored	0	E|39|actual_count=0|budget=6d6f64656c73|field_path=4d6f64656c73|layer_id=6c61796572|limit=256|maximum_integer=256|minimum_integer=1
+semantic-layer-duplicate/stored	0	E|48|field_path=4c61796572735b315d2e4964|index=1|layer_id=6c61796572|subject_kind=666f6c69616765206c61796572
+version-precedes-arrays/inline	0	E|37|actual_version=-2|field_path=242e6c61796572735b305d2e7061796c6f616456657273696f6e|index=0|supported_versions=1
+section-limit/inline	0	E|256|actual_byte_count=32|field_path=24|limit=31

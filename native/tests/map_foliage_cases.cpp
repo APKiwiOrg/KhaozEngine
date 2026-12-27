@@ -52,6 +52,24 @@ std::string repetitions(std::string_view value, std::size_t count) {
     return list + "]";
 }
 
+void replace_list(std::string& text, std::string_view name, std::string_view list) {
+    const auto key = "\"" + std::string(name) + "\":[";
+    const auto found = text.find(key);
+    if (found == std::string::npos)
+        throw std::runtime_error("foliage list not found: " + std::string(name));
+    const auto start = found + key.size() - 1;
+    std::size_t depth = 0;
+    for (auto end = start; end < text.size(); ++end) {
+        if (text[end] == '[')
+            ++depth;
+        if (text[end] == ']' && --depth == 0) {
+            text.replace(start, end - start + 1, list);
+            return;
+        }
+    }
+    throw std::runtime_error("foliage recipe has an incomplete list");
+}
+
 struct position {
     int x;
     int z;
@@ -135,7 +153,7 @@ std::string make(const corpus& input, const recipe& row, std::uint32_t seed, boo
     const auto weight = std::to_string(next(state) % 31 + 1);
     const auto shift = next(state) % positions.size();
     const auto pack_shift = next(state) % 3;
-    const bool extras = next(state) % 3 != 0;
+    const bool extras = next(state) % 3 != 0 || row.name == "semantic-layer-duplicate";
     std::array<std::string, positions.size()> encodings;
     std::array<std::string, positions.size()> hashes;
     for (std::size_t index = 0; index < encodings.size(); ++index) {
@@ -154,10 +172,8 @@ std::string make(const corpus& input, const recipe& row, std::uint32_t seed, boo
         replace(text, "@LAYER@", id);
         replace(text, "@CHUNKS@", row.name == "empty-optionals" ? "[]" : chunks(id, shift, stored));
         if (row.name == "empty-optionals") {
-            for (auto list : {"ownerSupports", "exceptionMasks", "clearanceRules", "compatibilityOrdinals"}) {
-                const auto start = text.find(std::string("\"") + list + "\":[") + std::string_view(list).size() + 3;
-                text.replace(start, text.find(']', start) - start + 1, "[]");
-            }
+            for (auto list : {"ownerSupports", "exceptionMasks", "clearanceRules", "compatibilityOrdinals"})
+                replace_list(text, list, "[]");
         }
         if (row.name == "boundary-models" || row.name == "limit-models")
             replace(text, R"([{"assetId":"model-b","weight":2.5e0},{"assetId":"model-a","weight":@WEIGHT@}])",
@@ -182,8 +198,27 @@ std::string make(const corpus& input, const recipe& row, std::uint32_t seed, boo
         return "0";
     if (row.name == "wrong-layers")
         return stored ? R"({"payloadVersion":1,"layers":{},"packs":[]})" : R"({"payloadVersion":1,"layers":{}})";
-    for (std::size_t index = 0; index + 1 < row.edits.size(); index += 2)
-        replace(result, row.edits[index], row.edits[index + 1] == "@DELETE@" ? "" : row.edits[index + 1], false);
+    if (row.name == "capacity-document-chunks") {
+        std::string layers("[");
+        auto heavy = input.layer;
+        replace(heavy, "@CHUNKS@", repetitions("0", 16'384));
+        replace(heavy, "@LAYER@", "@L0@");
+        for (std::size_t index = 0; index < 4; ++index)
+            append(layers, heavy);
+        replace_list(heavy, "chunks", "[0]");
+        append(layers, heavy);
+        layers += ']';
+        replace_list(result, "layers", layers);
+    } else if (row.name == "semantic-layer-duplicate") {
+        replace(result, "@L1@", "@L0@");
+    } else if (row.name == "section-limit") {
+        return R"({ "payloadVersion": /* compact copy omits trivia */ 1, "layers": [] })";
+    } else if (row.edits.size() == 3 && row.edits[0] == "@COUNT@") {
+        replace_list(result, row.edits[1], repetitions("0", std::stoul(row.edits[2])));
+    } else {
+        for (std::size_t index = 0; index + 1 < row.edits.size(); index += 2)
+            replace(result, row.edits[index], row.edits[index + 1] == "@DELETE@" ? "" : row.edits[index + 1], false);
+    }
 
     replace(result, "@SUPPORT@",
             (seed & 1U) == 0

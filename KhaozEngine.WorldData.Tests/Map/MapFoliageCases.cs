@@ -38,6 +38,23 @@ internal sealed class MapFoliageCases
         return text[..index] + to + text[(index + from.Length)..];
     }
 
+    static string ReplaceList(string text, string name, string list)
+    {
+        string key = "\"" + name + "\":[";
+        int found = text.IndexOf(key, StringComparison.Ordinal);
+        if (found < 0) throw new InvalidOperationException("Foliage list not found: " + name);
+        int start = found + key.Length - 1;
+        int depth = 0;
+        for (int end = start; end < text.Length; end++)
+        {
+            if (text[end] == '[') depth++;
+            if (text[end] == ']' && --depth == 0) return text[..start] + list + text[(end + 1)..];
+        }
+        throw new InvalidOperationException("Foliage recipe has an incomplete list");
+    }
+
+    static string Zeros(int count) => "[" + string.Join(",", Enumerable.Repeat("0", count)) + "]";
+
     static readonly (int X, int Z, int Pack, int Offset)[] Positions =
         [(1, 1, 0, 2180), (0, 0, 0, 52), (2, 2, 1, 52), (0, 1, 0, 1116), (2, 0, 2, 52)];
 
@@ -67,7 +84,7 @@ internal sealed class MapFoliageCases
         uint weight = Next(ref state) % 31 + 1;
         uint shift = Next(ref state) % (uint)Positions.Length;
         int packShift = (int)(Next(ref state) % 3);
-        bool extras = Next(ref state) % 3 != 0;
+        bool extras = Next(ref state) % 3 != 0 || row.Name == "semantic-layer-duplicate";
         string[] encodings = new string[Positions.Length];
         string[] hashes = new string[Positions.Length];
         byte[] density = new byte[1024];
@@ -89,10 +106,7 @@ internal sealed class MapFoliageCases
             if (row.Name == "empty-optionals")
             {
                 foreach (string list in new[] { "ownerSupports", "exceptionMasks", "clearanceRules", "compatibilityOrdinals" })
-                {
-                    int start = layer.IndexOf("\"" + list + "\":[", StringComparison.Ordinal) + list.Length + 3;
-                    layer = layer[..start] + "[]" + layer[(layer.IndexOf(']', start) + 1)..];
-                }
+                    layer = ReplaceList(layer, list, "[]");
             }
             if (row.Name is "boundary-models" or "limit-models")
                 layer = layer.Replace("""[{"assetId":"model-b","weight":2.5e0},{"assetId":"model-a","weight":@WEIGHT@}]""",
@@ -114,8 +128,27 @@ internal sealed class MapFoliageCases
         string text = """{"payloadVersion":1,"layers":[""" + string.Join(",", layers) + "]";
         if (stored) text += ",\"packs\":[" + (row.Name == "empty-optionals" ? "" : string.Join(",", packs)) + "]";
         text += '}';
-        for (int index = 0; index + 1 < row.Edits.Length; index += 2)
-            text = ReplaceOne(text, row.Edits[index], row.Edits[index + 1] == "@DELETE@" ? "" : row.Edits[index + 1]);
+        switch (row.Name)
+        {
+            case "capacity-document-chunks":
+                string heavy = _layer.Replace("@CHUNKS@", Zeros(16_384), StringComparison.Ordinal)
+                    .Replace("@LAYER@", "@L0@", StringComparison.Ordinal);
+                text = ReplaceList(text, "layers", "[" + string.Join(",", Enumerable.Repeat(heavy, 4)) + "," +
+                    ReplaceList(heavy, "chunks", "[0]") + "]");
+                break;
+            case "semantic-layer-duplicate":
+                text = text.Replace("@L1@", "@L0@", StringComparison.Ordinal);
+                break;
+            case "section-limit":
+                return """{ "payloadVersion": /* compact copy omits trivia */ 1, "layers": [] }""";
+            default:
+                if (row.Edits is ["@COUNT@", string name, string count])
+                    text = ReplaceList(text, name, Zeros(int.Parse(count, CultureInfo.InvariantCulture)));
+                else
+                    for (int index = 0; index + 1 < row.Edits.Length; index += 2)
+                        text = ReplaceOne(text, row.Edits[index], row.Edits[index + 1] == "@DELETE@" ? "" : row.Edits[index + 1]);
+                break;
+        }
 
         string support = (seed & 1) == 0
             ? """{"kind":"Surface","surfaceId":"ground"}"""

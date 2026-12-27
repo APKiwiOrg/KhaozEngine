@@ -78,17 +78,17 @@ void read_inline_chunks(layer& result, const json_value& array, std::size_t coun
     });
 }
 
-std::unique_ptr<const block> read(const json_value& value, bool stored) {
+std::unique_ptr<const block> read(const json_value& value, bool stored, std::size_t section_ceiling) {
     const location at;
     if (stored)
         require_object(value, at);
     else if (value.kind() == json_kind::null)
         at.reject(reason::foliage_section_null);
     const auto bytes = compact_byte_count(value);
-    if (bytes > max_section_bytes)
+    if (bytes > section_ceiling)
         surface_detail::reject_surface(at.error(reason::foliage_section_byte_limit_exceeded)
                                            .actual_byte_count(static_cast<std::int64_t>(bytes))
-                                           .limit(max_section_bytes));
+                                           .limit(static_cast<std::int64_t>(section_ceiling)));
     constexpr std::array<std::string_view, 2> inline_names{"payloadVersion", "layers"};
     const fp::FpScope fp;
     auto result = std::make_unique<block>(stored);

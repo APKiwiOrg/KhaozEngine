@@ -203,7 +203,8 @@ class block final : public root_block {
     std::set<std::string, std::less<>> text_;
 };
 
-[[nodiscard]] std::unique_ptr<const block> read(const json_value& value, bool stored);
+[[nodiscard]] std::unique_ptr<const block> read(const json_value& value, bool stored,
+                                                std::size_t section_ceiling = max_section_bytes);
 
 } // namespace foliage
 

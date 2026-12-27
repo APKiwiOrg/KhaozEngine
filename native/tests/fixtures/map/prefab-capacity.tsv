@@ -14,3 +14,4 @@ geometry	5	items	$.items	{"items":[0,0,0,0,0]}	{"items":[0,0,0,0,0,0]}
 geometry	5	Aggregate.GeometryElements	$.last	{"first":[0,0,0],"last":[0,0]}	{"first":[0,0,0],"last":[0,0,0]}
 geometry	5	GeometryElements	$.cell	{"first":[],"cell":{"width":1,"depth":1}}	{"first":[0],"cell":{"width":1,"depth":1}}
 payload	7	PayloadBytes	ByteLength	{"a":0}	{"a":10}
+payload	9	PayloadBytes	ByteLength	{"a":"\u0041" /* compact */,}	{"a":"\u0041\u0042" /* compact */,}

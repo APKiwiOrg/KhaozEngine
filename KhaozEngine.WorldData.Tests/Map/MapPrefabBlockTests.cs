@@ -106,9 +106,7 @@ public sealed class MapPrefabBlockTests
 
     internal static string Answer(byte[] bytes, string folder, bool manifest)
     {
-        string text;
-        using (var reader = new StreamReader(new MemoryStream(bytes), detectEncodingFromByteOrderMarks: true))
-            text = reader.ReadToEnd();
+        string? text = null;
         try
         {
             MapDocument doc;
@@ -119,12 +117,12 @@ public sealed class MapPrefabBlockTests
                     File.WriteAllBytes(Path.Combine(folder, "map.json"), bytes);
                     doc = MapTiledFile.ReadManifest(folder, LoadOptions, out _);
                 }
-                else doc = MapDocumentFile.LoadText(text, LoadOptions);
+                else doc = MapDocumentFile.LoadText(text = ReadText(bytes), LoadOptions);
             }
             catch (MapDocumentException ex) when (ex.Findings is not null)
             {
                 // A whole-document finding is past codec admission. Read the admitted DTO to get its digests.
-                doc = Jsonc.ParseNode(text)!.Deserialize<MapDocument>(ReadOptions)!;
+                doc = Jsonc.ParseNode(text ?? ReadText(bytes))!.Deserialize<MapDocument>(ReadOptions)!;
             }
             string admitted = $"D|{Digest(doc.Prefabs)}|{Digest(doc.BuildingIntent)}|{Digest(doc.NativeResourceTransforms)}";
             try
@@ -134,6 +132,11 @@ public sealed class MapPrefabBlockTests
             catch (MapDocumentException ex)
             {
                 return $"{admitted}|digest-refused|{MapRootReference.Refused(ex)}";
+            }
+            catch (JsonException ex)
+            {
+                var error = new MapDocumentException(MapDocumentRefusal.SchemaMalformed, ex.Message) { FieldPath = ex.Path };
+                return $"{admitted}|digest-refused|{MapRootReference.Refused(error)}";
             }
         }
         catch (MapDocumentException ex)
@@ -145,6 +148,12 @@ public sealed class MapPrefabBlockTests
         {
             return MapRootReference.Refused(new MapDocumentException(MapDocumentRefusal.SchemaMalformed, ex.Message));
         }
+    }
+
+    static string ReadText(byte[] bytes)
+    {
+        using var reader = new StreamReader(new MemoryStream(bytes), detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
     }
 
     static string Digest<T>(T? value) where T : class

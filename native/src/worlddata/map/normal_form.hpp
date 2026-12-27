@@ -4,6 +4,7 @@
 
 #include "../common/sha256.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -51,6 +52,7 @@ class form_writer {
     /// False once a number was written that C# cannot write, so the text has no digest.
     [[nodiscard]] bool finite() const noexcept { return finite_; }
     [[nodiscard]] member_order order() const noexcept { return order_; }
+    [[nodiscard]] std::size_t depth() const noexcept { return places_.size(); }
     /// A number as the file has it.
     void number_text(std::string_view text) { literal(text); }
     /// A checked value as JsonElement.WriteTo copies it.

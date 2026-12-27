@@ -156,6 +156,8 @@ template <typename T> void write_dto(form_writer& out, const T& value) {
     } else if constexpr (std::is_floating_point_v<T>) {
         out.number(value);
     } else {
+        if constexpr (requires { dto<T>::before_write(out); })
+            dto<T>::before_write(out);
         std::vector<form_writer::member> members;
         members.reserve(std::tuple_size_v<decltype(dto<T>::fields)>);
         each_field(dto<T>::fields, [&](const auto& field) {

@@ -39,6 +39,12 @@ void require_paint_priority(const prefab_surface& surface);
 [[nodiscard]] std::string_view support_kind(const json_value& value, std::string_view path);
 
 template <> struct dto<prefab_child_key> {
+    static void before_write(const form_writer& out) {
+        // System.Text.Json checks the enum converter's depth under its CLR property name.
+        if (out.depth() >= json::default_json_depth - 1)
+            reject(refusal(reason::schema_malformed).field_path("$.Kind"));
+    }
+
     static constexpr auto fields = std::tuple{
         dto_field{"kind", &prefab_child_key::kind, false, omit_member::never, &child_kind},
         dto_field{"key", &prefab_child_key::key, false},

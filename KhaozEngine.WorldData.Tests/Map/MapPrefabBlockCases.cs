@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text;
 using System.Text.Json;
 
@@ -56,7 +55,8 @@ internal static class MapPrefabBlockCases
 
     static JsonTree Array(JsonElement node, string label, Dice roll)
     {
-        var rows = node.EnumerateArray().Select(item => Varied(item, label, roll)).ToList();
+        var rows = new List<JsonTree>(node.GetArrayLength());
+        foreach (JsonElement item in node.EnumerateArray()) rows.Add(Varied(item, label, roll));
         if (label is "vertices" or "slotCells") return JsonTree.Array(rows);
         roll.Shuffle(rows);
         if (label is "transfers" or "attachments" or "overrides" or "entries")

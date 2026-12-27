@@ -65,3 +65,18 @@ TEST_CASE("prefab capacity admits each boundary and reports its first excess" *
     }
     CHECK(cases > 0);
 }
+
+TEST_CASE("production prefab capacity ceilings match the managed reference" *
+          doctest::test_suite("map_prefab_blocks")) {
+    std::ifstream fixture("fixtures/map/prefab-production-limits.tsv");
+    REQUIRE(fixture.is_open());
+    constexpr limits actual;
+    for (const auto& field : fields) {
+        std::int64_t expected{};
+        REQUIRE(static_cast<bool>(fixture >> expected));
+        CAPTURE(field.name);
+        CHECK(actual.*field.field == expected);
+    }
+    std::string extra;
+    CHECK_FALSE(static_cast<bool>(fixture >> extra));
+}

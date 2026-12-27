@@ -5,6 +5,7 @@ using System.IO;
 using System.Text.Json;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.Serialization;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
@@ -24,8 +25,8 @@ public sealed class MapPrefabCapacityTraceTests
         string name, string maximum, string budget, string path, string exact, string excess)
     {
         int limit = int.Parse(maximum, CultureInfo.InvariantCulture);
-        using var at = JsonDocument.Parse(exact);
-        using var over = JsonDocument.Parse(excess);
+        using var at = JsonDocument.Parse(Jsonc.ParseNode(exact)!.ToJsonString());
+        using var over = JsonDocument.Parse(Jsonc.ParseNode(excess)!.ToJsonString());
         Check(at.RootElement, name, limit);
         var error = Assert.Throws<MapDocumentException>(() => Check(over.RootElement, name, limit));
         Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, error.Reason);
@@ -34,6 +35,18 @@ public sealed class MapPrefabCapacityTraceTests
         Assert.Equal(limit, error.Limit);
         Assert.Equal(limit + 1, name == "payload" ? error.ActualByteCount : error.ActualCount);
         Assert.Equal("MapPrefabCapacity", error.Operation);
+    }
+
+    [Fact]
+    public void Production_capacity_ceilings_match_the_native_reference()
+    {
+        MapPrefabExpansionLimits limits = MapPrefabJson.Limits;
+        long[] actual = [limits.MaxInstances, limits.MaxChildren, limits.MaxReferenceEdges, limits.MaxPatches,
+            limits.MaxRecords, limits.MaxGeometryElements, limits.MaxBindings, limits.MaxOverrides,
+            limits.MaxTransfers, limits.MaxPayloadBytes];
+        string fixture = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", "prefab-production-limits.tsv"));
+        string expected = string.Join("\t", Array.ConvertAll(actual, number => number.ToString(CultureInfo.InvariantCulture)));
+        Assert.Equal(fixture.TrimEnd(), expected);
     }
 
     [Fact]

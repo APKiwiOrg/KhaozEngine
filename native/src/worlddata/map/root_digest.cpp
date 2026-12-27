@@ -5,6 +5,8 @@
 #include "root_table.hpp"
 
 #include <algorithm>
+#include <memory>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {

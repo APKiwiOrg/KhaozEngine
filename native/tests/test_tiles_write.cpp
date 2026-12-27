@@ -320,8 +320,8 @@ TEST_SUITE("tiles_write") {
 
         refusal_detail error;
         std::vector<std::int32_t> places;
-        for (const auto* marker : index_markers(*world.snapshot, carried, error))
-            places.push_back(marker->x);
+        for (const auto& marker : index_markers(*world.snapshot, carried, error))
+            places.push_back(marker.x);
         CHECK(places == std::vector<std::int32_t>{1, 322, 66, 4, 3});
     }
 

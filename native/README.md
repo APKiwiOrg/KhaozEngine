@@ -4392,6 +4392,8 @@ and may change under the check. A place outside the texts, a run that does not e
 bits cannot count and a block of rows without a row are `KHAOZ_ERROR_INVALID_ARGUMENT`. This is the only check of rows.
 [`row_list`](src/worlddata/tiles/rows.hpp) reads a block and checks only its kind, and `row_builder` makes a list in C++
 and stores equal texts once. A hash only finds a candidate there, and a compare of all units decides.
+The readers of a region ask [`region_things.hpp`](src/worlddata/tiles/region_things.hpp) for its objects and markers, so
+only that header and the writers of a region know how it stores them.
 
 The tag of a patch says how the layers of its regions travel. In a `KHAOZ_TILES_TRUSTED_LIVE` patch the rows of a region
 hold them as bytes. In a `KHAOZ_TILES_SHARED_LIVE` patch every upserted region has a table with one record for each plane

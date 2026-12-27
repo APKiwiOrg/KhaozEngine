@@ -177,18 +177,20 @@ const catalog_material* find_material(const catalog_data& rows, std::uint16_t ke
     return found == rows.material_index.end() ? nullptr : &rows.materials.at(found->second);
 }
 
-const catalog_archetype* find_archetype(const catalog_data& rows, const nullable_manifest_text& key) {
-    if (!key)
-        return nullptr;
+const catalog_archetype* find_archetype(const catalog_data& rows, const text_ref& key) {
     const auto& index = rows.archetype_index;
     auto found = index.end();
-    if (const auto* units = std::get_if<std::u16string>(&*key)) {
+    if (const auto* units = key.units()) {
         if (!units->empty())
             found = index.find(*units);
-    } else if (const auto& bytes = file_text(*key); !bytes.empty() && abi::valid_utf8(bytes)) {
-        found = index.find(utf8_key{bytes});
+    } else if (const auto* bytes = key.bytes(); bytes && !bytes->empty() && abi::valid_utf8(*bytes)) {
+        found = index.find(utf8_key{*bytes});
     }
     return found == index.end() ? nullptr : &rows.archetypes.at(found->second);
+}
+
+const catalog_archetype* find_archetype(const catalog_data& rows, const nullable_manifest_text& key) {
+    return find_archetype(rows, text_ref(key));
 }
 
 void fail(product_outcome& outcome, const product_outcome& next) noexcept {
@@ -237,14 +239,15 @@ std::optional<std::int16_t> stored_height(const region_block& body, std::int32_t
     return (*data->heights)[static_cast<std::size_t>(index)];
 }
 
-const region_object* object_at(const region_block& body, std::size_t slot, product_outcome& outcome) noexcept {
-    const auto* item = slot < body.objects.size() ? &body.objects[slot] : nullptr;
-    if (item && *item)
-        return &**item;
-    fail(outcome, {item ? KHAOZ_TILES_OUTCOME_NULL_REFERENCE : KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE,
-                   KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, body.coord, std::nullopt,
-                   static_cast<std::uint32_t>(slot)});
-    return nullptr;
+object_handle object_at(const region_block& body, std::size_t slot, product_outcome& outcome) noexcept {
+    const auto held = object_in(body, slot);
+    if (!held) {
+        const auto kind =
+            slot < object_count(body) ? KHAOZ_TILES_OUTCOME_NULL_REFERENCE : KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE;
+        fail(outcome, {kind, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, body.coord, std::nullopt,
+                       static_cast<std::uint32_t>(slot)});
+    }
+    return held;
 }
 
 std::int32_t local_index(tile_coord tile) noexcept {

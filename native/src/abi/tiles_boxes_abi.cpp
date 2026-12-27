@@ -65,7 +65,7 @@ struct box_call {
         archetype.size_x = request.size_x;
         archetype.size_z = request.size_z;
         archetype.yaw_offset_degrees = request.yaw_offset_degrees;
-        region_object object;
+        object_ref object;
         object.x = request.anchor_tile.x;
         object.z = request.anchor_tile.z;
         object.plane = request.anchor_tile.plane;
@@ -82,8 +82,9 @@ struct box_call {
                                            request.object_slot, request.box_slot, outcome);
         if (!box)
             return std::nullopt;
-        return with_source({region, owner.object->plane, request.object_slot, request.box_slot, owner.object->id},
-                           place_box(scope, snapshot, {*owner.archetype, *owner.object}, *box, outcome));
+        const auto object = borrowed(owner.object);
+        return with_source({region, object.plane, request.object_slot, request.box_slot, object.id},
+                           place_box(scope, snapshot, {*owner.archetype, object}, *box, outcome));
     }
 
   private:

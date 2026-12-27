@@ -237,11 +237,11 @@ std::string write_manifest_file(const version& snapshot, const save_rows& rows, 
         }
         out.name("markers");
         out.begin_array();
-        for (const auto* marker : markers) {
+        for (const auto& marker : markers) {
             out.begin_object();
-            write_member(out, "name", marker->name);
-            write_place(out, *marker);
-            write_member(out, "tags", marker->tags);
+            write_member(out, "name", marker.name);
+            write_place(out, marker);
+            write_member(out, "tags", marker.tags);
             out.end_object();
         }
         out.end_array();

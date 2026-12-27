@@ -77,15 +77,16 @@ class deck_frame {
 /// Adds what one region holds on the plane. It reads no height, which the check of a Reach request does not cover.
 void add_decks(const fp::FpScope& scope, const product_view& view, const region_block& body, tile_origin origin,
                std::int32_t plane, std::vector<surface_source>& sources, product_outcome& outcome) {
-    for (std::size_t slot = 0; slot < body.objects.size(); ++slot) {
-        const auto* object = object_at(body, slot, outcome);
-        if (!object)
+    for (std::size_t slot = 0; slot < object_count(body); ++slot) {
+        const auto held = object_at(body, slot, outcome);
+        if (!held)
             return;
-        const auto* archetype = object->plane == plane ? find_archetype(*view.catalog, object->archetype_id) : nullptr;
+        const auto object = borrowed(held);
+        const auto* archetype = object.plane == plane ? find_archetype(*view.catalog, object.archetype_id) : nullptr;
         const auto slots = archetype ? slots_of(*archetype) : surface_slots{};
         if (slots.empty())
             continue;
-        const deck_frame frame(scope, {*archetype, *object}, origin);
+        const deck_frame frame(scope, {*archetype, object}, origin);
         for (std::size_t surface = 0; surface < slots.size(); ++surface)
             if (const auto deck = deck_of(scope, *archetype, slots[surface], origin.metres_per_tile);
                 deck && frame.touches(*deck))

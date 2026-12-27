@@ -4,6 +4,7 @@
 #include "common/fp_scope.hpp"
 #include "cover_settings.hpp"
 #include "product_read.hpp"
+#include "region_things.hpp"
 #include "tile_math.hpp"
 #include "walk_extents.hpp"
 
@@ -61,7 +62,7 @@ bool is_whole(const region_plane& plane) noexcept {
 /// Whether the body holds every plane of the world, each with whole layers, and no empty object slot.
 template <class Whole> bool holds_planes(const region_block& body, std::size_t planes, Whole whole) noexcept {
     return body.planes.size() >= planes && std::ranges::all_of(body.planes | std::views::take(planes), whole) &&
-           std::ranges::all_of(body.objects, [](const auto& object) { return object.has_value(); });
+           holds_every_object(body);
 }
 
 /// The managed collector walks the whole settings layer, so surplus values would become tiles of another region.
@@ -73,13 +74,15 @@ bool has_interior_layers(const region_plane& plane) noexcept {
 constexpr std::uint32_t planes_of(std::int32_t plane_count) noexcept { return static_cast<std::uint32_t>(plane_count); }
 
 bool holds_interiors(const region_block& body, const catalog_data& rows, std::uint32_t planes) {
-    const auto stands = [&](const auto& object) {
-        if (static_cast<std::uint32_t>(object->plane) < planes)
+    const auto stands = [&](std::size_t slot) {
+        const auto object = borrowed(object_in(body, slot));
+        if (static_cast<std::uint32_t>(object.plane) < planes)
             return true;
-        const auto* archetype = find_archetype(rows, object->archetype_id);
+        const auto* archetype = find_archetype(rows, object.archetype_id);
         return !archetype || !archetype->is_roof;
     };
-    return holds_planes(body, planes, has_interior_layers) && std::ranges::all_of(body.objects, stands);
+    return holds_planes(body, planes, has_interior_layers) &&
+           std::ranges::all_of(std::views::iota(std::size_t{0}, object_count(body)), stands);
 }
 
 /// From the anchor to the farthest corner of a deck in tiles, or zero for one that never becomes a valid row.
@@ -186,8 +189,13 @@ std::optional<block_key> find_mismatch(const version& snapshot, const admission&
 bool is_bounded_tile(float metres) noexcept { return metres >= smallest_tile && metres <= largest_tile; }
 
 bool holds_stray(const region_block& body) noexcept {
-    return std::ranges::any_of(
-        body.objects, [&](const auto& object) { return object && region_of(object->x, object->z) != body.coord; });
+    for (std::size_t slot = 0; slot < object_count(body); ++slot)
+        if (const auto held = object_in(body, slot)) {
+            const auto object = borrowed(held);
+            if (region_of(object.x, object.z) != body.coord)
+                return true;
+        }
+    return false;
 }
 
 bool stores_stray(const version& snapshot, const std::set<block_key>& replaced) {

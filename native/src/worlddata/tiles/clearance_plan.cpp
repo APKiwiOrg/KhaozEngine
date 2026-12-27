@@ -12,19 +12,12 @@
 namespace khaoz::worlddata::tiles {
 namespace {
 
-/// Ordinal equality. The variant alone does not decide it, because raw units can hold well-formed text too.
-bool same_text(const nullable_manifest_text& left, const nullable_manifest_text& right) {
-    if (!left || !right)
-        return !left && !right;
-    return left->index() == right->index() ? *left == *right : ordinal_key(*left) == ordinal_key(*right);
+bool contains(const tags_ref& tags, const text_ref& wanted) {
+    return std::ranges::any_of(tags.texts(), [&](const text_ref& tag) { return same_text(tag, wanted); });
 }
 
-bool contains(const manifest_text_rows& tags, const nullable_manifest_text& wanted) {
-    return std::ranges::any_of(tags, [&](const auto& tag) { return same_text(tag, wanted); });
-}
-
-bool has_any(const std::optional<manifest_text_rows>& tags, const manifest_text_rows& wanted) {
-    return tags && std::ranges::any_of(wanted, [&](const auto& tag) { return contains(*tags, tag); });
+bool has_any(const tags_ref& tags, const manifest_text_rows& wanted) {
+    return tags && std::ranges::any_of(wanted, [&](const auto& tag) { return contains(tags, text_ref(tag)); });
 }
 
 /// The units that Char.IsWhiteSpace accepts.
@@ -49,12 +42,13 @@ class scheduler {
     [[nodiscard]] bool scan(product_outcome& outcome) {
         for (const auto region : view_.order) {
             const auto* body = view_.resident(region);
-            for (std::size_t slot = 0; body && slot < body->objects.size(); ++slot) {
-                const auto* object = object_at(*body, slot, outcome);
-                if (!object)
+            for (std::size_t slot = 0; body && slot < object_count(*body); ++slot) {
+                const auto held = object_at(*body, slot, outcome);
+                if (!held)
                     return false;
-                const auto* archetype = find_archetype(*view_.catalog, object->archetype_id);
-                if (!archetype || is_waived(*object))
+                const auto object = borrowed(held);
+                const auto* archetype = find_archetype(*view_.catalog, object.archetype_id);
+                if (!archetype || is_waived(object))
                     continue;
                 if (!archetype->id)
                     return false;
@@ -62,7 +56,7 @@ class scheduler {
                     groups_.try_emplace(required_row(ordinal_key(*archetype->id)), candidates_.size());
                 if (added)
                     candidates_.push_back({archetype});
-                placed_.push_back({region, slot, object, found->second});
+                placed_.push_back({region, slot, held, found->second});
             }
         }
         return true;
@@ -80,7 +74,7 @@ class scheduler {
             if (planned.subject_missing || planned.obstacle_missing)
                 continue;
             for (std::size_t i = 0; i < candidates_.size(); ++i) {
-                const auto& tags = candidates_[i].archetype->tags;
+                const tags_ref tags(candidates_[i].archetype->tags);
                 if (has_any(tags, subjects))
                     sides[i] = samples_product;
                 if (has_any(tags, obstacles))
@@ -128,14 +122,14 @@ class scheduler {
     }
 
   private:
-    [[nodiscard]] bool is_waived(const region_object& object) const {
+    [[nodiscard]] bool is_waived(const object_ref& object) const {
         const auto& waiver = plan_.settings->waiver_tag;
-        return waiver && object.tags && contains(*object.tags, waiver);
+        return waiver && contains(object.tags, text_ref(waiver));
     }
 
     [[nodiscard]] bool is_in_catalog(const manifest_text_rows& wanted) const {
         return std::ranges::any_of(view_.catalog->archetypes,
-                                   [&](const auto& archetype) { return has_any(archetype.tags, wanted); });
+                                   [&](const auto& archetype) { return has_any(tags_ref(archetype.tags), wanted); });
     }
 
     const product_view& view_;

@@ -5,6 +5,7 @@
 #include "common/fp_scope.hpp"
 #include "cover_settings.hpp"
 #include "manifest.hpp"
+#include "region_things.hpp"
 #include "version_facts.hpp"
 
 #include <algorithm>
@@ -72,10 +73,6 @@ needed_values values_of(std::uint32_t channel, bool own_region) noexcept {
     }
 }
 
-bool holds_objects(const region_block& body) {
-    return std::ranges::all_of(body.objects, [](const auto& object) { return object.has_value(); });
-}
-
 bool holds_values(const region_block& body, std::int32_t plane, needed_values needed) {
     constexpr std::size_t tiles = std::size_t{region_edge} * region_edge;
     const auto slot = static_cast<std::size_t>(static_cast<std::uint32_t>(plane));
@@ -88,7 +85,7 @@ bool holds_values(const region_block& body, std::int32_t plane, needed_values ne
     return whole(heights_bit, at.heights) && whole(heights_bit, body.planes.front().heights) &&
            whole(underlay_bit, at.underlay) && whole(overlay_bit, at.overlay) && whole(shape_bit, at.overlay_shape) &&
            whole(rotation_bit, at.overlay_rotation) && whole(settings_bit, at.settings) &&
-           (!needed.objects || holds_objects(body));
+           (!needed.objects || holds_every_object(body));
 }
 
 /// The lowest key of the regions that it was given.
@@ -108,7 +105,7 @@ void add_unreadable_cover(const fp::FpScope& scope, const product_view& view, re
     if (layers.empty())
         return;
     for (const auto resident : view.order)
-        if (const auto* body = view.resident(resident); body && !holds_objects(*body))
+        if (const auto* body = view.resident(resident); body && !holds_every_object(*body))
             first.add(resident);
     const auto inputs = inputs_of(scope, *view.snapshot, region, tile_channel::Cover);
     for (const auto searched : inputs.regions.searched(view)) {

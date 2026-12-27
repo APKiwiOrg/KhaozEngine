@@ -121,19 +121,22 @@ void bake_cleared(const product_view& view, const tile_rect& cleared, std::int32
 void apply_near(const product_view& view, region_coord region, const tile_rect& cleared, std::int32_t plane,
                 flag_canvas& canvas, product_outcome& outcome) {
     const auto& body = *view.resident(region);
-    for (std::size_t slot = 0; slot < body.objects.size() && !outcome.failed(); ++slot) {
-        const auto* object = object_at(body, slot, outcome);
-        if (!object || object->plane != plane)
+    for (std::size_t slot = 0; slot < object_count(body) && !outcome.failed(); ++slot) {
+        const auto held = object_at(body, slot, outcome);
+        if (!held)
             continue;
-        const auto* archetype = find_archetype(*view.catalog, object->archetype_id);
+        const auto object = borrowed(held);
+        if (object.plane != plane)
+            continue;
+        const auto* archetype = find_archetype(*view.catalog, object.archetype_id);
         if (!archetype)
             continue;
-        const auto around = expanded(footprint(*archetype, *object), 1);
+        const auto around = expanded(footprint(*archetype, object), 1);
         if (!around)
             fail(outcome, {KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_N,
                            KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, region, std::nullopt, static_cast<std::uint32_t>(slot)});
         else if (share_a_tile(*around, cleared))
-            apply_object(*view.catalog, *object, region, canvas, outcome);
+            apply_object(*view.catalog, object, region, canvas, outcome);
     }
 }
 

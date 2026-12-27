@@ -15,7 +15,7 @@ namespace khaoz::worlddata::tiles {
 struct planned_object {
     region_coord region;
     std::size_t slot;
-    const region_object* object;
+    object_handle object;
     /// Its place in the pieces.
     std::size_t piece;
 };

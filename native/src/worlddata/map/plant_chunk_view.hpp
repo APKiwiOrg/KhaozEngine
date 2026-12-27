@@ -45,6 +45,23 @@ struct plant_limits {
     std::int32_t candidates = 4'000'000;
     std::int32_t prepare_scopes = 256;
     std::int32_t faces = 262'144;
+    std::int32_t rule_candidates = 4096;
+    std::int32_t mask_candidates = 4096;
+};
+
+/// An owner of clearing as the managed side prepared it: its pose, and the surface it is seated on or the status
+/// that its seat refused with.
+struct plant_owner {
+    space_pose pose;
+    std::string_view seat;
+    plant_status refused = plant_status::complete;
+};
+
+/// One placement of the chunk's read rectangle, MapResolvedPlacement.
+struct plant_blocker {
+    std::string_view asset_id;
+    std::span<const std::string_view> tags;
+    plant_owner owner;
 };
 
 struct plant_paint_target {
@@ -78,6 +95,13 @@ struct plant_chunk_view {
     /// By target in ordinal order, then as published.
     std::span<const plant_paint_region> paint_regions;
     plant_limits limits;
+    /// In the order the managed context returns them.
+    std::span<const plant_blocker> blockers{};
+    /// One for each of layer->masks.
+    std::span<const plant_owner> mask_owners{};
+    /// How many entries the managed spatial indexes looked at, which its two candidate limits count.
+    std::int64_t blocker_candidates = 0;
+    std::int64_t masks_inspected = 0;
 };
 
 } // namespace khaoz::worlddata::map

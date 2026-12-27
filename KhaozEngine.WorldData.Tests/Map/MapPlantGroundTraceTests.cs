@@ -81,7 +81,7 @@ public sealed class MapPlantGroundTraceTests
 
     private static uint Bits(float value) => BitConverter.SingleToUInt32Bits(value);
 
-    private static bool OnRaster(MapFoliageLayer layer, RectArea clip, in GroundCoverCandidate c)
+    internal static bool OnRaster(MapFoliageLayer layer, RectArea clip, in GroundCoverCandidate c)
     {
         if (c.WorldX < clip.MinX || c.WorldX >= clip.MaxX || c.WorldZ < clip.MinZ || c.WorldZ >= clip.MaxZ) return false;
         float u = MapFoliageSupport.RasterCoordinate(c.WorldX, layer.OriginX, layer.CellSize);
@@ -89,14 +89,14 @@ public sealed class MapPlantGroundTraceTests
         return !(u < 0 || v < 0 || u > layer.Width - 1 || v > layer.Depth - 1);
     }
 
-    private static MapFoliageSurfacePoint Sample(MapPreparedFoliageSupport prepared, float x, float z)
+    internal static MapFoliageSurfacePoint Sample(MapPreparedFoliageSupport prepared, float x, float z)
     {
         try { return prepared.Sample(x, z); }
         catch (MapFoliageRefusal refusal)
         { return new(refusal.Status, MapFoliageReason.Refused, null, null, null, 0, System.Numerics.Vector3.UnitY, 0, 0); }
     }
 
-    private static void Write(MapGroundWords words, MapFoliageSurfacePoint answer)
+    internal static void Write(MapGroundWords words, MapFoliageSurfacePoint answer)
     {
         words.Add((int)answer.Status);
         words.Add((int)answer.Reason);
@@ -124,7 +124,7 @@ public sealed class MapPlantGroundTraceTests
         words.Add(value);
     }
 
-    private static void Fixture(string name, List<string> rows)
+    internal static void Fixture(string name, List<string> rows)
     {
         string? update = Environment.GetEnvironmentVariable("KE_MAP_PLANTS_UPDATE");
         if (update is not null)

@@ -1,6 +1,8 @@
+#include "map_plant_clearance_case.hpp"
 #include "map_plant_ground_case.hpp"
 #include "map_plant_scan_case.hpp"
 #include "map_trace_environment.hpp"
+#include "worlddata/map/plant_clearance.hpp"
 
 #include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
@@ -12,6 +14,7 @@
 #include <charconv>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <ostream>
 #include <span>
 #include <sstream>
@@ -26,6 +29,7 @@ namespace map = khaoz::worlddata::map;
 
 constexpr int scan_cases = 150;
 constexpr int ground_cases = 160;
+constexpr int clearance_cases = 120;
 
 /// The acquisition scope of a case, which the managed driver computes from its patches.
 void load_scope(std::ifstream& file, map::space_scope& scope) {
@@ -228,6 +232,82 @@ TEST_SUITE("map_plants") {
         }
         compare("plant-ground-cases.tsv", rows);
         compare("plant-ground-groups.tsv", groups);
+    }
+
+    TEST_CASE("clearing of a chunk matches the managed clearing") {
+        const khaoz::fp::FpScope scope;
+        std::vector<std::string> rows{"theme\tcase\tstatus\tpoints\tsha256"};
+        std::vector<std::string> groups{"group\tcount\titems\tkinds\tsha256"};
+        std::ifstream scopes("fixtures/map/plant-clearance-scopes.tsv", std::ios::binary);
+        REQUIRE(scopes.is_open());
+        std::string header;
+        REQUIRE(std::getline(scopes, header));
+        auto dump = details("clearance.native.tsv");
+        for (std::size_t theme = 0; theme < map_plant_tests::clearance_themes.size(); ++theme) {
+            const auto name = map_plant_tests::clearance_themes[theme].name;
+            map_ground_tests::group group;
+            long long points = 0;
+            for (int index = 0; index < clearance_cases; ++index) {
+                map_plant_tests::clearance_case made(static_cast<int>(theme), index);
+                load_scope(scopes, made.ground.effective.scope);
+                const auto& view = made.ground.view;
+                INFO(name, " case ", index);
+                const auto prepared = map::plant_ground::prepare(scope, view);
+                auto status = std::holds_alternative<map::plant_status>(prepared)
+                                  ? static_cast<int>(std::get<map::plant_status>(prepared))
+                                  : 0;
+                std::optional<std::variant<map::plant_clearance, map::plant_status>> cleared;
+                if (status == 0) {
+                    cleared.emplace(map::plant_clearance::prepare(scope, view, std::get<map::plant_ground>(prepared)));
+                    if (const auto* refused = std::get_if<map::plant_status>(&*cleared))
+                        status = static_cast<int>(*refused);
+                }
+                map_ground_tests::words words;
+                words.add(status);
+                long long asked = 0;
+                if (status != 0) {
+                    group.tally(100 + status);
+                } else {
+                    const auto& ground = std::get<map::plant_ground>(prepared);
+                    const auto& clearing = std::get<map::plant_clearance>(*cleared);
+                    map::plant_worker worker;
+                    auto begun = map::plant_scan::of(scope, view);
+                    REQUIRE(std::holds_alternative<map::plant_scan>(begun));
+                    auto& scan = std::get<map::plant_scan>(begun);
+                    map::plant_candidate candidate{};
+                    while (scan.next(scope, candidate)) {
+                        if (candidate.place != map::plant_candidate_place::on_raster)
+                            continue;
+                        const auto x = candidate.at.world_x, z = candidate.at.world_z;
+                        const auto sampled = ground.sample(scope, x, z, worker);
+                        const auto answer = clearing.evaluate(scope, sampled, x, z, worker);
+                        group.tally(answer.status == map::plant_status::complete
+                                        ? static_cast<int>(answer.reason)
+                                        : 100 + static_cast<int>(answer.status));
+                        map_ground_tests::words one;
+                        one.add(x);
+                        one.add(z);
+                        point(one, answer);
+                        const auto digest = one.digest();
+                        words.text(digest);
+                        ++asked;
+                        if (dump.is_open())
+                            dump << name << '\t' << index << '\t' << std::bit_cast<std::uint32_t>(x) << '\t'
+                                 << std::bit_cast<std::uint32_t>(z) << '\t' << static_cast<int>(answer.status) << '\t'
+                                 << static_cast<int>(answer.reason) << '\t'
+                                 << std::bit_cast<std::uint32_t>(answer.density) << '\n';
+                    }
+                }
+                const auto digest = words.digest();
+                group.add(digest);
+                points += asked;
+                rows.push_back(std::string(name) + "\t" + std::to_string(index) + "\t" + std::to_string(status) + "\t" +
+                               std::to_string(asked) + "\t" + digest);
+            }
+            groups.push_back(group.row(name, points));
+        }
+        compare("plant-clearance-cases.tsv", rows);
+        compare("plant-clearance-groups.tsv", groups);
     }
 
     TEST_CASE("a posed floor has no support yet") {

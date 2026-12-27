@@ -38,6 +38,8 @@ class plant_ground {
     [[nodiscard]] bool indoor(std::string_view space) const { return space_->indoor(space); }
 
   private:
+    friend class plant_clearance;
+
     struct cell {
         plant_cell_corners corners;
         surface_cell data;
@@ -51,6 +53,13 @@ class plant_ground {
         /// Empty without world paint, when the paint of the shape holds.
         std::vector<paint_coverage> paint;
     };
+    /// The cell a world point falls in and the point in cell units, in the released binary32 operations.
+    struct located {
+        std::int64_t column;
+        std::int64_t row;
+        float tx;
+        float tz;
+    };
     struct grid {
         const effective_surface* surface;
         float cell_size;
@@ -58,6 +67,13 @@ class plant_ground {
         std::vector<std::int32_t> index;
         std::vector<cell> rows;
         std::vector<patch> patches;
+
+        [[nodiscard]] located locate(float x, float z) const noexcept;
+        /// The place in the index of a cell that stands, empty without one.
+        [[nodiscard]] std::optional<std::size_t> find(std::int64_t column, std::int64_t row) const noexcept;
+        /// The world centre of a cell, empty where it has no exact value.
+        [[nodiscard]] std::optional<std::pair<float, float>> centre(std::int64_t column,
+                                                                    std::int64_t row) const noexcept;
     };
     struct builder;
 

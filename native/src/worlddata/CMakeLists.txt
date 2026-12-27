@@ -96,6 +96,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/patch_read_water.cpp
     map/patch_write_records.cpp
     map/patch_write_surface.cpp
+    map/plant_clearance.cpp
     map/plant_ground.cpp
     map/plant_normals.cpp
     map/plant_paint.cpp
@@ -364,6 +365,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_geometry.cpp map/exact_interv
     "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_frames.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_plants.cpp" "${PROJECT_SOURCE_DIR}/tests/map_plant_scan_case.cpp"
     "${PROJECT_SOURCE_DIR}/tests/map_plant_ground_case.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/map_plant_clearance_case.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")
@@ -424,6 +426,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_plants.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_plant_scan_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_plant_ground_case.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_plant_clearance_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_row.cpp"
@@ -516,7 +519,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapGround 7 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapSpaces 4 --test-suite=map_spaces)
-    khaoz_add_doctest(worlddata.MapPlants 3 --test-suite=map_plants)
+    khaoz_add_doctest(worlddata.MapPlants 4 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapSupport 1 --test-suite=map_support)
     khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
@@ -535,6 +538,8 @@ if(BUILD_TESTING)
             space-prepared-refusals.tsv space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
             plant-scan-cases.tsv plant-scan-groups.tsv
             plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv
+            plant-clearance-scopes.tsv plant-clearance-cases.tsv
+            plant-clearance-groups.tsv
             space-cold-cases.tsv space-cold-groups.tsv space-cold-scopes.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)

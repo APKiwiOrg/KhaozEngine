@@ -170,6 +170,12 @@ internal sealed class MapPlantGroundCase
         _cellSize, _width, _depth, MapRowDirection.PositiveZ, _seed, _spacing, 1f, 1f, 0f, [new("tuft", 1f)], _allowed,
         _materials, new("legacy-tile", 1, _boundary), _excludeIndoors, false, 0f, _edgeFade, [], [], [], [], _chunks);
 
+    // The same layer with its clearing added, for the scenes of the clearance proof.
+    internal void Clearing(bool indoors, bool solid, float door, float fade, IReadOnlyList<MapFoliageCompatibilityOrdinal> ordinals,
+        IReadOnlyList<MapFoliageClearanceRule> rules, IReadOnlyList<MapFoliageMask> masks) => Layer = new(1, "grass", Layer.Support,
+        _originX, _originZ, _cellSize, _width, _depth, MapRowDirection.PositiveZ, _seed, _spacing, 1f, 1f, 0f, [new("tuft", 1f)],
+        _allowed, _materials, new("legacy-tile", 1, _boundary), indoors, solid, door, fade, ordinals, rules, masks, [], _chunks);
+
     private void ChooseLayer(float side, int acrossSide)
     {
         _acrossSide = acrossSide;

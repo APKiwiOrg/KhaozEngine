@@ -10,7 +10,9 @@ class FpScope;
 using matrix_rows = std::array<std::array<float, 4>, 4>;
 
 struct runtime_math {
+    /// Whether a vector multiply-add rounds once.
     bool fused_steps;
+    /// Whether Matrix4x4.Invert takes its SSE form instead of the cofactor form.
     bool sse_inverse;
 };
 

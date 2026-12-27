@@ -40,4 +40,5 @@ render.Cpu.FoliageShadows
 render.Cpu.GltfAccessors
 render.Cpu.GltfContainer
 render.Cpu.GltfContent
+render.Cpu.GltfDamage
 render.Cpu.GltfDocument

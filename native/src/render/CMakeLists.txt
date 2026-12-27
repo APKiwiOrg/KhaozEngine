@@ -185,6 +185,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_accessors.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_container.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_content.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_damage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_document.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_decals.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_materials.cpp"
@@ -248,6 +249,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfAccessors 8 --test-suite=RenderGltfAccessors)
     khaoz_add_doctest(render.Cpu.GltfContainer 6 --test-suite=RenderGltfContainer)
     khaoz_add_doctest(render.Cpu.GltfContent 9 --test-suite=RenderGltfContent)
+    khaoz_add_doctest(render.Cpu.GltfDamage 3 --test-suite=RenderGltfDamage)
     khaoz_add_doctest(render.Cpu.GltfDocument 6 --test-suite=RenderGltfDocument)
 
     function(khaoz_add_render_driver_tests)

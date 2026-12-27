@@ -514,7 +514,7 @@ public sealed partial class TileFormatParityTests
         manifest.PlaneHeight = doc.PlaneHeight;
         manifest.TileSize = doc.TileSize;
         manifest.NextObjectId = doc.NextObjectId;
-        manifest.CatalogPaths = doc.CatalogPaths;
+        manifest.CatalogPaths = [.. doc.CatalogPaths];
         manifest.Regions = source.KnownRegions.Select(key => new TileWorldManifestRegion
             { Rx = key.Rx, Rz = key.Rz, Hash = doc.UnloadedRegionHashes[key] }).ToList();
         manifest.Markers = source.Markers.Select(name =>

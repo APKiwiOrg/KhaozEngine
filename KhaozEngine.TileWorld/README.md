@@ -353,7 +353,9 @@ geometry whose edge falls outside that same domain, so a rect cannot include `in
 
 `TileWorldDocument` holds the header (`Id`, `DisplayName`, `TileSize` metres per tile, `PlaneCount`,
 `PlaneHeight`, `CatalogPaths`, `NextObjectId`) plus a sparse map of `TileRegion`s. It is mutable, has no undo
-of its own and raises no events: every mutation marks its region `Dirty`, and the caller tracks the rect.
+of its own and raises no events. Document editing methods track `Dirty` and callers track the touched rectangle.
+The header, foliage, clearance, and source marker index each record their own change time. `CatalogPaths`
+is an ordered `TileList<string>`. Use its list methods, or materialise a separate `List<string>` with `ToList()`.
 
 - Regions: `GetRegion`, `GetOrCreateRegion`, `RegionAt`, `RequireRegion`, `RemoveRegion`, `DeleteRegion`,
   `RegionsTouching`.
@@ -362,6 +364,8 @@ of its own and raises no events: every mutation marks its region `Dirty`, and th
   (creating it blind would let the next save overwrite authored terrain), so load that one through
   `TileWorldSource` first. Both carry `TileWorldException.Region`, and `RequireRegion` also carries the
   requested planar `TileX` and `TileZ`.
+  `Regions` enumerates loaded regions in arrival order. A restored or reloaded region arrives last. Removing
+  a region during a walk skips no remaining region. Adding one ends that walk with `InvalidOperationException`.
 - Tiles: `Get`/`Set` pairs for `Underlay`, `Overlay`, `OverlayShape`, `OverlayRotation` and `Settings`, where
   `TileSettings` is `Blocked`, `Indoors`, `Bridge`, `NoDraw`, `FeatherOverlay` and `TileOverlayShape` is `Full`, `DiagonalHalf`,
   `CornerQuarter`, `CornerThreeQuarter`. Reads outside a loaded region answer the default, writes require it.
@@ -514,6 +518,8 @@ only, `EnsureLoaded(coord)`/`EnsureLoaded(rect)` materialise regions on demand h
 `IsLoaded`, `KnownRegions` and `Document` expose the state, and `Unload(coord)` drops a CLEAN region while
 refreshing its known-hash table from that region's current bytes, so a region that was edited and saved is not
 later mistaken for a torn write, and refreshing its marker rows the same way and for the same reason.
+Unloading prepares the hash and marker rows before detaching. It remembers the region's last edit through
+unload and reload. A delete records an edit even when the region was only known by its hash.
 Unsaved changes are refused with `RegionDirty` and the region coordinate in `TileWorldException.Region`.
 `Document.RemoveRegion(coord)` takes that same safe unload path on a source-backed document. Use
 `Document.DeleteRegion(coord)` for permanent deletion: it accepts dirty or unloaded regions and clears the

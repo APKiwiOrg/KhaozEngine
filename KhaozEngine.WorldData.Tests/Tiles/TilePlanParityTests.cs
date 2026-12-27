@@ -187,7 +187,7 @@ public sealed unsafe class TilePlanParityTests
         RegionCoord[] order = [.. scene.Regions.Select(region => new RegionCoord(region.Coord.Rx, region.Coord.Rz))];
         if (!document.Regions.Keys.SequenceEqual(order))
         {
-            // The slot that was freed last is filled first, so this gives a fresh order.
+            // Rebuild the regions in the fixture's arrival order.
             foreach (var key in document.Regions.Keys.Reverse().ToArray()) document.DetachRegion(key);
             foreach (var key in order) document.GetOrCreateRegion(key);
             Assert.Equal(order, document.Regions.Keys);

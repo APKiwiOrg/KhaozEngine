@@ -21,7 +21,6 @@ internal static class TileProductFixture
     internal static void Reorder(this TileWorldDocument document, params RegionCoord[] order)
     {
         var regions = order.ToDictionary(key => key, key => document.GetRegion(key)!);
-        // The slot that was freed last is filled first, so the last region goes first.
         foreach (var key in document.Regions.Keys.Reverse().ToArray()) Assert.True(document.DetachRegion(key));
         foreach (var key in order) document.RestoreRegion(regions[key]);
     }

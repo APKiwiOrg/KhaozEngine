@@ -46,8 +46,8 @@ internal sealed class TileRegionImage
         if (Frozen is not { CanonicalWritable: true, Region: var frozen }) return [];
         var shell = new TileRegion(frozen.Coord, frozen.Planes.Length);
         for (int i = 0; i < shell.Planes.Length; i++) shell.Planes[i] = frozen.Planes[i].Copy();
-        shell.Objects.AddRange(frozen.Objects);
-        shell.Markers.AddRange(frozen.Markers);
+        CopyObjects(frozen, shell);
+        CopyMarkers(frozen, shell);
         return TileRegionFile.WriteCanonical(shell);
     }
 
@@ -69,24 +69,21 @@ internal sealed class TileRegionImage
                 Settings = (mask & 32) != 0 ? plane.Settings?.Copy() : null,
             };
         }
-        if (objects)
-        {
-            copy.Objects.Capacity = region.Objects.Count;
-            foreach (var placed in region.Objects)
-                copy.Objects.Add(placed is null ? null! : new()
-                {
-                    Id = placed.Id, ArchetypeId = placed.ArchetypeId, X = placed.X, Z = placed.Z, Plane = placed.Plane,
-                    Rotation = placed.Rotation, Tags = placed.Tags is { } tags ? [.. tags] : null,
-                });
-        }
-        if (markers)
-            foreach (var marker in region.Markers)
-                copy.Markers.Add(marker is null ? null! : new()
-                {
-                    Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane,
-                    Tags = marker.Tags is { } tags ? [.. tags] : null,
-                });
+        if (objects) CopyObjects(region, copy);
+        if (markers) CopyMarkers(region, copy);
         return new(copy, 0, layers, objects, markers);
+    }
+
+    private static void CopyObjects(TileRegion from, TileRegion to)
+    {
+        to.Objects.EnsureCapacity(from.Objects.Count);
+        foreach (var item in from.Objects) to.Objects.Add(item.Copy());
+    }
+
+    private static void CopyMarkers(TileRegion from, TileRegion to)
+    {
+        to.Markers.EnsureCapacity(from.Markers.Count);
+        foreach (var marker in from.Markers) to.Markers.Add(marker.Copy());
     }
 
     internal bool Matches(TileRegion? region, in TileReadScope scope)
@@ -113,7 +110,6 @@ internal sealed class TileRegionImage
             {
                 var a = old.Objects[i];
                 var b = region.Objects[i];
-                if (a is null || b is null) { if (a != b) return false; continue; }
                 if (a.Id != b.Id || a.ArchetypeId != b.ArchetypeId || a.X != b.X || a.Z != b.Z ||
                     a.Plane != b.Plane || a.Rotation != b.Rotation || !SameTags(a.Tags, b.Tags)) return false;
             }
@@ -125,7 +121,6 @@ internal sealed class TileRegionImage
             {
                 var a = old.Markers[i];
                 var b = region.Markers[i];
-                if (a is null || b is null) { if (a != b) return false; continue; }
                 if (a.Name != b.Name || a.X != b.X || a.Z != b.Z || a.Plane != b.Plane ||
                     !SameTags(a.Tags, b.Tags)) return false;
             }

@@ -392,6 +392,23 @@ reports the change without advancing the region's file edit time. A placed plane
 `TilePlaneData.Trim(planeIndex)` gets, so a plane that moved up does not lose heights that its file has. Above plane 0
 a null height layer derives heights from plane 0, so a trim keeps authored all-zero heights there.
 
+### Objects, markers and tags
+
+`TileRegion.Objects` and `TileRegion.Markers` are ordered `TileList<T>` collections. Each object or marker occupies
+one slot at a time. Remove it before moving it to a different list, or use `Copy()` for a free instance with the
+same values and independent tags. Copies keep the object id or marker name. Give them distinct identifiers
+when using document APIs that require uniqueness. Lists reject null entries and changes from inside their own
+predicates or comparers. Updating an item's fields during a walk leaves that walk open.
+
+The `Tags` property takes a free `TileList<string>` as its own. Assigning an already placed list, a `List<string>`
+or an array copies its items. Mutate the property to edit the placed tags. A replaced tag list stays readable and
+can be assigned elsewhere. Null tag entries stay valid. The prefab types keep their file-oriented tag lists.
+
+The first edit to an object or marker list after it is marked advances its region's change time. Field writes and
+tag edits count, including assigning a field its current value. Assigning the same tag list back or making a
+list operation with no item or order change leaves the clock alone. A load marks both lists. Direct writes leave
+`Dirty` alone. Use the document's editing methods or set `Dirty` before a normal save.
+
 ### Layers
 
 Each layer is a `TileLayer<T>`, whose elements are `short`, `ushort` or `byte`. Any other type throws
@@ -556,6 +573,8 @@ region file and is null for these in-memory attachment, restoration and save che
 | `RegionMissing` | An operation requiring a region that does not exist | `Region`, plus `TileX` and `TileZ` for a tile lookup |
 | `RegionNotLoaded` | An operation requiring a known region that is not loaded | `Region`, plus `TileX` and `TileZ` for a tile lookup |
 | `RegionDirty` | Unloading a region with unsaved changes | `Region` |
+| `ObjectAlreadyPlaced` | Adding an object that occupies another slot or occurs twice in one batch | `ObjectId`, `Region` of its placement or the target region for a duplicate in the batch |
+| `MarkerAlreadyPlaced` | Adding a marker that occupies another slot or occurs twice in one batch | `MarkerName`, `Region` of its placement or the target region for a duplicate in the batch |
 | `PlaneAlreadyPlaced` | Assigning a plane that already occupies another slot | `Region` and `Plane` of its current placement |
 | `LayerAlreadyPlaced` | Assigning a layer that already occupies another slot | `LayerName` of its current slot and, when its plane is attached, `Region` and `Plane` |
 | `ManifestRegionDuplicate` | A repeated region coordinate in `Open` or `OfManifestRegions` | `Region`, plus `SourceName` for `Open` |

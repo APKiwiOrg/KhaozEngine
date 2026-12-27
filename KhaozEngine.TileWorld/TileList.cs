@@ -243,6 +243,12 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     /// <summary>The items as they stand, for a loop of the engine that calls nobody.</summary>
     internal ReadOnlySpan<T> Items => _items.AsSpan(0, _count);
 
+    internal void ReserveForAdd()
+    {
+        ThrowIfCalling();
+        MakeRoom(1);
+    }
+
     /// <summary>A free list with a copy of the items.</summary>
     internal static TileList<T> Of(ReadOnlySpan<T> items) => new() { _items = items.ToArray(), _count = items.Length };
 

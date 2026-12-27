@@ -76,7 +76,7 @@ public static class TileWalkSurfaces
             for (int rx = lo.Rx; rx <= hi.Rx; rx++)
             {
                 if (doc.GetRegion(new RegionCoord(rx, rz)) is not { } region) continue;
-                List<TileObject> objects = region.Objects;
+                TileList<TileObject> objects = region.Objects;
                 for (int i = 0; i < objects.Count; i++)
                 {
                     TileObject o = objects[i];
@@ -135,7 +135,7 @@ public static class TileWalkSurfaces
         foreach (TileRegion region in doc.LoadedRegions)
         {
             if (!ShadowTouchesRegion(region.Coord, tileSize, reachMetres, origin, ray, maxDistance)) continue;
-            List<TileObject> objects = region.Objects;
+            TileList<TileObject> objects = region.Objects;
             for (int i = 0; i < objects.Count; i++)
             {
                 TileObject o = objects[i];

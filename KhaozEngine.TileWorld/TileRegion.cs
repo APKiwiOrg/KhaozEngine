@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace KhaozEngine.TileWorld;
 
@@ -18,10 +17,10 @@ public sealed class TileRegion
     public RegionCoord Coord { get; }
     /// <summary>One entry per plane, lowest first, never null and never resized.</summary>
     public TilePlanes Planes { get; }
-    /// <summary>Objects whose anchor tile falls in this region.</summary>
-    public List<TileObject> Objects { get; } = new();
-    /// <summary>Markers whose tile falls in this region.</summary>
-    public List<TileMarker> Markers { get; } = new();
+    /// <summary>Objects anchored in this region, each held by one list at a time.</summary>
+    public TileList<TileObject> Objects => ObjectRows.List;
+    /// <summary>Markers in this region, each held by one list at a time.</summary>
+    public TileList<TileMarker> Markers => MarkerRows.List;
     /// <summary>Set by the document's editing methods and cleared by a save. Only dirty regions are rewritten.</summary>
     public bool Dirty { get; set; }
 
@@ -34,6 +33,9 @@ public sealed class TileRegion
     /// <summary>The time of the last change that a file has to get. Zero for a region as it was read.</summary>
     internal ulong EditedAt { get; private set; }
 
+    internal TileObjectRows ObjectRows { get; }
+    internal TileMarkerRows MarkerRows { get; }
+
     /// <summary>Builds an empty region with planeCount planes of unallocated layers.</summary>
     public TileRegion(RegionCoord coord, int planeCount)
     {
@@ -42,6 +44,8 @@ public sealed class TileRegion
         _planes = new TilePlaneData[planeCount];
         for (int i = 0; i < planeCount; i++) _planes[i] = new() { Region = this };
         Planes = new(this, _planes);
+        ObjectRows = new(this);
+        MarkerRows = new(this);
     }
 
     /// <summary>The layers of plane p, or <see cref="ArgumentOutOfRangeException"/> when p is out of range.</summary>
@@ -77,8 +81,12 @@ public sealed class TileRegion
         JoinedAt = ChangedAt = world.Tick();
         EditedAt = arrival == TileArrival.Loaded ? 0 : JoinedAt;
         if (arrival == TileArrival.Loaded)
+        {
             foreach (var plane in _planes)
                 plane.MarkLayers();
+            ObjectRows.Mark();
+            MarkerRows.Mark();
+        }
     }
 }
 

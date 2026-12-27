@@ -9,15 +9,9 @@ public sealed partial class TileWorldDocument
     /// <summary>Takes the next free object id and advances the allocator.</summary>
     public long AllocateObjectId() => NextObjectId++;
 
-    /// <summary>Places a new object in the region holding (x, z), which must exist. The destination is checked
-    /// BEFORE an id is taken, so a placement that lands outside the authored world does not burn one.</summary>
-    public TileObject AddObject(string archetypeId, int x, int z, int plane, int rotation, IEnumerable<string>? tags = null)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(archetypeId);
-        RequirePlane(plane);
-        RequireRegion(x, z);
-        return AddObjectWithId(AllocateObjectId(), archetypeId, x, z, plane, rotation, tags);
-    }
+    /// <summary>Places a new object in the region holding (x, z) and advances the id allocator on success.</summary>
+    public TileObject AddObject(string archetypeId, int x, int z, int plane, int rotation, IEnumerable<string>? tags = null) =>
+        AddObjectCore(null, archetypeId, x, z, plane, rotation, tags);
 
     /// <summary>Inserts an object at a GIVEN id, the re-add half of an undoable place or delete: an object has
     /// to come back with the id it left with, or every reference to it (a marker's tag, a quest hook, a saved
@@ -26,13 +20,27 @@ public sealed partial class TileWorldDocument
     /// is never pulled BACK, which is why a redo can re-add the same id safely.</summary>
     /// <exception cref="TileWorldException"><see cref="TileWorldRefusal.ObjectIdDuplicate"/> with
     /// <see cref="TileWorldException.ObjectId"/> when the id is already in use.</exception>
-    internal TileObject AddObjectWithId(long id, string archetypeId, int x, int z, int plane, int rotation, IEnumerable<string>? tags)
+    internal TileObject AddObjectWithId(long id, string archetypeId, int x, int z, int plane, int rotation, IEnumerable<string>? tags) =>
+        AddObjectCore(id, archetypeId, x, z, plane, rotation, tags);
+
+    private TileObject AddObjectCore(long? requestedId, string archetypeId, int x, int z, int plane, int rotation, IEnumerable<string>? tags)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(archetypeId);
         RequirePlane(plane);
-        if (_objectIndex.ContainsKey(id))
-            throw new TileWorldException(TileWorldRefusal.ObjectIdDuplicate, $"object {id} already exists") { ObjectId = id };
+        long id = requestedId ?? NextObjectId;
+        if (requestedId.HasValue) RequireFreeObjectId(id);
         TileRegion region = RequireRegion(x, z);
+        if (!requestedId.HasValue) RequireFreeObjectId(id);
+        TileList<string>? copiedTags = null;
+        if (tags is not null)
+        {
+            copiedTags = new(tags);
+            // The caller's sequence can change the destination or take an id while it runs.
+            RequirePlane(plane);
+            id = requestedId ?? NextObjectId;
+            RequireFreeObjectId(id);
+            region = RequireRegion(x, z);
+        }
         var o = new TileObject
         {
             Id = id,
@@ -41,33 +49,38 @@ public sealed partial class TileWorldDocument
             Z = z,
             Plane = plane,
             Rotation = rotation & 3,
-            Tags = tags is null ? null : tags.ToList(),
+            Tags = copiedTags,
         };
-        region.Objects.Add(o);
-        region.Dirty = true;
-        _objectIndex[o.Id] = region;
+        region.Objects.ReserveForAdd();
+        _objectIndex.EnsureCapacity(checked(_objectIndex.Count + 1));
         if (id >= NextObjectId) NextObjectId = id + 1;
+        region.Objects.Add(o);
+        _objectIndex.Add(id, region);
+        region.Dirty = true;
         return o;
+    }
+
+    private void RequireFreeObjectId(long id)
+    {
+        if (_objectIndex.ContainsKey(id))
+            throw new TileWorldException(TileWorldRefusal.ObjectIdDuplicate, $"object {id} already exists") { ObjectId = id };
     }
 
     /// <summary>The object with this id, or null when no such object is indexed.</summary>
     public TileObject? FindObject(long id)
     {
-        // Indexed loop rather than List.Find with a lambda: the predicate captures id, so the old form allocated
-        // a closure and a delegate on EVERY lookup. Harmless in the editor, and the tile netcode resolves an
-        // interaction target through here on each command and on each reconcile replay of an unacked one.
         if (!_objectIndex.TryGetValue(id, out TileRegion? r)) return null;
-        List<TileObject> objects = r.Objects;
-        for (int i = 0; i < objects.Count; i++)
-            if (objects[i].Id == id) return objects[i];
+        foreach (var item in r.Objects.Items)
+            if (item.Id == id) return item;
         return null;
     }
 
     /// <summary>Deletes the object. False when no such object is indexed.</summary>
     public bool RemoveObject(long id)
     {
-        if (!_objectIndex.Remove(id, out TileRegion? r)) return false;
+        if (!_objectIndex.TryGetValue(id, out TileRegion? r)) return false;
         r.Objects.RemoveAll(o => o.Id == id);
+        _objectIndex.Remove(id);
         r.Dirty = true;
         return true;
     }
@@ -87,15 +100,22 @@ public sealed partial class TileWorldDocument
             ?? throw new TileWorldException(TileWorldRefusal.ObjectIndexStale,
                 $"object {id} is indexed to region {from.Coord} but is not in it, the object index is stale. Call RebuildObjectIndex.")
             { ObjectId = id, Region = from.Coord };
-        o.X = x; o.Z = z; o.Plane = plane;
-        from.Dirty = true;
-        if (!ReferenceEquals(from, to))
+        bool movedRegion = !ReferenceEquals(from, to);
+        if (movedRegion)
         {
+            to.Objects.ReserveForAdd();
             from.Objects.Remove(o);
+        }
+        o.X = x;
+        o.Z = z;
+        o.Plane = plane;
+        if (movedRegion)
+        {
             to.Objects.Add(o);
             to.Dirty = true;
             _objectIndex[id] = to;
         }
+        from.Dirty = true;
     }
 
     /// <summary>Objects whose ANCHOR tile lies in the rect (footprints are the caller's business).</summary>
@@ -125,8 +145,15 @@ public sealed partial class TileWorldDocument
         RequirePlane(plane);
         TileRegion region = RequireRegion(x, z);
         RequireNameFreeInUnloadedRegions(name);
+        var m = new TileMarker { Name = name, X = x, Z = z, Plane = plane, Tags = tags is null ? null : new TileList<string>(tags) };
+        if (tags is not null)
+        {
+            RequirePlane(plane);
+            region = RequireRegion(x, z);
+            RequireNameFreeInUnloadedRegions(name);
+        }
+        region.Markers.ReserveForAdd();
         RemoveMarker(name);
-        var m = new TileMarker { Name = name, X = x, Z = z, Plane = plane, Tags = tags?.ToList() };
         region.Markers.Add(m);
         region.Dirty = true;
         return m;

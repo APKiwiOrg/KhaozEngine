@@ -61,8 +61,8 @@ internal static partial class SaveScripts
             doc.GetRegion(Home)!.Objects[1].Plane = 9;
             (doc.GetRegion(Home)!.Objects[1].X, doc.GetRegion(Home)!.Objects[2].X) = (99, 77);
         });
-        Case("an object that is null", doc => doc.GetRegion(Home)!.Objects.Add(null!), doc => doc.GetRegion(Home)!.Objects.RemoveAt(6), new(Home, "objects[6]"));
-        Case("a marker that is null", doc => doc.GetRegion(Home)!.Markers.Add(null!), doc => doc.GetRegion(Home)!.Markers.RemoveAt(2), new(Home, "markers[2]"));
+        Case("an object that is null", doc => doc.GetRegion(Home)!.Objects.Add(null!), doc => doc.GetRegion(Home)!.Objects.Remove(null!), new(Home, "objects[6]"));
+        Case("a marker that is null", doc => doc.GetRegion(Home)!.Markers.Add(null!), doc => doc.GetRegion(Home)!.Markers.Remove(null!), new(Home, "markers[2]"));
         cases.Add("refused/a plane that is null", c =>
         {
             TileWorldDocument doc = Four();

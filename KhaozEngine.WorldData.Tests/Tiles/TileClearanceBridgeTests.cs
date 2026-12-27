@@ -57,7 +57,7 @@ public sealed class TileClearanceBridgeTests
 
         internal TileWorldCatalogs Catalogs { get; set; } = Load(['s', 'o']);
 
-        internal List<TileObject> Objects => Document.GetRegion(default)!.Objects;
+        internal TileList<TileObject> Objects => Document.GetRegion(default)!.Objects;
 
         internal void Give(string key, string? mesh, string tag) => (Catalogs.Archetypes[key].MeshRef, Catalogs.Archetypes[key].Tags) = (mesh!, [tag]);
 

@@ -6,6 +6,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../managed-shared/*.cs" Link="Shared/%(Filename)%(Extension)" />
+    <Compile Include="../../../../KhaozEngine.Render.Tests/Gpu/WindowSceneGame.cs;../../../../KhaozEngine.Render.Tests/Gpu/WindowSceneContent.cs;../../../../KhaozEngine.Render.Tests/Gpu/WindowPixels.cs" Link="Scene/%(Filename)%(Extension)" />
+    <ProjectReference Include="../../../../KhaozEngine.Game.Render3D/KhaozEngine.Game.Render3D.csproj" />
     <ProjectReference Include="../../../../KhaozEngine.Windowing/KhaozEngine.Windowing.csproj" />
   </ItemGroup>
   <Import Project="../../../../build/StageNativeAssets.targets" />

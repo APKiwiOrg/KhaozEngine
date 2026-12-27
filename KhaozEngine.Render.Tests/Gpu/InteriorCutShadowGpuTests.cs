@@ -83,6 +83,7 @@ public sealed class InteriorCutShadowGpuTests(InteriorCutShadowGpuTests.Stage st
         MeshHandle _floor, _box;
         TemporalFixture Fixture => _fixture ??= Create();
 
+        // Native answers the cascade fit only from the uploads it keeps.
         TemporalFixture Create() => new(W, H, scene =>
         {
             scene.Post.Starfield = false;
@@ -101,7 +102,7 @@ public sealed class InteriorCutShadowGpuTests(InteriorCutShadowGpuTests.Stage st
             scene.Camera.Frame(Vector3.Zero, new Vector3(10, 2, 10), margin: 1);
             _floor = scene.LoadMesh(MeshPrimitives.Tile(20f, .1f));
             _box = scene.LoadMesh(MeshPrimitives.Box(1));
-        });
+        }, device: null, keepNativeUploads: true);
 
         internal byte[] Frame(bool point, InteriorHeightField? field, bool optIn, bool draw = true)
         {

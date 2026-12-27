@@ -39,6 +39,15 @@ add_library(khaoz_native_worlddata_objects OBJECT
     json/json_writer.cpp
     json/token_reader.cpp
     json/utf16_text.cpp
+    map/exact_affine.cpp
+    map/exact_geometry.cpp
+    map/exact_interval.cpp
+    map/exact_value.cpp
+    map/wide_integer.cpp
+    map/wide_magnitude.cpp
+    map/wide_rational.cpp
+    map/wide_rational_float.cpp
+    map/wide_rational_ops.cpp
     store/change_set.cpp
     store/document.cpp
     store/product_cache.cpp
@@ -145,7 +154,9 @@ else()
     set(worlddata_fp_environment_options -frounding-math)
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
-set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
+set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
+    map/wide_rational_float.cpp
+    "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_boxes_abi.cpp"
@@ -298,6 +309,13 @@ target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_hacl>)
 
 if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
+        "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_wide_numbers.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_wide_cases.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_wide_evaluate.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_number_cases.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_number_scalar.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_number_affine.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worldstore.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worldmath.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp"
@@ -377,6 +395,13 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 26 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
+    khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
+    khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
+    set_tests_properties(worlddata.MapNumbers worlddata.MapWideNumbers PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
     khaoz_add_doctest(worlddata.TilesCodecs 10 --test-suite=tiles_codecs)
     khaoz_add_doctest(worlddata.TilesRows 2 --test-suite=tiles_rows)
     file(GLOB_RECURSE tiles_fixtures CONFIGURE_DEPENDS

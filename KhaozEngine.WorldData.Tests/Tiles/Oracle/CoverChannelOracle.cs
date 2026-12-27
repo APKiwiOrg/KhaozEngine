@@ -179,8 +179,8 @@ internal static class CoverChannelOracle
             Held(new(1048576.5f, -12.25f, -2097152f), new(0.2f, 1f, 0.3f), 0.5f, 3.7f, 0xbe5bbdfb, 0xbdb80618, 0x3ee299be, 0xbee226c8, 0x3e13482d,
                 0xbe3d678d),
             Held(new(1152f, 0.75f, -51.875f), new(1f, 0.01f, 0.5f), 2f, 1.1f, 0x3ec86c20, 0x3fe423d5, 0xbf518c47, 0x3f4debac, 0xbf683b5e, 0xbfcb9929),
-            Held(behind, slope, 1.5f, 1129 * picked * MathF.Tau, 0x3f2bdb54, 0x39a2408c, 0x3fabb2c4, 0xbf95dca7, 0xbf3b5f6f, 0x3f160b1f),
-            Held(behind, slope, 1.5f, 5336 * picked * MathF.Tau, 0x3f2c542a, 0x3abfb695, 0x3fab9473, 0xbf95b9f2, 0xbf3b5f57, 0x3f169595),
+            Held(behind, slope, 1.5f, 1129 * picked * MathF.Tau, 0x3f2bdb55, 0x39a2408c, 0x3fabb2c5, 0xbf95dca8, 0xbf3b5f70, 0x3f160b20),
+            Held(behind, slope, 1.5f, 5336 * picked * MathF.Tau, 0x3f2c542b, 0x3abfb695, 0x3fab9474, 0xbf95b9f3, 0xbf3b5f58, 0x3f169595),
         ];
         return TileOracleInput.Cover(step, Payload(TransformCover, rows, new uint[0]));
     }
@@ -333,19 +333,14 @@ internal static class CoverChannelOracle
     {
         Turned[] rows = ReadTurned(input);
         var answers = new Channel[rows.Length];
-        for (int i = 0; i < answers.Length; i++) answers[i] = Matrix(rows[i], rows[i].Matrix);
+        for (int i = 0; i < answers.Length; i++) answers[i] = Matrix(rows[i].Matrix);
         return answers;
     }
 
-    /// <summary>The elements that no sine reaches in full, and for the others whether they are within three steps of the held ones. The native replay allows one, so both sides are at most four apart.</summary>
-    internal static Channel Matrix(Turned row, float[] matrix)
+    internal static Channel Matrix(float[] matrix)
     {
-        float step = GroundRayOracle.After(row.Plant.Scale) - row.Plant.Scale;
         var fields = new TileRow[matrix.Length];
-        for (int i = 0; i < fields.Length; i++)
-            fields[i] = i % MatrixSide != 3 && (i / MatrixSide == 0 || i / MatrixSide == 2)
-                ? new((uint)(60 + i), TileFieldType.U8, MathF.Abs(matrix[i] - row.Matrix[i]) <= 3f * step ? 1u : 0u)
-                : TileRow.Float((uint)(60 + i), matrix[i]);
+        for (int i = 0; i < fields.Length; i++) fields[i] = TileRow.Float((uint)(60 + i), matrix[i]);
         return Alone(fields);
     }
 

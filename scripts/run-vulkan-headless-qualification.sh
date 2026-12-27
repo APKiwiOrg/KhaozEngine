@@ -14,7 +14,7 @@ reference=${VULKAN_GOLDEN_REFERENCE:?A hosted Vulkan run requires a managed refe
 if [[ "${RUNNER_OS:-}" == Windows ]]; then
     workspace=$(cygpath -am "$workspace")
 fi
-export KE_GPU_TESTS=1 KE_GRAPHICS_BACKEND=vulkan-native KE_VULKAN_DEVICE=llvmpipe KE_VULKAN_REQUIRED=1
+export KE_GPU_TESTS=1 KE_RENDERER=managed KE_GRAPHICS_BACKEND=vulkan-native KE_VULKAN_DEVICE=llvmpipe KE_VULKAN_REQUIRED=1
 export KE_VULKAN_VALIDATION=strict
 unset KE_UPDATE_GOLDENS KE_VULKAN_GOLDEN_REFERENCE KE_VULKAN_GOLDEN_RECORD
 

@@ -1,6 +1,6 @@
 """Systems, stages, test selections and admission rules of the C++ Vulkan run on a real NVIDIA driver."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 import subprocess
 
@@ -71,6 +71,22 @@ class Run:
     group: str = ""
     # A run of what no other stage selects takes the facts that match this pattern.
     rest: str = ""
+    # The classes that the first process of a split run takes. Without it the classes are dealt out evenly.
+    first: str = ""
+    # The workflow step that starts it, if that is not the one of its stage.
+    step: str = ""
+    # Whether the loader unloads the driver with the last instance, as it does for a game.
+    unloads: bool = False
+    # Whether each crash has to show, also one after the last result, so it leaves the native stack of the process.
+    dumps: bool = False
+    # Whether a pass is worth nothing without it.
+    required: bool = False
+    # Whether its devices start with the pipelines that earlier ones of its provider saved, as a game's next start does.
+    cached: bool = False
+
+    @property
+    def started_by(self):
+        return self.step or self.stage
 
 
 def any_of(*names):
@@ -112,8 +128,14 @@ CONTRACTS = ("Category=Native&VulkanFixture!=Required&VulkanFixture!=Window"
              "&FullyQualifiedName!~PinnedStartupReportsLibraryAndDriverRefusals")
 
 STAGES = "adapter", "rings", "compute", "passes", "goldens", "window", "temporal", "recheck"
+# Contract tests that the verdict names by themselves.
+NAMED = "PipelineCacheStartsTheNextDeviceWarm", "PipelineCacheReplacesAFileFromElsewhere"
 # Results that the verdict names by themselves, with the issue a failure belongs to while the commit still has it.
 WATCHED = {"ShadowParity_FlagOnVsOff": "#2270"}
+# The reason to stop a Windows machine on which the install of the graphics driver failed or took too long.
+DRIVER_MISSING = "GRAPHICS_DRIVER_MISSING"
+# The reason to stop a machine on which the validation layer does not load. Most of what a pass has to finish needs it.
+LAYER_MISSING = "VALIDATION_LAYER_MISSING"
 # How a run ends that got through its whole selection.
 COMPLETE = "finished", "passed"
 # How a window learns that a present is over: from a fence, or by waiting until the present queue is idle.
@@ -126,10 +148,60 @@ ROUTES = {
     (REHEARSAL, "linux"): {"archive": IDLE, "machine": IDLE},
     (REHEARSAL, "windows"): {"machine": FENCE},
 }
-# Short, and a fault here moves every later picture. So a clock that runs out never reaches them.
+# The render passes that players see most, each at the settings its test sets: models with shadows and lights, then
+# terrain, water, tiles and sky, then sprites, text, widgets, particles and trails.
+SCENE_PASSES = (r"\.(Render3D(Skinned\w*|GpuSkinning|Preview)|GpuSkinningRepro|SkinnedLimb|SkinnedFrustumCulling|ShadowContact|"
+                r"LowSunShadow|ShadowCascadeCull|CascadeHandoffBlend|CascadeStoreIntent|BlobShadowReceiver|MsaaScene|MsaaPostFxaa|"
+                r"MsaaResolveTarget|Bloom|Fxaa|AmbientOcclusion|PointLight|RenderScale)(Gpu|Golden)Tests$")
+WORLD_PASSES = (r"\.(TexturedTerrainRender|SplatTerrain|SplatTerrainDistance|TerrainFarTier|TerrainShadowCasting|SplatRender|"
+                r"PropBlobShadow|Foliage|PropLodCrossfade|PropHlodCluster|TileGroundMaterial|TileOverlayFeather|"
+                r"TileWorldSnapshotDrawFrame|TileWorldPropHlod|WaterFlatPlane|WaterShore|WaterQueue|AtmosphereHorizon|"
+                r"AtmosphereFogHorizon|WorldLook|Starfield)(Gpu|Golden)?Tests$")
+SCREEN_PASSES = (r"\.(SpriteBatch\w*|ButtonLabelScale|ButtonStateTint|HudTextBaseline|PopupPanelBorder|TabBar\w*|TextFieldClip|"
+                 r"TooltipOpacity|RadialMenu|SlotGridContent|DrawStringScale|WidgetTextScaleForward|BootScreenVisual|"
+                 r"FlipbookParticle|TexturedBillboard|ParticleSceneExtensions|Vfx|GroundDecalBatch)(Gpu|Golden)?Tests$")
+ORDINARY_GOLDENS = (r"\.(GoldenSnapshot(ShaderTrace)?|GoldenTileWorld|AtmosphereSky|CascadeShadow|SplatTerrainGrid)"
+                    r"(Gpu|Golden)?Tests$")
+# Draws a golden scene again to list its shaders, and compares it with the picture of that scene.
+TRACE = "GoldenSnapshotShaderTraceTests.Golden3D_TexturedMeshUsesOnlyBundledShaders"
+TRACED = "GoldenSnapshotTests.Golden3D_TexturedMesh"
+# A shadowed skinned model, so a graphics pipeline for each of its passes.
+CACHED = ".Render3DSkinnedGpuTests."
+CACHE_STARTS = "cold", "warm"
+# A fault here moves every later picture.
 MOTION_PASSES = "MotionTarget|FarFromOrigin"
 # The passes that store, discard and reload depth run before the other ones.
 DEPTH_PASSES = "Shadow|Skin|Cull|Lod|Crossfade|Cascade|Caster|Attachment|Msaa|Depth"
+
+
+PIPELINE_READ = "vkGetPipelineExecutablePropertiesKHR/count-before"
+OWNER_TEST, SUBMIT_LOSS = "CompilerOwnerPrecedesCallerChecks", "ASubmitLossIsQuietAndEveryLaterReadReportsItLikeTheControl"
+# Loses the device of one backend while no other one is in the process, so a crash names its backend.
+LOST_ALONE = "ALostDeviceClosesWithItsPipelineAndNoOtherBackend"
+# The fixture cases that close a managed device without a window after a simulated loss. Its instance goes before the
+# device then, which can end the process, so each one gets a process of its own.
+LOSSES = {
+    "faulted": ("faulted", False, None), "faulted-disposed": ("faulted-disposed", False, None),
+    "faulted-read-start": ("faulted", True, "read-start"), "faulted-count": ("faulted", True, PIPELINE_READ),
+    "fault-at-start": ("fault-at-start", True, PIPELINE_READ),
+}
+
+
+def owner_case(state, supported, throw_at):
+    thrown = f'"{throw_at}"' if throw_at else "null"
+    return f'FullyQualifiedName~.{OWNER_TEST}&DisplayName~state: "{state}", supported: {supported}, throwAt: {thrown}'
+
+
+def loss_runs():
+    selections = {name: owner_case(*case) for name, case in LOSSES.items()}
+    selections["submit"] = f"FullyQualifiedName~.{SUBMIT_LOSS}"
+    for backend in ("cpp", "managed"):
+        selections[f"alone-{backend}"] = f'FullyQualifiedName~.{LOST_ALONE}&DisplayName~backend: "{backend}"'
+    shared = Run("rings", "", 3, assembly=CANDIDATE, validation="1", loader="fixture", systems=("linux",), group="loss",
+                 step="passes", unloads=True, dumps=True, required=True)
+    yield from (replace(shared, name=f"loss-{name}", selection=selection) for name, selection in selections.items())
+    # The same case with the driver kept, because the crash can come from the unload.
+    yield replace(shared, name="loss-faulted-count-kept", selection=selections["faulted-count"], unloads=False)
 
 
 def runs(golden_filter):
@@ -138,30 +210,47 @@ def runs(golden_filter):
     return (
         Run("adapter", "report", 3, selection="FullyQualifiedName~GpuCapabilitiesDiagTests.LiveDeviceReportsName",
             validation="strict"),
-        Run("rings", "render", 3, selection=f"({RINGS}|FullyQualifiedName~.Candidate)&FullyQualifiedName!~.Compute"
-            f"&{none_of(*NOT_A_CPP_TEST)}&{ORDINARY}", validation="strict"),
-        Run("rings", "contracts", 3, assembly=CANDIDATE, selection=CONTRACTS, validation="strict"),
-        # The fixture that holds submits and waits is built for POSIX only.
-        Run("rings", "fixture", 2, assembly=CANDIDATE, selection="Category=Native&VulkanFixture=Required",
-            validation="1", loader="fixture", systems=linux),
-        # The native renderer's own fault tests stay with the renderer.
+        # What a pass has to finish, with the time it takes when each device has to start the GPU, and a margin. A run that
+        # needs less leaves the rest to the next one. The steps and their limits are the workflow's, so a run can sit in a
+        # step that carries the name of another stage.
+        Run("rings", "contracts", 9, assembly=CANDIDATE, selection=CONTRACTS, validation="strict", required=True),
+        Run("window", "smoke", 3, kind="window", validation="sync", step="rings", required=True),
+        Run("cache", "pipelines", 2, kind="cache", selection=f"{any_of(CACHED)}&{ORDINARY}", step="rings",
+            required=True),
+        # The native renderer's own fault tests stay with the renderer. These few need seconds and leave
+        # their minute to the memory runs, which print nothing if they are cut off.
         Run("rings", "render-fixture", 1, selection="VulkanFixture=Required&FullyQualifiedName!~.Native",
-            validation="1", loader="fixture", systems=linux),
-        Run("rings", "native", 3, kind="native"),
-        Run("compute", "render", 4, selection=f"{COMPUTE}&{FACTS}&{ORDINARY}", validation="strict"),
-        Run("passes", "watched", 1, selection=f"{any_of(*(f'.{name}' for name in WATCHED))}&{ORDINARY}", validation="sync"),
+            validation="1", loader="fixture", systems=linux, step="compute", required=True),
         # Alone in a process, so nothing else moves its count of bytes.
-        Run("passes", "memory", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}"),
-        Run("passes", "memory-managed", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}", provider="control"),
-        Run("passes", "motion", 2, validation="sync", rest=MOTION_PASSES),
-        Run("passes", "depth", 8, validation="sync", parts=2, rest=DEPTH_PASSES),
-        Run("passes", "others", 9, validation="sync", parts=3, rest="."),
+        Run("passes", "memory", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}", step="compute", required=True),
+        Run("passes", "memory-managed", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}", provider="control", step="compute",
+            required=True),
+        Run("compute", "render", 3, selection=f"{COMPUTE}&{FACTS}&{ORDINARY}", validation="strict", step="passes",
+            required=True),
+        Run("rings", "render", 5, selection=f"({RINGS}|FullyQualifiedName~.Candidate)&FullyQualifiedName!~.Compute"
+            f"&{none_of(*NOT_A_CPP_TEST)}&{ORDINARY}", validation="strict", step="passes", required=True),
+        Run("rings", "native", 6, kind="native", step="passes", required=True),
+        # The fixture that holds submits and waits is built for POSIX only.
+        Run("rings", "fixture", 6, assembly=CANDIDATE, selection="Category=Native&VulkanFixture=Required"
+            f'&{none_of(f".{SUBMIT_LOSS}", f".{LOST_ALONE}")}&(FullyQualifiedName!~.{OWNER_TEST}|DisplayName!~state: "fault)',
+            validation="1", loader="fixture", systems=linux, step="passes", required=True),
+        *loss_runs(),
+        # The sample starts with what players see most.
+        Run("passes", "scene", 2, validation="sync", rest=SCENE_PASSES, cached=True),
+        Run("passes", "world", 2, validation="sync", rest=WORLD_PASSES, cached=True),
+        Run("passes", "screen", 1, validation="sync", rest=SCREEN_PASSES, cached=True),
         # The managed backend draws the reference on this very GPU, so a driver difference cancels out.
-        Run("goldens", "reference", 5, selection=f"{golden_filter}&{ORDINARY}", provider="control", golden="record", parts=2),
-        Run("goldens", "compare", 5, selection=f"{golden_filter}&{ORDINARY}", golden="compare", parts=2),
-        Run("window", "smoke", 4, kind="window", validation="sync"),
+        Run("goldens", "reference", 6, selection=f"{golden_filter}&{ORDINARY}", provider="control", golden="record", parts=2,
+            first=ORDINARY_GOLDENS, cached=True),
+        Run("goldens", "compare", 6, selection=f"({golden_filter}|{any_of(f'.{TRACE}')})&{ORDINARY}", golden="compare",
+            parts=2, first=ORDINARY_GOLDENS, cached=True),
+        Run("passes", "motion", 4, validation="sync", rest=MOTION_PASSES, step="window", cached=True),
+        Run("passes", "depth", 5, validation="sync", parts=2, rest=DEPTH_PASSES, step="temporal", cached=True),
+        # A Windows T4 costs about six times as much a minute, so what follows runs in the Linux pass only.
+        Run("passes", "others", 6, validation="sync", parts=3, rest=".", systems=linux, step="temporal", cached=True),
         # Last of the tests, so it is what gives way when the minutes run out.
-        Run("temporal", "core", 15, selection=f"{TEMPORAL}&{none_of(MEMORY, *SWEEPS)}", parts=4),
+        Run("temporal", "core", 5, selection=f"{TEMPORAL}&{none_of(MEMORY, *SWEEPS)}", parts=4, systems=linux,
+            cached=True),
         Run("recheck", "managed", 5, kind="recheck", provider="control"),
     )
 
@@ -187,13 +276,26 @@ def open_issues(checkout):
     return ["#2270"] if shadow_pass and "UploadSkinnedShadowSlots(" in shadow_pass[0] else []
 
 
+def elsewhere(system, golden_filter=""):
+    """The render tests that a pass on this system leaves to the other one."""
+    return [run for run in runs(golden_filter) if system not in run.systems
+            and (run.kind, run.assembly, run.loader) == ("tests", RENDER, "audit")]
+
+
+def required(system):
+    """What a pass on this system has to finish, read from the tested commit and not from what the archive holds."""
+    return [f"{run.stage}/{run.name}" for run in runs("") if run.required and system in run.systems]
+
+
 def windows(system):
     """The windows of the C++ backend: both hosts, once for each Vulkan loader."""
     return tuple(f"cpp-{host}-{loader}" for loader in ROUTES[HARDWARE, system] for host in ("silk", "sdl"))
 
 
-def stage_minutes(stage, golden_filter=""):
-    return sum(run.minutes for run in runs(golden_filter) if run.stage == stage)
+def step_minutes(step, golden_filter=""):
+    # The processes of a group share its minutes.
+    return sum({(run.stage, run.group or run.name): run.minutes for run in runs(golden_filter)
+                if run.started_by == step}.values())
 
 
 class AdmissionRefusal(ValueError):

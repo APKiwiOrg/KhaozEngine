@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 from native_build_recipe import read_recipe, worldmath_llvm_identity
@@ -13,6 +14,8 @@ from native_isa import audit_target_flags
 from native_source import NATIVE, committed_files, export_snapshot, source_identity, verify_contents
 from native_stage import LIBRARIES, domain_set, sha256
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_notice_inputs
+
+PRECOMPILED_HEADERS = re.compile(r"^KHAOZ_NATIVE_PRECOMPILED_HEADERS:\w+=(?!(?:0|OFF|NO|FALSE|N)?$)", re.M | re.I)
 
 
 def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake", ninja=None, archive_cache=None):
@@ -37,6 +40,8 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
         configure.extend([f"-DKHAOZ_NATIVE_CORE_MATH_CLANG_CL:FILEPATH={clang_cl.as_posix()}",
                           f"-DKHAOZ_NATIVE_CORE_MATH_BUILTINS:FILEPATH={builtins.as_posix()}"])
     subprocess.run(configure, cwd=snapshot, check=True)
+    if PRECOMPILED_HEADERS.search((build / "CMakeCache.txt").read_text(encoding="utf-8")):
+        raise ValueError(f"Preset {preset} builds with precompiled headers, which can hide a missing include")
     commands = shipping_compile_commands(build, worldmath_subbuild=worldmath_subbuild)
     for command in commands:
         translation_unit = (Path(command["directory"]) / command["file"]).resolve()
@@ -50,7 +55,7 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
     database = build / COMPILE_EVIDENCE
     database.write_text(json.dumps(commands, indent=2) + "\n", encoding="utf-8")
     receipt = {
-        "rid": rid, "source": source, "domains": domains, "target_flags": flags,
+        "rid": rid, "preset": preset, "source": source, "domains": domains, "target_flags": flags,
         "compile_database_sha256": sha256(database),
         "build_library_sha256": sha256(build / LIBRARIES[rid]),
         "notice_inputs": shipping_notice_inputs(build, snapshot, commands),

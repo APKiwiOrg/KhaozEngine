@@ -60,6 +60,7 @@ class staged_asset_store {
     [[nodiscard]] staged_asset& complete(resource_token token, khaoz_assets_kind kind);
     // Refuses a texture or an array that still waits for texels or for its smaller levels.
     void require_finished(resource_token texture) const;
+    [[nodiscard]] bool pending(resource_token token) const noexcept { return assets_.contains(token); }
     void forget(resource_token token) noexcept { assets_.erase(token); }
     // False for a token that names no staged asset.
     bool release(resource_token token);

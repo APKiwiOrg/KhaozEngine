@@ -189,7 +189,7 @@ public static class MapPlacementShapes
     /// platform's float sine and cosine.</summary>
     internal static Quaternion YawOrientation(float yaw)
     {
-        (double sin, double cos) = Math.SinCos(yaw * 0.5d);
+        (double sin, double cos) = MapYawMath.SinCos(yaw * 0.5d);
         return new Quaternion(0f, (float)sin, 0f, (float)cos);
     }
 

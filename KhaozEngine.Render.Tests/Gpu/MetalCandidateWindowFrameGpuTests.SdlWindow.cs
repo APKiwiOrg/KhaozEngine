@@ -18,12 +18,10 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed partial class MetalCandidateWindowFrameGpuTests
 {
     [MetalWindowFixtureFact]
-    [Trait("Category", "MetalWindowQualification")]
     public Task SdlAppWindowResizeForwardsTheFramebufferExtent()
         => Run("appwindow-resize-sdl", MetalWindowFixtureFactAttribute.Fixture, sdlHost: true);
 
     [MetalWindowFixtureFact]
-    [Trait("Category", "MetalWindowQualification")]
     public Task SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes()
         => Run("appwindow-close-sdl", MetalWindowFixtureFactAttribute.Fixture, sdlHost: true);
 

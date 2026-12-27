@@ -655,7 +655,7 @@ public sealed class PointShadowReconfigureTests
             // request's cascade half from allocating beside the point half.
             Settings = new ShadowSettings { Mode = ShadowMode.Off };
             Logger = new RecordingLogger();
-            Scene = new Scene3D(Device, _target.Outputs, Settings, Logger);
+            Scene = new Scene3D(Device, _target.Outputs, Settings, Logger, renderer: RendererKind.Managed);
             _mesh = Scene.LoadMesh(MeshPrimitives.Box(1f));
         }
 

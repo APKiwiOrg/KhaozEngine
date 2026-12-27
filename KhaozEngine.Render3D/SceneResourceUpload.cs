@@ -174,6 +174,7 @@ public sealed class SceneResourceUpload : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (allowance < 0) throw new ArgumentOutOfRangeException(nameof(allowance));
         if (_published || _submitted) return 0;
+        _scene.RequireUploadOwnerThread();
         long copied = 0;
         try
         {
@@ -244,6 +245,7 @@ public sealed class SceneResourceUpload : IDisposable
     internal void Retire()
     {
         if (_retiring) return;
+        _scene.RequireUploadOwnerThread();
         _retiring = true; _disposed = true;
         _reservation.Retiring();
         // Mesh and foliage entries borrow this upload's buffers. Remove their visibility before retiring the

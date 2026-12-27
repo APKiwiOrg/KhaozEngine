@@ -15,8 +15,8 @@ class point_shadow_pass final : public recording_pass {
   public:
     point_shadow_pass(const p1_frame_upload& buffers, const skin_uploads& skins, const interior_cut_pass& interiors,
                       const foliage_upload& foliage)
-        : recording_pass(recording_slot::before_opaque), buffers_(buffers), interiors_(interiors), foliage_(foliage),
-          skins_(skins) {}
+        : recording_pass(recording_slot::before_opaque, timing_group::model), buffers_(buffers), interiors_(interiors),
+          foliage_(foliage), skins_(skins) {}
 
     pass_access access(const pass_context&) const override { return {.writes = point_shadow_target}; }
     void prepare(pass_context& context) override;

@@ -22,7 +22,8 @@ struct water_neutral_resources {
 
 class water_pass final : public recording_pass {
   public:
-    explicit water_pass(const water_ocean_pass& ocean) : recording_pass(recording_slot::after_opaque), ocean_(ocean) {}
+    explicit water_pass(const water_ocean_pass& ocean)
+        : recording_pass(recording_slot::after_opaque, timing_group::transparents), ocean_(ocean) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

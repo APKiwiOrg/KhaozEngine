@@ -2124,15 +2124,16 @@ RENDERER_CONTRACT_CASES = (
            "reason: 40, status: 1, expected: RecordedDiagnosticsKind, kind: 0, hasByteCounts: False",
            "reason: 41, status: 6, expected: RecordedDiagnosticsCapacity, kind: 101, hasByteCounts: True",
            "reason: 42, status: 1, expected: FrameNotRecorded, kind: 0, hasByteCounts: False")
-    | rows("Render3D.SceneRendererSelectionTests.ManagedSelectionRecordsAManagedFrame",
-           'environment: "MaNaGeD", option: null, defaultRenderer: Native',
-           'environment: "native", option: Managed, defaultRenderer: Native',
-           'environment: "unknown", option: null, defaultRenderer: Native',
-           "environment: null, option: null, defaultRenderer: Managed",
-           "environment: null, option: null, defaultRenderer: Native")
-    | rows("Render3D.SceneRendererSelectionTests.NativeDeviceUsesTheDefaultUnlessEnvironmentOverridesIt",
-           'environment: "MaNaGeD", expected: Managed', 'environment: "unknown", expected: Native',
-           "environment: null, expected: Native")
+    | rows("Render3D.SceneRendererSelectionTests.ADeviceWithoutANativeTokenRecordsAManagedFrame",
+           'environment: "MaNaGeD", option: null', 'environment: "native", option: Managed',
+           'environment: "unknown", option: null', "environment: null, option: Managed",
+           "environment: null, option: null")
+    | rows("Render3D.SceneRendererSelectionTests.ADeviceWithANativeTokenTakesTheNativeRendererUnlessAskedForManaged",
+           'environment: "MaNaGeD", option: null, expected: Managed',
+           'environment: "native", option: Managed, expected: Managed',
+           'environment: "unknown", option: null, expected: Native',
+           "environment: null, option: Managed, expected: Managed",
+           "environment: null, option: null, expected: Native")
     | rows("Render3D.SceneRendererSelectionTests.NativeSelectionRefusesAManagedProvider",
            'environment: "NaTiVe", option: null', 'environment: "managed", option: Native')
     | {"KhaozEngine.Tests." + name for name in (

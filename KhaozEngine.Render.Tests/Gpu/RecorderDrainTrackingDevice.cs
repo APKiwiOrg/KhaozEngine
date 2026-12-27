@@ -18,7 +18,7 @@ internal sealed class RecorderDrainTrackingDevice(CppMetalDevice inner) : IGpuDe
     public bool SwapchainCopySourceRequested { get => Capture.SwapchainCopySourceRequested; set => Capture.SwapchainCopySourceRequested = value; }
     public bool SwapchainCopySupported => Capture.SwapchainCopySupported;
     public bool SwapchainCopyable => Capture.SwapchainCopyable;
-    IGpuSwapchainCapture Capture => inner;
+    IGpuSwapchainCapture Capture => (IGpuSwapchainCapture)inner;
 
     public void WaitForIdle()
     {

@@ -119,9 +119,10 @@ class trace_differences {
         if (!expected_.is_open())
             return;
         REQUIRE(static_cast<bool>(std::getline(expected_, expected_row_)));
-        if (expected_row_ == row || ++counts_[group] > 40)
+        if (expected_row_ == row)
             return;
 
+        ++counts_[group];
         differences_ << group << '\t' << expected_row_ << '\t' << row.substr(row.find('\t') + 1) << '\t';
         constexpr std::string_view hex = "0123456789abcdef";
         for (const auto byte : input.bytes) {

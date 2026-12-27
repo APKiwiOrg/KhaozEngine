@@ -42,6 +42,8 @@ class token_reader {
     [[nodiscard]] bool escaped() const { return escaped_; }
     [[nodiscard]] text_fault fault() const { return fault_; }
     [[nodiscard]] std::size_t depth() const { return depth_; }
+    /// The byte offset where the reader stands, or where it refused the input.
+    [[nodiscard]] std::size_t position() const { return pos_; }
 
     token read();
 

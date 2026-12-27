@@ -15,4 +15,6 @@ void fail_allocation_after(std::size_t count) noexcept;
 
 [[nodiscard]] bool allocation_failure_pending() noexcept;
 
+void cancel_allocation_failure() noexcept;
+
 } // namespace khaoz::test

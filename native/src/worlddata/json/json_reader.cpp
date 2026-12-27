@@ -3,6 +3,8 @@
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
+#include <cstring>
+#include <new>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -39,12 +41,29 @@ char ascii_lower(char value) noexcept {
     return value >= 'A' && value <= 'Z' ? static_cast<char>(value + ('a' - 'A')) : value;
 }
 
+// yyjson takes its memory from operator new, so a failed allocation is told apart and a test can count it.
+void* tree_allocate(void*, std::size_t size) noexcept { return ::operator new(size, std::nothrow); }
+
+void tree_release(void*, void* memory) noexcept { ::operator delete(memory); }
+
+void* tree_reallocate(void*, void* memory, std::size_t old_size, std::size_t size) noexcept {
+    void* grown = ::operator new(size, std::nothrow);
+    if (grown != nullptr) {
+        std::memcpy(grown, memory, std::min(old_size, size));
+        ::operator delete(memory);
+    }
+    return grown;
+}
+
+constexpr yyjson_alc tree_memory{tree_allocate, tree_reallocate, tree_release, nullptr};
+
 } // namespace
 
 struct text_marks {
     struct mark {
         const char* start;
         text_fault fault;
+        std::string_view raw;
     };
 
     // In-situ yyjson strings start at their original byte offsets, even when two spans have identical text.
@@ -56,12 +75,12 @@ struct text_marks {
         const auto raw = tokens.text();
         auto* start = buffer.data() + (raw.data() - source.data());
         std::fill_n(start, raw.size(), '_');
-        invalid.push_back({start, tokens.fault()});
+        invalid.push_back({start, tokens.fault(), raw});
     }
 
-    [[nodiscard]] text_fault lookup(const char* start) const noexcept {
+    [[nodiscard]] const mark* lookup(const char* start) const noexcept {
         const auto it = std::ranges::lower_bound(invalid, start, {}, &mark::start);
-        return it != invalid.end() && it->start == start ? it->fault : text_fault::none;
+        return it != invalid.end() && it->start == start ? &*it : nullptr;
     }
 
     std::string buffer;
@@ -129,7 +148,14 @@ std::size_t node::size() const noexcept { return yyjson_arr_size(value_) + yyjso
 
 text_fault node::fault() const noexcept {
     const auto* text = yyjson_get_str(value_);
-    return marks_ && text ? marks_->lookup(text) : text_fault::none;
+    const auto* mark = marks_ && text ? marks_->lookup(text) : nullptr;
+    return mark ? mark->fault : text_fault::none;
+}
+
+std::string_view node::faulty_raw_text() const noexcept {
+    const auto* text = yyjson_get_str(value_);
+    const auto* mark = marks_ && text ? marks_->lookup(text) : nullptr;
+    return mark ? mark->raw : std::string_view{};
 }
 
 std::string_view node::string() const {
@@ -170,11 +196,17 @@ bool reader::read(std::string_view text, const std::function<void(const fp::FpSc
     auto flags = YYJSON_READ_NUMBER_AS_RAW;
     if (!options.strict)
         flags |= YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS;
+    // Without the in-situ flag yyjson only reads the buffer.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    char* bytes = marks.invalid.empty() ? const_cast<char*>(text.data()) : marks.buffer.data();
+    if (!marks.invalid.empty())
+        flags |= YYJSON_READ_INSITU;
+    yyjson_read_err error{};
     reader decoded;
-    decoded.document_.reset(marks.invalid.empty() ? yyjson_read(text.data(), text.size(), flags)
-                                                  : yyjson_read_opts(marks.buffer.data(), text.size(),
-                                                                     flags | YYJSON_READ_INSITU, nullptr, nullptr));
+    decoded.document_.reset(yyjson_read_opts(bytes, text.size(), flags, &tree_memory, &error));
     if (!decoded.document_) {
+        if (error.code == YYJSON_READ_ERROR_MEMORY_ALLOCATION)
+            throw std::bad_alloc{};
         return false;
     }
     visit(document_fp, node(yyjson_doc_get_root(decoded.document_.get()), marks.invalid.empty() ? nullptr : &marks));

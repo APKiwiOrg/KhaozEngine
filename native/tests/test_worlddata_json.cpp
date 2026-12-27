@@ -196,6 +196,61 @@ void check_reader_modes() {
     CHECK_FALSE(reader::read("0", ignore, {.strict = true, .max_depth = 65}));
 }
 
+void check_faulty_raw_text() {
+    REQUIRE(
+        reader::read("[\"a\\ud800\",\"plain\",{\"b\xff\":\"c\\udc00d\"}]", [](const khaoz::fp::FpScope&, node root) {
+            // A caller checks the fault before it decodes: unescaped() takes no surrogate fault.
+            CHECK((root.at(0).fault() == text_fault::surrogate));
+            CHECK_THROWS_AS(static_cast<void>(root.at(0).string()), invalid_text);
+            CHECK(root.at(0).faulty_raw_text() == R"(a\ud800)");
+            CHECK(root.at(1).faulty_raw_text().empty());
+            root.at(2).for_each_member_node([](node name, node value) {
+                CHECK(name.faulty_raw_text() == "b\xff");
+                CHECK(value.faulty_raw_text() == R"(c\udc00d)");
+            });
+        }));
+}
+
+void check_literal_text() {
+    token_reader tokens("[1,true,false,null]");
+    std::vector<std::string_view> texts;
+    for (auto kind = tokens.read(); kind != token::end; kind = tokens.read()) {
+        if (kind == token::boolean || kind == token::null)
+            texts.push_back(tokens.text());
+    }
+    CHECK(texts == std::vector<std::string_view>{"true", "false", "null"});
+}
+
+void check_positions() {
+    struct position_case {
+        std::string_view text;
+        std::size_t offset;
+    };
+    // Each offset is where Utf8JsonReader reports the same fault.
+    constexpr position_case rows[] = {
+        {R"({"a":tru})", 8},
+        {R"({"a":"\q"})", 7},
+        {R"({"a":"\u12G4"})", 10},
+        {R"(["\u12)", 6},
+        {R"({"a":"abc)", 9},
+        {R"({"a":1,})", 7},
+        {R"({"a" 1})", 5},
+        {R"({"a":01})", 6},
+        {"{} {}", 3},
+        {"{\n \"a\": x}", 8},
+        {"[tr", 3},
+        {"[[[[[[[[[[[[[[[[[1", 16},
+        {"", 0},
+        {"[1", 2},
+    };
+    for (const auto& row : rows) {
+        CAPTURE(row.text);
+        token_reader tokens(row.text, {.strict = true, .max_depth = 16});
+        CHECK_THROWS_AS(while (tokens.read() != token::end){}, read_error);
+        CHECK(tokens.position() == row.offset);
+    }
+}
+
 void check_wide_object() {
     constexpr std::size_t members = 1'000'000;
     std::string object = "{";
@@ -332,6 +387,14 @@ TEST_SUITE("worlddata_json") {
             CAPTURE(indented);
             REQUIRE(actual == expected);
         }
+        const auto counted = writer::write({}, [](writer& output) {
+            output.begin_array();
+            CHECK(output.bytes_written() == 1);
+            output.value("ab");
+            CHECK(output.bytes_written() == 5);
+            output.end_array();
+        });
+        CHECK(counted.size() == 6);
     }
 
     TEST_CASE("FloatParseNeverDoubleRounds") {
@@ -391,6 +454,9 @@ TEST_SUITE("worlddata_json") {
             CHECK_THROWS_AS(static_cast<void>(item.value.string()), invalid_text);
             CHECK(root.at(5).number_text() == "-0.25");
         }));
+        check_faulty_raw_text();
+        check_literal_text();
+        check_positions();
         check_reader_modes();
         check_wide_object();
     }

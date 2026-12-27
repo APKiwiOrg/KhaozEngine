@@ -1,9 +1,7 @@
-#include "common/fp_scope.hpp"
 #include "common/matrix_inverse.hpp"
 #include "gltf_test_tables.hpp"
 #include "render/gltf/document.hpp"
 #include "render/gltf/geometry.hpp"
-#include "render/gltf/geometry_streams.hpp"
 #include "render/gltf/geometry_vertex.hpp"
 #include "render/gltf/weld_key.hpp"
 #include "render/gltf/weld_mesh.hpp"
@@ -13,9 +11,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
-#include <bit>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <utility>
@@ -133,38 +129,34 @@ TEST_SUITE("RenderGltfGeometry") {
 
     TEST_CASE("FusedPositionStepsRoundOnlyAfterTheAdd") {
         constexpr float up = 0x1.000002p0F;
+        constexpr float diagonal = -0x1.000004p0F;
         rigid_fixture source;
         const auto vertices = source.floats(element_type::vec3, {1.0F, up, 0.0F, 0, 0, 0, 0, 0, 1});
         source.tables.meshes[0].primitives[0].attributes[0].accessor = vertices;
+        auto& node = source.tables.nodes.emplace_back();
+        node.mesh = mesh_index::check(0, 1, {});
+        node.matrix = matrix_values{diagonal, -up, 0, 0, up, diagonal, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
         work_count work;
         const auto document = source.load(work);
-        geometry_streams streams(document.content.accessors, work);
-        const auto stream = bind_primitive(document.tables.meshes[0].primitives[0], streams, {}, {});
-        auto matrix = identity_matrix;
-        matrix[0] = -0x1.000004p0F;
-        matrix[4] = up;
-        const corner_transform transform{matrix, identity_matrix, false};
-        const khaoz::fp::FpScope scope;
-        CHECK(stream.corner(0, transform, true).value.position[0] == 0x1p-46F);
-        CHECK(stream.corner(0, transform, false).value.position[0] == 0.0F);
+        CHECK(load_geometry(document, {true, false}, work).vertices.at(0).position[0] == 0x1p-46F);
+        CHECK(load_geometry(document, {false, false}, work).vertices.at(0).position[0] == 0.0F);
     }
 
     TEST_CASE("NormalMatrixUsesTheSelectedInverseForm") {
-        const khaoz::fp::FpScope scope;
-        const matrix_values world{1.2F, 0.4F,  -0.3F, 0, 0.2F,  0.9F,  0.6F,   0,
-                                  0.5F, -0.1F, 0.8F,  0, 0.03F, 0.77F, -0.12F, 1};
-        const auto source = std::bit_cast<khaoz::fp::matrix_rows>(world);
-        auto scalar = khaoz::fp::invert_matrix(scope, source, {true, false});
-        auto sse = khaoz::fp::invert_matrix(scope, source, {true, true});
-        const auto& scalar_rows = present(scalar);
-        const auto& sse_rows = present(sse);
-        const auto normal_scalar = transform_for(scope, world, {true, false}).normal;
-        const auto normal_sse = transform_for(scope, world, {true, true}).normal;
-        for (std::size_t row = 0; row < 3; ++row)
-            for (std::size_t column = 0; column < 3; ++column) {
-                CHECK(normal_scalar[4 * row + column] == scalar_rows[column][row]);
-                CHECK(normal_sse[4 * row + column] == sse_rows[column][row]);
-            }
+        rigid_fixture source;
+        const auto normals = source.floats(element_type::vec3, {0, 0, 1, 0, 0, 1, 0, 0, 1});
+        source.tables.meshes[0].primitives[0].attributes.push_back({attribute_semantic::normal, normals});
+        auto& node = source.tables.nodes.emplace_back();
+        node.mesh = mesh_index::check(0, 1, {});
+        node.matrix = matrix_values{0.4F, 2.8F, -1, 0, -2, 1, 2, 0, 4.4F, 0.8F, 4, 0, 0, 0, 0, 1};
+
+        work_count work;
+        const auto document = source.load(work);
+        CHECK(load_geometry(document, {true, false}, work).vertices.at(0).normal ==
+              std::array{0x1.777778p-1F, 0x1.111110p-3F, 0x1.555554p-1F});
+        CHECK(load_geometry(document, {true, true}, work).vertices.at(0).normal ==
+              std::array{0x1.777778p-1F, 0x1.111112p-3F, 0x1.555556p-1F});
     }
 
     TEST_CASE("AnIdentityNodePreservesNegativeZero") {

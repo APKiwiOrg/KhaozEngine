@@ -267,8 +267,6 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfContent 11 --test-suite=RenderGltfContent)
     khaoz_add_doctest(render.Cpu.GltfDamage 3 --test-suite=RenderGltfDamage)
     khaoz_add_doctest(render.Cpu.GltfDocument 8 --test-suite=RenderGltfDocument)
-    set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/test_render_gltf_geometry.cpp"
-        TARGET_DIRECTORY khaoz_native_tests PROPERTIES COMPILE_OPTIONS "${gltf_geometry_fp}")
     khaoz_add_doctest(render.Cpu.GltfGeometry 15 --test-suite=RenderGltfGeometry)
     khaoz_add_doctest(render.Cpu.GltfGeometryParity 1 --test-suite=RenderGltfGeometryParity)
     set_tests_properties(render.Cpu.GltfGeometryParity PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

@@ -47,7 +47,7 @@ namespace KhaozEngine.Tests.Gpu
             var stage = new FrontStage(w, h, 4.5f);
             using var fx = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset));
             string device = fx.Device.Capabilities.DeviceName;
-            output.WriteLine($"{fx.Device.Backend} on {device}");
+            output.WriteLine($"{fx.Scene.SelectedRenderer} renderer, {fx.Device.Backend} on {device}");
             if (TemporalResolveCostPerfGpuTests.IsSoftwareDevice(device))
             {
                 output.WriteLine("  not measured: a software rasteriser says nothing about a GPU's cost");
@@ -76,8 +76,9 @@ namespace KhaozEngine.Tests.Gpu
                 }
 
             var paired = on.Zip(off, (a, b) => a - b).ToList();
-            output.WriteLine($"  {w}x{h} {preset}, internal {iw}x{ih}, the {scene.TemporalResolveRendererForTests?.LastEntry} "
-                + $"entry: {Rounds} rounds of {Block} frames after {Warm}, one block each way a round, the order alternating");
+            string entry = scene.TemporalResolveRendererForTests is { } resolve ? $", {resolve.LastEntry} entry" : "";
+            output.WriteLine($"  {w}x{h} {preset}, internal {iw}x{ih}{entry}: {Rounds} rounds of {Block} frames after {Warm}, "
+                + "one block each way a round, the order alternating");
             output.WriteLine($"  outline off: {F(Median(off))} ms a frame, blocks {Join(off)}");
             output.WriteLine($"  outline on: {F(Median(on))} ms a frame, blocks {Join(on)}");
             output.WriteLine($"  the outline costs {F(Median(on) - Median(off))} ms from the medians, paired round "

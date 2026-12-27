@@ -86,7 +86,7 @@ public sealed class TileGroundReliefCostDiagnosticTests(ITestOutputHelper output
         using IGpuTexture target = factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using IGpuFramebuffer framebuffer = factory.CreateFramebuffer(null, target);
-        using var scene = new Scene3D(gd, framebuffer.Outputs);
+        using var scene = new Scene3D(gd, framebuffer.Outputs, renderer: RendererKind.Managed);
         using IGpuCommandList commands = factory.CreateCommandList();
         using IGpuTimestampPool pool = factory.CreateTimestampPool(4);
         using IGpuFence fence = factory.CreateFence();

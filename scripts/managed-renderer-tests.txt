@@ -79,6 +79,9 @@
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/ShaderCutPixelIdentityGpuTests.cs lit visibility targets
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/ShadowReconfigureGpuTests.cs shadow atlases seen by a wrapped device
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/OceanFftPingPongPerfGpuTests.cs managed ocean stall counters
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalDetailCostPerfGpuTests.cs managed temporal pass timings and resolve entry
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalResolveCostPerfGpuTests.cs managed temporal resolve entry timings
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalShadowedFrameCostPerfGpuTests.cs managed shadowed temporal resolve entry timings
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalCountProbeAllocationGpuTests.cs count probe counters
 2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalCountProbeGpuTests.cs count probe counters
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalDebugViewAllocationGpuTests.cs debug view and post targets
@@ -137,6 +140,7 @@
 1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/RigidAttachmentAssetTests.cs managed resources seen through a fake device
 1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/RigidPointShadowRig.cs managed resources seen through a fake device
 3 reads-managed-objects KhaozEngine.Render.Tests/Render3D/Scene3DPassTimingsGpuTests.cs the managed ocean sync stall
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/TileGroundReliefCostDiagnosticTests.cs managed tile ground pass observer
 12 reads-managed-objects KhaozEngine.Render.Tests/Render3D/Scene3DSharedAssetTests.cs managed shared assets
 1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/Scene3DUnloadDrainTests.cs managed retire queue
 1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/Scene3DUnloadRetireTests.cs managed retire queue

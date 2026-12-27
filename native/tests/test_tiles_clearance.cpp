@@ -352,7 +352,7 @@ std::vector<given_mesh> reported_meshes() {
 struct live_rows {
     manifest_clearance settings;
     std::vector<catalog_archetype> archetypes;
-    test::region_draft body;
+    khaoz::test::region_draft body;
 
     [[nodiscard]] clearance_plan plan(const region_block& stored) const {
         clearance_plan plan;
@@ -402,7 +402,7 @@ khaoz_tiles_clearance_issue without_texts(khaoz_tiles_clearance_issue row) {
 TEST_SUITE("tiles_clearance") {
     TEST_CASE("ResultOutlivesItsPlanAndOwnsEveryIdentifier") {
         auto source = two_objects();
-        auto stored = test::store_region(source.body);
+        auto stored = khaoz::test::store_region(source.body);
         const clearance_result found{{rule_issue{0, rule_side::obstacle},
                                       mesh_issue{1, acquisition_fault::null_success},
                                       overlap_issue{0, 0, 1, {7, 8}, 0.25F}},
@@ -423,7 +423,7 @@ TEST_SUITE("tiles_clearance") {
             overwrite(object.archetype_id);
             object.id = object.x = object.z = object.plane = 0;
         }
-        stored = test::store_region(std::move(source.body));
+        stored = khaoz::test::store_region(std::move(source.body));
 
         REQUIRE((owned.issues.size() == 3 && owned.tags.size() == 2));
         const auto text = [&](const khaoz_tiles_text_range& range) { return units_at(owned.text_utf16le, range); };
@@ -461,7 +461,7 @@ TEST_SUITE("tiles_clearance") {
 
     TEST_CASE("AFatalResultNamesItsObjectOrItsMeshAndHoldsNoIssue") {
         const auto source = two_objects();
-        const auto stored = test::store_region(source.body);
+        const auto stored = khaoz::test::store_region(source.body);
         const auto plan = source.plan(stored);
         khaoz_tiles_clearance_failure wanted{};
         wanted.object_id = 8;

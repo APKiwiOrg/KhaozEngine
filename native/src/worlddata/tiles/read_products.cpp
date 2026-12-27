@@ -90,7 +90,7 @@ class region_reader {
 /// The last step of a read that has passed the check of its request, before it looks anything up.
 khaoz_status enter_cache(channel_cache& channels, const version& snapshot, const region_read_request& request,
                          region_read_refusal& refusal) {
-    if (channel_flights::building_here()) {
+    if (product_flights::building_here()) {
         refusal = {request, region_read_refusal_reason::ReentrantRead, false, {}};
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     }

@@ -4734,12 +4734,13 @@ version then remembers.
 A refused read builds nothing. A read that fails in one channel returns no slot and leaves no entry for that channel, so the
 next read tries again. The channels are built in the order of their mask bits, and those before the failed one stay.
 
-Reads on several threads share their builds, in [channel_flight.cpp](src/worlddata/tiles/channel_flight.cpp). A read takes
+Reads on several threads share their builds, in [product_flight.cpp](src/worlddata/store/product_flight.cpp). A read takes
 its channels one by one. It looks for the finished product, then waits for a running build of the same channel, region,
 plane and version, and otherwise builds. So two reads share exactly the channels that both ask for, and reads of one batch
-from two planes share it too. Reads of two versions
-never wait for each other. When both build a channel with the same generation, the cache keeps one of the two products. A
-read never waits while a build of its own runs, so two reads cannot wait for each other either.
+from two planes share it too. Reads of two versions never wait for each other. A running build is found by its key,
+product type and version, as the cache tells products apart by key and type, so a reader never gets a product of another
+type. When both build a channel with the same generation, the cache keeps one of the two products. A read never waits
+while a build of its own runs, so two reads cannot wait for each other either.
 
 A read that waits gets the same product, or the status of the failed build. It never gets a refusal from another read,
 because it has passed its own check before. The text of an error stays on the thread that built. After a failure the next

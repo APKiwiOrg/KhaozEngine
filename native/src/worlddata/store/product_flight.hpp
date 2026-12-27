@@ -1,58 +1,60 @@
 #pragma once
 
-#include "../store/product_cache.hpp"
 #include "abi/abi_guard.hpp"
 #include "khaoz/khaoz_core.h"
+#include "product_cache.hpp"
 
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <typeindex>
 #include <utility>
 
-namespace khaoz::worlddata::tiles {
+namespace khaoz::worlddata {
 
 /// What one build gives to every reader that shares it.
-struct flight_outcome {
+template <class P> struct flight_outcome {
     khaoz_status status = KHAOZ_ERROR_INTERNAL;
-    std::shared_ptr<const void> product;
+    std::shared_ptr<const P> product;
 };
 
 /// How far a reader has come that found no finished product.
 enum class flight_step : std::uint8_t { missed, waiting, building };
 
-/// The running builds of one cache. Readers of the same key and version share one.
-class channel_flights {
+/// The running builds of one cache. Readers of the same key, product type and version share one.
+class product_flights {
   public:
-    channel_flights() = default;
-    channel_flights(const channel_flights&) = delete;
-    channel_flights& operator=(const channel_flights&) = delete;
+    product_flights() = default;
+    product_flights(const product_flights&) = delete;
+    product_flights& operator=(const product_flights&) = delete;
 
     /// Waits for the running build, or runs `build` for everybody who joins it. `build` gets the mark of a retire.
-    template <class Build>
-    [[nodiscard]] flight_outcome share(product_key key, const version& snapshot, const Build& build) {
+    template <class P, class Build>
+    [[nodiscard]] flight_outcome<P> share(product_key key, const version& snapshot, const Build& build) {
         reach(flight_step::missed, key);
-        flight own{key, &snapshot};
+        flight own{{key, std::type_index(typeid(P))}, &snapshot};
         waiter waiting;
         if (join_or_start(own, waiting)) {
             reach(flight_step::waiting, key);
-            return waiting.receive();
+            return typed<P>(waiting.receive());
         }
-        flight_outcome built;
+        erased_outcome built;
         built.status = abi::guard([&]() -> khaoz_status {
             const build_scope here;
-            built.product = build(own.retired);
+            std::shared_ptr<const P> product = build(own.retired);
+            built.product = std::move(product);
             return KHAOZ_OK;
         });
         finish(own, built);
-        return built;
+        return typed<P>(std::move(built));
     }
 
-    /// Marks every running build of the key and lets nobody join it any more, then runs `detach` under the same lock.
-    template <class Detach> [[nodiscard]] auto retire(product_key key, const Detach& detach) {
+    /// Marks every running build of the key and type, lets nobody join it any more, then runs `detach` under that lock.
+    template <class P, class Detach> [[nodiscard]] auto retire(product_key key, const Detach& detach) {
         const std::scoped_lock lock(mutex_);
-        mark_retired(key);
+        mark_retired({key, std::type_index(typeid(P))});
         // It comes last, so a build has either stored its product before it or sees the mark.
         return detach();
     }
@@ -67,25 +69,33 @@ class channel_flights {
     }
 
   private:
-    friend struct channel_flights_test_access;
+    friend struct product_flights_test_access;
+
+    using typed_key = std::pair<product_key, std::type_index>;
+    /// What passes between the threads. The key of the flight says which type the product has.
+    using erased_outcome = flight_outcome<void>;
+
+    template <class P> static flight_outcome<P> typed(erased_outcome outcome) noexcept {
+        return {outcome.status, std::static_pointer_cast<const P>(std::move(outcome.product))};
+    }
 
     class waiter {
       public:
-        [[nodiscard]] flight_outcome receive() noexcept;
-        void deliver(const flight_outcome& outcome) noexcept;
+        [[nodiscard]] erased_outcome receive() noexcept;
+        void deliver(const erased_outcome& outcome) noexcept;
 
         waiter* next = nullptr;
 
       private:
         std::mutex mutex_;
         std::condition_variable ready_;
-        flight_outcome outcome_;
+        erased_outcome outcome_;
         bool delivered_ = false;
     };
 
     /// Lives on the stack of its builder.
     struct flight {
-        product_key key;
+        typed_key key;
         const version* snapshot;
         flight* next = nullptr;
         waiter* waiters = nullptr;
@@ -109,11 +119,11 @@ class channel_flights {
 
     /// True when the caller waits for another build, false when its own flight has started.
     [[nodiscard]] bool join_or_start(flight& own, waiter& waiting) noexcept;
-    void mark_retired(const product_key& key) noexcept;
-    void finish(flight& own, const flight_outcome& built) noexcept;
+    void mark_retired(const typed_key& key) noexcept;
+    void finish(flight& own, const erased_outcome& built) noexcept;
 
     std::mutex mutex_;
     flight* first_ = nullptr;
 };
 
-} // namespace khaoz::worlddata::tiles
+} // namespace khaoz::worlddata

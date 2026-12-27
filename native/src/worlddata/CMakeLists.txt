@@ -42,6 +42,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     store/change_set.cpp
     store/document.cpp
     store/product_cache.cpp
+    store/product_flight.cpp
     store/version.cpp
     terrain/biomes.cpp
     terrain/chunk_samples.cpp
@@ -82,7 +83,6 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/materials_channel.cpp
     tiles/archetypes_channel.cpp
     tiles/world_description.cpp
-    tiles/channel_flight.cpp
     tiles/channel_cache.cpp
     tiles/read_products.cpp
     tiles/water_channel.cpp
@@ -534,7 +534,7 @@ if(BUILD_TESTING)
     endif()
     khaoz_add_doctest(worlddata.TilesAllocations 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_allocations)
-    khaoz_add_doctest(worlddata.TilesFlights 14 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.TilesFlights 15 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_flights)
     khaoz_add_doctest(worlddata.TilesLayer 12 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_layer)

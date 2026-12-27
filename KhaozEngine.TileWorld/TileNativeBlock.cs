@@ -7,50 +7,53 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.TileWorld;
 
+internal enum TileBlockKind { Bytes = 1, Shorts = 2, Objects = 3, Markers = 4 }
+
 /// <summary>One native share of a layer's values, at one address for as long as this object lives.</summary>
-internal sealed unsafe class TileLayerBuffer
+internal sealed unsafe class TileNativeBlock
 {
     private static int _refusedReleases;
     [ThreadStatic]
     private static bool _failNextCreation;
-    private readonly int _elementSize;
     private readonly NativeShare _share;
 
-    internal ulong Token => _share.Token;
-    internal void* Data { get; }
-    internal int Length { get; }
+    internal readonly ulong Token;
+    internal readonly void* Data;
+    internal readonly int Slots;
+    internal readonly TileBlockKind Kind;
     /// <summary>True from the first time this buffer was handed out. Nobody writes it any more.</summary>
     internal bool Shared { get; private set; }
 
     /// <summary>Copies the values, or starts with zeros when there are none.</summary>
-    internal TileLayerBuffer(int elementSize, int length, void* values)
+    internal TileNativeBlock(TileBlockKind kind, int count, void* values)
     {
         // First, so nothing can fail between the creation and its owner.
         _share = new(this);
         ulong token = 0;
         void* data = null;
         int status = _failNextCreation ? (int)khaoz_status_code.KHAOZ_ERROR_OUT_OF_MEMORY
-            : khaoz_tiles_layer_create((uint)elementSize, (uint)length, values, &token, &data);
+            : khaoz_tiles_block_create((uint)kind, (uint)count, values, null, 0, &token, &data);
         _failNextCreation = false;
         if (status == (int)khaoz_status_code.KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
         TileNativeRefusal.ThrowIfFailed(status, default);
-        _share.Own(token, (long)elementSize * length);
-        _elementSize = elementSize;
+        _share.Own(token, (long)count * (kind == TileBlockKind.Bytes ? sizeof(byte) : sizeof(short)));
+        Token = token;
         Data = data;
-        Length = length;
+        Slots = count;
+        Kind = kind;
     }
 
     /// <summary>Call it on the thread that writes the layer, before anyone else gets this buffer.</summary>
-    internal TileLayerBuffer MarkShared()
+    internal TileNativeBlock MarkShared()
     {
         Shared = true;
         return this;
     }
 
     /// <summary>The same values in a buffer that nobody shares.</summary>
-    internal TileLayerBuffer Copy()
+    internal TileNativeBlock Copy()
     {
-        var copy = new TileLayerBuffer(_elementSize, Length, Data);
+        var copy = new TileNativeBlock(Kind, Slots, Data);
         GC.KeepAlive(this);
         return copy;
     }
@@ -65,7 +68,7 @@ internal sealed unsafe class TileLayerBuffer
     internal static (ulong Buffers, ulong Bytes, ulong Holders) UsageForTests()
     {
         khaoz_tiles_layer_counts counts;
-        TileNativeRefusal.ThrowIfFailed(khaoz_tiles_layer_usage(&counts), default);
+        TileNativeRefusal.ThrowIfFailed(khaoz_tiles_block_usage(&counts), default);
         return (counts.buffers, counts.bytes, counts.holders);
     }
 
@@ -79,7 +82,7 @@ internal sealed unsafe class TileLayerBuffer
 
         internal ulong Token { get; private set; }
 
-        internal NativeShare(TileLayerBuffer buffer) => _buffer = GCHandle.Alloc(buffer, GCHandleType.WeakTrackResurrection);
+        internal NativeShare(TileNativeBlock buffer) => _buffer = GCHandle.Alloc(buffer, GCHandleType.WeakTrackResurrection);
 
         internal void Own(ulong token, long bytes)
         {
@@ -104,7 +107,7 @@ internal sealed unsafe class TileLayerBuffer
             if (Token == 0) return;
             try
             {
-                if (khaoz_tiles_layer_release(Token) != (int)khaoz_status_code.KHAOZ_OK) Interlocked.Increment(ref _refusedReleases);
+                if (khaoz_tiles_block_release(Token) != (int)khaoz_status_code.KHAOZ_OK) Interlocked.Increment(ref _refusedReleases);
             }
             catch (Exception)
             {

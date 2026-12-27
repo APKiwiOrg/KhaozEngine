@@ -83,23 +83,36 @@ public class TileWorldDocumentTests
         var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
         TileRegion r = doc.GetOrCreateRegion(new RegionCoord(0, 0));
         r.Plane(1).HeightsOrAlloc();
-        r.Plane(1).Trim(1);
+        ulong before = doc.Now;
+        r.Trim();
         Assert.NotNull(r.Plane(1).Heights);
-        r.Plane(0).HeightsOrAlloc();
-        r.Plane(0).Trim(0);
+        Assert.Equal(before, doc.Now);
+
+        var zeros = r.Plane(0).HeightsOrAlloc();
+        ulong edited = r.EditedAt;
+        before = doc.Now;
+        r.Trim();
         Assert.Null(r.Plane(0).Heights);
+        Assert.Equal((before + 1, before + 1, edited), (doc.Now, r.ChangedAt, r.EditedAt));
+        r.Plane(1).Heights = zeros;
+        Assert.Same(zeros, r.Plane(1).Heights);
     }
 
     [Fact]
-    public void A_corner_above_a_short_ground_layer_throws_and_leaves_its_plane_derived()
+    public void A_short_ground_layer_is_refused_before_it_can_change_derived_heights()
     {
         var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
         TileRegion r = doc.GetOrCreateRegion(new RegionCoord(0, 0));
-        r.Plane(0).Heights = new TileLayer<short>([1, 2, 3]);
+        doc.SetCornerHeightCm(1, 0, 0, 50);
+        var ground = r.Plane(0).Heights;
         r.Dirty = false;
-        Assert.Throws<IndexOutOfRangeException>(() => doc.SetCornerHeightCm(1, 0, 1, 500));
+        var before = (doc.Now, r.ChangedAt, r.EditedAt, doc.CornerHeightCm(1, 0, 1));
+        var shortLayer = new TileLayer<short>([1, 2, 3]);
+        Assert.Throws<ArgumentException>(() => r.Plane(0).Heights = shortLayer);
+        Assert.Same(ground, r.Plane(0).Heights);
         Assert.Null(r.Plane(1).Heights);
         Assert.False(r.Dirty);
+        Assert.Equal(before, (doc.Now, r.ChangedAt, r.EditedAt, doc.CornerHeightCm(1, 0, 1)));
     }
 
     [Fact]

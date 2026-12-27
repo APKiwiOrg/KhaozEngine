@@ -28,7 +28,7 @@ internal static class TileWorldBuildSnapshot
                 if (document.GetRegion(coord) is not { } source) continue;
                 TileRegion copy = snapshot.GetOrCreateRegion(coord);
                 for (int plane = 0; plane < document.PlaneCount; plane++)
-                    CopyPlane(source.Planes[plane], copy.Planes[plane]);
+                    copy.Planes[plane] = source.Planes[plane].Copy();
                 copy.Dirty = false;
             }
         // Opted-in strict reads must still see known-unloaded candidates before a loaded fallback.
@@ -62,7 +62,7 @@ internal static class TileWorldBuildSnapshot
         foreach (TileRegion source in document.Regions.Values)
         {
             TileRegion copy = snapshot.GetOrCreateRegion(source.Coord);
-            for (int plane = 0; plane < document.PlaneCount; plane++) CopyPlane(source.Planes[plane], copy.Planes[plane]);
+            for (int plane = 0; plane < document.PlaneCount; plane++) copy.Planes[plane] = source.Planes[plane].Copy();
         }
         foreach (TileObject o in document.AllObjects())
             snapshot.AddObjectWithId(o.Id, o.ArchetypeId, o.X, o.Z, o.Plane, o.Rotation, o.Tags);
@@ -86,15 +86,5 @@ internal static class TileWorldBuildSnapshot
             a.CollisionKind is TileCollisionKind.Wall or TileCollisionKind.WallCorner or TileCollisionKind.Diagonal);
         string json = JsonSerializer.Serialize(new { archetypes }, InteriorCatalogJson);
         return TileWorldCatalogs.Merge(catalogs.CopyMaterials(), TileWorldCatalogs.LoadJson(json, "interior build"));
-    }
-
-    static void CopyPlane(TilePlaneData source, TilePlaneData destination)
-    {
-        destination.Heights = source.Heights?.Share();
-        destination.Underlay = source.Underlay?.Share();
-        destination.Overlay = source.Overlay?.Share();
-        destination.OverlayShape = source.OverlayShape?.Share();
-        destination.OverlayRotation = source.OverlayRotation?.Share();
-        destination.Settings = source.Settings?.Share();
     }
 }

@@ -382,10 +382,14 @@ of its own and raises no events: every mutation marks its region `Dirty`, and th
   region that collides once both are loaded. A document with no source checks the loaded regions alone.
 
 `TileRegion` is 64x64 (`Size`, `TileCount`) with one `TilePlaneData` per plane, its own object and marker lists
-and a `Dirty` flag. `TilePlaneData` carries the six dense layers (`Heights` in centimetre shorts, `Underlay`,
-`Overlay`, `OverlayShape`, `OverlayRotation`, `Settings`), each null until first written. `TileRegion.Trim()`
-nulls all-default layers and is the entry point, because it hands each plane its own index: above plane 0 a null
-height layer means "derive from plane 0", so `TilePlaneData.Trim(planeIndex)` keeps an authored all-zero one.
+and a `Dirty` flag. `TilePlanes` holds a fixed number of non-null planes in lowest-first order. It supports indexed
+reads and replacement, `Length`, `FindIndex` and allocation-free `foreach`. A plane belongs to one slot at a time.
+Replace it to free it for another slot, or use `Copy()` to place an independent plane over the same layer memory.
+
+`TilePlaneData` carries six dense layers (`Heights` in centimetre shorts, `Underlay`, `Overlay`, `OverlayShape`,
+`OverlayRotation`, `Settings`), each null until first written. `TileRegion.Trim()` drops all-default layers and
+reports the change without advancing the region's file edit time. It passes each plane its own index. Above plane 0
+a null height layer derives heights from plane 0, so a trim keeps authored all-zero heights there.
 
 ### Layers
 
@@ -402,17 +406,17 @@ ushort[] copy = ground.Underlay.ToArray();                    // or CopyTo, fore
 doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
 ```
 
-- `null` still means "not authored". A null array given to the constructor makes a layer of length zero, which is
-  something else, so keep the null outside.
+- `null` means "not authored". A free layer can have any length, including zero. A plane requires
+  `TileRegion.TileCount` values on assignment and throws `ArgumentException` for any other length.
 - An index outside the layer throws `IndexOutOfRangeException`, as an array does.
 - A layer copies what it is made from. Writing to that array afterwards does not change the world.
-- Setting a plane to a layer keeps that layer. Two planes or variables can name the same one, and a write through
-  either shows in both. Two layers are equal only when they are the same object. Compare values with `SequenceEqual`.
-- A write through a layer does not mark its region as changed. Use the document's setters, or set `Dirty` before a
-  normal save. The same holds when you replace a layer.
-- One thread writes a document, and with it every name of its layers. No other thread may read a layer meanwhile, not even
-  one value, because a write can move the layer to other memory. Give that thread a copy, for example `ToArray()`.
-  Several threads may read a document that nobody writes, trims or saves meanwhile.
+- A layer belongs to one slot at a time. Replacing or clearing the slot frees its previous layer. Use `Copy()`
+  to place the same values in another slot. Assigning the same layer or plane to its own slot changes nothing.
+  Layer equality is by reference. Compare values with `SequenceEqual`.
+- Direct writes leave `Dirty` alone. Use the document's setters, or set `Dirty` before a normal save.
+- One thread writes a layer. A reader on another thread may read one value during a write and sees the old or the
+  new value. Use `Copy()` on the writing thread for a stable view of the whole layer, or `ToArray()` for a managed copy.
+  Live document queries still require the document to stay unchanged while they run.
 - `foreach` over a layer reads each value as its turn comes and allocates nothing. LINQ, and a walk through `IEnumerable<T>`
   or another interface, allocates a small enumerator.
 - **A missing library shows at the first layer.** An empty document works without it, also to save and load one. The
@@ -429,11 +433,12 @@ Three objects keep that safe:
 | Object | Rule |
 | --- | --- |
 | The native buffer | Holds the values, counted in native code. It goes with its last holder, on any thread |
-| `TileLayerBuffer`, internal | One native share. It never points to other memory. The share ends when no code can reach the buffer any more, also after the finalizer of another object handed its layer back |
+| `TileNativeBlock`, internal | One native share. It never points to other memory. The share ends when no code can reach the block any more, also after the finalizer of another object handed its layer back |
 | `TileLayer<T>` | The only object that can move to another buffer, and only on the thread that writes the document |
 
-- Whoever hands a buffer out calls `Lend` or `Share` on the document's thread. Both mark it first, and nobody takes the
-  mark off. A write into a marked buffer copies it into a new one and leaves the old one as it was.
+- `Lend` and `Copy()` mark the block on the writing thread. The first write to a marked block takes a new block and
+  records the change on the layer's region. An unmarked block has already been accounted for by placement or an earlier write.
+- A region loaded from a file starts with marked layers so the first edit counts even before a native capture.
 - A snapshot gets layers of its own over the same buffers. So no thread reads a layer that another one can move.
 - A bulk read holds the buffer and not the layer, so it goes on over the old values when the layer moves. It lasts for no
   call into a game, because the next read after such a call has to see what the game wrote.
@@ -550,6 +555,8 @@ region file and is null for these in-memory attachment, restoration and save che
 | `RegionMissing` | An operation requiring a region that does not exist | `Region`, plus `TileX` and `TileZ` for a tile lookup |
 | `RegionNotLoaded` | An operation requiring a known region that is not loaded | `Region`, plus `TileX` and `TileZ` for a tile lookup |
 | `RegionDirty` | Unloading a region with unsaved changes | `Region` |
+| `PlaneAlreadyPlaced` | Assigning a plane that already occupies another slot | `Region` and `Plane` of its current placement |
+| `LayerAlreadyPlaced` | Assigning a layer that already occupies another slot | `LayerName` of its current slot and, when its plane is attached, `Region` and `Plane` |
 | `ManifestRegionDuplicate` | A repeated region coordinate in `Open` or `OfManifestRegions` | `Region`, plus `SourceName` for `Open` |
 | `ManifestRegionHashMissing` | A null region hash passed to `OfManifestRegions` | `Region` |
 | `RegionHashMismatch` | Region bytes that disagree with the manifest's hash | `Region`, `SourceName`, `ExpectedHash`, `ActualHash` |

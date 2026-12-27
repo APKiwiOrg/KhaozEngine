@@ -1,4 +1,31 @@
 # Differences that a change is meant to make: key, control answer, candidate answer, separated by tabs.
+# Malformed plane and layer inputs are refused by the assignment. The following saves see the previous content.
+refused/a plane that is null/assign plane/edit	no answer	refused ArgumentNullException ParamName=value
+refused/a plane that is null/saved	refused NullReferenceException	saved
+refused/a plane that is null/saved/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4	written 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/a plane that is null/saved/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b	written 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+rare/layers/0 values/assign layers/edit	no answer	refused ArgumentException ParamName=value
+rare/layers/1 values/assign layers/edit	no answer	refused ArgumentException ParamName=value
+rare/layers/1 values/loaded	refused TileWorldException ActualByteCount=2 ExpectedByteCount=8192 LayerName=heights Plane=0 Reason=LayerByteCountMismatch SourceName=/world/regions/r_0_0.json	loads d36506afc91582070932c74ec74bf927c75e91dab9091a86b5ee99c97c39deac, saved again the same
+rare/layers/1 values/loaded/saved again	no answer	saved
+rare/layers/1 values/loaded/saved again/regions/r_0_0.json	no answer	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+rare/layers/1 values/loaded/saved again/world.json	no answer	new 398 32ca4762e5d74b96cb3e63f06031c38f6219e79bc1baebb9f1f3c0b77f93a41b
+rare/layers/1 values/saved/regions/r_0_0.json	new 112 e88460650e277180cbe3352d09d061d22818883c553194a8e1abfafec4478721	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+rare/layers/1 values/saved/world.json	new 398 fd70451727f5153c7349a77905474c30cd102863d35d24457053deeaad6075e8	new 398 32ca4762e5d74b96cb3e63f06031c38f6219e79bc1baebb9f1f3c0b77f93a41b
+rare/layers/4095 values/assign layers/edit	no answer	refused ArgumentException ParamName=value
+rare/layers/4095 values/loaded	refused TileWorldException ActualByteCount=8190 ExpectedByteCount=8192 LayerName=heights Plane=0 Reason=LayerByteCountMismatch SourceName=/world/regions/r_0_0.json	loads d36506afc91582070932c74ec74bf927c75e91dab9091a86b5ee99c97c39deac, saved again the same
+rare/layers/4095 values/loaded/saved again	no answer	saved
+rare/layers/4095 values/loaded/saved again/regions/r_0_0.json	no answer	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+rare/layers/4095 values/loaded/saved again/world.json	no answer	new 398 32ca4762e5d74b96cb3e63f06031c38f6219e79bc1baebb9f1f3c0b77f93a41b
+rare/layers/4095 values/saved/regions/r_0_0.json	new 27400 3bb1744ffc43eb0efcbf2355055305c8ac5aa59686b8132d0d28bd948c587d4a	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+rare/layers/4095 values/saved/world.json	new 398 3f8591c60093361cfa6ca48a73e4168833d03de76997b035e67f48d340e2b9e1	new 398 32ca4762e5d74b96cb3e63f06031c38f6219e79bc1baebb9f1f3c0b77f93a41b
+rare/layers/4097 values/assign layers/edit	no answer	refused ArgumentException ParamName=value
+rare/layers/4097 values/loaded	refused TileWorldException ActualByteCount=8194 ExpectedByteCount=8192 LayerName=heights Plane=0 Reason=LayerByteCountMismatch SourceName=/world/regions/r_0_0.json	loads d36506afc91582070932c74ec74bf927c75e91dab9091a86b5ee99c97c39deac, saved again the same
+rare/layers/4097 values/loaded/saved again	no answer	saved
+rare/layers/4097 values/loaded/saved again/regions/r_0_0.json	no answer	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+rare/layers/4097 values/loaded/saved again/world.json	no answer	new 398 32ca4762e5d74b96cb3e63f06031c38f6219e79bc1baebb9f1f3c0b77f93a41b
+rare/layers/4097 values/saved/regions/r_0_0.json	new 27420 af095b12e67b0a280b8bf814602feab90ab2640a5a613ab583f705f4c4b3b8ad	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+rare/layers/4097 values/saved/world.json	new 398 c31a08f02777cec861fff7253499937ee95ed0b0c719e53717b75dd0d9c09ae0	new 398 32ca4762e5d74b96cb3e63f06031c38f6219e79bc1baebb9f1f3c0b77f93a41b
 # An undo that throws keeps its step, and the next undo goes on where it stopped. The frozen engine lost the step and
 # took back the one before it.
 editing/an undo that fails/done again/regions/r_0_0.json	written 46091 f868e699d3900bf5da38af5808b686459eaef2c30f50d51f3c8497cb91363bf6	written 46091 31a684e69408107805c8e01d936a7a65633218366fb2f42635ebefe4b4c46830

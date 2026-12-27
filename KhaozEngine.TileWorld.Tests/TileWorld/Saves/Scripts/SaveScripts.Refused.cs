@@ -68,7 +68,7 @@ internal static partial class SaveScripts
             TileWorldDocument doc = Four();
             c.SetUp(doc);
             TileRegion region = doc.GetRegion(Home)!;
-            region.Planes[1] = null!;
+            c.Try("assign plane", () => region.Planes[1] = null!);
             region.Dirty = true;
             c.Save("saved", doc);
         });

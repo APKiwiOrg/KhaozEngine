@@ -447,7 +447,7 @@ internal static partial class ShippedBuildingComparison
         foreach (var region in original.Regions.Values)
         {
             var copy = view.GetOrCreateRegion(region.Coord);
-            for (int plane = 0; plane < original.PlaneCount; plane++) copy.Planes[plane] = region.Planes[plane];
+            for (int plane = 0; plane < original.PlaneCount; plane++) copy.Planes[plane] = region.Planes[plane].Copy();
             copy.Objects.AddRange(region.Objects.Where(o => selected.Contains(o.Id)));
         }
         view.RebuildObjectIndex();

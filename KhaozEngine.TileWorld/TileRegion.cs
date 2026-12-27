@@ -12,15 +12,17 @@ public sealed class TileRegion
     /// <summary>Tiles in one plane of a region.</summary>
     public const int TileCount = Size * Size;
 
+    private readonly TilePlaneData[] _planes;
+
     /// <summary>Which region this is.</summary>
     public RegionCoord Coord { get; }
     /// <summary>One entry per plane, lowest first, never null and never resized.</summary>
-    public TilePlaneData[] Planes { get; }
+    public TilePlanes Planes { get; }
     /// <summary>Objects whose anchor tile falls in this region.</summary>
     public List<TileObject> Objects { get; } = new();
     /// <summary>Markers whose tile falls in this region.</summary>
     public List<TileMarker> Markers { get; } = new();
-    /// <summary>Set by every mutation, cleared by a save. Only dirty regions are rewritten.</summary>
+    /// <summary>Set by the document's editing methods and cleared by a save. Only dirty regions are rewritten.</summary>
     public bool Dirty { get; set; }
 
     /// <summary>The world that holds the region, or null outside of one.</summary>
@@ -37,23 +39,22 @@ public sealed class TileRegion
     {
         if (planeCount < 1) throw new ArgumentOutOfRangeException(nameof(planeCount));
         Coord = coord;
-        Planes = new TilePlaneData[planeCount];
-        for (int i = 0; i < planeCount; i++) Planes[i] = new TilePlaneData();
+        _planes = new TilePlaneData[planeCount];
+        for (int i = 0; i < planeCount; i++) _planes[i] = new() { Region = this };
+        Planes = new(this, _planes);
     }
 
     /// <summary>The layers of plane p, or <see cref="ArgumentOutOfRangeException"/> when p is out of range.</summary>
     public TilePlaneData Plane(int p)
     {
-        if ((uint)p >= (uint)Planes.Length) throw new ArgumentOutOfRangeException(nameof(p), $"plane {p} is outside 0..{Planes.Length - 1}");
-        return Planes[p];
+        if ((uint)p >= (uint)_planes.Length) throw new ArgumentOutOfRangeException(nameof(p), $"plane {p} is outside 0..{_planes.Length - 1}");
+        return _planes[p];
     }
 
-    /// <summary>Trims every plane, handing each its own index. This is the intended entry point: calling
-    /// <see cref="TilePlaneData.Trim(int)"/> directly risks passing the wrong index, which would drop an
-    /// authored all-zero height layer above plane 0 and silently lift that plane on the next load.</summary>
+    /// <summary>Trims every plane using its own index.</summary>
     public void Trim()
     {
-        for (int i = 0; i < Planes.Length; i++) Planes[i].Trim(i);
+        for (int i = 0; i < _planes.Length; i++) _planes[i].Trim(i);
     }
 
     /// <summary>Counts a change of the region. Outside of a world it does nothing, because joining one counts.</summary>
@@ -75,6 +76,9 @@ public sealed class TileRegion
         if (world is null) return;
         JoinedAt = ChangedAt = world.Tick();
         EditedAt = arrival == TileArrival.Loaded ? 0 : JoinedAt;
+        if (arrival == TileArrival.Loaded)
+            foreach (var plane in _planes)
+                plane.MarkLayers();
     }
 }
 

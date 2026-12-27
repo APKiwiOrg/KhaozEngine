@@ -88,8 +88,8 @@ public sealed class TileLayerMemoryTests
     {
         var snapshot = new TileWorldDocument { PlaneCount = 1 };
         TilePlaneData from = document.GetRegion(default)!.Planes[0], to = snapshot.GetOrCreateRegion(default).Planes[0];
-        to.Heights = from.Heights!.Share();
-        to.Underlay = from.Underlay!.Share();
+        to.Heights = from.Heights!.Copy();
+        to.Underlay = from.Underlay!.Copy();
         held[at] = snapshot;
         document.SetCornerHeightCm(0, 0, 0, (short)at);
     }

@@ -31,6 +31,7 @@ public sealed class TileWorldSource
         // The back link the document needs to see the regions it does not hold, for the marker-name check in
         // TileWorldDocument.SetMarker. Last, so nothing hands out a half-built source.
         document.Source = this;
+        if (_markers.Count != 0) document.Touch(TileWorldPart.Index);
     }
 
     internal (Dictionary<RegionCoord, string> Known, Dictionary<string, TileMarker> Markers) CopyIndex()
@@ -184,29 +185,29 @@ public sealed class TileWorldSource
             throw new TileWorldException(TileWorldRefusal.RegionDirty,
                 $"region {c} has unsaved changes and cannot be unloaded")
             { Region = c };
+        // A clean region can reflect a save made since Open, so refresh its hash and marker rows from the live region.
+        string hash = TileWorldHash.OfRegionBytes(TileRegionFile.PreviewCanonical(r));
+        var stale = IndexedMarkerNames(c);
+        var refreshed = new Dictionary<string, TileMarker>(r.Markers.Count, StringComparer.Ordinal);
+        foreach (TileMarker marker in r.Markers) refreshed[marker.Name] = marker.Copy();
+        bool indexChanged = !SameIndexRows(stale, refreshed);
+        if (indexChanged) _markers.EnsureCapacity(checked(_markers.Count - stale.Count + refreshed.Count));
+        _known.EnsureCapacity(checked(_known.Count + 1));
+        Document.UnloadedRegionHashes.ReserveKnown();
+        Document.UnloadedRegionHashes.ReserveDeparture();
+        Document.TileTracking?.ReserveRecord(c, 3);
         Document.TileTracking?.Record(c, TileTransition.Compare);
-        // Hashed from the region, not read out of _known, which is the manifest as it stood at Open. A region
-        // that was loaded, edited and saved has new bytes on disk and a new hash in the manifest, while _known
-        // still holds the old one. Recording that stale hash here would put it back into the next save's
-        // manifest over bytes it does not describe, and every later load would then refuse the world. Every
-        // file this engine writes is canonical, and a clean region reloaded from one re-serialises to the
-        // same bytes, so this is the hash of what is on disk.
-        string hash = TileWorldHash.OfRegion(r);
-        // The index rows for this region are refreshed from the region itself on the way out, for the same
-        // reason the hash is. _markers is the manifest as it stood at Open, and a region that was loaded,
-        // edited and saved carries markers those rows do not describe. Loaded regions outrank the index
-        // everywhere it is read, so a row only has to be true while its region is NOT in memory, and this is
-        // the one transition into that state.
-        RemoveIndexedMarkers(c);
-        foreach (TileMarker m in r.Markers) _markers[m.Name] = m.Copy();
 
+        r.Trim();
         Document.DetachRegion(c);
         Document.UnloadedRegionHashes[c] = hash;
-        // _known moves with it, or the next EnsureLoaded checks the file against the Open-time hash and calls
-        // a correctly saved region a torn write. This is also what makes a region CREATED after Open reachable:
-        // it was never in the manifest we read, so without this it would be permanently unknown to this source
-        // even though the save put it in the manifest on disk.
         _known[c] = hash;
+        if (indexChanged)
+        {
+            foreach (string name in stale) _markers.Remove(name);
+            foreach (var (name, marker) in refreshed) _markers[name] = marker;
+            Document.Touch(TileWorldPart.Index);
+        }
         Document.TileTracking?.Record(c, TileTransition.Unload);
         return true;
     }
@@ -215,20 +216,38 @@ public sealed class TileWorldSource
     // additional state that distinguishes deletion from a detach or safe unload.
     internal bool DeleteRegion(RegionCoord c)
     {
-        bool loaded = Document.DetachRegion(c);
-        bool unloaded = Document.UnloadedRegionHashes.Remove(c);
-        bool known = _known.Remove(c);
-        if (!loaded && !unloaded && !known) return false;
-        RemoveIndexedMarkers(c);
-        Document.TileTracking?.Record(c, TileTransition.Delete);
+        if (!Document.Regions.ContainsKey(c) && !Document.UnloadedRegionHashes.ContainsKey(c) && !_known.ContainsKey(c))
+            return false;
+        var stale = IndexedMarkerNames(c);
+        Document.UnloadedRegionHashes.ReserveDeparture();
+        Document.TileTracking?.ReserveRecord(c, 1);
+
+        bool loaded = Document.DetachRegion(c, deleted: true);
+        if (!loaded) Document.UnloadedRegionHashes.Deleted(c);
+        _known.Remove(c);
+        foreach (string name in stale) _markers.Remove(name);
+        if (stale.Count != 0) Document.Touch(TileWorldPart.Index);
+        if (!loaded) Document.TileTracking?.Record(c, TileTransition.Delete);
         return true;
     }
 
-    void RemoveIndexedMarkers(RegionCoord c)
+    private List<string> IndexedMarkerNames(RegionCoord c)
     {
         var stale = new List<string>();
         foreach (KeyValuePair<string, TileMarker> entry in _markers)
             if (RegionCoord.Of(entry.Value.X, entry.Value.Z) == c) stale.Add(entry.Key);
-        foreach (string name in stale) _markers.Remove(name);
+        return stale;
+    }
+
+    private bool SameIndexRows(List<string> oldNames, Dictionary<string, TileMarker> refreshed)
+    {
+        if (oldNames.Count != refreshed.Count) return false;
+        foreach (string name in oldNames)
+        {
+            var old = _markers[name];
+            if (!refreshed.TryGetValue(name, out var next) || old.Coord != next.Coord ||
+                !TileRegionImage.SameTags(old.Tags, next.Tags)) return false;
+        }
+        return true;
     }
 }

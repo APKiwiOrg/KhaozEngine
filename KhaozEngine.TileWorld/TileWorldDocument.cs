@@ -16,22 +16,35 @@ public sealed partial class TileWorldDocument
     public const float DefaultPlaneHeight = 3f;
 
     /// <summary>Stable id of this world, used in save paths and references.</summary>
-    public string Id { get; set; } = "";
+    public string Id { get; set { field = value; Touch(TileWorldPart.Header); } } = "";
     /// <summary>Human-readable name for the editor.</summary>
-    public string DisplayName { get; set; } = "";
+    public string DisplayName { get; set { field = value; Touch(TileWorldPart.Header); } } = "";
     /// <summary>Metres per tile.</summary>
-    public float TileSize { get; set; } = DefaultTileSize;
+    public float TileSize { get; set { field = value; Touch(TileWorldPart.Header); } } = DefaultTileSize;
     /// <summary>Planes every region allocates. Fixed once regions exist.</summary>
-    public int PlaneCount { get; set; } = DefaultPlaneCount;
+    public int PlaneCount { get; set { field = value; Touch(TileWorldPart.Header); } } = DefaultPlaneCount;
     /// <summary>Metres a plane with no authored heights sits above the one below it.</summary>
-    public float PlaneHeight { get; set; } = DefaultPlaneHeight;
+    public float PlaneHeight { get; set { field = value; Touch(TileWorldPart.Header); } } = DefaultPlaneHeight;
     /// <summary>Catalog files this world was authored against, relative to <c>world.json</c>.</summary>
-    public List<string> CatalogPaths { get; } = new();
+    public TileList<string> CatalogPaths { get; }
     /// <summary>Document-wide object id allocator. Never reused.</summary>
-    public long NextObjectId { get; set; } = 1;
+    public long NextObjectId { get; set { field = value; Touch(TileWorldPart.Header); } } = 1;
 
-    readonly Dictionary<RegionCoord, TileRegion> _regions = new();
+    readonly TileRegionTable _regions = new();
     readonly Dictionary<long, TileRegion> _objectIndex = new();
+
+    /// <summary>Makes an empty document with the default header.</summary>
+    public TileWorldDocument()
+    {
+        CatalogPaths = new(new CatalogPathKeeper(this));
+        UnloadedRegionHashes = new(this);
+        FoliageLayers = _foliageLayers.AsReadOnly();
+    }
+
+    private sealed class CatalogPathKeeper(TileWorldDocument document) : ITileListKeeper<string>
+    {
+        public void Changed() => document.Touch(TileWorldPart.Header);
+    }
     /// <summary>Null while nothing owns a native copy of this document.</summary>
     internal TileNativeMirror? NativeMirror { get; private set; }
     internal TileResidencyJournal? TileTracking { get; private set; }
@@ -54,16 +67,14 @@ public sealed partial class TileWorldDocument
     internal TileResidencyJournal StartTileTracking() => TileTracking ??= new(this);
     internal TileResidencyJournal StartTileTracking(TileLiveIndex initial) => TileTracking ??= new(this, initial);
 
-    /// <summary>Every region currently in memory, keyed by coordinate.</summary>
+    /// <summary>Every loaded region keyed by coordinate, enumerated in arrival order.</summary>
     public IReadOnlyDictionary<RegionCoord, TileRegion> Regions => _regions;
 
-    // The concrete value collection, whose struct enumerator allocates nothing, for a query that walks every loaded
-    // region from a per-frame path. Regions.Values through the interface boxes an enumerator per walk.
-    internal Dictionary<RegionCoord, TileRegion>.ValueCollection LoadedRegions => _regions.Values;
+    internal TileRegionTable.Loop LoadedRegions => _regions.InOrder;
 
     /// <summary>Regions the manifest knows about that are not materialised in memory (a lazily opened world),
     /// with their stored hashes, so a save carries them through untouched.</summary>
-    internal Dictionary<RegionCoord, string> UnloadedRegionHashes { get; } = new();
+    internal TileKnownRegions UnloadedRegionHashes { get; }
 
     /// <summary>The streaming source this document was opened through, or null for one built in memory. Set by
     /// <see cref="TileWorldSource.Open"/>, which is also what <see cref="TileWorldFile.Load"/> goes through, so a
@@ -72,21 +83,19 @@ public sealed partial class TileWorldDocument
     public TileWorldSource? Source { get; internal set; }
 
     /// <summary>The region at c, or null when it is not in memory.</summary>
-    public TileRegion? GetRegion(RegionCoord c) => _regions.TryGetValue(c, out TileRegion? r) ? r : null;
+    public TileRegion? GetRegion(RegionCoord c) => _regions.Find(c);
 
     /// <summary>The region at c, creating an empty one when it does not exist. Throws when the region exists
     /// on disk but has not been loaded, because blanking it here would let the next save overwrite authored
     /// terrain with nothing.</summary>
     public TileRegion GetOrCreateRegion(RegionCoord c)
     {
-        if (_regions.TryGetValue(c, out TileRegion? r)) return r;
+        if (_regions.Find(c) is { } resident) return resident;
         if (UnloadedRegionHashes.ContainsKey(c))
             throw new TileWorldException(TileWorldRefusal.RegionNotLoaded, UnloadedMessage(c)) { Region = c };
-        r = new TileRegion(c, PlaneCount) { Dirty = true };
-        _regions.Add(c, r);
-        r.SetWorld(this, TileArrival.Made);
-        TileTracking?.Record(c, TileTransition.Create);
-        return r;
+        var region = new TileRegion(c, PlaneCount) { Dirty = true };
+        Attach(region, TileArrival.Made, TileTransition.Create);
+        return region;
     }
 
     static string UnloadedMessage(RegionCoord c) =>
@@ -95,11 +104,11 @@ public sealed partial class TileWorldDocument
     /// <summary>Adds an already-built region (the file loader's path). Throws when the coordinate is taken.</summary>
     internal void AttachRegion(TileRegion region)
     {
+        RequireFreeRegion(region);
         if (region.Planes.Length != PlaneCount)
             throw new TileWorldException(TileWorldRefusal.RegionPlaneCountMismatch, $"region {region.Coord}: has {region.Planes.Length} planes, the document has {PlaneCount}")
             { Region = region.Coord, ActualPlaneCount = region.Planes.Length, ExpectedPlaneCount = PlaneCount };
-        Attach(region, TileArrival.Loaded);
-        TileTracking?.Record(region.Coord, TileTransition.Attach);
+        Attach(region, TileArrival.Loaded, TileTransition.Attach);
     }
 
     /// <summary>Puts a region this document previously held back where it was, the undo of a region delete.
@@ -109,20 +118,31 @@ public sealed partial class TileWorldDocument
     /// Here the document's plane count moved under a command rather than a file disagreeing with its manifest.</summary>
     internal void RestoreRegion(TileRegion region)
     {
-        ArgumentNullException.ThrowIfNull(region);
+        RequireFreeRegion(region);
         if (region.Planes.Length != PlaneCount)
             throw new TileWorldException(TileWorldRefusal.RegionPlaneCountMismatch, $"region {region.Coord}: cannot restore a region with {region.Planes.Length} planes into a document with {PlaneCount}")
             { Region = region.Coord, ActualPlaneCount = region.Planes.Length, ExpectedPlaneCount = PlaneCount };
-        Attach(region, TileArrival.Made);
-        TileTracking?.Record(region.Coord, TileTransition.Restore);
+        Attach(region, TileArrival.Made, TileTransition.Restore);
     }
 
-    void Attach(TileRegion region, TileArrival arrival)
+    private static void RequireFreeRegion(TileRegion region)
     {
-        _regions.Add(region.Coord, region);
+        ArgumentNullException.ThrowIfNull(region);
+        if (region.World is not null) throw new InvalidOperationException("The region already belongs to a world.");
+    }
+
+    private void Attach(TileRegion region, TileArrival arrival, TileTransition transition)
+    {
+        if (_regions.ContainsKey(region.Coord)) throw new ArgumentException("A region already occupies that coordinate.", nameof(region));
+        _regions.Reserve();
+        if (region.Objects.Count != 0) _objectIndex.EnsureCapacity(checked(_objectIndex.Count + region.Objects.Count));
+        var journal = TileTracking;
+        var observation = journal?.PrepareJoin(region);
+        _regions.Add(region);
         region.SetWorld(this, arrival);
-        UnloadedRegionHashes.Remove(region.Coord);
+        UnloadedRegionHashes.Arrived(region.Coord);
         foreach (TileObject o in region.Objects) _objectIndex[o.Id] = region;
+        if (observation is not null) journal!.RecordJoin(region.Coord, transition, observation);
     }
 
     /// <summary>Drops the region and its objects from the index. False when it was not there.
@@ -138,20 +158,27 @@ public sealed partial class TileWorldDocument
     public bool DeleteRegion(RegionCoord c)
     {
         if (Source is not null) return Source.DeleteRegion(c);
-        bool loaded = DetachRegion(c);
-        bool unloaded = UnloadedRegionHashes.Remove(c);
-        if (unloaded) TileTracking?.Record(c, TileTransition.Delete);
-        return loaded || unloaded;
+        if (DetachRegion(c, deleted: true)) return true;
+        if (!UnloadedRegionHashes.ContainsKey(c)) return false;
+        TileTracking?.ReserveRecord(c, 1);
+        UnloadedRegionHashes.Deleted(c);
+        TileTracking?.Record(c, TileTransition.Delete);
+        return true;
     }
 
     // The source's final detach after it has captured the region state. Kept separate from the public path so
     // TileWorldSource.Unload does not recurse through itself.
-    internal bool DetachRegion(RegionCoord c)
+    internal bool DetachRegion(RegionCoord c, bool deleted = false)
     {
-        if (!_regions.Remove(c, out TileRegion? r)) return false;
+        if (_regions.Find(c) is not { } r) return false;
+        UnloadedRegionHashes.ReserveDeparture();
+        TileTracking?.ReserveRecord(c, 1);
+        _regions.Remove(c, out _);
+        if (deleted) UnloadedRegionHashes.Deleted(c);
+        else UnloadedRegionHashes.Left(r);
         r.SetWorld(null, default);
         foreach (TileObject o in r.Objects) _objectIndex.Remove(o.Id);
-        TileTracking?.Record(c, Source is null ? TileTransition.Delete : TileTransition.Detach);
+        TileTracking?.Record(c, deleted || Source is null ? TileTransition.Delete : TileTransition.Detach);
         return true;
     }
 

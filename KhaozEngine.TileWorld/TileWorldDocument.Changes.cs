@@ -26,4 +26,7 @@ public sealed partial class TileWorldDocument
 
     /// <summary>The time of the last change of a part.</summary>
     internal ulong ChangedAt(TileWorldPart part) => _partChangedAt[(int)part];
+
+    /// <summary>Drops old departures and remembered edits without dropping any known hash.</summary>
+    internal void Forget(ulong upTo) => UnloadedRegionHashes.Forget(upTo);
 }

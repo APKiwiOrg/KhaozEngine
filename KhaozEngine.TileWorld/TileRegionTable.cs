@@ -8,6 +8,9 @@ namespace KhaozEngine.TileWorld;
 /// <summary>The loaded regions of a world in arrival order.</summary>
 internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileRegion>
 {
+    [ThreadStatic]
+    private static bool _failNextReserve;
+
     private TileRegion?[] _table = new TileRegion?[8];
     private TileRegion?[] _order = [];
     private int _used, _version;
@@ -25,6 +28,11 @@ internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileReg
 
     internal void Reserve()
     {
+        if (_failNextReserve)
+        {
+            _failNextReserve = false;
+            throw new OutOfMemoryException();
+        }
         if (Count == _table.Length / 2)
         {
             var expanded = new TileRegion?[checked(_table.Length * 2)];
@@ -35,6 +43,8 @@ internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileReg
         if (Count == _order.Length)
             Array.Resize(ref _order, _order.Length == 0 ? 4 : checked(_order.Length * 2));
     }
+
+    internal static void FailNextReserveForTests(bool fail = true) => _failNextReserve = fail;
 
     internal void Add(TileRegion region)
     {

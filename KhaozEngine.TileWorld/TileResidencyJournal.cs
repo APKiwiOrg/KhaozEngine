@@ -58,14 +58,31 @@ internal sealed class TileResidencyJournal
 
     internal void Record(RegionCoord key, TileTransition transition) => Record(key, transition, null);
 
-    private void Record(RegionCoord key, TileTransition transition, TileLiveIndex? captured)
+    internal void ReserveRecord(RegionCoord key, int records)
+    {
+        _ = checked(_serial + (ulong)records);
+        if (!_observed.ContainsKey(key)) _observed.EnsureCapacity(checked(_observed.Count + 1));
+        if (!_pending.ContainsKey(key)) _pending.EnsureCapacity(checked(_pending.Count + 1));
+    }
+
+    internal TileRegionImage.Observation PrepareJoin(TileRegion region)
+    {
+        ReserveRecord(region.Coord, 1);
+        return TileRegionImage.Observation.Freeze(region);
+    }
+
+    internal void RecordJoin(RegionCoord key, TileTransition transition, TileRegionImage.Observation observation) =>
+        Record(key, transition, null, observation);
+
+    private void Record(RegionCoord key, TileTransition transition, TileLiveIndex? captured,
+        TileRegionImage.Observation? prepared = null)
     {
         var old = Previous(key);
         var body = _document.GetRegion(key);
         bool unloaded = _document.UnloadedRegionHashes.TryGetValue(key, out var hash);
         if (transition == TileTransition.Compare && old.Same(body, unloaded, hash)) return;
 
-        var snapshot = body is null ? null : captured?.Region(key)?.Baseline ?? TileRegionImage.Observation.Freeze(body);
+        var snapshot = body is null ? null : prepared ?? captured?.Region(key)?.Baseline ?? TileRegionImage.Observation.Freeze(body);
         _observed[key] = new(snapshot, unloaded, hash);
         bool order = (old.Body is null) != (body is null);
         bool source = old.Unloaded || unloaded || transition == TileTransition.Delete ||

@@ -86,12 +86,16 @@ public sealed class TilePlaneData
 
     private static bool DropZero<T>(ref TileLayer<T>? slot) where T : unmanaged, IEquatable<T>
     {
-        if (slot is not { } layer) return false;
-        using var read = layer.Read();
-        if (read.Values.ContainsAnyExcept(default(T))) return false;
+        if (slot is not { } layer || !IsAllZero(layer)) return false;
         layer.Plane = null;
         slot = null;
         return true;
+    }
+
+    internal static bool IsAllZero<T>(TileLayer<T> layer) where T : unmanaged, IEquatable<T>
+    {
+        using var read = layer.Read();
+        return !read.Values.ContainsAnyExcept(default(T));
     }
 
     private void Set<T>(ref TileLayer<T>? slot, TileLayer<T>? value) where T : unmanaged, IEquatable<T>

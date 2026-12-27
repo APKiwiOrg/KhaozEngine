@@ -193,6 +193,7 @@ if(BUILD_TESTING)
             MetalCocoaCloseRetiresTheLeaseWithNoHostCall MetalCocoaPresentCompletesBeforeTheNextFrameWriter
             MetalCocoaCloseRetainsTheDeviceWhileTheUnpresentedWriterIsInFlight
             MetalCocoaCloseRetiresTheMatchingDrawableAcrossResize
+            MetalLayerPresentsGoOnWhileTheSystemKeepsTheirDrawables
             MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer
             MetalCocoaCloseRefusesFromANotificationGetter MetalWorkerBindsTheBorrowedFramebufferDuringResize
             MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied
@@ -382,6 +383,7 @@ if(BUILD_TESTING)
             ../../tests/test_gpu_metal_readback.cpp
             ../../tests/test_gpu_metal_graphics.cpp ../../tests/test_gpu_metal_transfers.cpp
             ../../tests/test_gpu_metal_compute.cpp ../../tests/test_gpu_metal_uniform_writes.cpp
+            ../../tests/test_gpu_metal_presents.cpp
             ../../tests/gpu_metal_command_witness.mm)
         target_include_directories(khaoz_native_tests SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset
@@ -421,7 +423,9 @@ if(BUILD_TESTING)
             MetalPipelineCopiesItsWitnessAndBoundsDiagnosticEnumeration
             MetalRawAndBudgetedReadsNameTheSameFrozenHardwareSchema
             MetalSetupOnlyFlushRetiresThePreviousCompletedUpload
-            MetalAbandonsPendingTextureSetupOnDeviceDisposal MetalPendingTextureUploadSurvivesLateResourceRelease)
+            MetalAbandonsPendingTextureSetupOnDeviceDisposal MetalPendingTextureUploadSurvivesLateResourceRelease
+            MetalPresentsGoOnWhileTheSystemKeepsTheirDrawables MetalPresentsWithUnfinishedGpuWorkStayLimited
+            MetalDrawableCountsOnceHoweverOftenItsReleaseIsReported)
             khaoz_add_doctest("gpu.Metal.${case}" 1
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
         endforeach()

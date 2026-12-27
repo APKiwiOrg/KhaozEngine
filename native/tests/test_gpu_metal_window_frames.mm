@@ -17,6 +17,7 @@
 #include <memory>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 @interface UnavailableMetalLayer : CAMetalLayer
 @property(nonatomic) BOOL unavailable;
@@ -1183,6 +1184,35 @@ TEST_SUITE("GpuMetalWindowFrames") {
             } else {
                 CHECK(status == KHAOZ_OK);
             }
+        }
+    }
+
+    TEST_CASE("MetalLayerPresentsGoOnWhileTheSystemKeepsTheirDrawables") {
+        @autoreleasepool {
+            auto* layer = (__bridge_transfer CAMetalLayer*)khaoz_test_metal_new_layer();
+            void* const host = (__bridge void*)layer;
+            const auto request = window_request(layer);
+            window_device window;
+            khaoz_test_metal_control_presented_handler(host);
+            REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
+            const auto framebuffer = read_frame(window.owner).framebuffer;
+            const auto release = khaoz_test_metal_release_observed_drawable;
+            std::vector<std::unique_ptr<void, decltype(release)>> drawables;
+            for (uint64_t frame = 1; frame <= 130; ++frame) {
+                clear_and_submit(window.owner, framebuffer);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                REQUIRE(read_frame(window.owner).presents == frame);
+                REQUIRE(khaoz_test_metal_wait_present_buffer(window.owner));
+                drawables.emplace_back(khaoz_test_metal_take_observed_drawable(host), release);
+                REQUIRE(drawables.back() != nullptr);
+                khaoz_test_metal_return_image(drawables.back().get());
+            }
+
+            khaoz_gpu_refusal refusal{};
+            CHECK(khaoz_gpu_device_destroy(window.owner, &refusal) == KHAOZ_ERROR_FAULTED);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+            drawables.clear();
+            require_owner_close(window);
         }
     }
 

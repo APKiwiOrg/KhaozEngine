@@ -1,6 +1,7 @@
 #include "metal_window_fixture.hpp"
 
 #include "gpu/metal/cocoa_frame_drawable.hpp"
+#include "gpu/metal/window_retirement.hpp"
 #include "gpu/presentation/windowed_api.hpp"
 
 #import <Metal/Metal.h>
@@ -150,8 +151,9 @@ NS::SharedPtr<MTL::CommandBuffer> observe_present_buffer(void* host, MTL::Comman
     return NS::TransferPtr((__bridge_retained MTL::CommandBuffer*)proxy);
 }
 
-void observe_test_retirement(void*, MTL::CommandBuffer& buffer, const std::shared_ptr<std::atomic_bool>& retired) {
-    const auto complete = [retired] { retired->store(true); };
+void observe_test_retirement(void*, MTL::CommandBuffer& buffer,
+                             const std::shared_ptr<khaoz::metal::drawable_release>& held) {
+    const auto complete = [held] { held->report(); };
     buffer.addCompletedHandler(^(MTL::CommandBuffer*) {
       complete();
     });
@@ -216,6 +218,12 @@ void* khaoz_test_metal_take_observed_drawable(void* host) {
 
 void khaoz_test_metal_release_observed_drawable(void* drawable) {
     static_cast<void>((__bridge_transfer ControlledMetalDrawable*)drawable);
+}
+
+void khaoz_test_metal_return_image(void* drawable) {
+    @autoreleasepool {
+        ((__bridge ControlledMetalDrawable*)drawable).nativeDrawable = nil;
+    }
 }
 
 bool khaoz_test_metal_deliver_presented(metal_test_presented_callback callback) {

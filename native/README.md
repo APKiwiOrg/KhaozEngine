@@ -559,7 +559,13 @@ Bounded waits report incomplete while the queue is reserved. The sized Metal pre
 counts each present buffer committed for scheduling in `present_attempts`. Its synchronous `present_result`
 stays zero, and the Vulkan queue families and mode stay unavailable. A render receipt,
 present-buffer completion and the drawable's presented callback are distinct observations. A callback
-reports its actual drawable ID and time. A recorded frame sequence stops being submit-eligible
+reports its actual drawable ID and time.
+Earlier presents refuse the boundary with `WINDOW_QUEUE_BUSY` only while 64 of them have unfinished GPU work. A
+finished present stops counting even while its drawable is still alive. `CAMetalLayer` keeps every presented drawable until the
+window server reports it as shown, or until a present that comes more than a second after the last report, and then
+drops all of them. A window that shows nothing therefore holds about a second of drawables at any frame rate. Only
+close waits for them.
+A recorded frame sequence stops being submit-eligible
 at the boundary, including when the boundary discards an acquired image with no accepted writer.
 
 The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks

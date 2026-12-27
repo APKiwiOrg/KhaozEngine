@@ -6,8 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 
-// The four loops of the evaluator. Windows builds the file of the fast fused form for AVX2, so only pointers, counts
-// and plain structs cross.
+// The four loops of the evaluator. Windows builds the file of the fast fused form with clang-cl, so only pointers,
+// counts and plain structs cross.
 namespace khaoz::render::animation::passes {
 
 // A published clip without its containers.

@@ -26,7 +26,7 @@ def verify_build(build, rid, domains, source):
     if rid == "win-x64" and "render" in domains:
         checked = receipt.get("pose_object")
         if not checked or sha256(build / checked["path"]) != checked["sha256"]:
-            raise ValueError("Qualified Windows render build lacks the checked AVX2 pose object")
+            raise ValueError("Qualified Windows render build lacks the checked pose object")
     return receipt
 
 

@@ -21,48 +21,33 @@ public sealed class MapMembershipProductSharingTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(5)]
-    [InlineData(6)]
-    [InlineData(7)]
-    [InlineData(8)]
-    [InlineData(9)]
-    [InlineData(10)]
-    [InlineData(11)]
-    [InlineData(12)]
-    public void FootprintIdentity_RequiresEveryGeometryInputRatherThanEqualCounts(int changed)
+    [InlineData("generation")]
+    [InlineData("closure")]
+    [InlineData("record")]
+    [InlineData("record version")]
+    [InlineData("lattice")]
+    [InlineData("frame")]
+    [InlineData("pose")]
+    [InlineData("slots")]
+    public void FootprintIdentity_RequiresEveryGeometryInputRatherThanEqualCounts(string changed)
     {
-        object source = new();
-        object?[] Values() => [source, "closure", "generation", "record", "record-version", "lattice-version",
-            new MapPatchKey("floor", 0, 0), MapLatticeFrame.ImportedMetreCentimetre, "instance/floor", null, new[] { 0 }, 1, 1925];
-        object Create(object?[] values) => new MapMembershipFootprintIdentity(values[0]!, (string)values[1]!,
-            (string)values[2]!, (string)values[3]!, (string?)values[4], (string?)values[5], (MapPatchKey)values[6]!,
-            (MapLatticeFrame)values[7]!, (string)values[8]!, (MapEffectiveTransform?)values[9], (int[])values[10]!,
-            (int)values[11]!, (int)values[12]!);
-        var a = Values(); var b = Values();
-        Assert.Equal(Create(a), Create(b));
-        b[changed] = changed switch
+        var original = new MapMembershipFootprintIdentity.Inputs("generation", "closure", "record", "record-version",
+            new("floor", 0, 0), MapLatticeFrame.ImportedMetreCentimetre, null);
+        var a = new MapMembershipFootprintIdentity(original, [0]);
+        Assert.Equal(a, new MapMembershipFootprintIdentity(original, [0]));
+        var inputs = changed switch
         {
-            0 => new object(),
-            1 => "another-closure",
-            2 => "another-generation",
-            3 => "another-record",
-            4 => "another-record-version",
-            5 => "another-lattice-version",
-            6 => new MapPatchKey("floor", 1, 0),
-            7 => new MapLatticeFrame(new(2, 1), new(1, 100), MapRowDirection.NegativeZ, MapHeightDatum.WorldY0),
-            8 => "another-instance/floor",
-            9 => new MapEffectiveTransform(.25, 0, 0, 0, 1),
-            10 => new[] { 1 },
-            11 => 2,
-            12 => 1924,
+            "generation" => original with { Generation = "another-generation" },
+            "closure" => original with { Closure = "another-closure" },
+            "record" => original with { Record = "another-record" },
+            "record version" => original with { RecordVersion = "another-record-version" },
+            "lattice" => original with { Lattice = new("floor", 1, 0) },
+            "frame" => original with { Frame = new(new(2, 1), new(1, 100), MapRowDirection.NegativeZ, MapHeightDatum.WorldY0) },
+            "pose" => original with { Pose = new(.25, 0, 0, 0, 1) },
+            "slots" => original,
             _ => throw new ArgumentOutOfRangeException(nameof(changed))
         };
-        Assert.NotEqual(Create(a), Create(b));
+        Assert.NotEqual(a, new MapMembershipFootprintIdentity(inputs, [changed == "slots" ? 1 : 0]));
     }
 
     [Theory]
@@ -168,17 +153,28 @@ public sealed class MapMembershipProductSharingTests
 
     }
 
-    [Fact]
-    public void EqualCountsAcrossSourceGenerations_DoNotShareProducts()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SeparatelyCapturedSources_ShareFootprintsOnlyWithTheSameContent(bool changeSource)
     {
         using var a = MapMembershipIntervalFixtures.Create("plain");
         using var b = MapMembershipIntervalFixtures.Create("plain");
+        if (changeSource) b.Document.Bounds.MaxX += 1;
         var firstScene = NativeSceneFixtures.Open(a, false).Acquire(MapMembershipIntervalTests.Scope()).Scene!;
         var secondScene = NativeSceneFixtures.Open(b, false).Acquire(MapMembershipIntervalTests.Scope()).Scene!;
+        Assert.NotSame(firstScene.Source, secondScene.Source);
+        Assert.Equal(!changeSource, firstScene.Source.SourceGeneration == secondScene.Source.SourceGeneration);
         var admission = new MapSceneAdmission(new());
         var first = MapRoofEvaluationBuffer.Prepare(firstScene, admission).Buffer!;
         var second = MapRoofEvaluationBuffer.Prepare(secondScene, admission).Buffer!;
-        try { Assert.True(admission.RetainedBytes >= first.RetainedBytes + second.RetainedBytes); }
+        try
+        {
+            Assert.Equal(changeSource ? 0 : 1, second.Counts.FootprintCacheHits);
+            long unique = 2 * MapMembershipCompactInventory.Retained + MapMembershipCompactInventory.Cache -
+                (changeSource ? 0 : MapMembershipCompactInventory.Shared);
+            Assert.Equal(unique, admission.RetainedBytes);
+        }
         finally { first.PreparationOwnership!.Dispose(); second.PreparationOwnership!.Dispose(); }
         Assert.Equal(0, admission.RetainedBytes);
     }

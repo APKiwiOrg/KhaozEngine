@@ -73,6 +73,8 @@ bool khaoz_test_metal_wait_present_buffer(khaoz_gpu_handle owner);
 void khaoz_test_metal_control_presented_handler(void* layer);
 void* khaoz_test_metal_take_observed_drawable(void* layer);
 void khaoz_test_metal_release_observed_drawable(void* drawable);
+/// Gives the drawable's image back to the layer while the drawable itself stays alive.
+void khaoz_test_metal_return_image(void* drawable);
 struct metal_test_presented_callback {
     void* source;
     void* reported;

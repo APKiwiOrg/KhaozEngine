@@ -86,7 +86,7 @@ public sealed class PointShadowZeroNdlGpuTests
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using var target = device.Factory.CreateFramebuffer(null, display);
         using var scene = new Scene3D(device, target.Outputs,
-            new ShadowSettings { ShadowCascadeCount = 2, ShadowMapResolution = 128 }, requestLitVisibility: true);
+            new ShadowSettings { ShadowCascadeCount = 2, ShadowMapResolution = 128 }, requestLitVisibility: true, renderer: RendererKind.Managed);
         scene.ForceTemporalForTests = true;
         scene.Post.RenderScale = RenderScale.MatchViewport;
         scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;

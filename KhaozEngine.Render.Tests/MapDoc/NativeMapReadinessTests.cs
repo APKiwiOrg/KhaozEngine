@@ -130,6 +130,14 @@ public sealed partial class NativeMapReadinessTests
         Assert.Equal(uploads, host.Device.UploadBytes); Assert.Equal(owners, residency.Lifetime.Created);
         Assert.Equal(plans, residency.AcceptedPlans);
         Assert.Equal(generations, plans.Select(p => MapFoliageRenderCache.For(p.FoliageContext).GenerationCalls));
+
+        residency.SetWindows(state.Windows); scheduler.RunAll();
+        Assert.Equal(0, view.SettleForCapture(1024).Pending);
+        Assert.Same(Assert.Single(plans).Inventory.Foliage, Assert.Single(residency.AcceptedPlans).Inventory.Foliage);
+        host.Scene.Begin(); view.Draw(frame);
+        Assert.NotEmpty(host.Scene.FoliageUniformsForTests.ToArray());
+        Assert.All(host.Scene.FoliageUniformsForTests.ToArray(), u => Assert.Equal(5, u.FocusRadius.X));
+        Assert.Equal(uploads, host.Device.UploadBytes); Assert.Equal(owners, residency.Lifetime.Created);
     }
     [Fact]
     public void NativeView_PicksOnlyItsAcceptedPresentationAndRoofChannels()

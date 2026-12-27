@@ -125,6 +125,34 @@ public sealed class SlangcResolverTests : IDisposable
     }
 
     [Fact]
+    public void A_held_toolchain_file_is_refused_with_its_reason_and_the_next_build_publishes()
+    {
+        var archive = Archive();
+        var pins = Pins(archive);
+        FileStream? held = null;
+        void ResolveWhileHeld() => SlangcResolver.ResolveToolchain(
+            pins, null, _cacheRoot, new ServingHandler(archive), HoldAndReport, Rid, SlangcCacheLock.DefaultTimeout, moveTimeout: TimeSpan.Zero);
+        string HoldAndReport(string slangc)
+        {
+            held = File.OpenRead(slangc);
+            return Version;
+        }
+
+        // Only Windows refuses to move a folder while a file in it is open.
+        if (OperatingSystem.IsWindows())
+        {
+            var refusal = Assert.Throws<ShaderBuildException>(ResolveWhileHeld);
+            Assert.Equal(ShaderBuildFailure.ToolchainMissing, refusal.Failure);
+            Assert.Equal("SLANGC", refusal.OverrideVariable);
+        }
+        else
+            ResolveWhileHeld();
+        held!.Dispose();
+
+        Assert.True(File.Exists(Resolve(pins, new ServingHandler(archive))));
+    }
+
+    [Fact]
     public void An_override_with_the_wrong_version_is_refused()
     {
         var pins = Pins(Archive());

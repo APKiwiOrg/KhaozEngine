@@ -17,7 +17,8 @@ void reserve_ground_pipelines(pass_context& context);
 // the order of the frame.
 class ground_pass final : public recording_pass {
   public:
-    explicit ground_pass(const p1_frame_upload& buffers) : recording_pass(recording_slot::opaque), buffers_(buffers) {}
+    explicit ground_pass(const p1_frame_upload& buffers)
+        : recording_pass(recording_slot::opaque, timing_group::model), buffers_(buffers) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

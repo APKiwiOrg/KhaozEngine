@@ -90,8 +90,7 @@ public sealed partial class NativeSceneRendererTests
         foreach (var (gpuSkinning, grid) in WarmFrames)
         {
             using var device = new CppVulkanProvider().CreateHeadless().Device;
-            AssertWarmFrameAllocation(device, gpuSkinning, grid);
-            AssertWarmMotionAllocation(device, gpuSkinning);
+            AssertWarmAllocations(device, gpuSkinning, grid);
         }
     }
 
@@ -101,8 +100,16 @@ public sealed partial class NativeSceneRendererTests
         foreach (var (gpuSkinning, grid) in WarmFrames)
         {
             using var device = new CppMetalProvider().CreateHeadless().Device;
-            AssertWarmFrameAllocation(device, gpuSkinning, grid);
-            AssertWarmMotionAllocation(device, gpuSkinning);
+            AssertWarmAllocations(device, gpuSkinning, grid);
+        }
+    }
+
+    static void AssertWarmAllocations(IGpuDevice device, bool gpuSkinning, WaterGridMode grid)
+    {
+        foreach (bool timing in new[] { false, true })
+        {
+            AssertWarmFrameAllocation(device, gpuSkinning, grid, timing);
+            AssertWarmMotionAllocation(device, gpuSkinning, timing);
         }
     }
 
@@ -145,7 +152,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
     }
 
-    static void AssertWarmFrameAllocation(IGpuDevice device, bool gpuSkinning, WaterGridMode grid)
+    static void AssertWarmFrameAllocation(IGpuDevice device, bool gpuSkinning, WaterGridMode grid, bool timing)
     {
         using var texture = MakeTarget(device);
         using var target = device.Factory.CreateFramebuffer(null, texture);
@@ -154,7 +161,7 @@ public sealed partial class NativeSceneRendererTests
         {
             Mode = ShadowMode.ShadowMap, ShadowMapResolution = 256, PointShadows = new PointShadowSettings { FaceResolution = 64 },
         };
-        using var scene = new Scene3D(device, target.Outputs, shadows, renderer: RendererKind.Native) { UseGpuSkinning = gpuSkinning };
+        using var scene = new Scene3D(device, target.Outputs, shadows, renderer: RendererKind.Native) { UseGpuSkinning = gpuSkinning, EnableTiming = timing };
         var mesh = scene.LoadMesh(MeshPrimitives.Box());
         var draw = new RigidInstanceDraw(mesh, Matrix4x4.Identity) { CutInsideInteriors = true };
         scene.InteriorCut = InteriorCutStage.Field(Vector3.Zero);
@@ -174,6 +181,7 @@ public sealed partial class NativeSceneRendererTests
         scene.Post.Water.SeaState.CascadeResolution = 32;
         scene.Post.Water.GridMode = grid;
         scene.Post.Water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f);
+        var billboardTexture = scene.LoadTexture([100, 230, 210, 255], 1, 1, TextureMipPolicy.None);
         var meadow = scene.CreateFoliageBatch([new FoliageInstance(mesh, Matrix4x4.Identity, .2f, CastsShadows: true), new FoliageInstance(prop.Parts[3], Matrix4x4.Identity, .4f)]);
         var breeze = new FoliageRenderSettings { WindStrength = .5f };
         FoliageInteractor[] walkers = [new FoliageInteractor(Vector3.UnitX, 2f)];
@@ -196,6 +204,19 @@ public sealed partial class NativeSceneRendererTests
             scene.DrawSkinnedOutline(skin.Mesh, pose, Matrix4x4.Identity, Color.White, 2f);
             scene.DrawWater(in sea);
             scene.DrawWater(in pool);
+            scene.DebugFilledQuad(Vector3.Zero, .25f, Color.White);
+            scene.DebugWireCircle(Vector3.Zero, Vector3.UnitY, .45f, Color.White);
+            NativeRendererVertexEffectsTests.DrawVertexEffects(scene, Vector3.Zero);
+            scene.DrawOverlayMesh(mesh, Matrix4x4.Identity);
+            scene.DrawBillboard(billboardTexture, Vector3.Zero, .35f, Color.White);
+            NativeRendererParticleTests.DrawShapes(scene, Vector3.Zero, 68);
+            scene.DrawParticle(new ParticleSprite
+            {
+                Position = Vector3.UnitY,
+                Size = .35f,
+                Color = Color.White,
+                Flipbook = new ParticleFlipbook(billboardTexture, 1, 1),
+            });
             scene.EffectTimeSeconds = frame / 64f;
             scene.PrepareFrame(Width, Height);
             using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
@@ -226,6 +247,19 @@ public sealed partial class NativeSceneRendererTests
             scene.DrawSkinnedOutline(skin.Mesh, pose, Matrix4x4.Identity, Color.White, 2f);
             scene.DrawWater(in sea);
             scene.DrawWater(in pool);
+            scene.DebugFilledQuad(Vector3.Zero, .25f, Color.White);
+            scene.DebugWireCircle(Vector3.Zero, Vector3.UnitY, .45f, Color.White);
+            NativeRendererVertexEffectsTests.DrawVertexEffects(scene, Vector3.Zero);
+            scene.DrawOverlayMesh(mesh, Matrix4x4.Identity);
+            scene.DrawBillboard(billboardTexture, Vector3.Zero, .35f, Color.White);
+            NativeRendererParticleTests.DrawShapes(scene, Vector3.Zero, 68);
+            scene.DrawParticle(new ParticleSprite
+            {
+                Position = Vector3.UnitY,
+                Size = .35f,
+                Color = Color.White,
+                Flipbook = new ParticleFlipbook(billboardTexture, 1, 1),
+            });
             scene.EffectTimeSeconds = 3 / 64f;
             drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
             before = GC.GetAllocatedBytesForCurrentThread();
@@ -259,14 +293,14 @@ public sealed partial class NativeSceneRendererTests
     }
 
     // Every other view is dropped after its preparation, so the measured frame also hands over the skins of one.
-    static void AssertWarmMotionAllocation(IGpuDevice device, bool gpuSkinning)
+    static void AssertWarmMotionAllocation(IGpuDevice device, bool gpuSkinning, bool timing)
     {
         using var texture = MakeTarget(device);
         using var target = device.Factory.CreateFramebuffer(null, texture);
         using var commands = device.Factory.CreateCommandList();
         using var scene = new Scene3D(device, target.Outputs, new ShadowSettings { Mode = ShadowMode.Off }, renderer: RendererKind.Native)
         {
-            UseGpuSkinning = gpuSkinning, ForceTemporalForTests = true,
+            UseGpuSkinning = gpuSkinning, ForceTemporalForTests = true, EnableTiming = timing,
         };
         var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
         var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity) { Motion = MotionKey.From(6) };

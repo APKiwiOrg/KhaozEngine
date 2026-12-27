@@ -91,7 +91,7 @@ internal sealed class MapFoliageSupportGrid(MapSurfaceRef surface, MapResourceTr
         else
         {
             MapEffectiveTransform pose = Kernel.Transform;
-            (double s, double c) = Math.SinCos(pose.YawRadians);
+            (double s, double c) = MapYawMath.SinCos(pose.YawRadians);
             double dx = worldX - pose.X, dz = worldZ - pose.Z;
             double lx = (c * dx - s * dz) / pose.Scale, lz = (s * dx + c * dz) / pose.Scale;
             tx = (float)(lx / _cell);

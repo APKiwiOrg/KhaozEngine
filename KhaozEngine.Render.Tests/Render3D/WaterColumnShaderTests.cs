@@ -61,7 +61,7 @@ public sealed class WaterColumnShaderTests
 
     internal static FakeGraphicsPipelineRequest CapturePreparedSurface(FakeGpuDevice device, bool clipmap, bool triangle)
     {
-        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         scene.Post.Water.GridMode = clipmap ? WaterGridMode.Clipmap : WaterGridMode.CameraFocused;
         var binding = triangle
             ? new WaterOpticsBinding(scene.LoadWaterOpticsTriangles(WaterOpticsTriangleResourceTests.Field()), Vector3.Zero, new Vector2(2))
@@ -226,7 +226,7 @@ public sealed class WaterColumnShaderTests
     public void PhaseUsesLatchedFrameOnlyForTheRenderThatResolves(bool temporal, bool motionOnly)
     {
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         using var commands = new RecordingGpuCommandList(new NullGpuCommandList()) { CapturePayloads = true };
         scene.Post.Water.WaterColumnLight = true;
         scene.Post.Water.SwellAmplitude = 0f;

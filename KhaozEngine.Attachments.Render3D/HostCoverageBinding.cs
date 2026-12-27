@@ -32,7 +32,10 @@ public sealed class HostCoverageBinding : IDisposable
         _palette = new Matrix4x4[skeleton.BoneCount];
         if (_resourceOwner is not null)
         {
-            var host = _scene!.CreateHostCoverage(skeleton, hosts, table);
+            SkinnedHostCoverage host;
+            try { host = _scene!.CreateHostCoverage(skeleton, hosts, table); }
+            catch (CoverageFrameStateException error) when (error.Reason == CoverageFailureCode.UnsupportedAdapter)
+            { _resourceOwner = null; return; }
             try { host.BindActor(actorKey); }
             catch { host.Dispose(); throw; }
             _host = host;

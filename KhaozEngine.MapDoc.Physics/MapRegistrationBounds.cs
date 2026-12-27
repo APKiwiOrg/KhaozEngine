@@ -15,7 +15,7 @@ internal static class MapRegistrationBounds
     {
         Quaternion orientation = MapBackendPoseAdapter.Pose(transform, WorldFrame.Origin).Orientation;
         PhysicsShape installed = Flatten(shape);
-        var (sin, cos) = Math.SinCos(transform.YawRadians * 0.5);
+        var (sin, cos) = MapYawMath.SinCos(transform.YawRadians * 0.5);
         MapBox3 canonical = MapShapeBounds.Of(shape, new MapDoublePose(new(transform.X, transform.Y, transform.Z), 0, sin, 0, cos));
         var root = new MapDoublePose(new(transform.X, transform.Y, transform.Z), orientation.X, orientation.Y, orientation.Z, orientation.W);
         var poseError = new MapDouble3(PoseError(transform.X, true), PoseError(transform.Y, false), PoseError(transform.Z, true));

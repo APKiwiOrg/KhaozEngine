@@ -11,7 +11,7 @@ inline constexpr std::string_view distortion_field = "effects.distortion";
 
 class distortion_pass final : public recording_pass {
   public:
-    distortion_pass() : recording_pass(recording_slot::after_opaque) {}
+    distortion_pass() : recording_pass(recording_slot::after_opaque, timing_group::transparents) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -28,7 +28,7 @@ class distortion_pass final : public recording_pass {
 
 class transition_snapshot final : public recording_pass {
   public:
-    transition_snapshot() : recording_pass(recording_slot::frame_begin) {}
+    transition_snapshot() : recording_pass(recording_slot::frame_begin, timing_group::transparents) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -52,7 +52,7 @@ class transition_snapshot final : public recording_pass {
 class transition_overlay final : public recording_pass {
   public:
     explicit transition_overlay(const transition_snapshot& snapshot)
-        : recording_pass(recording_slot::after_lines), snapshot_(snapshot) {}
+        : recording_pass(recording_slot::after_lines, timing_group::transparents), snapshot_(snapshot) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

@@ -90,6 +90,8 @@ class asset_store {
     void ensure_material_sets();
     void replace_material_bindings(const rigid_binding_table& bindings);
     resource_token create_texture(const khaoz_assets_texture_desc& desc);
+    void unpublish_texture(resource_token token);
+    [[nodiscard]] gfx::texture_handle texture_for_packet(uint32_t caller_key) const noexcept;
     resource_token create_grade_look(const khaoz_assets_grade_look_desc& desc);
     void unpublish_grade_look(resource_token token);
     void read_grade_atlas(resource_token token, void* pixels, uint32_t pixel_bytes) const;
@@ -157,6 +159,7 @@ class asset_store {
     struct texture_entry {
         image_owner image;
         gfx::texture_desc description;
+        uint32_t caller_key;
         size_t references{};
     };
 
@@ -254,6 +257,9 @@ class asset_store {
     void require_ground_arrays(const khaoz_assets_ground_material_desc& desc) const;
     [[nodiscard]] std::map<uint64_t, mesh_name>::iterator claim_mesh_key(uint64_t key, resource_token token);
     resource_token begin_texture(const khaoz_assets_texture_desc& desc);
+    void require_texture_key(uint32_t key) const;
+    resource_token keep_texture(uint32_t key, image_owner image, const gfx::texture_desc& description);
+    void forget_texture_key(const texture_entry& entry, resource_token token);
     resource_token begin_material(const khaoz_assets_material_desc& desc);
     resource_token begin_mesh(const khaoz_assets_mesh_desc& desc, uint32_t water_domain_bytes);
     resource_token begin_texture_array(const khaoz_assets_texture_array_desc& desc);
@@ -291,6 +297,7 @@ class asset_store {
     material_generations material_set_generation_{};
     sampler_owner material_sampler_;
     std::map<resource_token, texture_entry> textures_;
+    std::map<uint32_t, resource_token> texture_keys_;
     std::map<resource_token, grade_look_entry> grade_looks_;
     std::map<uint64_t, resource_token> grade_keys_;
     std::map<resource_token, material_entry> materials_;

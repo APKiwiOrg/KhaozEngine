@@ -5,8 +5,7 @@ using KhaozEngine.Primitives;
 
 namespace KhaozEngine.MapDoc.Prefabs;
 
-/// <summary>One semantic point freeze after binary64 pose composition. SinCos is a platform libm operation,
-/// not a cross-platform determinism promise. Backend presentation never feeds this kernel.</summary>
+/// <summary>One semantic point freeze after binary64 pose composition with correctly rounded yaw.</summary>
 public sealed record MapResourceTransform(MapEffectiveTransform Transform)
 {
     internal const long Quantum = 1048576;
@@ -19,7 +18,7 @@ public sealed record MapResourceTransform(MapEffectiveTransform Transform)
     internal MapExactXz Xz(MapExactXz local)
     {
         MapEffectiveTransform.Valid(Transform);
-        var (s, c) = Math.SinCos(Transform.YawRadians);
+        var (s, c) = MapYawMath.SinCos(Transform.YawRadians);
         double x = local.X.ToDouble() * Transform.Scale, z = local.Z.ToDouble() * Transform.Scale;
         return new(Freeze(Transform.X + c * x + s * z), Freeze(Transform.Z - s * x + c * z));
     }
@@ -30,15 +29,22 @@ public sealed record MapResourceTransform(MapEffectiveTransform Transform)
         return MapExactValue.FromSingle(Freeze(Transform.Y + local.ToDouble() * Transform.Scale).ToSingle());
     }
 
-    /// <summary>The released binary32 water-placement adapter. R5 effective resources use Point and Height,
-    /// while the pre-existing bounded placement API retains its results and representability refusals.</summary>
+    /// <summary>The binary32 water placement used by the bounded placement API.</summary>
     internal MapExactXz ReleasedWaterXz(MapExactXz local)
     {
-        var yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)Transform.YawRadians);
-        var world = Vector3.Transform(new Vector3(local.X.ToSingle(), 0, local.Z.ToSingle()) * (float)Transform.Scale, yaw)
-            + new Vector3((float)Transform.X, (float)Transform.Y, (float)Transform.Z);
-        if (!float.IsFinite(world.X) || !float.IsFinite(world.Z)) throw new MapExactOverflowException();
-        return new(MapExactValue.FromSingle(world.X), MapExactValue.FromSingle(world.Z));
+        var (s, c) = MapYawMath.SinCos((float)Transform.YawRadians * 0.5f);
+        float x = local.X.ToSingle() * (float)Transform.Scale;
+        float z = local.Z.ToSingle() * (float)Transform.Scale;
+
+        // Preserve the two quaternion products in the released rotation, with each product rounded separately.
+        float firstX = x * c + z * s;
+        float firstZ = z * c - x * s;
+        float rotatedX = c * firstX + s * firstZ;
+        float rotatedZ = c * firstZ - s * firstX;
+        float worldX = rotatedX + (float)Transform.X;
+        float worldZ = rotatedZ + (float)Transform.Z;
+        if (!float.IsFinite(worldX) || !float.IsFinite(worldZ)) throw new MapExactOverflowException();
+        return new(MapExactValue.FromSingle(worldX), MapExactValue.FromSingle(worldZ));
     }
     internal float ReleasedWaterHeight(float local) => (float)Transform.Y + (float)Transform.Scale * local;
 
@@ -88,7 +94,7 @@ public sealed record MapResourceTransform(MapEffectiveTransform Transform)
     public Vector3 Normal(Vector3 local)
     {
         MapEffectiveTransform.Valid(Transform);
-        var (s, c) = Math.SinCos(Transform.YawRadians);
+        var (s, c) = MapYawMath.SinCos(Transform.YawRadians);
         return Vector3.Normalize(new((float)(c * local.X + s * local.Z), local.Y, (float)(-s * local.X + c * local.Z)));
     }
 }

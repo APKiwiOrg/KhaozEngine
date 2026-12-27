@@ -173,12 +173,13 @@ public static class MapStanceCandidates
                 return;
             case CylinderShape cylinder:
                 {
-                    double circumradius = cylinder.Radius / Math.Cos(Math.PI / CapSides);
+                    double circumradius = cylinder.Radius / MapYawMath.Cos(Math.PI / CapSides);
                     var points = new List<(double X, double Z)>(CapSides * 2);
                     for (int k = 0; k < CapSides; k++)
                     {
                         double angle = k * 2d * Math.PI / CapSides;
-                        double a = circumradius * Math.Cos(angle), b = circumradius * Math.Sin(angle);
+                        var (sin, cos) = MapYawMath.SinCos(angle);
+                        double a = circumradius * cos, b = circumradius * sin;
                         Add(points, pose.Transform(new Vector3((float)a, 0f, (float)b)));
                         Add(points, pose.Transform(new Vector3((float)a, cylinder.Length, (float)b)));
                     }
@@ -293,7 +294,8 @@ public static class MapStanceCandidates
             for (; k < steps && k * step < offset + arc; k++)
             {
                 double angle = starts[i] + (k * step - offset) / radius;
-                result.Add((v.X + radius * Math.Cos(angle), v.Z + radius * Math.Sin(angle)));
+                var (sin, cos) = MapYawMath.SinCos(angle);
+                result.Add((v.X + radius * cos, v.Z + radius * sin));
             }
             offset += arc;
             if (n == 1) break;

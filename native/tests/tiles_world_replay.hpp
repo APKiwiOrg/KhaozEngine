@@ -176,7 +176,7 @@ inline nullable_manifest_text read_key(row_reader& input) {
     return std::u16string(1, static_cast<char16_t>(key));
 }
 
-/// Counted units, or -1 for null. A text goes to the patch as raw units unless it is ASCII.
+/// Counted units, or -1 for null. A text goes on as raw units unless it is ASCII.
 inline nullable_manifest_text read_text(row_reader& input) {
     const auto length = integer(input);
     if (length < 0)

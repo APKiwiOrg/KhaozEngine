@@ -51,7 +51,7 @@ struct admission {
     uint64_t lineage = 0, binding = 0, last_binding = 0;
     uint32_t selection = KHAOZ_TILES_NONE;
     std::optional<catalog_attempt> attempt;
-    bool catalog = false, from_files = false;
+    bool from_files = false;
     std::map<block_key, file_region> regions;
     bool operator==(const admission&) const = default;
 };

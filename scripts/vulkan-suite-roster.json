@@ -919,7 +919,7 @@
         "KhaozEngine.Tests.WorldData.TileFormatParityTests.OriginalExportsMatchFrozenRows",
         "KhaozEngine.Tests.WorldData.TileFormatParityTests.ReuseAndMissPrecedeFileIoAndFailedLoadKeepsThePublishedBody",
         "KhaozEngine.Tests.WorldData.TileFormatParityTests.StreamingSourceAndCatalogSurviveInputRemovalAndRegionReplay",
-        "KhaozEngine.Tests.WorldData.TileFormatParityTests.WorldIdentityTracksResidencyAndFoliageAndRefusesCoverageGaps",
+        "KhaozEngine.Tests.WorldData.TileFormatParityTests.WorldIdentityTracksResidencyAndFoliage",
         "KhaozEngine.Tests.WorldData.TileGroundRayParityTests.EqualCrossingVisitsZFirst",
         "KhaozEngine.Tests.WorldData.TileGroundRayParityTests.RaysFollowTheLivePickAcrossCutsAndSeams",
         "KhaozEngine.Tests.WorldData.TileHandoverTests.FullHandoverSuppliesEveryPartAndKnownHashInArrivalOrder",

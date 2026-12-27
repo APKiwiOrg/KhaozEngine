@@ -357,7 +357,7 @@ internal static class SourceInventory
     /// <summary>Some lines of a file whose rest may differ from O. They stand in O as well, unless they are newer.</summary>
     internal sealed record Excerpt(string Path, string First, int Lines, string Sha256, bool Newer = false);
 
-    /// <summary>What the interior oracle runs of TileWorldDocument.cs and TileWorldCatalogs.cs: the order of the objects, the footprints and the lookup.</summary>
+    /// <summary>What the interior oracle runs of files that it does not pin whole: the regions and their order, the refusal of a plane, the finding, the footprints and the lookup. The header setters, TileKnownRegions and the change marks run too, and only hold or count what they get.</summary>
     internal static readonly Excerpt[] CollectorExcerpts =
     [
         new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    readonly TileRegionTable _regions = new();", 1,
@@ -372,6 +372,12 @@ internal static class SourceInventory
             "47bd771c603ce67fa4ee86387a2d7d5dc381044e080084e18f78ea5f18144626", Newer: true),
         new("KhaozEngine.TileWorld/TileWorldDocument.Objects.cs", "    public IEnumerable<TileObject> AllObjects() => _regions.Values.SelectMany(r => r.Objects);", 1,
             "a7e669d7df22d64f3b1d27b7de8d495bf55241a66298066451573f75c22fe36d", Newer: true),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public TileRegion? RegionAt(int x, int z) => GetRegion(RegionCoord.Of(x, z));", 1,
+            "eee3f92e8e72f07dd70fe168ce6fa45cc371129df07864099f6e58a8f43b2683"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    void RequirePlane(int plane)", 4,
+            "3a6c435050579e0eb12a117459e6a07fccc721b27fe0cd3aa12f364504263f91"),
+        new("KhaozEngine.TileWorld/TileWorldValidator.cs", "public sealed record TileWorldIssue(string Code, string Message, RegionCoord? Region, TileCoord? Tile)", 6,
+            "d40f7c12e0f49c4d995528c14d7d976848e79ddf2a92cc92429b6fadf5f0c186"),
         new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    public static (int SizeX, int SizeZ) Rotated(TileObjectArchetype a, int rotation) =>", 2,
             "220175ca680f997623b205bf74a2365a6b2d4a5fed92d151f89679b64c040b9c"),
         new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    public static TileRect Of(TileObjectArchetype a, int x, int z, int rotation)", 5,

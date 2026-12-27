@@ -1500,7 +1500,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_region(khaoz_worldstore_token
                                                           khaoz_tiles_refusal* refusal);
 
 /* Gives the bytes of a file, for a region also their SHA-256, and opens no file. A short buffer reports the required */
-/* size without writes. A refusal comes before any byte. A region needs whole coverage and the header of its version. */
+/* size without writes. A refusal comes before any byte. A region needs a resident body and a header. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_region(khaoz_worldstore_token lease, khaoz_tiles_region_coord key,
                                                            uint8_t* dst, uint32_t capacity, khaoz_tiles_file_info* info,
                                                            khaoz_tiles_refusal* refusal);

@@ -89,7 +89,6 @@ khaoz_status begin_catalog(const catalog_request& request, uint32_t count) {
         return deny(request.error, KHAOZ_TILES_INCOMPLETE_SCOPE);
     auto next = *old;
     next.selection = KHAOZ_TILES_BUILDING;
-    next.catalog = false;
     next.binding = 0;
     next.attempt = catalog_attempt{count, 0};
     request.info = publish_catalog(request.owner, *current, std::move(next), catalog_block{});
@@ -129,7 +128,6 @@ khaoz_status finish_catalog(const catalog_request& request) {
         return KHAOZ_ERROR_INTERNAL;
     auto next = *old;
     next.selection = KHAOZ_TILES_COMPLETE;
-    next.catalog = true;
     next.binding = ++next.last_binding;
     next.attempt.reset();
     request.info = publish_catalog(request.owner, *current, std::move(next), std::nullopt);

@@ -126,8 +126,7 @@ std::optional<block_key> source_mismatch(const version& snapshot) {
         return first;
     for (const auto entry : known_regions(snapshot)) {
         const auto source = tile_key(source_kind, entry.coord());
-        // Another key would come out of order here. It has a refusal of its own.
-        if (is_plain(entry.key) && !snapshot.find(source))
+        if (!snapshot.find(source))
             return first ? std::min(*first, source) : source;
     }
     return first;
@@ -183,8 +182,6 @@ std::optional<block_key> find_mismatch(const version& snapshot) {
         return tile_key(order_kind);
     if (const auto source = source_mismatch(snapshot))
         return source;
-    if (state.from_files && !std::ranges::all_of(regions_of(snapshot), is_plain, &region_record::key))
-        return tile_key(admission_kind);
     constexpr auto strays = tile_key(strays_kind);
     const bool stored = std::ranges::any_of(tile_entries(snapshot, region_kind), is_astray);
     return stored == (snapshot.find(strays) != nullptr) ? std::nullopt : std::optional(strays);

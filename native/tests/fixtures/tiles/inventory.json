@@ -2061,6 +2061,24 @@
         "sha256": "a7e669d7df22d64f3b1d27b7de8d495bf55241a66298066451573f75c22fe36d"
       },
       {
+        "path": "KhaozEngine.TileWorld/TileWorldDocument.cs",
+        "first": "public TileRegion? RegionAt(int x, int z) =\u003E GetRegion(RegionCoord.Of(x, z));",
+        "lines": 1,
+        "sha256": "eee3f92e8e72f07dd70fe168ce6fa45cc371129df07864099f6e58a8f43b2683"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldDocument.cs",
+        "first": "void RequirePlane(int plane)",
+        "lines": 4,
+        "sha256": "3a6c435050579e0eb12a117459e6a07fccc721b27fe0cd3aa12f364504263f91"
+      },
+      {
+        "path": "KhaozEngine.TileWorld/TileWorldValidator.cs",
+        "first": "public sealed record TileWorldIssue(string Code, string Message, RegionCoord? Region, TileCoord? Tile)",
+        "lines": 6,
+        "sha256": "d40f7c12e0f49c4d995528c14d7d976848e79ddf2a92cc92429b6fadf5f0c186"
+      },
+      {
         "path": "KhaozEngine.TileWorld/TileWorldCatalogs.cs",
         "first": "public static (int SizeX, int SizeZ) Rotated(TileObjectArchetype a, int rotation) =\u003E",
         "lines": 2,

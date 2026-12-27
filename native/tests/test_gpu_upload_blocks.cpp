@@ -38,7 +38,7 @@ TEST_SUITE("GpuUploadBlocks") {
         const auto keep = first.take(pool, limit, 4, allocate).buffer;
         const auto drop = overflow.take(pool, limit, 4, allocate).buffer;
         const auto huge = oversized.take(pool, limit + 1, 4, allocate).buffer;
-        CHECK(pool_type::block_size(limit + 1) == 2 * limit);
+        CHECK(pool_type::block_size(limit + 1) == limit + 1);
         pool.advance(10);
         oversized.recycle(pool);
         first.recycle(pool);

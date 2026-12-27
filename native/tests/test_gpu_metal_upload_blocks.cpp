@@ -11,20 +11,40 @@ TEST_SUITE("GpuMetal") {
         const upload_block_case uploads(device.owner);
         shared_event_gate held(khaoz::metal::device_for(device.owner)->adapter());
         const auto base = uploads.capacity();
-        const auto first = uploads.begin();
-        khaoz::metal::list_for(device.owner, first)->work->buffer().encodeWait(held.event.get(), 1);
-        uploads.record_write(first, 19);
-        uploads.submit(first);
-        const auto second = uploads.begin();
-        const auto abandoned = uploads.begin();
-        uploads.record_write(second, 20);
-        uploads.record_write(abandoned, 21);
-        CHECK(uploads.capacity() - base == 3 * uploads.capacity_per_block);
-        uploads.discard(abandoned);
-        uploads.discard(second);
-        held.release();
+        constexpr auto blocks = upload_block_case::in_flight * upload_block_case::capacity_per_block;
+
+        // Each frame waits for its own event value, so the GPU holds all of them.
+        for (uint32_t frame = 0; frame < upload_block_case::in_flight; ++frame) {
+            const auto list = uploads.begin();
+            khaoz::metal::list_for(device.owner, list)->work->buffer().encodeWait(held.event.get(), frame + 1);
+            uploads.record_write(list, frame, 19 + frame);
+            uploads.submit(list, frame);
+        }
+        CHECK(uploads.capacity() - base == blocks);
+
+        held.signal(1);
+        // The next frame takes the slot of the first, so begin returns once that one has completed.
+        const auto next = uploads.begin();
+        CHECK(uploads.completed(0));
+        CHECK_FALSE(uploads.completed(1));
+        CHECK_FALSE(uploads.completed(2));
+        CHECK(uploads.capacity() - base == blocks);
+        uploads.record_write(next, upload_block_case::in_flight, 19 + upload_block_case::in_flight);
+        CHECK(uploads.capacity() - base == blocks);
+        uploads.submit(next, upload_block_case::in_flight);
+        held.signal(upload_block_case::in_flight);
         device.wait();
-        uploads.expect_bytes(19);
-        uploads.expect_three_reusable_blocks();
+        for (uint32_t frame = 0; frame < upload_block_case::frames; ++frame)
+            uploads.expect_bytes(frame, 19 + frame);
+
+        for (const auto list : uploads.record_open(30))
+            uploads.discard(list);
+        const auto open = uploads.record_open(40);
+        for (uint32_t frame = 0; frame < upload_block_case::in_flight; ++frame)
+            uploads.submit(open.at(frame), frame);
+        device.wait();
+        for (uint32_t frame = 0; frame < upload_block_case::in_flight; ++frame)
+            uploads.expect_bytes(frame, 40 + frame);
+        CHECK(uploads.capacity() - base == blocks);
     }
 }

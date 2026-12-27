@@ -15,11 +15,12 @@ template <typename Buffer> class upload_blocks {
   public:
     static constexpr uint64_t minimum_bytes = 256 * 1024;
     static constexpr uint64_t free_limit = 8 * 1024 * 1024;
-    // Three streamed frames can reuse their blocks even with dozens of submissions per frame.
+    // A steady frame keeps its blocks: three frames in flight can each submit dozens of times inside this count.
     static constexpr uint64_t unused_submissions = 256;
 
+    // A block above the free limit is never kept, so rounding it up would only waste memory.
     static constexpr uint64_t block_size(uint64_t length) noexcept {
-        return std::bit_ceil(std::max(minimum_bytes, length));
+        return length > free_limit ? length : std::bit_ceil(std::max(minimum_bytes, length));
     }
 
   private:

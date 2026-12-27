@@ -1,6 +1,5 @@
 #include "khaoz/khaoz_terrain.h"
 #include "tiles_handover_fixture.hpp"
-#include "tiles_patch_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
 #include "worlddata/tiles/row_codec.hpp"
 #include "worldstore_checks.hpp"
@@ -202,12 +201,28 @@ TEST_SUITE("tiles_publication") {
         document.publish(newest);
         CHECK(document.writer().lease_current().get() == newest.snapshot.get());
 
-        test::legacy_product_document legacy;
-        const auto old = legacy.publish(input);
+        test::OwnedWorldDocument files;
+        const std::string_view path = "world.json", raw = R"({"formatVersion":1,"id":"file"})";
+        const auto bytes = [](std::string_view text) {
+            const void* data = text.data();
+            return static_cast<const std::uint8_t*>(data);
+        };
+        const khaoz_tiles_manifest_desc header{sizeof(header),
+                                               KHAOZ_NATIVE_ABI_VERSION,
+                                               bytes(path),
+                                               bytes(raw),
+                                               static_cast<std::uint32_t>(path.size()),
+                                               static_cast<std::uint32_t>(raw.size()),
+                                               KHAOZ_TILES_ORIGINAL,
+                                               0};
         khaoz_tiles_refusal refusal{};
-        CHECK(khaoz_tiles_publish_version(legacy.token(), old.lease.token, &refusal) == KHAOZ_OK);
+        khaoz_tiles_publication_info info{};
+        REQUIRE(khaoz_tiles_read_manifest(files.token, &header, &info, &refusal) == KHAOZ_OK);
+        REQUIRE_FALSE(refusal.present);
+        const test::product_publication old(files.token, info);
+        CHECK(khaoz_tiles_publish_version(files.token, old.lease.token, &refusal) == KHAOZ_OK);
         check_refused(refusal, KHAOZ_TILES_WRONG_FAMILY);
-        CHECK(read_shown(legacy.token()).generation == old.snapshot->generation());
+        CHECK(read_shown(files.token).generation == old.snapshot->generation());
     }
 
     TEST_CASE("AReleasedLeaseCanOnlyBeRecoveredByAbandoning") {

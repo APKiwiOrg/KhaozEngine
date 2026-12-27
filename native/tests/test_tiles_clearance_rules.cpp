@@ -132,26 +132,35 @@ void add_result(manifest_frame& rows, const clearance_plan& plan, const clearanc
 }
 
 void replay_check(const tile_command& step, row_reader input, row_sink& sink) {
-    std::vector<planned_scene> scenes;
-    for (auto left = input.count(ground_world_bytes); left > 0; --left) {
+    std::array<std::vector<planned_scene>, 2> scenes;
+    {
         test::product_document document;
-        const auto published = publish_trace_world(step, read_rule_world(input), document);
-        std::vector<mesh_source> meshes;
-        for (auto count = input.count(8); count > 0; --count)
-            meshes.push_back(read_source(input));
-        product_outcome outcome;
-        auto plan = plan_clearance(step.scope, published.snapshot, outcome);
-        scenes.push_back({test::taken(std::move(plan)), std::move(meshes)});
+        for (auto left = input.count(ground_world_bytes); left > 0; --left) {
+            const auto authored = read_rule_world(input);
+            const auto versions = publish_trace_pair(step, authored, document);
+            std::vector<mesh_source> meshes;
+            for (auto count = input.count(8); count > 0; --count)
+                meshes.push_back(read_source(input));
+            for (std::size_t form = 0; form < versions.size(); ++form) {
+                product_outcome outcome;
+                auto plan = plan_clearance(step.scope, versions.at(form).snapshot, outcome);
+                scenes.at(form).push_back({test::taken(std::move(plan)), meshes});
+            }
+        }
     }
     input.end();
+    // Every plan is checked after the later publications and without its document. The runtime of either side may take
+    // any of the forms, so a row has to hold in all of them.
     std::string answer;
     for (const auto& [name, math] : every_math) {
         CAPTURE(name);
-        manifest_frame rows;
-        for (const auto& scene : scenes)
-            add_result(rows, scene.plan, check_clearance(step.scope, scene.plan, scene.inputs(), math));
-        answer = rows.encode(step.input.step);
-        compare_frame(step.expected, answer);
+        for (const auto& mode : scenes) {
+            manifest_frame rows;
+            for (const auto& scene : mode)
+                add_result(rows, scene.plan, check_clearance(step.scope, scene.plan, scene.inputs(), math));
+            answer = rows.encode(step.input.step);
+            compare_frame(step.expected, answer);
+        }
     }
     sink.append(step, answer);
 }

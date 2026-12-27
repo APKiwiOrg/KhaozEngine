@@ -3,7 +3,6 @@
 #include "counted_allocations.hpp"
 #include "khaoz/khaoz_tiles.h"
 #include "khaoz/khaoz_worldstore.h"
-#include "tiles_patch_product_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/document_registry.hpp"
@@ -54,7 +53,7 @@ static_assert(std::is_convertible_v<const heights_layer&, std::span<const std::i
 static_assert(!layer_element<std::int32_t> && !layer_element<std::int8_t> && !layer_element<bool>);
 
 constexpr std::size_t region_tiles = 4096;
-constexpr region_coord home{0, 0}, east{1, 0};
+constexpr region_coord home{0, 0};
 
 /// Three layers of a whole region on one plane.
 test::region_draft ground(region_coord region) {
@@ -324,33 +323,49 @@ TEST_SUITE("tiles_layer") {
         CHECK((measure_blocks() == start));
     }
 
-    TEST_CASE("VersionsShareWhatAHandOverLeavesAlone") {
-        auto input = test::empty_world();
-        input.residents = {ground(home), ground(east)};
-        auto edited = input;
-        test::set_tile(edited.residents.back().planes.front().heights, 7, 99);
+    TEST_CASE("AnEditedBodySharesItsUnchangedLayers") {
         const auto start = measure_blocks();
+        std::shared_ptr<const version> held;
         {
-            test::product_document document;
-            auto first = document.publish(input).snapshot;
-            const auto held = measure_blocks();
-            CHECK((held == block_usage{start.blocks + 2 * ground_layers, start.bytes + 2 * ground_bytes,
-                                       start.holders + 2 * ground_layers}));
-            const auto second = document.publish(edited).snapshot;
-            const auto &before = ground_of(*first, home), &after = ground_of(*second, home);
-            CHECK(required_row(before.heights).data() == required_row(after.heights).data());
+            test::handover_rows initial;
+            initial.set_header(test::empty_world().header);
+            initial.add_loaded(ground(home));
+            test::handover_document document;
+            const auto first = document.prepare(initial, 1);
+            document.publish(first);
+            held = first.snapshot;
+            std::array<std::int16_t, region_tiles> changed{};
+            changed.fill(25);
+            changed.at(7) = 99;
+            test::owned_layer heights{std::span<const std::int16_t>(changed)};
+            auto row = initial.regions.front();
+            auto plane = row.planes[0];
+            std::span(plane.layers).front() = heights.token;
+            row.planes = &plane;
+            row.arrived = 0;
+            test::handover_rows edit;
+            edit.regions.push_back(row);
+            const auto second = document.prepare(edit, 1);
+            document.publish(second);
+
+            const auto& before = ground_of(*first.snapshot, home);
+            const auto& after = ground_of(*second.snapshot, home);
             CHECK(required_row(before.underlay).data() == required_row(after.underlay).data());
             CHECK(required_row(before.settings).data() == required_row(after.settings).data());
-            CHECK(required_row(ground_of(*first, east).heights).at(7) == 25);
-            CHECK(required_row(ground_of(*second, east).heights).at(7) == 99);
-            // The fixture packs every layer of the changed region into a new token.
-            CHECK(measure_blocks().bytes == held.bytes + ground_bytes);
-
-            // The layers that only the first version had go with it.
-            first.reset();
-            CHECK((measure_blocks() == held));
+            CHECK(required_row(before.heights).at(7) == 25);
+            CHECK(required_row(after.heights).at(7) == 99);
+            CHECK((measure_blocks() == block_usage{start.blocks + ground_layers + 1,
+                                                   start.bytes + ground_bytes + region_tiles * 2,
+                                                   start.holders + 3 * ground_layers + 1}));
+            REQUIRE(heights.release() == KHAOZ_OK);
+            for (auto& token : initial.layers)
+                REQUIRE(token.release() == KHAOZ_OK);
         }
-        CHECK((measure_blocks() == start));
+        CHECK((measure_blocks() ==
+               block_usage{start.blocks + ground_layers, start.bytes + ground_bytes, start.holders + ground_layers}));
+        CHECK(required_row(ground_of(*held, home).heights).at(7) == 25);
+        held.reset();
+        CHECK(measure_blocks() == start);
     }
 
     TEST_CASE("ADraftSharesTheLayersThatItDoesNotReplace") {
@@ -379,15 +394,10 @@ TEST_SUITE("tiles_layer") {
         std::int64_t read = 0;
         std::jthread reader;
         {
-            test::region_patch patch;
-            patch.put(ground(home));
-            REQUIRE(patch.send() == KHAOZ_OK);
-            test::RetainedLease lease;
-            khaoz_worldstore_lease_info head{};
-            REQUIRE(khaoz_worldstore_lease_current(patch.owner.token, &head) == KHAOZ_OK);
-            lease.token = head.lease;
-            std::shared_ptr<const version> snapshot;
-            REQUIRE(acquire_leased_version(lease.token, snapshot) == KHAOZ_OK);
+            test::product_document document;
+            auto input = test::empty_world();
+            input.residents.push_back(ground(home));
+            auto snapshot = document.publish(input).snapshot;
             reader = std::jthread([&, held = std::move(snapshot)]() mutable {
                 let_go.wait();
                 for (const auto height : required_row(find_region(*held, home)->planes.front().heights))
@@ -426,68 +436,6 @@ TEST_SUITE("tiles_layer") {
         CHECK((measure_blocks() == start));
     }
 
-    TEST_CASE("NoLayerStaysBehindAPatchThatPublishesNothing") {
-        const auto start = measure_blocks();
-        {
-            test::region_patch patch;
-            patch.put(ground(home));
-            patch.put(ground(east));
-            REQUIRE(patch.send() == KHAOZ_OK);
-            const auto held = measure_blocks();
-            const auto base = patch.generation();
-
-            auto changed = ground(east);
-            test::set_tile(changed.planes.front().heights, 7, 99);
-            const auto rows = encode_region_rows(test::store_region(changed));
-            changed.planes.clear();
-            const auto left_alone = [&] {
-                CHECK((measure_blocks() == held));
-                CHECK(patch.generation() == base);
-            };
-
-            patch.clear();
-            patch.put(east, rows);
-            SUBCASE("refused, because a resident is missing") {
-                CHECK(patch.send() == KHAOZ_ERROR_INVALID_ARGUMENT);
-                left_alone();
-            }
-            patch.put(ground(home));
-            SUBCASE("refused after one body was staged") {
-                manifest header = test::empty_world().header;
-                header.regions.emplace().emplace_back(manifest_region{home.rx, home.rz, std::string("AbC")});
-                const auto contradiction = encode_manifest_rows(header);
-                const void* data = contradiction.data();
-                patch.desc.header = static_cast<const std::uint8_t*>(data);
-                patch.desc.header_bytes = static_cast<std::uint32_t>(contradiction.size());
-                CHECK(patch.send() == KHAOZ_OK);
-                CHECK(patch.refusal.reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
-                left_alone();
-            }
-            SUBCASE("failed at each of its allocations") {
-                std::size_t failures = 0;
-                for (;; ++failures) {
-                    CAPTURE(failures);
-                    test::fail_allocation_after(failures);
-                    const auto status = patch.send();
-                    if (test::allocation_failure_pending())
-                        break;
-                    REQUIRE(status == KHAOZ_ERROR_OUT_OF_MEMORY);
-                    REQUIRE((measure_blocks() == held));
-                    REQUIRE(patch.generation() == base);
-                }
-                CHECK(failures > 2 * ground_layers);
-                CHECK(patch.generation() == base + 1);
-                CHECK((measure_blocks() == held));
-                // No allocation met the last failure, so another patch has to.
-                test::fail_allocation_after(0);
-                const auto last = patch.send();
-                CHECK(last == KHAOZ_ERROR_OUT_OF_MEMORY);
-                CHECK_FALSE(test::allocation_failure_pending());
-            }
-        }
-        CHECK((measure_blocks() == start));
-    }
-
     TEST_CASE("BodiesAreComparedByWhatTheirRowsHold") {
         for (const auto& [name, lhs, rhs, same] : body_pairs()) {
             CAPTURE(name);
@@ -521,20 +469,6 @@ TEST_SUITE("tiles_layer") {
                             invalid_manifest_row);
             CHECK_THROWS_AS(static_cast<void>(same_region_rows(test::store_region(whole), test::store_region(broken))),
                             invalid_manifest_row);
-
-            // Only a caller inside the library can store one. The next patch of its region then fails.
-            test::region_patch patch;
-            patch.put(ground(home));
-            REQUIRE(patch.send() == KHAOZ_OK);
-            const auto writer = patch.writer();
-            auto& stored = writer->draft<region_block>(tile_key(region_kind, home), change_cause::edit);
-            auto damaged = whole;
-            damaged.coord = home;
-            change(damaged);
-            stored = test::store_region(std::move(damaged));
-            patch.desc.expected_base = writer->publish()->generation();
-            CHECK(patch.send() == KHAOZ_ERROR_INTERNAL);
-            CHECK(patch.generation() == patch.desc.expected_base);
         }
         // What the rows hide outside the coverage has no say.
         auto quiet = rich_body();
@@ -567,19 +501,12 @@ TEST_SUITE("tiles_layer") {
             out.number(23, false);
             return out.finish();
         };
-        test::region_patch patch;
-        patch.put(home, rows_of(1, 1));
-        REQUIRE(patch.send() == KHAOZ_OK);
-        const auto base = patch.generation();
-        const auto start = measure_blocks();
         auto bad_text = rows_of(1, 1);
         bad_text.at(bad_text.find("oak")) = '\xff';
         for (const auto& rows : {rows_of(0, 1), rows_of(1, 0x41), bad_text}) {
-            patch.clear();
-            patch.put(home, rows);
-            CHECK(patch.send() == KHAOZ_ERROR_INVALID_ARGUMENT);
-            CHECK(patch.generation() == base);
-            CHECK((measure_blocks() == start));
+            region_block decoded;
+            std::uint64_t revision{};
+            CHECK_FALSE(decode_region_rows(rows, decoded, revision));
         }
     }
 

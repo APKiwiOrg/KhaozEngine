@@ -405,8 +405,9 @@ void measure_edits(const exported_world& world, region_coord region) {
     add_row("layer of 4096 values made and released", [&] {
         khaoz_worldstore_token token{};
         void* data = nullptr;
-        const bool made = khaoz_tiles_layer_create(2, 4096, heights.data(), &token, &data) == KHAOZ_OK;
-        return made && khaoz_tiles_layer_release(token) == KHAOZ_OK ? heights.data() : nullptr;
+        const bool made = khaoz_tiles_block_create(KHAOZ_TILES_BLOCK_SHORTS, 4096, heights.data(), nullptr, 0, &token,
+                                                   &data) == KHAOZ_OK;
+        return made && khaoz_tiles_block_release(token) == KHAOZ_OK ? heights.data() : nullptr;
     });
 }
 

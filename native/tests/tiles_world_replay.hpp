@@ -35,19 +35,33 @@ struct world_format {
 test::product_publication publish_trace_world(const tile_command& step, const test::product_input& input,
                                               test::product_document& document);
 
+/// Keeps the successive versions of one writer and an independent copy of each world.
+inline auto publish_trace_pair(const tile_command& step, const test::product_input& input,
+                               test::product_document& incremental) {
+    test::product_document fresh;
+    return std::array{publish_trace_world(step, input, incremental), publish_trace_world(step, input, fresh)};
+}
+
 /// Publishes every world before the first query, so the queries use retained reads.
 inline void replay_worlds(const tile_command& step, row_reader input, const world_format& format, row_sink& sink) {
-    std::vector<std::shared_ptr<const version>> worlds;
+    test::product_document document;
+    std::vector<std::array<test::product_publication, 2>> worlds;
     const auto count = input.count(format.world_bytes);
     worlds.reserve(count);
-    for (std::size_t i = 0; i < count; ++i) {
-        test::product_document document;
-        worlds.push_back(publish_trace_world(step, format.read_world(input), document).snapshot);
-    }
+    for (std::size_t i = 0; i < count; ++i)
+        worlds.push_back(publish_trace_pair(step, format.read_world(input), document));
     packed_answers rows(step);
     for (const auto& world : worlds)
         for (row_reader queries(input.remaining()); !queries.remaining().empty();)
-            rows.add([&](manifest_frame& answer) { format.answer(step.scope, *world, queries, answer); });
+            rows.add([&](manifest_frame& answer) {
+                auto fresh_queries = queries;
+                manifest_frame actual, fresh;
+                format.answer(step.scope, *world.front().snapshot, queries, actual);
+                format.answer(step.scope, *world.back().snapshot, fresh_queries, fresh);
+                CHECK(fresh_queries.remaining().size() == queries.remaining().size());
+                CHECK(fresh.encode(step.input.step) == actual.encode(step.input.step));
+                answer.append(actual);
+            });
     sink.append(step, rows.finish());
 }
 

@@ -1,7 +1,6 @@
 #include "abi/tiles_product_io.hpp"
 #include "doctest_shared_ptr.hpp"
 #include "tiles_outcome_rows.hpp"
-#include "tiles_patch_product_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/tiles/product_read.hpp"
@@ -57,24 +56,11 @@ void check_admitted(const test::product_publication& publication, product_need n
     CHECK(check.value.generation == publication.snapshot->generation());
 }
 
-void drop(std::uint8_t& mask, unsigned bit) { mask = static_cast<std::uint8_t>(mask & ~bit); }
-
-/// Reads and releases one owned refusal detail.
-std::vector<std::uint8_t> take_detail(khaoz_worldstore_token token) {
-    std::vector<std::uint8_t> bytes(64);
-    std::uint32_t required = 0;
-    REQUIRE(khaoz_tiles_read_refusal(token, bytes.data(), 64, &required) == KHAOZ_OK);
-    REQUIRE(khaoz_tiles_release_refusal(token) == KHAOZ_OK);
-    CHECK(khaoz_tiles_release_refusal(token) == KHAOZ_ERROR_STALE_HANDLE);
-    bytes.resize(required);
-    return bytes;
-}
-
 } // namespace
 
 TEST_SUITE("tiles_product_read") {
     TEST_CASE("EveryGapWinsOverAllLaterOnes") {
-        test::legacy_product_document world;
+        test::product_document world;
         const auto publication = world.publish(test::complete_world());
         for (const auto need : {product_need::world, product_need::catalog, product_need::clearance})
             check_admitted(publication, need);
@@ -85,45 +71,23 @@ TEST_SUITE("tiles_product_read") {
         const auto state = [&]() -> admission& {
             return writer->draft<admission_block>(tile_key(admission_kind), change_cause::edit).value;
         };
-        const auto fields = [&](region_coord coord) -> coverage& {
-            return state().regions.at(tile_key(region_kind, coord));
-        };
-        const auto body = [&](region_coord coord) -> region_block& {
-            return writer->draft<region_block>(tile_key(region_kind, coord), change_cause::edit);
-        };
         const auto order = [&]() -> std::vector<region_coord>& {
             return writer->draft<tile_block<std::vector<region_coord>>>(tile_key(order_kind), change_cause::edit).value;
         };
         const auto remove = [&](tile_kind kind, region_coord coord = {}) {
             writer->remove(tile_key(kind, coord), change_cause::edit);
         };
-        constexpr region_coord west{-1, 0};
 
         // Each step adds an earlier gap and keeps every later one in place.
         const std::vector<fault> steps{
-            {[&] { state().clearance = false; }, {KHAOZ_TILES_INCOMPLETE_SCOPE, "clearance", {}, {}}},
             {[&] { ++context.expected_binding; }, {KHAOZ_TILES_WRONG_BINDING, {}, {}, {}}},
             {[&] { remove(catalog_kind); }, {KHAOZ_TILES_CATALOG_UNAVAILABLE, {}, {}, {}}},
-            {[&] { drop(fields(origin).planes.at(1), 32); }, {KHAOZ_TILES_UNCOVERED_FIELD, "settings", origin, 1}},
-            {[&] { drop(body(origin).planes.at(1).coverage, 1); }, {KHAOZ_TILES_UNCOVERED_FIELD, "heights", origin, 1}},
-            {[&] { drop(body(origin).planes.at(0).coverage, 8); },
-             {KHAOZ_TILES_UNCOVERED_FIELD, "overlayShape", origin, 0}},
-            {[&] { drop(fields(origin).planes.at(0), 4); }, {KHAOZ_TILES_UNCOVERED_FIELD, "overlay", origin, 0}},
-            {[&] { body(origin).markers_covered = false; }, {KHAOZ_TILES_UNCOVERED_FIELD, "markers", origin, {}}},
-            {[&] { fields(origin).objects = false; }, {KHAOZ_TILES_UNCOVERED_FIELD, "objects", origin, {}}},
-            {[&] { remove(region_kind, origin); }, {KHAOZ_TILES_UNCOVERED_FIELD, "region", origin, {}}},
-            {[&] { fields(west).planes.pop_back(); }, {KHAOZ_TILES_UNCOVERED_FIELD, "heights", west, 1}},
-            {[&] { fields({-2, 9}).membership = KHAOZ_TILES_UNKNOWN; },
-             {KHAOZ_TILES_INCOMPLETE_SCOPE, "membership", region_coord{-2, 9}, {}}},
             {[&] { order().pop_back(); }, {KHAOZ_TILES_INCOMPLETE_SCOPE, "order", {}, {}}},
             {[&] { order().push_back({5, 5}); }, {KHAOZ_TILES_INCOMPLETE_SCOPE, "order", {}, {}}},
             {[&] { remove(geometry_kind); }, {KHAOZ_TILES_INCOMPLETE_SCOPE, "geometry", {}, {}}},
-            {[&] { state().header = false; }, {KHAOZ_TILES_INCOMPLETE_SCOPE, "header", {}, {}}},
-            {[&] { state().all_residents = false; }, {KHAOZ_TILES_INCOMPLETE_SCOPE, "residents", {}, {}}},
             {[&] { ++context.expected_lineage; }, {KHAOZ_TILES_WRONG_LINEAGE, {}, {}, {}}},
             {[&] { state().family = family::map; }, {KHAOZ_TILES_WRONG_FAMILY, {}, {}, {}}},
         };
-        state().regions[tile_key(region_kind, {-2, 9})].membership = KHAOZ_TILES_ABSENT;
         for (const auto& step : steps) {
             CAPTURE(step.expected.reason);
             CAPTURE(step.expected.field);
@@ -131,49 +95,6 @@ TEST_SUITE("tiles_product_read") {
             const auto snapshot = writer->publish();
             check_gap(admit_product(*snapshot, context, product_need::clearance), step.expected);
         }
-    }
-
-    TEST_CASE("AMissingLayerAtTheOriginKeepsItsZeroIdentifiers") {
-        test::legacy_product_document world;
-        auto input = test::complete_world();
-        const auto complete = world.publish(input);
-        std::shared_ptr<const version> owner;
-        khaoz_tiles_refusal refusal{};
-        refusal.reason = 77;
-        REQUIRE(acquire_product(complete.lease.token, &complete.context, product_need::clearance, owner, refusal) ==
-                KHAOZ_OK);
-        CHECK(owner == complete.snapshot);
-        CHECK(all_zero(refusal));
-
-        const auto resident = std::ranges::find(input.residents, origin, &test::region_draft::coord);
-        REQUIRE(resident != input.residents.end());
-        drop(resident->planes.front().coverage, 2);
-        const auto partial = world.publish(input);
-        REQUIRE(acquire_product(partial.lease.token, &partial.context, product_need::world, owner, refusal) ==
-                KHAOZ_OK);
-        CHECK_FALSE(owner);
-        CHECK(refusal.present == 1);
-        CHECK(refusal.family == KHAOZ_TILES_FAMILY_ADMISSION);
-        CHECK(refusal.has_reason == 1);
-        CHECK(refusal.reason == KHAOZ_TILES_UNCOVERED_FIELD);
-        constexpr std::uint64_t region_and_plane = KHAOZ_TILES_HAS_REGION | KHAOZ_TILES_HAS_PLANE;
-        CHECK(refusal.scalar_presence == region_and_plane);
-        CHECK(refusal.rx == 0);
-        CHECK(refusal.rz == 0);
-        CHECK(refusal.plane == 0);
-        REQUIRE(refusal.detail != 0);
-        const std::vector<std::uint8_t> underlay{1, 0, 0,   0,   2,   0,   11,  1,   8,   0,
-                                                 0, 0, 'u', 'n', 'd', 'e', 'r', 'l', 'a', 'y'};
-        CHECK(take_detail(refusal.detail) == underlay);
-
-        // The global gap comes first and names no region, so it owns no detail.
-        input.all_residents = input.header_covered = input.catalog_covered = false;
-        const auto scoped = world.publish(input);
-        REQUIRE(acquire_product(scoped.lease.token, &scoped.context, product_need::world, owner, refusal) == KHAOZ_OK);
-        CHECK_FALSE(owner);
-        CHECK(refusal.reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
-        CHECK(refusal.scalar_presence == 0);
-        CHECK(refusal.detail == 0);
     }
 
     TEST_CASE("TransportErrorsLeaveNoOwnerAndNoRefusal") {
@@ -205,36 +126,13 @@ TEST_SUITE("tiles_product_read") {
         CHECK(all_zero(refusal));
     }
 
-    TEST_CASE("EachPublicationIsAdmittedOnItsOwnCoverageAndSelection") {
-        auto world = std::make_unique<test::legacy_product_document>();
+    TEST_CASE("EachPublicationIsAdmittedOnItsOwnCatalogBinding") {
+        auto world = std::make_unique<test::product_document>();
         auto input = test::complete_world();
         const auto first = world->publish(input);
-        requirement identity{};
-        identity.context = first.context;
-        identity.operation = KHAOZ_TILES_WORLD_IDENTITY;
-        CHECK(admit(*first.snapshot, identity).reason == KHAOZ_TILES_MISSING_CANONICAL);
         check_admitted(first, product_need::clearance);
-
-        auto keyed = input;
-        keyed.residents.resize(1);
-        keyed.residents.front().planes.front().heights.emplace(4096, std::int16_t{70});
-        keyed.all_residents = keyed.header_covered = keyed.catalog_covered = false;
-        const auto scoped = world->publish(keyed);
-        check_gap(admit_product(*scoped.snapshot, scoped.context, product_need::world),
-                  {KHAOZ_TILES_INCOMPLETE_SCOPE, "residents", {}, {}});
-
-        input.header_covered = false;
-        input.same_catalog = true;
-        const auto headless = world->publish(input);
-        check_gap(admit_product(*headless.snapshot, headless.context, product_need::world),
-                  {KHAOZ_TILES_INCOMPLETE_SCOPE, "header", {}, {}});
-
-        input.header_covered = true;
-        const auto restored = world->publish(input);
-        CHECK(restored.context.expected_binding == first.context.expected_binding);
-        check_admitted(restored, product_need::clearance);
-
-        input.same_catalog = false;
+        REQUIRE(input.catalog);
+        input.catalog->materials.front().name = std::string("edited");
         const auto reselected = world->publish(input);
         CHECK(reselected.context.expected_binding != first.context.expected_binding);
         check_admitted(reselected, product_need::catalog);
@@ -249,7 +147,7 @@ TEST_SUITE("tiles_product_read") {
         check_gap(admit_product(*deselected.snapshot, deselected.context, product_need::catalog),
                   {KHAOZ_TILES_CATALOG_UNAVAILABLE, {}, {}, {}});
 
-        test::legacy_product_document other;
+        test::product_document other;
         const auto foreign = other.publish(test::complete_world());
         check_gap(admit_product(*first.snapshot, foreign.context, product_need::world),
                   {KHAOZ_TILES_WRONG_LINEAGE, {}, {}, {}});
@@ -258,8 +156,8 @@ TEST_SUITE("tiles_product_read") {
         check_admitted(reselected, product_need::catalog);
     }
 
-    TEST_CASE("OmittedClearanceSettingsRefuseAndClearedOnesAreAnEmptyPlan") {
-        test::legacy_product_document world;
+    TEST_CASE("ClearingClearanceSettingsLeavesAnEmptyPlan") {
+        test::product_document world;
         auto input = test::complete_world();
         const auto declared = world.publish(input);
         const auto* settings = product_view_of(*declared.snapshot, product_need::clearance).clearance;
@@ -268,12 +166,6 @@ TEST_SUITE("tiles_product_read") {
         CHECK(product_view_of(*declared.snapshot, product_need::catalog).clearance == nullptr);
 
         input.header.clearance.reset();
-        input.header.clearance_action = block_action::keep;
-        const auto omitted = world.publish(input);
-        check_admitted(omitted, product_need::catalog);
-        check_gap(admit_product(*omitted.snapshot, omitted.context, product_need::clearance),
-                  {KHAOZ_TILES_INCOMPLETE_SCOPE, "clearance", {}, {}});
-
         input.header.clearance_action = block_action::clear;
         const auto cleared = world.publish(input);
         check_admitted(cleared, product_need::clearance);

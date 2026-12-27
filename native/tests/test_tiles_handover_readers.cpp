@@ -3,7 +3,6 @@
 #include "tiles_channel_rows.hpp"
 #include "tiles_cover_fixture.hpp"
 #include "tiles_handover_fixture.hpp"
-#include "tiles_patch_product_fixture.hpp"
 #include "tiles_world_replay.hpp"
 #include "worlddata/tiles/catalog_copy.hpp"
 #include "worlddata/tiles/clearance_plan.hpp"
@@ -13,7 +12,6 @@
 #include "worlddata/tiles/format_copy.hpp"
 #include "worlddata/tiles/manifest_write.hpp"
 #include "worlddata/tiles/marker_index.hpp"
-#include "worlddata/tiles/patch.hpp"
 #include "worlddata/tiles/physics_rows.hpp"
 #include "worlddata/tiles/region_write.hpp"
 #include "worlddata/tiles/row_codec.hpp"
@@ -45,13 +43,13 @@ constexpr region_coord origin{0, 0}, known{0, 1};
 
 struct paired_versions {
     const FpScope& scope;
-    const test::product_publication& patch;
+    const test::product_publication& single;
     const test::product_publication& twin;
-    khaoz_worldstore_token writer;
+    const test::product_input& authored;
     region_coord region;
 
     template <class Reader> void compare(const Reader& read) const {
-        const auto before = read(patch), after = read(twin);
+        const auto before = read(single), after = read(twin);
         CHECK((before == after));
     }
 };
@@ -174,16 +172,37 @@ void compare_public_admission(const paired_versions& worlds) {
                     khaoz_tiles_refusal refusal{};
                     const auto status = khaoz_tiles_check_admission(world.lease.token, &request, &result, &refusal);
                     CHECK(status == KHAOZ_OK);
-                    const auto membership = state_of(*world.snapshot, coord);
-                    const bool admitted =
-                        operation == KHAOZ_TILES_MEMBERSHIP || (plane == 0 && membership == KHAOZ_TILES_RESIDENT);
+                    const bool resident = std::ranges::any_of(worlds.authored.residents,
+                                                              [&](const auto& row) { return row.coord == coord; });
+                    const bool listed =
+                        std::ranges::any_of(required_row(worlds.authored.header.regions), [&](const auto& item) {
+                            const auto& row = required_row(item);
+                            return coord == region_coord{row.rx, row.rz};
+                        });
+                    const auto membership = resident ? KHAOZ_TILES_RESIDENT
+                                            : listed ? KHAOZ_TILES_UNLOADED
+                                                     : KHAOZ_TILES_ABSENT;
+                    const bool fields = operation == KHAOZ_TILES_FIELDS;
+                    const bool admitted = !fields || (resident && plane < worlds.authored.header.plane_count);
                     CHECK(result.admitted == static_cast<std::uint8_t>(admitted));
-                    if (admitted)
-                        CHECK(result.membership == membership);
-                    CHECK(result.generation == (result.admitted ? world.snapshot->generation() : 0));
-                    const bool backed_by_rows =
-                        (result.admitted && operation == KHAOZ_TILES_FIELDS && world.snapshot == worlds.twin.snapshot);
-                    CHECK(result.canonical_valid == static_cast<std::uint8_t>(backed_by_rows));
+                    CHECK(result.membership == (admitted ? static_cast<std::uint32_t>(membership) : 0U));
+                    CHECK(result.generation == (admitted ? world.snapshot->generation() : 0));
+                    CHECK(result.canonical_valid == static_cast<std::uint8_t>(admitted && fields));
+                    if (admitted) {
+                        CHECK(refusal.present == 0);
+                    } else if (resident) {
+                        CHECK(refusal.present == 1);
+                        CHECK(refusal.family == KHAOZ_TILES_FAMILY_ADMISSION);
+                        CHECK(refusal.has_reason == 1);
+                        CHECK(refusal.reason == KHAOZ_TILES_UNCOVERED_FIELD);
+                        CHECK(refusal.scalar_presence == (KHAOZ_TILES_HAS_REGION | KHAOZ_TILES_HAS_PLANE));
+                        CHECK(refusal.rx == coord.rx);
+                        CHECK(refusal.rz == coord.rz);
+                        CHECK(refusal.plane == plane);
+                        CHECK(refusal.detail != 0);
+                    } else {
+                        test::check_reason(refusal, KHAOZ_TILES_INCOMPLETE_SCOPE);
+                    }
                     return std::tuple(status, result.membership, result.admitted, result.reserved,
                                       refusal_fields(refusal));
                 });
@@ -330,19 +349,21 @@ void compare_manifest_rows(const paired_versions& worlds) {
                 CHECK(known_rows.emplace(std::pair(row.rx, row.rz), row.hash).second);
             }
         }
-        if (world.snapshot == worlds.twin.snapshot) {
-            CHECK(loaded == *tile_part<std::vector<region_coord>>(*worlds.patch.snapshot, order_kind));
-            std::vector<region_coord> sorted;
-            sorted.reserve(known_rows.size());
-            for (const auto& [key, hash] : known_rows)
-                sorted.push_back({key.first, key.second});
-            CHECK(known_order == sorted);
-            std::vector<std::uint8_t> expected_flags(sorted.size(), 0);
-            expected_flags.resize(entries.size(), 1);
-            CHECK(flags == expected_flags);
-        } else {
-            CHECK(loaded.empty());
+        CHECK(std::ranges::equal(loaded, worlds.authored.residents, {}, std::identity{}, &test::region_draft::coord));
+        decltype(known_rows) expected;
+        for (const auto& item : required_row(worlds.authored.header.regions)) {
+            const auto& row = required_row(item);
+            expected.emplace(std::pair(row.rx, row.rz), row.hash);
         }
+        CHECK(known_rows == expected);
+        std::vector<region_coord> sorted;
+        sorted.reserve(expected.size());
+        for (const auto& [key, hash] : expected)
+            sorted.push_back({key.first, key.second});
+        CHECK(known_order == sorted);
+        std::vector<std::uint8_t> expected_flags(sorted.size(), 0);
+        expected_flags.resize(entries.size(), 1);
+        CHECK(flags == expected_flags);
         header.regions.emplace();
         return std::pair(encode_manifest_rows(header), std::move(known_rows));
     });
@@ -396,7 +417,7 @@ void compare_region_rows(const paired_versions& worlds) {
         REQUIRE(copy_region(*world.snapshot, worlds.region, {rows.data(), nullptr, counts.rows_required, 0}, counts,
                             error) == KHAOZ_OK);
         CHECK(counts.verified_original == 0);
-        CHECK(counts.canonical_valid == (world.snapshot == worlds.twin.snapshot ? 1U : 0U));
+        CHECK(counts.canonical_valid == 1);
         const auto* body = find_region(*world.snapshot, worlds.region);
         REQUIRE(body);
         CHECK(counts.revision == body->generation());
@@ -456,44 +477,34 @@ void compare_marker_index(const paired_versions& worlds) {
     });
 }
 
-version_lease with_legacy_digests(const paired_versions& worlds) {
-    std::shared_ptr<document> owner;
-    REQUIRE(acquire_document(worlds.writer, owner) == KHAOZ_OK);
-    const auto& before = *worlds.patch.snapshot;
-    constexpr auto cause = change_cause::edit;
-    auto& state = owner->draft<admission_block>(tile_key(admission_kind), cause).value;
-    for (const auto entry : loaded_regions(before)) {
-        const auto* body = find_region(before, entry.coord());
-        REQUIRE(body);
-        const auto bytes = write_region_text(*body);
-        const auto file_answer = [&](const version& snapshot) {
+void compare_identities(const paired_versions& worlds) {
+    for (const auto& authored : worlds.authored.residents) {
+        const auto coord = authored.coord;
+        const auto body = test::store_region(authored);
+        const auto bytes = write_region_text(body);
+        const auto digest = sha256(std::as_bytes(std::span(bytes)));
+        worlds.compare([&](const auto& world) {
+            const auto& snapshot = *world.snapshot;
+            CHECK(region_digest(snapshot, coord) == digest);
             refusal_detail error;
             std::string answer;
             try {
-                answer = write_region_file(snapshot, entry.coord(), error);
+                answer = write_region_file(snapshot, coord, error);
+                CHECK(answer == bytes);
             } catch (const write_refused&) {
                 REQUIRE((error.reason || error.write_reason || error.admission_reason));
             }
             return std::tuple(answer, error.reason, error.write_reason, error.admission_reason, error.rx, error.rz,
                               error.plane, error.object_id, error.tile_x, error.tile_z, error.tile_plane);
-        };
-        CHECK(file_answer(before) == file_answer(*worlds.twin.snapshot));
-        const auto digest = sha256(std::as_bytes(std::span(bytes)));
-        CHECK(region_digest(*worlds.twin.snapshot, entry.coord()) == digest);
-        owner->draft<tile_block<canonical_content>>(tile_key(canonical_kind, entry.coord()), cause).value = {
-            body->generation(), digest};
-        state.regions.at(entry.key).canonical = true;
+        });
     }
-    return owner->publish();
-}
-
-void compare_identities(const paired_versions& worlds) {
-    const auto canonical = with_legacy_digests(worlds);
     std::vector<khaoz_tiles_hash_case> cases;
     constexpr std::array<std::uint16_t, 3> raw{'A', 'b', 'C'}, lower{'a', 'b', 'c'}, wrong{'A', 'x', 'C'};
-    for (const auto entry : known_regions(*canonical))
-        cases.push_back(
-            {{entry.key.x, entry.key.z}, raw.data(), lower.data(), static_cast<std::uint32_t>(raw.size()), 1});
+    for (const auto& item : required_row(worlds.authored.header.regions)) {
+        const auto& row = required_row(item);
+        cases.push_back({{row.rx, row.rz}, raw.data(), lower.data(), static_cast<std::uint32_t>(raw.size()), 1});
+    }
+    std::ranges::sort(cases, {}, [](const auto& row) { return std::pair(row.key.rz, row.key.rx); });
     const auto answer = [&](const version& snapshot, const khaoz_tiles_read_context& context, std::uint32_t kind,
                             std::span<const khaoz_tiles_hash_case> rows) {
         refusal_detail error;
@@ -511,7 +522,7 @@ void compare_identities(const paired_versions& worlds) {
         return std::tuple(status, error.admission_reason, error.reason, error.rx, error.rz, hashes, digest);
     };
     const auto compare = [&](std::uint32_t kind, std::span<const khaoz_tiles_hash_case> supplied) {
-        const auto before = answer(*canonical, worlds.patch.context, kind, supplied);
+        const auto before = answer(*worlds.single.snapshot, worlds.single.context, kind, supplied);
         const auto after = answer(*worlds.twin.snapshot, worlds.twin.context, kind, supplied);
         CHECK(before == after);
         return after;
@@ -555,85 +566,8 @@ test::product_input sample_world() {
 
 } // namespace
 
-namespace khaoz::worlddata::tiles::trace {
-
-static bool can_handover_trace_world(const tile_command& step, const test::product_input& input) {
-    CAPTURE(step.input.step);
-    const auto plane_mismatch = [&](const test::region_draft& row) {
-        return row.planes.empty() || !std::cmp_equal(row.planes.size(), input.header.plane_count);
-    };
-    const auto missized_layer = [](const test::region_draft& row) {
-        return std::ranges::any_of(row.planes, [](const region_plane& plane) {
-            bool missized = false;
-            each_layer([&](layer_row, auto member) {
-                const auto& values = plane.*member;
-                missized = missized || (values && values->size() != 4096);
-            });
-            return missized;
-        });
-    };
-    const auto duplicate = [&](const test::region_draft& row) {
-        return std::ranges::any_of(required_row(input.header.regions), [&](const auto& slot) {
-            const auto& listed = required_row(slot);
-            return region_coord{listed.rx, listed.rz} == row.coord;
-        });
-    };
-    const bool wrong_plane_count = std::ranges::any_of(input.residents, plane_mismatch);
-    const bool wrong_layer_size = std::ranges::any_of(input.residents, missized_layer);
-    const bool loaded_and_known = std::ranges::any_of(input.residents, duplicate);
-    const bool incompatible = wrong_plane_count || wrong_layer_size || loaded_and_known;
-    if (incompatible) {
-        CAPTURE(wrong_plane_count);
-        CAPTURE(wrong_layer_size);
-        CAPTURE(loaded_and_known);
-        test::handover_document doc;
-        test::handover_rows rows;
-        rows.set_parts(input);
-        for (const auto& source : required_row(input.header.regions))
-            rows.add_known(required_row(source));
-        for (const auto& loaded : input.residents)
-            rows.add_loaded(loaded);
-        const auto handover = rows.records({}, static_cast<std::uint32_t>(input.residents.size()));
-        khaoz_tiles_publication_info info{};
-        khaoz_worldstore_lease_info lease{};
-        khaoz_tiles_refusal refusal{};
-        const auto status = khaoz_tiles_prepare_version(doc.token(), &handover, &info, &lease, &refusal);
-        test::RetainedLease held;
-        held.token = lease.lease;
-        if (wrong_layer_size || loaded_and_known) {
-            CHECK(status == KHAOZ_ERROR_INVALID_ARGUMENT);
-            CHECK(refusal.present == 0);
-        } else {
-            const auto first = std::ranges::find_if(input.residents, plane_mismatch);
-            REQUIRE(first != input.residents.end());
-            if (std::cmp_equal(first->planes.size(), input.header.plane_count)) {
-                CHECK(status == KHAOZ_ERROR_INVALID_ARGUMENT);
-                CHECK(refusal.present == 0);
-            } else {
-                CHECK(status == KHAOZ_OK);
-                CHECK(refusal.present == 1);
-                CHECK(refusal.reason == KHAOZ_TILES_REASON_REGION_PLANE_COUNT_MISMATCH);
-                CHECK(refusal.rx == first->coord.rx);
-                CHECK(refusal.rz == first->coord.rz);
-            }
-        }
-        CHECK(lease.lease == 0);
-        if (refusal.detail)
-            khaoz_tiles_release_refusal(refusal.detail);
-        return false;
-    }
-    return true;
-}
-
-test::product_publication publish_trace_world(const tile_command& step, const test::product_input& input,
-                                              test::product_document& document) {
-    return can_handover_trace_world(step, input) ? document.publish(input) : document.publish_drafted(input);
-}
-
-} // namespace khaoz::worlddata::tiles::trace
-
-TEST_SUITE("tiles_version_view") {
-    TEST_CASE("ReadersAgreeOnAPatchAndARealHandOver") {
+TEST_SUITE("tiles_handover_readers") {
+    TEST_CASE("ReadersAgreeOnWholeSplitAndRetriedHandOvers") {
         struct reader {
             std::string_view name;
             void (*check)(const paired_versions&);
@@ -671,7 +605,7 @@ TEST_SUITE("tiles_version_view") {
                 const bool split = mode == form::split;
                 CAPTURE(split);
                 CAPTURE(mode == form::retry);
-                test::legacy_product_document document;
+                test::handover_document reference;
                 test::handover_document other;
                 if (mode == form::retry) {
                     auto previous = input;
@@ -685,7 +619,9 @@ TEST_SUITE("tiles_version_view") {
                     CHECK(other.writer().lease_newest().get() == shown.snapshot.get());
                     CHECK(abandoned.snapshot->generation() > shown.snapshot->generation());
                 }
-                const auto patch = document.publish(input), twin = other.prepare_world(input, split);
+                const auto single = reference.prepare_world(input);
+                reference.publish(single);
+                const auto twin = other.prepare_world(input, split);
                 CHECK(binding_of(*twin.snapshot) == twin.context.expected_binding);
                 if (input.catalog) {
                     CHECK(state_of(*twin.snapshot, origin) == KHAOZ_TILES_RESIDENT);
@@ -706,9 +642,9 @@ TEST_SUITE("tiles_version_view") {
                     CAPTURE(name);
                     if (needs_resident)
                         for (const auto& region : input.residents)
-                            check({scope, patch, twin, document.token(), region.coord});
+                            check({scope, single, twin, input, region.coord});
                     else
-                        check({scope, patch, twin, document.token(), origin});
+                        check({scope, single, twin, input, origin});
                 }
                 if (input.catalog) {
                     auto header = input.header;
@@ -731,10 +667,7 @@ TEST_SUITE("tiles_version_view") {
         region.markers.push_back({std::nullopt, 0, 0, 0, std::nullopt});
         test::handover_document document;
         const auto world = document.prepare_world(input);
-        test::legacy_product_document legacy;
-        const auto patch = legacy.publish(input);
-        const FpScope scope;
-        compare_facts({scope, patch, world, legacy.token(), origin});
+        CHECK_FALSE(check_complete(*world.snapshot).reason);
         refusal_detail error;
         CHECK_THROWS_AS(static_cast<void>(write_region_file(*world.snapshot, origin, error)), write_refused);
         CHECK(error.reason == KHAOZ_TILES_REASON_REGION_OBJECT_OUTSIDE_BOUNDS);
@@ -833,7 +766,7 @@ TEST_SUITE("tiles_version_view") {
         }
     }
 
-    TEST_CASE("LegacyWritersRefuseAWholeWorldBeforeDrafting") {
+    TEST_CASE("FileWritersRefuseAHandedOverWorldBeforeDrafting") {
         test::handover_document document;
         const auto publication = document.prepare_world(sample_world());
         const auto held = measure_blocks();
@@ -852,11 +785,6 @@ TEST_SUITE("tiles_version_view") {
             CHECK(owner.lease_current().get() == publication.snapshot.get());
             CHECK(measure_blocks() == held);
         };
-        khaoz_tiles_canonical_desc canonical{};
-        canonical.expected_lineage = lineage;
-        refuse(
-            "canonical", [&] { return set_canonical(owner, scope, lineage, *publication.snapshot, canonical, error); },
-            KHAOZ_ERROR_INVALID_ARGUMENT);
         refuse(
             "manifest",
             [&] {

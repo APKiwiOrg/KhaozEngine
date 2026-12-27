@@ -175,14 +175,13 @@ TEST_SUITE("tiles_map_abi") {
         CHECK(all_zero(admitted));
         check_reason(refusal, KHAOZ_TILES_WRONG_FAMILY);
 
-        khaoz_tiles_patch_desc world_patch{};
-        world_patch.byte_size = static_cast<std::uint32_t>(sizeof(world_patch));
-        world_patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-        world_patch.tag = static_cast<std::uint8_t>(KHAOZ_TILES_TRUSTED_LIVE);
-        world_patch.lineage = map.last().lineage;
-        world_patch.expected_base = map.last().generation;
+        test::handover_rows rows;
+        rows.set_header(test::empty_world().header);
+        const auto handover = rows.records(map.last(), 0);
+        khaoz_worldstore_lease_info lease{};
         dirty(info, refusal);
-        CHECK(khaoz_tiles_apply_patch(map.token(), &world_patch, &info, &refusal) == KHAOZ_OK);
+        CHECK(khaoz_tiles_prepare_version(map.token(), &handover, &info, &lease, &refusal) == KHAOZ_OK);
+        CHECK(lease.lease == 0);
         CHECK(all_zero(info));
         check_reason(refusal, KHAOZ_TILES_WRONG_FAMILY);
 

@@ -1,5 +1,4 @@
 #include "tiles_handover_replay.hpp"
-#include "tiles_patch_product_fixture.hpp"
 #include "worlddata/tiles/interior_volumes.hpp"
 
 #include "abi/abi_guard.hpp"
@@ -673,15 +672,15 @@ TEST_SUITE("tiles_interiors") {
             {"another family", requests::asked_world(), refused::WrongFamily, {5, -5, 9}, true, [](auto& owner) {
                  requests::state_of(owner).family = family::map;
              }});
-        cases.push_back({"another lineage",
-                         changed([](auto& world) { world.all_residents = false; }),
-                         refused::WrongLineage,
-                         {5, -5, 9},
-                         true});
-        cases.push_back({"a part of the residents",
-                         changed([](auto& world) { world.all_residents = false; }),
-                         refused::IncompleteCoverage,
-                         {5, -5, 9}});
+        cases.push_back({"another lineage", changed(torn), refused::WrongLineage, {5, -5, 9}, true});
+        cases.push_back(
+            {"missing geometry",
+             requests::asked_world(),
+             refused::IncompleteCoverage,
+             {5, -5, 9},
+             false,
+             [](auto& owner) { owner.remove(tile_key(geometry_kind), khaoz::worlddata::change_cause::edit); },
+             std::nullopt});
         cases.push_back({"past the last plane", changed(torn), refused::AbsentPlane, {-1, 5, 2}});
         cases.push_back({"below the first plane", changed(torn), refused::AbsentPlane, {-1, 5, -1}});
         cases.push_back({"a short layer",
@@ -693,8 +692,8 @@ TEST_SUITE("tiles_interiors") {
                          region_coord{-1, 0}});
         for (const auto& row : cases) {
             CAPTURE(row.name);
-            test::legacy_product_document document;
-            const auto published = document.publish(row.input);
+            test::product_document document;
+            const auto published = document.publish_drafted(row.input);
             version_lease snapshot(published.snapshot);
             if (row.draft) {
                 std::shared_ptr<khaoz::worlddata::document> writer;

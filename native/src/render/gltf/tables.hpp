@@ -192,6 +192,7 @@ struct buffer_row {
 struct image_row {
     std::optional<view_index> view;
     byte_source source{}; // a uri wins over the view
+    std::string uri{};    // of an external file, as the text states it
     std::string name{};
     std::string mime_type{};
 };

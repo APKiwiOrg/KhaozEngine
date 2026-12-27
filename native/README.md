@@ -2372,6 +2372,21 @@ carries its source material index and whether its alpha mode is opaque. Skinned 
 mesh to resolve to the same skin, with no mesh referencing two distinct skins. Record storage is allocated only when
 requested. Rebuilding and validating coverage topology belongs to the managed caller.
 
+`material_record_of` answers what a part draws with, as the managed loader picks it: the image of base colour, normal,
+metallic roughness and emissive, the alpha cutoff and the emissive factor. A texture gives the image of
+`MSFT_texture_dds`, else of `EXT_texture_webp`, else of `KHR_texture_basisu`, else its `source`. A material has that
+image only if it holds at least twelve bytes of PNG, JPEG, DDS, WebP or a KTX2 with a valid header, which is what
+SharpGLTF calls a valid image. SharpGLTF refuses a whole model with any other one, where this reader loads it and
+leaves the map absent. Base colour and metallic roughness need a `pbrMetallicRoughness` object. An opaque material has
+cutoff 0, every other one its `alphaCutoff`. The emissive factor is the file's times the emissive strength, and a
+factor of zero leaves the emissive map out. A part without a material has no map and only zeros.
+
+`single_material` picks the material of the loads that give one mesh: the first in file order with a map, else the
+material of the first primitive that has one. `image_of` hands out an image as its encoded bytes where they lie, in
+the model file, in a data URI or in a given file, and for an external file also its URI as the text states it and its
+request. Nothing is decoded or copied. Decoding, the shared image cache and the identity of an image stay with the
+managed caller.
+
 The geometry calls compose each world matrix once, parents first. A failed transform check is reported when the
 call uses the affected matrix. Geometry uses every mesh node, including one with no triangle candidates. Named-node
 loading uses every named node. The caller supplies the managed arithmetic flags for the fused steps and inverse form.

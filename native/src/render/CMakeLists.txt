@@ -54,6 +54,7 @@ add_library(khaoz_render_objects OBJECT
     gltf/glb.cpp
     gltf/json_tree_checks.cpp
     gltf/json_values.cpp
+    gltf/materials.cpp
     gltf/matrix_checks.cpp
     gltf/node_checks.cpp
     gltf/primitive_checks.cpp
@@ -187,7 +188,7 @@ if(MSVC)
 else()
     set(gltf_geometry_fp -ffp-contract=off -frounding-math)
 endif()
-set_source_files_properties(gltf/animations.cpp gltf/geometry.cpp gltf/skeleton.cpp gltf/skinned_geometry.cpp gltf/world_matrices.cpp PROPERTIES COMPILE_OPTIONS "${gltf_geometry_fp}")
+set_source_files_properties(gltf/animations.cpp gltf/geometry.cpp gltf/materials.cpp gltf/skeleton.cpp gltf/skinned_geometry.cpp gltf/world_matrices.cpp PROPERTIES COMPILE_OPTIONS "${gltf_geometry_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)
@@ -280,7 +281,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfContent 12 --test-suite=RenderGltfContent)
     khaoz_add_doctest(render.Cpu.GltfCoverage 3 --test-suite=RenderGltfCoverage)
     khaoz_add_doctest(render.Cpu.GltfDamage 3 --test-suite=RenderGltfDamage)
-    khaoz_add_doctest(render.Cpu.GltfDocument 8 --test-suite=RenderGltfDocument)
+    khaoz_add_doctest(render.Cpu.GltfDocument 9 --test-suite=RenderGltfDocument)
     khaoz_add_doctest(render.Cpu.GltfGeometry 16 --test-suite=RenderGltfGeometry)
     khaoz_add_doctest(render.Cpu.GltfAnimations 6 --test-suite=RenderGltfAnimations)
     khaoz_add_doctest(render.Cpu.GltfSkinBudget 2 --test-suite=RenderGltfSkinBudget)

@@ -1,5 +1,6 @@
 #include "gltf_test_json.hpp"
 #include "render/gltf/limits.hpp"
+#include "render/gltf/materials.hpp"
 
 #include <doctest/doctest.h>
 
@@ -357,6 +358,37 @@ TEST_SUITE("RenderGltfDocument") {
         CHECK(refusal_of_model(file, file_access::none) == refusal_at(refusal_reason::external_without_files, buffers));
         CHECK(refusal_of_model(model_file(triangle_json(), bytes), file_access::none) ==
               refusal_at(refusal_reason::external_without_files, images));
+        const std::string later = with(triangle_json(), R"({"uri":"../textures/wood%20a.png"},)",
+                                       R"({"uri":"data:image/png;base64,iVBORw0="},{"uri":"wood.png"},)");
+        CHECK(refusal_of_model(model_file(later, bytes), file_access::none) ==
+              refusal_at(refusal_reason::external_without_files, images, 1));
+    }
+
+    TEST_CASE("AnImageIsHandedOutWhereItLiesAndNothingIsCopied") {
+        const std::string viewed =
+            with(triangle_json(), R"("byteLength":6}])", R"("byteLength":6},{"buffer":0,"byteLength":4}])");
+        const std::string three = with(viewed, R"(iVBORw0="}])", R"(iVBORw0="},{"bufferView":2}])");
+        const auto file = model_file(three, triangle_bytes());
+        work_count work;
+        opened_document opened = open_document(file, file_access::files, work);
+        const std::array<std::byte, 3> given{std::byte{0xFF}, std::byte{0xD8}, std::byte{0xFF}};
+        const std::array<std::span<const std::byte>, 1> files{given};
+        const loaded_document loaded = load_document(std::move(opened), files, work);
+        const auto image = [&](std::uint32_t index) {
+            return image_of(loaded, image_index::check(index, loaded.images.size(), {}));
+        };
+
+        CHECK(image(0).origin == byte_origin::external);
+        CHECK(image(0).uri == "../textures/wood%20a.png");
+        CHECK(image(0).request == 0);
+        CHECK(image(0).bytes.data() == given.data());
+        CHECK(image(1).origin == byte_origin::data_uri);
+        CHECK(image(1).uri.empty());
+        CHECK(image(1).bytes.size() == 5);
+        CHECK(image(2).origin == byte_origin::view);
+        CHECK(image(2).bytes.size() == 4);
+        CHECK(image(2).bytes.data() >= file.data());
+        CHECK(image(2).bytes.data() + image(2).bytes.size() <= file.data() + file.size());
     }
 
     TEST_CASE("ExternalFilesAndAllBuffersTogetherStopAtTheirLimits") {

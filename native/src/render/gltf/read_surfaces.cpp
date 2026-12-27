@@ -38,6 +38,7 @@ image_row read_image(json_node entry, read_context& context, subject at) {
             row.source.data = decode_data_uri(*uri, image_media, at);
         } else {
             row.source = external_source(*uri, context, at);
+            row.uri = *uri;
         }
     } else if (row.view) {
         row.source.origin = byte_origin::view;

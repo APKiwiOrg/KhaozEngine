@@ -2,6 +2,8 @@
 
 #include "json_value.hpp"
 
+#include "../common/sha256.hpp"
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -27,6 +29,11 @@ class form_writer {
 
     form_writer(const fp::FpScope& document_fp, std::string& output, member_order order) noexcept
         : document_fp_(document_fp), output_(output), order_(order) {}
+    /// Feeds the text into a hash as it grows, holding only its last part in buffer.
+    form_writer(const fp::FpScope& document_fp, std::string& buffer, member_order order, sha256_stream& hash) noexcept
+        : document_fp_(document_fp), output_(buffer), order_(order), hash_(&hash) {}
+    /// Hands the rest of the text to the hash.
+    void flush();
 
     /// Takes the members in C#'s written order. A member that C# leaves out is not passed in.
     void object(std::vector<member> members);
@@ -61,6 +68,7 @@ class form_writer {
     member_order order_;
     std::vector<place> places_;
     bool finite_ = true;
+    sha256_stream* hash_ = nullptr;
 };
 
 } // namespace khaoz::worlddata::map

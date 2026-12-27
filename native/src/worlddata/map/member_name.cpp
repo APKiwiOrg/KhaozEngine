@@ -1,24 +1,33 @@
 #include "member_name.hpp"
 
+#include "../common/ordinal_fold.hpp"
+
 #include <algorithm>
 
 namespace khaoz::worlddata::map {
+namespace {
 
-bool same_member_name(std::string_view left, std::string_view right) noexcept {
-    const auto lower = [](char value) {
-        return value >= 'A' && value <= 'Z' ? static_cast<char>(value + ('a' - 'A')) : value;
-    };
-    return std::ranges::equal(left, right, {}, lower, lower);
+bool ascii(std::string_view name) noexcept {
+    return std::ranges::all_of(name, [](char value) { return static_cast<unsigned char>(value) < 0x80; });
 }
 
-// Both wait for folded_member_name and fold ASCII letters only until then.
+// Compared unsigned, as the folded form of a name is.
+unsigned char lower(char value) noexcept {
+    return static_cast<unsigned char>(value >= 'A' && value <= 'Z' ? value + ('a' - 'A') : value);
+}
 
-std::string member_key(std::string_view name) {
-    std::string key(name);
-    for (char& value : key)
-        if (value >= 'A' && value <= 'Z')
-            value = static_cast<char>(value + ('a' - 'A'));
-    return key;
+} // namespace
+
+bool same_member_name(std::string_view left, std::string_view right) {
+    if (ascii(left) && ascii(right))
+        return std::ranges::equal(left, right, {}, lower, lower);
+    return folded_member_name(left) == folded_member_name(right);
+}
+
+bool member_name_before(std::string_view left, std::string_view right) {
+    if (ascii(left) && ascii(right))
+        return std::ranges::lexicographical_compare(left, right, {}, lower, lower);
+    return folded_member_name(left) < folded_member_name(right);
 }
 
 void append_property(std::string& path, std::string_view name) {

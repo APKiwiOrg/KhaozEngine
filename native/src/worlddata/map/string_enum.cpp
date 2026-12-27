@@ -2,6 +2,7 @@
 
 #include "member_name.hpp"
 #include "surface_pages.hpp"
+#include "surface_refusal_error.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -83,9 +84,10 @@ std::optional<std::int64_t> read_string_enum(const json_value& value, const enum
         return in_range(whole_number(text), type);
     }
     case json_kind::string: {
+        // C# cannot read a lone surrogate at all, which is no refusal of the enum's member.
         const auto decoded = value.string().decoded();
         if (!decoded)
-            return std::nullopt;
+            surface_detail::reject_surface(refusal(refusal_reason::schema_malformed));
         const auto text = trim_end(trim_start(*decoded));
         if (text.empty())
             return std::nullopt;

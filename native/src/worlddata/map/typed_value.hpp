@@ -2,6 +2,7 @@
 
 #include "json_value.hpp"
 #include "normal_form.hpp"
+#include "surface_pages.hpp"
 #include "surface_refusal_error.hpp"
 
 #include <cstddef>
@@ -33,7 +34,10 @@ class path_step {
     path_step(value_reading& reading, std::size_t index);
     path_step(const path_step&) = delete;
     path_step& operator=(const path_step&) = delete;
-    ~path_step() { path_.resize(length_); }
+    ~path_step() {
+        while (path_.size() > length_)
+            path_.pop_back();
+    }
 
   private:
     std::string& path_;
@@ -70,6 +74,8 @@ void check_numeric_id(const json_value& from, bool allow_zero);
 void write_numeric_id(const json_value& from, form_writer& out);
 void check_rational(const json_value& from);
 void write_rational(const json_value& from, form_writer& out);
+/// MapPatchKeyConverter's reading, with its refusals.
+[[nodiscard]] surface_page_key patch_key_of(const json_value& from);
 void check_patch_key(const json_value& from);
 void write_patch_key(const json_value& from, form_writer& out);
 void check_feature(const json_value& from, value_reading& reading);

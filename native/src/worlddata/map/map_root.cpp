@@ -49,7 +49,7 @@ std::int32_t read_version(const json_value& root) {
     return version;
 }
 
-const root_block_slot* slot_named(std::string_view name) noexcept {
+const root_block_slot* slot_named(std::string_view name) {
     const auto slots = root_block_slots();
     const auto found =
         std::ranges::find_if(slots, [&](const root_block_slot& slot) { return same_member_name(slot.member, name); });
@@ -57,7 +57,7 @@ const root_block_slot* slot_named(std::string_view name) noexcept {
 }
 
 // The members that MapTiledFile takes out of a manifest before it reads the rest as a document.
-bool manifest_only(std::string_view name) noexcept {
+bool manifest_only(std::string_view name) {
     constexpr std::array<std::string_view, 6> removed{"schemeVersion",  "sculptCellSize", "tiles",
                                                       "surfaceStorage", "foliage",        "$schema"};
     return std::ranges::any_of(removed, [&](std::string_view entry) { return same_member_name(entry, name); });
@@ -129,7 +129,8 @@ struct root_reader {
             if (const auto foliage = member_named(root, "foliage"))
                 read_block(*slot_named("foliage"), *foliage, source);
         } else {
-            source.patches_unread = check_embedded_patches(member_named(root, "surfacePatches"));
+            result->patches_ = read_embedded_patches(member_named(root, "surfacePatches"));
+            source.patches = result->patches_;
         }
         read_values(root, manifest, reading, source);
 

@@ -2,6 +2,8 @@
 
 #include "map_root.hpp"
 
+#include "../common/sha256.hpp"
+
 #include <optional>
 #include <string>
 #include <vector>
@@ -21,10 +23,17 @@ struct surface_row {
 };
 
 [[nodiscard]] std::vector<surface_row> read_surfaces(const std::optional<json_value>& surfaces);
-/// C#'s SurfaceDigest of a surface with no patch, nothing where C# fails on it.
-[[nodiscard]] std::optional<std::string> empty_surface_digest(const root_surface& surface,
-                                                              const fp::FpScope& document_fp);
-/// SHA-256 of the prefix followed by the body, as lowercase hex.
-[[nodiscard]] std::string hex_digest(std::string_view prefix, std::string_view body);
+/// The digest of one patch of a surface, as C#'s SemanticSha256 gives it.
+struct patch_digest {
+    patch_key_view key;
+    digest256 sha256;
+};
+
+/// C#'s SurfaceDigest, nothing where C# fails on the surface. The patches are those of this surface, in any order.
+[[nodiscard]] std::optional<std::string> surface_digest(const root_surface& surface, std::vector<patch_digest> patches,
+                                                        const fp::FpScope& document_fp);
+[[nodiscard]] std::string hex_text(const digest256& digest);
+/// A hash that has taken the domain prefix of a digest.
+[[nodiscard]] sha256_stream digest_stream(std::string_view prefix);
 
 } // namespace khaoz::worlddata::map

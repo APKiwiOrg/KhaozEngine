@@ -5,11 +5,10 @@
 #include "surface_page_json.hpp"
 #include "typed_value.hpp"
 
-#include "../common/sha256.hpp"
-
 #include <algorithm>
 #include <numeric>
 #include <span>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -26,11 +25,17 @@ std::int32_t int_of(const std::optional<json_value>& value) {
     return static_cast<std::int32_t>(whole_of(*value).value_or(0));
 }
 
-std::int64_t enum_of(const std::optional<json_value>& value, std::string_view type, std::string_view member) {
+/// An enum member of the type table.
+struct enum_place {
+    std::string_view type;
+    std::string_view member;
+};
+
+std::int64_t enum_of(const std::optional<json_value>& value, enum_place place) {
     if (!value)
         return 0;
-    for (const auto& entry : members_of(type_named(type)))
-        if (entry.name == member)
+    for (const auto& entry : members_of(type_named(place.type)))
+        if (entry.name == place.member)
             return read_string_enum(*value, enum_at(value_at(entry.value).reference)).value_or(0);
     return 0;
 }
@@ -83,11 +88,11 @@ root_surface surface_of(const json_value& value) {
         surface.frame = root_frame{
             rational_of(member_named(*frame, "cellUnitMetres")),
             rational_of(member_named(*frame, "heightUnitMetres")),
-            enum_of(member_named(*frame, "rowDirection"), "MapLatticeFrame", "rowDirection"),
-            enum_of(member_named(*frame, "datum"), "MapLatticeFrame", "datum"),
+            enum_of(member_named(*frame, "rowDirection"), {"MapLatticeFrame", "rowDirection"}),
+            enum_of(member_named(*frame, "datum"), {"MapLatticeFrame", "datum"}),
         };
-    surface.role = enum_of(member_named(value, "role"), "MapSurfaceRef", "role");
-    surface.presence_policy = enum_of(member_named(value, "presencePolicy"), "MapSurfaceRef", "presencePolicy");
+    surface.role = enum_of(member_named(value, "role"), {"MapSurfaceRef", "role"});
+    surface.presence_policy = enum_of(member_named(value, "presencePolicy"), {"MapSurfaceRef", "presencePolicy"});
     surface.paint_target_surface_id = text_of(member_named(value, "paintTargetSurfaceId"));
     surface.indoor_span = span_of(member_named(value, "indoorSpan"));
     surface.semantic_sha256 = text_of(member_named(value, "semanticSha256"));
@@ -127,24 +132,32 @@ std::vector<surface_row> read_surfaces(const std::optional<json_value>& surfaces
     return rows;
 }
 
-std::string hex_digest(std::string_view prefix, std::string_view body) {
-    std::string bytes;
-    bytes.reserve(prefix.size() + body.size());
-    bytes.append(prefix).append(body);
+std::string hex_text(const digest256& digest) {
     constexpr std::string_view hex = "0123456789abcdef";
-    std::string digest;
-    for (const auto byte : sha256(std::as_bytes(std::span(bytes)))) {
-        digest.push_back(hex[std::to_integer<unsigned>(byte) >> 4U]);
-        digest.push_back(hex[std::to_integer<unsigned>(byte) & 0xfU]);
+    std::string text;
+    for (const auto byte : digest) {
+        text.push_back(hex[std::to_integer<unsigned>(byte) >> 4U]);
+        text.push_back(hex[std::to_integer<unsigned>(byte) & 0xfU]);
     }
-    return digest;
+    return text;
 }
 
-std::optional<std::string> empty_surface_digest(const root_surface& surface, const fp::FpScope& document_fp) {
-    if (!digestible(surface))
+sha256_stream digest_stream(std::string_view prefix) {
+    sha256_stream hash;
+    hash.append(std::as_bytes(std::span(prefix)));
+    return hash;
+}
+
+std::optional<std::string> surface_digest(const root_surface& surface, std::vector<patch_digest> patches,
+                                          const fp::FpScope& document_fp) {
+    if (!digestible(surface) || !surface.id || !surface.frame)
         return std::nullopt;
+    // MapPatchKey orders by slot Z before slot X.
+    std::ranges::sort(patches, {},
+                      [](const patch_digest& patch) { return std::pair(patch.key.slot_z, patch.key.slot_x); });
+    auto hash = digest_stream({"kemap/surface/1\0", 16});
     std::string body;
-    form_writer out(document_fp, body, member_order::written);
+    form_writer out(document_fp, body, member_order::written, hash);
     const auto unit = [&](root_rational value) {
         out.object({{"numerator", [&, value] { out.integer(value.numerator); }},
                     {"denominator", [&, value] { out.integer(value.denominator); }}});
@@ -200,9 +213,22 @@ std::optional<std::string> empty_surface_digest(const root_surface& surface, con
                                 }},
                            });
                        }});
-    members.push_back({"patches", [&] { out.array([] {}); }});
+    members.push_back(
+        {"patches", [&] {
+             out.array([&] {
+                 for (const auto& patch : patches)
+                     out.object({{"key",
+                                  [&] {
+                                      out.object({{"surfaceId", [&] { out.text(patch.key.surface_id); }},
+                                                  {"slotX", [&] { out.text(std::to_string(patch.key.slot_x)); }},
+                                                  {"slotZ", [&] { out.text(std::to_string(patch.key.slot_z)); }}});
+                                  }},
+                                 {"semanticSha256", [&] { out.text(hex_text(patch.sha256)); }}});
+             });
+         }});
     out.object(std::move(members));
-    return hex_digest({"kemap/surface/1\0", 16}, body);
+    out.flush();
+    return hex_text(hash.digest());
 }
 
 } // namespace khaoz::worlddata::map

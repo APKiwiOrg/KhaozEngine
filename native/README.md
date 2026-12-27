@@ -3274,6 +3274,45 @@ cases. `pages.tsv` and `page-questions.tsv` include a sample answer per group.
 With `KE_MAP_PAGES_OUTPUT` set to an existing directory, the tests write the traces there for
 comparison or an intentional fixture refresh.
 
+**Map root**
+
+`read_map_root` in [map_root.hpp](src/worlddata/map/map_root.hpp) reads a `map.json`, a whole map or
+the manifest of a tiled one, into an unchangeable `map_root` or returns the first refusal. It builds
+no tree of the file, and no exception leaves it. It refuses in C#'s order:
+
+1. Text that is no JSON, comments and trailing commas allowed, depth 64.
+2. A root that is no object.
+3. Two member names of one object that differ only in case, outer objects first.
+4. The format version. An older map is refused as a missing migration, since the migrations are C#'s.
+5. The schema, for unknown, missing and null members.
+6. In a whole map the embedded patches, within 256 patches and 8,388,608 bytes.
+7. Values of the wrong type or range, in the order of the file.
+
+It does not make C#'s check of the whole document. A root that only that check refuses is read.
+
+The result holds the id, version, bounds, tile size, sculpt cell size, surfaces, embedded patches and,
+for a manifest, the directory pages and the tiles in (z, x) order. `member` gives the place of any
+other root member.
+
+Two digests come with it, C#'s `OfManifest` and the native root digest `kemap/native-root/2`, both
+byte for byte. Instead of a digest there is a reason when a block has no reader yet (`water`,
+`prefabs`, `buildingIntent`, `nativeResourceTransforms`, `foliage`) or a value is one that C# cannot
+write. An empty text never stands for a missing digest.
+
+`root_options::feature_types` names the terrain features the game registers, the engine's four when it
+is empty. A feature of the game's own is copied as the file has it and `unknown_feature` says so. Its
+digests equal C#'s for a file that C# saved, because the reader cannot know the members that the
+game's class would add or reorder.
+
+Refusals carry C#'s reason and identifiers, but no line or byte position. Text that is no JSON has
+none either, since the shared reader does not tell where it stopped.
+
+The type table `root_types.inc` and the schema table `root_schema.inc` are generated from the C#
+serializer and schema. `MapTypeTableTests` fails when they differ, and writes them again with
+`KE_MAP_TYPES_UPDATE` set to `native/src/worlddata/map`. `MapRootTests` does the same for the
+answers in `tests/fixtures/map/root-*` with `KE_MAP_ROOT_OUTPUT`. Both sides generate the trace's
+documents from `root-grammar.txt`.
+
 **Map root blocks**
 
 A block of `map.json` with a C# converter of its own is read through
@@ -3292,9 +3331,10 @@ views into it.
 - C# measures a block's byte limit on its own compact copy of the value. `copy` in written order
   into a string gives that length.
 
-A block without a reader leaves the root without a digest. `supportRecipe` is the example.
+`supportRecipe` has a reader and is the example. A block without one leaves the root without a digest.
 
-Escaped text and booleans are not read yet. Both wait for changes in the shared reader parts.
+The shared reader does not yet say whether a literal is `true` or `false`, so `json_value::boolean`
+gives nothing and a value that needs one is refused.
 
 **Map number traces**
 

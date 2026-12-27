@@ -5,11 +5,11 @@
 
 namespace khaoz::worlddata::map {
 
-/// Compares two names as C#'s OrdinalIgnoreCase does. Only ASCII letters fold until folded_member_name is here.
-[[nodiscard]] bool same_member_name(std::string_view left, std::string_view right) noexcept;
+/// Compares two names as C#'s OrdinalIgnoreCase does.
+[[nodiscard]] bool same_member_name(std::string_view left, std::string_view right);
 
-/// The form of a name in which two names that differ only in case are equal.
-[[nodiscard]] std::string member_key(std::string_view name);
+/// An order in which names that differ only in case stand together.
+[[nodiscard]] bool member_name_before(std::string_view left, std::string_view right);
 
 /// Adds a member to a field path as MapDocumentJsonPath does.
 void append_property(std::string& path, std::string_view name);

@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <array>
-#include <set>
+#include <deque>
+#include <string>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -104,7 +106,7 @@ constexpr schema_roots roots =
         "surfaces",       "surfacePatches", "surfaceStorage",   "water",
         "foliage",        "prefabs",        "buildingIntent",   "nativeResourceTransforms"};
 
-const schema_edge* property_of(int node, std::string_view name) noexcept {
+const schema_edge* property_of(int node, std::string_view name) {
     const auto found = std::ranges::find_if(
         edges, [&](const schema_edge& edge) { return edge.node == node && same_member_name(edge.name, name); });
     return found == edges.end() ? nullptr : &*found;
@@ -135,9 +137,10 @@ decimal decimal_of(std::string_view text) {
             result.digits.push_back(text[at]);
     }
     if (at < text.size()) {
-        constexpr std::int64_t limit = std::int64_t{1} << 40;
+        constexpr std::int64_t limit = std::int64_t{1'099'511'627'776};
         std::int64_t magnitude = 0;
-        const bool below = ++at < text.size() && text[at] == '-';
+        ++at;
+        const bool below = at < text.size() && text[at] == '-';
         for (; at < text.size(); ++at)
             if (text[at] >= '0' && text[at] <= '9')
                 magnitude = std::min(limit, magnitude * 10 + (text[at] - '0'));
@@ -267,6 +270,29 @@ class member_check {
     std::string path_ = "$";
 };
 
+// C# reads the names in order and fails on the first that repeats or that it cannot read. The names are held as
+// views, so that a large object costs little memory beside the file.
+void require_distinct_names(const json_value& value, std::string_view path) {
+    std::vector<std::string_view> names;
+    std::deque<std::string> decoded;
+    bool unreadable = false;
+    value.for_each_member([&](const raw_text& raw, const json_value&) {
+        if (unreadable)
+            return;
+        if (raw.fault == json::text_fault::none && !raw.escaped)
+            names.push_back(raw.raw);
+        else if (auto text = raw.decoded())
+            names.emplace_back(decoded.emplace_back(*std::move(text)));
+        else
+            unreadable = true;
+    });
+    std::ranges::sort(names, member_name_before);
+    if (std::ranges::adjacent_find(names, same_member_name) != names.end())
+        surface_detail::reject_surface(refusal(reason::schema_member_duplicate).field_path(path));
+    if (unreadable)
+        refuse_unreadable();
+}
+
 void require_unique(const json_value& value, std::string& path) {
     const auto length = path.size();
     if (value.kind() == json_kind::array) {
@@ -279,11 +305,7 @@ void require_unique(const json_value& value, std::string& path) {
     }
     if (value.kind() != json_kind::object)
         return;
-    std::set<std::string> names;
-    value.for_each_member([&](const raw_text& raw, const json_value&) {
-        if (!names.insert(member_key(readable_text(raw))).second)
-            surface_detail::reject_surface(refusal(reason::schema_member_duplicate).field_path(std::string_view(path)));
-    });
+    require_distinct_names(value, path);
     value.for_each_member([&](const raw_text& raw, const json_value& child) {
         append_property(path, readable_text(raw));
         require_unique(child, path);

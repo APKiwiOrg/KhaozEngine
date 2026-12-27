@@ -47,8 +47,8 @@ std::string from_utf16(std::string_view bytes, bool big_endian) {
     std::u16string units;
     units.reserve(bytes.size() / 2 + 1);
     for (std::size_t at = 0; at + 1 < bytes.size(); at += 2) {
-        const auto first = static_cast<unsigned char>(bytes[at]);
-        const auto second = static_cast<unsigned char>(bytes[at + 1]);
+        const unsigned first = static_cast<unsigned char>(bytes[at]);
+        const unsigned second = static_cast<unsigned char>(bytes[at + 1]);
         units.push_back(static_cast<char16_t>(big_endian ? (first << 8U) | second : (second << 8U) | first));
     }
     if (bytes.size() % 2 != 0)

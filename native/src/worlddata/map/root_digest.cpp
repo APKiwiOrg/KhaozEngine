@@ -79,6 +79,21 @@ class root_members {
 
 std::optional<std::string> id_of(const surface_row& row) { return row.surface ? row.surface->id : std::nullopt; }
 
+// The patches of one surface with their digests, nothing where a patch has none.
+std::optional<std::vector<patch_digest>> patches_of(const digest_source& source, const std::optional<std::string>& id) {
+    std::vector<patch_digest> result;
+    for (const auto& patch : source.patches) {
+        const auto key = patch.data().key;
+        if (!id || key.surface_id != *id)
+            continue;
+        const auto digest = surface_patch_digest(patch);
+        if (!std::holds_alternative<digest256>(digest))
+            return std::nullopt;
+        result.push_back({key, std::get<digest256>(digest)});
+    }
+    return result;
+}
+
 // MapSurfaceSemantics.RootDigest: surfaces in ordinal id order, each with the digest of what is known of it.
 bool write_surfaces(const digest_source& source, form_writer& out, value_reading& reading) {
     std::vector<const surface_row*> sorted;
@@ -101,7 +116,8 @@ bool write_surfaces(const digest_source& source, form_writer& out, value_reading
                 surface.id && std::ranges::find(source.stored_surfaces, *surface.id) != source.stored_surfaces.end();
             std::optional<std::string> digest = surface.semantic_sha256;
             if (!stored) {
-                digest = empty_surface_digest(surface, reading.document_fp);
+                const auto patches = patches_of(source, surface.id);
+                digest = patches ? surface_digest(surface, *patches, reading.document_fp) : std::nullopt;
                 known = known && digest.has_value();
             }
             const auto found = table_members(type, *row->value);
@@ -160,24 +176,25 @@ std::optional<json_value> root_value(const digest_source& source, std::string_vi
 root_digest manifest_digest_of(const digest_source& source, value_reading& reading) {
     if (source.missing_block)
         return no_digest::block_not_read;
-    std::string body;
-    form_writer out(reading.document_fp, body, member_order::written);
+    std::string buffer;
+    auto hash = digest_stream("");
+    form_writer out(reading.document_fp, buffer, member_order::written, hash);
     root_members members(source, out, reading);
     members.globals();
     members.block("foliage");
     members.write();
     if (!out.finite())
         return no_digest::value_unwritable;
-    return hex_digest("", body);
+    out.flush();
+    return hex_text(hash.digest());
 }
 
 root_digest native_digest_of(const digest_source& source, value_reading& reading) {
     if (source.missing_block)
         return no_digest::block_not_read;
-    if (source.patches_unread)
-        return no_digest::patches_not_read;
-    std::string body;
-    form_writer out(reading.document_fp, body, member_order::ordinal);
+    std::string buffer;
+    auto hash = digest_stream({"kemap/native-root/2\0", 20});
+    form_writer out(reading.document_fp, buffer, member_order::ordinal, hash);
     root_members members(source, out, reading);
     members.globals();
     members.block("foliage");
@@ -198,7 +215,8 @@ root_digest native_digest_of(const digest_source& source, value_reading& reading
     members.write();
     if (!known || !out.finite())
         return no_digest::value_unwritable;
-    return hex_digest({"kemap/native-root/2\0", 20}, body);
+    out.flush();
+    return hex_text(hash.digest());
 }
 
 } // namespace khaoz::worlddata::map

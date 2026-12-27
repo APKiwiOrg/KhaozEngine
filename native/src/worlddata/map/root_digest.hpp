@@ -26,7 +26,7 @@ struct digest_source {
     std::vector<std::string_view> stored_surfaces;
     float sculpt_cell_size = 0.5F;
     bool missing_block = false;
-    bool patches_unread = false;
+    std::span<const surface_patch> patches;
 };
 
 /// The MapDocument member of the type table with this name, and its value in the file.

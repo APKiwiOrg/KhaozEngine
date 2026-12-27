@@ -1,12 +1,13 @@
 #include "json_value.hpp"
 
+#include "../json/js_escape.hpp"
+
 namespace khaoz::worlddata::map {
 
 std::optional<std::string> raw_text::decoded() const {
-    // Escaped text waits for the shared json::unescaped and reads as unreadable until then.
-    if (fault != json::text_fault::none || escaped)
+    if (fault != json::text_fault::none)
         return std::nullopt;
-    return std::string(raw);
+    return escaped ? json::unescaped(raw) : std::string(raw);
 }
 
 json_kind json_value::kind() const {

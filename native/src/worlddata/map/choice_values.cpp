@@ -20,6 +20,14 @@ std::optional<json_value> discriminator(const json_value& from) {
     return found;
 }
 
+/// The "type" of a value that the check already took.
+std::string checked_type(const json_value& from) {
+    const auto type = discriminator(from);
+    if (!type)
+        refuse_unreadable();
+    return readable_text(type->string());
+}
+
 const table_choice* choice_named(std::span<const table_choice> choices, std::string_view name) noexcept {
     const auto found = std::ranges::find(choices, name, &table_choice::name);
     return found == choices.end() ? nullptr : &*found;
@@ -29,11 +37,14 @@ void write_choice(const table_choice& choice, const json_value& from, form_write
                   bool type_first) {
     const auto found = table_members(choice.type, from);
     std::vector<form_writer::member> members;
+    // A type that declares "type" itself writes it in its own place.
+    const bool declared =
+        std::ranges::find(members_of(choice.type), "type", &table_member::name) != members_of(choice.type).end();
     const form_writer::member type{"type", [&out, &choice] { out.text(choice.name); }};
-    if (type_first)
+    if (type_first && !declared)
         members.push_back(type);
     write_members(choice.type, found, out, reading, members);
-    if (!type_first)
+    if (!type_first && !declared)
         members.push_back(type);
     out.object(std::move(members));
 }
@@ -71,7 +82,7 @@ void check_feature(const json_value& from, value_reading& reading) {
 void write_feature(const json_value& from, form_writer& out, value_reading& reading) {
     if (from.kind() == json_kind::null)
         return out.null();
-    const auto name = readable_text(discriminator(from).value().string());
+    const auto name = checked_type(from);
     const auto* const engine = choice_named(engine_features(), name);
     if (engine == nullptr)
         return out.copy(from);
@@ -101,8 +112,7 @@ void check_shape(const json_value& from, value_reading& reading) {
 void write_shape(const json_value& from, form_writer& out, value_reading& reading) {
     if (from.kind() == json_kind::null)
         return out.null();
-    const auto name = readable_text(discriminator(from).value().string());
-    write_choice(*choice_named(shape_choices(), name), from, out, reading, true);
+    write_choice(*choice_named(shape_choices(), checked_type(from)), from, out, reading, true);
 }
 
 } // namespace khaoz::worlddata::map

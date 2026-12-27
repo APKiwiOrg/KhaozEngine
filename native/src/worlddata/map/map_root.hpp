@@ -3,6 +3,7 @@
 #include "json_value.hpp"
 #include "root_block.hpp"
 #include "surface_pages.hpp"
+#include "surface_patch.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -77,7 +78,6 @@ struct root_tile {
 /// Why a root has no digest yet. It is never an empty or a wrong digest.
 enum class no_digest : std::uint8_t {
     block_not_read,
-    patches_not_read,
     /// A value that C# cannot write, which its check of the whole document refuses.
     value_unwritable
 };
@@ -94,6 +94,8 @@ class map_root {
     [[nodiscard]] float tile_size() const noexcept { return tile_size_; }
     [[nodiscard]] float sculpt_cell_size() const noexcept { return sculpt_cell_size_; }
     [[nodiscard]] std::span<const root_surface> surfaces() const noexcept { return surfaces_; }
+    /// The patches that a whole-map file embeds, in the order of the file.
+    [[nodiscard]] std::span<const surface_patch> patches() const noexcept { return patches_; }
     /// Only a manifest has directory pages and tiles. The tiles are in (z, x) order.
     [[nodiscard]] std::span<const directory_page_ref> directory() const noexcept { return directory_; }
     [[nodiscard]] std::span<const root_tile> tiles() const noexcept { return tiles_; }
@@ -116,6 +118,7 @@ class map_root {
     float tile_size_ = 0;
     float sculpt_cell_size_ = 0;
     std::vector<root_surface> surfaces_;
+    std::vector<surface_patch> patches_;
     std::vector<directory_page_ref> directory_;
     std::vector<root_tile> tiles_;
     std::int32_t scheme_version_ = 0;

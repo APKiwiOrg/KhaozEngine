@@ -24,7 +24,17 @@ std::string readable(const raw_text& text) {
 
 } // namespace
 
+void form_writer::flush() {
+    if (hash_ == nullptr)
+        return;
+    hash_->append(std::as_bytes(std::span(output_)));
+    output_.clear();
+}
+
 void form_writer::begin_value() {
+    constexpr std::size_t flush_at = 65536;
+    if (hash_ != nullptr && output_.size() >= flush_at)
+        flush();
     if (places_.empty() || places_.back() == place::member)
         return;
     if (places_.back() == place::later_element)

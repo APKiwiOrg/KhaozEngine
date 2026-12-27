@@ -57,13 +57,9 @@ rational read_rational(const json_value& from) {
     return {*numerator, *denominator};
 }
 
-struct patch_key {
-    std::string surface_id;
-    std::int64_t slot_x;
-    std::int64_t slot_z;
-};
+} // namespace
 
-patch_key read_patch_key(const json_value& from) {
+surface_page_key patch_key_of(const json_value& from) {
     if (from.kind() != json_kind::object)
         surface_detail::reject_surface(refusal(reason::schema_object_required).field_path("$"));
     std::optional<std::string> surface;
@@ -112,8 +108,6 @@ patch_key read_patch_key(const json_value& from) {
     return {*std::move(surface), *x, *z};
 }
 
-} // namespace
-
 void check_rational(const json_value& from) { (void)read_rational(from); }
 
 void write_rational(const json_value& from, form_writer& out) {
@@ -122,10 +116,10 @@ void write_rational(const json_value& from, form_writer& out) {
         {{"numerator", [&] { out.integer(unit.numerator); }}, {"denominator", [&] { out.integer(unit.denominator); }}});
 }
 
-void check_patch_key(const json_value& from) { (void)read_patch_key(from); }
+void check_patch_key(const json_value& from) { (void)patch_key_of(from); }
 
 void write_patch_key(const json_value& from, form_writer& out) {
-    const auto key = read_patch_key(from);
+    const auto key = patch_key_of(from);
     out.object({{"surfaceId", [&] { out.text(key.surface_id); }},
                 {"slotX", [&] { out.text(std::to_string(key.slot_x)); }},
                 {"slotZ", [&] { out.text(std::to_string(key.slot_z)); }}});

@@ -338,7 +338,7 @@ TEST_SUITE("RenderAnimation") {
             different += same(product<form::fused_slow>(left, right), once) ? 0 : 1;
             different += same(lerp<form::two_step>(from, to, amount), lerped(false)) ? 0 : 1;
             different += same(lerp<form::fused_slow>(from, to, amount), lerped(true)) ? 0 : 1;
-            if (lanes::processor_has_fused_multiply_add()) {
+            if (lanes::processor_runs_fused_fast()) {
                 different += same(product<form::fused_fast>(left, right), once) ? 0 : 1;
                 different += same(lerp<form::fused_fast>(from, to, amount), lerped(true)) ? 0 : 1;
             }

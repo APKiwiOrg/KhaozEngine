@@ -114,13 +114,12 @@ static KHAOZ_ANIMATION_INLINE float dot(four a, four b) noexcept {
     return vget_lane_f32(vpadd_f32(sums, sums), 0);
 }
 
-static inline bool processor_has_fused_multiply_add() noexcept { return true; }
+static inline bool processor_runs_fused_fast() noexcept { return true; }
 
 #else
 
 using four = __m128;
 
-#if !defined(_MSC_VER)
 #define KHAOZ_ANIMATION_AVX_SINE 1
 
 using sine_block = __m256d;
@@ -141,27 +140,6 @@ KHAOZ_ANIMATION_FMA_TARGET static KHAOZ_ANIMATION_INLINE sine_block fused_add(si
                                                                               sine_block c) noexcept {
     return _mm256_fmadd_pd(a, b, c);
 }
-#else
-using sine_block = __m128d;
-
-static KHAOZ_ANIMATION_INLINE sine_block widen_low(four value) noexcept { return _mm_cvtps_pd(value); }
-static KHAOZ_ANIMATION_INLINE sine_block widen_high(four value) noexcept {
-    return _mm_cvtps_pd(_mm_movehl_ps(value, value));
-}
-static KHAOZ_ANIMATION_INLINE four narrow(sine_block low, sine_block high) noexcept {
-    return _mm_movelh_ps(_mm_cvtpd_ps(low), _mm_cvtpd_ps(high));
-}
-static KHAOZ_ANIMATION_INLINE sine_block splat_double(double value) noexcept { return _mm_set1_pd(value); }
-static KHAOZ_ANIMATION_INLINE sine_block mul(sine_block a, sine_block b) noexcept { return _mm_mul_pd(a, b); }
-static KHAOZ_ANIMATION_INLINE sine_block fused_add(sine_block a, sine_block b, sine_block c) noexcept {
-#if defined(_MSC_VER) && !defined(__clang__)
-    return _mm_fmadd_pd(a, b, c);
-#else
-    __asm__("vfmadd231pd {%2, %1, %0|%0, %1, %2}" : "+x"(c) : "x"(a), "x"(b));
-    return c;
-#endif
-}
-#endif
 
 static KHAOZ_ANIMATION_INLINE double fused_add(double a, double b, double c) noexcept {
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -242,13 +220,21 @@ static KHAOZ_ANIMATION_INLINE float dot(four a, four b) noexcept {
     return _mm_cvtss_f32(_mm_add_ss(sums, _mm_movehl_ps(sums, sums)));
 }
 
-// FMA instructions are VEX encoded, so the system has to save the AVX registers too.
-static inline bool processor_has_fused_multiply_add() noexcept {
+// FMA instructions are VEX encoded, so the system has to save the AVX registers too. Windows builds the fast fused
+// file with /arch:AVX2, where MSVC may also use AVX2, BMI1 and BMI2 anywhere.
+static inline bool processor_runs_fused_fast() noexcept {
 #if defined(_MSC_VER) && !defined(__clang__)
     std::array<int, 4> registers{};
+    __cpuid(registers.data(), 0);
+    if (registers[0] < 7)
+        return false;
     __cpuid(registers.data(), 1);
-    constexpr int needed = (1 << 12) | (1 << 27) | (1 << 28);
-    return (registers[2] & needed) == needed && (_xgetbv(0) & 6U) == 6U;
+    constexpr int features = (1 << 12) | (1 << 27) | (1 << 28);
+    if ((registers[2] & features) != features || (_xgetbv(0) & 6U) != 6U)
+        return false;
+    __cpuidex(registers.data(), 7, 0);
+    constexpr int extended = (1 << 3) | (1 << 5) | (1 << 8);
+    return (registers[1] & extended) == extended;
 #else
     return __builtin_cpu_supports("fma") != 0;
 #endif
@@ -258,7 +244,7 @@ static inline bool processor_has_fused_multiply_add() noexcept {
 
 // The form every fused batch of this process uses, chosen once.
 static inline form form_for(bool fused) noexcept {
-    static const bool fast = processor_has_fused_multiply_add();
+    static const bool fast = processor_runs_fused_fast();
     if (!fused)
         return form::two_step;
     return fast ? form::fused_fast : form::fused_slow;

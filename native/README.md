@@ -1133,6 +1133,13 @@ The evaluator keeps the operation order of the .NET runtime's quaternion, vector
 the fused multiply and add of the calling runtime, and takes `acos` and `sin` from CORE-MATH. A build with `render`
 links `khaoz_core_math` whether or not it selects `worlddata`.
 
+The four pose loops are in `pose_passes.cpp`, and the fused form that uses the processor's instruction is in
+`pose_passes_fma.cpp`. Windows builds that one file with `/arch:AVX2 /fp:precise` in place of the SSE2 floor, because
+MSVC can not raise the instruction set for one function, and its mix of legacy SSE and FMA instructions was slower
+than C#. There the start asks the processor for FMA, AVX2, BMI1, BMI2 and saved AVX registers, and elsewhere for FMA
+alone. Without them the slow fused form runs, with the same bits. Every function in the headers of these loops has
+internal linkage, so a copy built for AVX2 can not stand in for one that has to run on every processor.
+
 ## Render domain
 
 The `render` domain requires `gpu`. The [render ABI](include/khaoz/khaoz_render.h) supports multiple

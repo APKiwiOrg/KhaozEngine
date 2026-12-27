@@ -1,9 +1,10 @@
 #include "pose_loops.hpp"
 
+// Windows builds this file with /arch:AVX2, so it holds only code that runs after the processor was asked.
 // The object of this file may define these four functions and nothing else the linker can see.
 namespace khaoz::render::animation::passes {
 
-// The sine goes in as the address of the function, which the compiler resolves and inlines here.
+// GCC and Clang take the sine as the address of the function, which they resolve and inline here.
 KHAOZ_ANIMATION_FMA_TARGET void sample_fast(const pose* rest, const clip_view& clip, float time, pose* out,
                                             std::size_t nodes) noexcept {
     loops::sample<form::fused_fast>(slerp_trig::sine, rest, clip, time, out, nodes);

@@ -143,7 +143,6 @@ add_library(khaoz_render_objects OBJECT
     animation/evaluate.cpp
     animation/pose_math.cpp
     animation/pose_passes.cpp
-    animation/pose_passes_fma.cpp
     animation/registry.cpp
     animation/step.cpp
     animation/storage.cpp)
@@ -165,7 +164,26 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)
-target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_render_objects> Threads::Threads)
+
+# Windows builds the file of the fast fused form for AVX2, which the start asks the processor for before it calls in.
+# Its one /arch option takes the place of the SSE2 floor.
+function(khaoz_add_pose_fma_objects name source)
+    add_library(${name} OBJECT "${source}")
+    set_target_properties(${name} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(${name} PRIVATE khaoz_native_warnings)
+    if(MSVC)
+        get_target_property(options ${name} COMPILE_OPTIONS)
+        list(TRANSFORM options REPLACE "^/arch:SSE2$" "/arch:AVX2")
+        if(NOT "/arch:AVX2" IN_LIST options)
+            message(FATAL_ERROR "${name} expected the /arch:SSE2 floor to replace")
+        endif()
+        set_target_properties(${name} PROPERTIES COMPILE_OPTIONS "${options}")
+    endif()
+endfunction()
+khaoz_add_pose_fma_objects(khaoz_render_pose_fma animation/pose_passes_fma.cpp)
+target_link_libraries(khaoz_native_objects INTERFACE
+    $<TARGET_OBJECTS:khaoz_render_objects> $<TARGET_OBJECTS:khaoz_render_pose_fma> Threads::Threads)
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE
@@ -220,13 +238,13 @@ if(BUILD_TESTING)
     add_executable(khaoz_render_animation_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp"
         "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/render_animation_trig_probe.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_animation.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_animation_trig.cpp")
     set_target_properties(khaoz_render_animation_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_include_directories(khaoz_render_animation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    khaoz_add_pose_fma_objects(khaoz_render_pose_fma_probe "${PROJECT_SOURCE_DIR}/tests/render_animation_trig_probe.cpp")
     target_link_libraries(khaoz_render_animation_tests PRIVATE
-        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
+        khaoz_render_pose_fma_probe khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
     khaoz_add_doctest(render.Cpu.Animation 8 TARGET khaoz_render_animation_tests --test-suite=RenderAnimation)
 
     khaoz_add_doctest(render.Cpu.RecordingSlots 2 --test-suite=RenderRecordingSlots)

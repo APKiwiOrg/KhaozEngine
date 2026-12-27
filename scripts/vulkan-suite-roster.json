@@ -56,6 +56,10 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.HdrPipelineGpuTests.Hdr_bloom_extracts_over_range_only"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget"
       ]
     ],
     "render-10": [
@@ -155,6 +159,16 @@
           "(gpuSkinning: False, resolve: True)",
           "(gpuSkinning: True, resolve: False)",
           "(gpuSkinning: True, resolve: True)"
+        ]
+      }
+    ],
+    "render-9": [
+      {
+        "assembly": "KhaozEngine.Render.Tests",
+        "method": "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget",
+        "suffixes": [
+          "(gpuSkinning: False, maxBuffers: 1)",
+          "(gpuSkinning: True, maxBuffers: 0)"
         ]
       }
     ]

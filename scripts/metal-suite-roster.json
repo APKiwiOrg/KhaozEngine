@@ -75,6 +75,7 @@
     "KhaozEngine.Tests.Gpu.TemporalDetailTransportGpuTests.",
     "KhaozEngine.Tests.Gpu.TemporalDetailUpdateGpuTests.",
     "KhaozEngine.Tests.Gpu.TemporalEntryFlipMemoryGpuTests.",
+    "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.",
     "KhaozEngine.Tests.Gpu.TemporalEntryIdentityGpuTests.",
     "KhaozEngine.Tests.Gpu.TemporalPostTargetsGpuTests.",
     "KhaozEngine.Tests.Gpu.TemporalResolveEdgeCaseGpuTests.",

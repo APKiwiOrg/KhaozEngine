@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -19,6 +20,18 @@ namespace {
 
 using namespace khaoz::worlddata::map;
 namespace counted = khaoz::test;
+
+// Each list entry owns at least two source bytes. Reserves and vector growth take at most 96N,
+// text 80N, validation and pack indexes 32N, and growing decoded density 8N.
+constexpr std::size_t bytes_per_input_byte = 216;
+constexpr std::size_t fixed_bytes = 64 * 1024;
+
+static_assert(sizeof(foliage::stored_chunk) + sizeof(foliage::chunk) + sizeof(foliage::coord) +
+                  sizeof(std::string_view) <=
+              128);
+static_assert(sizeof(foliage::mask) <= 128 && sizeof(foliage::owner_support) <= 128 &&
+              sizeof(foliage::compatibility_ordinal) <= 128 && sizeof(foliage::pack) <= 128);
+static_assert(sizeof(foliage::layer) <= 512);
 
 std::string rich(bool stored) {
     const auto input = map_foliage_cases::load();
@@ -41,29 +54,42 @@ void check_peak(std::string_view text, bool stored, bool accepted) {
     if (!accepted)
         CHECK(failure == refusal_reason::schema_object_required);
     CHECK(counted::live_bytes() == baseline);
-    CHECK(static_cast<std::size_t>(peak) <= 64 * text.size() + 32'768);
+    CHECK(static_cast<std::size_t>(peak) <= bytes_per_input_byte * text.size() + fixed_bytes);
 }
 
 } // namespace
 
 TEST_SUITE_BEGIN("map_foliage_allocations");
 
-TEST_CASE("foliage record storage is bounded even when chunk arrays contain no density") {
+TEST_CASE("foliage decode memory is bounded on complete and deceptively short records") {
     check_peak(rich(false), false, true);
     check_peak(rich(true), true, true);
 
     const auto input = map_foliage_cases::load();
-    std::string text = input.layer;
-    std::string chunks = "[0";
-    for (std::int32_t count = 1; count < foliage::max_chunks; ++count)
-        chunks += ",0";
-    chunks += ']';
-    text.replace(text.find("@CHUNKS@"), std::string_view("@CHUNKS@").size(), chunks);
-    text.replace(text.find("@WEIGHT@"), std::string_view("@WEIGHT@").size(), "1");
-    text.replace(text.find("@SEED@"), std::string_view("@SEED@").size(), "0");
-    text.replace(text.find("@SUPPORT@"), std::string_view("@SUPPORT@").size(),
-                 R"({"kind":"Surface","surfaceId":"ground"})");
-    check_peak(R"({"payloadVersion":1,"layers":[)" + text + "]}", false, false);
+    struct empty_rows {
+        std::string_view member;
+        bool stored;
+        std::size_t count;
+    };
+    constexpr std::array cases{
+        empty_rows{"chunks", false, foliage::max_chunks},
+        empty_rows{"chunks", true, foliage::max_chunks},
+        empty_rows{"packs", true, foliage::max_document_chunks},
+        empty_rows{"compatibilityOrdinals", false, 65'536},
+        empty_rows{"exceptionMasks", false, foliage::max_masks},
+        empty_rows{"ownerSupports", false, foliage::max_owners},
+    };
+    for (const auto& row : cases) {
+        CAPTURE(row.member);
+        const map_foliage_cases::recipe recipe{
+            "tiny rows", "", 1, {"@COUNT@", std::string(row.member), std::to_string(row.count)}};
+        check_peak(map_foliage_cases::make(input, recipe, 0, row.stored), row.stored, false);
+    }
+
+    std::string value(R"("id":"a\u0020)");
+    value.append(65'536, 'x').push_back('"');
+    const map_foliage_cases::recipe long_name{"retained escaped text", "", 1, {R"("id":"@L0@")", value}};
+    check_peak(map_foliage_cases::make(input, long_name, 0, false), false, true);
 }
 
 TEST_CASE("each foliage allocation failure leaves the root unpublished and frees its memory") {

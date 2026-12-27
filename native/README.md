@@ -3378,8 +3378,9 @@ when computing the native root digest, so that digest is unavailable.
 
 The foliage codec measures the compact section before it materializes records. It preflights list counts
 across the layers and checks the decoded density budget before reserving any layer data.
-The allocation suite holds the codec under 64 times the input bytes plus 32 KiB for valid blocks and
-tiny invalid chunk rows. Its fault injection checks that each failed allocation leaves the root unpublished.
+The codec's heap bound is 216 times the input bytes plus 64 KiB of fixed scratch. The allocation suite
+checks both complete forms and worst-case reserves from tiny chunk, pack and metadata entries. Its fault
+injection checks that each failed allocation leaves the root unpublished.
 
 The Release fixtures compare the pre-validation document and manifest loaders on both sides.
 The direct codec rows separately exercise refusals that the root reader handles first. Each trace compares

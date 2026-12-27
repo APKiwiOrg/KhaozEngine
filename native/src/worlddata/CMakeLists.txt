@@ -346,6 +346,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_pages.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_page_trace.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_page_rich.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_refusal.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_root.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_root_trace.cpp"
@@ -354,6 +355,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_patch_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_patch_trace_inputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_patch_trace_row.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_patch_rich.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_json_damage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_wide_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_wide_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_wide_evaluate.cpp"
@@ -439,15 +442,15 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 18 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
-    khaoz_add_doctest(worlddata.MapPatch 10 --test-suite=map_patch)
+    khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
-    khaoz_add_doctest(worlddata.MapPages 9 --test-suite=map_pages)
+    khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapRoot 5 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
+    foreach(fixture refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv
             root-grammar.txt root-groups.tsv root-rows.tsv root-skips.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
@@ -602,7 +605,9 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer_abi.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_shared_patch.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_reader_memory.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_map_root_memory.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_map_root_memory.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_patch_rich.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_json_damage.cpp" "${PROJECT_SOURCE_DIR}/tests/map_page_rich.cpp")
     target_include_directories(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_tiles_allocation_tests PRIVATE
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads)
@@ -624,6 +629,8 @@ if(BUILD_TESTING)
         --test-suite=json_allocations)
     khaoz_add_doctest(worlddata.MapRootAllocations 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_root_allocations)
+    khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_memory)
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")

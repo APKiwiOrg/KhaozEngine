@@ -1,5 +1,6 @@
 #include "typed_value.hpp"
 
+#include "map_text.hpp"
 #include "member_name.hpp"
 #include "surface_pages.hpp"
 
@@ -21,14 +22,12 @@ struct rational {
 
 rational read_rational(const json_value& from) {
     if (from.kind() != json_kind::object)
-        surface_detail::reject_surface(refusal(reason::schema_object_required).field_path("$"));
+        reject(refusal(reason::schema_object_required).field_path("$"));
     std::optional<std::int32_t> numerator;
     std::optional<std::int32_t> denominator;
     from.for_each_member([&](const raw_text& raw, const json_value& value) {
         const auto name = readable_text(raw);
-        const auto refuse = [&](reason code) {
-            surface_detail::reject_surface(refusal(code).field_path(std::string_view(member_path(name))));
-        };
+        const auto refuse = [&](reason code) { reject(refusal(code).field_path(std::string_view(member_path(name)))); };
         const auto part = value.kind() == json_kind::number ? whole_of(value) : std::nullopt;
         if (!part || *part < std::numeric_limits<std::int32_t>::min() ||
             *part > std::numeric_limits<std::int32_t>::max())
@@ -43,17 +42,15 @@ rational read_rational(const json_value& from) {
         *slot = static_cast<std::int32_t>(*part);
     });
     if (!numerator || !denominator)
-        surface_detail::reject_surface(
-            refusal(reason::schema_member_missing).field_path(!numerator ? "$.numerator" : "$.denominator"));
+        reject(refusal(reason::schema_member_missing).field_path(!numerator ? "$.numerator" : "$.denominator"));
     // MapRational refuses through a document error, which keeps its own field path or none.
     if (*numerator <= 0 || *denominator <= 0)
-        surface_detail::reject_surface(refusal(reason::value_outside_range)
-                                           .field_path(*numerator <= 0 ? "numerator" : "denominator")
-                                           .actual_integer(*numerator <= 0 ? *numerator : *denominator)
-                                           .minimum_integer(1));
+        reject(refusal(reason::value_outside_range)
+                   .field_path(*numerator <= 0 ? "numerator" : "denominator")
+                   .actual_integer(*numerator <= 0 ? *numerator : *denominator)
+                   .minimum_integer(1));
     if (std::gcd(*numerator, *denominator) != 1)
-        surface_detail::reject_surface(
-            refusal(reason::surface_unit_unreduced).numerator(*numerator).denominator(*denominator));
+        reject(refusal(reason::surface_unit_unreduced).numerator(*numerator).denominator(*denominator));
     return {*numerator, *denominator};
 }
 
@@ -61,7 +58,7 @@ rational read_rational(const json_value& from) {
 
 surface_page_key patch_key_of(const json_value& from) {
     if (from.kind() != json_kind::object)
-        surface_detail::reject_surface(refusal(reason::schema_object_required).field_path("$"));
+        reject(refusal(reason::schema_object_required).field_path("$"));
     std::optional<std::string> surface;
     std::optional<std::int64_t> x;
     std::optional<std::int64_t> z;
@@ -73,14 +70,13 @@ surface_page_key patch_key_of(const json_value& from) {
     };
     const auto read_slot = [&](const json_value& value, const std::string& path) {
         if (value.kind() != json_kind::string)
-            surface_detail::reject_surface(keyed(reason::schema_value_required, path));
+            reject(keyed(reason::schema_value_required, path));
         const auto text = readable_text(value.string());
         std::int64_t slot = 0;
         const auto* const first = text.data() + (text.starts_with('+') ? 1 : 0);
         const auto result = std::from_chars(first, text.data() + text.size(), slot);
         if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || text != std::to_string(slot))
-            surface_detail::reject_surface(
-                keyed(reason::schema_int64_malformed, path).actual_text(std::string_view(text)));
+            reject(keyed(reason::schema_int64_malformed, path).actual_text(std::string_view(text)));
         return slot;
     };
     from.for_each_member([&](const raw_text& raw, const json_value& value) {
@@ -88,23 +84,20 @@ surface_page_key patch_key_of(const json_value& from) {
         const auto path = member_path(name);
         if (same_member_name(name, "surfaceId")) {
             if (surface || value.kind() != json_kind::string)
-                surface_detail::reject_surface(
-                    keyed(surface ? reason::schema_member_duplicate : reason::schema_value_required, path));
+                reject(keyed(surface ? reason::schema_member_duplicate : reason::schema_value_required, path));
             surface = readable_text(value.string());
         } else if (same_member_name(name, "slotX") || same_member_name(name, "slotZ")) {
             auto& slot = same_member_name(name, "slotX") ? x : z;
             if (slot)
-                surface_detail::reject_surface(keyed(reason::schema_member_duplicate, path));
+                reject(keyed(reason::schema_member_duplicate, path));
             slot = read_slot(value, path);
         } else {
-            surface_detail::reject_surface(keyed(reason::schema_member_unknown, path));
+            reject(keyed(reason::schema_member_unknown, path));
         }
     });
-    const bool blank = !surface || surface_detail::whitespace(*surface);
-    if (blank || !x || !z)
-        surface_detail::reject_surface(keyed(reason::schema_value_required, blank ? "$.surfaceId"
-                                                                            : !x  ? "$.slotX"
-                                                                                  : "$.slotZ"));
+    const bool unnamed = !surface || blank(*surface);
+    if (unnamed || !x || !z)
+        reject(keyed(reason::schema_value_required, unnamed ? "$.surfaceId" : !x ? "$.slotX" : "$.slotZ"));
     return {*std::move(surface), *x, *z};
 }
 

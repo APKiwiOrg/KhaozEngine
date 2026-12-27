@@ -3,9 +3,12 @@
 #include "refusal.hpp"
 
 #include <cstddef>
+#include <filesystem>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -35,12 +38,13 @@ class surface_file_source {
 
 class surface_folder_source final : public surface_file_source {
   public:
-    explicit surface_folder_source(std::string_view root) noexcept : root_(root) {}
+    explicit surface_folder_source(std::string_view root) noexcept;
 
   private:
     [[nodiscard]] surface_file_read read_verified_name(surface_file_kind kind, std::string_view name) const override;
 
-    std::string_view root_;
+    std::filesystem::path root_;
+    bool root_out_of_memory_ = false;
 };
 
 struct surface_memory_file {
@@ -50,6 +54,7 @@ struct surface_memory_file {
     std::optional<std::int64_t> snapshot_length;
 };
 
+/// The caller owns the files and their bytes for as long as the source lives.
 class surface_memory_source final : public surface_file_source {
   public:
     explicit surface_memory_source(std::span<const surface_memory_file> files) noexcept : files_(files) {}

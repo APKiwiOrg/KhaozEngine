@@ -1,7 +1,7 @@
 #include "patch_write.hpp"
 
 #include <bit>
-#include <stdexcept>
+#include <new>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -74,16 +74,22 @@ void write_patch(writer& json, const surface_patch_view& patch) {
 
 patch_bytes_result encode(const surface_patch_view& patch) noexcept {
     try {
-        auto bytes = writer::write({}, [&](writer& json) { write_patch(json, patch); });
+        auto bytes = writer::write({}, [&](writer& json) {
+            try {
+                write_patch(json, patch);
+            } catch (const refusal_error&) {
+                // The managed writer flushes its pending bytes while unwinding a refusal.
+                checkpoint(json);
+                throw;
+            }
+        });
         if (const auto limit = check_patch_encoded_size(bytes.size()))
             return *limit;
         return bytes;
-    } catch (const refusal_failure& failure) {
-        return failure.error;
+    } catch (const refusal_error& failure) {
+        return failure.detail;
     } catch (const std::bad_alloc&) {
         return refusal(refusal_reason::out_of_memory);
-    } catch (const std::invalid_argument&) {
-        return refusal(refusal_reason::value_nonfinite);
     } catch (...) {
         return refusal(refusal_reason::schema_malformed).patch(patch.key);
     }

@@ -2,7 +2,7 @@
 
 #include "json_value.hpp"
 #include "normal_form.hpp"
-#include "surface_refusal_error.hpp"
+#include "refusal_error.hpp"
 
 #include <memory>
 #include <span>
@@ -22,7 +22,7 @@ class root_block {
     virtual void write(form_writer& out) const = 0;
 };
 
-/// Reads one block, or refuses it through surface_detail::reject_surface with C#'s reason and identifiers.
+/// Reads one block, or refuses it through reject with C#'s reason and identifiers.
 using root_block_reader = std::unique_ptr<const root_block> (*)(const json_value& value);
 
 struct root_block_slot {

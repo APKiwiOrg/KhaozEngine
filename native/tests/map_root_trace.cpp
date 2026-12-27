@@ -1,5 +1,6 @@
 #include "map_root_trace.hpp"
 
+#include "worlddata/map/map_text.hpp"
 #include "worlddata/map/surface_pages.hpp"
 
 #include <algorithm>
@@ -97,7 +98,7 @@ std::string accepted(const map_root& root, root_form form) {
         keys.push_back(patch.data().key);
     std::ranges::sort(keys, [](const patch_key_view& left, const patch_key_view& right) {
         if (left.surface_id != right.surface_id)
-            return surface_detail::ordinal_less{}(left.surface_id, right.surface_id);
+            return ordinal_less{}(left.surface_id, right.surface_id);
         return std::pair(left.slot_z, left.slot_x) < std::pair(right.slot_z, right.slot_x);
     });
     out.number(static_cast<std::int64_t>(keys.size()));

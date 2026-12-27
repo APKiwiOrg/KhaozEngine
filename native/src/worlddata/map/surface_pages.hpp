@@ -1,5 +1,6 @@
 #pragma once
 
+#include "map_text.hpp"
 #include "surface_storage.hpp"
 
 #include <initializer_list>
@@ -98,11 +99,6 @@ decode_surface_index(std::string_view bytes, const index_page_ref& expected, std
 
 namespace surface_detail {
 
-struct ordinal_less {
-    using is_transparent = void;
-    [[nodiscard]] bool operator()(std::string_view a, std::string_view b) const noexcept;
-};
-
 struct key_less {
     using is_transparent = void;
     [[nodiscard]] bool operator()(patch_key_view a, patch_key_view b) const noexcept;
@@ -116,8 +112,6 @@ struct key_less {
         return (*this)(a.view(), b.view());
     }
 };
-
-[[nodiscard]] bool whitespace(std::string_view text) noexcept;
 
 } // namespace surface_detail
 } // namespace khaoz::worlddata::map

@@ -49,7 +49,7 @@ std::string support_recipe(std::string_view value) {
 std::optional<refusal> support_recipe_refusal(std::string_view value) {
     try {
         (void)read_support_recipe(json_value::document(value));
-    } catch (const surface_detail::surface_refusal_error& error) {
+    } catch (const refusal_error& error) {
         return error.detail;
     }
     return std::nullopt;

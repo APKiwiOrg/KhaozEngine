@@ -49,11 +49,9 @@ path_step::path_step(value_reading& reading, std::size_t index) : path_(reading.
     path_.push_back(']');
 }
 
-void refuse_value(std::string_view path) {
-    surface_detail::reject_surface(refusal(refusal_reason::schema_malformed).field_path(path));
-}
+void refuse_value(std::string_view path) { reject(refusal(refusal_reason::schema_malformed).field_path(path)); }
 
-void refuse_unreadable() { surface_detail::reject_surface(refusal(refusal_reason::schema_malformed)); }
+void refuse_unreadable() { reject(refusal(refusal_reason::schema_malformed)); }
 
 std::string readable_text(const raw_text& text) {
     auto decoded = text.decoded();

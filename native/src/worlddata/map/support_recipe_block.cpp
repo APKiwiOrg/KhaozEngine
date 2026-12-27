@@ -27,7 +27,7 @@ class support_recipe_block final : public root_block {
 std::unique_ptr<const root_block> read_support_recipe(const json_value& value) {
     const auto read = read_string_enum(value, support_recipe);
     if (!read)
-        surface_detail::reject_surface(refusal(refusal_reason::schema_malformed).field_path("$.supportRecipe"));
+        reject(refusal(refusal_reason::schema_malformed).field_path("$.supportRecipe"));
     return std::make_unique<support_recipe_block>(*read);
 }
 

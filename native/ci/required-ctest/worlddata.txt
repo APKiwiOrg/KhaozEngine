@@ -3,6 +3,7 @@ worlddata.Layout
 worlddata.Math
 worlddata.MapRefusals
 worlddata.MapPatch
+worlddata.MapMemory
 worlddata.MapPages
 worlddata.MapRoot
 worlddata.MapRootAllocations

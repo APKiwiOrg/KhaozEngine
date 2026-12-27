@@ -1,5 +1,7 @@
 #include "root_surfaces.hpp"
 
+#include "map_json.hpp"
+#include "map_text.hpp"
 #include "normal_form.hpp"
 #include "root_table.hpp"
 #include "surface_page_json.hpp"
@@ -59,7 +61,7 @@ std::optional<root_record_ref> record_of(const std::optional<json_value>& value)
             const auto text = text_of(member_named(*anchor, name));
             std::int64_t number = 0;
             if (text)
-                (void)surface_detail::parse_integer(*text, number);
+                (void)parse_integer(*text, number);
             return number;
         };
         record.anchor =
@@ -104,7 +106,7 @@ root_surface surface_of(const json_value& value) {
 bool digestible(const root_surface& surface) {
     constexpr std::int64_t paint_override = 2;
     const auto unit = [](root_rational value) { return value.numerator > 0 && value.denominator > 0; };
-    if (!surface.id || surface_detail::whitespace(*surface.id) || !surface.frame)
+    if (!surface.id || blank(*surface.id) || !surface.frame)
         return false;
     if (surface.role < 0 || surface.role > paint_override || surface.presence_policy < 0 || surface.presence_policy > 1)
         return false;
@@ -188,7 +190,7 @@ std::optional<std::string> surface_digest(const root_surface& surface, std::vect
                            auto tags = span.domain_tags;
                            // A null tag sorts first, as StringComparer.Ordinal does.
                            std::ranges::sort(tags, [](const auto& left, const auto& right) {
-                               return right && (!left || surface_detail::ordinal_less{}(*left, *right));
+                               return right && (!left || ordinal_less{}(*left, *right));
                            });
                            out.object({
                                {"id", [&] { text(span.id); }},

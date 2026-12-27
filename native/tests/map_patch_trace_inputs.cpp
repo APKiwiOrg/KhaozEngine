@@ -41,6 +41,41 @@ std::string zeros(unsigned count) {
     return items;
 }
 
+// An escape makes six canonical bytes of one, so a payload under the cap passes it when it is written.
+std::string past_cap_record(std::string_view id) {
+    return std::string(R"({"type":"space","id":")")
+        .append(id)
+        .append(R"(","kind":0,"parent":null,"aliasOf":null,"domainTags":[")")
+        .append(300'000, '+')
+        .append(R"("],"walls":[],"portals":[],"links":[]})");
+}
+
+struct prism_fault {
+    std::string_view id;
+    std::string_view storey;
+    std::string_view lower;
+    std::string_view instance = "null";
+};
+
+std::string prism_record(prism_fault fault) {
+    constexpr std::string_view owner = R"({"id":"r","anchor":{"surfaceId":"g","slotX":"0","slotZ":"0"}})";
+    return std::string(R"({"type":"prism","id":")")
+        .append(fault.id)
+        .append(R"(","payloadVersion":1,"space":)")
+        .append(owner)
+        .append(R"(,"parent":)")
+        .append(owner)
+        .append(R"(,"instanceId":)")
+        .append(fault.instance)
+        .append(R"(,"storeyId":)")
+        .append(fault.storey)
+        .append(R"(,"footprint":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},)")
+        .append(R"("heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},)")
+        .append(R"("rects":[],"rings":[]},"lowerY":)")
+        .append(fault.lower)
+        .append(R"(,"upperY":1})");
+}
+
 struct payload_field {
     std::string_view source;
     std::string_view name;
@@ -68,12 +103,6 @@ std::string count_at_root(payload_field entry, unsigned count) {
 }
 
 } // namespace
-
-std::uint32_t next(std::uint32_t seed) noexcept {
-    seed ^= seed << 13U;
-    seed ^= seed >> 17U;
-    return seed ^ (seed << 5U);
-}
 
 std::string valid(dimensions size, std::uint32_t seed, std::string_view record) {
     const auto width = static_cast<std::size_t>(size.width);
@@ -104,61 +133,6 @@ std::string valid(dimensions size, std::uint32_t seed, std::string_view record) 
     return bytes;
 }
 
-std::string damaged(mutation_rule rule, std::uint32_t seed) {
-    auto source = valid({1, 1}, seed, {});
-    const auto at = next(seed) % source.size();
-    const auto replace = [&](std::string_view target, std::string_view substitute) {
-        const auto index = source.find(target);
-        REQUIRE(index != std::string::npos);
-        source.replace(index, target.size(), substitute);
-    };
-    constexpr std::array<std::string_view, 7> numbers = {"0", "-1", "65", "2147483648", "1.0", "1e2", "-0"};
-    constexpr std::array<std::string_view, 6> texts = {R"("\u2007")", R"("\uD800")", R"("\u0000")",
-                                                       R"("other")",  "null",        "[]"};
-    constexpr std::array<std::string_view, 5> keys = {R"("Width")", R"("widths")", R"("cellWidth")", R"("w")", R"("")"};
-    switch (rule) {
-    case mutation_rule::flip:
-        source[at] = static_cast<char>(static_cast<unsigned char>(source[at]) ^ (seed % 255U + 1U));
-        break;
-    case mutation_rule::cut:
-        source.resize(at);
-        break;
-    case mutation_rule::remove:
-        source.erase(at, seed % 15U + 1U);
-        break;
-    case mutation_rule::repeat:
-        source.insert(1, R"("width":1,)");
-        break;
-    case mutation_rule::move: {
-        const auto ch = source[at];
-        const auto to = seed % source.size();
-        const auto original = source;
-        source.erase(at, 1).insert(to, 1, ch);
-        if (source == original)
-            source.insert(0, 1, ' ');
-        break;
-    }
-    case mutation_rule::rename:
-        replace(R"("width")", keys[seed % keys.size()]);
-        break;
-    case mutation_rule::dimension:
-        replace(R"("width":1)", std::string(R"("width":)").append(numbers[seed % numbers.size()]));
-        break;
-    case mutation_rule::surface_text:
-        replace(R"("ground")", texts[seed % texts.size()]);
-        break;
-    case mutation_rule::trailing:
-        source.append(seed % 2U == 0 ? " []" : "/*x*/");
-        break;
-    case mutation_rule::base64:
-        replace(R"("heights":")", R"("heights":"!)");
-        break;
-    default:
-        FAIL("Unknown patch mutation rule");
-    }
-    return source;
-}
-
 std::vector<input_case> directed() {
     std::ifstream file("fixtures/map/patch-inputs.tsv", std::ios::binary);
     REQUIRE(file.is_open());
@@ -183,6 +157,10 @@ std::vector<input_case> directed() {
     REQUIRE(inputs.size() > 4);
     const auto chain = inputs[1].wire;
     const auto opening = inputs[4].wire;
+    auto escaped = sample;
+    escaped.replace(escaped.find("ground"), 6, R"(\u0067round)");
+    inputs.push_back({"cut-inside-escape", escaped.substr(0, escaped.find(R"(\u0067)") + 3)});
+    inputs.push_back({"cut-before-final-brace", sample.substr(0, sample.size() - 1)});
     inputs.push_back({"at-payload-cap", pad(1'048'576)});
     inputs.push_back({"over-payload-cap", pad(1'048'577)});
     inputs.push_back({"at-depth-cap", nested(16)});
@@ -192,6 +170,20 @@ std::vector<input_case> directed() {
     inputs.push_back({"over-edge-count", count_at_root({sample, "edgeSubdivisions"}, 5)});
     inputs.push_back({"over-vertex-count", with_array({chain, "vertices"}, 4'098)});
     inputs.push_back({"over-slot-count", with_array({opening, "slotCells"}, 4'097)});
+    const auto encoded = [&](std::string name, const std::string& records) {
+        inputs.push_back({std::move(name), valid({1, 1}, 0, records)});
+    };
+    encoded("encode-over-cap", past_cap_record("a"));
+    encoded("encode-cap-before-blank", past_cap_record("a") + ',' + prism_record({"b", "null", "0"}));
+    encoded("encode-cap-before-infinity", past_cap_record("a") + ',' + prism_record({"b", R"("s")", "1e39"}));
+    encoded("encode-infinity-before-cap", prism_record({"a", R"("s")", "1e39"}) + ',' + past_cap_record("b"));
+    const auto escaped_instance = '"' + std::string(300'000, '+') + '"';
+    encoded("encode-cap-before-blank-in-prism", prism_record({"a", "null", "0", escaped_instance}));
+    encoded("encode-cap-before-infinity-in-prism", prism_record({"a", R"("s")", "1e39", escaped_instance}));
+    auto instance_at_cap = '"' + std::string(174'654, '+') + "aaa\"";
+    encoded("encode-infinity-at-cap-in-prism", prism_record({"a", R"("s")", "1e39", instance_at_cap}));
+    instance_at_cap.insert(instance_at_cap.size() - 1, 1, 'a');
+    encoded("encode-infinity-one-over-cap-in-prism", prism_record({"a", R"("s")", "1e39", instance_at_cap}));
     return inputs;
 }
 

@@ -47,7 +47,40 @@ internal static class MapPageRecipeTrace
             }
             results.Append(Group(tag, count, cases, sample));
         }
+        return results.Append(Rich()).ToString();
+    }
+
+    /// <summary>Pages from the rich generator, valid or damaged.</summary>
+    static string Rich()
+    {
+        uint seed = 0x5a17c9e3U;
+        var results = new StringBuilder();
+        Add("directory-valid", directory: true, damaged: false);
+        Add("index-valid", directory: false, damaged: false);
+        for (int i = 0; i < 8; i++) Add(FormattableString.Invariant($"directory-damaged-{i}"), directory: true, damaged: true);
+        for (int i = 0; i < 2; i++) Add(FormattableString.Invariant($"index-damaged-{i}"), directory: false, damaged: true);
         return results.ToString();
+
+        void Add(string tag, bool directory, bool damaged)
+        {
+            const int count = 10_000;
+            var cases = new StringBuilder();
+            string sample = "";
+            for (int i = 0; i < count; i++)
+            {
+                seed = Dice.Next(seed);
+                var page = MapPageRichInputs.Page(seed, directory, damaged);
+                string result = directory ? Directory(page.Bytes, new(page.Surface, page.Covers, Name(0)))
+                    : Index(page.Bytes, page.Surface, new(page.Covers, Name(0), page.Entries));
+                if (!damaged && !result.StartsWith(directory ? "D|" : "I|", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"{tag}/{i} was refused ({result}).");
+                if (i == 0) sample = result;
+                cases.Append(result).Append('\n');
+            }
+            if (Environment.GetEnvironmentVariable("KE_MAP_PAGES_ROWS") is { Length: > 0 } folder)
+                File.WriteAllText(Path.Combine(folder, tag + ".rows"), cases.ToString());
+            results.Append(Group(tag, count, cases, sample));
+        }
     }
 
     static byte[] Expand(string text, uint value, string surface)

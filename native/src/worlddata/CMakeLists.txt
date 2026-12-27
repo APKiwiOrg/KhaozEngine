@@ -214,12 +214,10 @@ set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.
     map/map_root.cpp
     map/map_tile_document.cpp
     map/map_tile_file.cpp
-    map/map_json_syntax.cpp
-    map/map_tile_read.cpp
     map/map_tile_validation.cpp
-    map/map_tile_findings.cpp
     map/map_tile_hash.cpp
-    map/map_tile_write.cpp
+    map/content_digest.cpp
+    map/authored_identity.cpp
     map/water_block.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
@@ -342,6 +340,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.
     "${PROJECT_SOURCE_DIR}/tests/test_map_root.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_blocks.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_water.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_tile_trace.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")

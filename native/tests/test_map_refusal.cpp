@@ -1,3 +1,4 @@
+#include "worlddata/map/member_name.hpp"
 #include "worlddata/map/patch_limits.hpp"
 
 #include <doctest/doctest.h>
@@ -90,6 +91,16 @@ TEST_SUITE("map_refusals") {
         CHECK(error.index() == 0);
         CHECK(moved.field_path().view() == "$.name");
         CHECK(moved.index() == 7);
+    }
+
+    TEST_CASE("member name comparisons consume only the prefix needed to decide order") {
+        const std::string long_name = "Abc" + std::string(65'536, 'z');
+        CHECK_FALSE(member_name_before("aD", long_name));
+        CHECK_FALSE(same_member_name("aD", long_name));
+        CHECK(member_name_bytes_compared_for_tests("aD", long_name) == 4);
+        CHECK(member_name_bytes_compared_for_tests("\xc3\x89", "\xc3\xa9" + long_name) == 4);
+        CHECK(same_member_name("\xc3\x89", "\xc3\xa9"));
+        CHECK(member_name_before("\xc3\x89", "\xc3\xa9" + long_name));
     }
 
     TEST_CASE("encoded patch size limit includes the boundary byte") {

@@ -3295,7 +3295,8 @@ no tree of the file, and no exception leaves it. It refuses in C#'s order:
 
 1. Text that is no JSON, comments and trailing commas allowed, depth 64.
 2. A root that is no object.
-3. Two member names of one object that differ only in case, outer objects first.
+3. Two member names of one object that differ only in case, outer objects first. The ordinal
+   comparison folds names only up to the first differing scalar.
 4. The format version. An older map is refused as a missing migration, since the migrations are C#'s.
 5. The schema, for unknown, missing and null members.
 6. In a whole map the embedded patches, within 256 patches and 8,388,608 bytes.

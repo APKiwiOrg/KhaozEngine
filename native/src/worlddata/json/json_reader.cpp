@@ -153,12 +153,13 @@ std::optional<bool> node::boolean() const noexcept {
 
 void reader::doc_deleter::operator()(yyjson_doc* document) const noexcept { yyjson_doc_free(document); }
 
-bool reader::read(std::string_view text, const std::function<void(const fp::FpScope&, node)>& visit) {
+bool reader::read(std::string_view text, const std::function<void(const fp::FpScope&, node)>& visit,
+                  read_options options) {
     const fp::FpScope document_fp;
     text_marks marks;
     // yyjson accepts comments before colons and Unicode line separators inside single-line comments.
     try {
-        token_reader tokens(text);
+        token_reader tokens(text, options);
         for (auto kind = tokens.read(); kind != token::end; kind = tokens.read()) {
             if ((kind == token::string || kind == token::name) && tokens.fault() != text_fault::none)
                 marks.neutralize(text, tokens);
@@ -166,7 +167,9 @@ bool reader::read(std::string_view text, const std::function<void(const fp::FpSc
     } catch (const read_error&) {
         return false;
     }
-    constexpr auto flags = YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS | YYJSON_READ_NUMBER_AS_RAW;
+    auto flags = YYJSON_READ_NUMBER_AS_RAW;
+    if (!options.strict)
+        flags |= YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS;
     reader decoded;
     decoded.document_.reset(marks.invalid.empty() ? yyjson_read(text.data(), text.size(), flags)
                                                   : yyjson_read_opts(marks.buffer.data(), text.size(),

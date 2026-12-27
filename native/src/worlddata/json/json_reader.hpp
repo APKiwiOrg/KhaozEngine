@@ -61,7 +61,8 @@ struct lookup_result {
 
 class reader {
   public:
-    [[nodiscard]] static bool read(std::string_view text, const std::function<void(const fp::FpScope&, node)>& visit);
+    [[nodiscard]] static bool read(std::string_view text, const std::function<void(const fp::FpScope&, node)>& visit,
+                                   read_options options = {});
 
   private:
     reader() = default;

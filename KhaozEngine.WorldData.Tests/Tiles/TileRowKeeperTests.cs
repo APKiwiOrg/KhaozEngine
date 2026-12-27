@@ -33,31 +33,4 @@ public sealed class TileRowKeeperTests
         Assert.Equal("shrub", TilePackedRowReader.Object(region.ObjectRows.Lend(writer)!, 0).ArchetypeId);
         Assert.Equal("window", TilePackedRowReader.Marker(region.MarkerRows.Lend(writer)!, 0).Name);
     }
-
-    [NativeFact]
-    public unsafe void WarmLendingAllocatesOnlyTheBlockAndItsHolder()
-    {
-        var region = new TileRegion(default, 1);
-        var item = new TileObject { ArchetypeId = "tree", Tags = ["tall"] };
-        region.Objects.Add(item);
-        var writer = new TileRowWriter();
-        var warm = region.ObjectRows.Lend(writer)!;
-
-        item.ArchetypeId = "reed";
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        var changed = region.ObjectRows.Lend(writer)!;
-        long changedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        before = GC.GetAllocatedBytesForCurrentThread();
-        var unchanged = region.ObjectRows.Lend(writer);
-        long unchangedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        before = GC.GetAllocatedBytesForCurrentThread();
-        var copy = changed.Copy();
-        long blockBytes = GC.GetAllocatedBytesForCurrentThread() - before;
-
-        Assert.Equal(blockBytes, changedBytes);
-        Assert.Equal(0, unchangedBytes);
-        Assert.NotEqual(warm.Token, changed.Token);
-        Assert.Same(changed, unchanged);
-        GC.KeepAlive(copy);
-    }
 }

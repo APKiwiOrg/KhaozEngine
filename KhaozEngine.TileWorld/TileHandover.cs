@@ -28,8 +28,16 @@ internal sealed class TileHandover
     internal required IReadOnlyDictionary<RegionCoord, TileDeparture> Departed { get; init; }
     internal int Parts { get; init; }
 
-    internal enum Storage { Loaded, Layers, Departed, Result }
-
     [ThreadStatic]
-    internal static Action<Storage>? BeforeAllocationForTests;
+    private static bool _failNext;
+
+    /// <summary>The next collection on this thread ends without memory after its last managed list.</summary>
+    internal static void FailNextForTests(bool fail = true) => _failNext = fail;
+
+    internal static void ThrowIfRefusedForTests()
+    {
+        if (!_failNext) return;
+        _failNext = false;
+        throw new OutOfMemoryException();
+    }
 }

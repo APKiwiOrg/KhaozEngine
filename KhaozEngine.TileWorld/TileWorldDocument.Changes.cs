@@ -52,14 +52,11 @@ public sealed partial class TileWorldDocument
         TileNativeBlock?[] layers = [];
         if (count != 0)
         {
-            TileHandover.BeforeAllocationForTests?.Invoke(TileHandover.Storage.Loaded);
             loaded = new TileHandedRegion[count];
-            TileHandover.BeforeAllocationForTests?.Invoke(TileHandover.Storage.Layers);
             layers = new TileNativeBlock?[layerCount];
         }
-        TileHandover.BeforeAllocationForTests?.Invoke(TileHandover.Storage.Departed);
         var departed = UnloadedRegionHashes.Since(from?.At);
-        TileHandover.BeforeAllocationForTests?.Invoke(TileHandover.Storage.Result);
+        TileHandover.ThrowIfRefusedForTests();
         var handover = new TileHandover { Base = from, At = at, Loaded = loaded, Departed = departed, Parts = parts };
 
         if (count == 0) return handover;

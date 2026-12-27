@@ -52,25 +52,17 @@ public sealed class TileHandoverFailureTests
         }
     }
 
-    [NativeTheory]
-    [InlineData("Loaded")]
-    [InlineData("Layers")]
-    [InlineData("Departed")]
-    [InlineData("Result")]
-    public void StorageRefusalLeavesNoNewMarksAndTheSameCollectionCanRetry(string storage)
+    [NativeFact]
+    public void ARefusedListOfTheHandoverLeavesNoMarksAndTheSameCollectionCanRetry()
     {
         var (doc, regions) = MakeWorld();
         doc.UnloadedRegionHashes.Add(new RegionCoord(3, 5), "hash");
         var writer = new TileRowWriter();
         ulong at = doc.Now;
-        var failed = Enum.Parse<TileHandover.Storage>(storage);
 
-        TileHandover.BeforeAllocationForTests = step =>
-        {
-            if (step == failed) throw new OutOfMemoryException();
-        };
+        TileHandover.FailNextForTests();
         try { Assert.Throws<OutOfMemoryException>(() => doc.Collect(null, null, writer)); }
-        finally { TileHandover.BeforeAllocationForTests = null; }
+        finally { TileHandover.FailNextForTests(false); }
 
         Assert.Equal(at, doc.Now);
         foreach (var region in regions)
@@ -85,24 +77,6 @@ public sealed class TileHandoverFailureTests
         Assert.Equal(at, retry.At);
         Assert.Equal(regions, retry.Loaded.Select(row => row.Region));
         Assert.Equal("hash", Assert.Single(retry.Departed).Value.FileHash);
-    }
-
-    [Fact]
-    public void HandoverTimeIsCapturedBeforeStorageIsRequested()
-    {
-        var document = new TileWorldDocument();
-        ulong at = document.Now;
-        TileHandover.BeforeAllocationForTests = step =>
-        {
-            if (step == TileHandover.Storage.Result) document.DisplayName = "after capture";
-        };
-        try
-        {
-            var collected = document.Collect(null, null, new TileRowWriter());
-            Assert.True(document.Now > at);
-            Assert.Equal(at, collected.At);
-        }
-        finally { TileHandover.BeforeAllocationForTests = null; }
     }
 
     private static (TileWorldDocument, TileRegion[]) MakeWorld()

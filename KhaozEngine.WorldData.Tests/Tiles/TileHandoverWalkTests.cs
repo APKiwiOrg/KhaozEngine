@@ -81,6 +81,31 @@ public sealed class TileHandoverWalkTests
             var change = doc.Collect(basis, shown, writer);
             Assert.Equal(doc.Now, change.At);
             var rebuilt = previous.Apply(change, doc.DisplayName);
+            Check(rebuilt);
+
+            // Four calls: one that C++ refuses, one that stays hidden, one that is forgotten with it, one that is shown.
+            int turn = step / 3 % 4;
+            if (turn == 0) continue;
+            if (turn == 2)
+            {
+                if (basis!.At > (shown?.At ?? 0)) abandoned++;
+                basis = shown;
+                previous = shownImage;
+                Check(previous.Apply(doc.Collect(basis, shown, writer), doc.DisplayName));
+                continue;
+            }
+            basis = new TileVersion(change.At);
+            previous = rebuilt;
+            if (turn != 3) continue;
+            shown = basis;
+            shownImage = rebuilt;
+            doc.Forget(shown.At);
+        }
+
+        Assert.True(loads > 0 && unloads > 0 && removals > 0 && writes > 0 && abandoned > 0);
+
+        void Check(Image rebuilt)
+        {
             Assert.Equal(model.Order, rebuilt.Order);
             Assert.Equal(model.Header, rebuilt.Header);
             foreach (var coord in coords)
@@ -88,24 +113,7 @@ public sealed class TileHandoverWalkTests
                 CheckRow(model.Resident, rebuilt.Resident, coord);
                 CheckRow(model.Known, rebuilt.Known, coord);
             }
-
-            if (step % 12 == 0) continue;
-            if (step % 12 == 3)
-            {
-                basis = shown;
-                previous = shownImage;
-                abandoned++;
-                continue;
-            }
-            basis = new TileVersion(change.At);
-            previous = rebuilt;
-            if (step % 12 != 9) continue;
-            shown = basis;
-            shownImage = rebuilt;
-            doc.Forget(shown.At);
         }
-
-        Assert.True(loads > 0 && unloads > 0 && removals > 0 && writes > 0 && abandoned > 0);
 
         void Save()
         {

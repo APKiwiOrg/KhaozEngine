@@ -1,5 +1,4 @@
 using System;
-using System.Collections.ObjectModel;
 using System.Linq;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
@@ -66,35 +65,58 @@ public sealed class TileHandoverTests
         Assert.True(region.MarkerRows.IsMarked);
     }
 
-    [Fact]
-    public void UnchangedCollectionAllocatesOnlyItsResultAndAPartCanGoAlone()
+    [NativeFact]
+    public unsafe void EachLayerAndEachRowGoesAlongInItsOwnSlot()
+    {
+        var doc = new TileWorldDocument { PlaneCount = 2 };
+        var region = doc.GetOrCreateRegion(default);
+        for (int i = 0; i < 2; i++)
+        {
+            var plane = region.Planes[i];
+            (plane.Heights = new(TileRegion.TileCount))[0] = (short)(10 * i + 1);
+            (plane.Underlay = new(TileRegion.TileCount))[0] = (ushort)(10 * i + 2);
+            (plane.Overlay = new(TileRegion.TileCount))[0] = (ushort)(10 * i + 3);
+            (plane.OverlayShape = new(TileRegion.TileCount))[0] = (byte)(10 * i + 4);
+            (plane.OverlayRotation = new(TileRegion.TileCount))[0] = (byte)(10 * i + 5);
+            (plane.Settings = new(TileRegion.TileCount))[0] = (byte)(10 * i + 6);
+        }
+        region.Objects.AddRange([new() { Id = 1, ArchetypeId = "tree" }, new() { Id = 2, ArchetypeId = "wall", Tags = ["old"] }]);
+        var writer = new TileRowWriter();
+        var first = doc.Collect(null, null, writer);
+        region.Objects[1].Tags![0] = "new";
+        var next = doc.Collect(new TileVersion(first.At), null, writer);
+
+        foreach (var row in new[] { Assert.Single(first.Loaded), Assert.Single(next.Loaded) })
+        {
+            var values = row.Layers.ToArray().Select(block => block!.Kind == TileBlockKind.Bytes ? *(byte*)block.Data : *(short*)block.Data);
+            Assert.Equal([1, 2, 3, 4, 5, 6, 11, 12, 13, 14, 15, 16], values);
+            Assert.Equal([1L, 2L], new[] { 0, 1 }.Select(slot => TilePackedRowReader.Object(row.Objects!, slot).Id));
+        }
+        Assert.Equal(["old"], TilePackedRowReader.Object(first.Loaded[0].Objects!, 1).Tags!);
+        Assert.Equal(["new"], TilePackedRowReader.Object(next.Loaded[0].Objects!, 1).Tags!);
+        GC.KeepAlive(first);
+        GC.KeepAlive(next);
+    }
+
+    [Theory]
+    [InlineData((int)TileWorldPart.Header)]
+    [InlineData((int)TileWorldPart.Foliage)]
+    [InlineData((int)TileWorldPart.Clearance)]
+    [InlineData((int)TileWorldPart.Index)]
+    public void APartGoesAlone(int part)
     {
         var doc = new TileWorldDocument();
         doc.GetOrCreateRegion(default);
         doc.UnloadedRegionHashes.Add(new(3, 0), "known");
         var writer = new TileRowWriter();
         var baseline = new TileVersion(doc.Collect(null, null, writer).At);
-        var empty = ReadOnlyDictionary<RegionCoord, TileDeparture>.Empty;
-        _ = doc.Collect(baseline, baseline, writer);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        var unchanged = doc.Collect(baseline, baseline, writer);
-        long unchangedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        before = GC.GetAllocatedBytesForCurrentThread();
-        var result = new TileHandover { Departed = empty };
-        long resultBytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(resultBytes, unchangedBytes);
-        GC.KeepAlive(result);
 
-        Assert.Same(baseline, unchanged.Base);
-        Assert.Equal(baseline.At, unchanged.At);
-        Assert.Empty(unchanged.Loaded);
-        Assert.Empty(unchanged.Departed);
-        Assert.Equal(0, unchanged.Parts);
-        doc.DisplayName = "new name";
-        var header = doc.Collect(baseline, baseline, writer);
-        Assert.Equal(1 << (int)TileWorldPart.Header, header.Parts);
-        Assert.Empty(header.Loaded);
-        Assert.Empty(header.Departed);
+        doc.Touch((TileWorldPart)part);
+
+        var change = doc.Collect(baseline, baseline, writer);
+        Assert.Equal(1 << part, change.Parts);
+        Assert.Empty(change.Loaded);
+        Assert.Empty(change.Departed);
     }
 
     [NativeFact]

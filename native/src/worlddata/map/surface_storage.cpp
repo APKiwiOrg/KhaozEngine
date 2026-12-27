@@ -259,8 +259,11 @@ surface_file_read read_tile_snapshot(const std::filesystem::path& path, std::str
 #ifdef _WIN32
         if (!extended_syntax(path.native()))
             return read_file(std::filesystem::absolute(path), {digest, max_bytes, false});
-#endif
         return read_file(path, {digest, max_bytes, false});
+#else
+        // .NET resolves dot segments by text before it opens a file.
+        return read_file(std::filesystem::absolute(path).lexically_normal(), {digest, max_bytes, false});
+#endif
     } catch (const std::bad_alloc&) {
         return corrupt(refusal(reason::out_of_memory));
     } catch (...) {

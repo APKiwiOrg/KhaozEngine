@@ -3391,7 +3391,9 @@ The hash omits the schema annotation and null optional record members.
 
 The tile loader accepts exactly 64 lowercase hex digits before constructing a path.
 Tiles use signed decimal coordinates under `tiles/s_<x >> 4>_<z >> 4>/`. The loader opens
-a file once and checks the size on that handle against the 64 MiB budget.
+a file once and checks the size on that handle against the 64 MiB budget. Like .NET, it resolves
+the dot segments of the directory by text before it opens the file, and a refusal keeps the
+path as given.
 A checked read validates the tile and can opt into canonical digest verification.
 A pinned read always verifies the canonical digest before the identity checks.
 Pinned content and identity retain the ordered tile findings. Only the outer

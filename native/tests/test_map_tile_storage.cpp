@@ -90,6 +90,11 @@ TEST_CASE("a tile snapshot is size-checked before parsing and hashes the decoded
     CHECK(failure.reason == refusal_reason::digest_mismatch);
     CHECK(failure.expected_hash().view() == digest);
     CHECK(failure.digest_kind().view() == "tile lists");
+    const auto dotted =
+        read_map_tile(source + "/absent/..", coord, digest, grid, map_tile_read_mode::checked_with_hash);
+    REQUIRE(std::holds_alternative<map_tile_failure>(dotted));
+    CHECK(std::get<map_tile_failure>(dotted).first.reason == refusal_reason::digest_mismatch);
+    CHECK(std::get<map_tile_failure>(dotted).first.path().view().find("/absent/..") != std::string_view::npos);
     const auto pinned_mismatch = read_map_tile(source, coord, digest, grid, map_tile_read_mode::pinned);
     REQUIRE(std::holds_alternative<map_tile_failure>(pinned_mismatch));
     const auto& pinned_error = std::get<map_tile_failure>(pinned_mismatch).first;

@@ -5638,7 +5638,9 @@ capture replay uses SDL's headless dummy driver, which supports relative mouse m
 replay and both [SDL window life replays](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
 The Direct3D 11 replay opens that backend on the staged shipping library. The job pins no adapter for it, so the engine takes
 the one DXGI ranks first for performance. The Vulkan replay runs on the pinned software driver. `run-managed-tests.py`
-requires both replays in the Windows native build. It prints the adapters they report, and a failure includes them.
+requires both replays in the Windows native build. Each replay records fresh presents for the visible steps and none
+while minimized. The required-results checker verifies the completion record written after close, including the selected
+adapter and driver. The Vulkan receipt must match the pinned lavapipe version and compiler.
 The host state replay and the two window life replays stay in the serial `NativeDeviceLifecycle` collection. The other window
 replays start a child on a driver that opens no window and change nothing in the test host, so `AppWindowReplayTests` runs
 beside other test classes.

@@ -1543,6 +1543,8 @@ that the job log names. No packed window cell and no hardware run covers this pa
 While minimized, Vulkan withdraws the swapchain and marks the drawable unavailable. Its replay checks the live
 framebuffer size after restore. The Direct3D 11 replay also checks the retained size while minimized.
 The Windows native build of Product CI installs [pinned lavapipe](#windows-vulkan-leg) and requires both replays to pass.
+A visible step must advance the backend's present count. The completion record written after close includes the active
+adapter and driver version, and the Vulkan record must match the pin.
 The Vulkan replay reports a named skip unless Windows Vulkan testing is enabled with `KE_WINDOWS_VULKAN_TESTS=1`.
 
 Stage the branch in Product CI before dispatching the probe. Each hosted application job resolves its verified

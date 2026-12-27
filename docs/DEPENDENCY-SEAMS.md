@@ -1224,6 +1224,9 @@ Its internal comparison mirrors of documents and collision maps also call the `w
 do its internal adapters for the collision bake, the path search and the clearance check. Only comparison tests reach them,
 and no TileWorld read, bake, search or check routes through them yet.
 TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
+MapDoc reaches the native worldmath routines through Terrain's existing Native reference. Native grants MapDoc
+friend access for correctly rounded yaw and support slopes. MapDoc.Render3D and MapDoc.Physics use the shared yaw
+routines through their existing MapDoc friend access.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
 references MapDoc and TileWorld for their production JSON options and Terrain for public sampling parity.
 

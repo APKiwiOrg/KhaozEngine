@@ -51,7 +51,13 @@ public static class MapCaptureDependencies
             double focusX = request.Framing.Eye.Frame.X * 128d + request.Framing.Eye.Local.X;
             double focusZ = request.Framing.Eye.Frame.Z * 128d + request.Framing.Eye.Local.Z;
             scopes.Sort((a, b) => Distance(a).CompareTo(Distance(b)));
-            double Distance(MapSceneScope s) { var b = s.DrawBounds; return Math.Pow(b.MinX / 2 + b.MaxX / 2 - focusX, 2) + Math.Pow(b.MinZ / 2 + b.MaxZ / 2 - focusZ, 2); }
+            double Distance(MapSceneScope s)
+            {
+                var b = s.DrawBounds;
+                double dx = b.MinX / 2 + b.MaxX / 2 - focusX;
+                double dz = b.MinZ / 2 + b.MaxZ / 2 - focusZ;
+                return dx * dx + dz * dz;
+            }
             var lightCandidates = new HashSet<MapSceneResourceKey>();
             var admission = new MapSceneAdmission(request.Source.Data.Limits);
             using var activation = admission.Enter();

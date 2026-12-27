@@ -2248,30 +2248,38 @@ zero, the shader returns before sampling it.
 engine's models are still loaded by `GltfLoader` in `KhaozEngine.Render3D`.
 
 A model file is input from outside, so the reader is written to answer any bytes with a document or a refusal.
-`open_document` walks the container and the JSON text and returns the tables and the files the model names.
-`load_document` takes the bytes of those files and runs every check that needs them. The reader opens no file. A caller
-that loads from bytes passes `file_access::none`, and an external uri is then refused. A request carries the path
-relative to the model's folder, decoded once and normalised, and the number of levels it climbs above that folder, so
-the caller can refuse one that leaves its root. A rooted path, and one holding a colon, a backslash or a control
-character, is refused. Both results borrow the file and the given bytes.
+`open_document` walks the container and the JSON text and returns the tables and the files the model names, each
+path once however many buffers and images name it. `load_document` takes the bytes of those files and runs every check
+that needs them. The reader opens no file, so the caller stops reading at the limit for one file and at the limit for
+all of them. A caller that loads from bytes passes `file_access::none`, and an external uri is then refused. A request
+carries the path relative to the model's folder, decoded once and normalised, and the number of levels it climbs above
+that folder, so the caller can refuse one that leaves its root. Both results borrow the file and the given bytes, and a
+loaded document moves but is never copied.
+
+A rooted path, and one holding a colon, a backslash or a control character, is refused. So is a part that names a
+Windows device (`CON`, `NUL`, `COM1` and the rest, with any extension) or ends in a dot or a space, on every platform
+alike.
 
 A refusal is a `refused` exception with a `refusal_reason`, the table, the index in it and two numbers. Callers tell
-refusals apart by the reason, never by text. No name or path from the file is part of it.
+refusals apart by the reason, never by text. No name or path from the file is part of it. Apart from it,
+`std::bad_alloc` comes out when memory runs out. The JSON step still answers `json_invalid` there when its parser is
+the part that ran out.
 
 The limits are constants in `limits.hpp`, with no option. Each has its own reason.
 
 | Limit | Most |
 |---|---|
 | Model file, and each external file | 256 MiB |
+| All external files together, each path once | 512 MiB |
 | JSON chunk | 16 MiB |
-| All buffers together, data URIs decoded | 512 MiB |
+| All buffers together, by declared length and by content, data URIs decoded | 512 MiB |
 | JSON nesting, `extras` included | 64 |
 | Entries of any one table | 65,536 |
 | Primitives of all meshes | 65,536 |
 | Attributes of one primitive | 64 |
 | Node depth | 256 |
 | Elements of one accessor, with or without a view | 16,777,216 |
-| Bytes all accessors decode, at 32 bits for each component | 1 GiB |
+| Bytes all accessors decode, at 32 bits for each component and 4 bytes more for each element of a sparse one | 1 GiB |
 | Elements all checks visit, counted for each use | 268,435,456 |
 | Entries of a sparse part | the accessor's count |
 | One string | 4,096 bytes |
@@ -2290,20 +2298,25 @@ It refuses, among others:
 - A GLB whose first chunk is not JSON, a binary chunk anywhere but second, a chunk that is empty or unpadded, and any
   byte after the declared length. Other chunks after the first are skipped.
 - JSON that is not strict (comments, trailing commas, invalid UTF-8, a member name twice), a required extension it does
-  not know, and an extension object missing from `extensionsUsed`.
+  not know, an extension object missing from `extensionsUsed`, and a primitive or morph target without an attribute.
 - A view, accessor or sparse part that does not fit its bytes, a stride or alignment the format forbids, and an element
   outside its accessor's `min` or `max`.
 - A normal or tangent further than 0.00674 from unit length, a node rotation further than 0.00769, skin weights that do
   not sum to one, a joint or vertex index past its table, a node with two parents, a cycle and a node transform that
   cannot be decomposed.
+- An image in a view with a GPU target.
+- A base colour factor or metallic factor outside 0 to 1, and an emissive strength below 0. Roughness, emissive factor,
+  occlusion strength, normal scale and alpha cutoff have no range here because `GltfLoader` holds them to none.
 
 An image is known by its first bytes. PNG and JPEG are readable. Anything else is noted as unreadable and is no
 refusal. Names are labels, never joined into a key or a path.
 
-`render.Cpu.GltfDamage` answers more than 20,000 damaged copies of a model built from a constant seed, and runs under
-the address and undefined behaviour sanitizers with the other tests. `render.Cpu.GltfParity` and
-`render.Cpu.GltfRepositoryModels` compare the reader with lists written through SharpGLTF, described in
-[`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md).
+`render.Cpu.GltfDamage` answers more than 20,000 damaged copies of two models built from a constant seed, reads all
+that each accepted one reaches, and runs under the address and undefined behaviour sanitizers with the other tests.
+`render.Cpu.GltfMemory` fails every allocation in turn. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels`
+compare the reader with lists written through SharpGLTF, described in
+[`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md). The repository case takes the checkout from
+`KHAOZ_REPOSITORY_ROOT`, by default the one it was built from, and skips when no model is there.
 
 ## Audio and image domains
 

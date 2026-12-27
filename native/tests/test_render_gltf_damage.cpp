@@ -323,7 +323,11 @@ TEST_SUITE("RenderGltfDamage") {
         const std::vector<std::byte> binary = rich_binary();
         const std::vector<std::byte> other = varied_binary();
         REQUIRE(binary.size() == 348);
-        REQUIRE(other.size() == 228);
+        REQUIRE(other.size() == 240);
+        std::vector<std::byte> past = other;
+        past[236] = std::byte{3};
+        CHECK(refusal_of_model(model_file(varied_json(), past)) ==
+              refusal{refusal_reason::index_past_vertices, gltf_table::primitives, 1, 3, 3});
         tally counts;
         const std::array<std::pair<const std::string*, const std::vector<std::byte>*>, 2> models{
             {{&rich_json(), &binary}, {&varied_json(), &other}}};

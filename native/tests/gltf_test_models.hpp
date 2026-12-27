@@ -80,7 +80,7 @@ inline const std::string& rich_json() {
 }
 
 // Quantised and normalised attributes, two joint and weight sets, tangents, signed scalars, sparse parts over base
-// data with u8 and u32 keys, u8 indices and a buffer in a data uri.
+// data with u8 and u32 keys, u8 and u32 indices and a buffer in a data uri.
 inline std::vector<std::byte> varied_binary() {
     std::vector<std::byte> bytes;
     append<std::int16_t>(bytes, {0, 0, 0, 0, 32767, 0, 0, 0, 0, 32767, 0, 0});     // 0: positions, stride 8
@@ -99,6 +99,7 @@ inline std::vector<std::byte> varied_binary() {
     append<std::uint32_t>(bytes, {0, 2});                                          // 196: u32 keys
     append<std::uint32_t>(bytes, {9, 4'000'000'000U});                             // 204: their values
     append<std::int16_t>(bytes, {0, 0, 0, 32767, 0, 0, 0, 32767});                 // 212: rotations
+    append<std::uint32_t>(bytes, {0, 1, 2});                                       // 228: u32 indices
     return bytes;
 }
 
@@ -111,12 +112,13 @@ inline const std::string& varied_json() {
 "nodes":[{"children":[1,2],"translation":[0,1,0],"rotation":[0,0,0,1],"scale":[2,2,2]},{"mesh":0,"skin":0},
 {"children":[3]},{}],
 "meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TANGENT":2,"JOINTS_0":3,"JOINTS_1":4,
-"WEIGHTS_0":5,"WEIGHTS_1":6},"indices":7,"material":0}]}],
+"WEIGHTS_0":5,"WEIGHTS_1":6},"indices":7,"material":0}]},
+{"primitives":[{"attributes":{"POSITION":0},"indices":14}]}],
 "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0.5,0.5,0.5,1],"metallicFactor":0.25},
 "extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":0.5}}}],
 "skins":[{"joints":[2,3]}],
 "animations":[{"samplers":[{"input":12,"output":11}],"channels":[{"target":{"node":3,"path":"rotation"}}]}],
-"buffers":[{"byteLength":228},{"byteLength":8,"uri":"data:application/octet-stream;base64,AAAAAAAAgD8="}],
+"buffers":[{"byteLength":240},{"byteLength":8,"uri":"data:application/octet-stream;base64,AAAAAAAAgD8="}],
 "bufferViews":[{"buffer":0,"byteLength":24,"byteStride":8,"target":34962},
 {"buffer":0,"byteOffset":24,"byteLength":12,"byteStride":4,"target":34962},
 {"buffer":0,"byteOffset":36,"byteLength":12,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":24,"target":34962},
@@ -126,7 +128,7 @@ inline const std::string& varied_json() {
 {"buffer":0,"byteOffset":120,"byteLength":48},{"buffer":0,"byteOffset":168,"byteLength":2},
 {"buffer":0,"byteOffset":172,"byteLength":24},{"buffer":0,"byteOffset":196,"byteLength":8},
 {"buffer":0,"byteOffset":204,"byteLength":8},{"buffer":0,"byteOffset":212,"byteLength":16},
-{"buffer":1,"byteLength":8}],
+{"buffer":1,"byteLength":8},{"buffer":0,"byteOffset":228,"byteLength":12,"target":34963}],
 "accessors":[{"bufferView":0,"componentType":5122,"normalized":true,"count":3,"type":"VEC3",
 "min":[0,0,0],"max":[32767,32767,0]},
 {"bufferView":1,"componentType":5120,"normalized":true,"count":3,"type":"VEC3"},
@@ -143,7 +145,8 @@ inline const std::string& varied_json() {
 {"bufferView":15,"componentType":5122,"normalized":true,"count":2,"type":"VEC4"},
 {"bufferView":16,"componentType":5126,"count":2,"type":"SCALAR"},
 {"componentType":5125,"count":3,"type":"SCALAR","sparse":{"count":2,
-"indices":{"bufferView":13,"componentType":5125},"values":{"bufferView":14}}}]
+"indices":{"bufferView":13,"componentType":5125},"values":{"bufferView":14}}},
+{"bufferView":17,"componentType":5125,"count":3,"type":"SCALAR"}]
 })json";
     return text;
 }

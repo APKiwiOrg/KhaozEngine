@@ -15,7 +15,7 @@ struct checked_content {
     std::vector<checked_view> views;
     std::vector<checked_accessor> accessors;
     node_forest forest;
-    std::vector<image_kind> images; // unreadable for an image with a uri, which is judged with its bytes
+    std::vector<image_kind> images; // by the bytes of its view, until load_document has those of a uri
 };
 
 // Every check of a document that needs its bytes. The views of the result borrow the buffers.

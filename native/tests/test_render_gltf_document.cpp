@@ -171,8 +171,8 @@ constexpr std::array<text_rule, 62> text_rules{{
     {"a negative emissive strength", R"("emissiveStrength":2.5)", R"("emissiveStrength":-0.5)",
      refusal_at(refusal_reason::material_value_out_of_range, materials, 0, 5)},
     {"a second animation with a wrong sampler", R"("path":"translation"}}]}])",
-     R"("path":"translation"}}]},{"samplers":[{"input":1,"output":0,"interpolation":"CUBICSPLINE"}],"channels":[{"target":{"node":1,"path":"translation"}}]}])",
-     refusal_at(refusal_reason::animation_output_count, gltf_table::animation_samplers, 1, 3, 9)},
+     R"("path":"translation"}}]},{"samplers":[{"input":1,"output":0},{"input":1,"output":0,"interpolation":"CUBICSPLINE"}],"channels":[{"target":{"node":1,"path":"translation"}}]}])",
+     refusal_at(refusal_reason::animation_output_count, gltf_table::animation_samplers, 2, 3, 9)},
 }};
 
 std::string repeated(std::string_view part, std::size_t times) {
@@ -261,6 +261,26 @@ TEST_SUITE("RenderGltfDocument") {
         }
     }
 
+    TEST_CASE("AUriWinsOverTheViewOfItsImageWhichIsStillChecked") {
+        const auto viewed = [](std::string_view target) {
+            const std::string text = with(triangle_json(), R"("byteLength":6}])",
+                                          R"("byteLength":6},{"buffer":0,"byteLength":4)" + std::string{target} + "}]");
+            return with(text, R"({"uri":"../textures)", R"({"bufferView":2,"mimeType":"image/png","uri":"../textures)");
+        };
+        for (const std::string_view target : {R"(,"target":34962)", R"(,"target":34963)"}) {
+            INFO(target);
+            CHECK(refusal_of_text(viewed(target)) == refusal_at(refusal_reason::image_view_target, images));
+        }
+        const auto file = model_file(viewed(""), triangle_bytes());
+        work_count work;
+        opened_document opened = open_document(file, file_access::files, work);
+        const std::array<std::byte, 5> jpeg{std::byte{0xFF}, std::byte{0xD8}, std::byte{0xFF}, std::byte{0xE0}};
+        const std::array<std::span<const std::byte>, 1> files{jpeg};
+        const loaded_document loaded = load_document(std::move(opened), files, work);
+        CHECK(loaded.content.images[0] == image_kind::jpeg);
+        CHECK(loaded.images[0].size() == jpeg.size());
+    }
+
     TEST_CASE("TheTextStopsAtItsDepthStringAndTableLimits") {
         const auto nested = [](std::size_t arrays) {
             return with(triangle_json(), R"("scene":0,)",
@@ -287,6 +307,17 @@ TEST_SUITE("RenderGltfDocument") {
         };
         CHECK_FALSE(refusal_of_text(sampled(65536)));
         CHECK(refusal_of_text(sampled(65537)) == refusal_at(refusal_reason::table_too_long, samplers, 0, 65537, 65536));
+
+        const auto animated = [](std::size_t second) {
+            const std::string sampler = R"({"input":1,"output":0})";
+            const auto list = [&](std::size_t count) {
+                return "{\"samplers\":[" + sampler + repeated("," + sampler, count - 1) + "]";
+            };
+            return with(triangle_json(), "{\"samplers\":[" + sampler + "]", list(32768) + "}," + list(second));
+        };
+        CHECK_FALSE(refusal_of_text(animated(32768)));
+        CHECK(refusal_of_text(animated(32769)) ==
+              refusal_at(refusal_reason::table_too_long, gltf_table::animation_samplers, 65536, 65537, 65536));
 
         const auto with_primitives = [](std::size_t extra) {
             return with(triangle_json(), R"("material":0}])",

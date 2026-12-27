@@ -17,6 +17,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -154,21 +155,37 @@ std::string read_text(const std::filesystem::path& path) {
     return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
 }
 
-std::vector<std::byte> read_file(const std::filesystem::path& path) {
-    const std::string content = read_text(path);
+// Reads nothing of a file that is longer than the reader allows.
+std::vector<std::byte> read_file(const std::filesystem::path& path, std::uint64_t most) {
+    INFO(path.string());
+    std::error_code error;
+    const std::uint64_t size = std::filesystem::file_size(path, error);
+    REQUIRE_FALSE(error);
+    REQUIRE(size <= most);
+    std::string content(static_cast<std::size_t>(size), '\0');
+    std::ifstream stream(path, std::ios::binary);
+    stream.read(content.data(), static_cast<std::streamsize>(size));
+    REQUIRE(static_cast<std::uint64_t>(stream.gcount()) == size);
     const auto bytes = std::as_bytes(std::span{content});
     return {bytes.begin(), bytes.end()};
 }
 
 std::string facts_of(const std::filesystem::path& folder, const std::string& name) {
     const std::filesystem::path model = folder / name;
-    const std::vector<std::byte> file = read_file(model);
+    const std::vector<std::byte> file = read_file(model, limits::file_bytes.most);
+    const std::filesystem::path below = std::filesystem::path{name}.parent_path();
+    const auto levels = std::distance(below.begin(), below.end());
     work_count work;
     opened_document opened = open_document(file, file_access::files, work);
     std::vector<std::vector<std::byte>> held;
     held.reserve(opened.requests.size());
-    for (const external_request& request : opened.requests)
-        held.push_back(read_file(model.parent_path() / request.path));
+    std::uint64_t left = limits::external_bytes.most;
+    for (const external_request& request : opened.requests) {
+        INFO(request.path);
+        REQUIRE(std::cmp_less_equal(request.levels_up, levels)); // stays inside the folder
+        held.push_back(read_file(model.parent_path() / request.path, std::min(limits::file_bytes.most, left)));
+        left -= held.back().size();
+    }
     const std::vector<std::span<const std::byte>> files(held.begin(), held.end());
     const loaded_document loaded = load_document(std::move(opened), files, work);
 

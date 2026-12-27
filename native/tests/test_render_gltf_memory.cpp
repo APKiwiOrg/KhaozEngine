@@ -55,8 +55,7 @@ void fail_each_allocation(const std::vector<std::byte>& file) {
             CHECK_FALSE(result.refused);
             return;
         }
-        // Until the shared JSON reader throws for yyjson too, its step may still answer that the text is not JSON.
-        CHECK((result.out_of_memory || result.refused == refusal_reason::json_invalid));
+        CHECK(result.out_of_memory);
     }
 }
 
@@ -66,5 +65,9 @@ TEST_SUITE("RenderGltfMemory") {
     TEST_CASE("EveryFailedAllocationComesOutAsOutOfMemory") {
         fail_each_allocation(model_file(rich_json(), rich_binary()));
         fail_each_allocation(model_file(varied_json(), varied_binary()));
+        // A label and a path that no string holds without an allocation, and a buffer in a file.
+        fail_each_allocation(model_file(R"({"asset":{"version":"2.0"},
+"nodes":[{"name":"a label that is longer than any string holds in itself"}],
+"buffers":[{"byteLength":4,"uri":"a-folder-with-a-long-name/a-buffer-with-a-long-name.bin"}]})"));
     }
 }

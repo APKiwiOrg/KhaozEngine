@@ -1,3 +1,5 @@
+#include "checked.hpp"
+#include "limits.hpp"
 #include "read_context.hpp"
 #include "uri.hpp"
 
@@ -184,11 +186,11 @@ mesh_row read_mesh(json_node entry, const read_context& context, subject at, std
 void read_buffers_and_accessors(json_node root, read_context& context) {
     document_tables& tables = context.document.tables;
     // What the file declares is bounded before anybody reads a file for it.
-    std::uint64_t declared = 0;
+    checked declared{0};
     for_each_row(root, "buffers", gltf_table::buffers, [&](json_node entry, subject at) {
         tables.buffers.push_back(read_buffer(entry, context, at));
-        declared += tables.buffers.back().length;
-        require_within(limits::buffer_bytes, declared, at);
+        declared = declared + tables.buffers.back().length;
+        require_within(limits::buffer_bytes, declared.value(at), at);
     });
     for_each_row(root, "bufferViews", gltf_table::buffer_views,
                  [&](json_node entry, subject at) { tables.views.push_back(read_view(entry, context, at)); });

@@ -208,12 +208,13 @@ loaded_document load_document(opened_document opened, std::span<const std::span<
                               work_count& work) {
     if (files.size() != opened.requests.size())
         throw std::invalid_argument("One span of bytes for each file the document asks for");
-    std::uint64_t external = 0;
+    checked external{0};
     for (std::size_t request = 0; request < files.size(); ++request) {
         const external_request& asked = opened.requests[request];
-        require_within(limits::file_bytes, files[request].size(), {asked.table, asked.index});
-        external += files[request].size();
-        require_within(limits::external_bytes, external, {asked.table, asked.index});
+        const subject at{asked.table, asked.index};
+        require_within(limits::file_bytes, files[request].size(), at);
+        external = external + files[request].size();
+        require_within(limits::external_bytes, external.value(at), at);
     }
     const std::vector<byte_view> buffers = buffer_bytes(opened, files);
     loaded_document result;
@@ -225,7 +226,7 @@ loaded_document load_document(opened_document opened, std::span<const std::span<
         byte_view bytes{image.source.data, at};
         if (image.source.origin == byte_origin::external)
             bytes = {files[image.source.request], at};
-        else if (image.view)
+        else if (image.source.origin == byte_origin::view)
             bytes = result.content.views[image.view->get()].bytes.about(at);
         result.images.push_back(bytes);
         result.content.images[index] = sniff_image(bytes.bytes());

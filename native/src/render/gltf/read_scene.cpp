@@ -1,3 +1,4 @@
+#include "limits.hpp"
 #include "read_context.hpp"
 
 #include <array>
@@ -103,6 +104,8 @@ animation_row read_animation(json_node entry, read_context& context, subject at)
     row.first_sampler = static_cast<std::uint32_t>(tables.animation_samplers.size());
     if (const auto samplers = member(entry, "samplers")) {
         for_each_entry(*samplers, at, [&](std::uint32_t, json_node sampler) {
+            const auto next = static_cast<std::uint32_t>(tables.animation_samplers.size());
+            require_within(limits::table_entries, std::uint64_t{next} + 1, {gltf_table::animation_samplers, next});
             require_object(sampler, at);
             tables.animation_samplers.push_back(read_animation_sampler(sampler, context, at));
             ++row.sampler_count;

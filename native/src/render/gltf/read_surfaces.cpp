@@ -31,9 +31,8 @@ image_row read_image(json_node entry, read_context& context, subject at) {
     row.name = label_of(entry, "name", at);
     row.mime_type = label_of(entry, "mimeType", at);
     row.view = optional_index<view_index>(entry, "bufferView", context.sizes.views, at);
-    // A uri takes the place of the view, as the loader of today reads it.
+    // The bytes of a uri win over those of a view, which is still checked, as the loader of today does.
     if (const std::optional<std::string_view> uri = uri_of(entry, at)) {
-        row.view.reset();
         if (is_data_uri(*uri)) {
             row.source.origin = byte_origin::data_uri;
             row.source.data = decode_data_uri(*uri, image_media, at);

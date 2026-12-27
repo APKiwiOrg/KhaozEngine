@@ -1,0 +1,63 @@
+#pragma once
+
+#include "json_value.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace khaoz::fp {
+class FpScope;
+}
+
+namespace khaoz::worlddata::map {
+
+/// written is C#'s own order, ordinal sorts the members of every object as the native root digest does.
+enum class member_order : std::uint8_t { written, ordinal };
+
+/// Writes compact JSON with the escapes and number text of System.Text.Json.
+class form_writer {
+  public:
+    struct member {
+        std::string_view name;
+        std::function<void()> value;
+    };
+
+    form_writer(const fp::FpScope& document_fp, std::string& output, member_order order) noexcept
+        : document_fp_(document_fp), output_(output), order_(order) {}
+
+    /// Takes the members in C#'s written order. A member that C# leaves out is not passed in.
+    void object(std::vector<member> members);
+    /// Each value written by elements is one element.
+    void array(const std::function<void()>& elements);
+    void text(std::string_view utf8);
+    void boolean(bool value) { literal(value ? "true" : "false"); }
+    void null() { literal("null"); }
+    void integer(std::int64_t value);
+    /// Only a finite number, C# cannot write another.
+    void number(float value);
+    void number(double value);
+    /// A number as the file has it.
+    void number_text(std::string_view text) { literal(text); }
+    /// A checked value as JsonElement.WriteTo copies it.
+    void copy(const json_value& value);
+
+  private:
+    void begin_value();
+    void quoted(std::string_view utf8);
+    void literal(std::string_view text) {
+        begin_value();
+        output_.append(text);
+    }
+
+    enum class place : std::uint8_t { member, first_element, later_element };
+
+    const fp::FpScope& document_fp_;
+    std::string& output_;
+    member_order order_;
+    std::vector<place> places_;
+};
+
+} // namespace khaoz::worlddata::map

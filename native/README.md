@@ -3273,6 +3273,28 @@ cases. `pages.tsv` and `page-questions.tsv` include a sample answer per group.
 With `KE_MAP_PAGES_OUTPUT` set to an existing directory, the tests write the traces there for
 comparison or an intentional fixture refresh.
 
+**Map root blocks**
+
+A block of `map.json` with a C# converter of its own is read through
+[root_block.hpp](src/worlddata/map/root_block.hpp). Its reader gets a
+[json_value](src/worlddata/map/json_value.hpp), which is the shared token reader just before the
+value, so no tree of the file is built. The text behind it is already checked for syntax, depth,
+UTF-8 and member names that differ only in case, and it outlives the block, so a block may keep
+views into it.
+
+- A reader refuses through `surface_detail::reject_surface` with C#'s reason and identifiers. When
+  C# reports no field path of its own, the path is `$.` and the member's name.
+- C# converters compare member names exactly, after their escapes are read.
+- A JSON null reaches a reader only where the schema allows it, which is `foliage`.
+- `write` gives the members to [form_writer](src/worlddata/map/normal_form.hpp) in C#'s written
+  order. The writer sorts them for the native root digest, so a block has one writer for both.
+- C# measures a block's byte limit on its own compact copy of the value. `copy` in written order
+  into a string gives that length.
+
+A block without a reader leaves the root without a digest. `supportRecipe` is the example.
+
+Escaped text and booleans are not read yet. Both wait for changes in the shared reader parts.
+
 **Map number traces**
 
 The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.

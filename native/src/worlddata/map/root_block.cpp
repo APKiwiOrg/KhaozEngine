@@ -1,0 +1,21 @@
+#include "root_block.hpp"
+
+#include <array>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+constexpr std::array<root_block_slot, 6> slots{{
+    {"supportRecipe", "\"LegacyXzCallbackV1\"", &read_support_recipe},
+    {"water", "", nullptr},
+    {"prefabs", "", nullptr},
+    {"buildingIntent", "", nullptr},
+    {"nativeResourceTransforms", "", nullptr},
+    {"foliage", "", nullptr},
+}};
+
+} // namespace
+
+std::span<const root_block_slot> root_block_slots() noexcept { return slots; }
+
+} // namespace khaoz::worlddata::map

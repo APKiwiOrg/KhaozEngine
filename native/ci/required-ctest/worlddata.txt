@@ -3,6 +3,7 @@ worlddata.Layout
 worlddata.Math
 worlddata.MapRefusals
 worlddata.MapPages
+worlddata.MapRoot
 worlddata.MapNumbers
 worlddata.MapWideNumbers
 worlddata.Json

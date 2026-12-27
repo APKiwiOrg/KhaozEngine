@@ -21,13 +21,6 @@ The single-workload `AllocationMeasurement.Measure` overload and `NoPerCallAlloc
 caller to warm the operation. When warm-up fills pools that a collection can trim, use the
 `Measure` overload that takes a warm-up action and the measured steps in order. This overload
 opens one checked region and warms inside it. It returns one thread-allocation count per step.
-
-A row that measures whole frames splits each one with `FrameStepReadout` and puts its text in the failure
-message. The assertion stays on the sum of the window. The text names the bytes of each step, the first
-frame that allocated and how many methods the runtime compiled during it. A count of zero does not rule
-out a late native binding or replaced code. A first native call from an already compiled method can bind
-while compiling nothing, and tiered compilation replaces code on a background thread, which only the
-process-wide count includes. That count takes in unrelated work too, so only its zero says anything.
 Warm-up and measured steps share the region budget, which defaults to 4 MB. For work that takes
 stack spans a delegate cannot capture, use `AllocationRegion.Start` and dispose the region before
 asserting on the counters.
@@ -45,6 +38,13 @@ Window failures carry `Budget`, `ProcessBytes`, `ThreadBytes`, `OtherThreadBytes
 `Collections` (gen0, gen1, gen2) and `RuntimeReason`. Start refusals carry the requested `Budget`, with
 `RuntimeReason` and the original inner exception when the runtime throws. Counters are absent when no window
 opened. All window fields are absent for an isolation refusal.
+
+A row that measures whole frames splits each one with `FrameStepReadout` and puts its text in the failure
+message. The assertion stays on the sum of the window. The text names the bytes of each step, the first
+frame that allocated and how many methods the runtime compiled during it. A count of zero does not rule
+out a late native binding or replaced code. A first native call from an already compiled method can bind
+while compiling nothing, and tiered compilation replaces code on a background thread, which only the
+process-wide count includes. That count takes in unrelated work too, so only its zero says anything.
 
 | Reason | Refused condition |
 |---|---|

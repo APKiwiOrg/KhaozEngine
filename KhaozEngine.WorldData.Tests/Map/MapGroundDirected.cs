@@ -92,10 +92,11 @@ internal static class MapGroundDirected
         Add("feather", Slope(1, 1).With(c => Cell(c, 0, 3, 4, flags: 16)));
         Add("masked-cell", Slope(3, 3).With(c => { c.Mask = new ulong[64]; c.Mask[1] = 2; }));
         Add("legacy-floats", Legacy(Slope(2, 2)));
-        // Heights that binary32 cannot hold, so the float places of the old ground differ from the exact ones.
+        // Heights that binary32 cannot hold and that cancel in a fan centre, so the float places of the old ground
+        // differ from the exact ones.
         Add("legacy-fan", Legacy(Slope(1, 1)).With(c =>
         {
-            c.Heights = [16777217, 33554435, 3, 50331649];
+            c.Heights = [3, 33554434, 0, -50331651];
             Cell(c, 0, 3, 4, 3, 2);
             c.Edges.Add(new(0, 0, 1, 3));
         }));
@@ -137,10 +138,19 @@ internal static class MapGroundDirected
 
         Add("overflow-corner-slot", Flat(1, 1).With(c => c.SlotX = long.MaxValue));
         Add("overflow-cell-unit", Flat(1, 1).With(c => { c.SlotX = 1L << 27; c.CellTop = int.MaxValue; }));
-        Add("overflow-turned-z-at-two-to-the-63", Flat(1, 1).With(c => (c.SlotZ, c.Rows, c.CellTop) = (1L << 56, 1, 2)));
+        // Only the far corner reaches 2^63, which does not fit before the sign turns.
+        Add("overflow-turned-z-at-two-to-the-63",
+            Flat(1, 1).With(c => (c.SlotZ, c.MinZ, c.Rows, c.CellTop) = ((1L << 56) - 1, 63, 1, 2)));
         Add("turned-z-below-two-to-the-63", Flat(1, 1).With(c => (c.SlotZ, c.Rows, c.CellTop) = ((1L << 56) - 1, 1, 2)));
         Add("overflow-legacy-anchor-x", Legacy(Flat(1, 1)).With(c => c.SlotX = 1L << 57));
         Add("overflow-legacy-anchor-z", Legacy(Flat(1, 1)).With(c => c.SlotZ = 1L << 57));
+        // No cell is present, so only the anchor can refuse.
+        Add("overflow-legacy-anchor-x-of-an-empty-patch",
+            Legacy(Flat(1, 1)).With(c => (c.SlotX, c.Presence[0]) = (1L << 57, 0)));
+        Add("overflow-legacy-anchor-z-of-an-empty-patch",
+            Legacy(Flat(1, 1)).With(c => (c.SlotZ, c.Presence[0]) = (-(1L << 57), 0)));
+        Add("overflow-anchor-x-of-an-empty-patch", Flat(1, 1).With(c => (c.SlotX, c.Presence[0]) = (1L << 57, 0)));
+        Add("overflow-anchor-z-of-an-empty-patch", Flat(1, 1).With(c => (c.SlotZ, c.Presence[0]) = (1L << 57, 0)));
         Add("normal-without-area", Flat(1, 1).With(c => (c.CellBottom, c.Rows) = (int.MaxValue, 1)));
 
         AddPointCases(Add);
@@ -189,7 +199,7 @@ internal static class MapGroundDirected
         add("faces-of-one-cell", Slope(2, 1), InCell(0, half, half), InCell(1, one, half), InCell(0, one, half),
             InCell(2, half, half), InCell(1, half, half));
         var fans = Slope(1, 1).With(c => { c.Edges.Add(new(0, 0, 0, 4)); c.Edges.Add(new(0, 0, 1, 3)); });
-        add("child-at-a-fan-centre", fans, Child(0, 0, new(2, 3), new(1, 3)));
+        add("child-at-a-fan-centre", fans, Child(0, 0, new(1, 3), new(1, 3)));
         add("child-that-no-face-holds", fans, Child(0, 0, two, two));
         add("child-of-each-parent", fans, Child(0, 0, new(7, 8), new(1, 8)), Child(0, 1, new(1, 8), new(7, 8)),
             Child(0, 2, half, half), Child(1, 0, half, half));

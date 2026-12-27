@@ -101,6 +101,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   and releases it when a required allocation needs that allowance.
 - Foliage preparation reuses support selections across proven unit cells and keeps point selection on geometric boundaries.
 - Placement cell and roof preparation compare axis-aligned cell bounds with exact edge tests.
+- Terrain preparation shares a cell index for each feather outline across mesh parts and releases it when
+  required workspace needs the allowance.
 - MapDoc scoped acquisition checks changes to engine-owned patch reservations without rebuilding their sorted snapshots.
 - Scoped water compilation reuses complete native patch queries and resolved inputs across cells while retaining each cell's own witness.
   A map can now fit `MaxPatchScopes`, `MaxPreparedFaces` or `MaxSourceUtf8Bytes` and continue to completion or reach a

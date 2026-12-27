@@ -61,6 +61,8 @@ void replace_all(std::string& text, std::string_view from, std::string_view to) 
 
 // The same placeholders as the managed MapRootTests.
 std::string expanded(std::string text) {
+    if (text == "@EMPTY@")
+        return {};
     replace_all(text, "@HEAD@",
                 R"("formatVersion":9,"id":"m","bounds":{"minX":0,"minZ":0,"maxX":64,"maxZ":64},"terrain":{})");
     replace_all(text, "@H@", std::string(64, 'a'));

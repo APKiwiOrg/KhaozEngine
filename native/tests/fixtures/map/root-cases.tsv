@@ -1,6 +1,6 @@
 name	form	json
 minimal	document	{@HEAD@}
-emptyFile	document	
+emptyFile	document	@EMPTY@
 notJson	document	{
 trailingData	document	{@HEAD@} x
 commentsAndCommas	document	{//c@NL@/*d*/@HEAD@,}

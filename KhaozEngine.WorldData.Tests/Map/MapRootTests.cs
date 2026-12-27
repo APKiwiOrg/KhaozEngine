@@ -98,6 +98,7 @@ public sealed class MapRootTests
     // The same placeholders as the native driver.
     static byte[] Expand(string text)
     {
+        if (text == "@EMPTY@") return [];
         text = text.Replace("@HEAD@", "\"formatVersion\":9,\"id\":\"m\",\"bounds\":{\"minX\":0,\"minZ\":0,\"maxX\":64,\"maxZ\":64},\"terrain\":{}", StringComparison.Ordinal)
             .Replace("@H@", new string('a', 64), StringComparison.Ordinal)
             .Replace("@NL@", "\n", StringComparison.Ordinal)

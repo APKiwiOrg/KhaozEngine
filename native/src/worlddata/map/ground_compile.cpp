@@ -510,6 +510,23 @@ std::int64_t count_cell_faces(const validated_ground& ground, std::int32_t cell)
     return cell_faces(patch, at, segments);
 }
 
+std::int64_t count_leading_faces(const ground_surface& surface, const surface_patch& patch,
+                                 std::size_t cells) noexcept {
+    const auto& data = patch.data();
+    const segment_table segments(data);
+    const auto width = static_cast<std::size_t>(data.rectangle.width);
+    const bool legacy = surface.policy == static_cast<std::uint8_t>(presence_policy::legacy_tile_world);
+    std::int64_t faces = 0;
+    for (std::size_t index = 0; index < cells; ++index) {
+        const auto at =
+            cell_of(data, static_cast<std::int32_t>(index % width), static_cast<std::int32_t>(index / width));
+        const auto& cell = data.cells[at.index];
+        if (present(data, at.index) && !(legacy && (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0)))
+            faces += cell_faces(data, at, segments.at(at.index));
+    }
+    return faces;
+}
+
 std::size_t list_fallback_cells(const validated_ground& ground, const cell_mask& cells,
                                 std::span<fallback_cell> into) noexcept {
     const auto& patch = ground.patch();

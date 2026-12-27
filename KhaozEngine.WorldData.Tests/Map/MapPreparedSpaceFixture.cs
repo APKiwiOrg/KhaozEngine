@@ -68,6 +68,11 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 fault == "ceiling-unnamed-opening" ? new(MapBoundKind.Ceiling, null, CeilingRef("opening")) :
                 opening ? new(MapBoundKind.HorizontalOpening, null, CeilingRef("opening")) : new(MapBoundKind.Ceiling, "ceiling", null)),
         ]);
+        if (fault is "crowded-then-bad" or "bad-then-crowded")
+        {
+            var crowdKey = new MapPatchKey("floor", x + 1, z);
+            surfaces.Patches.Add(crowdKey, Crowded(crowdKey, fault == "bad-then-crowded" ? 0 : CrowdWidth * CrowdDepth - 1));
+        }
         if (fault is "seam-tie" or "independent-tie")
         {
             var peerKey = new MapPatchKey("peer-floor", x, z);
@@ -179,6 +184,30 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         for (int i = 0; i < points.Length; ++i)
             points[i] = frame.WorldXz(MapLatticeAddress.Create(2 * lx + i, 2 * lz, 2));
         return new(view, points);
+    }
+
+    private const int CrowdWidth = 40, CrowdDepth = 16;
+
+    // Lone cells with every edge split in 64 pass the face limit of one patch. One cell is refused on a native surface.
+    private static MapSurfacePatch Crowded(MapPatchKey key, int bad)
+    {
+        var cells = new MapSurfaceCell[CrowdWidth * CrowdDepth];
+        for (int i = 0; i < cells.Length; i++)
+            cells[i] = new(1, 0, default, 0, i == bad ? MapCellFlags.NoDraw : default, default);
+        var patch = new MapSurfacePatch
+        {
+            Key = key, CellMinX = 0, CellMinZ = 0, Width = CrowdWidth, Depth = CrowdDepth,
+            Heights = new int[(CrowdWidth + 1) * (CrowdDepth + 1)], Cells = cells,
+            Presence = new ulong[cells.Length / 64],
+        };
+        for (int i = 0; i < cells.Length; i++)
+        {
+            if ((i % CrowdWidth + i / CrowdWidth) % 2 != 0) continue;
+            patch.Presence[i / 64] |= 1UL << (i % 64);
+            foreach (var edge in Enum.GetValues<MapCellEdge>())
+                patch.EdgeSubdivisions.Add(new(i % CrowdWidth, i / CrowdWidth, edge, 64));
+        }
+        return patch;
     }
 
     private static MapSurfacePatch Patch(MapPatchKey key, int column, int row, int height, bool legacy, bool opening)

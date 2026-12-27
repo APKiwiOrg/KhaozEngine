@@ -35,6 +35,36 @@ std::unique_ptr<map::patch_storage> patch_of(map::patch_key_view key, int column
     return storage;
 }
 
+// Lone cells with every edge split in 64 pass the face limit of one patch. One cell is refused on a native surface.
+std::unique_ptr<map::patch_storage> crowded_patch(map::patch_key_view key, int bad) {
+    constexpr int width = 40, depth = 16, count = width * depth;
+    auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), std::size_t{1} << 20);
+    auto* heights = storage->allocate<std::int32_t>((width + 1) * (depth + 1));
+    std::fill_n(heights, (width + 1) * (depth + 1), 0);
+    auto* cells = storage->allocate<map::surface_cell>(count);
+    auto* edges = storage->allocate<map::edge_subdivision>(std::size_t{4} * count);
+    auto* presence = storage->allocate<std::uint64_t>(count / 64);
+    std::fill_n(presence, count / 64, std::uint64_t{0});
+    std::size_t listed = 0;
+    for (int i = 0; i < count; ++i) {
+        cells[i] = {1, 0, 0, 0, static_cast<std::uint8_t>(i == bad ? 8 : 0), 0};
+        if ((i % width + i / width) % 2 != 0)
+            continue;
+        presence[i / 64] |= std::uint64_t{1} << (i % 64);
+        for (int edge = 0; edge < 4; ++edge)
+            edges[listed++] = {i % width, i / width, static_cast<std::uint8_t>(edge), 64};
+    }
+    storage->view = {key,
+                     {0, 0, width, depth},
+                     {heights, std::size_t{(width + 1) * (depth + 1)}},
+                     {cells, std::size_t{count}},
+                     {presence, std::size_t{count / 64}},
+                     {},
+                     {edges, listed},
+                     {}};
+    return storage;
+}
+
 } // namespace
 
 std::string refusal_row(const map::space_refusal& error) {
@@ -145,6 +175,10 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         }
         patches_[2] = map::patch_storage::finish(std::move(peer));
     }
+    const bool crowded_cells = fault == "crowded-then-bad" || fault == "bad-then-crowded";
+    const map::patch_key_view crowd_key{"floor", x + 1, z};
+    if (crowded_cells)
+        patches_[2] = map::patch_storage::finish(crowded_patch(crowd_key, fault == "bad-then-crowded" ? 0 : 639));
     if (fault == "competing") {
         auto peer = floor->records.back();
         peer.id = "peer";
@@ -291,9 +325,9 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     patches_[1] = map::patch_storage::finish(std::move(floor));
     reads_ = {map::space_patch_read{ceiling_key, map::surface_patch_status::present, &*patches_[0], {}},
               map::space_patch_read{floor_key, map::surface_patch_status::present, &*patches_[1], {}}};
-    const std::size_t read_count = second_floor ? 3 : 2;
-    if (second_floor)
-        reads_[2] = {peer_key, map::surface_patch_status::present, &*patches_[2], {}};
+    const std::size_t read_count = second_floor || crowded_cells ? 3 : 2;
+    if (read_count == 3)
+        reads_[2] = {second_floor ? peer_key : crowd_key, map::surface_patch_status::present, &*patches_[2], {}};
     for (std::size_t i = 0; i < read_count; ++i) {
         const auto digest = map::surface_patch_digest(*patches_[i]);
         REQUIRE(std::holds_alternative<khaoz::worlddata::digest256>(digest));
@@ -305,7 +339,7 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             records_.push_back({{record.id, patch->data().key}, {}});
     std::ranges::sort(
         records_, [](const auto& a, const auto& b) { return map::compare_record_ref(a.reference, b.reference) < 0; });
-    view.surfaces = std::span{surfaces_}.first(read_count);
+    view.surfaces = std::span{surfaces_}.first(second_floor ? 3 : 2);
     view.reads = std::span{reads_}.first(read_count);
     view.records = records_;
     view.witness.complete = true;

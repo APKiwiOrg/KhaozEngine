@@ -22,7 +22,7 @@ public sealed class MapSpacePreparationRefusalTests
         (int Seed, string Fault)[] cases = [
             (0, "incomplete"), (1, "present-opening"), (2, "missing-space"), (3, "missing-storey"),
             (6, "wrong-parent"), (9, "prism-precision"), (12, "pair-capacity"), (6, "null-instance"),
-            (1, "ceiling-unnamed-opening"), (1, "chain-vertical"), (2, "chain-twice"),
+            (1, "ceiling-unnamed-opening"), (1, "chain-vertical"), (2, "chain-twice"), (2, "crowded-then-bad"), (2, "bad-then-crowded"),
         ];
         var rows = new List<string> { "case\tseed\tstatus\trefusal" };
         // The real preparation names its source in the identity of each footprint. No asset is read.

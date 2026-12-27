@@ -6,22 +6,30 @@ using static KhaozEngine.Native.Interop.khaoz_status_code;
 namespace KhaozEngine.TileWorld;
 
 /// <summary>Owns the native counterpart of a mutable tile document.</summary>
-internal sealed unsafe class TileNativeWorld
+internal sealed unsafe partial class TileNativeWorld
 {
     private readonly TileWorldDocument _document;
     private readonly TileRowWriter _rows = new();
     private TileNativeWriter? _writer;
     private TileVersion? Newest { get; set; }
-    private bool _failNextHandover, _failAfterPrepare;
+    private bool _failNextHandover;
+    private PrepareFault _prepareFault;
+
+    private enum PrepareFault { None, ThrowAfterSuccess, LoseReply }
+    private enum NativeEnd { Unknown, Refused, Stale, Accepted }
 
     private TileNativeWorld(TileWorldDocument document) => _document = document;
 
     internal static TileNativeWorld Of(TileWorldDocument document) => document.Native ??= new(document);
 
-    internal TileVersion? Shown => null;
-
     /// <summary>Gets a hidden version of the current document for a question on the writing thread.</summary>
     internal TileVersion Ask(TileWorldCatalogs? catalogs = null)
+    {
+        ResetClosedOwner();
+        return AskCurrent(catalogs);
+    }
+
+    private TileVersion AskCurrent(TileWorldCatalogs? catalogs)
     {
         var writer = _writer ??= new TileNativeWriter();
         var previous = Newest;
@@ -61,7 +69,7 @@ internal sealed unsafe class TileNativeWorld
         khaoz_worldstore_lease_info lease = default;
         khaoz_tiles_refusal refusal = default;
         bool invoked = false;
-        bool knownEnd = false;
+        NativeEnd end = NativeEnd.Unknown;
         bool installed = false;
         try
         {
@@ -73,20 +81,26 @@ internal sealed unsafe class TileNativeWorld
             }
             else status = input.Prepare(writer.Token, &info, &lease, &refusal, ref invoked);
 
-            if ((status != (int)KHAOZ_OK || refusal.present != 0) && lease.lease == 0)
+            if (_prepareFault == PrepareFault.LoseReply && lease.lease != 0)
             {
-                knownEnd = true;
+                _prepareFault = PrepareFault.None;
+                khaoz_worldstore_release_lease(lease.lease);
+                lease = default;
+                info = default;
+                status = (int)KHAOZ_ERROR_INTERNAL;
+            }
+            if ((status != (int)KHAOZ_OK || !EmptyRefusal(refusal)) && lease.lease == 0)
+            {
                 var result = refusal;
                 refusal = default;
-                if (status == (int)KHAOZ_ERROR_OUT_OF_MEMORY && result.detail == 0) throw new OutOfMemoryException();
-                TileNativeRefusal.ThrowIfFailed(status, result);
+                ThrowNativeFailure((khaoz_status_code)status, result, ref end);
             }
-            if (_failAfterPrepare)
+            if (_prepareFault == PrepareFault.ThrowAfterSuccess)
             {
-                _failAfterPrepare = false;
+                _prepareFault = PrepareFault.None;
                 throw new InvalidOperationException("The outcome of the tile handover is unknown.");
             }
-            if (status != (int)KHAOZ_OK || refusal.present != 0 || refusal.detail != 0 || lease.lease == 0 ||
+            if (status != (int)KHAOZ_OK || !EmptyRefusal(refusal) || lease.lease == 0 ||
                 info.generation == 0 || info.generation != lease.generation || info.lineage == 0 ||
                 (previous is not null && info.lineage != previous.Lineage) || (image is null) != (info.binding == 0))
                 throw new InvalidOperationException("Native tiles returned an inconsistent version.");
@@ -108,23 +122,70 @@ internal sealed unsafe class TileNativeWorld
                 version.ReceiveLease(lease.lease);
                 version.Retire();
                 if (refusal.detail != 0) khaoz_tiles_release_refusal(refusal.detail);
-                if (invoked && !knownEnd) End();
+                if (invoked && end != NativeEnd.Refused) Abandon();
             }
         }
+    }
+
+    private static void ThrowNativeFailure(khaoz_status_code status, in khaoz_tiles_refusal refusal, ref NativeEnd end)
+    {
+        if (EmptyRefusal(refusal))
+        {
+            end = status switch
+            {
+                KHAOZ_ERROR_INVALID_ARGUMENT or KHAOZ_ERROR_UNSUPPORTED or KHAOZ_ERROR_OUT_OF_MEMORY => NativeEnd.Refused,
+                KHAOZ_ERROR_STALE_HANDLE => NativeEnd.Stale,
+                _ => NativeEnd.Unknown,
+            };
+            if (status == KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
+        }
+
+        try { TileNativeRefusal.ThrowIfFailed((int)status, refusal); }
+        catch (TileAdmissionException error) when (HasRefusalEnvelope(refusal))
+        {
+            end = error.Reason == khaoz_tiles_admission_reason.KHAOZ_TILES_STALE_BASE ? NativeEnd.Stale : NativeEnd.Refused;
+            throw;
+        }
+        catch (TileWorldException) when (HasRefusalEnvelope(refusal))
+        {
+            end = NativeEnd.Refused;
+            throw;
+        }
+        throw new InvalidOperationException("Native tiles returned a malformed refusal.");
+    }
+
+    private static bool EmptyRefusal(in khaoz_tiles_refusal refusal) => refusal is
+    {
+        present: 0, family: 0, has_reason: 0, reserved: 0, reason: 0, scalar_presence: 0,
+        rx: 0, rz: 0, plane: 0, reserved2: 0, object_id: 0, detail: 0,
+    };
+
+    private static bool HasRefusalEnvelope(in khaoz_tiles_refusal refusal) => refusal is { reserved: 0, reserved2: 0 } &&
+        (refusal.scalar_presence & ~(ulong)(khaoz_tiles_scalar_presence.KHAOZ_TILES_HAS_REGION |
+            khaoz_tiles_scalar_presence.KHAOZ_TILES_HAS_PLANE | khaoz_tiles_scalar_presence.KHAOZ_TILES_HAS_OBJECT_ID)) == 0;
+
+    private void ResetClosedOwner()
+    {
+        if (_writer?.IsClosed == true || Newest?.IsClosed == true || Shown?.IsClosed == true) End();
     }
 
     /// <summary>Closes the native document while letting existing holds finish their reads.</summary>
     internal void End()
     {
-        var version = Newest;
+        var newest = Newest;
+        var shown = Shown;
         Newest = null;
-        version?.Retire();
+        _shown = null;
+        newest?.Retire();
+        if (shown != newest) shown?.Retire();
         var writer = _writer;
         _writer = null;
         writer?.Dispose();
     }
 
     internal (long Count, int Regions) HandoversForTests { get; private set; }
+    internal ulong WriterForTests => _writer?.Token ?? 0;
     internal void FailNextHandoverForTests() => _failNextHandover = true;
-    internal void FailAfterPrepareForTests() => _failAfterPrepare = true;
+    internal void FailAfterPrepareForTests() => _prepareFault = PrepareFault.ThrowAfterSuccess;
+    internal void LosePrepareReplyForTests() => _prepareFault = PrepareFault.LoseReply;
 }

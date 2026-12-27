@@ -169,4 +169,28 @@ TEST_CASE("water boundary and first refusal rows match the managed trace") {
     compare("water-directed-answers.tsv", rows);
 }
 
+TEST_CASE("the retained media and bodies preserve authored order") {
+    constexpr std::string_view domain = R"({"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},
+        "heightUnitMetres":{"numerator":1,"denominator":2},"rowDirection":"PositiveZ","datum":"WorldY0"},
+        "rects":[],"rings":[]})";
+    const auto input =
+        std::string(R"({"formatVersion":9,"water":{"media":[{"key":"z","kind":"Water","wadeSpeedScale":1},
+            {"key":"a","kind":"Water","wadeSpeedScale":1}],"bodies":[
+            {"id":"z","surfaceY":1,"medium":"z","renderMaterial":"mat","covers":[],"domain":)")
+            .append(domain)
+            .append(R"(},{"id":"a","surfaceY":1,"medium":"a","renderMaterial":"mat","covers":[],"domain":)")
+            .append(domain)
+            .append("}]}}");
+    const auto result = read_map_root(input);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(result));
+    const auto* water = std::get<std::shared_ptr<const map_root>>(result)->water();
+    REQUIRE(water != nullptr);
+    REQUIRE(water->media().size() == 2);
+    REQUIRE(water->bodies().size() == 2);
+    CHECK(water->media()[0].key == "z");
+    CHECK(water->media()[1].key == "a");
+    CHECK(water->bodies()[0].id == "z");
+    CHECK(water->bodies()[1].id == "a");
+}
+
 TEST_SUITE_END();

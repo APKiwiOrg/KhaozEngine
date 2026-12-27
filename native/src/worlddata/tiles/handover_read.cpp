@@ -37,7 +37,7 @@ bool valid_region(const khaoz_tiles_region_blocks& row) noexcept {
         row.reserved || !valid_text(row.hash))
         return false;
     if (row.state == KHAOZ_TILES_REGION_LOADED)
-        return !row.hash.present && row.plane_count != 0 &&
+        return !row.hash.present &&
                row.plane_count <= static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()) &&
                valid_span(row.planes, row.plane_count);
     return !row.planes && !row.plane_count && !row.arrived && !row.objects && !row.markers &&
@@ -199,9 +199,14 @@ khaoz_status check_world(const version& base, const khaoz_tiles_handover& input,
                          refusal_detail& refusal) {
     const auto* geometry = tile_part<manifest>(base, geometry_kind);
     const auto planes = input.header ? input.header->plane_count : geometry->plane_count;
-    for (const auto& change : changes.regions)
-        if (change.body && !std::cmp_equal(change.body->planes.size(), planes))
-            return wrong_planes(change.coord, change.body->planes.size(), planes, refusal);
+    for (const auto& change : changes.regions) {
+        if (change.body) {
+            if (!std::cmp_equal(change.body->planes.size(), planes))
+                return wrong_planes(change.coord, change.body->planes.size(), planes, refusal);
+            if (change.body->planes.empty())
+                return KHAOZ_ERROR_INVALID_ARGUMENT;
+        }
+    }
     const auto loaded = tile_entries(base, region_kind);
     if (input.header && geometry && planes != geometry->plane_count) {
         for (const auto& entry : loaded) {

@@ -13,7 +13,7 @@ using namespace khaoz::worlddata::tiles;
 
 template <class Visit> void visit_input(const khaoz_tiles_handover* desc, const Visit& visit) noexcept {
     visit(output_range(desc));
-    if (!sized_descriptor(desc))
+    if (check_descriptor(desc) != KHAOZ_OK)
         return;
     visit(output_range(desc->header));
     if (valid_span(desc->header, 1)) {
@@ -27,7 +27,7 @@ template <class Visit> void visit_input(const khaoz_tiles_handover* desc, const 
     }
     for (const auto* part : {desc->foliage, desc->clearance, desc->index, desc->catalogs}) {
         visit(output_range(part));
-        if (sized_descriptor(part))
+        if (check_descriptor(part) == KHAOZ_OK)
             visit(output_range(part->bytes, part->count));
     }
     visit(output_range(desc->regions, desc->region_count));

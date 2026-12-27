@@ -4520,8 +4520,8 @@ Equal geometry, manifest, foliage, clearance, catalogs and region order keep the
 generation when its block shares match the base. The catalog block generation is the binding. A stale base names the
 newest version in the result. A refusal or an allocation failure leaves that version and all input tokens available for retry.
 
-`khaoz_tiles_copy_manifest` lists each known region by block key with its source hash and a clear loaded flag. For a
-handed-over version the known rows are followed by loaded regions in arrival order, with null hashes and set loaded flags.
+`khaoz_tiles_copy_manifest` lists each known region of a handed-over version by block key with its source hash and a clear
+loaded flag. Loaded regions follow in arrival order, with null hashes and set loaded flags.
 Legacy patches and original files keep the supplied manifest order and report loaded flags for those slots.
 
 `publish(checked)` refuses after another `prepare`, a waiting draft, an `abandon` or a newer publication, so nobody shows

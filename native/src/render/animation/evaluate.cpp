@@ -90,7 +90,12 @@ void compose(const skeleton_data& skeleton, std::span<const pose> locals, bool f
     for (size_t node = 0; node < locals.size(); ++node) {
         const matrix local = to_matrix(locals[node], fused);
         const int32_t parent = skeleton.parents[node];
-        world[node] = parent < 0 ? local : frame_multiply(local, world[static_cast<size_t>(parent)], fused);
+        if (parent < 0) {
+            world[node] = local;
+            continue;
+        }
+        const matrix& above = world[static_cast<size_t>(parent)];
+        world[node] = fused ? product<true>(local, above) : product<false>(local, above);
     }
     for (size_t joint = 0; joint < joints.size(); ++joint)
         joints[joint] = world[static_cast<size_t>(skeleton.joints[joint])];

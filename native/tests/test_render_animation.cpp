@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -114,6 +115,31 @@ struct player_call {
         return khaoz_animation_step_batch(&values, refusal);
     }
 };
+
+// Values that separate one order or one form of a floating point operation from another.
+struct special_values {
+    using limits = std::numeric_limits<float>;
+    std::array<float, 16> values{
+        0.0F,   -0.0F,   1.0F,  -1.0F,  0.5F,          -0.70710677F,       limits::denorm_min(), -limits::denorm_min(),
+        1e-30F, -1e-30F, 1e30F, -1e30F, limits::max(), limits::infinity(), -limits::infinity(),  limits::quiet_NaN()};
+    std::uint32_t state{20261228U};
+
+    [[nodiscard]] std::uint32_t count() const { return static_cast<std::uint32_t>(values.size()); }
+
+    float pick(std::uint32_t choices) {
+        state = state * 1664525U + 1013904223U;
+        return values[(state >> 16U) % choices];
+    }
+};
+
+// Equal bits, or a NaN on both sides: which of two NaN payloads wins is the compiler's choice of operand order.
+template <class Lanes> bool same(const Lanes& got, const Lanes& want) {
+    for (std::size_t lane = 0; lane < got.size(); ++lane)
+        if (std::memcmp(&got[lane], &want[lane], sizeof(float)) != 0 &&
+            !(std::isnan(got[lane]) && std::isnan(want[lane])))
+            return false;
+    return true;
+}
 
 } // namespace
 
@@ -267,40 +293,69 @@ TEST_SUITE("RenderAnimation") {
     // The written-out joint matrix has to carry every bit of the two full products, the sign of a zero included.
     TEST_CASE("TheWrittenOutJointMatrixHasTheBitsOfTheFullProducts") {
         using namespace khaoz::render::animation;
-        using limits = std::numeric_limits<float>;
-        const std::array<float, 16> special{0.0F,
-                                            -0.0F,
-                                            1.0F,
-                                            -1.0F,
-                                            0.5F,
-                                            -0.70710677F,
-                                            limits::denorm_min(),
-                                            -limits::denorm_min(),
-                                            1e-30F,
-                                            -1e-30F,
-                                            1e30F,
-                                            -1e30F,
-                                            limits::max(),
-                                            limits::infinity(),
-                                            -limits::infinity(),
-                                            limits::quiet_NaN()};
-        std::uint32_t state = 20261228U;
-        const auto pick = [&state, &special](std::uint32_t choices) {
-            state = state * 1664525U + 1013904223U;
-            return special[(state >> 16U) % choices];
-        };
+        special_values values;
         int different = 0;
         for (int draw = 0; draw < 200000; ++draw) {
             // Every third draw keeps to finite values, so that most of them take the written-out form.
-            const std::uint32_t choices = draw % 3 == 0 ? 6U : (draw % 3 == 1 ? 12U : 16U);
-            const pose local{{pick(choices), pick(choices), pick(choices)},
-                             {pick(choices), pick(choices), pick(choices), pick(choices)},
-                             {pick(choices), pick(choices), pick(choices)}};
+            const std::uint32_t choices = draw % 3 == 0 ? 6U : (draw % 3 == 1 ? 12U : values.count());
+            const pose local{{values.pick(choices), values.pick(choices), values.pick(choices)},
+                             {values.pick(choices), values.pick(choices), values.pick(choices), values.pick(choices)},
+                             {values.pick(choices), values.pick(choices), values.pick(choices)}};
             for (const bool fused : {false, true}) {
                 const matrix written = to_matrix(local, fused);
                 const matrix full = to_matrix_by_products(local, fused);
                 different += std::memcmp(written.data(), full.data(), sizeof(matrix)) != 0 ? 1 : 0;
             }
+        }
+        CHECK(different == 0);
+    }
+
+    // Four lanes at once have to carry the bits of the scalar operations they stand for, in both fused forms.
+    TEST_CASE("TheLanesHaveTheBitsOfTheScalarOperations") {
+        using namespace khaoz::render::animation;
+        special_values values;
+        int different = 0;
+        for (int draw = 0; draw < 100000; ++draw) {
+            const std::uint32_t choices = draw % 2 == 0 ? 12U : values.count();
+            matrix left{};
+            matrix right{};
+            for (std::size_t element = 0; element < left.size(); ++element) {
+                left[element] = values.pick(choices);
+                right[element] = values.pick(choices);
+            }
+            different += same(product<false>(left, right), khaoz::render::frame_multiply(left, right, false)) ? 0 : 1;
+            different += same(product<true>(left, right), khaoz::render::frame_multiply(left, right, true)) ? 0 : 1;
+
+            const khaoz::render::frame_vec3 from{left[0], left[1], left[2]};
+            const khaoz::render::frame_vec3 to{right[0], right[1], right[2]};
+            for (const bool fused : {false, true}) {
+                const khaoz::render::frame_vec3 got = lerp(from, to, left[3], fused);
+                khaoz::render::frame_vec3 want{};
+                for (std::size_t lane = 0; lane < want.size(); ++lane)
+                    want[lane] =
+                        khaoz::render::frame_multiply_add(from[lane], 1.0F - left[3], to[lane] * left[3], fused);
+                different += same(got, want) ? 0 : 1;
+            }
+
+            const quaternion a{left[4], left[5], left[6], left[7]};
+            const quaternion b{right[4], right[5], right[6], right[7]};
+            const std::array<float, 4> product_of_two{
+                b[3] * a[0] * 1.0F + b[0] * a[3], b[2] * a[0] * -1.0F + b[1] * a[3], b[1] * a[0] * 1.0F + b[2] * a[3],
+                b[0] * a[0] * -1.0F + b[3] * a[3]};
+            const std::array<float, 4> second{b[2], b[3], b[0], b[1]};
+            const std::array<float, 4> third{b[1], b[0], b[3], b[2]};
+            const std::array<float, 4> second_signs{1.0F, 1.0F, -1.0F, -1.0F};
+            const std::array<float, 4> third_signs{-1.0F, 1.0F, 1.0F, -1.0F};
+            quaternion want_product{};
+            for (std::size_t lane = 0; lane < want_product.size(); ++lane) {
+                const float two = (second[lane] * a[1]) * second_signs[lane] + product_of_two[lane];
+                want_product[lane] = (third[lane] * a[2]) * third_signs[lane] + two;
+            }
+            different += same(multiply(a, b), want_product) ? 0 : 1;
+
+            const float length = std::sqrt((a[0] * a[0] + a[1] * a[1]) + (a[2] * a[2] + a[3] * a[3]));
+            const quaternion want_unit{a[0] / length, a[1] / length, a[2] / length, a[3] / length};
+            different += same(normalize(a), want_unit) ? 0 : 1;
         }
         CHECK(different == 0);
     }

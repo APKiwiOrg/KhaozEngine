@@ -222,7 +222,7 @@ if(BUILD_TESTING)
     target_include_directories(khaoz_render_animation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_render_animation_tests PRIVATE
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
-    khaoz_add_doctest(render.Cpu.Animation 6 TARGET khaoz_render_animation_tests --test-suite=RenderAnimation)
+    khaoz_add_doctest(render.Cpu.Animation 7 TARGET khaoz_render_animation_tests --test-suite=RenderAnimation)
 
     khaoz_add_doctest(render.Cpu.RecordingSlots 2 --test-suite=RenderRecordingSlots)
     khaoz_add_doctest(render.Cpu.OutputLayout 2 --test-suite=RenderOutputLayout)

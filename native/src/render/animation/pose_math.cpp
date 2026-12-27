@@ -11,25 +11,45 @@ namespace khaoz::render::animation {
 namespace {
 
 // Vector128.Dot adds the low pair and the high pair.
-float dot4(quaternion a, quaternion b) noexcept { return (a[0] * b[0] + a[1] * b[1]) + (a[2] * b[2] + a[3] * b[3]); }
+float dot4(const quaternion& a, const quaternion& b) noexcept {
+    return lanes::dot(lanes::load(a.data()), lanes::load(b.data()));
+}
+
+quaternion stored(lanes::four value) noexcept {
+    quaternion result{};
+    lanes::store(result.data(), value);
+    return result;
+}
+
+// b * a.w, then three shuffled rows of b, each scaled by a lane of a, given its signs and added in turn.
+constexpr quaternion signs_x{1.0F, -1.0F, 1.0F, -1.0F};
+constexpr quaternion signs_y{1.0F, 1.0F, -1.0F, -1.0F};
+constexpr quaternion signs_z{-1.0F, 1.0F, 1.0F, -1.0F};
+
+template <bool Fused> frame_vec3 lerped(const frame_vec3& from, const frame_vec3& to, float amount) noexcept {
+    const lanes::four scaled = lanes::mul(lanes::load3(to.data()), lanes::splat(amount));
+    frame_vec3 result{};
+    lanes::store3(result.data(),
+                  lanes::multiply_add<Fused>(lanes::load3(from.data()), lanes::splat(1.0F - amount), scaled));
+    return result;
+}
 
 } // namespace
 
 quaternion normalize(quaternion value) noexcept {
-    const float length = std::sqrt(dot4(value, value));
-    return {value[0] / length, value[1] / length, value[2] / length, value[3] / length};
+    const lanes::four lanes_of_value = lanes::load(value.data());
+    const float length = std::sqrt(lanes::dot(lanes_of_value, lanes_of_value));
+    return stored(lanes::div(lanes_of_value, lanes::splat(length)));
 }
 
 quaternion multiply(quaternion a, quaternion b) noexcept {
-    quaternion result{b[0] * a[3], b[1] * a[3], b[2] * a[3], b[3] * a[3]};
-    const auto add_row = [&result](quaternion row, float factor, quaternion sign) noexcept {
-        for (std::size_t lane = 0; lane < result.size(); ++lane)
-            result[lane] = (row[lane] * factor) * sign[lane] + result[lane];
-    };
-    add_row({b[3], b[2], b[1], b[0]}, a[0], {1.0F, -1.0F, 1.0F, -1.0F});
-    add_row({b[2], b[3], b[0], b[1]}, a[1], {1.0F, 1.0F, -1.0F, -1.0F});
-    add_row({b[1], b[0], b[3], b[2]}, a[2], {-1.0F, 1.0F, 1.0F, -1.0F});
-    return result;
+    using namespace lanes;
+    const four rows = load(b.data());
+    four result = mul(rows, splat(a[3]));
+    result = lanes::add(mul(mul(reversed(rows), splat(a[0])), load(signs_x.data())), result);
+    result = lanes::add(mul(mul(halves_swapped(rows), splat(a[1])), load(signs_y.data())), result);
+    result = lanes::add(mul(mul(pairs_swapped(rows), splat(a[2])), load(signs_z.data())), result);
+    return stored(result);
 }
 
 quaternion inverse(quaternion value) noexcept {
@@ -60,18 +80,12 @@ quaternion slerp(quaternion from, quaternion to, float amount) noexcept {
         second = cr_sinf(amount * omega) * inverse_sin * sign;
     }
 
-    quaternion result{};
-    for (std::size_t lane = 0; lane < result.size(); ++lane)
-        result[lane] = from[lane] * first + to[lane] * second;
-    return result;
+    return stored(lanes::add(lanes::mul(lanes::load(from.data()), lanes::splat(first)),
+                             lanes::mul(lanes::load(to.data()), lanes::splat(second))));
 }
 
 frame_vec3 lerp(frame_vec3 from, frame_vec3 to, float amount, bool fused) noexcept {
-    const float keep = 1.0F - amount;
-    frame_vec3 result{};
-    for (std::size_t lane = 0; lane < result.size(); ++lane)
-        result[lane] = frame_multiply_add(from[lane], keep, to[lane] * amount, fused);
-    return result;
+    return fused ? lerped<true>(from, to, amount) : lerped<false>(from, to, amount);
 }
 
 pose blend(const pose& from, const pose& to, float amount, bool fused) noexcept {

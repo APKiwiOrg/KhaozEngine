@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Native;
 using static KhaozEngine.Tests.WorldData.Tiles.Oracle.CoverSampleOracle;
 
 namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
@@ -155,7 +156,21 @@ internal static class CoverBatchOracle
             normal.X, normal.Y, normal.Z, 0f,
             forward.X, forward.Y, forward.Z, 0f,
             0f, 0f, 0f, 1f);
-        return Matrix4x4.CreateScale(plant.Scale) * Matrix4x4.CreateRotationY(plant.Yaw) * alignment *
-               Matrix4x4.CreateTranslation(plant.Position);
+        float sin = PortableMath.Sin(plant.Yaw), cos = PortableMath.Cos(plant.Yaw);
+        var turn = new Matrix4x4(cos, 0f, -sin, 0f, 0f, 1f, 0f, 0f, sin, 0f, cos, 0f, 0f, 0f, 0f, 1f);
+        return Fused(Fused(Fused(Matrix4x4.CreateScale(plant.Scale), turn), alignment), Matrix4x4.CreateTranslation(plant.Position));
+    }
+
+    private static Matrix4x4 Fused(Matrix4x4 left, Matrix4x4 right)
+    {
+        Matrix4x4 product = default;
+        for (int row = 0; row < 4; row++)
+            for (int column = 0; column < 4; column++)
+            {
+                float sum = right[0, column] * left[row, 0];
+                for (int term = 1; term < 4; term++) sum = MathF.FusedMultiplyAdd(right[term, column], left[row, term], sum);
+                product[row, column] = sum;
+            }
+        return product;
     }
 }

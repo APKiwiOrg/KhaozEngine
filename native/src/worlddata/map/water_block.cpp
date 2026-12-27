@@ -82,9 +82,6 @@ water_body body(const fp::FpScope& scope, const json_value& value, std::string_v
 } // namespace
 
 std::unique_ptr<const root_block> read_water(const json_value& value, std::string_view path) {
-    // JsonNode copies the water value before System.Text.Json invokes its converter.
-    if (!value.has_readable_text())
-        reject(refusal(refusal_reason::schema_malformed));
     try {
         const fields members(value, std::array<std::string_view, 2>{"media", "bodies"}, "$");
         auto result = std::unique_ptr<water_block>(new water_block);

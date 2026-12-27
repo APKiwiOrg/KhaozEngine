@@ -234,3 +234,9 @@ patchLargeEscaped	document	{@HEAD@,"surfacePatches":[{"key":{"surfaceId":"a","sl
 customFeature	custom	{"formatVersion":9,"id":"m","bounds":{"minX":0,"minZ":0,"maxX":64,"maxZ":64},"terrain":{"features":[{"type":"custom","size":2,"label":"b","name":"n"}]}}
 customUnlisted	custom	{"formatVersion":9,"id":"m","bounds":{"minX":0,"minZ":0,"maxX":64,"maxZ":64},"terrain":{"features":[{"type":"other"}]}}
 customLake	custom	{"formatVersion":9,"id":"m","bounds":{"minX":0,"minZ":0,"maxX":64,"maxZ":64},"terrain":{"features":[{"type":"lake"}]}}
+wrongKindBeforeText	document	{@HEAD@,"water":1,"displayName":"\ud800"}
+textBeforeWrongKind	document	{@HEAD@,"displayName":"\ud800","water":1}
+wrongKindBeforeTextManifest	manifest	{@HEAD@,"supportRecipe":true,"displayName":"\ud800"}
+textBeforeWrongKindManifest	manifest	{@HEAD@,"displayName":"\ud800","supportRecipe":true}
+foliageTextManifest	manifest	{@HEAD@,"foliage":{"layers":"\ud800"}}
+removedTextManifest	manifest	{@HEAD@,"$schema":"\ud800","schemeVersion":"\ud800","sculptCellSize":"\ud800"}

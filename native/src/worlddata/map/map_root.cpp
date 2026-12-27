@@ -57,6 +57,18 @@ bool manifest_only(std::string_view name) {
     return std::ranges::any_of(removed, [&](std::string_view entry) { return same_member_name(entry, name); });
 }
 
+// C#'s serializer writes what is left of the root before its first converter reads a value, and it refuses text
+// that no string can hold. A manifest's foliage leaves the root too, but C# writes it out on its own first.
+void require_readable_rest(const json_value& root, bool manifest) {
+    root.for_each_member([&](const raw_text& raw, const json_value& value) {
+        const auto name = readable_text(raw);
+        const bool unwritten = manifest ? manifest_only(name) && !same_member_name(name, "foliage")
+                                        : same_member_name(name, "surfacePatches");
+        if (!unwritten && !value.has_readable_text())
+            refuse_unreadable();
+    });
+}
+
 void read_block(const root_block_slot& slot, const json_value& value, std::string_view name, digest_source& source) {
     if (slot.read == nullptr)
         source.missing_block = true;
@@ -119,15 +131,18 @@ struct root_reader {
         manifest_index index;
         if (manifest) {
             index = read_manifest_index(root, document_fp);
+        } else {
+            result->patches_ = read_embedded_patches(member_named(root, "surfacePatches"));
+            source.patches = result->patches_;
+        }
+        require_readable_rest(root, manifest);
+        if (manifest) {
             // C# reads the stored form of the foliage here, before the values of the document.
             root.for_each_member([&](const raw_text& raw, const json_value& value) {
                 const auto name = readable_text(raw);
                 if (same_member_name(name, "foliage"))
                     read_block(*slot_named("foliage"), value, name, source);
             });
-        } else {
-            result->patches_ = read_embedded_patches(member_named(root, "surfacePatches"));
-            source.patches = result->patches_;
         }
         read_values(root, manifest, reading, source);
 

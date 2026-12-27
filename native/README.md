@@ -3300,7 +3300,10 @@ no tree of the file, and no exception leaves it. It refuses in C#'s order:
 4. The format version. An older map is refused as a missing migration, since the migrations are C#'s.
 5. The schema, for unknown, missing and null members.
 6. In a whole map the embedded patches, within 256 patches and 8,388,608 bytes.
-7. Values of the wrong type or range, in the order of the file.
+7. Text that no `string` can hold, anywhere in what is left to read, without a path. C#'s serializer writes the
+   rest of the root before its first converter runs. The members that a manifest keeps apart and the embedded
+   patches are no part of that rest.
+8. Values of the wrong type or range, in the order of the file.
 
 It does not make C#'s check of the whole document. A root that only that check refuses is read.
 

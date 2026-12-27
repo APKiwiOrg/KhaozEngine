@@ -225,10 +225,10 @@ Engine-owned sessions reconcile their append-only reservations by count and the 
 after the initial snapshot. Custom producers retain full snapshot validation.
 
 An engine session hands the semantic digest along with the copy it makes, so the intake does not hash it
-again. A resident or effective source hashes each patch it holds once, and a stored source hashes each
-payload it reads from disk. The digest is kept beside the patch object by its owner, never in the patch,
-so a changed copy is hashed for itself. A payload from any other session, a wrapper around an engine
-session included, is hashed when it is taken in.
+again. Reads from a resident or effective source reuse the patch digest after capture, and a stored source
+hashes each payload it reads from disk. The owner keeps the digest beside the patch object, so a changed
+copy is hashed for itself. Intake hashes payloads from other sessions, including wrappers around engine
+sessions.
 
 Acquired fact admission uses `SchemaValueRequired` for missing surface metadata, frame, patch, key
 identity or empty range, and `SchemaEnumUnsupported` for undefined role, presence or patch status.

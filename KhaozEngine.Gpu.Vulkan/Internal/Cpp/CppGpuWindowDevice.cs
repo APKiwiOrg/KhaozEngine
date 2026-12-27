@@ -14,7 +14,7 @@ internal sealed unsafe class CppGpuWindowDevice : CppGpuDevice, IGpuSwapchainCap
     internal const string PresentFenceWarning = "Vulkan swapchain maintenance is unavailable. Present retirement uses "
         + "best-effort present queue idle, which cannot guarantee presentation engine completion.";
 
-    static readonly ILogger LogSink = Log.For<CppGpuWindowDevice>();
+    internal static readonly ILogger LogSink = Log.For<CppGpuWindowDevice>();
 
     internal CppGpuWindowDevice(ulong handle, CppValidationDelivery? validation,
         GpuPipelineDiagnosticRequest diagnostics, VulkanValidationMode validationMode, string? pipelineCache)

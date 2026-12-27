@@ -29,7 +29,7 @@ internal sealed class PostTraceRig : IDisposable
         _texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(1920, 1080,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         _target = device.Factory.CreateFramebuffer(null, _texture);
-        Scene = new Scene3D(device, _target.Outputs);
+        Scene = new Scene3D(device, _target.Outputs, renderer: RendererKind.Managed);
         _recipe.ResetBlock(Scene);
         Scene.TemporalResolveEntryForTests = mode == "split" ? TemporalResolveEntry.Split : TemporalResolveEntry.Fused;
         if (_recipe.UiScene is { } ui)

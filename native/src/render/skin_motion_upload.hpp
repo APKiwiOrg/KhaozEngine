@@ -13,7 +13,7 @@ namespace khaoz::render {
 class skin_motion_upload final : public recording_pass {
   public:
     explicit skin_motion_upload(const p1_frame_upload& frame)
-        : recording_pass(recording_slot::frame_begin), frame_(frame) {}
+        : recording_pass(recording_slot::frame_begin, timing_group::model), frame_(frame) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

@@ -17,6 +17,13 @@ public sealed partial class MapFoliageResource
     }
     internal static MapFoliageResource FromResident(MapSubmissionAnchor anchor, IGroundCoverInstanceSource source,
         IReadOnlyList<MapFoliageModelBinding> models) => new(anchor, source, models);
+    MapFoliageResource(MapFoliageResource payload, MapFoliageModelBinding[] models)
+    {
+        Anchor = payload.Anchor; TransformSpace = payload.TransformSpace;
+        _source = payload._source; _transforms = payload._transforms; _ranks = payload._ranks; _indices = payload._indices;
+        Models = Array.AsReadOnly(models); _resident = true;
+    }
+    internal MapFoliageResource WithModels(MapFoliageModelBinding[] models) => new(this, models);
     internal void MarkResident() => _resident = true;
     void RequireLive() => ObjectDisposedException.ThrowIf(_released, this);
     void ValidateRows()

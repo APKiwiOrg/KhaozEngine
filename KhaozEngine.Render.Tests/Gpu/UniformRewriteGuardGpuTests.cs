@@ -68,7 +68,7 @@ namespace KhaozEngine.Tests.Gpu
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(tracker, finalFB.Outputs);
+            using var scene = new Scene3D(tracker, finalFB.Outputs, renderer: RendererKind.Managed);
             scene.Camera.Frame(new Vector3(0f, 0.5f, 0f), new Vector3(7f, 5f, 7f));
 
             MeshHandle floor = scene.LoadMesh(MeshPrimitives.Tile(12f, 0.1f));

@@ -186,7 +186,7 @@ public sealed class InteriorCutShadowTests
             _texture = Device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
                 128, 96, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
             _target = Device.Factory.CreateFramebuffer(null, _texture);
-            Scene = new Scene3D(Device, _target.Outputs);
+            Scene = new Scene3D(Device, _target.Outputs, renderer: RendererKind.Managed);
             Scene.Post.Starfield = false;
             Scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
             Scene.Post.Quality.Shadows.PointShadows.FaceResolution = 64;

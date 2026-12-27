@@ -205,6 +205,9 @@ def check_pr_physics_routes():
             label = name.group(1).strip("'\"") if name else job
             display = f'GPU / {label}'
             assert display in skips, f'dispatch-only GPU job {job} skips every full PR run'
+        elif condition and re.search(r"needs\.legs\.outputs\.\w+ != '\[\]'", condition.group(1)):
+            display = 'GPU / ' + re.search(r'^    name: (.*)$', body, re.M).group(1)
+            assert display in planner['full_non_test_skips']('pull_request'), f'GPU job {job} skips when its plan is empty'
 
     for workflow in ('desktop-packed-qualification.yml', 'gpu-packed-cell.yml', 'showcase-packed-win-x64.yml',
                      'vulkan-headless-qualification.yml', 'windows-packed-vulkan-goldens.yml'):
@@ -351,7 +354,7 @@ def check_tooling_and_census_routes(matcher, rules):
         '      - uses: actions/setup-dotnet', 1)[0]
     command = re.compile(r'^          ((?:sh|python3) scripts/tests/\S+\.test\.(?:sh|py))$', re.M)
     expected = command.findall(legacy)
-    assert len(expected) == 18, 'Expected eighteen legacy tooling registrations'
+    assert len(expected) == 20, 'Expected twenty legacy tooling registrations'
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     stage = workflow.partition("      - name: 'Test: tooling'\n")[2].split('\n      - ', 1)[0]
     problems = []
@@ -363,7 +366,7 @@ def check_tooling_and_census_routes(matcher, rules):
     assert 'python3 -B scripts/tests/packed-gpu-gate.test.py' in stage
     assert 'python3 -B scripts/tests/packed-gpu-gate-roster.test.py' in stage
     if command.findall(stage) != expected:
-        problems.append('Test: tooling must execute the eighteen legacy fixture commands in order')
+        problems.append('Test: tooling must execute the twenty legacy fixture commands in order')
 
     for path in (
         'scripts/ci-prior-gate.sh', 'scripts/hooks/file-change-guard.pl', '.githooks/pre-push',
@@ -531,7 +534,7 @@ def workflow_job(workflow, job):
 
 def check_carried_skips(finish, needs, scratch):
     """A reused group or unrelated label removal accepts every needed skip but Scope and the extras, new jobs too."""
-    step = finish.split('        id: carried-skips\n', 1)[1].split('\n      - uses: ', 1)[0]
+    step = finish.split('        id: carried-skips\n', 1)[1].split('\n      - ', 1)[0]
     script = step.split('        run: ', 1)[1]
     gate = ' '.join(step.split('        if: >-\n', 1)[1].split('\n        env:', 1)[0].split())
     allow = finish.split('          allow-skipped: >-\n', 1)[1].split('\n          allow-skipped-always:', 1)[0]

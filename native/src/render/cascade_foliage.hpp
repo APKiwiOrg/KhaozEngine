@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <vector>
 
 namespace khaoz::render {
@@ -58,6 +59,7 @@ class cascade_foliage {
     // pipeline.
     std::array<program, 4> programs_{};
     std::vector<khaoz_render_foliage_call> calls_;
+    std::map<uint64_t, gfx::owned_handle<gfx::object_kind::resource_set>> cutouts_;
     bool casts_{};
     bool holds_{}; // The atlas shows plants.
 };

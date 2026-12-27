@@ -207,8 +207,8 @@ namespace KhaozEngine.Render3D.Rendering
             return previous;
         }
 
-        static int NormalizeResolution(int resolution) => Math.Max(MinResolution, resolution);
-        static int NormalizeCascadeCount(int cascadeCount) => Math.Clamp(cascadeCount, 1, MaxCascades);
+        internal static int NormalizeResolution(int resolution) => Math.Max(MinResolution, resolution);
+        internal static int NormalizeCascadeCount(int cascadeCount) => Math.Clamp(cascadeCount, 1, MaxCascades);
 
         IGpuPipeline BuildSkinnedPipeline(IGpuResourceFactory f, GpuOutputDescription outputs, bool dissolve = false,
             bool invertedDissolve = false)

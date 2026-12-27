@@ -117,11 +117,25 @@ public sealed class WaterCausticsGpuTests(WaterCausticsScenes scenes, ITestOutpu
         var whole = new WaterCausticsCase();
         scenes.Capture(whole);
         CausticMapReadback one = scenes.ReadMap();
+        float[] oneField = scenes.ReadField();
         WaterCausticsImage split = scenes.Capture(whole with { Layout = WaterCausticsLayout.Split });
         CausticMapReadback two = scenes.ReadMap();
+        ReportFieldDifference(oneField, scenes.ReadField(), one.Window);
+        scenes.Capture(whole);
+        CausticMapReadback onWiderAtlas = scenes.ReadMap();
         Assert.Equal((2, 1), (split.Diagnostics.DrawnPlanes, split.Diagnostics.Layers));
         // The second body can grow the atlas, so the comparison walks layer 0 of each readback.
         Assert.Equal(one.Window, two.Window);
+        double worst = MapDifference(one, two, "one against two");
+        // The atlas never shrinks, so these two tell a difference of the cut from one of the atlas width.
+        MapDifference(one, onWiderAtlas, "one again on the later atlas");
+        MapDifference(onWiderAtlas, two, "one against two on one atlas");
+        Assert.True(worst <= 1d / 64d, $"Cutting the water in two changed the map by {worst:F6}.");
+    }
+
+    double MapDifference(CausticMapReadback one, CausticMapReadback two, string pair)
+    {
+        output.WriteLine($"{pair}, atlas {one.Width} and {two.Width} texels wide");
         double worst = 0d;
         for (int slice = 0; slice < 4; slice++)
         {
@@ -139,7 +153,34 @@ public sealed class WaterCausticsGpuTests(WaterCausticsScenes scenes, ITestOutpu
             output.WriteLine($"slice {slice}: max map difference={sliceWorst:F6} at ({wx:F4}, {wz:F4}) m, one={one.Slice(0, column, row, slice):F4}, two={two.Slice(0, column, row, slice):F4}, texels over 1/64={over}");
             worst = Math.Max(worst, sliceWorst);
         }
-        Assert.True(worst <= 1d / 64d, $"Cutting the water in two changed the map by {worst:F6}.");
+        return worst;
+    }
+
+    // The map lands triangles between this field's texels, so a difference in the map can start here.
+    void ReportFieldDifference(float[] one, float[] two, WaterSurfaceWindow window)
+    {
+        const int cells = WaterSurfaceWindow.Cells;
+        int oneWidth = one.Length / 4 / cells, twoWidth = two.Length / 4 / cells, compared = 0, differing = 0, worstSteps = 0;
+        string worst = "none";
+        for (int row = 0; row < cells; row++)
+            for (int column = 0; column < cells; column++)
+            {
+                float x = window.MinX + column * WaterSurfaceWindow.CellMetres;
+                float z = window.MinZ + row * WaterSurfaceWindow.CellMetres;
+                if (MathF.Max(MathF.Abs(x), MathF.Abs(z)) > WaterCausticsScenes.WaterHalf) continue;
+                for (int channel = 0; channel < 4; channel++)
+                {
+                    float a = one[(row * oneWidth + column) * 4 + channel], b = two[(row * twoWidth + column) * 4 + channel];
+                    compared++;
+                    if (a.Equals(b)) continue;
+                    differing++;
+                    int steps = TemporalHistoryDifference.HalfSteps(a, b);
+                    if (steps <= worstSteps) continue;
+                    worstSteps = steps;
+                    worst = $"({x:F4}, {z:F4}) m channel {channel}, one={a:R}, two={b:R}";
+                }
+            }
+        output.WriteLine($"surface field: {differing} of {compared} values differ, worst {worstSteps} half steps at {worst}");
     }
 
     /// <summary>The same adjacent-row measure as M2's waterline fact, on a bank whose bands reach the waterline.</summary>

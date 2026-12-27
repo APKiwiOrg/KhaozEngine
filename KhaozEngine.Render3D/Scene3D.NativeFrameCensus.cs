@@ -72,7 +72,7 @@ public sealed partial class Scene3D
     void AddGeometryFeatures(ref NativeFrameFeatures features)
     {
         AddSkinnedFeatures(ref features);
-        features.AddWhen(HasLiveCoverage(), Coverage);
+        features.AddWhen(_nativeRenderer is null && HasLiveCoverage(), Coverage);
         AddFoliageFeatures(ref features);
         features.AddWhen(_viewInteriorCut is not null, NativeRendererFeature.InteriorCut);
 
@@ -89,7 +89,7 @@ public sealed partial class Scene3D
             features.AddWhen(mesh.SplatMaterial >= 0, Splat);
             features.AddWhen(mesh.SplatMaterial >= 0, Terrain);
             features.AddWhen(mesh.TileGroundMaterial >= 0, TileGround);
-            features.AddWhen(UsesExtendedMaterial(in resource, mesh.MaterialSet), MaterialMaps);
+            features.AddWhen(mesh.ExtendedMaterial, MaterialMaps);
         }
     }
 
@@ -107,7 +107,7 @@ public sealed partial class Scene3D
             var resource = NativeResource(instance.Mesh);
             features.AddResourceGap(resource.Gap);
             features.AddWhen(instance.Dissolving, Dissolve);
-            features.AddWhen(UsesExtendedMaterial(in resource, mesh.MaterialSet), MaterialMaps);
+            features.AddWhen(mesh.ExtendedMaterial, MaterialMaps);
         }
     }
 
@@ -135,22 +135,20 @@ public sealed partial class Scene3D
         foreach (var surface in _boundedWater) features.AddResourceGap(NativeResource(surface.Mesh).Gap);
         features.AddWhen(_particleSprites.Count > 0, Particles);
         features.AddWhen(_distortionSprites.Count > 0, Distortion);
-        features.AddWhen(_billboardAdditive.Count > 0 || _billboardAlphaItems.Count > 0, DisplayBillboards);
+        features.AddWhen(_billboardAdditiveItems.Count > 0 || _billboardAlphaItems.Count > 0, DisplayBillboards);
         features.AddWhen(_texBillboardItems.Count > 0, TexturedBillboards);
         features.AddWhen(_beamItems.Count > 0, Beams);
         features.AddWhen(_trailItems.Count > 0, Trails);
-        features.AddWhen(HasLiveOverlayMeshes(), OverlayMeshes);
+        foreach (var draw in _overlayMeshDraws)
+        {
+            if (!HasLiveMesh(draw.Mesh)) continue;
+            features.Add(OverlayMeshes);
+            features.AddResourceGap(NativeResource(draw.Mesh).Gap);
+        }
         AddHighlightFeatures(ref features);
         features.AddWhen(_fillVerts.Count > 0, DisplayFills);
         features.AddWhen(_depthLineVerts.Count > 0, DepthLines);
         features.AddWhen(_packetTransition is { active: not 0 }, NativeRendererFeature.Transition);
-    }
-
-    bool HasLiveOverlayMeshes()
-    {
-        foreach (var draw in _overlayMeshDraws)
-            if (HasLiveMesh(draw.Mesh)) return true;
-        return false;
     }
 
     void AddHighlightFeatures(ref NativeFrameFeatures features)

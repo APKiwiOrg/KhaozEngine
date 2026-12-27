@@ -118,11 +118,10 @@ public sealed class MetalCandidateRefusalTests
         commands.End();
     }
 
-    [MetalCandidateFact]
+    [MetalTimestampFact]
     public void TimestampTailRefusalsLeaveTheRecordingAdmitted()
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
-        if (!device.Capabilities.SupportsTimestamps) return;
         using var pool = device.Factory.CreateTimestampPool(2);
         using var unused = device.Factory.CreateTimestampPool(2);
         using var commands = device.Factory.CreateCommandList();
@@ -153,12 +152,11 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(fence, new ulong[2], out _));
     }
 
-    [MetalCandidateFact]
+    [MetalTimestampFact]
     public void TimestampOwnershipRefusalsNameTheirContextAndOwners()
     {
         using var device = MetalTestProvider.CreateHeadless();
         using var other = MetalTestProvider.CreateHeadless();
-        if (!device.Capabilities.SupportsTimestamps) return;
         var owners = (Assert.IsType<CppMetalDevice>(device).Identity, Assert.IsType<CppMetalDevice>(other).Identity);
 
         using var commands = device.Factory.CreateCommandList();
@@ -535,6 +533,27 @@ public sealed class MetalCandidateRefusalTests
 sealed class MetalCandidateFactAttribute : FactAttribute
 {
     public MetalCandidateFactAttribute() => Skip = MetalCandidateRefusalTests.SkipReason();
+}
+
+sealed class MetalTimestampFactAttribute : FactAttribute
+{
+    static readonly Lazy<bool> Unsupported = new(() =>
+    {
+        using var unobserved = MetalDeviceObservation.Use(null);
+        try
+        {
+            using var device = MetalTestProvider.CreateHeadless();
+            return !device.Capabilities.SupportsTimestamps;
+        }
+        catch (Exception)
+        {
+            return false; // A broken device fails in the test, never as a skip.
+        }
+    });
+
+    public MetalTimestampFactAttribute()
+        => Skip = MetalCandidateRefusalTests.SkipReason() ?? (Unsupported.Value
+            ? "This GPU has no timestamp counters. The test runs on a physical Mac." : null);
 }
 
 sealed class MetalCandidateTheoryAttribute : TheoryAttribute

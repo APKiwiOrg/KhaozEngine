@@ -193,7 +193,7 @@ namespace KhaozEngine.Tests.Gpu
                 fx.Scene.CameraCut();
                 last = fx.Frame((s, _) => fence.DrawOverWall(s, 0f));
             }
-            reset = fx.Scene.TemporalHistory.LastReset;
+            reset = fx.Scene.LastTemporalDiagnostics.LastReset;
             return last;
         }
 

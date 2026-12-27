@@ -1,6 +1,7 @@
 #include "map_test_folder.hpp"
 #include "map_tile_cases.hpp"
 #include "map_tile_wide_cases.hpp"
+#include "map_trace_environment.hpp"
 #include "worlddata/map/authored_identity.hpp"
 #include "worlddata/map/content_digest.hpp"
 #include "worlddata/map/map_tile_storage.hpp"
@@ -12,7 +13,6 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
-#include <cstdlib>
 #include <fstream>
 #include <memory>
 #include <ostream>
@@ -184,10 +184,10 @@ TEST_CASE("wide maps and member edits match managed records findings and digests
     std::ifstream edits("fixtures/map/map-tile-member-edits.tsv");
     REQUIRE(fixture.is_open());
     REQUIRE(edits.is_open());
-    const char* path = std::getenv("KE_MAP_TILE_TRACE");
+    const auto path = map_trace::environment("KE_MAP_TILE_TRACE");
     std::ofstream dump;
     if (path)
-        dump.open(fs::path(path) / "wide.native");
+        dump.open(fs::path(*path) / "wide.native");
     const auto check = [&](std::string label, std::string answer) {
         CAPTURE(label);
         if (dump.is_open())

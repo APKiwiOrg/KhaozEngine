@@ -1,5 +1,6 @@
 #include "map_prefab_cases.hpp"
 #include "map_root_trace.hpp"
+#include "map_trace_environment.hpp"
 #include "worlddata/common/sha256.hpp"
 #include "worlddata/map/building_intent.hpp"
 #include "worlddata/map/map_root.hpp"
@@ -13,7 +14,6 @@
 
 #include <array>
 #include <cmath>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -273,8 +273,8 @@ TEST_CASE("seeded prefab blocks match managed root reads") {
                     CHECK(actual == expected);
                 }
             }
-            if (const char* trace = std::getenv("KE_MAP_PREFAB_TRACE")) {
-                std::ofstream dump(std::filesystem::path(trace) /
+            if (const auto trace = map_trace::environment("KE_MAP_PREFAB_TRACE")) {
+                std::ofstream dump(std::filesystem::path(*trace) /
                                    (std::string(label) + "-" + std::string(kind) + ".native"));
                 dump << all;
             }

@@ -79,30 +79,14 @@ namespace KhaozEngine.Windowing
         PresentMode _presentMode;
         WindowMode _windowMode = WindowMode.Windowed;
 
-        /// <summary>
-        /// Software frame-rate cap in Hz for <see cref="Run(Action{Frame})"/>, paced by a monotonic-clock <see cref="FrameLimiter"/>
-        /// independent of the swapchain's vsync, so a game can pin the render rate to an integer multiple of its fixed
-        /// tick (e.g. 60/120 for a 30 Hz tick) - the deterministic cap where vsync does not throttle. Settable
-        /// any time, and takes effect next frame.
-        /// <para>Setting a positive value is an explicit fixed cap. Setting <c>0</c> (or negative) is an explicit
-        /// <see cref="Windowing.FrameCap.Uncapped"/> free-run. The GETTER returns the RESOLVED effective base cap the
-        /// loop paces to (0 = uncapped) - so with the default <see cref="Windowing.FrameCap.Auto"/> it reflects the
-        /// backend-aware default (a real cap on Metal + vsync, uncapped elsewhere), not a raw sentinel. Use
-        /// <see cref="FrameCap"/> for the richer intent (auto / uncapped / fixed).</para>
-        /// </summary>
+        /// <summary>The resolved software cap of <see cref="Run(Action{Frame})"/> in Hz, 0 for none. Setting a value fixes it, zero or less removes it.</summary>
         public int FrameCapHz
         {
             get => _effectiveBaseCapHz;
             set { _requestedCap = value > 0 ? Windowing.FrameCap.Hz(value) : Windowing.FrameCap.Uncapped; ApplyFrameCap(); }
         }
 
-        /// <summary>
-        /// The frame-cap intent for <see cref="Run(Action{Frame})"/>: <see cref="Windowing.FrameCap.Auto"/> (the default -
-        /// backend-aware, a real cap on Metal + vsync, uncapped where vsync throttles), <see cref="Windowing.FrameCap.Uncapped"/>,
-        /// or a fixed <see cref="Windowing.FrameCap.Hz"/>. A consumer-set value always wins over Auto. Settable any
-        /// time, and the resolved cap (see <see cref="FrameCapHz"/>) takes effect next frame. This is the richer form
-        /// of <see cref="FrameCapHz"/>.
-        /// </summary>
+        /// <summary>The frame cap asked for. <see cref="Windowing.FrameCap.Auto"/> leaves pacing to vsync and adds no software cap.</summary>
         public FrameCap FrameCap
         {
             get => _requestedCap;
@@ -122,13 +106,7 @@ namespace KhaozEngine.Windowing
             set => _backgroundThrottle = value;
         }
 
-        /// <summary>
-        /// How the window presents finished frames (<see cref="Windowing.PresentMode.Vsync"/> /
-        /// <see cref="Windowing.PresentMode.Immediate"/>). Settable at runtime: the setter reconfigures the live
-        /// swapchain's <c>SyncToVerticalBlank</c> in place (no recreate, no leaked swapchain, size + depth preserved),
-        /// so a game can flip vsync mid-session. On Metal it engages the layer's vsync but does not by itself cap the
-        /// CPU frame rate - pair vsync with a <see cref="FrameCapHz"/> (the setter warns once if you do not).
-        /// </summary>
+        /// <summary>How finished frames are presented. Setting it changes the live swapchain's vsync, which paces the loop on every backend.</summary>
         public PresentMode PresentMode
         {
             get => _presentMode;
@@ -136,7 +114,7 @@ namespace KhaozEngine.Windowing
             {
                 _presentMode = value;
                 _device.SyncToVerticalBlank = value == PresentMode.Vsync;
-                ApplyFrameCap(); // Auto depends on present mode (Metal + vsync caps, Immediate stays uncapped). Also re-warns.
+                ApplyFrameCap();
             }
         }
 
@@ -325,8 +303,7 @@ namespace KhaozEngine.Windowing
         }
 
 
-        /// <summary>Create a window with vsync present and the backend-aware <see cref="Windowing.FrameCap.Auto"/>
-        /// frame cap (a real cap on Metal + vsync, uncapped where vsync throttles - see <see cref="FrameCap"/>).</summary>
+        /// <summary>Create a window with vsync present and <see cref="Windowing.FrameCap.Auto"/>, which adds no software cap.</summary>
         public AppWindow(string title, int width, int height)
             : this(title, width, height, PresentMode.Vsync, FrameCap.Auto) { }
 

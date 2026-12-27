@@ -3424,7 +3424,8 @@ identifiers and a copy of the ID capped at 193 bytes. The first finding is the t
 refusal, and the others materialize on request in managed order. The requested
 validation heap is bounded by a further 96 F + 4 KiB, including the duplicate sets,
 owned ID bytes and both buffers during growth. The allocation suite
-checks full invalid tiles and injects failure in tile parsing, validation and digesting.
+checks full invalid tiles and injects failure in tile parsing, validation and digesting, in the
+tile storage, the split of a world into tiles, the content digest and both identities.
 
 The seeded trace compares authored-order fields, tile and world hashes, the content
 digest and the authored identity projection. For each file form it covers 1,000 valid

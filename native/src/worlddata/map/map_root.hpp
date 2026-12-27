@@ -101,6 +101,7 @@ class map_root {
     [[nodiscard]] std::span<const root_tile> tiles() const noexcept { return tiles_; }
     [[nodiscard]] std::int32_t scheme_version() const noexcept { return scheme_version_; }
     [[nodiscard]] bool unknown_feature() const noexcept { return unknown_feature_; }
+    [[nodiscard]] std::optional<std::int64_t> support_recipe() const noexcept;
     /// The place of a root member in the text, found as C# finds a property.
     [[nodiscard]] std::optional<json_value> member(std::string_view name) const;
     /// C#'s OfManifest.
@@ -112,6 +113,7 @@ class map_root {
     friend struct root_reader;
 
     std::string text_;
+    root_blocks blocks_;
     std::int32_t version_ = 0;
     std::optional<std::string> id_;
     std::optional<root_bounds> bounds_;

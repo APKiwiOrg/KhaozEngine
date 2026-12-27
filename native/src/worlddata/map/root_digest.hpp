@@ -4,17 +4,12 @@
 #include "root_surfaces.hpp"
 #include "typed_value.hpp"
 
-#include <map>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace khaoz::worlddata::map {
-
-/// The blocks a root has, by member name.
-using root_blocks = std::map<std::string_view, std::unique_ptr<const root_block>>;
 
 /// What both digests are written from, after every value of the root is checked.
 struct digest_source {

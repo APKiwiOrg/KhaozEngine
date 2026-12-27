@@ -169,7 +169,8 @@ membership_cold_failure unprepared_membership(const map_effective_view& view, me
         refusal(context_demand_unprepared).patch(view.reads[cell.read].key).slot_cell(cell.slot).operation(operation);
     if (opening)
         detail.record_id(opening->id);
-    return with_reason(detail);
+    // The caller's mistake, never missing ground.
+    return {membership_status::context_unprepared, with_reason(detail).reason};
 }
 
 std::variant<membership_bound_context, membership_cold_failure>

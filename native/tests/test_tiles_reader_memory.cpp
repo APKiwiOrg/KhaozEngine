@@ -1,4 +1,5 @@
 #include "counted_allocations.hpp"
+#include "failing_allocations.hpp"
 #include "khaoz/khaoz_tiles.h"
 #include "worlddata/json/json_reader.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
@@ -18,23 +19,7 @@ namespace {
 namespace json = khaoz::worlddata::json;
 namespace test = khaoz::test;
 
-constexpr std::size_t most_allocations = 20'000;
-
-/// Makes each allocation of the call fail in turn. The call answers true when it reported that memory ran out.
-template <class Prepare, class Call> void fail_each_allocation(Prepare prepare, Call call) {
-    for (std::size_t allowed = 0;; ++allowed) {
-        REQUIRE(allowed < most_allocations);
-        CAPTURE(allowed);
-        prepare();
-        test::fail_allocation_after(allowed);
-        const bool reported = call();
-        const bool failed = !test::allocation_failure_pending();
-        test::cancel_allocation_failure();
-        REQUIRE(reported == failed);
-        if (!failed)
-            return;
-    }
-}
+using test::fail_each_allocation;
 
 const std::uint8_t* bytes_of(std::string_view value) {
     const void* data = value.data();

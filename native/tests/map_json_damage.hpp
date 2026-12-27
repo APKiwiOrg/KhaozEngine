@@ -52,7 +52,7 @@ template <typename T> void shuffle(dice& roll, std::vector<T>& values) {
 /// Damages one member or element. Every other time it looks inside the member of the focus name.
 void damage_member(tree& root, dice& roll, std::string_view focus);
 
-enum class byte_damage : std::uint8_t { flip, remove, move, repeat };
+enum class byte_damage : std::uint8_t { flip, remove, move, repeat, cut };
 void damage_bytes(std::string& bytes, dice& roll, byte_damage kind);
 
 } // namespace map_trace

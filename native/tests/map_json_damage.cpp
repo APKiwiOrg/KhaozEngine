@@ -225,6 +225,9 @@ void damage_bytes(std::string& bytes, dice& roll, byte_damage kind) {
         bytes.insert(roll.below(bytes.size()), piece);
         break;
     }
+    case byte_damage::cut:
+        bytes.resize(at);
+        break;
     }
 }
 

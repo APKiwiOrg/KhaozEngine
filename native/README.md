@@ -3264,7 +3264,8 @@ The directory and index decoders use the shared JSON reader in strict mode with 
 16. They check the closed tree before reading typed fields. Directory entries and patch metadata
 retain their stored order. Index entries must be in patch-key order. The sparse manifest index
 treats a covering unread page as unloaded. The lookup visits pages in managed traversal order
-and charges metadata checks before testing node bounds.
+and charges metadata checks before testing node bounds. The allocation tests cap peak live heap at
+36 times the input bytes for near-limit page cases, including the JSON tree and retained rows.
 Manifest overlap detection uses a reverse sweep of compressed X intervals. It finds the earliest
 overlapping page in the managed manifest order, then scans its successors once for the second page.
 
@@ -3337,7 +3338,9 @@ Both the patch digest and one-record envelope digest use the managed `kemap/surf
 Decoder arena allocations have a limit of 128 times the input bytes plus 8 KiB. The JSON tree
 and Base64 scratch are temporary. Managed malformed-JSON coordinates are absent from native refusals
 because the shared JSON reader reports a parse result without coordinates.
-A failed allocation, in the arena or in the JSON tree, returns the native out-of-memory reason.
+The allocation tests cap peak live heap at 52 times the input bytes for near-limit patch cases,
+including the JSON tree, scratch space and arena. The patch and page tests also fail each
+allocation in turn on seeded inputs and check for the out-of-memory reason and leaked allocations.
 The writer checks its size where the managed codec does: after each record, after every 64 entries of
 a list and at the end of each list. The reason is the same. The byte count of a refusal depends on when
 a writer empties its buffer, so the traces compare the reason and leave that number out.

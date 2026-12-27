@@ -17,4 +17,14 @@ void fail_allocation_after(std::size_t count) noexcept;
 
 void cancel_allocation_failure() noexcept;
 
+/// The most bytes this thread had live at one time, over what it had when the watch started.
+class byte_watch {
+  public:
+    byte_watch() noexcept;
+    [[nodiscard]] std::size_t peak() const noexcept;
+
+  private:
+    std::ptrdiff_t start_;
+};
+
 } // namespace khaoz::test

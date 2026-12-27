@@ -19,6 +19,8 @@ unsigned char lower(char value) noexcept {
 } // namespace
 
 bool same_member_name(std::string_view left, std::string_view right) {
+    if (left == right)
+        return true;
     if (ascii(left) && ascii(right))
         return std::ranges::equal(left, right, {}, lower, lower);
     return folded_member_name(left) == folded_member_name(right);

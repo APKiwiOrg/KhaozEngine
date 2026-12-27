@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <deque>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -72,6 +73,28 @@ constexpr auto edges = std::to_array<schema_edge>({
 #include "root_schema.inc"
 });
 
+struct property_index {
+    std::array<schema_edge, edges.size()> rows{};
+    std::array<std::size_t, nodes.size() + 1> offsets{};
+
+    constexpr property_index() {
+        for (const auto& edge : edges)
+            ++offsets[static_cast<std::size_t>(edge.node) + 1];
+        for (std::size_t index = 1; index < offsets.size(); ++index)
+            offsets[index] += offsets[index - 1];
+        auto next = offsets;
+        for (const auto& edge : edges)
+            rows[next[static_cast<std::size_t>(edge.node)]++] = edge;
+    }
+
+    [[nodiscard]] std::span<const schema_edge> for_node(int node) const {
+        const auto index = static_cast<std::size_t>(node);
+        return std::span(rows).subspan(offsets[index], offsets[index + 1] - offsets[index]);
+    }
+};
+
+constexpr property_index properties_by_node;
+
 constexpr auto required = std::to_array<schema_name>({
 #define KHAOZ_SCHEMA_REQUIRED(node, name) {node, name},
 #include "root_schema.inc"
@@ -107,9 +130,10 @@ constexpr schema_roots roots =
         "foliage",        "prefabs",        "buildingIntent",   "nativeResourceTransforms"};
 
 const schema_edge* property_of(int node, std::string_view name) {
+    const auto properties = properties_by_node.for_node(node);
     const auto found = std::ranges::find_if(
-        edges, [&](const schema_edge& edge) { return edge.node == node && same_member_name(edge.name, name); });
-    return found == edges.end() ? nullptr : &*found;
+        properties, [&](const schema_edge& edge) { return same_member_name(edge.name, name); });
+    return found == properties.end() ? nullptr : &*found;
 }
 
 struct decimal {
@@ -161,8 +185,8 @@ bool equals_constant(int constant, const json_value& actual) {
 }
 
 bool constants_match(const json_value& value, int node) {
-    return std::ranges::all_of(edges, [&](const schema_edge& edge) {
-        const int constant = edge.node == node ? nodes[static_cast<std::size_t>(edge.child)].constant : -1;
+    return std::ranges::all_of(properties_by_node.for_node(node), [&](const schema_edge& edge) {
+        const int constant = nodes[static_cast<std::size_t>(edge.child)].constant;
         if (constant < 0)
             return true;
         const auto actual = member_named(value, edge.name);

@@ -276,8 +276,9 @@ bool prism_has_storey(const map_effective_view& view, const prism_domain& prism)
     if (!view.has_effective_context || !prism.storey_id)
         return false;
     const auto storey = std::ranges::find(view.building.storeys, *prism.storey_id, &space_storey::id);
-    return storey != view.building.storeys.end() && storey->version == 1 &&
-           storey->instance.value_or("") == prism.instance_id.value_or("");
+    // A prism without an instance id never fits, while a storey without one fits an empty id.
+    return storey != view.building.storeys.end() && storey->version == 1 && prism.instance_id &&
+           storey->instance.value_or("") == *prism.instance_id;
 }
 
 prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_domain& domain, std::size_t byte_limit,

@@ -200,6 +200,7 @@ internal static class MapGroundTraceRow
         Text("field_path", error.FieldPath);
         Text("budget", error.Budget);
         Text("record_id", error.RecordId);
+        Text("record_type", error.RecordType?.Name);
         Text("enum_type", error.EnumType?.Name);
         Integer("actual_count", error.ActualCount);
         Integer("actual_integer", error.ActualInteger);

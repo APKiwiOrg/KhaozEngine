@@ -1,8 +1,9 @@
-case	seed	status
-incomplete	0	Invalid
-present-opening	1	Invalid
-missing-space	2	Invalid
-missing-storey	3	Invalid
-wrong-parent	6	Invalid
-prism-precision	9	NotRepresentable
-pair-capacity	12	CapacityExceeded
+case	seed	status	refusal
+incomplete	0	Invalid	-
+present-opening	1	Invalid	-
+missing-space	2	Invalid	-
+missing-storey	3	Invalid	-
+wrong-parent	6	Invalid	-
+prism-precision	9	NotRepresentable	-
+pair-capacity	12	CapacityExceeded	-
+null-instance	6	Invalid	-

@@ -163,7 +163,7 @@ TEST_SUITE("map_spaces") {
     }
 
     TEST_CASE("prepared-scene refusals match C# preflight") {
-        constexpr std::array<std::pair<int, std::string_view>, 7> cases{{
+        constexpr std::array<std::pair<int, std::string_view>, 8> cases{{
             {0, "incomplete"},
             {1, "present-opening"},
             {2, "missing-space"},
@@ -171,8 +171,9 @@ TEST_SUITE("map_spaces") {
             {6, "wrong-parent"},
             {9, "prism-precision"},
             {12, "pair-capacity"},
+            {6, "null-instance"},
         }};
-        std::vector<std::string> rows{"case\tseed\tstatus"};
+        std::vector<std::string> rows{"case\tseed\tstatus\trefusal"};
         for (const auto& [seed, fault] : cases) {
             const map_space_tests::prepared_fixture fixture(seed, fault);
             const auto built = map::membership_prepared_view::build(fixture.view, {}, fault != "incomplete");
@@ -193,7 +194,14 @@ TEST_SUITE("map_spaces") {
             default:
                 FAIL("unexpected preparation status");
             }
-            rows.push_back(std::string(fault) + "\t" + std::to_string(seed) + "\t" + std::string(status));
+            // C# throws where it has a reason and returns a status where it has none.
+            std::string detail = "-";
+            if (refusal->reason) {
+                status = "Thrown";
+                detail = map_space_tests::refusal_row(*refusal->reason);
+            }
+            rows.push_back(std::string(fault) + "\t" + std::to_string(seed) + "\t" + std::string(status) + "\t" +
+                           detail);
         }
         compare("space-prepared-refusals.tsv", rows);
     }

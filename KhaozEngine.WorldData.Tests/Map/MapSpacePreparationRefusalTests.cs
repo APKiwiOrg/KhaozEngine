@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
@@ -18,9 +20,9 @@ public sealed class MapSpacePreparationRefusalTests
     {
         (int Seed, string Fault)[] cases = [
             (0, "incomplete"), (1, "present-opening"), (2, "missing-space"), (3, "missing-storey"),
-            (6, "wrong-parent"), (9, "prism-precision"), (12, "pair-capacity"),
+            (6, "wrong-parent"), (9, "prism-precision"), (12, "pair-capacity"), (6, "null-instance"),
         ];
-        var rows = new List<string> { "case\tseed\tstatus" };
+        var rows = new List<string> { "case\tseed\tstatus\trefusal" };
         foreach (var (seed, fault) in cases)
         {
             var view = MapPreparedSpaceFixture.Make(seed, fault).View;
@@ -33,11 +35,15 @@ public sealed class MapSpacePreparationRefusalTests
             var scope = new MapSceneScope(view.Scope, new(0, 0, 0, 0, 0, 0), MapSceneChannels.All);
             var witness = new MapSceneWitness("", "", "", [], [], [], [], fault != "incomplete", false);
             var scene = new MapScopedScene(null!, scope, witness, product, view, null);
-            var status = MapMembershipPreparation.Measure(scene, out var demand, out _);
-            if (status == MapSceneStatus.CompleteForScope)
-                status = MapMembershipPreflight.Check(scene, demand);
-            Assert.NotEqual(MapSceneStatus.CompleteForScope, status);
-            rows.Add(FormattableString.Invariant($"{fault}\t{seed}\t{status}"));
+            string status, refusal = "-";
+            try
+            {
+                var result = MapRoofEvaluationBuffer.Prepare(scene, new MapSceneAdmission(new MapSceneLimits()));
+                Assert.Null(result.Buffer);
+                status = result.Status.ToString();
+            }
+            catch (MapDocumentException error) { status = "Thrown"; refusal = Refusal(error); }
+            rows.Add(FormattableString.Invariant($"{fault}\t{seed}\t{status}\t{refusal}"));
         }
         const string name = "space-prepared-refusals.tsv";
         string? update = Environment.GetEnvironmentVariable("KE_MAP_SPACES_UPDATE");
@@ -45,5 +51,19 @@ public sealed class MapSpacePreparationRefusalTests
             File.WriteAllText(Path.Combine(update, name), string.Join('\n', rows) + "\n");
         else
             Assert.Equal(File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", name)), rows);
+    }
+
+    private static string Refusal(MapDocumentException error)
+    {
+        var row = new StringBuilder(MapGroundTraceRow.Refused(error));
+        void Text(string field, string? value)
+        {
+            if (value is not null) row.Append('|').Append(field).Append('=').Append(Convert.ToHexStringLower(Encoding.UTF8.GetBytes(value)));
+        }
+        Text("space_id", error.SpaceId);
+        Text("related_record_id", error.RelatedRecordId);
+        Text("expected_record_type", error.ExpectedRecordType?.Name);
+        if (error.PatchStatus is { } status) row.Append("|patch_status=").Append((int)status);
+        return row.ToString();
     }
 }

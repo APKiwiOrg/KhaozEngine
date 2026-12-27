@@ -8,6 +8,8 @@ worlddata.MapPages
 worlddata.MapRoot
 worlddata.MapRootAllocations
 worlddata.MapWater
+worlddata.MapPrefabBlocks
+worlddata.MapPrefabAllocations
 worlddata.MapWaterAllocations
 worlddata.MapTiles
 worlddata.MapTileAllocations

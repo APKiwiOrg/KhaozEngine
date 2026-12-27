@@ -69,7 +69,8 @@ class row {
     void digest(const root_digest& value) {
         if (const auto* digits = std::get_if<std::string>(&value))
             return text(std::string_view(*digits));
-        text(std::string_view(std::get<no_digest>(value) == no_digest::block_not_read ? "?" : "-"));
+        const auto* missing = std::get_if<no_digest>(&value);
+        text(std::string_view(missing != nullptr && *missing == no_digest::block_not_read ? "?" : "-"));
     }
     void blank() { data_ += "|-"; }
     [[nodiscard]] std::string take() { return std::move(data_); }

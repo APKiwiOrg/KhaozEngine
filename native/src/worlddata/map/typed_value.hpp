@@ -18,6 +18,8 @@ class FpScope;
 
 namespace khaoz::worlddata::map {
 
+struct root_rational;
+
 /// What a pass over the values needs beside the text. path follows the value being read.
 struct value_reading {
     const fp::FpScope& document_fp;
@@ -70,8 +72,10 @@ void write_members(std::size_t type, const std::vector<std::optional<json_value>
 void write_object(std::size_t type, const json_value& from, form_writer& out, value_reading& reading);
 
 // The values that a C# converter of their own decides.
+[[nodiscard]] std::int64_t numeric_id_of(const json_value& from, bool allow_zero);
 void check_numeric_id(const json_value& from, bool allow_zero);
 void write_numeric_id(const json_value& from, form_writer& out);
+[[nodiscard]] root_rational rational_of(const json_value& from);
 void check_rational(const json_value& from);
 void write_rational(const json_value& from, form_writer& out);
 /// MapPatchKeyConverter's reading, with its refusals.

@@ -2,9 +2,12 @@
 
 #include "map_text.hpp"
 #include "member_name.hpp"
+#include "refusal_error.hpp"
 #include "root_table.hpp"
 
 #include <algorithm>
+#include <memory>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -193,7 +196,7 @@ std::optional<json_value> root_value(const digest_source& source, std::string_vi
     return at < source.found.size() ? source.found[at] : std::nullopt;
 }
 
-root_digest manifest_digest_of(const digest_source& source, value_reading& reading) {
+static root_digest hash_manifest(const digest_source& source, value_reading& reading) {
     if (source.missing_block)
         return no_digest::block_not_read;
     std::string buffer;
@@ -209,7 +212,7 @@ root_digest manifest_digest_of(const digest_source& source, value_reading& readi
     return hex_text(hash.digest());
 }
 
-root_digest native_digest_of(const digest_source& source, value_reading& reading) {
+static root_digest hash_native_root(const digest_source& source, value_reading& reading) {
     if (source.missing_block)
         return no_digest::block_not_read;
     std::string buffer;
@@ -237,6 +240,24 @@ root_digest native_digest_of(const digest_source& source, value_reading& reading
         return no_digest::value_unwritable;
     out.flush();
     return hex_text(hash.digest());
+}
+
+template <typename Hash> static root_digest or_refusal(Hash hash, const digest_source& source, value_reading& reading) {
+    try {
+        return hash(source, reading);
+    } catch (digest_refusal_error& error) {
+        if (error.detail.reason == refusal_reason::out_of_memory)
+            reject(error.detail);
+        return digest_refusal{std::make_shared<const refusal>(std::move(error.detail))};
+    }
+}
+
+root_digest manifest_digest_of(const digest_source& source, value_reading& reading) {
+    return or_refusal(hash_manifest, source, reading);
+}
+
+root_digest native_digest_of(const digest_source& source, value_reading& reading) {
+    return or_refusal(hash_native_root, source, reading);
 }
 
 } // namespace khaoz::worlddata::map

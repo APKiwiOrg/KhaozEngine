@@ -156,6 +156,8 @@ authored_identity_result hash_map_document_identity(const map_root& root, std::s
         const auto& digest = root.native_digest();
         if (const auto* missing = std::get_if<no_digest>(&digest))
             return *missing;
+        if (const auto* error = std::get_if<digest_refusal>(&digest))
+            return *error->detail;
         const auto content = hash_map_document_content(root);
         if (const auto* error = std::get_if<refusal>(&content))
             return *error;
@@ -184,6 +186,8 @@ authored_identity_result hash_pinned_map_identity(const map_root& root, std::str
         const auto& digest = root.native_digest();
         if (const auto* missing = std::get_if<no_digest>(&digest))
             return *missing;
+        if (const auto* error = std::get_if<digest_refusal>(&digest))
+            return *error->detail;
         const auto content = hash_pinned_map_content(root, directory);
         if (const auto* error = std::get_if<refusal>(&content))
             return *error;

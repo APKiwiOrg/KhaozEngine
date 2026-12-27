@@ -247,8 +247,7 @@ internal static class MapRootReference
         }
         else row.Text(null);
         row.Text(doc.Id);
-        bool blocks = doc.Prefabs is not null || doc.BuildingIntent is not null ||
-            doc.NativeResourceTransforms is not null || doc.Foliage is not null;
+        bool blocks = doc.Foliage is not null;
         row.Text(blocks ? "?" : Digest(() => library ? MapDocumentHash.OfManifest(doc, registry) : ManifestDigest(doc)));
         row.Text(blocks ? "?" : Digest(() => library ? MapSurfaceSemantics.RootDigest(doc) : NativeDigest(doc)));
         row.Number(doc.Surfaces.Patches.Count);
@@ -314,6 +313,7 @@ internal static class MapRootReference
         Text("field_path", ex.FieldPath);
         Text("actual_text", ex.ActualText);
         Text("budget", ex.Budget);
+        if (ex.Operation == "MapPrefabCapacity") Text("operation", ex.Operation);
         Text("record_id", ex.RecordId);
         Text("record_type", ex.RecordType?.Name);
         Text("enum_type", ex.EnumType?.Name);
@@ -321,6 +321,9 @@ internal static class MapRootReference
         Text("actual_hash", ex.ActualHash);
         Text("expected_hash", ex.ExpectedHash);
         Text("subject_kind", ex.SubjectKind);
+        Text("child_kind", ex.ChildKind?.ToString());
+        Text("child_key", ex.Child?.Key);
+        Text("child_key_kind", ex.Child?.Kind.ToString());
         Integer("actual_byte_count", ex.ActualByteCount);
         Integer("expected_byte_count", ex.ExpectedByteCount);
         Integer("actual_count", ex.ActualCount);

@@ -104,6 +104,25 @@ public sealed class TileRegionDepartureTests
     }
 
     [Fact]
+    public void AWalkOverTheKnownRegionsCanUnloadEachOfThem()
+    {
+        using var files = new TempDir();
+        string path = files.Sub("world");
+        // Three entries fill the smallest table of the source.
+        var saved = new TileWorldDocument { Id = "walk" };
+        for (int x = 0; x < 3; x++) saved.GetOrCreateRegion(new(x, 0));
+        TileWorldFile.Save(saved, path);
+        var source = TileWorldSource.Open(path);
+        foreach (var key in source.KnownRegions) source.EnsureLoaded(key);
+        Assert.Equal(3, source.Document.Regions.Count);
+
+        foreach (var key in source.KnownRegions) Assert.True(source.Unload(key));
+
+        Assert.Empty(source.Document.Regions);
+        Assert.Equal(3, source.KnownRegions.Count);
+    }
+
+    [Fact]
     public void ResidencyAloneIsNotAnEditAndDeletingAnUnloadedRegionIs()
     {
         using var files = new TempDir();

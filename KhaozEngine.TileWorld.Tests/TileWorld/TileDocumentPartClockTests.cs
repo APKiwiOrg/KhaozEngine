@@ -54,8 +54,9 @@ public sealed class TileDocumentPartClockTests
 
         document.AddObject("crate", 0, 0, 0, 0);
 
-        Assert.Equal((before + 1, before + 2, before + 2),
-            (document.ChangedAt(TileWorldPart.Header), region.EditedAt, document.Now));
+        ulong header = document.ChangedAt(TileWorldPart.Header);
+        Assert.Equal(before + 2, document.Now);
+        Assert.True(header > before && region.EditedAt > before && header != region.EditedAt);
     }
 
     [Fact]

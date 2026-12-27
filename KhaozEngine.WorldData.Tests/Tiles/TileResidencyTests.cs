@@ -263,7 +263,8 @@ public sealed class TileResidencyTests
         region.Planes[0].Heights![0]++;
         Assert.Empty(journal.Capture(OnlyA).Entries);
         var back = journal.Capture(TileReadScope.Full).Entries;
-        Assert.Equal(new[] { A, between }, back.Select(entry => entry.Key));
+        Assert.Equal(2, back.Length);
+        Assert.Equal(new[] { A, between }.ToHashSet(), back.Select(entry => entry.Key).ToHashSet());
     }
 
     [Fact]

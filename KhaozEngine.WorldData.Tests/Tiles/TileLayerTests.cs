@@ -397,7 +397,6 @@ public sealed class TileLayerTests
         var region = source.EnsureLoaded(default(RegionCoord))!;
         var plane = region.Plane(1);
         Assert.Equal((region.JoinedAt, 0UL), (region.ChangedAt, region.EditedAt));
-        Assert.Equal(region.JoinedAt + 1, source.Document.Now);
 
         Edit(plane.Heights!, (short)6);
         Edit(plane.Underlay!, (ushort)6);

@@ -187,7 +187,7 @@ public sealed partial class TileWorldDocument
     /// <summary>Deletes the named marker. False when there was none.</summary>
     public bool RemoveMarker(string name)
     {
-        foreach (TileRegion r in _regions.Values)
+        foreach (TileRegion r in LoadedRegions)
         {
             int n = r.Markers.RemoveAll(m => m.Name == name);
             if (n > 0) { r.Dirty = true; return true; }
@@ -202,7 +202,7 @@ public sealed partial class TileWorldDocument
     public void RebuildObjectIndex()
     {
         _objectIndex.Clear();
-        foreach (TileRegion r in _regions.Values)
+        foreach (TileRegion r in LoadedRegions)
             foreach (TileObject o in r.Objects) _objectIndex[o.Id] = r;
     }
 }

@@ -196,7 +196,8 @@ public sealed class TileWorldSource
         foreach (TileMarker marker in r.Markers) refreshed[marker.Name] = marker.Copy();
         bool indexChanged = !SameIndexRows(stale, refreshed);
         if (indexChanged) _markers.EnsureCapacity(checked(_markers.Count - stale.Count + refreshed.Count));
-        _known.EnsureCapacity(checked(_known.Count + 1));
+        // Growing for a region that is listed would end the walk of a caller who unloads each of KnownRegions.
+        if (!_known.ContainsKey(c)) _known.EnsureCapacity(checked(_known.Count + 1));
         Document.UnloadedRegionHashes.ReserveKnown();
         Document.UnloadedRegionHashes.ReserveDeparture();
         Document.TileTracking?.ReserveRecord(c, 3);

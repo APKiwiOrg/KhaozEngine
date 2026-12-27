@@ -15,6 +15,8 @@ internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileReg
     private TileRegion?[] _order = [];
     private int _used, _version;
 
+    internal TileRegionTable() => Values = InOrder;
+
     public int Count { get; private set; }
     public TileRegion this[RegionCoord key] => Find(key) ?? throw new KeyNotFoundException();
     public bool ContainsKey(RegionCoord key) => Find(key) is not null;
@@ -106,7 +108,7 @@ internal sealed class TileRegionTable : IReadOnlyDictionary<RegionCoord, TileReg
         (int)(unchecked((((ulong)(uint)key.Rx << 32) | (uint)key.Rz) * 0x9E3779B97F4A7C15UL) >> 40);
 
     internal Loop InOrder => new(this);
-    public IEnumerable<TileRegion> Values => InOrder;
+    public IEnumerable<TileRegion> Values { get; }
     public IEnumerable<RegionCoord> Keys
     {
         get

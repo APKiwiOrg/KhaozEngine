@@ -225,6 +225,7 @@ void check_positions() {
     struct position_case {
         std::string_view text;
         std::size_t offset;
+        bool strict = true;
     };
     // Each offset is where Utf8JsonReader reports the same fault.
     constexpr position_case rows[] = {
@@ -242,10 +243,23 @@ void check_positions() {
         {"[[[[[[[[[[[[[[[[[1", 16},
         {"", 0},
         {"[1", 2},
+        {"[1,", 2},
+        {R"({"a":1,)", 6},
+        {"[[1,", 3},
+        {"[1, ", 4},
+        {"[1,\n", 4},
+        {R"({"a":)", 5},
+        {R"({"a": )", 6},
+        {"[", 1},
+        {"{", 1},
+        {"[1,", 2, false},
+        {R"({"a":1,)", 6, false},
+        {"[1,/*x*/", 8, false},
+        {"[1/*x*/,", 7, false},
     };
     for (const auto& row : rows) {
         CAPTURE(row.text);
-        token_reader tokens(row.text, {.strict = true, .max_depth = 16});
+        token_reader tokens(row.text, {.strict = row.strict, .max_depth = 16});
         CHECK_THROWS_AS(while (tokens.read() != token::end){}, read_error);
         CHECK(tokens.position() == row.offset);
     }

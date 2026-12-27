@@ -39,7 +39,8 @@ token token_reader::read() {
         throw read_error{};
     if (marker == '}' || marker == ']')
         return close(marker);
-    if (marker != ',')
+    // System.Text.Json reports a comma at end of input before advancing past it.
+    if (marker != ',' || pos_ + 1 == text_.size())
         throw read_error{};
     ++pos_;
     skip_trivia();

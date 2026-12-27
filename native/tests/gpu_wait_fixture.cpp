@@ -7,6 +7,7 @@
 #include "gpu_portability_profile.hpp"
 #include "gpu_present_fence_profile.hpp"
 #include "gpu_recorded_command_witness.hpp"
+#include "gpu_release_observer.hpp"
 #include "gpu_setup_lifetime_observer.hpp"
 #include "gpu_timestamp_wait_profile.hpp"
 #include "gpu_upload_lifetime.hpp"
@@ -111,6 +112,7 @@ khaoz::gpu::test::buffer_lifetime_observer upload_target;
 khaoz::gpu::test::setup_lifetime_observer setup_texture;
 bool legacy_dispatch{};
 khaoz::gpu::test::recorded_command_witness recorded_commands;
+khaoz::gpu::test::release_observer releases;
 khaoz::gpu::test::upload_lifetime upload;
 bool update_returned{};
 std::thread::id teardown_thread;
@@ -235,7 +237,13 @@ gpu_fixture_depth_rendering last_depth_rendering{};
 gpu_fixture_attachment_initialization last_attachment_initialization{};
 VkImageView last_depth_view{};
 
-void report_validation_error(VkInstance instance);
+struct fixture_message {
+    int32_t number;
+    const char* name;
+    const char* text;
+};
+constexpr fixture_message requested_error{42, "KE-fixture-message", "The GPU fixture emitted a validation error."};
+void report_validation_error(VkInstance instance, const fixture_message& message = requested_error);
 
 void await_permission(std::unique_lock<std::mutex>& lock) {
     if (!hold_wait)
@@ -268,6 +276,25 @@ template <class F> F find_instance(VkInstance instance, const char* name) {
 template <class F> F trampoline(const char* name) { return system_driver().symbol<F>(name); }
 
 auto lookup_device(VkDevice device) { return std::ranges::find(live_devices, device, &device_state::device); }
+
+VkResult lose_device(VkDevice device) {
+    if (const auto owner = lookup_device(device); owner != live_devices.end())
+        releases.lose(owner->last_completion.semaphore);
+    return VK_ERROR_DEVICE_LOST;
+}
+
+void require_completed(VkDevice device, const void* resource) {
+    const auto early = releases.destroy(resource);
+    const auto owner = lookup_device(device);
+    if (!early || owner == live_devices.end())
+        return;
+    std::array<char, 160> text{};
+    std::snprintf(text.data(), text.size(),
+                  "The library destroyed a resource that submission %llu uses. It has seen %llu complete.",
+                  static_cast<unsigned long long>(early->submission),
+                  static_cast<unsigned long long>(early->completed));
+    report_validation_error(owner->instance, {43, "KE-fixture-early-release", text.data()});
+}
 
 VkResult release(device_state& owner, uint64_t cutoff) {
     VkSemaphoreSignalInfo signal{};
@@ -357,6 +384,7 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSub
         setup_texture.submit({work.pCommandBufferInfos, work.commandBufferInfoCount});
         if (work.signalSemaphoreInfoCount != 0) {
             const auto& completion = work.pSignalSemaphoreInfos[0];
+            releases.submit({work.pCommandBufferInfos, work.commandBufferInfoCount}, completion);
             owner->last_completion = {completion.semaphore, completion.value};
             if (gates.size() == 1)
                 owner->first_completion = owner->last_completion;
@@ -367,7 +395,7 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSub
         gates.pop_back();
     }
     if (result == VK_SUCCESS && std::exchange(lose_submit, false))
-        return VK_ERROR_DEVICE_LOST;
+        return lose_device(device);
     return result;
 }
 
@@ -410,7 +438,13 @@ VKAPI_ATTR VkResult VKAPI_CALL wait(VkDevice device, const VkSemaphoreWaitInfo* 
         if (result != VK_SUCCESS)
             return result;
     }
-    return find<PFN_vkWaitSemaphores>(device, "vkWaitSemaphores")(device, info, timeout);
+    const auto status = find<PFN_vkWaitSemaphores>(device, "vkWaitSemaphores")(device, info, timeout);
+    if (status == VK_SUCCESS) {
+        const std::lock_guard lock(control);
+        for (uint32_t i = 0; i < info->semaphoreCount; ++i)
+            releases.complete(info->pSemaphores[i], info->pValues[i]);
+    }
+    return status;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL counter(VkDevice device, VkSemaphore semaphore, uint64_t* value) {
@@ -421,15 +455,22 @@ VKAPI_ATTR VkResult VKAPI_CALL counter(VkDevice device, VkSemaphore semaphore, u
             changed.notify_all();
             changed.wait(lock, [] { return !hold_counter; });
             if (return_fault_after_counter)
-                return VK_ERROR_DEVICE_LOST;
+                return lose_device(device);
         }
+        if (lose_counter.exchange(false))
+            return lose_device(device);
     }
-    if (lose_counter.exchange(false))
-        return VK_ERROR_DEVICE_LOST;
-    return find<PFN_vkGetSemaphoreCounterValue>(device, "vkGetSemaphoreCounterValue")(device, semaphore, value);
+    const auto status =
+        find<PFN_vkGetSemaphoreCounterValue>(device, "vkGetSemaphoreCounterValue")(device, semaphore, value);
+    if (status == VK_SUCCESS) {
+        const std::lock_guard lock(control);
+        releases.complete(semaphore, *value);
+    }
+    return status;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
+    submission_completion cutoff{};
     {
         std::unique_lock lock(control);
         if (std::exchange(fail_idle, false))
@@ -446,10 +487,12 @@ VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
         const auto result = release(*owner, owner->gates.size());
         if (result != VK_SUCCESS)
             return result;
+        cutoff = owner->last_completion;
     }
     const auto status = find<PFN_vkDeviceWaitIdle>(device, "vkDeviceWaitIdle")(device);
     if (status == VK_SUCCESS) {
         std::lock_guard lock(control);
+        releases.complete(cutoff.semaphore, cutoff.value);
         timestamps.idle();
     }
     return status;
@@ -463,6 +506,7 @@ VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks*
         if (owner == live_devices.end())
             return;
         gates = std::move(owner->gates);
+        releases.destroy_timeline(owner->last_completion.semaphore);
         live_devices.erase(owner);
     }
     for (const auto semaphore : gates)
@@ -480,7 +524,7 @@ VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks*
     }
 }
 
-void report_validation_error(VkInstance instance) {
+void report_validation_error(VkInstance instance, const fixture_message& message) {
     if (instance == VK_NULL_HANDLE)
         return;
     const auto emit = find_instance<PFN_vkSubmitDebugUtilsMessageEXT>(instance, "vkSubmitDebugUtilsMessageEXT");
@@ -488,9 +532,9 @@ void report_validation_error(VkInstance instance) {
         return;
     VkDebugUtilsMessengerCallbackDataEXT diagnostic{};
     diagnostic.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT;
-    diagnostic.messageIdNumber = 42;
-    diagnostic.pMessageIdName = "KE-fixture-message";
-    diagnostic.pMessage = "The GPU fixture emitted a validation error.";
+    diagnostic.messageIdNumber = message.number;
+    diagnostic.pMessageIdName = message.name;
+    diagnostic.pMessage = message.text;
     emit(instance, VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT,
          &diagnostic);
 }
@@ -745,6 +789,7 @@ VKAPI_ATTR VkResult VKAPI_CALL allocate_descriptors(VkDevice device, const VkDes
     if (status == VK_SUCCESS) {
         std::lock_guard lock(control);
         live_objects.descriptor_sets += desc->descriptorSetCount;
+        releases.allocate({sets, desc->descriptorSetCount});
     }
     return status;
 }
@@ -958,6 +1003,7 @@ VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRend
         recorded_commands.count();
         mipmaps.begin_rendering(command);
         timestamps.begin_rendering(command, *rendering);
+        releases.attach(command, *rendering);
         last_depth_rendering = {};
         if (const auto* depth = rendering->pDepthAttachment; depth != nullptr) {
             last_depth_view = depth->imageView;
@@ -994,6 +1040,7 @@ VKAPI_ATTR void VKAPI_CALL blit_image(VkCommandBuffer command, VkImage source, V
         std::lock_guard lock(control);
         if (!recorded_commands.forwards_transfer())
             return;
+        releases.use(command, source, target);
         if (source == target)
             mipmaps.blit(command, source, std::span(regions, count));
     }
@@ -1004,8 +1051,10 @@ VKAPI_ATTR VkResult VKAPI_CALL create_image_view(VkDevice device, const VkImageV
                                                  const VkAllocationCallbacks* allocator, VkImageView* out) {
     const auto status = find<PFN_vkCreateImageView>(device, "vkCreateImageView")(device, desc, allocator, out);
     std::lock_guard lock(control);
-    if (status == VK_SUCCESS)
+    if (status == VK_SUCCESS) {
         mipmaps.created(*desc, *out);
+        releases.view(*out, desc->image);
+    }
     return status;
 }
 
@@ -1014,6 +1063,7 @@ VKAPI_ATTR void VKAPI_CALL destroy_image_view(VkDevice device, VkImageView view,
     find<PFN_vkDestroyImageView>(device, "vkDestroyImageView")(device, view, allocator);
     std::lock_guard lock(control);
     mipmaps.destroyed(view);
+    releases.destroy_view(view);
     if (view == last_depth_view) {
         last_depth_rendering.attachment_live = false;
         last_depth_view = VK_NULL_HANDLE;
@@ -1036,6 +1086,7 @@ VKAPI_ATTR void VKAPI_CALL clear_depth_image(VkCommandBuffer command, VkImage im
                                              const VkImageSubresourceRange* ranges) {
     if (count != 0) {
         std::lock_guard lock(control);
+        releases.use(command, image);
         last_attachment_initialization = initialization_range(ranges[0]);
         last_attachment_initialization.depth = clear->depth;
         last_attachment_initialization.stencil = clear->stencil;
@@ -1049,6 +1100,7 @@ VKAPI_ATTR void VKAPI_CALL clear_color_image(VkCommandBuffer command, VkImage im
                                              const VkImageSubresourceRange* ranges) {
     if (count != 0) {
         std::lock_guard lock(control);
+        releases.use(command, image);
         last_attachment_initialization = initialization_range(ranges[0]);
         std::ranges::copy(std::span(clear->float32), last_attachment_initialization.color.begin());
         setup_texture.clear(command, image);
@@ -1063,6 +1115,7 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer_to_image(VkCommandBuffer command, VkBuffe
         std::lock_guard lock(control);
         if (!recorded_commands.forwards_transfer())
             return;
+        releases.use(command, source, image);
         if (count != 0)
             setup_texture.upload(command, image);
         if (observe_image_uploads && count != 0)
@@ -1072,6 +1125,10 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer_to_image(VkCommandBuffer command, VkBuffe
 }
 
 VKAPI_ATTR void VKAPI_CALL destroy_image(VkDevice device, VkImage image, const VkAllocationCallbacks* allocator) {
+    {
+        const std::lock_guard lock(control);
+        require_completed(device, image);
+    }
     find<PFN_vkDestroyImage>(device, "vkDestroyImage")(device, image, allocator);
     std::lock_guard lock(control);
     setup_texture.destroy(image);
@@ -1085,6 +1142,7 @@ VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDep
         std::lock_guard lock(control);
         if (!recorded_commands.forwards_barrier())
             return;
+        releases.order(command, *dependency);
         if (dependency->imageMemoryBarrierCount != 0) {
             mipmaps.observe(command, std::span(dependency->pImageMemoryBarriers, dependency->imageMemoryBarrierCount));
             timestamps.barriers(command, {dependency->pImageMemoryBarriers, dependency->imageMemoryBarrierCount});
@@ -1133,6 +1191,7 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source,
         std::lock_guard lock(control);
         if (!recorded_commands.forwards_transfer())
             return;
+        releases.use(command, source, target);
         if (count != 0) {
             transfer_source.observe(source);
             upload.copied({.staging = source, .target = target});
@@ -1168,6 +1227,7 @@ template <witnessed Command, class... Args> VKAPI_ATTR void VKAPI_CALL witnessed
         std::lock_guard lock(control);
         if (!recorded_commands.forwards_transfer())
             return;
+        releases.use(args...);
     }
     const auto* name = witnessed_names.at(static_cast<size_t>(Command));
     trampoline<void(VKAPI_PTR*)(Args...)>(name)(args...);
@@ -1231,6 +1291,8 @@ VKAPI_ATTR void VKAPI_CALL bind_vertex_buffers(VkCommandBuffer command, uint32_t
     {
         std::lock_guard lock(control);
         recorded_commands.count();
+        for (const auto buffer : std::span{buffers, count})
+            releases.use(command, buffer);
         if (geometry_observer.armed && first == 0 && count != 0) {
             geometry_observer.vertex = buffers[0];
             geometry_observer.lifetime.vertex_live = true;
@@ -1244,6 +1306,7 @@ VKAPI_ATTR void VKAPI_CALL bind_index_buffer(VkCommandBuffer command, VkBuffer b
     {
         std::lock_guard lock(control);
         recorded_commands.count();
+        releases.use(command, buffer);
         if (geometry_observer.armed) {
             geometry_observer.index = buffer;
             geometry_observer.lifetime.index_live = true;
@@ -1276,6 +1339,7 @@ VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, cons
             changed.notify_all();
             changed.wait(lock, [] { return !hold_buffer_destroy; });
         }
+        require_completed(device, buffer);
         if (buffer == geometry_observer.vertex)
             geometry_observer.lifetime.vertex_live = false;
         if (buffer == geometry_observer.index)
@@ -1295,7 +1359,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_command_pool(VkDevice device, const VkComm
     {
         const std::lock_guard lock(control);
         if (std::exchange(lose_command_pool, false))
-            return VK_ERROR_DEVICE_LOST;
+            return lose_device(device);
     }
     const auto result = find<PFN_vkCreateCommandPool>(device, "vkCreateCommandPool")(device, desc, allocator, pool);
     if (result == VK_SUCCESS) {
@@ -1346,6 +1410,7 @@ VKAPI_ATTR void VKAPI_CALL update_descriptors(VkDevice device, uint32_t count, c
                                               uint32_t copy_count, const VkCopyDescriptorSet* copies) {
     {
         std::lock_guard lock(control);
+        releases.describe({writes, count});
         if (material_samplers)
             material_samplers->update({writes, count});
     }
@@ -1359,6 +1424,7 @@ VKAPI_ATTR void VKAPI_CALL bind_descriptors(VkCommandBuffer command, VkPipelineB
     {
         std::lock_guard lock(control);
         recorded_commands.count();
+        releases.bind(command, {sets, count});
         if (material_samplers && point == VK_PIPELINE_BIND_POINT_GRAPHICS && first == 0 && count != 0)
             material_samplers->bind(command, sets[0]);
     }
@@ -1398,6 +1464,14 @@ VKAPI_ATTR void VKAPI_CALL write_timestamp(VkCommandBuffer command, VkPipelineSt
     trampoline<PFN_vkCmdWriteTimestamp2>("vkCmdWriteTimestamp2")(command, stage, pool, index);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL begin_recording(VkCommandBuffer command, const VkCommandBufferBeginInfo* desc) {
+    {
+        const std::lock_guard lock(control);
+        releases.begin(command);
+    }
+    return trampoline<PFN_vkBeginCommandBuffer>("vkBeginCommandBuffer")(command, desc);
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL seal_recording(VkCommandBuffer command) {
     setup_end_pause.park();
     {
@@ -1412,7 +1486,7 @@ VKAPI_ATTR VkResult VKAPI_CALL query_results(VkDevice device, VkQueryPool pool, 
     {
         std::lock_guard lock(control);
         if (std::exchange(lose_timestamp_read, false))
-            return VK_ERROR_DEVICE_LOST;
+            return lose_device(device);
         if (!timestamps.host_queries_ready())
             return VK_NOT_READY;
     }
@@ -1484,6 +1558,8 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(pipeline_barrier);
     if (symbol == "vkCmdWriteTimestamp2")
         return entry_point<PFN_vkVoidFunction>(write_timestamp);
+    if (symbol == "vkBeginCommandBuffer")
+        return entry_point<PFN_vkVoidFunction>(begin_recording);
     if (symbol == "vkEndCommandBuffer")
         return entry_point<PFN_vkVoidFunction>(seal_recording);
     if (symbol == "vkGetQueryPoolResults")

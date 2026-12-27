@@ -110,7 +110,7 @@ uint32_t recording::prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw
     for (uint32_t slot = 0; slot < count; ++slot) {
         const auto& binding = draw_.sets[slot];
         const auto& expected = *pipeline.layout->sets[slot];
-        if ((settled && !binding.dirty) || (binding.set == nullptr && expected.bindings.empty()))
+        if ((settled && !binding.dirty) || !uses_resource_set(expected))
             continue;
         require_set_layout(binding, expected, slot);
         checked |= uint32_t{1} << slot;
@@ -155,8 +155,7 @@ uint32_t recording::prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw
     if (uses_uniforms)
         note_uniform_segment(frame);
     if (checked != 0)
-        flush_resource_sets(owner_.api,
-                            {commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout->handle, alignment, frame},
+        flush_resource_sets(owner_.api, {commands, VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline.layout, alignment, frame},
                             active, draw_.offsets);
     draw_.frame = frame;
     draw_.settled = !writes && transitions.empty();

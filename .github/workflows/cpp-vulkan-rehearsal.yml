@@ -110,6 +110,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           & "$env:BUNDLE_ROOT/source/native/probes/window-system/setup-windows.ps1" "$env:RUNNER_TEMP/vulkan-profile"
+          # The script puts the SDK on PATH. The loader would find the layer there if the archive's own does not load.
+          Clear-Content $env:GITHUB_PATH
           $drivers = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
           New-Item -Path $drivers -Force | Out-Null
           $manifest = (Resolve-Path "$env:RUNNER_TEMP/vulkan-profile/mesa/lavapipe.json").Path
@@ -129,15 +131,15 @@ jobs:
         name: 'Test: adapter and driver of the C++ provider'
         timeout-minutes: 8
         run: ${{ matrix.tool }} adapter
-      - name: 'Test: uniform rings, uploads, copies, maps, fences and threads'
+      - name: 'Test: contracts, windows on screen and the pipeline cache'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 16
         run: ${{ matrix.tool }} rings
-      - name: 'Test: compute, storage buffers and timestamps'
+      - name: 'Test: device memory on both backends and the render fixture'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 6
         run: ${{ matrix.tool }} compute
-      - name: 'Test: shadow, skinning, culling and every other render pass'
+      - name: 'Test: compute, uniform rings, native cases, simulated losses and the main render passes'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 29
         run: ${{ matrix.tool }} passes
@@ -145,11 +147,11 @@ jobs:
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 13
         run: ${{ matrix.tool }} goldens
-      - name: 'Test: a window on screen'
+      - name: 'Test: motion vectors and scenes far from the origin'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 5
         run: ${{ matrix.tool }} window
-      - name: 'Test: temporal resolve'
+      - name: 'Test: depth passes, and on Linux the other passes and temporal resolve'
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 17
         run: ${{ matrix.tool }} temporal
@@ -167,12 +169,13 @@ jobs:
           retention-days: 7
 
   # The lavapipe of Ubuntu 22.04 lacks present fences, so the job above shows windows that wait for an idle present
-  # queue. On 24.04 the driver and both loaders have the fences, and the same windows have to use them.
+  # queue. On 24.04 the driver and both loaders have the fences, and the same windows have to use them. The job takes the
+  # whole steps, so what a pass has to show first can be read here long before the job above ends.
   window:
     needs: prepare
     name: REHEARSAL / linux window
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       BUNDLE_ROOT: /home/runner/ke-hardware
       BUNDLE_SHA256: ${{ needs.prepare.outputs.linux }}
@@ -181,7 +184,7 @@ jobs:
         with:
           name: cpp-vulkan-bundle-linux
           path: ${{ runner.temp }}
-      - name: Open the windows over present fences
+      - name: Open the windows over present fences, with the runs of the same steps
         shell: bash
         run: |
           set -euo pipefail
@@ -195,9 +198,14 @@ jobs:
           test -f "$icd"
           export VK_DRIVER_FILES="$icd"
           tool="$BUNDLE_ROOT/source/scripts/vulkan-hardware.py"
-          python3 -B "$tool" begin rehearsal --minutes 15 --fences
+          python3 -B "$tool" begin rehearsal --minutes 25 --fences
           python3 -B "$tool" adapter
-          python3 -B "$tool" window
+          red=0
+          for step in rings compute; do
+            python3 -B "$tool" "$step" || red=1
+          done
+          python3 -B "$tool" passes --only loss || red=1
+          exit "$red"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:

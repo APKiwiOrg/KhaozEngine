@@ -31,10 +31,13 @@ bool valid_summary(const khaoz_tiles_refusal& summary) noexcept {
     if (summary.family == KHAOZ_TILES_FAMILY_WORLD &&
         (summary.has_reason != 1 || summary.reason > KHAOZ_TILES_REASON_GROUND_MATERIAL_ANTI_TILING_UNDEFINED))
         return false;
+    if (summary.family == KHAOZ_TILES_FAMILY_WRITE &&
+        (summary.reason == 0 || summary.reason > KHAOZ_TILES_WRITE_PREFAB_PLANES_MISSING))
+        return false;
 
     const auto scalars = summary.scalar_presence;
     return summary.present == 1 && summary.family >= KHAOZ_TILES_FAMILY_WORLD &&
-           summary.family <= KHAOZ_TILES_FAMILY_INPUT_CONTRACT && summary.has_reason <= 1 &&
+           summary.family <= KHAOZ_TILES_FAMILY_WRITE && summary.has_reason <= 1 &&
            (summary.has_reason != 0 || summary.reason == 0) && summary.reserved == 0 && summary.reserved2 == 0 &&
            summary.detail == 0 && (scalars & ~scalar_mask) == 0 &&
            ((scalars & KHAOZ_TILES_HAS_REGION) != 0 || (summary.rx == 0 && summary.rz == 0)) &&

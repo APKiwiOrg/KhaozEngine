@@ -79,7 +79,7 @@ public sealed class WaterCausticsScenes : IDisposable
     /// <summary>Mean attenuation 0.375 per metre gives <c>D = 3 / 0.375 = 8</c> m, so slices sit at 1, 2, 4 and 8 m.
     /// The column look's clarity of 8 m derives the same mean extinction.</summary>
     public const float Attenuation = 0.375f, Clarity = 8f, SliceDepth = 8f;
-    const float WaterHalf = 6f;
+    internal const float WaterHalf = 6f;
     static readonly Color BedColor = new(0.8f, 0.8f, 0.8f, 1f);
     GpuDeviceContext? _gpu;
     Scene3D? _scene;

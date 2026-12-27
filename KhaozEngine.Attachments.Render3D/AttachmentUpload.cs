@@ -9,9 +9,8 @@ internal interface IAttachmentUpload : IDisposable
 {
     void UnloadMeshes();
 
-    /// <summary>Refuse, before anything changes, when a live mesh view still draws from a mesh this upload owns.
-    /// </summary>
-    void RefuseLiveViews();
+    /// <summary>Refuse, before anything changes, an unload that the scene would refuse part way through.</summary>
+    void RefuseUnload();
 }
 
 /// <summary>Owns only the mesh and texture handles created by one upload transaction.</summary>
@@ -58,12 +57,13 @@ internal sealed class AttachmentUpload : IAttachmentMeshLease, IAttachmentUpload
         get { ObjectDisposedException.ThrowIf(_disposed, this); return _view; }
     }
 
-    // Rigid meshes have no views.
-    public void RefuseLiveViews() { }
+    // Rigid meshes have no views, so only the thread can refuse.
+    public void RefuseUnload() => _scene.RequireUnloadOwnerThread();
 
     public void UnloadMeshes()
     {
         if (_meshesUnloaded) return;
+        RefuseUnload();
         _meshesUnloaded = true;
         foreach (MeshHandle handle in _handles) _scene.UnloadMesh(handle);
     }
@@ -71,6 +71,7 @@ internal sealed class AttachmentUpload : IAttachmentMeshLease, IAttachmentUpload
     public void Dispose()
     {
         if (_disposed) return;
+        RefuseUnload();
         _disposed = true;
         UnloadMeshes();
         foreach (Scene3D.SurfaceMaps maps in _maps) _scene.UnloadSurfaceMaps(maps);

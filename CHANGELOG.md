@@ -78,7 +78,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   See [the migration](docs/USING-KHAOZENGINE.md#migrate-tile-layers-from-arrays).
   - No other thread may read a layer while the document's thread writes it, not even one value, because a write can move
     the layer to other memory. Several threads may read a document that nobody writes, trims or saves.
-  - Reading one tile value takes up to 1 ns longer and the ground build of a region about 7 to 15%. A bake without a
+  - Reading one tile value takes up to 1 ns longer and the ground build of a region 2 to 5%. A bake without a
     ground rule of its own takes about a third of the time.
   - Movement and build snapshots share the layers with the document. A write copies only the layer that it changes.
   - Making or moving a layer throws `OutOfMemoryException` when there is no memory, and the layer keeps its values.
@@ -93,8 +93,25 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Native code can read a tile region as prepared tables: heights, ground, walk surfaces, reach, water, objects, materials,
   archetypes and ground cover, kept until their inputs change. It can also read the rooms and roofs of the whole world
   and the room around a tile. The interface is internal, for the native renderer, and only tests use it yet.
+- Native code can write the files of a tile world: `world.json`, regions and prefabs, with the bytes that the C# save
+  writes. Only tests call it, and TileWorld still saves in C#. The `tiles` ABI adds `khaoz_tiles_write_region`,
+  `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` with their refusals.
+- World data hashes with the SHA-256 instructions of the processor where it has them. Reading and writing Base64 and
+  JSON text in native code is faster too. No output changes.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
   ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
+- `MapScopedSurfaces.Acquire` and the scene, foliage and water work built on it visit only the space footprint cells near
+  the request, which is faster on large maps with the same answers. A map can also fit a `MaxPageReads` that refused it
+  before, because an effective acquisition charges metadata checks for the footprint cells it visits and for posed
+  support floors. A map that still refuses can now name a later reason.
+- Prepared map foliage reuses cardinal clearance outcomes within each chunk, including at holes and on the chunk rim.
+- Prepared point and column membership reuse room geometry. Native foliage charges its room cache to chunk workspace
+  and releases it when a required allocation needs that allowance.
+- Foliage preparation reuses support selections across proven unit cells and keeps point selection on geometric boundaries.
+- Placement cell and roof preparation compare axis-aligned cell bounds with exact edge tests.
+- MapDoc scoped acquisition checks changes to engine-owned patch reservations without rebuilding their sorted snapshots.
+- Lower workspace demand in roof discovery and native foliage can let a map fit `MaxPreparedBytes` or a preparation window
+  such as `MaxPlanBytes` and continue to completion or reach a later refusal.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded
   trigonometry across all four supported RIDs. Render3D uses the same rounding for steep bands and packs fixed,
   correctly rounded triplanar cosines. `KhaozEngine.TileWorld` now loads `khaoz_native`.
@@ -551,6 +568,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   foliage keeps the reduced material layout. Cascades follow the animated blades, and prepared point
   shadows reuse their instance stream at rest. Each foliage discard exits the fragment entry immediately,
   which prevents stale attachment writes on Metal. [Foliage shaders](docs/SHADERS.md#foliage-colour)
+- Prepared foliage keeps its world position when the managed renderer records a second view after the same
+  `Scene3D.Begin`. Each recording uploads its own batch anchors. [#2329](https://github.com/APKiwiOrg/KhaozEngine/issues/2329)
 - Temporal resolve, Fine history, debug views, count probes and sharpening load compiled Slang shaders.
   The build selects each target's precision and visibility sampling. The renderer selects checked or
   certified programs with their matching layouts. [Temporal shaders](docs/SHADERS.md#temporal-resolve)

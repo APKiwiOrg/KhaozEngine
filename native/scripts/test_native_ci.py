@@ -57,6 +57,12 @@ TILEWORLD_TRIG_NAMES = (
     "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
     "KhaozEngine.Tests.TileWorld.TileObjectPlacementTests.Local_to_world_uses_the_correctly_rounded_yaw_basis",
 )
+TILEWORLD_JUDGE_NAMES = tuple(
+    f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldJudgeTests.Every_save_leaves_the_files_that_the_frozen_engine_leaves(group: "{group}")'
+    for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped"))
+TILEWORLD_WRITER_NAMES = tuple(
+    f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldWriterTests.Native_code_writes_every_file_that_a_save_writes(group: "{group}")'
+    for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped"))
 RENDER_STEEP_NAMES = (
     "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
     "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
@@ -66,7 +72,7 @@ RENDER_STEEP_NAMES = (
 WINDOWS_WINDOW_CASE = "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life"
 
 
-def results(suite, names, skipped=None):
+def results(suite, names, skipped=None, message=""):
     root = ET.Element("testsuite" if suite == "ctest" else "TestRun")
     if suite != "ctest":
         ET.SubElement(root, "Counters", total=str(len(names)))
@@ -76,7 +82,7 @@ def results(suite, names, skipped=None):
         else:
             case = ET.SubElement(root, "testcase", name=name, status="notrun" if name == skipped else "run")
             if name == skipped:
-                ET.SubElement(case, "skipped")
+                ET.SubElement(case, "skipped", message=message)
     return root
 
 
@@ -481,6 +487,39 @@ class NativeCiTests(unittest.TestCase):
                     CHECK_RESULTS(incomplete, "ctest", "gpu;render", native, rid="osx-arm64")
             self.assertEqual(CHECK_RESULTS(results("ctest", headless), "ctest", "gpu;render", native,
                                            rid="linux-x64"), len(headless))
+
+    def test_only_a_timestamp_case_may_skip_and_only_by_its_own_exit_code(self):
+        native = SCRIPTS.parent
+        registration = (native / "src/gpu/CMakeLists.txt").read_text(encoding="utf-8")
+        declared = set(re.search(r"foreach\(case ([^)]*)\)\s*set_tests_properties\([^)]*SKIP_RETURN_CODE 77\)",
+                                 registration)[1].split())
+        metal = REQUIRED_TEST_GATE["domain_ctest_names"]("gpu-metal", native)
+        timestamps = {name for name in metal if name.startswith("gpu.Metal.MetalTimestamp")}
+        self.assertEqual({"gpu.Metal." + case for case in declared}, REQUIRED_TEST_GATE["TIMESTAMP_CTESTS"])
+        self.assertLessEqual(REQUIRED_TEST_GATE["TIMESTAMP_CTESTS"], timestamps)
+        self.assertIn("skipped_case_exit_code = 77;", (native / "tests/doctest_skip.hpp").read_text(encoding="utf-8"))
+
+        abi, _ = REQUIRED_TEST_GATE["ctest_groups"]("gpu", native)
+        later = "gpu.Metal.MetalTimestampOfALaterChange"
+        names = sorted({*CTEST_NAMES, *abi, *metal, later})
+        timestamp, other = min(REQUIRED_TEST_GATE["TIMESTAMP_CTESTS"]), min(metal - timestamps)
+        for skipped, message, accepted in ((timestamp, "SKIP_RETURN_CODE=77", True),
+                                           (timestamp, "Unable to find executable", False),
+                                           (timestamp, "SKIP_REGULAR_EXPRESSION_MATCHED", False),
+                                           (later, "SKIP_RETURN_CODE=77", False),
+                                           (other, "SKIP_RETURN_CODE=77", False)):
+            with self.subTest(skipped=skipped, message=message):
+                report = results("ctest", names, skipped, message)
+                if accepted:
+                    self.assertEqual(len(names), CHECK_RESULTS(report, "ctest", "gpu", rid="osx-arm64"))
+                else:
+                    with self.assertRaises(ValueError):
+                        CHECK_RESULTS(report, "ctest", "gpu", rid="osx-arm64")
+        for fault in ("failure", "error"):
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                report = results("ctest", names, timestamp, "SKIP_RETURN_CODE=77")
+                ET.SubElement(next(case for case in report if case.get("name") == timestamp), fault, message="Failed")
+                CHECK_RESULTS(report, "ctest", "gpu", rid="osx-arm64")
 
     def test_every_registered_render_case_is_required(self):
         native = SCRIPTS.parent
@@ -1112,6 +1151,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 f"(oneMapIsNew: {new})" for new in ("False", "True")
             ),
             *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+                f'RefusedUnloadLeavesItsHolderToRepeatIt(holder: "{holder}")'
+                for holder in ("shared", "limb", "lease", "skinned lease", "cache")
+            ),
+            *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALostDeviceRefusesATextureAndAGroundLoadAlike"
                 f'(load: "{load}")' for load in ("texture", "ground")
             ),
@@ -1391,10 +1435,10 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             REQUIRED_TEST_GATE["tile_products"](header, ())
 
-    def test_portable_trig_witnesses_must_appear_in_the_registered_project_results(self):
+    def test_named_witnesses_must_appear_in_the_registered_project_results(self):
         runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
         cases_by_project = {
-            "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": TILEWORLD_TRIG_NAMES,
+            "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": TILEWORLD_TRIG_NAMES + TILEWORLD_JUDGE_NAMES + TILEWORLD_WRITER_NAMES,
             "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj": RENDER_STEEP_NAMES,
         }
 

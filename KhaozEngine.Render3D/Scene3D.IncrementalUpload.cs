@@ -214,6 +214,8 @@ public sealed partial class Scene3D
         return mesh;
     }
     internal void RequireUploadOwnerThread() => _nativeRenderer?.RequireOwnerThread();
+    // After disposal every unload is a no-op on any thread.
+    internal void RequireUnloadOwnerThread() { if (!_disposalComplete) RequireUploadOwnerThread(); }
 
     /// <summary>Release a published resource once. Its lease remains charged behind actual GPU retirement.</summary>
     public void ReleaseResource(SceneResourceHandle handle)

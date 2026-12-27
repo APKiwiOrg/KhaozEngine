@@ -23,24 +23,30 @@ public sealed class MapPreparationDemandTests
         Assert.All(rows, r => Assert.Equal(0, Read<decimal>(r, "ProposedIncrement")));
     }
 
-    [Fact]
-    public void LiveLedger_ReportsTheRootAndEveryWindowWithItsOwnAllowance()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void LiveLedger_ReportsRequiredBytesAndEachAllowance(long optionalBytes)
     {
         using var probe = new CapacityDemandProbe();
         var admission = new MapSceneAdmission(new(MaxPreparedBytes: 100));
         using var window = admission.LimitPreparation(10, "MaxPlanBytes");
+        using var optional = admission.OptionalWorkspace(static () => { });
+        Assert.True(optional!.TryReserve(optionalBytes));
         using var owner = admission.Workspace();
         owner.Reserve(7);
         Assert.Throws<MapSceneCapacityException>(() => owner.Reserve(5));
         Assert.Equal(7, admission.WorkspaceBytes);
-        Assert.Equal(7, admission.PeakBytes);
+        Assert.Equal(7 + optionalBytes, admission.PeakBytes);
         var rows = probe.For("MaxPlanBytes").ToArray();
         Assert.Equal(2, rows.Length);
         Assert.Equal(7, Read<decimal>(rows[0], "Requested"));
         Assert.Equal(12, Read<decimal>(rows[1], "Requested"));
         Assert.Equal(10, Read<decimal>(rows[1], "Allowance"));
         Assert.True(Read<bool>(rows[1], "Refused"));
-        Assert.All(probe.For("MaxPreparedBytes"), r => Assert.False(Read<bool>(r, "Refused")));
+        var root = probe.For("MaxPreparedBytes").ToArray();
+        Assert.Equal(new[] { 7m, 12m }, root.Select(r => Read<decimal>(r, "Requested")));
+        Assert.All(root, r => Assert.False(Read<bool>(r, "Refused")));
     }
 
     [Fact]

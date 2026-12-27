@@ -182,9 +182,9 @@ The last reference retires the native texture through the host-aware queue.
 A native mesh unload removes its packet key on the renderer's owner thread. A native unpublish
 refusal leaves the mesh handle and any shared cache key available for retry.
 A native scene also refuses `PrepareResourceUpload`, `SceneResourceUpload.Advance` and `Dispose`,
-`ReleaseResource`, `LoadSurfaceMaps`, `UnloadSurfaceMaps` and the unload of a material texture on
-another thread. Nothing has changed when it refuses, so the owner thread repeats the call, with the
-same reservation where there is one.
+`ReleaseResource`, `LoadSurfaceMaps`, `UnloadSurfaceMaps`, `UnloadSharedSkinnedMesh`,
+`SkinnedLimb.Dispose` and the unload of a material texture on another thread. Nothing has changed when
+it refuses, so the owner thread repeats the call, with the same reservation where there is one.
 Texture unload removes its packet key immediately. A texture unloaded ahead of its dependent meshes
 stays resident until those meshes retire, and with it
 the reservation of the admitted upload that made it. The managed renderer queues such a texture for retirement at once.
@@ -2904,6 +2904,8 @@ Absolute patch ownership, source-row correspondence and literal packed parameter
 `DrawPreparedFoliage` and Terrain.Render3D's `GroundCoverRenderer.DrawPrepared` take local focus and interactors
 unchanged. They select existing patches with frame settings, without expansion, profile lookup or resource upload.
 Native colour, motion and shadow shaders adjust their view-projection matrices by anchor minus render origin.
+The managed renderer writes each prepared batch's anchor uniforms once per render recording. A second view
+can use a different GPU uniform segment even when both views follow the same `Begin`.
 Point shadows reuse the published 96-byte instance stream at rest, with no lazy proxy upload or origin rebuild.
 Frame uniforms remain dynamic. The legacy `DrawFoliage` and `DrawGroundCover` paths retain lazy upload behavior.
 

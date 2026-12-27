@@ -13747,6 +13747,9 @@ Doors remain AuthoredOpen. `MapRoofPolicy.Evaluate(scene, observer, mode)` retur
 Its optional `Capacity` identifies a refused byte or face reservation, its demand and allowance. Auto uses room links/groups
 and leaves unlinked shelters visible. Hidden roofs cast shadows and block sky picking without changing statics.
 Membership preparation follows actual footprint, indoor and portal coverage. Stage workspace is released at last use.
+It counts against `MaxPreparedBytes` and an open preparation window such as `MaxPlanBytes`. Roof discovery needs more of
+it for posed surfaces than for unposed ones. A preparation whose workspace fits goes on to completion or to a later
+refusal, which can name another limit.
 Frozen column pages retain exact geometry, with inline Int64 coefficient tokens and ledger-owned large magnitudes.
 The 1,925-bit coefficient ceiling, normalization, boundary ownership, first-match rank and typed refusals are unchanged.
 Footprint geometry shares only with a complete effective geometry identity, including source generation, versions,
@@ -14689,8 +14692,11 @@ surface metadata, payload digests, snapshots and per-operation decode deltas mus
 `TryGetIncidentRecords` distinguishes true with an empty list (known no incidents) from false with null
 (unknown incidence, which makes the view incomplete). Remote incident-only anchors remain required.
 Missing or unread data cannot certify emptiness. One visit budget spans all phases, including cache
-hits, with separate metadata and range allowances of `1 + 4 * 256 * MaxPageReads` each. `PagesRead`
-counts newly decoded pages, so zero decodes do not imply zero charged work.
+hits, with separate metadata and range allowances of `1 + 4 * 256 * MaxPageReads` each. The bound
+preflight of an effective acquisition has its own metadata allowance of the same size. It charges one check
+for each space footprint cell it visits and one for each posed support floor. Visiting fewer cells can let
+a map fit that allowance and continue to completion or reach a later refusal. `PagesRead` counts newly
+decoded pages, so zero decodes do not imply zero charged work.
 
 Published views copy payloads, nested lists, scope filters and asset digests, return fresh patch clones,
 and never reread the producer. `MapScopedIdentity` uses `kemap/scoped/1` for those acquired facts and

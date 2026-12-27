@@ -797,6 +797,9 @@ P7_VERTEX_FAULT_CASES |= {
     "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.SurfaceMapsRefusedOffTheOwnerThreadTakeNoReference"
     f"(oneMapIsNew: {new})" for new in ("False", "True")
 } | {
+    f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedUnloadLeavesItsHolderToRepeatIt(holder: "{holder}")'
+    for holder in ("shared", "limb", "lease", "skinned lease", "cache")
+} | {
     f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALostDeviceRefusesATextureAndAGroundLoadAlike(load: "{load}")'
     for load in ("texture", "ground")
 }
@@ -1071,6 +1074,7 @@ CAUSTIC_FAULTS = (
 )
 OCEAN_FAULTS = ((110, 2), (114, 3), (111, 4), (112, 2))
 METAL_WINDOW_CLASS = "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests."
+METAL_WINDOW_CAPTURE_CLASS = "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests."
 NATIVE_WINDOW_CASES = {
     METAL_WINDOW_CLASS + f'ANativeSceneInAWindowMatchesTheManagedOne(scenario: "{scenario}", host: "{host}")'
     for scenario in ("frames", "uncleared", "resize", "suppressed", "preview", "lifetime", "close")
@@ -1082,11 +1086,48 @@ NATIVE_WINDOW_CASES = {
 }
 REQUIRED = {
     "managed-metal-window-qualification": NATIVE_WINDOW_CASES | {
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowResizeForwardsTheFramebufferExtent",
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes",
         "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow",
+    } | {
+        METAL_WINDOW_CLASS + case for case in (
+            "PublicCandidateOpensABorrowedCocoaWindow",
+            "AppWindowResizeForwardsTheFramebufferExtent",
+            "SdlAppWindowResizeForwardsTheFramebufferExtent",
+            "SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes",
+            "AppWindowOfALostDeviceReportsOnlyItsCleanupFailure",
+            "AppWindowRetainsTheHostUntilNativeCloseFinishes",
+            "CandidateConfiguresBothDrawablePoolDepthsAndVsyncModes",
+            "CloseDrainCanRetryAWindowedDevice",
+            "CountersMatchTheControlOverTheSameFrames",
+            "DeviceLossIsQuietAndSaysWhyOnce",
+            "FirstWriteAcquiresAndPresentKeepsTheBorrowedFramebuffer",
+            "HeadlessCloseDrainCanRetry",
+            "PresentReceiptsFollowTheLastWriterAndRejectAnEarlierFrame",
+            "ResizeAndVsyncCoalesceAfterThePreviousPresentIsScheduled",
+            "SplitAndUnsplitDrawableBytesAgreeWithTheSharedRingProtected",
+            "VsyncReenableAppliesAtTheOwnerBoundary",
+            "WindowedDeviceLossIsQuietAndLetsTheWindowClose",
+            "WorkerDisposeCannotWithdrawTheOwnersWindow",
+        )
+    } | {
+        METAL_WINDOW_CAPTURE_CLASS + case for case in (
+            "CandidateCopiesThePresentedFrame",
+            "CandidateObservesRecycledDrawableUsageAcrossCaptureRequests",
+            "CandidateRejectsThePreviousRecordingWhenTheNextDrawableIsCopyable",
+            "CandidateRetainsAnUnpresentedCaptureThroughClose",
+            "CandidateTraceAllowsOffscreenRecordingWithoutAnArm",
+            "CandidateTraceConsumesAnArmSetDuringPresent",
+            "CandidateTraceRejectsAMalformedArmBeforePresent",
+            "CandidateTraceStartsAndStopsAfterPresent",
+        )
+    },
+    "managed-metal-window-capture": {
+        METAL_WINDOW_CAPTURE_CLASS + case for case in (
+            "CandidateTraceAdmitsAWorkerBufferAfterCaptureStarts",
+            "CandidateTraceConsumesAnArmSetDuringPresent",
+            "CandidateTraceDefersAnArmWhileAnEncodedBufferIsUnsubmitted",
+            "CandidateTraceIncludesTheSplitRecordingBegunDuringPresent",
+            "CandidateTraceStartsAndStopsAfterPresent",
+        )
     },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
@@ -1120,6 +1161,10 @@ REQUIRED = {
     },
     "managed": set(),
     "managed-tileworld": {
+        *(f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldJudgeTests.Every_save_leaves_the_files_that_the_frozen_engine_leaves(group: "{group}")'
+          for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped")),
+        *(f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldWriterTests.Native_code_writes_every_file_that_a_save_writes(group: "{group}")'
+          for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped")),
         "KhaozEngine.Tests.TileWorld.GroundMaterialSteepTests.The_validator_reports_when_a_steep_bands_portable_cosines_collapse",
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_centre_uses_the_correctly_rounded_sine",
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
@@ -1560,6 +1605,8 @@ REQUIRED = {
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-msaa-copy-candidate")',
             "ALostDeviceRefusesMapsAheadOfUsageAndTakesUploadsQuietly",
             "ASubmitLossIsQuietAndEveryLaterReadReportsItLikeTheControl",
+            'ALostDeviceClosesWithItsPipelineAndNoOtherBackend(backend: "cpp")',
+            'ALostDeviceClosesWithItsPipelineAndNoOtherBackend(backend: "managed")',
             "MemoryTotalsOfALostDeviceAreInvalidWithAReason",
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-transfer-control")',
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-transfer-candidate")',
@@ -2002,6 +2049,15 @@ COCOA_TESTS = {
 }
 
 METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
+# They skip on a GPU without timestamp counters.
+TIMESTAMP_CTESTS = {
+    "gpu.Metal.MetalTimestampPollSurvivesAnOccupiedReadbackGate",
+    "gpu.Metal.MetalTimestampTailResolvesAndRejectsCompletionLoss",
+    "gpu.Metal.MetalTimestampLossDuringClockSamplingSkipsTheCounterRead",
+    "gpu.Metal.MetalTimestampTailUsesThePoolsPreparedStageDescriptor",
+    "gpu.Metal.MetalTimestampInvalidSampleRemainsTerminal",
+    "gpu.Metal.MetalTimestampSubmissionRetainsARevokedPoolThroughCompletion",
+}
 
 P9_RENDERER_CASES = {
     *(f"KhaozEngine.Tests.Gpu.NativeRendererSettingsTests.SettingsDrawNativelyWithinThePairedPixelBar(row: {row})"
@@ -2321,6 +2377,15 @@ def native_renderer_planner():
     return runpy.run_path(str(NATIVE.parent / "scripts/gpu-test-shards.py"))
 
 
+def ctest_passed(case):
+    """Whether a case ran without a fault, or is one of those that may exit with their own skip code."""
+    if any(case.find(fault) is not None for fault in ("failure", "error")):
+        return False
+    if (skipped := case.find("skipped")) is not None:
+        return case.attrib["name"] in TIMESTAMP_CTESTS and skipped.get("message") == "SKIP_RETURN_CODE=77"
+    return case.get("status") == "run"
+
+
 def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False, fault_part=None,
                   native_part=None):
     if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
@@ -2330,9 +2395,7 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         if counters is None or len(results) != int(counters.attrib["total"]):
             raise ValueError("TRX total does not match the recorded results")
     else:
-        results = [(case.attrib["name"], case.get("status") == "run"
-                    and not any(case.find(outcome) is not None for outcome in ("failure", "skipped", "error")))
-                   for case in root.findall(".//testcase")]
+        results = [(case.attrib["name"], ctest_passed(case)) for case in root.findall(".//testcase")]
 
     if not results:
         raise ValueError("No native test cases executed")

@@ -680,6 +680,9 @@ handle and the expected and actual identifiers. Vulkan call failures carry the f
 Dynamic-offset alignment and range refusals carry the ring base, range offset, caller offset,
 range length and segment stride in `khaoz_gpu_dynamic_offset_refusal`. Alignment bytes ride
 in the refusal limit. The Vulkan draw path also keeps its original unringed fields.
+On Vulkan, an empty pipeline set layout leaves its slot unused on draws and dispatches. Any
+recorded set in that slot remains available when another pipeline uses it. Skipping the slot also
+skips its dynamic offsets and resource accesses.
 A Metal device that cannot create its command queue puts its own name in `device_name`. The library
 owns that text. It lasts until the calling thread ends or has the next such refusal.
 The core thread-local error buffer also carries a human-readable diagnostic.
@@ -1079,7 +1082,9 @@ for zero validation errors. The pump's lines would otherwise be discarded, so an
 process prints warnings and errors to the console and a failed zero-error check lists the latest ones.
 The screen effects fault tests list them the same way. The render jobs upload their TRX files to
 keep the failure messages. The timeout fixture holds work behind a real timeline semaphore
-so the first wait is inconclusive regardless of driver speed.
+so the first wait is inconclusive regardless of driver speed. It also raises the validation error
+`KE-fixture-early-release` when the library destroys a buffer or image before it has seen the last
+submission that uses it complete.
 
 The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion
 in separate processes with `KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate` or `control`.
@@ -2557,8 +2562,9 @@ exception types and rethrows any other. The native replay uses
 [tiles_outcome_rows.hpp](tests/tiles_outcome_rows.hpp).
 
 The [digest list](tests/fixtures/tiles/tiles.sha256) covers each result frame, each family's frames
-and the whole ordered sequence, excluding file headers. World data uses the scalar HACL* SHA-256
-implementation. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
+and the whole ordered sequence, excluding file headers. World data uses ARMv8 SHA-2 on macOS arm64 and
+supported Linux arm64 processors, and the x86 SHA extensions on supported Windows and Linux x64 processors.
+The scalar HACL* implementation handles other processors. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
 identify the source. The [worlddata notices](notices/worlddata.json) include the attribution and
 both licence files.
 
@@ -3547,6 +3553,55 @@ managed capture. The reader checks the keys, presence and raw code units against
 lease. A null hash reports the region before hashing. Catalog identity needs the
 exact completed selection and an empty hash span. Combined identity checks both
 requirements. The scheme spells nonfinite numbers independently of the JSON writer.
+
+`khaoz_tiles_write_region`, `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` make the
+files of a tile world and of a prefab. Region writes also return the SHA-256 of the bytes.
+Manifest and prefab writes leave that field zero. They open no file, and only tests call them.
+A game saves with the managed `TileWorldFile` and `TilePrefabFile`, whose files these are to the byte.
+A change to one side needs the same change to the other. Ask with capacity zero for the size, then
+again on the same lease.
+
+A region and a manifest come from a leased version. A manifest needs two more things that no
+version holds, as rows with the field numbers of the manifest rows: the hashes of regions
+(count 9, fields 12 to 15) and the markers of the manifest that the save replaces (count 10,
+fields 16 to 22).
+
+- A region that is not loaded needs a hash. A loaded one can have one, because a save that leaves
+  its file alone keeps the hash of the last manifest. The writer checks every resident region in
+  publication order, including regions with a supplied hash. Without a row it gets the hash of the
+  file that `khaoz_tiles_write_region` makes. Manifest region rows go by Z and then X. The hash text
+  goes into the file as it is, and a null one is left out. A row of an unknown region or a second one
+  of the same region is an invalid argument.
+- A carried marker counts only when its region is known and not loaded, and a marker of a loaded
+  region takes its name. Among loaded regions the last one by Z and then X wins, and names go by
+  their UTF-16 units. A null carried marker or a missing name on a carried marker that counts
+  gives `KHAOZ_TILES_WRITE_SLOT_EMPTY` with the field of that row.
+
+A prefab has no version, so all of it comes as rows, whose layers are little-endian elements.
+Every list and every entry of one can be null, and a null entry has no rows after its presence.
+
+| Fields | Rows |
+|---|---|
+| 180 to 183 | Name, width, height, plane count |
+| 184, 185, 186 | Whether the planes are there, their count, then for each whether it is |
+| 187 to 192 | The layers of a plane: relative heights, underlay, overlay, its shape, its rotation, settings |
+| 193, 194, 195 | The same for the objects |
+| 196 to 204 | Archetype id, x, z, plane, rotation, size x, size z, tag count, tag |
+| 205, 206, 207 | The same for the markers |
+| 208 to 213 | Name, x, z, plane, tag count, tag |
+
+What a managed save refuses is refused before any byte. `KHAOZ_TILES_FAMILY_WRITE` has the reasons
+for what no file can hold, such as a number that is not finite, whose field names the place. What
+the next load would refuse, such as an object outside its region, has the reason and the
+identifiers of that load. A refused write leaves the sizes zero.
+
+[SavedWorldWriterTests](../KhaozEngine.TileWorld.Tests/TileWorld/Saves/SavedWorldWriterTests.cs)
+publishes the document after every save of the judge's scripts, writes each region, the manifest
+and each prefab, and compares them with the files of the save. Its diagnostic does the same with
+every world below the folders in `M5_WORLD`. [test_tiles_write.cpp](tests/test_tiles_write.cpp)
+holds the rules one by one on every platform. `tests/fixtures/saved-worlds` is a copy of the small
+world of those tests, because native builds do not see the managed fixtures. A managed test keeps
+both equal.
 
 Every tiles export checks each output against the other outputs and all input storage
 before writing. This includes descriptors, read contexts, arrays and nested spans such as
@@ -5338,7 +5393,8 @@ separate reference to the checked module so the runtime can release a losing con
 Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
 `[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. `[WindowsNativeFact]` is a
 `[NativeFact]` that only a Windows host collects, because a skipped case fails the native suites. An unset
-`KE_NATIVE_TESTS` skips them. Source test runs with no staged library use the explicit managed
+`KE_NATIVE_TESTS` skips them. A test that also has to run without it, such as `SavedWorldJudgeTests`,
+has the trait on a plain `[Theory]`. Source test runs with no staged library use the explicit managed
 image comparator. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
 the test. The loader's typed refusal fails the case if the library is unavailable. Other variable
 values fail the case as invalid configuration. A deferred theory with no data rows fails the case.
@@ -5464,7 +5520,11 @@ validates the stage before packing. A host-only stage supports development build
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
 jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
-CTest JUnit results must include each required case, with no skipped or failed results.
+CTest JUnit results must include each required case, with no skipped or failed results. The six
+`gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
+Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with
+CTest's `SKIP_RETURN_CODE`, so CTest reports a skip and the check accepts it for these names only. A failed case and
+a missing executable have other results and stay red. A physical Mac runs all six.
 On Windows the native tests run with the standard page heap, which checks each heap block when it is freed.
 A crashed test leaves its dump and a `cdb` report in the `native-crash-dumps-win-x64` artifact and the job log.
 [The page heap script](../scripts/windows-page-heap.ps1) arms and reads both.

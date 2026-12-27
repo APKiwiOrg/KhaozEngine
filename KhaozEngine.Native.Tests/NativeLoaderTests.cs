@@ -14,6 +14,7 @@ namespace KhaozEngine.Tests.Native;
 public sealed partial class NativeLoaderTests
 {
     [Theory]
+    [Trait("Category", "Native")]
     [Trait("Issue", "2042")]
     [InlineData("ubuntu.26.04-x64", Architecture.X64, true, "linux-x64")]
     [InlineData("ubuntu.26.04-x64", Architecture.Arm64, true, "linux-arm64")]

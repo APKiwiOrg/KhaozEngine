@@ -1,0 +1,100 @@
+{
+  "$schema": "https://khaozengine.dev/schemas/tileworld.world.schema.json",
+  "formatVersion": 1,
+  "id": "small",
+  "displayName": "A small world",
+  "tileSize": 1,
+  "planeCount": 2,
+  "planeHeight": 2.5,
+  "catalogPaths": [
+    "catalogs/ground.json"
+  ],
+  "nextObjectId": 3,
+  "regions": [
+    {
+      "rx": 0,
+      "rz": -1,
+      "hash": "13c5acafcf0f9537010ede4e10c46bc78fa3d8fbcc46c3f36741aecac265da30"
+    }
+  ],
+  "foliageLayers": [
+    {
+      "id": "grass",
+      "plane": 0,
+      "originX": -3.5,
+      "originZ": 2,
+      "cellSize": 0.5,
+      "width": 4,
+      "height": 3,
+      "density": "BwD/gAECAwQFBgcI",
+      "seed": 42,
+      "spacing": 0.75,
+      "scaleMin": 0.8,
+      "scaleMax": 1.25,
+      "rootOffset": -0.05,
+      "archetypes": [
+        {
+          "id": "tuft",
+          "weight": 1
+        },
+        {
+          "id": "fern",
+          "weight": 0.1
+        }
+      ],
+      "allowedUnderlays": [
+        1,
+        3
+      ],
+      "excludeIndoors": true,
+      "excludeSolidObjects": true,
+      "doorClearance": 1.5,
+      "edgeFade": 0.25
+    }
+  ],
+  "clearance": {
+    "meshRoot": "meshes/world",
+    "cellSize": 0.05,
+    "waiverTag": "waived",
+    "rules": [
+      {
+        "name": "doors stay free",
+        "subjectTags": [
+          "door"
+        ],
+        "obstacleTags": [
+          "wall",
+          "crate"
+        ],
+        "tolerance": 0.02
+      },
+      {
+        "name": "paths",
+        "subjectTags": [
+          "path"
+        ],
+        "obstacleTags": [
+          "tree"
+        ],
+        "tolerance": 0
+      }
+    ]
+  },
+  "markers": [
+    {
+      "name": "bell tower",
+      "x": 9,
+      "z": -8,
+      "plane": 1
+    },
+    {
+      "name": "spawn",
+      "x": 8,
+      "z": -8,
+      "plane": 0,
+      "tags": [
+        "start"
+      ]
+    }
+  ]
+}

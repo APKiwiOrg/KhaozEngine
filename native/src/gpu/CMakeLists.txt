@@ -303,7 +303,7 @@ if(BUILD_TESTING)
     add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
         ../../tests/test_gpu_device_backend.cpp
         ../../tests/test_gpu_multisampling.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
-        ../../tests/test_gpu_legacy_routing.cpp
+        ../../tests/test_gpu_legacy_routing.cpp ../../tests/test_gpu_release_observer.cpp
         ../../tests/test_gpu_compute.cpp ../../tests/test_gpu_shader_access.cpp
         ../../tests/test_gpu_mipmaps.cpp ../../tests/test_gpu_texture_parity.cpp ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
         ../../tests/test_gpu_descriptor_pools.cpp ../../tests/test_gpu_timestamps.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
@@ -371,7 +371,8 @@ if(BUILD_TESTING)
         DescriptorPoolsBudgetTypesAndReuseReleasedSlots DescriptorPoolRetriesExhaustionAndFragmentationWithoutSpendingBudget
         DescriptorPoolPreservesBudgetAfterNonRetryableFailure DescriptorPoolKeepsFailedFreeCapacitySpent
         ShaderStorageBarriersDependOnThePreviousAccess ShaderStorageImagesOrderLaterAccessToTheSameImage
-        StagingCopiesOrderShaderWritesToTheSourceRange StorageDependenciesCoverBothShaderBindPoints)
+        StagingCopiesOrderShaderWritesToTheSourceRange StorageDependenciesCoverBothShaderBindPoints
+        ReleaseObserverFindsAResourceFreedBeforeItsWait)
     add_gpu_case(gpu.Abi.RefusesCaseOnlyFilter Abi descriptorSize)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
@@ -429,6 +430,11 @@ if(BUILD_TESTING)
             MetalCompletedFencePollSurvivesRegistryContentionWithoutAnIdleWait MetalFiniteDrainDeclinesAnOccupiedStateGate)
             set_tests_properties("gpu.Metal.${case}" PROPERTIES TIMEOUT 60)
         endforeach()
+        foreach(case MetalTimestampPollSurvivesAnOccupiedReadbackGate MetalTimestampTailResolvesAndRejectsCompletionLoss
+            MetalTimestampLossDuringClockSamplingSkipsTheCounterRead MetalTimestampTailUsesThePoolsPreparedStageDescriptor
+            MetalTimestampInvalidSampleRemainsTerminal MetalTimestampSubmissionRetainsARevokedPoolThroughCompletion)
+            set_tests_properties("gpu.Metal.${case}" PROPERTIES SKIP_RETURN_CODE 77)
+        endforeach()
         foreach(case DeviceDescriptionReportsMetalBackend MetalBufferBlitReadsBackInSubmitOrder MetalRecordingAndFenceRefusals
             MetalMemoryReportHasNoAllocationCount
             MetalStagingLeaseAndReadAdmission MetalDrainAndLateChildRelease MetalUniformCopiesUseCapturedSegments
@@ -449,7 +455,7 @@ if(BUILD_TESTING)
         ResolveRejectsSingleSampleSourceForBothStoreActions MultisampleColorAndDepthResolvePreservesTheSource
         MultisampledTextureArraysAreRefusedAtAdmission PreservingResolveSurvivesAPartialDraw
         FramebufferClearsFlushBeforeCopyAndEnd FullscreenDrawRespectsScissorAndMidpassClear
-        DrawSelectsDifferentDynamicUniformWindows DrawRefusesInvalidDynamicOffsets
+        DrawSelectsDifferentDynamicUniformWindows DrawRefusesInvalidDynamicOffsets DrawIgnoresTheBoundSetInAnEmptyLayout
         OrdinarySetBindSuppliesZeroForEveryDynamicUniform IndexedGeometryReadsBothIndexWidths GeometryDepthTestKeepsNearDrawInEitherOrder
         GeometryAdmissionChecksComponentAlignment VertexBufferBindRequiresComponentAlignment
         VertexArrayLengthUsesTheDefaultSpecializationExpression VertexArrayReportsAnUnsupportedSpecializationOperation
@@ -479,7 +485,7 @@ if(BUILD_TESTING)
         add_gpu_case(gpu.Wait.TeardownWaitsForRejectedUploadCleanup Wait TeardownWaitsForRejectedUploadCleanup khaoz_native_tests)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp ../../tests/test_gpu_wait_admission.cpp ../../tests/test_gpu_counters.cpp
             ../../tests/test_gpu_submission_rejection.cpp ../../tests/test_gpu_setup_retention.cpp ../../tests/test_gpu_staging_lifetime.cpp
-            ../../tests/test_gpu_wait_dispatch.cpp)
+            ../../tests/test_gpu_wait_dispatch.cpp ../../tests/test_gpu_gapped_compute.cpp)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
         add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
         set(gpu_exports "${PROJECT_SOURCE_DIR}/exports/gpu.txt")
@@ -531,7 +537,7 @@ if(BUILD_TESTING)
             PreciseShaderProgramRequiresFloatControls DescriptorFreeFailureReachesDeviceDiagnostics
             GeneratedMipChainIsSampledByTheNextSubmission MipGenerationBreaksRenderingAndOrdersAdjacentBlits
             RevokedMipTextureRetiresWithItsRecording ComputeRecordingLeavesDeviceAvailable
-            ComputePipelineChecksCombinedStorageImageLimits
+            ComputePipelineChecksCombinedStorageImageLimits DispatchIgnoresTheBoundSetInAnEmptyLayout
             DisposedTextureSurvivesUnsubmittedSetupAndRetiresAfterCompletion
             DisposedTextureWithUnsubmittedSetupRetiresOnTeardown
             DisposedBufferSurvivesItsDeviceUpdateAndRetiresAfterCompletion)

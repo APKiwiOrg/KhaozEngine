@@ -46,7 +46,12 @@ template <std::size_t Count> class object_fields {
         });
     }
 
-    const json_value& operator[](std::size_t at) const { return *members_[at]; }
+    const json_value& operator[](std::size_t at) const {
+        const auto& member = members_[at];
+        if (!member)
+            refuse_unreadable();
+        return *member;
+    }
     [[nodiscard]] bool has(std::size_t at) const { return members_[at].has_value(); }
     [[nodiscard]] std::size_t find(std::string_view name) const {
         return static_cast<std::size_t>(std::ranges::find(names_, name) - names_.begin());

@@ -122,7 +122,7 @@ class capacity_walk {
                 refuse_unreadable();
             if (width < 1 || width > 64 || depth < 1 || depth > 64)
                 reject(refusal(reason::bounds_invalid).width(width).depth(depth).field_path(path));
-            geometry_ += static_cast<std::int64_t>(width + 1) * (depth + 1) + width * depth;
+            geometry_ += static_cast<std::int64_t>(width + 1) * (depth + 1) + static_cast<std::int64_t>(width) * depth;
             require_count(geometry_, budget_.geometry, "GeometryElements", path);
         }
         if (fields.has(2) && fields.has(3)) {

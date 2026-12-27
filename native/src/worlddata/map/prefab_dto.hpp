@@ -2,6 +2,7 @@
 
 #include "prefab_input.hpp"
 
+#include <cstdint>
 #include <functional>
 #include <tuple>
 #include <type_traits>
@@ -13,7 +14,7 @@ struct dto_reading {
     texts& strings;
 };
 
-enum class omit_member { never, absent, empty, default_value };
+enum class omit_member : std::uint8_t { never, absent, empty, default_value };
 
 template <typename Record, typename Value> struct dto_field {
     std::string_view name;

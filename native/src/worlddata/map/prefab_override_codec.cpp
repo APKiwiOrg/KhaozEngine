@@ -1,6 +1,7 @@
 #include "prefab_child_codec.hpp"
 
 #include <array>
+#include <cstdint>
 #include <type_traits>
 
 namespace khaoz::worlddata::map::prefab_wire {
@@ -8,7 +9,7 @@ namespace {
 
 constexpr std::array<std::string_view, 7> names{"type", "child", "previous", "value", "transform", "assetId", "tags"};
 
-enum class override_kind { remove, replace, add, transform, placement, unknown };
+enum class override_kind : std::uint8_t { remove, replace, add, transform, placement, unknown };
 constexpr std::array<std::string_view, 5> types{"Remove", "Replace", "Add", "Transform", "Placement"};
 
 override_kind kind_of(std::string_view type) {

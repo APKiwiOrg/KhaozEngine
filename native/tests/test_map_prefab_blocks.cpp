@@ -140,7 +140,10 @@ TEST_CASE("building intent retains authored rows and writes ordered references a
         REQUIRE(intent != nullptr);
         REQUIRE(intent->data().markers.size() == 2);
         CHECK(intent->data().markers.front().id == "z");
-        CHECK(intent->data().markers.front().support_binding->id == "s");
+        const auto& binding = intent->data().markers.front().support_binding;
+        REQUIRE(binding.has_value());
+        if (binding)
+            CHECK(binding->id == "s");
         CHECK(written(*intent) == expected);
     }
 }
@@ -199,7 +202,9 @@ TEST_CASE("prefab blocks and both root digests match the managed answers") {
                 const std::string label = form == root_form::manifest ? "manifest" : "document";
                 CAPTURE(name);
                 CAPTURE(label);
-                CHECK((name + '\t' + label + '\t' + answer(input, form)) == expected);
+                const auto actual =
+                    std::string(name).append("\t").append(label).append("\t").append(answer(input, form));
+                CHECK(actual == expected);
                 ++cases;
             }
         }
@@ -240,7 +245,8 @@ TEST_CASE("seeded prefab blocks match managed root reads") {
                     if (expected.ends_with('\r'))
                         expected.pop_back();
                     CAPTURE(i);
-                    CHECK((group + '\t' + line) == expected);
+                    const auto actual = std::string(group).append("\t").append(line);
+                    CHECK(actual == expected);
                 }
             }
             if (const char* trace = std::getenv("KE_MAP_PREFAB_TRACE")) {
@@ -253,7 +259,14 @@ TEST_CASE("seeded prefab blocks match managed root reads") {
             REQUIRE(static_cast<bool>(std::getline(groups, expected)));
             if (expected.ends_with('\r'))
                 expected.pop_back();
-            CHECK((group + '\t' + std::to_string(count) + '\t' + std::to_string(accepted) + '\t' + hash) == expected);
+            const auto actual = std::string(group)
+                                    .append("\t")
+                                    .append(std::to_string(count))
+                                    .append("\t")
+                                    .append(std::to_string(accepted))
+                                    .append("\t")
+                                    .append(hash);
+            CHECK(actual == expected);
         }
     }
     CHECK(groups.peek() == std::char_traits<char>::eof());

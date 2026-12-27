@@ -2,11 +2,17 @@
 
 #include "patch_text.hpp"
 
+#include <algorithm>
+#include <array>
 #include <bitset>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 
 namespace khaoz::worlddata::map::foliage {
 namespace {

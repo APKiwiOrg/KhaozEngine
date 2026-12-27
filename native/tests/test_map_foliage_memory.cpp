@@ -31,8 +31,7 @@ void check_peak(std::string_view text, bool stored, bool accepted) {
     counted::reset_peak_bytes();
     bool read = false;
     try {
-        const auto block = foliage::read(json_value::document(text), stored);
-        read = !block->layers.empty();
+        read = foliage::read(json_value::document(text), stored) != nullptr;
     } catch (const surface_detail::surface_refusal_error&) {
     }
     const auto peak = counted::peak_bytes() - baseline;
@@ -51,12 +50,11 @@ TEST_CASE("foliage record storage is bounded even when chunk arrays contain no d
 
     const auto input = map_foliage_cases::load();
     std::string text = input.layer;
-    text.replace(text.find("@CHUNKS@"), std::string_view("@CHUNKS@").size(), "[0" + std::string(32'766, ' ') + "]");
-    const auto array = text.find("[0 ");
-    for (std::size_t i = 2; i < 32'768; i += 2) {
-        text[array + i] = ',';
-        text[array + i + 1] = '0';
-    }
+    std::string chunks = "[0";
+    for (std::int32_t count = 1; count < foliage::max_chunks; ++count)
+        chunks += ",0";
+    chunks += ']';
+    text.replace(text.find("@CHUNKS@"), std::string_view("@CHUNKS@").size(), chunks);
     text.replace(text.find("@WEIGHT@"), std::string_view("@WEIGHT@").size(), "1");
     text.replace(text.find("@SEED@"), std::string_view("@SEED@").size(), "0");
     text.replace(text.find("@SUPPORT@"), std::string_view("@SUPPORT@").size(),

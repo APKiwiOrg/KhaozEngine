@@ -33,16 +33,12 @@ std::size_t space_for(const membership_cold_view& source, record_ref reference) 
     return index;
 }
 
-struct occupied_facts {
-    membership_occupied_part part;
-    std::array<membership_context_bound, 2> faces;
-};
-
 class cold_kernel_input {
   public:
     cold_kernel_input(const fp::FpScope& fp, const membership_cold_view& input, const membership_cold_plan& plan,
-                      const membership_bound_context& context, exact_xz point, std::optional<exact_value> y)
-        : fp_(fp), input_(input), plan_(plan), context_(context), point_(point), y_(y) {}
+                      const membership_bound_context& context, exact_xz point, std::optional<exact_value> y,
+                      membership_cold_scratch& scratch)
+        : fp_(fp), input_(input), plan_(plan), context_(context), point_(point), y_(y), scratch_(scratch) {}
 
     membership_status status() const noexcept { return resolved; }
     std::size_t portal_count() const noexcept { return plan_.portals.size(); }
@@ -93,8 +89,8 @@ class cold_kernel_input {
         const auto space = space_for(input_, record.to_space);
         const auto occupied_space = target(space);
         const auto resolved_owner = y_ ? occupied_space : owner(space);
-        occupied_facts fact;
-        auto& part = fact.part;
+        const auto provenance = take_fact();
+        auto& part = scratch_.facts[provenance].part;
         part.space = id(occupied_space);
         part.owner = id(resolved_owner);
         part.lower = lower;
@@ -102,7 +98,6 @@ class cold_kernel_input {
         part.floor.owner = record.band_bottom.id;
         part.ceiling.owner = record.band_top ? record.band_top->id : "open-top";
         part.portal = true;
-        const auto provenance = add(std::move(fact));
         return membership_part{space,    resolved_owner, lower, upper,          {},        {},
                                no_space, no_space,       {},    occupied_space, provenance};
     }
@@ -122,7 +117,8 @@ class cold_kernel_input {
         }
         const auto selected = target(candidate.space), occupied_space = target(selected),
                    resolved_owner = owner(candidate.space);
-        occupied_facts fact;
+        const auto provenance = take_fact();
+        auto& fact = scratch_.facts[provenance];
         auto& part = fact.part;
         part.space = id(occupied_space);
         part.owner = id(resolved_owner);
@@ -133,7 +129,6 @@ class cold_kernel_input {
         fact.faces = candidate.bounds;
         if (prism_count() != 0)
             identify(part);
-        const auto provenance = add(std::move(fact));
         const auto tag = prism_count() != 0 ? std::nullopt : candidate.bounds[0].legacy;
         return membership_part{selected, resolved_owner, *lower, upper,          {},        {},
                                no_space, no_space,       tag,    occupied_space, provenance};
@@ -219,9 +214,10 @@ class cold_kernel_input {
     membership_part child(std::size_t index, std::size_t parent_index, const membership_part& root, exact_value lower,
                           exact_value upper, bool parent_low, bool parent_high) {
         const auto& authored = prism(index);
-        const auto& base = facts_[root.provenance];
         const auto own = prism_owner(index);
-        occupied_facts fact;
+        const auto provenance = take_fact();
+        const auto& base = scratch_.facts[root.provenance];
+        auto& fact = scratch_.facts[provenance];
         auto& part = fact.part;
         part.space = part.owner = id(own);
         part.lower = lower;
@@ -231,59 +227,73 @@ class cold_kernel_input {
         part.ceiling =
             parent_high ? base.part.ceiling : cold_value(input_.boundary(input_.prisms()[index]->id, "prism-upper"));
         part.authored_parent = authored.parent;
-        part.path = base.part.path;
+        part.path.assign(base.part.path.begin(), base.part.path.end());
         part.path.insert(part.path.end(), {authored.parent.id, base.part.floor.owner, base.part.floor.role,
                                            base.part.ceiling.owner, base.part.ceiling.role});
         if (parent_low)
             fact.faces[0] = base.faces[0];
         if (parent_high)
             fact.faces[1] = base.faces[1];
-        const auto provenance = add(std::move(fact));
         return {own, own, lower, upper, {}, {}, parent_index, index, {}, own, provenance};
     }
 
     int direction(const membership_part& part, bool upper) const {
-        return cold_bound_direction(fp_, context_, facts_[part.provenance].faces[upper ? 1 : 0], point_);
+        return cold_bound_direction(fp_, context_, scratch_.facts[part.provenance].faces[upper ? 1 : 0], point_);
     }
 
     membership_part carve(membership_part part, exact_value lower, std::optional<exact_value> upper,
                           const membership_part* lower_cut, const membership_part* upper_cut) {
-        auto fact = facts_[part.provenance];
+        const auto provenance = take_fact();
+        auto& fact = scratch_.facts[provenance];
+        fact = scratch_.facts[part.provenance];
         fact.part.lower = lower;
         fact.part.upper = upper;
         if (lower_cut)
-            fact.part.floor = facts_[lower_cut->provenance].part.ceiling;
+            fact.part.floor = scratch_.facts[lower_cut->provenance].part.ceiling;
         if (upper_cut)
-            fact.part.ceiling = facts_[upper_cut->provenance].part.floor;
+            fact.part.ceiling = scratch_.facts[upper_cut->provenance].part.floor;
         part.lower = lower;
         part.upper = upper;
-        part.provenance = add(std::move(fact));
+        part.provenance = provenance;
         return part;
     }
 
-    membership_occupied_part materialize(const membership_part& item, bool identifying = true) const {
-        auto part = facts_[item.provenance].part;
-        if (identifying && (!part.portal || y_))
-            identify(part);
-        return part;
+    void materialize(const membership_part& item, bool identifying, membership_occupied_part& into) const {
+        into = scratch_.facts[item.provenance].part;
+        if (identifying && (!into.portal || y_))
+            identify(into);
     }
 
-    std::vector<const topology_record*> get_chain(std::size_t space, space_link way) const {
-        std::vector<const topology_record*> chain(input_.spaces().spaces().size());
+    /// The records from a space along its links. The next walk of the same kind overwrites them.
+    std::span<const topology_record* const> get_chain(std::size_t space, space_link way) const {
+        auto& chain = way == space_link::alias ? scratch_.aliases : scratch_.lineage;
+        chain.resize(input_.spaces().spaces().size());
         const auto walked = space_chain(input_.indexed(), *input_.spaces()[space].record, way, chain);
         if (const auto* refusal = std::get_if<space_refusal>(&walked))
             throw membership_cold_failure{project_membership_refusal(*refusal), *refusal};
-        chain.resize(std::get<std::span<const topology_record* const>>(walked).size());
-        return chain;
+        return std::get<std::span<const topology_record* const>>(walked);
     }
 
   private:
     const prism_domain& prism(std::size_t index) const { return std::get<prism_domain>(input_.prisms()[index]->value); }
     std::string_view id(std::size_t s) const { return input_.spaces()[s].record->id; }
 
-    std::size_t add(occupied_facts data) {
-        facts_.push_back(std::move(data));
-        return facts_.size() - 1;
+    std::size_t take_fact() {
+        if (used_ == scratch_.facts.size())
+            scratch_.facts.emplace_back();
+        auto& fact = scratch_.facts[used_];
+        auto& part = fact.part;
+        part.space = {};
+        part.owner = {};
+        part.lower = {};
+        part.upper.reset();
+        part.floor = {};
+        part.ceiling = {};
+        part.path.clear();
+        part.authored_parent.reset();
+        part.portal = false;
+        fact.faces = {};
+        return used_++;
     }
 
     void identify(membership_occupied_part& part) const {
@@ -315,7 +325,8 @@ class cold_kernel_input {
     const membership_bound_context& context_;
     exact_xz point_;
     std::optional<exact_value> y_;
-    std::vector<occupied_facts> facts_;
+    membership_cold_scratch& scratch_;
+    std::size_t used_ = 0;
 };
 
 void unique_key(std::vector<std::string_view>& keys, std::string_view key) {
@@ -327,6 +338,8 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
              const cold_kernel_input& adapter, std::size_t selected, exact_point world,
              membership_cold_observation& into) {
     const auto space = adapter.target(selected);
+    into.parents.clear();
+    into.domain_keys.clear();
     const auto chain = adapter.get_chain(space, space_link::parent);
     into.status = resolved;
     into.space = chain.front()->id;
@@ -340,12 +353,7 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
             unique_key(into.domain_keys, tag);
 
     const auto& view = input.indexed();
-    std::vector<const effective_surface*> spans;
-    for (const auto& surface : view.surfaces)
-        if (surface.indoor)
-            spans.push_back(&surface);
-    std::ranges::sort(spans, ordinal_less{}, [](const auto* surface) { return surface->ground.id; });
-    for (const auto* surface : spans) {
+    for (const auto* surface : input.indoor_surfaces()) {
         const auto& indoor = *surface->indoor;
         if (std::ranges::none_of(chain, [&](const auto* record) { return record->id == indoor.parent_space.id; }))
             continue;
@@ -391,25 +399,29 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
 }
 
 void collect_column(const fp::FpScope& fp, const membership_cold_view& view, const membership_bound_context& context,
-                    cold_kernel_input& adapter, membership_point_work& work, exact_point world,
+                    cold_kernel_input& adapter, membership_cold_scratch& scratch, exact_point world,
                     membership_cold_result& out) {
-    std::vector<std::size_t> targets;
+    auto& targets = scratch.targets;
+    targets.clear();
+    // Parts are written over earlier ones, so their arrays keep their room.
+    std::size_t count = 0;
     const auto append = [&](const membership_part& part) {
-        auto facts = adapter.materialize(part, adapter.prism_count() != 0);
+        if (count == out.column.size())
+            out.column.emplace_back();
+        auto& facts = out.column[count++];
+        adapter.materialize(part, adapter.prism_count() != 0, facts);
         const auto target = adapter.prism_count() != 0 && !facts.portal ? part.occupied : part.space;
         if (std::ranges::find(targets, target) == targets.end())
             targets.push_back(target);
-        out.column.push_back(std::move(facts));
     };
     for (std::size_t i = 0; i < adapter.portal_count(); ++i)
         if (const auto band = adapter.portal(i))
             append(*band);
-    membership_point_kernel kernel(adapter, work);
+    membership_point_kernel kernel(adapter, scratch.work);
     if (const auto status = kernel.column(); status != resolved)
         throw membership_cold_failure{status, {}};
     const auto raw = kernel.raw_parts();
-    std::vector<const membership_part*> cuts;
-    cuts.reserve(raw.size());
+    auto& cuts = scratch.cuts;
     for (const auto& item : raw) {
         // Only rooms carve: without a prism every part of the column stands as it is.
         if (adapter.prism_count() == 0) {
@@ -419,10 +431,13 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
         cuts.clear();
         for (const auto& cut : raw)
             if (item.owner != cut.owner && adapter.ancestor(item.occupied, cut.occupied))
-                cuts.push_back(&cut);
-        std::stable_sort(cuts.begin(), cuts.end(), [](const auto* a, const auto* b) {
-            return a->lower < b->lower || (a->lower == b->lower && a->occupied < b->occupied);
-        });
+                cuts.insert(std::ranges::find_if(cuts,
+                                                 [&](const auto* other) {
+                                                     return cut.lower < other->lower ||
+                                                            (cut.lower == other->lower &&
+                                                             cut.occupied < other->occupied);
+                                                 }),
+                            &cut);
         const membership_part* previous = nullptr;
         exact_value cursor = item.lower;
         bool unbounded_cut = false;
@@ -443,12 +458,11 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
         if (!unbounded_cut && (!item.upper || cursor < *item.upper))
             append(adapter.carve(item, cursor, item.upper, previous, nullptr));
     }
+    out.column.resize(count);
     if (view.source().status == space_acquire_status::incomplete)
         throw missing;
-    for (const auto s : targets) {
-        membership_cold_observation discarded;
-        resolve(fp, view, context, adapter, s, world, discarded);
-    }
+    for (const auto s : targets)
+        resolve(fp, view, context, adapter, s, world, scratch.discarded);
     out.observation.status = out.column.empty() ? outside : resolved;
 }
 
@@ -468,10 +482,10 @@ bool in_scope(const fp::FpScope&, const space_scope& scope, membership_frame_poi
 
 } // namespace
 
-membership_cold_result query_cold_membership(const membership_cold_view& input, membership_frame_point presentation,
-                                             std::optional<exact_point> exact,
-                                             std::span<const membership_bound_request> extra,
-                                             const membership_bound_context* shared, bool column, bool point_budget) {
+void query_cold_membership(const membership_cold_view& input, membership_frame_point presentation,
+                           std::optional<exact_point> exact, std::span<const membership_bound_request> extra,
+                           const membership_bound_context* shared, bool column, bool point_budget,
+                           membership_cold_scratch& scratch, membership_cold_result& into) {
     const auto& view = input.source();
     const fp::FpScope fp;
     if (exact)
@@ -480,10 +494,30 @@ membership_cold_result query_cold_membership(const membership_cold_view& input, 
         throw std::invalid_argument("cold membership point must be finite in its acquired frame");
     if (shared != nullptr && &shared->view() != &view)
         throw std::invalid_argument("bound context has a different view");
-    membership_cold_result result;
-    auto& out = result.observation;
+    if (!into.prepared || shared != &*into.prepared)
+        into.prepared.reset();
+    into.context_available = false;
+    if (!column)
+        into.column.clear();
+    // Fields are reset in place: the arrays of the last answer keep their room.
+    auto& out = into.observation;
+    out.status = outside;
     out.presentation = presentation;
     out.witness = view.witness;
+    out.point = {};
+    out.space.reset();
+    out.parents.clear();
+    out.domain_keys.clear();
+    out.legacy.reset();
+    out.refusal.reset();
+    const auto unselected = [&] {
+        into.column.clear();
+        out.space.reset();
+        out.parents.clear();
+        out.domain_keys.clear();
+        out.legacy.reset();
+        out.selected.reset();
+    };
     if (exact)
         out.point = *exact;
     else
@@ -513,7 +547,7 @@ membership_cold_result query_cold_membership(const membership_cold_view& input, 
             throw capacity;
         if (!input.prisms().empty() && incomplete)
             throw missing;
-        membership_cold_plan plan;
+        auto& plan = scratch.plan;
         if (const auto failure = plan_cold_membership(fp, input, horizontal(query_point), extra, shared, plan))
             throw *failure;
         const auto remaining = static_cast<std::size_t>(budgets.inspected_faces) - input.prism_vertices();
@@ -521,41 +555,54 @@ membership_cold_result query_cold_membership(const membership_cold_view& input, 
             const auto max_patches = budgets.refinement
                                          ? std::min(budgets.candidate_patches, budgets.refinement->context_patches)
                                          : budgets.candidate_patches;
-            result.prepared.emplace(cold_value(membership_bound_context::prepare(
+            into.prepared.emplace(cold_value(membership_bound_context::prepare(
                 view, plan.demands, {static_cast<std::size_t>(max_patches), remaining}, std::move(plan.validated))));
         } else if (point_budget) {
-            membership_face_tally tally;
-            if (const auto failure = count_membership_point_faces(*shared, plan.demands, remaining, tally))
+            if (const auto failure = count_membership_point_faces(*shared, plan.demands, remaining, scratch.tally))
                 throw *failure;
         }
-        const auto& context = shared == nullptr ? *result.prepared : *shared;
-        result.context_available = true;
-        membership_point_work work(std::max<std::size_t>(1, plan.candidates.size() + input.prisms().size()),
-                                   input.prisms().size(), true);
+        const auto& context = shared == nullptr ? *into.prepared : *shared;
+        into.context_available = true;
+        scratch.work.reserve(std::max<std::size_t>(1, plan.candidates.size() + input.prisms().size()),
+                             input.prisms().size());
         cold_kernel_input adapter(fp, input, plan, context, horizontal(query_point),
-                                  column ? std::nullopt : std::optional{query_point.y});
+                                  column ? std::nullopt : std::optional{query_point.y}, scratch);
         if (column) {
+            out.selected.reset();
             if (exact)
                 query_point.y = {};
-            collect_column(fp, input, context, adapter, work, query_point, result);
-            return result;
+            collect_column(fp, input, context, adapter, scratch, query_point, into);
+            return;
         }
-        membership_point_kernel kernel(adapter, work);
+        membership_point_kernel kernel(adapter, scratch.work);
         const auto selected = kernel.query(query_point.y);
         if (!selected.part) {
             out.status = selected.status == outside && incomplete ? missing_geometry : selected.status;
-            return result;
+            out.selected.reset();
+            return;
         }
         resolve(fp, input, context, adapter, selected.part->space, query_point, out);
-        out.selected = adapter.materialize(*selected.part);
+        if (!out.selected)
+            out.selected.emplace();
+        adapter.materialize(*selected.part, true, *out.selected);
         out.legacy = selected.part->compatibility;
     } catch (const membership_cold_failure& failure) {
-        result.column.clear();
-        out = {failure.status, presentation, out.point, view.witness, {}, {}, {}, {}, {}, failure.reason};
+        unselected();
+        out.status = failure.status;
+        out.refusal = failure.reason;
     } catch (const std::bad_alloc&) {
-        result.column.clear();
-        out = {capacity_exceeded, presentation, out.point, view.witness, {}, {}, {}, {}, {}, {}};
+        unselected();
+        out.status = capacity_exceeded;
     }
+}
+
+membership_cold_result query_cold_membership(const membership_cold_view& input, membership_frame_point presentation,
+                                             std::optional<exact_point> exact,
+                                             std::span<const membership_bound_request> extra,
+                                             const membership_bound_context* shared, bool column, bool point_budget) {
+    membership_cold_scratch scratch;
+    membership_cold_result result;
+    query_cold_membership(input, presentation, exact, extra, shared, column, point_budget, scratch, result);
     return result;
 }
 

@@ -25,6 +25,8 @@ class membership_cold_view {
     [[nodiscard]] std::span<const topology_record* const> footprints() const noexcept { return footprints_; }
     [[nodiscard]] std::span<const topology_record* const> portals() const noexcept { return portals_; }
     [[nodiscard]] std::span<const topology_record* const> prisms() const noexcept { return prisms_; }
+    /// The surfaces with an indoor span, by id.
+    [[nodiscard]] std::span<const effective_surface* const> indoor_surfaces() const noexcept { return indoor_; }
     [[nodiscard]] std::size_t prism_vertices() const noexcept { return prism_vertices_; }
     [[nodiscard]] membership_room_failure room_failure() const noexcept { return room_failure_; }
     [[nodiscard]] membership_boundary_result boundary(std::string_view owner, std::string_view role) const {
@@ -45,6 +47,7 @@ class membership_cold_view {
     std::vector<const topology_record*> footprints_;
     std::vector<const topology_record*> portals_;
     std::vector<const topology_record*> prisms_;
+    std::vector<const effective_surface*> indoor_;
     std::size_t prism_vertices_ = 0;
     membership_room_failure room_failure_ = membership_room_failure::none;
     membership_view_cache cache_;

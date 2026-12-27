@@ -111,4 +111,43 @@ TEST_SUITE("map_space_allocations") {
         CHECK(&again == &first);
     }
 
+    TEST_CASE("a warm question over a shared context takes no memory") {
+        struct scene {
+            int seed;
+            const char* fault;
+        };
+        for (const auto [seed, fault] : {scene{2, ""}, scene{6, ""}, scene{6, "nested-room"}}) {
+            map_space_tests::prepared_fixture fixture(seed, fault);
+            open_scope(fixture);
+            const map::membership_cold_view cold(fixture.view);
+            const khaoz::fp::FpScope fp;
+            map::membership_cold_scratch scratch;
+            map::membership_cold_result single, column;
+            for (const auto at : {fixture.centres[0], fixture.portal_points[2]}) {
+                auto world = centre(fixture);
+                world.x = at.x;
+                world.z = at.z;
+                const auto frame = map::cold_presentation(fp, fixture.view.scope, world);
+                const auto first = map::query_cold_membership(cold, frame, world);
+                const auto whole = map::query_cold_membership(cold, frame, {}, {}, nullptr, true);
+                REQUIRE(first.prepared);
+                REQUIRE(whole.prepared);
+                const auto ask = [&] {
+                    map::query_cold_membership(cold, frame, world, {}, &*first.prepared, false, true, scratch, single);
+                    map::query_cold_membership(cold, frame, {}, {}, &*whole.prepared, true, false, scratch, column);
+                };
+                ask();
+                const auto before = counted::scalar_allocations();
+                ask();
+                const auto taken = counted::scalar_allocations() - before;
+                INFO("seed " << seed << " " << fault);
+                CHECK(taken == 0);
+                CHECK(single.observation.status == first.observation.status);
+                CHECK(single.observation.space == first.observation.space);
+                CHECK(column.observation.status == whole.observation.status);
+                CHECK(column.column.size() == whole.column.size());
+            }
+        }
+    }
+
 } // TEST_SUITE

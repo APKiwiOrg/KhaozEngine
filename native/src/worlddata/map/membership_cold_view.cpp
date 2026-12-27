@@ -22,6 +22,10 @@ membership_record_index acquire_records(const map_effective_view& view) {
 membership_cold_view::membership_cold_view(const map_effective_view& view)
     : source_(view), records_(acquire_records(view)), indexed_(records_.bind(view)),
       spaces_(indexed_, records_.witness_order()), cache_(indexed_, records_.witness_order()) {
+    for (const auto& surface : indexed_.surfaces)
+        if (surface.indoor)
+            indoor_.push_back(&surface);
+    std::ranges::sort(indoor_, ordinal_less{}, [](const effective_surface* surface) { return surface->ground.id; });
     const auto records = records_.witness_order();
     ordered_.reserve(records.size());
     for (const auto* record : records)

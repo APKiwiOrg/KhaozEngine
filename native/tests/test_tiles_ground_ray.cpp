@@ -144,7 +144,7 @@ TEST_SUITE("tiles_ground_ray") {
         input.residents = {soil_on({{0, 0}, {1, 0}})};
         input.residents.front().planes.front().heights.emplace(66, std::int16_t{0});
         test::product_document document;
-        auto world = document.publish(input);
+        auto world = document.publish_drafted(input);
         auto context = world.context;
         const auto lease = world.lease.token;
         khaoz_tiles_ray_hit hit{};

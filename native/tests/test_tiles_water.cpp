@@ -223,7 +223,7 @@ TEST_SUITE("tiles_water") {
 
     TEST_CASE("WaterExportsKeepCapacityFailureAndRefusalApart") {
         test::product_document document;
-        auto world = document.publish(two_pool_world());
+        auto world = document.publish_drafted(two_pool_world());
         water_source source{world.lease.token, world.context};
         for (const auto room : {test::water_room{0, 0}, test::water_room{1, 3}, test::water_room{2, 2}}) {
             CAPTURE(room.bodies);
@@ -269,7 +269,7 @@ TEST_SUITE("tiles_water") {
 
     TEST_CASE("WaterExportsLeaveSharedStorageAloneAndClearTheRest") {
         test::product_document document;
-        const auto world = document.publish(two_pool_world());
+        const auto world = document.publish_drafted(two_pool_world());
         constexpr std::size_t context_end = sizeof(khaoz_tiles_read_context);
         const auto ask = [&](const tile_call& tried, khaoz_status status) {
             test::check_storage(world, tried, status, [&](test::arena& storage, bool result) {

@@ -1,3 +1,4 @@
+#include "tiles_patch_product_fixture.hpp"
 #include "worlddata/tiles/clearance_query.hpp"
 
 #include "common/fp_scope.hpp"
@@ -134,7 +135,7 @@ void add_result(manifest_frame& rows, const clearance_plan& plan, const clearanc
 void replay_check(const tile_command& step, row_reader input, row_sink& sink) {
     std::array<std::vector<planned_scene>, 3> scenes;
     {
-        test::product_document document;
+        test::legacy_product_document document;
         for (auto left = input.count(ground_world_bytes); left > 0; --left) {
             const auto authored = read_rule_world(input);
             const auto patch = document.publish(authored).snapshot;

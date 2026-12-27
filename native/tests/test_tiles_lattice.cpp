@@ -288,7 +288,7 @@ TEST_SUITE("tiles_lattice") {
 
     TEST_CASE("LatticeExportsKeepMissFailureRefusalAndTransportApart") {
         test::product_document document;
-        auto world = document.publish(test::short_layer_world());
+        auto world = document.publish_drafted(test::short_layer_world());
         auto context = world.context;
         khaoz_tiles_corner_result corner{};
         khaoz_tiles_height_result height{};

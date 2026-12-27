@@ -3,6 +3,7 @@
 #include "tiles_channel_rows.hpp"
 #include "tiles_cover_fixture.hpp"
 #include "tiles_handover_fixture.hpp"
+#include "tiles_patch_product_fixture.hpp"
 #include "tiles_world_replay.hpp"
 #include "worlddata/tiles/catalog_copy.hpp"
 #include "worlddata/tiles/clearance_plan.hpp"
@@ -564,7 +565,7 @@ TEST_SUITE("tiles_version_view") {
                 const bool split = mode == form::split;
                 CAPTURE(split);
                 CAPTURE(mode == form::retry);
-                test::product_document document;
+                test::legacy_product_document document;
                 test::handover_document other;
                 if (mode == form::retry) {
                     const auto shown = other.prepare_world(input);
@@ -620,7 +621,7 @@ TEST_SUITE("tiles_version_view") {
         region.markers.push_back({std::nullopt, 0, 0, 0, std::nullopt});
         test::handover_document document;
         const auto world = document.prepare_world(input);
-        test::product_document legacy;
+        test::legacy_product_document legacy;
         const auto patch = legacy.publish(input);
         const FpScope scope;
         compare_facts({scope, patch, world, legacy.token(), origin});

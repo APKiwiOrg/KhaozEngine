@@ -281,7 +281,7 @@ TEST_SUITE("tiles_catalog_channels") {
         auto& body = input.residents.emplace_back(marked_ground({0, 0}, {.wet = 0}));
         body.planes.front().heights.emplace(1, std::int16_t{100});
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
 
         product_outcome heights, planes;
         CHECK_FALSE(read_water(*world.snapshot, {0, 0}, heights));

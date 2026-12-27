@@ -458,7 +458,7 @@ TEST_SUITE("tiles_ground_channels") {
         input.residents[0].planes.front().overlay.emplace(1, std::uint16_t{0});
         input.residents[1].planes.front().heights.emplace(1, std::int16_t{0});
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
 
         const auto absent = read_channels(*world.snapshot, {0, 0}, 1);
         CHECK_FALSE(absent.height);

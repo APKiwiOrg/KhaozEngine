@@ -4,6 +4,7 @@
 #include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_packed_replay.hpp"
+#include "tiles_patch_product_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_trace_rows.hpp"
 #include "worlddata/store/version.hpp"
@@ -39,7 +40,7 @@ handover_twins prepare_trace_twins(const tile_command& step, const test::product
 
 /// Publishes every world before the first query, so an earlier one answers as a retained read.
 inline void replay_worlds(const tile_command& step, row_reader input, const world_format& format, row_sink& sink) {
-    test::product_document document;
+    test::legacy_product_document document;
     struct pair {
         std::shared_ptr<const version> patch;
         handover_twins handovers;

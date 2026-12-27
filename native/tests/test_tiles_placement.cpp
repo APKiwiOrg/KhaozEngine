@@ -316,7 +316,7 @@ TEST_SUITE("tiles_placement") {
         auto input = test::empty_world();
         input.residents = {ground({0, 0}, {{5, 8, 200}, {5, 9, 200}})};
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
         const khaoz::fp::FpScope scope;
         catalog_archetype archetype;
         auto object = stored_object("post", {4, 8, 0}, 0);

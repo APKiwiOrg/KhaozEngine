@@ -303,7 +303,7 @@ version_lease redraft(const test::product_document& document, const std::functio
 std::optional<block_key> refused_key(const version_lease& snapshot, region_coord region) {
     const auto* state = admission_of(*snapshot);
     REQUIRE(state != nullptr);
-    const region_read_request request{region, 0, tile_channel::Cover, state->lineage, state->binding};
+    const region_read_request request{region, 0, tile_channel::Cover, state->lineage, binding_of(*snapshot)};
     std::optional<block_key> first;
     // A version remembers what it has proved, so it is asked twice.
     for (const bool again : {false, true}) {
@@ -325,7 +325,7 @@ std::optional<block_key> refused_key(const version_lease& snapshot, region_coord
 
 std::optional<block_key> refused_key(const test::product_input& input, region_coord region = home) {
     test::product_document document;
-    return refused_key(version_lease(document.publish(input).snapshot), region);
+    return refused_key(version_lease(document.publish_drafted(input).snapshot), region);
 }
 
 /// The change of a sound layer that has another one before it.
@@ -635,7 +635,7 @@ TEST_SUITE("tiles_cover_channel") {
             auto world = wide_open_world();
             change(world);
             test::product_document document;
-            const auto built = build(document.publish(world).snapshot);
+            const auto built = build(document.publish_drafted(world).snapshot);
             CHECK((built.channel == nullptr));
             return built.outcome;
         };
@@ -671,7 +671,7 @@ TEST_SUITE("tiles_cover_channel") {
         tile_product_cache cache;
         // Null for a refused read.
         const auto read = [&](bool wrong_binding = false) {
-            const auto publication = document.publish(world);
+            const auto publication = document.publish_drafted(world);
             world.same_catalog = true;
             auto context = publication.context;
             if (wrong_binding)

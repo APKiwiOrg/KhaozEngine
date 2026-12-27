@@ -1,3 +1,4 @@
+#include "tiles_patch_product_fixture.hpp"
 #include "worlddata/tiles/clearance_plan.hpp"
 
 #include "abi/tiles_plan.hpp"
@@ -128,7 +129,7 @@ void replay_plan(const tile_command& step, row_sink& sink) {
     };
     std::array<std::vector<answer>, 3> modes;
     {
-        test::product_document document;
+        test::legacy_product_document document;
         for (auto left = input.count(12); left > 0; --left) {
             const auto authored = read_plan_world(input);
             const auto patch = document.publish(authored).snapshot;
@@ -378,7 +379,7 @@ TEST_SUITE("tiles_plan") {
     }
 
     TEST_CASE("PlanExportKeepsRefusalAndTransportApart") {
-        test::product_document document, other;
+        test::legacy_product_document document, other;
         const auto input = shared_mesh_world();
         auto world = document.publish(input);
         const auto check_clear = [](const prepared& answer, khaoz_status status) {

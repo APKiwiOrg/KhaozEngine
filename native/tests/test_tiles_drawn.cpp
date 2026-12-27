@@ -137,7 +137,7 @@ TEST_SUITE("tiles_drawn") {
         auto& plane = input.residents.emplace_back(level_soil(tile_index(2, 1))).planes.front();
         test::set_tile(plane.underlay, tile_index(0, 1), 0);
         test::product_document document;
-        auto world = document.publish(input);
+        auto world = document.publish_drafted(input);
         auto context = world.context;
         const auto lease = world.lease.token;
         khaoz_tiles_height_result height{};

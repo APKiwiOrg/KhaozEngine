@@ -1,4 +1,5 @@
 #include "tiles_handover_fixture.hpp"
+#include "tiles_patch_product_fixture.hpp"
 
 #include <array>
 #include <ostream>
@@ -209,7 +210,7 @@ TEST_SUITE("tiles_handover_abi") {
         auto input = test::empty_world();
         input.header.regions = {
             manifest_region{far_region.rx, far_region.rz, std::u16string{u'A', static_cast<char16_t>(isolated)}}};
-        test::product_document legacy;
+        test::legacy_product_document legacy;
         test::handover_document handover;
         const auto patch = legacy.publish(input);
         const auto hidden = handover.prepare_world(input);

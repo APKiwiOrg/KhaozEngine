@@ -1,4 +1,5 @@
 #include "common/fp_scope.hpp"
+#include "tiles_patch_product_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/manifest_write.hpp"
@@ -108,7 +109,7 @@ TEST_SUITE("tiles_write") {
             body.markers.emplace_back(marker);
 
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
 
         const std::string expected =
             R"({"rx":0,"rz":0,"planes":[{"underlay":"\u002B\u002B\u002B\u002BAA=="},)"
@@ -466,7 +467,7 @@ TEST_SUITE("tiles_write") {
             auto input = test::empty_world(2);
             damage(input.residents.emplace_back(test::empty_region(key, 2)));
             test::product_document document;
-            const auto world = document.publish(input);
+            const auto world = document.publish_drafted(input);
             const auto direct = region_refusal(world, key);
             CHECK(direct.rx == key.rx);
             CHECK(direct.rz == key.rz);
@@ -491,7 +492,7 @@ TEST_SUITE("tiles_write") {
         auto input = test::empty_world();
         input.residents.push_back(test::empty_region(last));
         test::product_document document;
-        CHECK_FALSE(region_file(document.publish(input), last).empty());
+        CHECK_FALSE(region_file(document.publish_drafted(input), last).empty());
     }
 
     TEST_CASE("AManifestChecksAResidentEvenWhenItsHashIsSupplied") {
@@ -518,7 +519,7 @@ TEST_SUITE("tiles_write") {
             auto input = test::empty_world(2);
             damage(input.residents.emplace_back(test::empty_region(origin, 2)));
             test::product_document document;
-            const auto world = document.publish(input);
+            const auto world = document.publish_drafted(input);
             const auto direct = region_refusal(world, origin);
             const auto indirect =
                 try_write([&](refusal_detail& error) { return write_manifest_file(*world.snapshot, rows, error); });
@@ -666,7 +667,7 @@ TEST_SUITE("tiles_write") {
         auto input = test::empty_world();
         input.header.regions = {manifest_region{5, 0, std::string{}}};
         input.residents.push_back(test::empty_region(origin));
-        test::product_document document;
+        test::legacy_product_document document;
         const auto whole = document.publish(input);
         for (const region_coord key : {region_coord{5, 0}, region_coord{9, 9}}) {
             const auto refused = region_refusal(whole, key);
@@ -674,14 +675,14 @@ TEST_SUITE("tiles_write") {
         }
 
         input.header_covered = false;
-        test::product_document headless;
+        test::legacy_product_document headless;
         const auto body_only = headless.publish(input);
         for (const auto& refused : {region_refusal(body_only, origin), manifest_refusal(body_only)})
             CHECK(refused.admission_reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
 
         input.header_covered = true;
         input.all_residents = false;
-        test::product_document partial;
+        test::legacy_product_document partial;
         const auto some = partial.publish(input);
         CHECK_FALSE(region_file(some, origin).empty());
         const auto refused = manifest_refusal(some);

@@ -431,7 +431,7 @@ TEST_SUITE("tiles_boxes") {
     TEST_CASE("OnlyAnOrderedBoxReadsTheGround") {
         constexpr tile_coord readable{0, 0, 0}, unreadable{1, 0, 0}, outside{0, 0, 2};
         test::product_document document;
-        const auto world = document.publish(catalog_world({cut(home, 2)}));
+        const auto world = document.publish_drafted(catalog_world({cut(home, 2)}));
         const auto places_nothing = [&](const supplied& at, const catalog_box& box) {
             const auto [placed, outcome] = ask(world, at, box);
             CHECK((!placed && !outcome.failed()));
@@ -513,7 +513,7 @@ TEST_SUITE("tiles_boxes") {
         input.residents.at(2).objects = {stored_object("post", {260, 6, 0}), test::unresolved_object(),
                                          stored_object("wall", {260, 6, 2}), stored_object("post", {260, 6, 2})};
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
 
         CHECK(
             (sources_of(list(world, home)) ==
@@ -536,7 +536,7 @@ TEST_SUITE("tiles_boxes") {
             return product_outcome{kind, KHAOZ_TILES_PARAMETER_NONE, field, holed, std::nullopt, index};
         };
         input.residents.at(2).objects.at(1) = stored_object("elm", {260, 6, 2});
-        CHECK(list(document.publish(input), holed, 2).outcome.parameter == KHAOZ_TILES_PARAMETER_PLANE);
+        CHECK(list(document.publish_drafted(input), holed, 2).outcome.parameter == KHAOZ_TILES_PARAMETER_PLANE);
 
         const auto view = product_view_of(*world.snapshot, product_need::catalog);
         const auto find = [&](region_coord region, std::uint32_t object_slot, std::uint32_t box_slot) {
@@ -634,7 +634,7 @@ TEST_SUITE("tiles_boxes") {
         first.planes.front().heights.emplace(66, std::int16_t{100});
         first.objects = {stored_object("post", {0, 0, 0}), stored_object("post", {1, 0, 0})};
         test::product_document document;
-        auto world = document.publish(input);
+        auto world = document.publish_drafted(input);
         auto context = world.context;
         const auto lease = world.lease.token;
         constexpr region_coord posts{4, 0};
@@ -693,7 +693,7 @@ TEST_SUITE("tiles_boxes") {
         short_body.planes.front().heights.emplace(66, std::int16_t{100});
         short_body.objects = {stored_object("pier", {256, 0, 0}), stored_object("pier", {257, 0, 0})};
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
 
         constexpr std::uint64_t placed = 3 * slot_count / 8;
         CHECK(list(world, home).boxes.size() == placed);

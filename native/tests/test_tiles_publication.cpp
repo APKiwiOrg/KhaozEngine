@@ -1,5 +1,6 @@
 #include "khaoz/khaoz_terrain.h"
 #include "tiles_handover_fixture.hpp"
+#include "tiles_patch_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
 #include "worlddata/tiles/row_codec.hpp"
 #include "worldstore_checks.hpp"
@@ -206,7 +207,7 @@ TEST_SUITE("tiles_publication") {
         document.publish(newest);
         CHECK(document.writer().lease_current().get() == newest.snapshot.get());
 
-        test::product_document legacy;
+        test::legacy_product_document legacy;
         const auto old = legacy.publish(input);
         khaoz_tiles_refusal refusal{};
         CHECK(khaoz_tiles_publish_version(legacy.token(), old.lease.token, &refusal) == KHAOZ_OK);

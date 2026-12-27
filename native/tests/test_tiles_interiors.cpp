@@ -1,4 +1,5 @@
 #include "tiles_handover_replay.hpp"
+#include "tiles_patch_product_fixture.hpp"
 #include "worlddata/tiles/interior_volumes.hpp"
 
 #include "abi/abi_guard.hpp"
@@ -610,7 +611,7 @@ TEST_SUITE("tiles_interiors") {
                                              {roof("slate", {1, 1}, std::string("slate"), std::nullopt)});
             test::product_document document;
             product_outcome outcome;
-            CHECK_FALSE(read_interiors(*document.publish(world).snapshot, outcome));
+            CHECK_FALSE(read_interiors(*document.publish_drafted(world).snapshot, outcome));
             CHECK(outcome.failed());
             CHECK(outcome.field == row.field);
             CHECK((outcome.region == std::optional(broken)));
@@ -692,7 +693,7 @@ TEST_SUITE("tiles_interiors") {
                          region_coord{-1, 0}});
         for (const auto& row : cases) {
             CAPTURE(row.name);
-            test::product_document document;
+            test::legacy_product_document document;
             const auto published = document.publish(row.input);
             version_lease snapshot(published.snapshot);
             if (row.draft) {

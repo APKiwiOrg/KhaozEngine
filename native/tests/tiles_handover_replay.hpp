@@ -1,5 +1,6 @@
 #pragma once
 
+#include "tiles_patch_product_fixture.hpp"
 #include "tiles_world_replay.hpp"
 
 namespace khaoz::worlddata::tiles::trace {
@@ -10,7 +11,7 @@ using replay_versions = std::vector<std::shared_ptr<const version>>;
 template <class Read, class Answer>
 void replay_handover_versions(const tile_command& step, row_reader input, std::size_t minimum_world_bytes,
                               const Read& read, const Answer& answer, row_sink& sink) {
-    test::product_document document;
+    test::legacy_product_document document;
     const auto count = input.count(minimum_world_bytes);
     std::array<replay_versions, 3> versions;
     for (auto& mode : versions)

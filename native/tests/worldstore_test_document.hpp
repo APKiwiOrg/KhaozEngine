@@ -36,6 +36,7 @@ class RetainedLease {
 
     RetainedLease(const RetainedLease&) = delete;
     RetainedLease& operator=(const RetainedLease&) = delete;
+    RetainedLease(RetainedLease&& other) noexcept : token(std::exchange(other.token, 0)) {}
 
     khaoz_status release() noexcept { return khaoz_worldstore_release_lease(std::exchange(token, 0)); }
 

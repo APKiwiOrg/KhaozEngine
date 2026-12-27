@@ -11,6 +11,7 @@
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
+#include "tiles_patch_product_fixture.hpp"
 #include "tiles_plan_calls.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_rule_fixture.hpp"
@@ -301,7 +302,7 @@ void replay_clearance(const tile_command& step, row_sink& sink) {
     using math_results = std::array<std::vector<owned_result>, every_math.size()>;
     std::array<math_results, 3> results;
     {
-        test::product_document document;
+        test::legacy_product_document document;
         for (auto left = input.count(ground_world_bytes); left > 0; --left) {
             const auto authored = read_rule_world(input);
             const auto patch = document.publish(authored);

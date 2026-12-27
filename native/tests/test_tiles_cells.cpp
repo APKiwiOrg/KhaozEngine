@@ -293,7 +293,7 @@ TEST_SUITE("tiles_cells") {
         input.residents = {uneven({0, 0}), uneven({1, 0}), uneven(region_of(last_origin - 64, first_origin)),
                            uneven(region_of(last_origin, first_origin))};
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
         const auto at = [&](tile_coord tile, lattice_point point, tile_origin origin) {
             return raw_position(lattice_position(scope, *world.snapshot, tile, point, origin));
         };
@@ -326,7 +326,7 @@ TEST_SUITE("tiles_cells") {
         }
 
         input.residents.front().planes.front().heights.emplace(tile_index(63, 6), std::int16_t{13});
-        const auto shortened = document.publish(input);
+        const auto shortened = document.publish_drafted(input);
         const auto place = [&](lattice_point point) {
             return raw_position(lattice_position(scope, *shortened.snapshot, home_tile, point, home));
         };
@@ -370,7 +370,7 @@ TEST_SUITE("tiles_cells") {
             plane.overlay_shape.emplace(lengths.shape, tile_cut::Full);
             plane.overlay_rotation.emplace(lengths.rotation, std::uint8_t{0});
             plane.overlay.emplace(lengths.overlay, std::uint16_t{0});
-            return document.publish(input).snapshot;
+            return document.publish_drafted(input).snapshot;
         };
         const auto cut = [&](const version& world, bool include_no_draw) {
             outcome = {};
@@ -550,8 +550,8 @@ TEST_SUITE("tiles_cells") {
         const auto shapeless = input;
         plane.overlay_shape.emplace(tile_count, tile_cut::CornerQuarter);
         test::product_document document;
-        const auto cut = document.publish(input);
-        auto broken = document.publish(shapeless);
+        const auto cut = document.publish_drafted(input);
+        auto broken = document.publish_drafted(shapeless);
 
         std::uint8_t draws{};
         khaoz_tiles_vec3 position{};

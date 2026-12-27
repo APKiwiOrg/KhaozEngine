@@ -155,14 +155,14 @@ TEST_SUITE("tiles_walk") {
         constexpr vec3 above{10.5F, 5.0F, -10.5F}, aside{20.5F, 5.0F, -10.5F};
         auto no_limit = ray_from(above, down);
         no_limit.max_metres = not_a_number;
-        check_answers(khaoz_tiles_sample_walk_surface, document.publish(export_world()),
+        check_answers(khaoz_tiles_sample_walk_surface, document.publish_drafted(export_world()),
                       query_cases<khaoz_tiles_height_request, khaoz_tiles_height_result>{
                           height_at(10.5F, -10.5F),
                           deck_height,
                           {height_at(20.5F, -10.5F), height_at(10.5F, -10.5F, 1), height_at(10.5F, -10.5F, -1),
                            height_at(not_a_number, -10.5F)},
                           height_at(129.5F, -0.5F)});
-        check_answers(khaoz_tiles_raycast_walk_surface, document.publish(export_world()),
+        check_answers(khaoz_tiles_raycast_walk_surface, document.publish_drafted(export_world()),
                       query_cases<khaoz_tiles_ray_request, khaoz_tiles_ray_hit>{
                           ray_from(above, down),
                           deck_hit,
@@ -173,7 +173,7 @@ TEST_SUITE("tiles_walk") {
 
     TEST_CASE("WalkExportsLeaveSharedStorageAloneAndClearTheRest") {
         test::product_document document;
-        const auto world = document.publish(export_world());
+        const auto world = document.publish_drafted(export_world());
         test::query::check_storage(khaoz_tiles_sample_walk_surface, world, height_at(10.5F, -10.5F), deck_height);
         test::query::check_storage(khaoz_tiles_raycast_walk_surface, world, ray_from({10.5F, 5.0F, -10.5F}, down),
                                    deck_hit);

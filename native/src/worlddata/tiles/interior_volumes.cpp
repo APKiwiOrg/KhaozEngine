@@ -429,8 +429,8 @@ class interior_tables {
             if (outcome.failed())
                 return;
             roofs_.push_back({object.id, texts.range_of(object.archetype_id), names->second.id, names->second.mesh,
-                              tile_of(object), size.x, size.z,
-                              lattice.sides_of({object.x, object.z, size.x, size.z}), placed});
+                              tile_of(object), size.x, size.z, lattice.sides_of({object.x, object.z, size.x, size.z}),
+                              placed});
         }
     }
 

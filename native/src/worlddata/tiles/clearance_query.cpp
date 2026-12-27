@@ -227,11 +227,10 @@ class clearance_check {
             return;
         }
         const auto& [mesh, solid, samples] = resources_[required_row(resource)];
-        placed_[index] =
-            placed_piece{object.id, to_world,
-                         clearance_world_bounds(scope_, required_row(required_row(mesh).mesh), to_world, math_),
-                         samples && samples->samples ? &*samples->samples : nullptr,
-                         solid && solid->solid ? &*solid->solid : nullptr};
+        placed_[index] = placed_piece{
+            object.id, to_world, clearance_world_bounds(scope_, required_row(required_row(mesh).mesh), to_world, math_),
+            samples && samples->samples ? &*samples->samples : nullptr,
+            solid && solid->solid ? &*solid->solid : nullptr};
     }
 
     [[nodiscard]] std::vector<placed_piece> placed(const std::vector<std::size_t>& objects) const {

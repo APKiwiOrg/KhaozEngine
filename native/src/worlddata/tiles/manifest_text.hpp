@@ -52,8 +52,8 @@ class tags_ref {
     [[nodiscard]] std::size_t size() const noexcept { return rows_ ? rows_->size() : 0; }
     /// The tags in their order. A null list has none.
     [[nodiscard]] auto texts() const {
-        const auto held = rows_ ? std::span<const nullable_manifest_text>(*rows_)
-                                : std::span<const nullable_manifest_text>{};
+        const auto held =
+            rows_ ? std::span<const nullable_manifest_text>(*rows_) : std::span<const nullable_manifest_text>{};
         return held | std::views::transform([](const nullable_manifest_text& tag) { return text_ref(tag); });
     }
 

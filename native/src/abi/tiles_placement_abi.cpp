@@ -86,8 +86,7 @@ struct placement_call {
         row.region = desc.region;
         row.object_slot = desc.object_slot;
         const auto view = product_view_of(snapshot, product_need::catalog);
-        const auto [held, archetype] =
-            find_attached(view, {desc.region.rx, desc.region.rz}, desc.object_slot, outcome);
+        const auto [held, archetype] = find_attached(view, {desc.region.rx, desc.region.rz}, desc.object_slot, outcome);
         if (!held)
             return row;
         row.has_object = 1;

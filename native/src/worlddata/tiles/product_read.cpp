@@ -242,8 +242,8 @@ std::optional<std::int16_t> stored_height(const region_block& body, std::int32_t
 object_handle object_at(const region_block& body, std::size_t slot, product_outcome& outcome) noexcept {
     const auto held = object_in(body, slot);
     if (!held) {
-        const auto kind = slot < object_count(body) ? KHAOZ_TILES_OUTCOME_NULL_REFERENCE
-                                                    : KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE;
+        const auto kind =
+            slot < object_count(body) ? KHAOZ_TILES_OUTCOME_NULL_REFERENCE : KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE;
         fail(outcome, {kind, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, body.coord, std::nullopt,
                        static_cast<std::uint32_t>(slot)});
     }

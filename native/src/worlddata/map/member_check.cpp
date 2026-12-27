@@ -131,8 +131,8 @@ constexpr schema_roots roots =
 
 const schema_edge* property_of(int node, std::string_view name) {
     const auto properties = properties_by_node.for_node(node);
-    const auto found = std::ranges::find_if(
-        properties, [&](const schema_edge& edge) { return same_member_name(edge.name, name); });
+    const auto found =
+        std::ranges::find_if(properties, [&](const schema_edge& edge) { return same_member_name(edge.name, name); });
     return found == properties.end() ? nullptr : &*found;
 }
 

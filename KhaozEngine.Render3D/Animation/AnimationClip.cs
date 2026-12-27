@@ -90,11 +90,30 @@ namespace KhaozEngine.Render3D
         /// <summary>The glTF logical node index this track targets (resolved to a skeleton node by
         /// <see cref="Skeleton.NodeForLogicalIndex"/>).</summary>
         public int TargetNode { get; }
-        public Vector3Track? Translation { get; set; }
-        public QuaternionTrack? Rotation { get; set; }
-        public Vector3Track? Scale { get; set; }
+        Vector3Track? _translation;
+        QuaternionTrack? _rotation;
+        Vector3Track? _scale;
+        LoadedJointTracks.ChannelRevision? _channelRevision;
+
+        public Vector3Track? Translation { get => _translation; set => SetChannel(ref _translation, value); }
+        public QuaternionTrack? Rotation { get => _rotation; set => SetChannel(ref _rotation, value); }
+        public Vector3Track? Scale { get => _scale; set => SetChannel(ref _scale, value); }
 
         public JointTrack(int targetNode) { TargetNode = targetNode; }
+
+        internal void TrackChannelChanges(LoadedJointTracks.ChannelRevision revision)
+        {
+            if (_channelRevision is not null)
+                throw new InvalidOperationException("This joint track already belongs to a loaded track list.");
+            _channelRevision = revision;
+        }
+
+        void SetChannel<T>(ref T? field, T? value) where T : class
+        {
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            _channelRevision?.Advance();
+        }
 
         /// <summary>This joint's local pose at time <paramref name="t"/>: each present channel sampled, each absent
         /// channel taken from <paramref name="rest"/>.</summary>
@@ -119,6 +138,7 @@ namespace KhaozEngine.Render3D
     {
         public string Name { get; }
         public float Duration { get; }
+        /// <summary>Tracks in this clip. Loaded clips have read-only list membership and editable joint channels.</summary>
         public IReadOnlyList<JointTrack> Tracks { get; }
 
         internal ConditionalWeakTable<Skeleton, NativeClipUpload>? NativeUploads;

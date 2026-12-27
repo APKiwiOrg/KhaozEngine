@@ -7053,7 +7053,11 @@ camera.Target = avatar?.RenderPosition ?? fallbackTargetPosition;   // glides on
 
 The skinned path above poses a mesh from bone matrices you supply. To play *authored glTF animation
 clips* (idle/walk/run/jump, plus swim/tread in water) and crossfade them off a character's movement, ingest the rig
-through the skinned loader (which now also reads the joint hierarchy) and read its clips:
+through the skinned loader (which now also reads the joint hierarchy) and read its clips. The loader returns
+a read-only track list for each clip. You can replace any joint's translation, rotation or scale channel.
+To add, remove or replace joint tracks, construct a new clip with your own list.
+
+Load the mesh and clips from the same snapshot:
 
 ```csharp
 // Read the rigged and animated body once, then import mesh, maps and clips from that snapshot.

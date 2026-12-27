@@ -23,6 +23,8 @@ internal sealed unsafe class NativeClipUpload
     bool[] _loadedOnly = [];
     khaoz_animation_track[] _rows = [];
     bool _built;
+    LoadedJointTracks? _loadedTracks;
+    long _loadedTrackRevision;
 
     // The keys as uploaded. Dropped for a clip of loaded channels alone unless the check below is on.
     float[]? _times;
@@ -47,9 +49,19 @@ internal sealed unsafe class NativeClipUpload
 
     bool Sync(AnimationClip clip, Skeleton skeleton)
     {
-        if (_built && Matches(clip)) return true;
+        if (_built)
+        {
+            long revision = _loadedTracks?.Revision ?? 0;
+            if ((_loadedTracks is not null && !VerifyLoadedTracks && revision == _loadedTrackRevision) || Matches(clip))
+            {
+                _loadedTrackRevision = revision;
+                return true;
+            }
+        }
 
         IReadOnlyList<JointTrack> tracks = clip.Tracks;
+        var loadedTracks = tracks as LoadedJointTracks;
+        long loadedRevision = loadedTracks?.Revision ?? 0;
         int count = tracks.Count;
         int times = 0, vectors = 0, quaternions = 0;
         bool allLoaded = true;
@@ -107,6 +119,8 @@ internal sealed unsafe class NativeClipUpload
         }
 
         Publish();
+        _loadedTracks = allLoaded ? loadedTracks : null;
+        _loadedTrackRevision = loadedRevision;
         _built = true;
         if (allLoaded && !VerifyLoadedTracks) (_times, _vectors, _quaternions) = (null, null, null);
         return true;

@@ -56,7 +56,8 @@ namespace KhaozEngine.Render3D
                 }
 
                 // Drop a node whose only channels were skipped (no TRS track).
-                var tracks = byNode.Values.Where(t => t.Translation != null || t.Rotation != null || t.Scale != null).ToList();
+                var tracks = new LoadedJointTracks(
+                    byNode.Values.Where(t => t.Translation != null || t.Rotation != null || t.Scale != null));
                 clips.Add(new AnimationClip(anim.Name ?? string.Empty, duration, tracks));
             }
             return clips;

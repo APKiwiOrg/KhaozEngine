@@ -153,3 +153,26 @@ TEST_CASE("large coefficients need caller storage" * doctest::test_suite("map_nu
     CHECK(storage.front() == std::byte{0x5a});
     CHECK(exact_affine::make({one, one, wide_integer{}, one}, {}, affine) == exact_status::ok);
 }
+
+TEST_CASE("bounded operations can replace either operand" * doctest::test_suite("map_numbers")) {
+    exact_value a, b;
+    REQUIRE(exact_value::make(-1, 3, a) == exact_status::ok);
+    REQUIRE(exact_value::make(10, 21, b) == exact_status::ok);
+    for (const auto op : {&exact_value::add, &exact_value::subtract, &exact_value::multiply, &exact_value::divide_by}) {
+        exact_value expected;
+        REQUIRE((a.*op)(b, expected) == exact_status::ok);
+        auto left = a, right = b;
+        CHECK((left.*op)(b, left) == exact_status::ok);
+        CHECK(left == expected);
+        CHECK((a.*op)(right, right) == exact_status::ok);
+        CHECK(right == expected);
+    }
+    exact_value third, opposite;
+    REQUIRE(a.divide_by_positive(3, third) == exact_status::ok);
+    REQUIRE(a.negate(opposite) == exact_status::ok);
+    auto divided = a, negated = a;
+    CHECK(divided.divide_by_positive(3, divided) == exact_status::ok);
+    CHECK(divided == third);
+    CHECK(negated.negate(negated) == exact_status::ok);
+    CHECK(negated == opposite);
+}

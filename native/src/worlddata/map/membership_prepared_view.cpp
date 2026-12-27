@@ -1,0 +1,142 @@
+#include "membership_prepared_view.hpp"
+
+#include "map_text.hpp"
+
+#include <algorithm>
+#include <new>
+#include <stdexcept>
+#include <utility>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+using enum membership_prepare_status;
+constexpr membership_prepare_failure bad{invalid, {}};
+constexpr membership_prepare_failure capacity{capacity_exceeded, {}};
+constexpr membership_prepare_failure precision{not_representable, {}};
+
+template <typename T> bool reserve_items(std::vector<T>& into, std::size_t count, std::size_t& bytes) {
+    if (count > bytes / sizeof(T))
+        return false;
+    bytes -= count * sizeof(T);
+    into.reserve(count);
+    return true;
+}
+
+membership_room_failure unresolved_rooms(const membership_space_index& spaces,
+                                         std::span<const membership_footprint> footprints,
+                                         std::span<const membership_prepared_prism> prisms) {
+    for (const auto& footprint : footprints) {
+        const auto& record = std::get<space_footprint>(footprint.record->value);
+        const auto index = spaces.find(record.space.id);
+        if (index != no_space && std::get<space_record>(spaces[index].record->value).kind == space_kind::room)
+            return membership_room_failure::footprint;
+    }
+    std::vector<std::size_t> counts(spaces.spaces().size());
+    for (const auto& prism : prisms)
+        ++counts[prism.space];
+    for (std::size_t i = 0; i < counts.size(); ++i) {
+        const auto& record = std::get<space_record>(spaces[i].record->value);
+        if (record.kind == space_kind::room && !record.alias_of && counts[i] != 1)
+            return membership_room_failure::prism_count;
+    }
+    return membership_room_failure::none;
+}
+
+} // namespace
+
+membership_prepared_view::membership_prepared_view(const map_effective_view& view, membership_record_index records,
+                                                   membership_space_index spaces, membership_cells cells) noexcept
+    : source_(&view), records_(std::move(records)), spaces_(std::move(spaces)), cells_(std::move(cells)) {}
+
+bool membership_prepared_prism::contains(const fp::FpScope& scope, exact_xz point) const noexcept {
+    return std::ranges::any_of(pieces, [&](const auto& piece) { return piece.polygon.contains(scope, point); });
+}
+
+std::variant<membership_prepared_view, membership_prepare_failure>
+membership_prepared_view::build(const map_effective_view& view, membership_prepare_limits limits,
+                                bool scene_complete) try {
+    if (!scene_complete || !view.witness.complete || view.status != space_acquire_status::complete)
+        return bad;
+    const fp::FpScope scope;
+    auto record_result = membership_record_index::build(view, limits.bytes);
+    if (const auto* failure = std::get_if<membership_prepare_failure>(&record_result))
+        return *failure;
+    auto record_index = std::get<membership_record_index>(std::move(record_result));
+    auto indexed_view = record_index.bind(view);
+    membership_space_index spaces(indexed_view, record_index.witness_order());
+    auto measured = measure_membership(indexed_view, record_index.witness_order(), spaces, limits);
+    if (const auto* failure = std::get_if<membership_prepare_failure>(&measured))
+        return *failure;
+    const auto& inventory = std::get<membership_inventory>(measured);
+    if (const auto failure = preflight_membership(scope, indexed_view, record_index.witness_order(), spaces, inventory))
+        return *failure;
+    auto planned = plan_membership_demands(indexed_view, record_index.witness_order(), limits.bytes);
+    if (const auto* failure = std::get_if<membership_prepare_failure>(&planned))
+        return *failure;
+    auto& demands = std::get<membership_demands>(planned);
+    auto built_cells = membership_cells::build(scope, indexed_view, inventory, demands, limits);
+    if (const auto* failure = std::get_if<membership_prepare_failure>(&built_cells))
+        return *failure;
+    membership_prepared_view result(view, std::move(record_index), std::move(spaces),
+                                    std::get<membership_cells>(std::move(built_cells)));
+    indexed_view = result.indexed_view();
+    const auto witness_order = result.records_.witness_order();
+    std::vector<const topology_record*> ordered(witness_order.begin(), witness_order.end());
+    std::ranges::sort(ordered, ordinal_less{}, &topology_record::id);
+    std::ranges::sort(demands.bounds, ordinal_less{}, [](const auto& row) { return row.footprint->id; });
+
+    auto available = result.cells_.remaining();
+    auto openings = prepare_openings(scope, indexed_view, ordered, inventory, demands, result.cells_, available);
+    if (const auto* failure = std::get_if<membership_prepare_failure>(&openings))
+        return *failure;
+    result.openings_ = std::get<std::vector<membership_opening>>(std::move(openings));
+    const auto portals = static_cast<std::size_t>(std::ranges::count_if(
+        ordered, [](const topology_record* record) { return std::holds_alternative<cave_portal>(record->value); }));
+    if (!reserve_items(result.footprints_, inventory.footprints, available.bytes) ||
+        !reserve_items(result.portals_, portals, available.bytes) ||
+        !reserve_items(result.prisms_, inventory.prisms, available.bytes))
+        return capacity;
+    for (const auto& footprint : demands.bounds) {
+        auto built = prepare_footprint(indexed_view, footprint, result.cells_, result.openings_, available.bytes);
+        if (const auto* failure = std::get_if<membership_prepare_failure>(&built))
+            return *failure;
+        result.footprints_.push_back(std::get<membership_footprint>(std::move(built)));
+    }
+    for (const auto* row : ordered)
+        if (std::holds_alternative<cave_portal>(row->value)) {
+            auto built = prepare_portal(scope, indexed_view, *row, ordered, inventory, result.cells_, available.bytes);
+            if (const auto* failure = std::get_if<membership_prepare_failure>(&built))
+                return *failure;
+            result.portals_.push_back(std::get<membership_prepared_portal>(std::move(built)));
+        }
+    for (const auto* row : ordered) {
+        const auto* prism = std::get_if<prism_domain>(&row->value);
+        if (prism == nullptr)
+            continue;
+        const auto space = result.spaces_.find(prism->space.id), parent = result.spaces_.find(prism->parent.id);
+        membership_prepared_prism built{row, space, result.spaces_[space].owner, result.spaces_[parent].owner, {},
+                                        {},  {}};
+        if (exact_value::from_single(prism->lower_y, built.lower) != exact_status::ok ||
+            exact_value::from_single(prism->upper_y, built.upper) != exact_status::ok)
+            return precision;
+        auto rings = prepare_prism_rings(scope, prism->footprint, available.bytes);
+        if (const auto* failure = std::get_if<membership_prepare_failure>(&rings))
+            return *failure;
+        built.pieces = std::get<std::vector<membership_ring_storage>>(std::move(rings));
+        for (const auto& ring : built.pieces)
+            available.bytes -= sizeof(membership_ring_storage) + ring.vertices.size() * sizeof(exact_xz) +
+                               ring.edges.size() * sizeof(membership_polygon_edge) + ring.coefficients.size();
+        result.prisms_.push_back(std::move(built));
+    }
+    result.parts_ = inventory.parts;
+    result.prism_vertices_ = inventory.prism_vertices;
+    result.room_failure_ = unresolved_rooms(result.spaces_, result.footprints_, result.prisms_);
+    return result;
+} catch (const std::bad_alloc&) {
+    return capacity;
+} catch (const std::length_error&) {
+    return capacity;
+}
+
+} // namespace khaoz::worlddata::map

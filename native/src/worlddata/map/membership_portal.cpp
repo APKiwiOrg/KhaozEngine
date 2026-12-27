@@ -1,0 +1,229 @@
+#include "membership_portal.hpp"
+
+#include "membership_chain.hpp"
+#include "membership_patch_geometry.hpp"
+#include "space_geometry.hpp"
+#include "space_links.hpp"
+
+#include <algorithm>
+#include <bit>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+using enum membership_prepare_status;
+constexpr membership_prepare_failure bad{invalid, {}};
+constexpr membership_prepare_failure precision{not_representable, {}};
+constexpr membership_prepare_failure capacity{capacity_exceeded, {}};
+constexpr membership_prepare_failure posed{pose_not_built, {}};
+
+std::optional<membership_prepare_failure> prepare_line(membership_portal_segment& line, exact_xz a, exact_xz b,
+                                                       std::size_t& bytes) {
+    line.start = a;
+    line.end = b;
+    auto status = exact_affine::edge(a, b, {}, line.line);
+    if (status == exact_status::capacity) {
+        if (exact_affine::storage_bytes > bytes)
+            return capacity;
+        bytes -= exact_affine::storage_bytes;
+        line.coefficients.resize(exact_affine::storage_bytes);
+        status = exact_affine::edge(a, b, line.coefficients, line.line);
+    }
+    return status == exact_status::ok ? std::nullopt : std::optional{precision};
+}
+
+using portal_point = std::variant<exact_point, membership_prepare_failure>;
+
+portal_point authored_point(const map_effective_view& view, const lattice_vertex& vertex, std::int32_t units) noexcept {
+    const auto* surface = view.surface(vertex.surface_id);
+    if (surface == nullptr)
+        return bad;
+    if (surface->pose)
+        return posed;
+    exact_value authored_y, world_y;
+    exact_xz xz;
+    exact_value::make(units, 1, authored_y);
+    if (frame_world(surface->ground.frame, vertex.address, xz) != exact_status::ok ||
+        frame_metres(surface->ground.frame, authored_y, world_y) != exact_status::ok)
+        return precision;
+    return exact_point{xz.x, world_y, xz.z};
+}
+
+portal_point source_point(const map_effective_view& view, const boundary_chain& chain, const chain_vertex& vertex,
+                          const membership_patch_geometry& geometry) {
+    if (vertex.vertex.surface_id != chain.source_patch->surface_id)
+        return bad;
+    const auto demands = membership_chain_cells(view, chain, {&vertex, 1});
+    if (const auto* failure = std::get_if<membership_prepare_failure>(&demands))
+        return *failure;
+    const auto& mask = std::get<membership_chain_demand>(demands).cells;
+    std::optional<exact_point> result;
+    const auto inspect = [&](const ground_vertex& candidate) {
+        if (candidate.address == vertex.vertex.address) {
+            if (result && *result != candidate.exact)
+                return false;
+            result = candidate.exact;
+        }
+        return true;
+    };
+    std::array<membership_parent_vertices, max_cell_triangles> parents;
+    std::array<ground_vertex, max_parent_children> boundary;
+    for (std::size_t row = 0; row < 64; ++row) {
+        auto bits = mask.rows[row];
+        while (bits != 0) {
+            const auto column = static_cast<std::size_t>(std::countr_zero(bits));
+            const auto cell = patch_coordinates(geometry.patch(), static_cast<std::int32_t>(row * 64 + column));
+            bits &= bits - 1;
+            for (const auto offset : {patch_cell{0, 0}, patch_cell{1, 0}, patch_cell{0, 1}, patch_cell{1, 1}}) {
+                ground_vertex corner;
+                if (!geometry.corner({cell.x + offset.x, cell.z + offset.z}, corner) || !inspect(corner))
+                    return precision;
+            }
+            if (!patch_present(geometry.patch(), cell))
+                continue;
+            std::size_t count = 0;
+            if (!geometry.parents(cell, parents, count))
+                return precision;
+            for (const auto& parent : std::span{parents}.first(count)) {
+                std::size_t boundary_size = 0;
+                if (!geometry.boundary(cell, parent, boundary, boundary_size))
+                    return precision;
+                if (!std::ranges::all_of(std::span{boundary}.first(boundary_size), inspect))
+                    return bad;
+            }
+        }
+    }
+    return result ? portal_point{*result} : portal_point{bad};
+}
+
+std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scope, const map_effective_view& view,
+                                                         record_ref reference, const membership_inventory& inventory,
+                                                         const membership_cells& cells, std::size_t& bytes,
+                                                         std::vector<membership_portal_segment>& segments) {
+    const auto read = view.record(reference);
+    const auto* chain = read.record == nullptr ? nullptr : std::get_if<boundary_chain>(&read.record->value);
+    if (chain == nullptr)
+        return membership_prepare_failure{invalid, record_refusal(reference, read, "MapBoundaryChain")};
+    const auto length = chain->vertices.size() - 1;
+    if (length > bytes / sizeof(membership_portal_segment))
+        return capacity;
+    bytes -= length * sizeof(membership_portal_segment);
+    segments.resize(length);
+    std::optional<membership_patch_geometry> source;
+    if (chain->source_patch) {
+        const auto* patch = view.read(*chain->source_patch);
+        if (patch == nullptr)
+            return bad;
+        const auto owner = static_cast<std::size_t>(patch - view.reads.data());
+        if (!inventory.patches[owner])
+            return bad;
+        const auto& ground = *inventory.patches[owner];
+        const auto selected = submission_anchor_of(ground);
+        const auto* anchor = std::get_if<submission_anchor>(&selected);
+        if (anchor == nullptr)
+            return precision;
+        source.emplace(scope, ground, *anchor);
+    }
+    const auto point = [&](std::size_t vertex) -> portal_point {
+        const auto& row = chain->vertices[vertex];
+        return source ? source_point(view, *chain, row, *source)
+                      : authored_point(view, row.vertex, row.height_units.value_or(0));
+    };
+    auto first = point(0);
+    for (std::size_t i = 0; i < length; ++i) {
+        if (const auto* failure = std::get_if<membership_prepare_failure>(&first))
+            return *failure;
+        auto last = point(i + 1);
+        if (const auto* failure = std::get_if<membership_prepare_failure>(&last))
+            return *failure;
+        const auto a = std::get<exact_point>(first), b = std::get<exact_point>(last);
+        auto& segment = segments[i];
+        if (const auto failure = prepare_line(segment, horizontal(a), horizontal(b), bytes))
+            return failure;
+        const auto requested = membership_chain_cells(view, *chain, chain->vertices.subspan(i, 2));
+        if (const auto* failure = std::get_if<membership_prepare_failure>(&requested))
+            return *failure;
+        const auto& demand = std::get<membership_chain_demand>(requested);
+        if (demand.read) {
+            for (std::size_t z = 0; z < 64; ++z) {
+                auto bits = demand.cells.rows[z];
+                while (bits != 0) {
+                    const auto x = static_cast<std::size_t>(std::countr_zero(bits));
+                    const auto rank = cells.find({*demand.read, static_cast<std::int32_t>(z * 64 + x)});
+                    if (rank == no_membership_cell || segment.cell_count == segment.cells.size())
+                        return bad;
+                    segment.cells[segment.cell_count++] = rank;
+                    bits &= bits - 1;
+                }
+            }
+        }
+        if (horizontal(a) == horizontal(b))
+            return bad;
+        exact_value one;
+        exact_value::make(1, 1, one);
+        const auto third = a.x != b.x ? exact_point{a.x, a.y, a.z == exact_value{} ? one : exact_value{}}
+                                      : exact_point{a.x == exact_value{} ? one : exact_value{}, a.y, a.z};
+        const auto triangle = std::array{a, b, third};
+        const auto status = prepare_triangles(scope, {&triangle, 1}, bytes, segment.height);
+        if (status != complete)
+            return membership_prepare_failure{status, {}};
+        first = last;
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+bool membership_portal_segment::contains(const fp::FpScope& scope, exact_xz point) const noexcept {
+    return start != end && between(point.x, start.x, end.x) && between(point.z, start.z, end.z) &&
+           line.sign(scope, point).sign == 0;
+}
+
+bool membership_prepared_portal::incident(const fp::FpScope& scope, exact_xz point) const noexcept {
+    return std::ranges::any_of(interval, [&](const auto& segment) { return segment.contains(scope, point); });
+}
+
+const membership_portal_segment* membership_prepared_portal::select(const fp::FpScope& scope,
+                                                                    std::span<const membership_portal_segment> segments,
+                                                                    exact_xz point) noexcept {
+    for (std::size_t i = 0; i < segments.size(); ++i)
+        if (segments[i].contains(scope, point) && (segments[i].end != point || i + 1 == segments.size()))
+            return &segments[i];
+    return nullptr;
+}
+
+membership_portal_result prepare_portal(const fp::FpScope& scope, const map_effective_view& view,
+                                        const topology_record& record, std::span<const topology_record* const> records,
+                                        const membership_inventory& inventory, const membership_cells& cells,
+                                        std::size_t& bytes) {
+    const auto& portal = std::get<cave_portal>(record.value);
+    membership_prepared_portal result{&record, portal_uses_prism(portal, records), {}, {}, {}};
+    const auto segment_count = portal.interval.size() - 1;
+    if (segment_count > bytes / sizeof(membership_portal_segment))
+        return capacity;
+    bytes -= segment_count * sizeof(membership_portal_segment);
+    result.interval.resize(segment_count);
+    auto first = authored_point(view, portal.interval.front(), 0);
+    for (std::size_t i = 0; i < result.interval.size(); ++i) {
+        if (const auto* failure = std::get_if<membership_prepare_failure>(&first))
+            return *failure;
+        const auto last = authored_point(view, portal.interval[i + 1], 0);
+        if (const auto* failure = std::get_if<membership_prepare_failure>(&last))
+            return *failure;
+        if (const auto failure = prepare_line(result.interval[i], horizontal(std::get<exact_point>(first)),
+                                              horizontal(std::get<exact_point>(last)), bytes))
+            return *failure;
+        first = last;
+    }
+    if (!result.ignored) {
+        if (const auto failure =
+                chain_segments(scope, view, portal.band_bottom, inventory, cells, bytes, result.bottom))
+            return *failure;
+        if (portal.band_top)
+            if (const auto failure = chain_segments(scope, view, *portal.band_top, inventory, cells, bytes, result.top))
+                return *failure;
+    }
+    return result;
+}
+
+} // namespace khaoz::worlddata::map

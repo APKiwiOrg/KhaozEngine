@@ -109,6 +109,25 @@ struct space_read_witness {
     bool complete = false;
 };
 
+struct space_storey {
+    std::string_view id;
+    std::optional<std::string_view> instance;
+    std::int32_t version;
+};
+
+struct space_roof_link {
+    std::string_view roof;
+    std::span<const std::string_view> groups;
+    float above_y;
+};
+
+struct space_building_intent {
+    std::span<const space_storey> storeys;
+    std::span<const std::string_view> roof_ids;
+    std::span<const std::string_view> roof_group_ids;
+    std::span<const space_roof_link> roof_links;
+};
+
 struct space_lookup_patch {
     surface_patch_status status = surface_patch_status::unloaded;
     const surface_patch* payload = nullptr;
@@ -120,6 +139,13 @@ struct space_lookup_record {
     surface_patch_status status;
     const topology_record* record;
 };
+
+struct space_indexed_record {
+    patch_key_view anchor;
+    const topology_record* record;
+};
+
+[[nodiscard]] int compare_record_ref(record_ref a, record_ref b) noexcept;
 
 /// Borrowed immutable acquisition. Reads are in patch-key order, and records retain witness order.
 struct map_effective_view {
@@ -134,6 +160,8 @@ struct map_effective_view {
     space_acquire_status status = space_acquire_status::complete;
     bool has_effective_context = false;
     bool lists_every_surface = false;
+    space_building_intent building;
+    std::optional<std::span<const space_indexed_record>> record_index;
 
     [[nodiscard]] const effective_surface* surface(std::string_view id) const noexcept;
     [[nodiscard]] const space_patch_read* read(patch_key_view key) const noexcept;

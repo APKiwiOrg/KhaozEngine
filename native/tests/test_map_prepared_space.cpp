@@ -1,0 +1,201 @@
+#include "map_prepared_space_fixture.hpp"
+
+#include "map_ground_trace.hpp"
+#include "worlddata/map/ground_query.hpp"
+
+#include <doctest/doctest.h>
+
+#include <array>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <ostream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace {
+
+namespace map = khaoz::worlddata::map;
+
+std::string format(std::optional<map::exact_value> value) {
+    return value ? std::to_string(value->numerator()) + "/" + std::to_string(value->denominator()) : "-";
+}
+
+std::string bit(bool value) { return value ? "1" : "0"; }
+
+std::optional<map::exact_value> height(const khaoz::fp::FpScope& scope, const map::map_effective_view& view,
+                                       const map::membership_prepared_view& scene,
+                                       const map::membership_bound_plan& bound, map::exact_xz point) {
+    if (bound.cell == map::no_membership_cell || bound.status != map::membership_status::resolved)
+        return std::nullopt;
+    if (bound.opening != map::no_membership_cell) {
+        std::optional<map::exact_value> result;
+        REQUIRE(map::membership_height(scope, scene.openings()[bound.opening].triangles.faces, point, result) ==
+                map::exact_status::ok);
+        return result;
+    }
+    const auto& cell = scene.cells().rows()[bound.cell];
+    if (bound.legacy) {
+        const auto sampled =
+            map::legacy_height_metres(cell.surface->ground, *view.reads[cell.demand.read].payload, point);
+        REQUIRE(sampled.status == map::legacy_status::ok);
+        map::exact_value answer;
+        REQUIRE(map::exact_value::from_single(sampled.metres, answer) == map::exact_status::ok);
+        return answer;
+    }
+    map::face_height answer;
+    const auto& patch = scene.cells().patch(cell.demand.read);
+    const auto found = map::ground_cell_heights(patch.physical->data(), cell.demand.slot, point, {&answer, 1});
+    return found.count == 0 ? std::nullopt : std::optional{answer.height};
+}
+
+void compare(std::string_view file, const std::vector<std::string>& rows) {
+    std::ifstream from("fixtures/map/" + std::string(file), std::ios::binary);
+    REQUIRE(from.is_open());
+    std::string expected;
+    for (const auto& row : rows) {
+        REQUIRE(std::getline(from, expected));
+        if (expected.ends_with('\r'))
+            expected.pop_back();
+        CHECK(row == expected);
+    }
+    CHECK(!std::getline(from, expected));
+}
+
+void record_trace(int index, const auto& emit) {
+    const khaoz::fp::FpScope scope;
+    const map_space_tests::prepared_fixture fixture(index);
+    const auto& view = fixture.view;
+    auto built = map::membership_prepared_view::build(view);
+    const auto* failure = std::get_if<map::membership_prepare_failure>(&built);
+    INFO("seed " << index << ", setup status " << (failure == nullptr ? 0 : static_cast<int>(failure->status)));
+    REQUIRE(failure == nullptr);
+    const auto& scene = std::get<map::membership_prepared_view>(built);
+    const auto indexed = scene.indexed_view();
+    const auto record_index = map::membership_record_index::build(view, 64 * 1024 * 1024);
+    const auto& input = std::get<map::membership_record_index>(record_index);
+    const auto plan = map::plan_membership_demands(indexed, input.witness_order(), 64 * 1024 * 1024);
+    const auto& demand = std::get<map::membership_demands>(plan);
+    emit("inventory:" + std::to_string(scene.cells().patch_count()) + ":" + std::to_string(demand.cells) + ":" +
+         std::to_string(demand.associations) + ":" + std::to_string(scene.prism_vertices()));
+
+    for (std::size_t rank = 0; rank < scene.cells().rows().size(); ++rank) {
+        const auto& cell = scene.cells().rows()[rank];
+        const auto key = view.reads[cell.demand.read].key;
+        const auto point = cell.centre;
+        std::optional<map::exact_value> low, high;
+        REQUIRE(map::membership_height(scope, cell.spans[0].faces, point, low) == map::exact_status::ok);
+        REQUIRE(map::membership_height(scope, cell.spans[1].faces, point, high) == map::exact_status::ok);
+        emit("cell:" + std::to_string(rank) + ":" + std::string(key.surface_id) + ":" + std::to_string(key.slot_x) +
+             ":" + std::to_string(key.slot_z) + ":" + std::to_string(cell.demand.slot) + ":" +
+             std::to_string(cell.physical_faces) + ":" + format(point.x) + ":" + format(point.z) + ":" + format(low) +
+             ":" + format(high));
+        for (const auto& footprint : scene.footprints())
+            for (const auto& table : footprint.bounds) {
+                const auto& bound = table.plan(indexed, scene.cells(), point);
+                const auto opening =
+                    bound.opening == map::no_membership_cell ? "-" : scene.openings()[bound.opening].record->id;
+                emit("bound:" + std::string(footprint.record->id) + ":" +
+                     std::to_string(static_cast<int>(bound.status)) + ":" +
+                     (bound.cell == map::no_membership_cell ? "-1" : std::to_string(bound.cell)) + ":" +
+                     bit(bound.validates_patch) + ":" + std::string(opening) + ":" +
+                     std::string(bound.legacy ? bound.legacy->policy : "-") + ":" +
+                     format(height(scope, indexed, scene, bound, point)));
+            }
+    }
+    for (const auto& portal : scene.portals())
+        for (const auto point : fixture.portal_points) {
+            const auto text = [&](std::span<const map::membership_portal_segment> segments) {
+                const auto* found = portal.select(scope, segments, point);
+                if (found == nullptr)
+                    return std::string("-");
+                std::optional<map::exact_value> value;
+                REQUIRE(map::membership_height(scope, found->height.faces, point, value) == map::exact_status::ok);
+                auto result = format(value) + ",";
+                for (std::size_t i = 0; i < found->cell_count; ++i) {
+                    if (i != 0)
+                        result += ',';
+                    result += std::to_string(found->cells[i]);
+                }
+                return result;
+            };
+            emit("portal:" + std::string(portal.record->id) + ":" + bit(portal.ignored) + ":" +
+                 bit(portal.incident(scope, point)) + ":" + text(portal.bottom) + ":" + text(portal.top));
+        }
+    for (const auto& prism : scene.prisms())
+        for (const auto point : fixture.portal_points)
+            emit("prism:" + std::string(scene.spaces()[prism.owner].record->id) + ":" +
+                 std::string(scene.spaces()[prism.parent].record->id) + ":" + format(prism.lower) + ":" +
+                 format(prism.upper) + ":" + bit(prism.contains(scope, point)));
+}
+
+} // namespace
+
+TEST_SUITE("map_spaces") {
+
+    TEST_CASE("prepared cell ranks bounds spans and portal joints match C#") {
+        std::vector<std::string> rows{"case\tanswer"};
+        std::vector<std::string> summary{"group\tcount\titems\tkinds\tsha256"};
+        map_ground_tests::group group;
+        map_ground_tests::words words;
+        const auto* dump = std::getenv("KE_MAP_SPACES_DUMP");
+        std::ofstream details;
+        if (dump != nullptr)
+            details.open(std::filesystem::path(dump) / "prepared.native.tsv");
+        constexpr int count = 64;
+        for (int index = 0; index < count; ++index)
+            record_trace(index, [&](const std::string& answer) {
+                auto row = std::to_string(index) + "\t" + answer;
+                if (index < 3)
+                    rows.push_back(row);
+                if (details.is_open())
+                    details << row << '\n';
+                words.clear();
+                words.text(row);
+                group.add(words.digest());
+            });
+        summary.push_back(group.row("prepared", count));
+        compare("space-prepared-cases.tsv", rows);
+        compare("space-prepared-groups.tsv", summary);
+    }
+
+    TEST_CASE("prepared-scene refusals match C# preflight") {
+        constexpr std::array<std::pair<int, std::string_view>, 7> cases{{
+            {0, "incomplete"},
+            {1, "present-opening"},
+            {2, "missing-space"},
+            {3, "missing-storey"},
+            {6, "wrong-parent"},
+            {9, "prism-precision"},
+            {12, "pair-capacity"},
+        }};
+        std::vector<std::string> rows{"case\tseed\tstatus"};
+        for (const auto& [seed, fault] : cases) {
+            const map_space_tests::prepared_fixture fixture(seed, fault);
+            const auto built = map::membership_prepared_view::build(fixture.view, {}, fault != "incomplete");
+            const auto* refusal = std::get_if<map::membership_prepare_failure>(&built);
+            INFO("seed " << seed);
+            REQUIRE(refusal != nullptr);
+            std::string_view status;
+            switch (refusal->status) {
+            case map::membership_prepare_status::invalid:
+                status = "Invalid";
+                break;
+            case map::membership_prepare_status::capacity_exceeded:
+                status = "CapacityExceeded";
+                break;
+            case map::membership_prepare_status::not_representable:
+                status = "NotRepresentable";
+                break;
+            default:
+                FAIL("unexpected preparation status");
+            }
+            rows.push_back(std::string(fault) + "\t" + std::to_string(seed) + "\t" + std::string(status));
+        }
+        compare("space-prepared-refusals.tsv", rows);
+    }
+
+} // TEST_SUITE

@@ -1,0 +1,210 @@
+#include "membership_cells.hpp"
+
+#include "membership_patch_geometry.hpp"
+#include "space_geometry.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <limits>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+using enum membership_prepare_status;
+constexpr membership_prepare_failure capacity{capacity_exceeded, {}};
+constexpr membership_prepare_failure precision{not_representable, {}};
+
+bool charge(std::size_t count, std::size_t size, std::size_t& bytes) noexcept {
+    if (count > bytes / size)
+        return false;
+    bytes -= count * size;
+    return true;
+}
+
+std::span<const ground_face> cell_faces(const ground_shape_view& shape, std::int32_t slot) noexcept {
+    const auto& rect = shape.rectangle;
+    const auto offset = static_cast<std::size_t>((slot / 64 - rect.min_z) * rect.width + slot % 64 - rect.min_x);
+    const auto first = shape.first_face[offset];
+    return shape.faces.subspan(first, shape.first_face[offset + 1] - first);
+}
+
+std::optional<membership_prepare_failure> raise_spans(const fp::FpScope& scope, const ground_shape_view& shape,
+                                                      std::span<const ground_face> faces, membership_cell_product& cell,
+                                                      std::size_t& bytes) {
+    if (!cell.surface->indoor || faces.empty())
+        return std::nullopt;
+    const auto& indoor = *cell.surface->indoor;
+    const std::array offsets{indoor.lower_offset_units, indoor.upper_offset_units};
+    std::array<std::array<exact_point, 3>, 4 * max_parent_children> triangles;
+    for (std::size_t side = 0; side < offsets.size(); ++side) {
+        exact_value units, offset;
+        exact_value::make(offsets[side], 1, units);
+        if (frame_metres(cell.surface->ground.frame, units, offset) != exact_status::ok)
+            return precision;
+        for (std::size_t face = 0; face < faces.size(); ++face) {
+            const auto& f = faces[face];
+            auto& t = triangles[face];
+            t = {shape.exact[f.a], shape.exact[f.b], shape.exact[f.c]};
+            for (auto& point : t)
+                if (point.y.add(offset, point.y) != exact_status::ok)
+                    return precision;
+        }
+        const auto status = prepare_triangles(scope, std::span{triangles}.first(faces.size()), bytes, cell.spans[side]);
+        if (status != complete)
+            return membership_prepare_failure{status, {}};
+    }
+    return std::nullopt;
+}
+
+bool centre_and_bounds(const effective_surface& surface, patch_key_view key, std::int32_t slot,
+                       membership_cell_product& cell) noexcept {
+    const auto polygon = authored_cell(surface, key, slot);
+    const auto* quad = std::get_if<std::array<exact_xz, 4>>(&polygon);
+    if (quad == nullptr)
+        return false;
+    const auto a = (*quad)[0], c = (*quad)[2];
+    exact_xz centre;
+    for (const auto point : *quad)
+        if (centre.x.add(point.x, centre.x) != exact_status::ok || centre.z.add(point.z, centre.z) != exact_status::ok)
+            return false;
+    if (centre.x.divide_by_positive(4, centre.x) != exact_status::ok ||
+        centre.z.divide_by_positive(4, centre.z) != exact_status::ok)
+        return false;
+    cell.centre = centre;
+    cell.bounds = {{a.x, std::min(a.z, c.z)}, {c.x, std::max(a.z, c.z)}};
+    return true;
+}
+
+} // namespace
+
+membership_prepare_status prepare_triangles(const fp::FpScope& scope,
+                                            std::span<const std::array<exact_point, 3>> triangles, std::size_t& bytes,
+                                            membership_prepared_triangles& result) {
+    if (!charge(triangles.size(), sizeof(membership_triangle), bytes))
+        return capacity_exceeded;
+    result.faces.resize(triangles.size());
+    std::size_t overflow = 0;
+    for (std::size_t i = 0; i < triangles.size(); ++i) {
+        const auto status = membership_triangle::prepare(scope, triangles[i], {}, result.faces[i]);
+        if (status == exact_status::capacity)
+            ++overflow;
+        else if (status != exact_status::ok)
+            return not_representable;
+    }
+    constexpr auto stride = 4 * exact_affine::storage_bytes;
+    if (!charge(overflow, stride, bytes))
+        return capacity_exceeded;
+    if (overflow == 0)
+        return complete;
+    result.coefficients.resize(overflow * stride);
+    std::size_t used = 0;
+    for (std::size_t i = 0; i < triangles.size(); ++i) {
+        const auto status = membership_triangle::prepare(scope, triangles[i], {}, result.faces[i]);
+        if (status == exact_status::ok)
+            continue;
+        const auto backing = std::span{result.coefficients}.subspan(used * stride, stride);
+        if (membership_triangle::prepare(scope, triangles[i], backing, result.faces[i]) != exact_status::ok)
+            return not_representable;
+        ++used;
+    }
+    return complete;
+}
+
+bool membership_cell_product::contains(exact_xz point) const noexcept {
+    if (!bounds.contains(point) || point.x == bounds.maximum.x)
+        return false;
+    const auto reverse = surface->ground.frame.lattice.rows == row_direction::negative_z;
+    return point.z != (reverse ? bounds.minimum.z : bounds.maximum.z);
+}
+
+std::variant<membership_cells, membership_prepare_failure>
+membership_cells::build(const fp::FpScope& scope, const map_effective_view& view, const membership_inventory& inventory,
+                        const membership_demands& demands, membership_prepare_limits limits) {
+    membership_cells result;
+    if (!charge(demands.cells, sizeof(membership_cell_product), limits.bytes) ||
+        !charge(demands.patches.size(), sizeof(membership_patch_product), limits.bytes))
+        return capacity;
+    result.cells_.reserve(demands.cells);
+    result.patches_.resize(demands.patches.size());
+    std::size_t remaining_faces = limits.faces;
+    for (std::size_t read = 0; read < demands.patches.size(); ++read) {
+        const auto& demand = demands.patches[read];
+        const auto& validated = inventory.patches[read];
+        if (!demand.used || !validated)
+            continue;
+        const auto* surface = view.surface(validated->surface().id);
+        if (surface->pose)
+            return membership_prepare_failure{pose_not_built, {}};
+        const auto count = static_cast<std::size_t>(count_faces(*validated, demand.cells));
+        const auto charges = surface->indoor ? 3 * count : count;
+        if (charges > remaining_faces ||
+            !charge(count,
+                    sizeof(ground_face) + sizeof(paint_coverage) +
+                        3 * (sizeof(exact_point) + sizeof(lattice_address) + sizeof(float3)),
+                    limits.bytes))
+            return capacity;
+        remaining_faces -= charges;
+        auto shape = compile_ground(*validated, {demand.cells});
+        if (const auto* error = std::get_if<refusal>(&shape)) {
+            space_refusal reason{error->reason};
+            reason.detail = *error;
+            const auto status = error->reason == refusal_reason::out_of_memory ? capacity_exceeded : not_representable;
+            return membership_prepare_failure{status, reason};
+        }
+        auto& patch = result.patches_[read];
+        patch.physical = std::get<ground_shape>(std::move(shape));
+        patch.first = result.cells_.size();
+        patch.rank = result.patch_count_++;
+        for (std::size_t row = 0; row < 64; ++row) {
+            auto bits = demand.cells.rows[row];
+            while (bits != 0) {
+                const auto bit = static_cast<std::size_t>(std::countr_zero(bits));
+                const auto slot = static_cast<std::int32_t>(row * 64 + bit);
+                bits &= bits - 1;
+                const auto local = patch_coordinates(validated->patch(), slot);
+                if (!patch_has_cell(validated->patch(), local))
+                    continue;
+                const auto& geometry = patch.physical->data();
+                const auto faces = cell_faces(geometry, slot);
+                const auto offset = static_cast<std::size_t>(local.z * validated->patch().rectangle.width + local.x);
+                const bool indoor = (validated->patch().cells[offset].flags & 2U) != 0;
+                membership_cell_product cell{{read, slot}, surface, {}, {}, static_cast<std::uint32_t>(faces.size()),
+                                             indoor,       {}};
+                if (!centre_and_bounds(*surface, validated->patch().key, slot, cell))
+                    return precision;
+                if (const auto failure = raise_spans(scope, geometry, faces, cell, limits.bytes))
+                    return *failure;
+                result.cells_.push_back(std::move(cell));
+            }
+        }
+        patch.count = result.cells_.size() - patch.first;
+    }
+    result.remaining_ = {remaining_faces, limits.bytes};
+    return result;
+}
+
+std::size_t membership_cells::find(membership_cell_demand demand) const noexcept {
+    const auto& patch = patches_[demand.read];
+    const auto block = std::span{cells_}.subspan(patch.first, patch.count);
+    const auto at = std::ranges::lower_bound(block, demand.slot, {}, [](const auto& row) { return row.demand.slot; });
+    return at == block.end() || at->demand.slot != demand.slot
+               ? no_membership_cell
+               : patch.first + static_cast<std::size_t>(at - block.begin());
+}
+
+std::size_t membership_cells::find(const map_effective_view& view, const effective_surface& surface,
+                                   exact_xz point) const noexcept {
+    lattice_cell coord;
+    if (cell_under(surface.ground.frame, point, coord) == exact_status::ok) {
+        const auto* read = view.read(patch_for_cell(surface.ground.id, coord));
+        return read == nullptr
+                   ? no_membership_cell
+                   : find({static_cast<std::size_t>(read - view.reads.data()), slot_cell(coord.x, coord.z)});
+    }
+    for (std::size_t i = 0; i < cells_.size(); ++i)
+        if (cells_[i].surface == &surface && cells_[i].contains(point))
+            return i;
+    return no_membership_cell;
+}
+
+} // namespace khaoz::worlddata::map

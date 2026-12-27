@@ -41,13 +41,27 @@ space_lookup_patch map_effective_view::patch(patch_key_view key) const noexcept 
     return result;
 }
 
+int compare_record_ref(record_ref a, record_ref b) noexcept {
+    const auto anchors = key_compare(a.anchor, b.anchor);
+    return anchors == 0 ? ordinal_compare(a.id, b.id) : anchors;
+}
+
 space_lookup_record map_effective_view::record(record_ref reference) const noexcept {
+    if (record_index) {
+        const auto found = std::ranges::lower_bound(
+            *record_index, reference, [](record_ref a, record_ref b) { return compare_record_ref(a, b) < 0; },
+            [](const space_indexed_record& row) { return record_ref{row.record->id, row.anchor}; });
+        if (found != record_index->end() && found->anchor == reference.anchor && found->record->id == reference.id)
+            return {surface_patch_status::present, found->record};
+    }
     const auto* found = read(reference.anchor);
     if (found == nullptr)
         return {surface_patch_status::unloaded, nullptr};
     if (found->payload == nullptr)
         return {found->status == surface_patch_status::present ? surface_patch_status::missing : found->status,
                 nullptr};
+    if (record_index)
+        return {surface_patch_status::missing, nullptr};
     const auto records_in_patch = found->payload->data().records;
     const auto record = std::ranges::find(records_in_patch, reference.id, &topology_record::id);
     if (record != records_in_patch.end())

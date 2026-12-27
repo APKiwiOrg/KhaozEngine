@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using KhaozEngine.MapDoc.Interiors;
+using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Spaces;
+using KhaozEngine.MapDoc.Storage;
+using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.MapDoc.Water;
+
+namespace KhaozEngine.Tests.WorldData.MapReading;
+
+internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnlyList<MapExactXz> PortalPoints)
+{
+    internal static MapPreparedSpaceFixture Make(int index, string fault = "")
+    {
+        var dice = new MapGroundRandom(0x6d656d626572UL, index);
+        long x = dice.Below(129) - 64, z = dice.Below(129) - 64;
+        int column = dice.Below(57) + 2, row = dice.Below(57) + 2;
+        int drift = dice.Below(31) - 15;
+        bool legacy = index % 4 == 0, room = index % 3 == 0, opening = !legacy && index % 2 == 1;
+        var frame = legacy ? MapLatticeFrame.ImportedMetreCentimetre : new MapLatticeFrame(
+            index % 5 == 0 ? new(3, 2) : new(1, 1), new(1, 100),
+            index % 2 == 0 ? MapRowDirection.PositiveZ : MapRowDirection.NegativeZ, MapHeightDatum.WorldY0);
+        var floorKey = new MapPatchKey("floor", x, z);
+        var ceilingKey = new MapPatchKey("ceiling", x, z);
+        var floor = Patch(floorKey, column, row, 30 + drift, legacy, false);
+        var ceiling = Patch(ceilingKey, column, row, 320 + drift, false, opening && fault != "present-opening");
+        var surfaces = new MapSurfaceSet();
+        MapRecordRef FloorRef(string id) => new(id, floorKey);
+        MapRecordRef CeilingRef(string id) => new(id, ceilingKey);
+        var cave = FloorRef("a-cave");
+        var outside = FloorRef("c-outside");
+        var roomRef = FloorRef("d-room");
+        var alias = FloorRef("b-alias");
+        surfaces.Refs.Add(new("floor", frame, MapSurfaceRole.SupportFloor,
+            legacy ? MapPresencePolicy.LegacyTileWorld : MapPresencePolicy.Native, null,
+            index % 3 == 1 && !legacy ? new MapIndoorSpan("span", cave, 3, 9, ["span-tag"]) : null, ""));
+        surfaces.Refs.Add(new("ceiling", frame, MapSurfaceRole.Ceiling, MapPresencePolicy.Native, null, null, ""));
+        surfaces.Patches.Add(floorKey, floor);
+        surfaces.Patches.Add(ceilingKey, ceiling);
+        long lx = x * 64 + column, lz = z * 64 + row;
+        MapLatticeVertex Vertex(int dx) => new("floor", MapLatticeAddress.Corner(lx + dx, lz));
+        int slot = row * 64 + column;
+        floor.Records.AddRange([
+            new MapCavePortal("portal", cave, room && index % 2 == 0 ? roomRef : outside,
+                [Vertex(0), Vertex(1), Vertex(2)], FloorRef("bottom"), FloorRef("top")),
+            new MapSpaceDoc(cave.Id, legacy ? MapSpaceKind.Exterior : MapSpaceKind.Cave, null, null, ["cave-tag"], [], [], []),
+            new MapSpaceDoc(outside.Id, MapSpaceKind.Exterior, null, null, ["outside-tag"], [], [], []),
+            new MapSpaceDoc(alias.Id, MapSpaceKind.Cave, null, cave, [], [], [], []),
+            new MapBoundaryChain("bottom", index % 2 == 0 ? MapChainKind.SurfaceEdge : MapChainKind.Authored,
+                index % 2 == 0 ? floorKey : null,
+                [new(Vertex(0), index % 2 == 0 ? null : 25), new(Vertex(1), index % 2 == 0 ? null : 38),
+                 new(Vertex(2), index % 2 == 0 ? null : 25)]),
+            new MapBoundaryChain("top", MapChainKind.Authored, null, [new(Vertex(0), 210), new(Vertex(2), 220)]),
+            new MapSpaceFootprint("footprint", fault == "missing-space" ? FloorRef("missing") : legacy ? cave : alias, floorKey, [slot, slot + 1],
+                new(legacy ? MapBoundKind.LegacyExteriorV1 : MapBoundKind.SupportFloor, "floor", null),
+                legacy ? new(MapBoundKind.OpenTop, null, null) :
+                opening ? new(MapBoundKind.HorizontalOpening, null, CeilingRef("opening")) : new(MapBoundKind.Ceiling, "ceiling", null)),
+        ]);
+        if (opening)
+            ceiling.Records.Add(new MapHorizontalOpening("opening", ceilingKey, [slot + 1]));
+        if (room)
+        {
+            floor.Records.Add(new MapSpaceDoc(roomRef.Id, MapSpaceKind.Room, cave, null, [], [], [], []));
+            MapWaterRing[] rings = fault == "pair-capacity"
+                ? [new MapWaterRing(Enumerable.Repeat(MapLatticeAddress.Corner(lx, lz), 4097).ToArray())] : [];
+            var domain = new MapWaterDomainDoc(frame, [new(lx, lz, lx + 1, lz + 1)], rings);
+            floor.Records.Add(new MapPrismDomain("room-prism", 1, roomRef, fault == "wrong-parent" ? outside : cave,
+                "", fault == "missing-storey" ? "missing" : "storey", domain, fault == "prism-precision" ? 1e-25f : 1, 2));
+        }
+        if (index % 2 == 0)
+            floor.Records.Reverse();
+        var view = room
+            ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(surfaces, new Dictionary<string, MapEffectiveTransform>(),
+                new string('0', 64), [new MapStoreyDoc(1, "storey", "Storey", null)]))
+            : MapScopedSurfaces.CompleteView(surfaces);
+        var points = new MapExactXz[5];
+        for (int i = 0; i < points.Length; ++i)
+            points[i] = frame.WorldXz(MapLatticeAddress.Create(2 * lx + i, 2 * lz, 2));
+        return new(view, points);
+    }
+
+    private static MapSurfacePatch Patch(MapPatchKey key, int column, int row, int height, bool legacy, bool opening)
+    {
+        var heights = new int[12];
+        for (int i = 0; i < heights.Length; i++) heights[i] = height + (i * 7 % 17);
+        var cells = new MapSurfaceCell[6];
+        for (int i = 0; i < cells.Length; i++)
+            cells[i] = new((ushort)(legacy && i == 1 ? 0 : 1), 0, default, 0,
+                i == 2 && key.SurfaceId == "floor" ? MapCellFlags.Indoor : default, default);
+        return new MapSurfacePatch {
+            Key = key, CellMinX = column, CellMinZ = row, Width = 3, Depth = 2, Heights = heights,
+            Cells = cells, Presence = [opening ? 61UL : 63UL],
+        };
+    }
+}

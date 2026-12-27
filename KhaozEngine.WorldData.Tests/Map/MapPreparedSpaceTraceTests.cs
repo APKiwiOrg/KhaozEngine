@@ -1,0 +1,95 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using KhaozEngine.MapDoc.Spaces;
+using KhaozEngine.MapDoc.Surfaces;
+using Xunit;
+
+namespace KhaozEngine.Tests.WorldData.MapReading;
+
+public sealed class MapPreparedSpaceTraceTests
+{
+    [Fact]
+    public void PreparedCellRanksBoundsSpansAndPortalJointsMatchNative()
+    {
+        var rows = new List<string> { "case\tanswer" };
+        var summary = new List<string> { "group\tcount\titems\tkinds\tsha256" };
+        var group = new MapGroundGroup();
+        var words = new MapGroundWords();
+        string? dump = Environment.GetEnvironmentVariable("KE_MAP_SPACES_DUMP");
+        var compared = new List<string>();
+        const int count = 64;
+        for (int index = 0; index < count; index++)
+        {
+            var fixture = MapPreparedSpaceFixture.Make(index);
+            var records = MapSpaceGeometry.Records(fixture.View).ToArray();
+            var demand = new MapMembershipDemandPlan(fixture.View, records);
+            var prepared = new MapMembershipPreparedView(fixture.View, demand);
+            var exact = new MapMembershipExact();
+            Emit(FormattableString.Invariant($"inventory:{prepared.Geometry.PatchCount}:{demand.Cells}:{demand.Associations}:{prepared.PrismVertices}"));
+            for (int rank = 0; rank < prepared.Geometry.Cells.Length; rank++)
+            {
+                var cell = prepared.Geometry.Cells[rank];
+                var patch = cell.Demand.Patch;
+                var point = cell.Centre;
+                var low = MapMembershipPreparedGeometry.Height(cell.SpanLower, point, exact);
+                var high = MapMembershipPreparedGeometry.Height(cell.SpanUpper, point, exact);
+                Emit(FormattableString.Invariant($"cell:{rank}:{patch.SurfaceId}:{patch.SlotX}:{patch.SlotZ}:{cell.Demand.SlotCell}:{cell.PhysicalFaces}:{Format(point.X)}:{Format(point.Z)}:{Format(low)}:{Format(high)}"));
+                foreach (var footprint in prepared.Footprints)
+                {
+                    Place(footprint.Record.Id, footprint.Lower.Plan(point, exact));
+                    Place(footprint.Record.Id, footprint.Upper.Plan(point, exact));
+                }
+
+                void Place(string id, MapMembershipBoundPlan bound)
+                {
+                    var answer = bound.Result;
+                    var height = answer.Status == MapMembershipStatus.Resolved ? bound.Height(point, prepared.Geometry, exact) : null;
+                    Emit(FormattableString.Invariant($"bound:{id}:{(int)answer.Status}:{bound.Cell?.Id ?? -1}:{Bit(bound.ValidatesPatch)}:{answer.Opening?.Id ?? "-"}:{answer.Compatibility?.Policy ?? "-"}:{Format(height)}"));
+                }
+            }
+            foreach (var portal in prepared.Portals)
+                foreach (var point in fixture.PortalPoints)
+                {
+                    string Segment(MapMembershipPreparedPortal.Segment? segment) => segment is null ? "-" :
+                        Format(segment.Height(point, exact)) + "," + string.Join(',', segment.Demands.Select(c => c.Id));
+                    Emit(FormattableString.Invariant($"portal:{portal.Record.Id}:{Bit(portal.Ignored)}:{Bit(portal.Incident(point, exact))}:{Segment(portal.Bottom(point, exact))}:{Segment(portal.Top(point, exact))}"));
+                }
+            foreach (var prism in prepared.Pieces)
+                foreach (var point in fixture.PortalPoints)
+                {
+                    bool inside = false;
+                    for (int i = 0; i < prism.Rings.Length; i++) inside |= prism.Rings[i].Contains(point, exact);
+                    Emit(FormattableString.Invariant($"prism:{prism.Owner}:{prism.Parent}:{Format(prism.Lower)}:{Format(prism.Upper)}:{Bit(inside)}"));
+                }
+
+            void Emit(string answer)
+            {
+                string row = FormattableString.Invariant($"{index}\t{answer}");
+                if (index < 3) rows.Add(row);
+                if (dump is not null) compared.Add(row);
+                words.Clear();
+                words.Add(row);
+                group.Add(words.Digest());
+            }
+        }
+        summary.Add(group.Row("prepared", count));
+        if (dump is not null) File.WriteAllLines(Path.Combine(dump, "prepared.managed.tsv"), compared);
+        Fixture("space-prepared-cases.tsv", rows);
+        Fixture("space-prepared-groups.tsv", summary);
+    }
+
+    private static int Bit(bool value) => value ? 1 : 0;
+    private static string Format(MapExactValue? value) => value is { } v
+        ? FormattableString.Invariant($"{v.Numerator}/{v.Denominator}") : "-";
+
+    private static void Fixture(string name, List<string> rows)
+    {
+        string? update = Environment.GetEnvironmentVariable("KE_MAP_SPACES_UPDATE");
+        if (!string.IsNullOrEmpty(update))
+            File.WriteAllText(Path.Combine(update, name), string.Join('\n', rows) + "\n");
+        else
+            Assert.Equal(File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", name)), rows);
+    }
+}

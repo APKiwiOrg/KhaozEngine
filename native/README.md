@@ -3530,7 +3530,11 @@ per-record poses. A geometry operation that needs a pose returns the internal `n
 posed geometry is available. Acquisition and classification still use the underlying unposed facts.
 
 The space primitives convert observer coordinates to exact world coordinates, prepare affine edges and triangle
-planes, and classify lower cells before compilation. Footprint cells exclude the authored high column and row
+planes, and classify lower cells before compilation. Preparation indexes anchored records, resolves space
+owners, and makes sparse patch masks for closed footprint contact, indoor spans and portal chain endpoints.
+It validates the borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
+segments and room rings once. Failed bound associations retain their point-time status. Footprint cells
+exclude the authored high column and row
 edges even when rows run toward negative Z. General rings use winding and use the two incident edges at a
 vertex. Triangle heights use closed containment. Direction prefers the first half-open hit and otherwise uses
 the first closed hit.
@@ -3540,6 +3544,13 @@ and ten lower-cell cases over 192 seeds each. `space-primitive-cases.tsv` keeps 
 Set `KE_MAP_SPACES_UPDATE` to the fixture directory when running the managed `MapSpacePrimitiveTraceTests` to
 refresh the files. Run `worlddata.MapSpaces` and the managed test without that setting to compare. Set
 `KE_MAP_SPACES_DUMP` to an existing directory on either side to write all rows.
+
+`space-prepared-groups.tsv` compares 2,510 preparation rows over 64 seeded scenes. It includes cell ranks,
+bound associations, height planes, portal junctions and prism containment. The first three scenes have
+113 readable rows. Seven directed preparation refusals cover acquisition completeness, anchored
+references, opening presence, storey ownership, prism precision and the domain pair-check allowance.
+`MapPreparedSpaceTraceTests` and `MapSpacePreparationRefusalTests` write these fixtures with the same
+update setting.
 
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original

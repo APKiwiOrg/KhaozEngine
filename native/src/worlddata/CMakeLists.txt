@@ -56,8 +56,20 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/json_value.cpp
     map/lattice_values.cpp
     map/map_root.cpp
+    map/membership_bounds.cpp
+    map/membership_cells.cpp
+    map/membership_chain.cpp
     map/membership_coordinates.cpp
+    map/membership_demands.cpp
+    map/membership_openings.cpp
+    map/membership_patch_geometry.cpp
     map/membership_polygon.cpp
+    map/membership_portal.cpp
+    map/membership_preflight.cpp
+    map/membership_prepared_view.cpp
+    map/membership_prism.cpp
+    map/membership_record_index.cpp
+    map/membership_space_index.cpp
     map/membership_triangle.cpp
     map/space_effective_view.cpp
     map/space_geometry.cpp
@@ -206,6 +218,7 @@ target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_opt
 set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
     map/wide_rational_float.cpp map/ground_compile.cpp map/ground_lattice.cpp map/ground_legacy.cpp
     map/ground_query.cpp map/ground_vertices.cpp map/map_root.cpp map/water_block.cpp
+    map/membership_patch_geometry.cpp map/membership_preflight.cpp map/membership_prepared_view.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"
@@ -381,6 +394,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_water.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_primitives.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_row.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
@@ -471,7 +486,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Store 18 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
-    khaoz_add_doctest(worlddata.MapSpaces 1 --test-suite=map_spaces)
+    khaoz_add_doctest(worlddata.MapSpaces 3 --test-suite=map_spaces)
     khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
@@ -485,7 +500,8 @@ if(BUILD_TESTING)
     foreach(fixture refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv ground-cases.tsv ground-groups.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
             root-grammar.txt root-groups.tsv root-rows.tsv root-skips.tsv
-            space-primitive-cases.tsv space-primitive-groups.tsv)
+            space-primitive-cases.tsv space-primitive-groups.tsv space-prepared-cases.tsv space-prepared-groups.tsv
+            space-prepared-refusals.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()

@@ -107,6 +107,8 @@ constexpr std::int64_t paint_override = 2;
 // What C# fails on with an error that carries no reason. The schema refuses the file before most of it.
 bool digestible(const root_surface& surface) {
     const auto unit = [](root_rational value) { return value.numerator > 0 && value.denominator > 0; };
+    if (!surface.id || !surface.frame)
+        return false;
     const auto& frame = *surface.frame;
     return unit(frame.cell_unit) && unit(frame.height_unit) &&
            (!surface.indoor_span || surface.indoor_span->parent_space);
@@ -179,7 +181,7 @@ sha256_stream digest_stream(std::string_view prefix) {
 
 std::optional<std::string> surface_digest(const root_surface& surface, std::vector<patch_digest> patches,
                                           const fp::FpScope& document_fp) {
-    if (surface_digest_refusal(surface) || !digestible(surface))
+    if (surface_digest_refusal(surface) || !digestible(surface) || !surface.id || !surface.frame)
         return std::nullopt;
     // MapPatchKey orders by slot Z before slot X.
     std::ranges::sort(patches, {},

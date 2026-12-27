@@ -42,6 +42,7 @@ add_library(khaoz_render_objects OBJECT
     gfx/device.cpp
     gfx/readback.cpp
     gfx/recorder.cpp
+    gltf/glb.cpp
     ground_decal_images.cpp
     ground_decal_pass.cpp
     ground_materials.cpp
@@ -166,6 +167,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_foliage_shadows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_container.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_decals.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_materials.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_highlights.cpp"
@@ -225,6 +227,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.PointShadows 4 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
+    khaoz_add_doctest(render.Cpu.GltfContainer 6 --test-suite=RenderGltfContainer)
 
     function(khaoz_add_render_driver_tests)
         set(portable)

@@ -43,6 +43,10 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/exact_interval.cpp
     map/exact_value.cpp
     map/wide_integer.cpp
+    map/wide_magnitude.cpp
+    map/wide_rational.cpp
+    map/wide_rational_float.cpp
+    map/wide_rational_ops.cpp
     store/change_set.cpp
     store/document.cpp
     store/product_cache.cpp
@@ -150,6 +154,7 @@ else()
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
+    map/wide_rational_float.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"

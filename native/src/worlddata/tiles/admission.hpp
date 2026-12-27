@@ -55,6 +55,7 @@ struct admission {
     uint32_t selection = KHAOZ_TILES_NONE;
     std::optional<catalog_attempt> attempt;
     bool all_residents = false, header = false, clearance = false, foliage = false, catalog = false;
+    bool handed_over = false;
     std::map<block_key, coverage> regions;
     bool operator==(const admission&) const = default;
 };
@@ -93,22 +94,25 @@ class region_range {
         friend class region_range;
         using map_iterator = std::map<block_key, coverage>::const_iterator;
 
-        iterator(const admission* state, std::optional<std::uint32_t> selected) noexcept;
+        explicit iterator(const region_range& range) noexcept;
+        [[nodiscard]] bool next_is_loaded() const noexcept;
+        void advance() noexcept;
         void seek() noexcept;
 
         map_iterator at_{}, end_{};
+        std::span<const version_entry> loaded_, sources_;
         std::optional<std::uint32_t> selected_;
         bool legacy_ = false;
     };
 
-    [[nodiscard]] iterator begin() const noexcept { return iterator(state_, selected_); }
+    [[nodiscard]] iterator begin() const noexcept { return iterator(*this); }
     [[nodiscard]] std::default_sentinel_t end() const noexcept { return {}; }
 
-    region_range(const admission* state, std::optional<std::uint32_t> selected) noexcept
-        : state_(state), selected_(selected) {}
+    region_range(const version& snapshot, std::optional<std::uint32_t> selected);
 
   private:
     const admission* state_;
+    std::span<const version_entry> loaded_, sources_;
     std::optional<std::uint32_t> selected_;
 };
 
@@ -127,6 +131,8 @@ struct admission_result {
 
 [[nodiscard]] const admission* admission_of(const version& snapshot);
 [[nodiscard]] const region_block* find_region(const version& snapshot, region_coord coord);
+[[nodiscard]] bool uses_legacy_admission(const version& snapshot);
+[[nodiscard]] std::span<const version_entry> tile_entries(const version& snapshot, tile_kind kind);
 [[nodiscard]] world_scope scope_of(const version& snapshot);
 [[nodiscard]] std::uint64_t binding_of(const version& snapshot);
 [[nodiscard]] std::optional<region_record> inspect_region(const version& snapshot, region_coord coord);

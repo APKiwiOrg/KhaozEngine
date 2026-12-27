@@ -42,6 +42,8 @@ const admission* inspect(const catalog_request& request, const version& current,
     const auto* state = admission_of(current);
     if (!state || state->family != family::tiles)
         request.error.admission_reason = KHAOZ_TILES_WRONG_FAMILY;
+    else if (!uses_legacy_admission(current))
+        request.error.admission_reason = KHAOZ_TILES_STALE_BASE;
     else if (state->lineage != request.lineage)
         request.error.admission_reason = KHAOZ_TILES_WRONG_LINEAGE;
     else if (!starting && (!request.active || state->selection != KHAOZ_TILES_BUILDING || !state->attempt))

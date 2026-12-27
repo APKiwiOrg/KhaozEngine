@@ -3474,6 +3474,13 @@ lease. A null hash reports the region before hashing. Catalog identity needs the
 exact completed selection and an empty hash span. Combined identity checks both
 requirements. The scheme spells nonfinite numbers independently of the JSON writer.
 
+A version assembled from whole-world blocks derives membership from those blocks. A region
+body takes precedence over a source hash. The generation of the catalog block is the binding,
+with zero for an absent catalog. The legacy patch still uses its recorded coverage and binding.
+For a whole-world version, identity hashes the canonical region serialization without save
+validation. The digest stays with the immutable region block, so later versions that share
+the block reuse it.
+
 `khaoz_tiles_write_region`, `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` make the
 files of a tile world and of a prefab. Region writes also return the SHA-256 of the bytes.
 Manifest and prefab writes leave that field zero. They open no file, and only tests call them.

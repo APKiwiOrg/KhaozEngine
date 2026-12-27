@@ -33,13 +33,6 @@ constexpr std::int64_t farthest_cover = 62;
 
 region_coord region_at(block_key key) noexcept { return {key.x, key.z}; }
 
-/// The stored blocks of one kind, ascending by region.
-std::span<const version_entry> blocks_of(const version& snapshot, tile_kind kind) {
-    const auto of_kind = [](const version_entry& entry) { return std::pair(entry.key.area, entry.key.kind); };
-    const auto key = tile_key(kind);
-    return std::ranges::equal_range(snapshot.entries(), std::pair(key.area, key.kind), {}, of_kind);
-}
-
 bool is_astray(const version_entry& entry) noexcept {
     const auto* body = dynamic_cast<const region_block*>(entry.value);
     return body && holds_stray(*body);
@@ -121,13 +114,16 @@ bool is_plain(block_key key) noexcept { return key == tile_key(region_kind, regi
 
 /// The unloaded regions are the ones with a source and no resident. A resident read from a file keeps its source.
 std::optional<block_key> source_mismatch(const version& snapshot) {
+    const bool legacy = uses_legacy_admission(snapshot);
     std::optional<block_key> first;
-    for (const auto& source : blocks_of(snapshot, source_kind))
+    for (const auto& source : tile_entries(snapshot, source_kind))
         if (const auto held = state_of(snapshot, region_at(source.key));
-            held != KHAOZ_TILES_UNLOADED && held != KHAOZ_TILES_RESIDENT) {
+            held != KHAOZ_TILES_UNLOADED && (!legacy || held != KHAOZ_TILES_RESIDENT)) {
             first = source.key;
             break;
         }
+    if (!legacy)
+        return first;
     for (const auto entry : known_regions(snapshot)) {
         const auto source = tile_key(source_kind, entry.coord());
         // Another key would come out of order here. It has a refusal of its own.
@@ -144,10 +140,12 @@ bool is_at_home(const version_entry& entry) noexcept {
 }
 
 /// Whether the order names a region twice. The marks are on the stack, because a generation read allocates nothing.
-bool repeats_a_region(const version& snapshot) {
+} // namespace
+
+bool order_has_repeats(const version& snapshot) {
     constexpr std::size_t marks = 65536;
     const auto* order = tile_part<std::vector<region_coord>>(snapshot, order_kind);
-    const auto bodies = blocks_of(snapshot, region_kind);
+    const auto bodies = tile_entries(snapshot, region_kind);
     for (std::size_t first = 0; order && first < bodies.size(); first += marks) {
         std::bitset<marks> seen;
         for (const auto region : *order) {
@@ -163,18 +161,31 @@ bool repeats_a_region(const version& snapshot) {
     return false;
 }
 
+namespace {
+
 std::optional<block_key> find_mismatch(const version& snapshot) {
-    for (const auto& body : blocks_of(snapshot, region_kind))
-        if (state_of(snapshot, region_at(body.key)) != KHAOZ_TILES_RESIDENT || !is_at_home(body))
+    const bool legacy = uses_legacy_admission(snapshot);
+    if (!legacy && !tile_part<manifest>(snapshot, geometry_kind))
+        return tile_key(geometry_kind);
+    const auto bodies = tile_entries(snapshot, region_kind);
+    for (const auto& body : bodies)
+        if (state_of(snapshot, region_at(body.key)) != KHAOZ_TILES_RESIDENT || !is_at_home(body) ||
+            (!legacy && !is_plain(body.key)))
             return body.key;
-    if (repeats_a_region(snapshot))
+    if (!legacy) {
+        const auto* order = tile_part<std::vector<region_coord>>(snapshot, order_kind);
+        if (!order || order->size() != bodies.size() ||
+            !std::ranges::all_of(*order, [&](region_coord coord) { return find_region(snapshot, coord) != nullptr; }))
+            return tile_key(order_kind);
+    }
+    if (order_has_repeats(snapshot))
         return tile_key(order_kind);
     if (const auto source = source_mismatch(snapshot))
         return source;
-    if (!std::ranges::all_of(regions_of(snapshot), is_plain, &region_record::key))
+    if (legacy && !std::ranges::all_of(regions_of(snapshot), is_plain, &region_record::key))
         return tile_key(admission_kind);
     constexpr auto strays = tile_key(strays_kind);
-    const bool stored = std::ranges::any_of(blocks_of(snapshot, region_kind), is_astray);
+    const bool stored = std::ranges::any_of(tile_entries(snapshot, region_kind), is_astray);
     return stored == (snapshot.find(strays) != nullptr) ? std::nullopt : std::optional(strays);
 }
 
@@ -193,7 +204,7 @@ bool holds_stray(const region_block& body) noexcept {
 }
 
 bool stores_stray(const version& snapshot, const std::set<block_key>& replaced) {
-    return std::ranges::any_of(blocks_of(snapshot, region_kind), [&](const version_entry& entry) {
+    return std::ranges::any_of(tile_entries(snapshot, region_kind), [&](const version_entry& entry) {
         return !replaced.contains(entry.key) && is_astray(entry);
     });
 }
@@ -205,10 +216,11 @@ bool is_readable(const version& snapshot) {
     if (!geometry)
         return false;
     const auto planes = std::max(planes_of(geometry->plane_count), 1U);
-    const bool readable = std::ranges::all_of(blocks_of(snapshot, region_kind), [planes](const version_entry& entry) {
-        const auto* body = dynamic_cast<const region_block*>(entry.value);
-        return body && holds_planes(*body, planes, [](const region_plane& plane) { return is_whole(plane); });
-    });
+    const bool readable =
+        std::ranges::all_of(tile_entries(snapshot, region_kind), [planes](const version_entry& entry) {
+            const auto* body = dynamic_cast<const region_block*>(entry.value);
+            return body && holds_planes(*body, planes, [](const region_plane& plane) { return is_whole(plane); });
+        });
     if (readable)
         snapshot.remember(version_fact::readable);
     return readable;
@@ -217,7 +229,7 @@ bool is_readable(const version& snapshot) {
 std::optional<block_key> first_without_interiors(const product_view& view) {
     if (view.snapshot->remembers(version_fact::interiors_sound))
         return std::nullopt;
-    const auto bodies = blocks_of(*view.snapshot, region_kind);
+    const auto bodies = tile_entries(*view.snapshot, region_kind);
     const auto found = std::ranges::find_if_not(bodies, [&](const version_entry& entry) {
         const auto* body = dynamic_cast<const region_block*>(entry.value);
         return body && holds_interiors(*body, *view.catalog, planes_of(view.geometry.plane_count));

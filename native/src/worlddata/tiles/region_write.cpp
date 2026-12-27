@@ -157,7 +157,9 @@ void write_plane(json::writer& out, const plane_bytes& layers) {
     out.end_object();
 }
 
-std::string region_text(const region_block& body) {
+} // namespace
+
+std::string write_region_text(const region_block& body) {
     return json::writer::write({}, [&](json::writer& out) {
         out.begin_object();
         write_member(out, "rx", body.coord.rx);
@@ -193,6 +195,8 @@ std::string region_text(const region_block& body) {
     });
 }
 
+namespace {
+
 const region_block& checked_region(const version& snapshot, region_coord key, refusal_detail& error) {
     require_covered(snapshot, KHAOZ_TILES_REGION, error, key);
     const auto* geometry = tile_part<manifest>(snapshot, geometry_kind);
@@ -214,7 +218,7 @@ void check_region_write(const version& snapshot, region_coord key, refusal_detai
 }
 
 std::string write_region_file(const version& snapshot, region_coord key, refusal_detail& error) {
-    return region_text(checked_region(snapshot, key, error));
+    return write_region_text(checked_region(snapshot, key, error));
 }
 
 } // namespace khaoz::worlddata::tiles

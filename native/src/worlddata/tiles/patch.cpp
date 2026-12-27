@@ -446,6 +446,8 @@ khaoz_status set_canonical(document& owner, const fp::FpScope& scope, uint64_t r
     const auto* from = admission_of(producing);
     if (!now || !from || now->family != family::tiles || from->family != family::tiles)
         return reject(KHAOZ_TILES_WRONG_FAMILY);
+    if (!uses_legacy_admission(*current))
+        return reject(KHAOZ_TILES_STALE_BASE);
     if (receiver != desc.expected_lineage || now->lineage != receiver || from->lineage != receiver)
         return reject(KHAOZ_TILES_WRONG_LINEAGE);
     const auto* body = find_region(producing, coord);
@@ -499,6 +501,8 @@ khaoz_status apply_patch(document& owner, const fp::FpScope& scope, const patch_
         return KHAOZ_ERROR_UNSUPPORTED;
     if ((old && old->family != family::tiles) || (!old && snapshot->generation() != 0))
         return refuse(KHAOZ_TILES_WRONG_FAMILY);
+    if (!uses_legacy_admission(*snapshot))
+        return refuse(KHAOZ_TILES_STALE_BASE);
     const bool bootstrap = d.expected_base == 0 && d.lineage == 0;
     if (!patch.receiver || (old && old->lineage != patch.receiver) ||
         (!bootstrap && (!old || d.lineage != old->lineage)))

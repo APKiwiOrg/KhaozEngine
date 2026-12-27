@@ -69,7 +69,8 @@ product_check find_gap(const version& snapshot) {
     if (!tile_part<manifest>(snapshot, geometry_kind))
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "geometry");
     const auto* order = tile_part<resident_order>(snapshot, order_kind);
-    if (!order || !lists_the_residents(*order, snapshot))
+    if (!order || !lists_the_residents(*order, snapshot) ||
+        (!uses_legacy_admission(snapshot) && order_has_repeats(snapshot)))
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "order");
 
     for (const auto entry : regions_of(snapshot)) {
@@ -78,8 +79,12 @@ product_check find_gap(const version& snapshot) {
             return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "membership", coord);
         if (entry.membership != KHAOZ_TILES_RESIDENT)
             continue;
-        if (const auto gap = check_resident(snapshot, coord, *entry.fields); gap.reason)
-            return gap;
+        if (entry.fields) {
+            if (const auto gap = check_resident(snapshot, coord, *entry.fields); gap.reason)
+                return gap;
+        } else if (!find_region(snapshot, coord)) {
+            return uncovered(coord, "region");
+        }
     }
     return {};
 }

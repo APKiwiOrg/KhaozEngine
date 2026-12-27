@@ -124,6 +124,8 @@ khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t 
 khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t lineage, region_input input,
                           khaoz_tiles_publication_info& info, refusal_detail& error) {
     const auto current = owner.lease_current();
+    if (!uses_legacy_admission(*current))
+        return denied(error, KHAOZ_TILES_STALE_BASE);
     const auto* old = inspect(*current, KHAOZ_TILES_MANIFEST, {}, error);
     if (!old)
         return KHAOZ_ERROR_INVALID_ARGUMENT;

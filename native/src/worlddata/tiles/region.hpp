@@ -4,6 +4,7 @@
 #include "layer.hpp"
 #include "manifest.hpp"
 #include "read_types.hpp"
+#include "region_digest_cache.hpp"
 #include "row_list.hpp"
 
 #include <bit>
@@ -30,6 +31,7 @@ struct region_block final : block {
     bool markers_covered = true;
     object_rows objects;
     marker_rows markers;
+    region_digest_cache digest;
 };
 
 template <layer_element T> layer<T> decode_layer(std::span<const std::byte> bytes) {

@@ -32,6 +32,7 @@ worlddata.TilesInventory
 worlddata.TilesCoordinates
 worlddata.TilesProductRead
 worlddata.TilesFacts
+worlddata.TilesVersionView
 worlddata.TilesChannels
 worlddata.TilesCache
 worlddata.TilesAllocations

@@ -45,8 +45,9 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
 
     private static void Measure(TileWorkloadWorld world, TextWriter rows)
     {
-        using var copy = new NativeCopy(world.Document, world.Catalogs);
-        new Workload(world, copy, new(rows)).Run();
+        var table = new TileWorkloadRows(rows);
+        using (var copy = new NativeCopy(world.Document, world.Catalogs)) new Workload(world, copy, table).Run();
+        new TileEditWorkload(world, table).Run();
     }
 
     /// <summary>The only code that opens or closes a native read or ends a native copy.</summary>
@@ -453,21 +454,28 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
         /// <summary>Times the managed operation, the native kernel on a held read and the whole native operation, and then compares their answers.</summary>
         private T[] Compare<T>(string name, int calls, Func<int, T> managed, Action<T[]> kernel, Func<int, T> whole, Action<T, T>? same = null)
         {
-            T[] expected = Answers(ManagedSide, managed), held = new T[calls];
+            T[] expected = Answers(ManagedSide, managed, 1), held = new T[calls];
             kernel(held);
-            foreach (var answers in (T[][])[held, Answers(NativeSide, whole)])
-                if (same is null) Assert.Equal(expected, answers);
-                else foreach (var (answer, other) in expected.Zip(answers)) same(answer, other);
+            AssertSame(expected, held);
+            // A whole native call opens a read of its own, so a long list asks each eighth question.
+            int stride = calls < 1000 ? 1 : 8;
+            AssertSame([.. expected.Where((_, i) => i % stride == 0)], Answers(NativeSide, whole, stride));
             return expected;
 
-            T[] Answers(string side, Func<int, T> ask)
+            T[] Answers(string side, Func<int, T> ask, int stride)
             {
-                var answers = new T[calls];
-                rows.Add(name, side, Whole, calls, () => Of(() =>
+                var answers = new T[(calls + stride - 1) / stride];
+                rows.Add(name, side, Whole, answers.Length, () => Of(() =>
                 {
-                    for (int i = 0; i < calls; i++) answers[i] = ask(i);
+                    for (int i = 0; i < answers.Length; i++) answers[i] = ask(i * stride);
                 }));
                 return answers;
+            }
+
+            void AssertSame(T[] expected, T[] answers)
+            {
+                if (same is null) Assert.Equal(expected, answers);
+                else foreach (var (answer, other) in expected.Zip(answers, (answer, other) => (answer, other))) same(answer, other);
             }
         }
 

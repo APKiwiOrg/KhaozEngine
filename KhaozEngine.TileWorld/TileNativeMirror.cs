@@ -56,13 +56,14 @@ internal sealed class TileNativeMirror(TileWorldDocument document) : IDisposable
             var current = bridge is { HasPending: true } ? bridge.CapturePending() : bridge?.Published;
             if (current is null || !current.Matches(document, catalogs, scope))
             {
-                var image = TileLiveImage.Capture(document, catalogs, scope);
+                var basis = Gates.CopiesEverything ? null : current?.Image;
+                var image = TileLiveImage.Capture(document, catalogs, scope, basis);
                 var journal = document.StartTileTracking(image.Index);
                 if (image.Issue != TileLiveIssue.None) return new(image.Issue);
                 var batch = journal.CaptureImage(image);
                 if (bridge is null)
                 {
-                    bridge = new(journal);
+                    bridge = new(journal, Gates);
                     if (_failInitialCapture) bridge.FailNextCaptureForTests();
                     _bridge = bridge;
                 }

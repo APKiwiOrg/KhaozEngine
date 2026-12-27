@@ -27,8 +27,8 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_byte_view.bytes), 8), (nameof(khaoz_tiles_byte_view.count), 16),
             (nameof(khaoz_tiles_byte_view.reserved), 20));
         CheckLayout<khaoz_tiles_digest256>(32, 1, (nameof(khaoz_tiles_digest256.bytes), 0));
-        CheckVocabulary<khaoz_tiles_action>(3, "41cd208fac2c412a1dc18b5de636476c3a219d604fe9ad37b920f766724dc1f5");
-        CheckVocabulary<khaoz_tiles_patch_tag>(1, "24daddf1b78aa4a642375fe54e3e86d5831e4338dcec884f79e4a8caceb013d5");
+        CheckVocabulary<khaoz_tiles_action>(4, "a0cd649b962013ba8e2d77dbe70599ee8937dfbc8095086ab488859b1feb26b2");
+        CheckVocabulary<khaoz_tiles_patch_tag>(2, "47764cb83cf8db0a511e303002936c66e88fac53aad44d010ad40cdfad048b0f");
         CheckVocabulary<khaoz_tiles_selection>(3, "78803fdd71d7a732c8f0418fc1094cd7506f8bfebaa5cd387845a760c70e424e");
         CheckVocabulary<khaoz_tiles_membership>(4, "93b59b4f2ddd4051ac791da1c1be0e3b9d20df710d7710ef7378a9d026788061");
         CheckVocabulary<khaoz_tiles_operation>(8, "e357b9b34042e658cf2b8ef8ae2e01c27d39b28f50abc1e735954f57af8e62cf");
@@ -122,7 +122,16 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_read_context.abi_version), 4),
             (nameof(khaoz_tiles_read_context.expected_lineage), 8),
             (nameof(khaoz_tiles_read_context.expected_binding), 16));
-        CheckLayout<khaoz_tiles_patch_region>(40, 8,
+        CheckLayout<khaoz_tiles_shared_plane>(56, 8,
+            (nameof(khaoz_tiles_shared_plane.layers), 0),
+            (nameof(khaoz_tiles_shared_plane.coverage), 48),
+            (nameof(khaoz_tiles_shared_plane.presence), 49),
+            (nameof(khaoz_tiles_shared_plane.reserved), 50));
+        CheckLayout<khaoz_tiles_layer_counts>(24, 8,
+            (nameof(khaoz_tiles_layer_counts.buffers), 0),
+            (nameof(khaoz_tiles_layer_counts.bytes), 8),
+            (nameof(khaoz_tiles_layer_counts.holders), 16));
+        CheckLayout<khaoz_tiles_patch_region>(56, 8,
             (nameof(khaoz_tiles_patch_region.rx), 0),
             (nameof(khaoz_tiles_patch_region.rz), 4),
             (nameof(khaoz_tiles_patch_region.rows), 8),
@@ -133,7 +142,10 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_patch_region.action), 36),
             (nameof(khaoz_tiles_patch_region.source_action), 37),
             (nameof(khaoz_tiles_patch_region.cause), 38),
-            (nameof(khaoz_tiles_patch_region.reserved), 39));
+            (nameof(khaoz_tiles_patch_region.reserved), 39),
+            (nameof(khaoz_tiles_patch_region.planes), 40),
+            (nameof(khaoz_tiles_patch_region.plane_count), 48),
+            (nameof(khaoz_tiles_patch_region.reserved2), 52));
         CheckLayout<khaoz_tiles_patch_desc>(80, 8,
             (nameof(khaoz_tiles_patch_desc.byte_size), 0),
             (nameof(khaoz_tiles_patch_desc.abi_version), 4),

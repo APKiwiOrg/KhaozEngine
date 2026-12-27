@@ -1,6 +1,7 @@
 #pragma once
 
 #include "casting_patch.hpp"
+#include "foliage_anchors.hpp"
 #include "p1_recording_passes.hpp"
 #include "staged_buffer.hpp"
 
@@ -11,7 +12,7 @@ namespace khaoz::render {
 
 class foliage_batch_store;
 
-// Uploads the uniform slots before any pass that draws foliage or its shadows.
+// Uploads the uniform slots and the anchors before any pass that draws foliage or its shadows.
 class foliage_upload final : public recording_pass {
   public:
     foliage_upload() : recording_pass(recording_slot::frame_begin) {}
@@ -29,11 +30,13 @@ class foliage_upload final : public recording_pass {
     [[nodiscard]] gfx::resource_binding slot_binding() const noexcept;
 
   private:
-    [[nodiscard]] uint64_t claim_instances(pass_context& context);
+    // Writes the anchors of the batches and returns the instance bytes that nobody counted yet.
+    [[nodiscard]] uint64_t take_batches(pass_context& context);
 
     staged_buffer slots_{{sizeof(foliage_slot), 4, gfx::buffer_usage::uniform}};
     std::vector<foliage_slot> image_;
     std::vector<casting_patch> casting_;
+    foliage_anchors anchors_;
     // The batches whose instances this record is the first to count, given back when it is refused.
     foliage_batch_store* batches_{};
     std::vector<resource_token> claims_;
@@ -57,16 +60,16 @@ class foliage_pass final : public recording_pass {
   private:
     struct program {
         const frame_pipeline* pipeline{};
+        gfx::set_handle frame; // Of an opaque program. A textured one binds the set of each mesh.
         gfx::set_handle slots;
         gfx::set_handle motion; // Empty in a frame that writes no motion.
     };
 
     const p1_frame_upload& buffers_;
     const foliage_upload& uploads_;
-    // The textured program, then the opaque one. A program that nothing draws has no pipeline.
-    std::array<program, 2> programs_{};
+    // The textured program and the opaque one, then both for anchored plants. One that nothing draws has no pipeline.
+    std::array<program, 4> programs_{};
     gfx::framebuffer_handle framebuffer_;
-    gfx::set_handle opaque_set_;
     std::vector<khaoz_render_foliage_call> calls_;
 };
 

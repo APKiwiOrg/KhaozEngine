@@ -136,15 +136,32 @@ public static class TileCollisionBaker
         Func<int, int, int, bool>? groundBlocked = null)
     {
         map.EnsureRegion(coord);
-        for (int p = 0; p < doc.PlaneCount; p++) BakeGround(map, doc, coord.Rect, p, groundBlocked);
+        for (int p = 0; p < doc.PlaneCount; p++)
+            if (groundBlocked is null) BakeGround(map, doc, coord.Rect, p);
+            else BakeGround(map, coord.Rect, p, groundBlocked);
     }
 
-    static void BakeGround(TileCollisionMap map, TileWorldDocument doc, TileRect rect, int plane,
-        Func<int, int, int, bool>? groundBlocked)
+    // The rule of a game may write a layer that a later call of it reads, so no layer is held across a call.
+    static void BakeGround(TileCollisionMap map, TileRect rect, int plane, Func<int, int, int, bool> groundBlocked)
     {
         for (int z = rect.Z; z < rect.Z1; z++)
             for (int x = rect.X; x < rect.X1; x++)
-                if (groundBlocked?.Invoke(x, z, plane) ?? IsGroundBlocked(doc, x, z, plane))
+                if (groundBlocked(x, z, plane)) map.Or(x, z, plane, TileCollisionFlags.Blocked);
+    }
+
+    // The tiles of one region that IsGroundBlocked blocks, out of one held read.
+    static void BakeGround(TileCollisionMap map, TileWorldDocument doc, TileRect region, int plane)
+    {
+        int farZ = region.Z1, farX = region.X1;
+        TilePlaneData? ground = doc.RegionAt(region.X, region.Z)?.Plane(plane);
+        TileLayer<ushort>? underlay = ground?.Underlay;
+        TileLayer<byte>? settings = ground?.Settings;
+        using var materials = underlay is null ? default : underlay.Read();
+        using var flags = settings is null ? default : settings.Read();
+        for (int z = region.Z, i = 0; z < farZ; z++)
+            for (int x = region.X; x < farX; x++, i++)
+                if (underlay is null || materials.Values[i] == 0 ||
+                    (settings is not null && (flags.Values[i] & (byte)TileSettings.Blocked) != 0))
                     map.Or(x, z, plane, TileCollisionFlags.Blocked);
     }
 

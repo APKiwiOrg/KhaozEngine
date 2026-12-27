@@ -5,6 +5,27 @@ namespace KhaozEngine.Tests.MapDoc.Scene;
 
 public sealed class MapPreparationHandoffTests
 {
+    [Fact]
+    public void ClosingChildWithEvictedCellsReleasesItsOptionalStore()
+    {
+        var admission = new MapSceneAdmission(new(MaxPreparedBytes: 1024));
+        using var product = Retain(admission, 600);
+        bool dropped = false;
+        using (admission.LimitPreparation(600, "child"))
+        using (var destination = admission.Workspace())
+        {
+            var cells = admission.OptionalWorkspace(() => { })!;
+            Assert.True(cells.TryReserveCells(admission.RemainingPreparedBytes, () => dropped = true));
+            product.ReattributeTo(destination);
+            Assert.True(dropped);
+            Assert.Equal(0, admission.WorkspaceBytes);
+            Assert.Equal(600, admission.RetainedBytes);
+        }
+        using var root = admission.OptionalWorkspace(() => { });
+        Assert.NotNull(root);
+        Assert.True(root.TryReserve(424));
+    }
+
     static MapPreparationReservation Retain(MapSceneAdmission admission, long bytes)
     {
         using var preparation = admission.BeginPreparation();

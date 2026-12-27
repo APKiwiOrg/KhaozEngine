@@ -25,7 +25,7 @@ public sealed class FoliageBatch : IDisposable
     internal ModelRenderer.FoliageUniforms MotionPrevious;
     internal long MotionFrame = long.MinValue;
     internal bool MotionPreviousValid;
-    // Names a placed batch alike in every scene that made the same ones. Zero for a published one.
+    // Names a batch alike in every scene that made the same ones.
     internal ulong PacketKey;
     internal ulong NativeToken;
 

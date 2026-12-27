@@ -332,12 +332,9 @@ ground_triangle from_centre(ground_triangle triangle, region_coord region) {
 region_block mixed_region(region_coord coord) {
     auto body = test::empty_region(coord);
     auto& plane = body.planes.front();
-    auto& heights = plane.heights.emplace(tile_count);
-    auto& underlay = plane.underlay.emplace(tile_count);
-    auto& overlay = plane.overlay.emplace(tile_count);
-    auto& shape = plane.overlay_shape.emplace(tile_count);
-    auto& rotation = plane.overlay_rotation.emplace(tile_count);
-    auto& settings = plane.settings.emplace(tile_count);
+    std::vector<std::int16_t> heights(tile_count);
+    std::vector<std::uint16_t> underlay(tile_count), overlay(tile_count);
+    std::vector<std::uint8_t> shape(tile_count), rotation(tile_count), settings(tile_count);
     const auto salt = coord.rx + 3 * coord.rz + 4;
     for (std::size_t i = 0; i < tile_count; ++i) {
         const auto value = i + 1009 * static_cast<std::size_t>(salt);
@@ -348,6 +345,12 @@ region_block mixed_region(region_coord coord) {
         rotation[i] = static_cast<std::uint8_t>(value * 13);
         settings[i] = value % 11 == 0 ? tile_setting::NoDraw : tile_setting::FeatherOverlay;
     }
+    plane.heights.emplace(heights);
+    plane.underlay.emplace(underlay);
+    plane.overlay.emplace(overlay);
+    plane.overlay_shape.emplace(shape);
+    plane.overlay_rotation.emplace(rotation);
+    plane.settings.emplace(settings);
     return body;
 }
 
@@ -412,16 +415,17 @@ TEST_SUITE("tiles_ground_channels") {
         const auto ground = [](region_coord coord, std::size_t empty, std::size_t undrawn) {
             auto body = test::empty_region(coord);
             auto& plane = body.planes.front();
-            auto& underlay = plane.underlay.emplace(tile_count, std::uint16_t{0});
-            underlay[undrawn] = underlay[tile_index(7, 5)] = 9;
-            plane.overlay.emplace(tile_count, std::uint16_t{0})[empty] = 6;
-            (*plane.overlay)[undrawn] = 5;
-            plane.overlay_shape.emplace(tile_count, tile_cut::Full)[empty] = tile_cut::CornerThreeQuarter;
-            (*plane.overlay_shape)[undrawn] = tile_cut::DiagonalHalf;
-            plane.overlay_rotation.emplace(tile_count, std::uint8_t{0})[empty] = 255;
-            (*plane.overlay_rotation)[undrawn] = 254;
-            plane.settings.emplace(tile_count, std::uint8_t{0})[empty] = walled;
-            (*plane.settings)[undrawn] = hidden;
+            test::set_tile(plane.underlay, undrawn, 9);
+            test::set_tile(plane.underlay, tile_index(7, 5), 9);
+            test::set_tile(plane.overlay, empty, 6);
+            test::set_tile(plane.overlay, undrawn, 5);
+            plane.overlay_shape.emplace(tile_count, tile_cut::Full);
+            test::set_tile(plane.overlay_shape, empty, tile_cut::CornerThreeQuarter);
+            test::set_tile(plane.overlay_shape, undrawn, tile_cut::DiagonalHalf);
+            test::set_tile(plane.overlay_rotation, empty, 255);
+            test::set_tile(plane.overlay_rotation, undrawn, 254);
+            test::set_tile(plane.settings, empty, walled);
+            test::set_tile(plane.settings, undrawn, hidden);
             return body;
         };
         auto input = test::empty_world();

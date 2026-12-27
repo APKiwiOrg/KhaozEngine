@@ -43,31 +43,35 @@ internal sealed class TileLiveImage
 {
     private readonly TileWorldDocument _owner;
     private readonly TileReadScope _scope;
-    private readonly TileManifestRows? _manifest;
-    private readonly byte[]? _header;
+    private readonly TileManifestImage? _manifest;
     private readonly TileCatalogImage? _catalog;
     private readonly TileRegionImage[] _regions = [];
     internal TileLiveIndex Index { get; } = TileLiveIndex.Empty;
 
     internal TileLiveIssue Issue { get; }
     internal bool AllResidents { get; }
-    internal ReadOnlySpan<byte> Header => _header;
+    internal bool Full => _scope == TileReadScope.Full;
+    internal bool HasHeader => _manifest is not null;
+    internal ReadOnlySpan<byte> Header => _manifest is null ? default : _manifest.Rows;
     internal TileCatalogImage? Selection => _catalog;
     internal TileBlockAction CatalogAction { get; }
     internal ReadOnlySpan<byte> Catalog => _catalog is null ? default : _catalog.Rows;
     internal ReadOnlySpan<TileRegionImage> Regions => _regions;
 
-    internal static TileLiveImage Capture(TileWorldDocument document, TileWorldCatalogs? catalog, in TileReadScope scope)
+    /// <summary>Freezes the scope. A full capture uses the parts of the basis again that still belong to the same objects and are equal.</summary>
+    internal static TileLiveImage Capture(TileWorldDocument document, TileWorldCatalogs? catalog, in TileReadScope scope,
+        TileLiveImage? basis = null)
     {
         if (!scope.IsValid)
             throw new ArgumentException("Inconsistent tile read scope.", nameof(scope));
-        return new(document, catalog, scope);
+        return new(document, catalog, scope, basis);
     }
 
-    private TileLiveImage(TileWorldDocument document, TileWorldCatalogs? catalog, in TileReadScope scope)
+    private TileLiveImage(TileWorldDocument document, TileWorldCatalogs? catalog, in TileReadScope scope, TileLiveImage? basis)
     {
         _owner = document;
         _scope = scope;
+        if (!Full) basis = null;
         var selected = new Dictionary<RegionCoord, TileRegion?>();
         if (scope.AllResidents)
         {
@@ -101,30 +105,28 @@ internal sealed class TileLiveImage
 
         if (scope.Catalog && catalog is not null)
         {
-            var rows = TileCatalogRows.Stage(catalog);
-            if (rows is null) { Issue = TileLiveIssue.InvalidCatalogEntry; return; }
-            _catalog = new(catalog, rows);
+            if (basis?._catalog?.Matches(catalog) == true) _catalog = basis._catalog;
+            else if (TileCatalogRows.Stage(catalog) is { } rows) _catalog = new(catalog, rows);
+            else { Issue = TileLiveIssue.InvalidCatalogEntry; return; }
         }
         CatalogAction = !scope.Catalog ? TileBlockAction.Keep :
             catalog is null ? TileBlockAction.Clear : TileBlockAction.Replace;
         if (scope.Header)
-        {
-            _header = TileManifestRows.Stage(document, scope).Encode();
-            _manifest = TileManifestRows.Decode(_header);
-        }
+            _manifest = basis?._manifest?.Matches(document, scope) == true ? basis._manifest : new(document, scope);
         AllResidents = scope.AllResidents;
         _regions = new TileRegionImage[selected.Count];
         int index = 0;
         foreach (var (key, region) in selected)
         {
-            var image = new TileRegionImage(key, region, scope);
-            _regions[index++] = image;
+            // The baseline of an image knows its region object and is there only when the image holds all of it.
+            _regions[index++] = basis?.Index.Region(key) is { Baseline: { } known } image && known.Matches(region!)
+                ? image : new(key, region, scope);
         }
-        Index = new(_regions, _manifest);
+        Index = new(_regions, _manifest?.Frozen);
     }
 
     internal string ReadIdentity(ulong lease, TileCommit commit, khaoz_tiles_identity_kind kind) =>
-        TileIdentityDigest.Read(lease, commit.Context, kind, _manifest, default);
+        TileIdentityDigest.Read(lease, commit.Context, kind, _manifest?.Frozen, default);
 
     internal TileReadScope ScopeFor(TileWorldDocument document)
     {
@@ -134,7 +136,7 @@ internal sealed class TileLiveImage
     }
 
     internal bool CoversRequest(in TileReadScope scope) =>
-        _scope == TileReadScope.Full ||
+        Full ||
         (_scope == (scope with { Keys = _scope.Keys }) && _scope.Keys.AsSpan().SequenceEqual(scope.Keys.AsSpan()));
 
     internal bool HasResident(RegionCoord key) => Index.Region(key)?.Present == true;

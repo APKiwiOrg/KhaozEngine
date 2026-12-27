@@ -25,19 +25,10 @@ internal sealed unsafe partial class NativeRendererHandle
             }
             fixed (khaoz_assets_image* first = images)
             {
-                var desc = new khaoz_assets_texture_array_desc
-                {
-                    size = (uint)sizeof(khaoz_assets_texture_array_desc),
-                    version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION,
-                    width = checked((uint)width),
-                    height = checked((uint)height),
-                    format = (uint)khaoz_gpu_pixel_format.KHAOZ_GPU_FORMAT_RGBA8_UNORM,
-                    layer_count = (uint)layers.Count,
-                    level_count = TileGroundMaterialConfig.MipLevelCount(width, height),
-                    supplied_levels = 1,
-                    images = first,
-                    image_count = (uint)images.Length,
-                };
+                var desc = DescribeArray(width, height, layers.Count);
+                desc.supplied_levels = 1;
+                desc.images = first;
+                desc.image_count = (uint)images.Length;
                 ulong array;
                 khaoz_render_refusal refusal;
                 CheckAssetCall(KhaozNative.khaoz_assets_texture_array_create(Token, &desc, &array, &refusal), refusal);
@@ -51,26 +42,40 @@ internal sealed unsafe partial class NativeRendererHandle
         }
     }
 
+    static khaoz_assets_texture_array_desc DescribeArray(int width, int height, int layers) => new()
+    {
+        size = (uint)sizeof(khaoz_assets_texture_array_desc),
+        version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+        width = checked((uint)width),
+        height = checked((uint)height),
+        format = (uint)khaoz_gpu_pixel_format.KHAOZ_GPU_FORMAT_RGBA8_UNORM,
+        layer_count = (uint)layers,
+        level_count = TileGroundMaterialConfig.MipLevelCount(width, height),
+    };
+
+    static khaoz_assets_ground_material_desc DescribeGround(khaoz_assets_ground_family family, uint paramsBytes,
+        in TerrainSamplerConfig sampler) => new()
+        {
+            size = (uint)sizeof(khaoz_assets_ground_material_desc),
+            version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+            family = (uint)family,
+            params_bytes = paramsBytes,
+            sampler_filter = (uint)sampler.Filter,
+            max_anisotropy = sampler.MaximumAnisotropy,
+            mip_lod_bias = sampler.MipLodBias,
+        };
+
     internal ulong CreateGroundMaterial(ulong key, khaoz_assets_ground_family family, ulong albedo, ulong surface,
         ReadOnlySpan<Vector4> uniforms, in TerrainSamplerConfig sampler)
     {
         RequireAssetOwner();
         fixed (Vector4* block = uniforms)
         {
-            var desc = new khaoz_assets_ground_material_desc
-            {
-                size = (uint)sizeof(khaoz_assets_ground_material_desc),
-                version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION,
-                caller_key = key,
-                family = (uint)family,
-                albedo = albedo,
-                surface = surface,
-                @params = block,
-                params_bytes = checked((uint)uniforms.Length * (uint)sizeof(Vector4)),
-                sampler_filter = (uint)sampler.Filter,
-                max_anisotropy = sampler.MaximumAnisotropy,
-                mip_lod_bias = sampler.MipLodBias,
-            };
+            var desc = DescribeGround(family, checked((uint)uniforms.Length * (uint)sizeof(Vector4)), in sampler);
+            desc.caller_key = key;
+            desc.albedo = albedo;
+            desc.surface = surface;
+            desc.@params = block;
             ulong material;
             khaoz_render_refusal refusal;
             CheckAssetCall(KhaozNative.khaoz_assets_ground_material_create(Token, &desc, &material, &refusal), refusal);

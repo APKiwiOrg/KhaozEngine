@@ -182,16 +182,14 @@ TEST_SUITE("tiles_cells") {
     TEST_CASE("MissingOverlayKeepsAuthoredDiagonal") {
         auto input = test::empty_world();
         auto& plane = input.residents.emplace_back(soil_region({0, 0})).planes.front();
-        auto& heights = plane.heights.emplace(tile_count, std::int16_t{0});
-        auto& shape = plane.overlay_shape.emplace(tile_count, tile_cut::Full);
-        auto& rotation = plane.overlay_rotation.emplace(tile_count, std::uint8_t{0});
         for (const std::size_t x : {10U, 20U}) {
-            heights[tile_index(x + 1, 10)] = 30;
-            heights[tile_index(x, 11)] = -30;
-            heights[tile_index(x + 1, 11)] = 60;
-            rotation[tile_index(x, 10)] = 253;
+            test::set_tile(plane.heights, tile_index(x + 1, 10), 30);
+            test::set_tile(plane.heights, tile_index(x, 11), -30);
+            test::set_tile(plane.heights, tile_index(x + 1, 11), 60);
+            test::set_tile(plane.overlay_rotation, tile_index(x, 10), 253);
         }
-        shape[tile_index(10, 10)] = tile_cut::DiagonalHalf;
+        plane.overlay_shape.emplace(tile_count, tile_cut::Full);
+        test::set_tile(plane.overlay_shape, tile_index(10, 10), tile_cut::DiagonalHalf);
         test::product_document document;
         const auto bare = document.publish(input);
         plane.overlay.emplace(tile_count, std::uint16_t{6});
@@ -281,11 +279,11 @@ TEST_SUITE("tiles_cells") {
         const khaoz::fp::FpScope scope;
         const auto uneven = [](region_coord coord) {
             auto body = soil_region(coord);
-            auto& heights = body.planes.front().heights.emplace(tile_count, std::int16_t{0});
-            heights[tile_index(63, 5)] = 13;
-            heights[tile_index(63, 6)] = 211;
-            heights[tile_index(0, 5)] = 157;
-            heights[tile_index(0, 6)] = 187;
+            auto& heights = body.planes.front().heights;
+            test::set_tile(heights, tile_index(63, 5), 13);
+            test::set_tile(heights, tile_index(63, 6), 211);
+            test::set_tile(heights, tile_index(0, 5), 157);
+            test::set_tile(heights, tile_index(0, 6), 187);
             body.planes.front().overlay.emplace(tile_count, std::uint16_t{6});
             body.planes.front().overlay_shape.emplace(tile_count, tile_cut::CornerQuarter);
             return body;
@@ -545,7 +543,8 @@ TEST_SUITE("tiles_cells") {
     TEST_CASE("CellExportsKeepCapacityFailureAndRefusalApart") {
         auto input = test::short_layer_world();
         auto& plane = input.residents.front().planes.front();
-        plane.underlay.emplace(tile_count, std::uint16_t{9})[tile_index(0, 1)] = 0;
+        plane.underlay.emplace(tile_count, std::uint16_t{9});
+        test::set_tile(plane.underlay, tile_index(0, 1), 0);
         plane.overlay.emplace(tile_count, std::uint16_t{6});
         plane.heights.emplace(tile_index(0, 63), std::int16_t{25});
         const auto shapeless = input;

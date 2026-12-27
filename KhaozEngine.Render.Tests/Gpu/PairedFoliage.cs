@@ -9,13 +9,14 @@ using static KhaozEngine.Native.Interop.khaoz_render_image_kind;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>Holds the uniform slots and the draws of native foliage to the ones managed recorded.</summary>
+/// <summary>Holds the uniform slots, the anchors and the draws of native foliage to the ones managed recorded.</summary>
 internal static class PairedFoliage
 {
     /// <summary>Returns the patches native drew, in their order.</summary>
     internal static khaoz_render_foliage_call[] Compare(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         CompareSlots(managed, native, trace);
+        CompareAnchors(managed, native, trace);
         var calls = MemoryMarshal.Cast<byte, khaoz_render_foliage_call>(Recorded(native, KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CALLS)).ToArray();
         var patches = managed.FoliageDrawsForTests();
         // The cascades are drawn before the opaque pass.
@@ -26,6 +27,14 @@ internal static class PairedFoliage
             calls.Select(call => (call.batch_key, call.patch, call.first_instance, call.instance_count, call.index_count,
                 call.slot_offset, call.opaque != 0)));
         return calls;
+    }
+
+    /// <summary>Returns how many batches both told where they stand.</summary>
+    internal static int CompareAnchors(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    {
+        var recorded = Recorded(native, KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_ANCHORS);
+        Assert.Equal(trace.Uploads.Where(upload => managed.HoldsFoliageAnchorForTests(upload.Buffer)).SelectMany(upload => upload.Data!), recorded);
+        return recorded.Length / 256;
     }
 
     static void CompareSlots(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)

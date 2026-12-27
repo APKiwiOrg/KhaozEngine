@@ -12,15 +12,19 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed partial class NativeScreenEffectsFaultTests
 {
     // The counts are the creations of the first frame whose plants cast. Both cascade programs have a set for the cascades
-    // and one for the submissions, and the cutout has one for its texture. A lamp only needs the plants at rest.
+    // and one for the submissions, and the cutout has one for its texture. A lamp only needs the plants at rest, or the
+    // program that draws them from where they are anchored.
     [NativeRendererFaultTheory]
-    [InlineData(false, 1, 5, 2)]
-    [InlineData(true, 1, 0, 0)]
-    public void ARefusedCastingPlantLeavesTheMapsForTheRetry(bool lamp, int buffers, int sets, int pipelines)
+    [InlineData(false, 1, 5, 2, false)]
+    [InlineData(true, 1, 0, 0, false)]
+    [InlineData(false, 1, 5, 2, true)]
+    [InlineData(true, 0, 0, 1, true)]
+    public void ARefusedCastingPlantLeavesTheMapsForTheRetry(bool lamp, int buffers, int sets, int pipelines, bool anchored)
     {
-        var managed = Draw(RendererKind.Managed, refuse: false);
-        Assert.Equal(managed, Draw(RendererKind.Native, refuse: false));
-        Assert.Equal(managed, Draw(RendererKind.Native, refuse: true));
+        // Managed cannot draw a solid caster of an anchored batch on Vulkan behind one that is cut out.
+        var whole = Draw(RendererKind.Native, refuse: false);
+        if (lamp || !anchored) Assert.Equal(Draw(RendererKind.Managed, refuse: false), whole);
+        Assert.Equal(whole, Draw(RendererKind.Native, refuse: true));
 
         byte[] Draw(RendererKind renderer, bool refuse)
         {
@@ -31,7 +35,7 @@ public sealed partial class NativeScreenEffectsFaultTests
                 PointShadows = new() { Enabled = lamp, FaceResolution = 64, MaxShadowedLights = 2 },
             });
             var scene = rig.Scene;
-            var bed = new FlowerBed(scene);
+            var bed = new FlowerBed(scene, anchored ? gpu.GpuDevice : null);
             // The plants reach the device and the opaque pass before the frames that are counted.
             rig.Record(_ => bed.Draw(casting: true));
             if (!lamp) scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
@@ -67,10 +71,10 @@ public sealed partial class NativeScreenEffectsFaultTests
             Assert.NotEqual(recorded.Pixels, rig.Pixels());
             Assert.NotEqual(recorded.Map, Map());
             var result = (byte[])[.. rig.Pixels(), .. System.Runtime.InteropServices.MemoryMarshal.AsBytes(Map().AsSpan())];
-            // The buffer of the resting plants leaves with their batch.
+            // The buffer of the resting plants leaves with their batch, and so does an anchor.
             bed.Clear();
             SettleOn(rig, () => bed.Draw(casting: false, planted: false));
-            if (renderer == RendererKind.Native && lamp) Assert.Equal(live - 2, rig.LiveBuffers());
+            if (renderer == RendererKind.Native && lamp) Assert.Equal(live - (anchored ? 4u : 2u), rig.LiveBuffers());
             rig.Close();
             return result;
 
@@ -129,9 +133,9 @@ public sealed partial class NativeScreenEffectsFaultTests
 
         readonly Scene3D _scene;
         readonly MeshHandle _floor;
-        readonly FoliageBatch _silent, _casting;
+        readonly PlantedField _silent, _casting;
 
-        internal FlowerBed(Scene3D scene)
+        internal FlowerBed(Scene3D scene, IGpuDevice? anchoredOn)
         {
             _scene = scene;
             scene.Camera.Frame(new Vector3(.8f, .3f, .4f), new Vector3(3f, 1.5f, 3f));
@@ -145,16 +149,16 @@ public sealed partial class NativeScreenEffectsFaultTests
             _silent = Planted(false);
             _casting = Planted(true);
 
-            FoliageBatch Planted(bool casts) => scene.CreateFoliageBatch([.. new[] { solid, cutout }.SelectMany((mesh, row) =>
+            PlantedField Planted(bool casts) => new(scene, anchoredOn, [.. new[] { solid, cutout }.SelectMany((mesh, row) =>
                 Enumerable.Range(0, 3).Select(plant => new FoliageInstance(mesh,
-                    Matrix4x4.CreateTranslation(.7f * plant + .1f, .1f + .5f * row, .6f * row + .1f), .3f * plant, CastsShadows: casts)))], patchSize: 100f);
+                    Matrix4x4.CreateTranslation(.7f * plant + .1f, .1f + .5f * row, .6f * row + .1f), .3f * plant, CastsShadows: casts)))]);
         }
 
         internal void Draw(bool casting, bool planted = true)
         {
             _scene.Draw(_floor, Matrix4x4.CreateTranslation(0f, -.1f, 0f), new Color(.6f, .5f, .4f));
             if (planted)
-                _scene.DrawFoliage(casting ? _casting : _silent, Vector3.Zero, new FoliageRenderSettings { DrawRadius = 20f, DistantDensity = 1f });
+                (casting ? _casting : _silent).Draw(new FoliageRenderSettings { DrawRadius = 20f, DistantDensity = 1f });
         }
 
         internal void Clear()

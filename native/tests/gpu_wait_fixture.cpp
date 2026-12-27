@@ -177,6 +177,7 @@ bool attachment_profile{};
 bool limit_next_color_attachments{};
 bool limit_color_attachments{};
 gpu_fixture_live_objects live_objects{};
+uint32_t live_samplers{};
 uint32_t live_buffers{};
 uint32_t submissions{};
 bool limit_next_fragment_storage{};
@@ -1390,10 +1391,19 @@ VKAPI_ATTR VkResult VKAPI_CALL create_sampler(VkDevice device, const VkSamplerCr
     const auto status = find<PFN_vkCreateSampler>(device, "vkCreateSampler")(device, &forwarded, allocator, result);
     if (status == VK_SUCCESS) {
         std::lock_guard lock(control);
+        ++live_samplers;
         if (material_samplers)
             material_samplers->created(*result, forwarded);
     }
     return status;
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy_sampler(VkDevice device, VkSampler sampler, const VkAllocationCallbacks* allocator) {
+    find<PFN_vkDestroySampler>(device, "vkDestroySampler")(device, sampler, allocator);
+    if (sampler == VK_NULL_HANDLE)
+        return;
+    std::lock_guard lock(control);
+    --live_samplers;
 }
 
 VKAPI_ATTR void VKAPI_CALL update_descriptors(VkDevice device, uint32_t count, const VkWriteDescriptorSet* writes,
@@ -1598,6 +1608,8 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(wait);
     if (symbol == "vkGetSemaphoreCounterValue")
         return entry_point<PFN_vkVoidFunction>(counter);
+    if (symbol == "vkDestroySampler")
+        return entry_point<PFN_vkVoidFunction>(destroy_sampler);
     if (symbol == "vkCreateSampler")
         return entry_point<PFN_vkVoidFunction>(create_sampler);
     if (symbol == "vkCreateShaderModule")
@@ -2120,6 +2132,11 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_count_live_ob
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_count_live_buffers() {
     std::lock_guard lock(control);
     return live_buffers;
+}
+
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_count_live_samplers() {
+    std::lock_guard lock(control);
+    return live_samplers;
 }
 
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_count_submissions() {

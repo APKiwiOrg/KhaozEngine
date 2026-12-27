@@ -24,7 +24,7 @@ public static class TileWorldHash
 
     /// <summary>The hash a save of this region would record. Hashing TRIMS the region, because it hashes the
     /// canonical write, which drops layers that are all-default. That is content-preserving and exactly what a
-    /// save does, but a layer array a caller took from an <c>OrAlloc</c> accessor before the hash can be left
+    /// save does, but a layer a caller took from an <c>OrAlloc</c> accessor before the hash can be left
     /// orphaned by it, so re-take the reference afterwards.</summary>
     public static string OfRegion(TileRegion region)
     {

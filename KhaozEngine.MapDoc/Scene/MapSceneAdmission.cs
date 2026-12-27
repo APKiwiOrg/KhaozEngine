@@ -48,6 +48,7 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
     internal long RemainingPreparedFaces => limits.MaxPreparedFaces - PreparedFaces;
     internal int RemainingPatchScopes => limits.MaxPatchScopes - PatchScopes;
     internal MapPreparationReservation Workspace() => _bytes.Workspace(this);
+    internal MapPreparationLedger.OptionalWorkspace? OptionalWorkspace(Action discard) => _bytes.Optional(discard);
     internal MapPreparationScope? PreparationScope { get; set; }
     internal MapPreparationScope BeginPreparation() => new(this);
     internal PreparationWindow LimitPreparation(long bytes, string limitName = nameof(MapSceneLimits.MaxPreparedBytes), long reused = 0)

@@ -362,11 +362,24 @@ jobs:
           python3 -B scripts/tests/packed-gpu-gate.test.py
           python3 -B scripts/tests/vulkan-hardware.test.py
           python3 -B scripts/tests/vulkan-crash-stack.test.py
+          CC=clang CXX=clang++ python3 -B scripts/tests/native-break.test.py
+          CC=clang CXX=clang++ python3 -B scripts/tests/native-break-verdicts.test.py
+          python3 -B scripts/tests/native-break-csharp.test.py
           sh scripts/tests/pack-packages.test.sh
           sh scripts/tests/release-lock.test.sh
           sh scripts/tests/tag-collision-guard.test.sh
           sh scripts/tests/version-push-guard.test.sh
           python3 -B scripts/tests/resolve-native-host.test.py
+          python3 -B scripts/tests/native-gate.test.py
+          python3 -B scripts/tests/native-gate-verdicts.test.py
+          python3 -B scripts/tests/native-gate-failures.test.py
+          python3 -B scripts/tests/native-gate-selection.test.py
+          python3 -B scripts/tests/native-gate-receipts.test.py
+          python3 -B scripts/tests/native-gate-builds.test.py
+          python3 -B scripts/tests/native-gate-driver.test.py
+          python3 -B scripts/tests/native-gate-final.test.py
+          python3 -B scripts/tests/native-gate-managed.test.py
+          python3 -B scripts/tests/ci-product-trx.test.py
           python3 -B scripts/tests/tests-without-a-run.test.py
           python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/.github/actions/ci-scope/scope.py
       - name: Install spirv-val
@@ -1653,6 +1666,7 @@ jobs:
           python3 -B scripts/test_vendored_includes.py
           python3 -B scripts/test_floor_audit.py
           python3 -B scripts/test_stage_qualification.py
+          python3 -B scripts/test_native_dev_sources.py
           python3 -B scripts/test_native_ci.py
           python3 -B scripts/test_native_build_tools.py
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then

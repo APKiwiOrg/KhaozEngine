@@ -36,6 +36,7 @@ internal readonly record struct WideExpected(int Status, long Scalar, MapWideRat
                 "from-bounded" => new(MapWideRational.From(Bounded(input))),
                 "from-long" => new(MapWideRational.From(unchecked((long)input.A.Numerator.Low))),
                 "from-double" => new(MapWideRational.FromDouble(BitConverter.UInt64BitsToDouble(input.Binary64))),
+                "double-roundtrip" => new(DoubleBits(MapWideRational.FromDouble(BitConverter.UInt64BitsToDouble(input.Binary64)))),
                 "xz-order" => new((long)new MapWideXz(a, b).CompareTo(new(b, input.Index % 2 == 0 ? b : a))),
                 "xz-narrow" => XzNarrow(a, b),
                 "point" => Point(input),
@@ -43,7 +44,7 @@ internal readonly record struct WideExpected(int Status, long Scalar, MapWideRat
             };
         }
         catch (DivideByZeroException) when (op == "divide") { return new(2, 0, default); }
-        catch (ArgumentException) when (op == "from-double") { return new(3, 0, default); }
+        catch (ArgumentException) when (op is "from-double" or "double-roundtrip") { return new(3, 0, default); }
     }
 
     private static long DoubleBits(MapWideRational value)

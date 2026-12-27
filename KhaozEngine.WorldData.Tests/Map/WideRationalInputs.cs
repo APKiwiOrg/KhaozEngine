@@ -3,7 +3,7 @@ using KhaozEngine.MapDoc.Water;
 
 namespace KhaozEngine.Tests.WorldData.MapNumbers;
 
-internal readonly record struct WidePart(int Bit, ulong Low)
+internal readonly record struct WidePart(int Bit, ulong Low, int ExtraBit = -1, bool BelowPower = false)
 {
     private static readonly MapWideRational SignBit = MapWideRational.FromDouble(9223372036854775808.0);
 
@@ -11,7 +11,11 @@ internal readonly record struct WidePart(int Bit, ulong Low)
     {
         var low = MapWideRational.From(unchecked((long)(Low & long.MaxValue)));
         if (Low > long.MaxValue) low = low.Add(SignBit);
-        return Bit < 0 ? low : Power(Bit).Add(low);
+        if (Bit < 0) return low;
+        var leading = Power(Bit);
+        if (BelowPower) return leading.Subtract(low);
+        if (ExtraBit >= 0) leading = leading.Add(Power(ExtraBit));
+        return leading.Add(low);
     }
 
     private static MapWideRational Power(int bit) => bit < 1024
@@ -39,6 +43,8 @@ internal readonly record struct WideRationalInputs(WideInput A, WideInput B, ulo
         Fraction(1, (1UL << 54) - 1, 1), Fraction(1, ulong.MaxValue, ulong.MaxValue - 2),
         new(1, new(1024, 1), new(1024, 3)), new(-1, new(1024, 1), new(1024, 3)),
         new(1, new(1024, 1), new(-1, 1)), new(1, new(-1, 1), new(1074, 0)),
+        new(1, new(1024, 1, BelowPower: true), new(-1, 1)), new(1, new(1024, 0), new(-1, 1)),
+        new(1, new(-1, 1), new(1024, 1, BelowPower: true)), new(1, new(-1, 1), new(1024, 0)),
     ];
 
     internal static WideRationalInputs Generate(string kind, ulong seed, int i)
@@ -77,7 +83,8 @@ internal readonly record struct WideRationalInputs(WideInput A, WideInput B, ulo
             };
             if (shift >= 0)
             {
-                left = new(sa, new(shift, a & uint.MaxValue), new(shift - i % 4, (b & uint.MaxValue) | 1));
+                int extra = shift is >= 127 and <= 511 ? shift - 2 - shift / 128 - i % 19 : -1;
+                left = new(sa, new(shift, a & uint.MaxValue, extra), new(shift - i % 4, (b & uint.MaxValue) | 1));
                 right = new(sb, new(shift - i % 3, c & uint.MaxValue), new(shift - i % 6, (d & uint.MaxValue) | 1));
             }
             else

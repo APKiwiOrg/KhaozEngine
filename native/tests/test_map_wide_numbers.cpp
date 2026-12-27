@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <memory>
@@ -63,7 +64,7 @@ std::set<std::pair<std::string, std::string>> required_groups() {
         "cancellation"sv,
         "large"sv,
     };
-    std::set<std::pair<std::string, std::string>> result{{"from-double", "binary64"}};
+    std::set<std::pair<std::string, std::string>> result{{"from-double", "binary64"}, {"double-roundtrip", "binary64"}};
     for (auto op : operations)
         for (auto kind : classes)
             result.emplace(op, kind);
@@ -135,7 +136,7 @@ TEST_CASE_FIXTURE(map_number_tests::number_fixture,
             if (sink.is_open())
                 sink << edge(group, seed, input, a, b, result) << '\n';
         }
-        if (op == "from-double" || (kind == "borders" && (op == "divide" || op == "narrow" || op == "xz-narrow")))
+        if (kind == "binary64" || (kind == "borders" && (op == "divide" || op == "narrow" || op == "xz-narrow")))
             CHECK(refusals >= 1);
         CHECK(refusals == expected_refusals);
         CHECK(hex(khaoz::worlddata::sha256(bytes)) == hash);
@@ -183,4 +184,139 @@ TEST_CASE("wide arithmetic reports exhausted caller memory" * doctest::test_suit
     CHECK(out == wide_rational::from(37));
     CHECK(short_storage.front() == 17);
     CHECK(saved.back() == (std::uint64_t{1} << 36U));
+}
+
+TEST_CASE("wide division can replace its divisor" * doctest::test_suite("map_wide_numbers")) {
+    workspace memory;
+    const auto numerator = read({1, {256, 0}, {-1, 1}}, {memory.a_storage, memory.scratch});
+    auto divisor = wide_rational::from(3);
+    REQUIRE(numerator.divide_by(divisor, memory.output(), divisor) == exact_status::ok);
+    const auto expected = read({1, {256, 0}, {-1, 3}}, {memory.b_storage, memory.scratch});
+    CHECK(divisor == expected);
+}
+
+TEST_CASE("wide operations can replace either operand" * doctest::test_suite("map_wide_numbers")) {
+    workspace memory;
+    const auto a = read({1, {192, 1}, {-1, 3}}, {memory.a_storage, memory.scratch});
+    const auto b = read({-1, {-1, 11}, {160, 5}}, {memory.b_storage, memory.scratch});
+    std::array<std::uint64_t, 512> aliased_storage;
+    for (const auto op :
+         {&wide_rational::add, &wide_rational::subtract, &wide_rational::multiply, &wide_rational::divide_by}) {
+        wide_rational expected;
+        REQUIRE((a.*op)(b, memory.output(), expected) == exact_status::ok);
+        auto left = a;
+        REQUIRE((left.*op)(b, {aliased_storage, memory.scratch}, left) == exact_status::ok);
+        CHECK(left == expected);
+        auto right = b;
+        REQUIRE((a.*op)(right, {aliased_storage, memory.scratch}, right) == exact_status::ok);
+        CHECK(right == expected);
+    }
+    for (const auto op : {&wide_rational::minimum, &wide_rational::maximum}) {
+        wide_rational expected;
+        REQUIRE((a.*op)(b, memory.scratch, expected) == exact_status::ok);
+        auto left = a;
+        REQUIRE((left.*op)(b, memory.scratch, left) == exact_status::ok);
+        CHECK(left == expected);
+        auto right = b;
+        REQUIRE((a.*op)(right, memory.scratch, right) == exact_status::ok);
+        CHECK(right == expected);
+    }
+    for (const auto& source : {a, b}) {
+        auto target = source;
+        const auto input = target.parts();
+        wide_rational expected;
+        const auto original = source.parts();
+        REQUIRE(wide_rational::make({original.sign, original.denominator, original.numerator}, memory.output(),
+                                    expected) == exact_status::ok);
+        REQUIRE(wide_rational::make({input.sign, input.denominator, input.numerator}, {aliased_storage, memory.scratch},
+                                    target) == exact_status::ok);
+        CHECK(target == expected);
+    }
+}
+
+namespace {
+
+constexpr std::size_t longest_part = 4;
+constexpr auto result_limit = wide_rational_storage::result_limbs(longest_part);
+constexpr auto scratch_limit = wide_rational_storage::scratch_limbs(longest_part);
+constexpr auto compare_limit = wide_rational_storage::scratch_limbs(longest_part, true);
+
+struct capacity_operands {
+    std::array<std::uint64_t, longest_part> a_storage;
+    std::array<std::uint64_t, longest_part> b_storage;
+    std::array<std::uint64_t, scratch_limit> scratch;
+    wide_rational a = read({1, {192, 1}, {-1, 3}}, {a_storage, scratch});
+    wide_rational b = read({1, {-1, 11}, {160, 5}}, {b_storage, scratch});
+};
+
+using binary_op = decltype(&wide_rational::add);
+
+std::size_t minimum_capacity(const wide_rational& expected, std::span<std::uint64_t> backing, std::size_t maximum,
+                             const auto& attempt) {
+    const auto sentinel = wide_rational::from(-17);
+    for (std::size_t size = 0; size <= maximum; ++size) {
+        CAPTURE(size);
+        std::fill(backing.begin(), backing.end(), 0x5a);
+        auto out = sentinel;
+        const auto status = attempt(size, out);
+        if (status == exact_status::ok) {
+            CHECK(out == expected);
+            return size;
+        }
+        CHECK(status == exact_status::capacity);
+        CHECK(out == sentinel);
+        CHECK(std::ranges::all_of(backing, [](auto word) { return word == 0x5a; }));
+    }
+    FAIL("Documented storage bound did not fit the result");
+    return 0;
+}
+
+} // namespace
+
+TEST_CASE("wide arithmetic checks caller capacity through normalization" * doctest::test_suite("map_wide_numbers")) {
+    capacity_operands operands;
+    REQUIRE(operands.a.parts().numerator.size() == longest_part);
+    constexpr std::array<binary_op, 2> operations{&wide_rational::add, &wide_rational::divide_by};
+    std::array<std::uint64_t, result_limit> expected_storage, result;
+    for (const auto op : operations) {
+        wide_rational expected;
+        REQUIRE((operands.a.*op)(operands.b, {expected_storage, operands.scratch}, expected) == exact_status::ok);
+        CHECK(expected.parts().numerator.size() > 1);
+        const auto found = minimum_capacity(expected, result, scratch_limit, [&](std::size_t size, wide_rational& out) {
+            return (operands.a.*op)(operands.b, {result, std::span(operands.scratch).first(size)}, out);
+        });
+        CHECK(found > 0);
+    }
+}
+
+TEST_CASE("wide arithmetic checks capacity for both borrowed result parts" * doctest::test_suite("map_wide_numbers")) {
+    capacity_operands operands;
+    std::array<std::uint64_t, result_limit> expected_storage, result;
+    wide_rational expected;
+    REQUIRE(operands.a.add(operands.b, {expected_storage, operands.scratch}, expected) == exact_status::ok);
+    const auto parts = expected.parts();
+    REQUIRE(parts.numerator.size() > 1);
+    REQUIRE(parts.denominator.size() > 1);
+    const auto found = minimum_capacity(expected, result, result_limit, [&](std::size_t size, wide_rational& out) {
+        return operands.a.add(operands.b, {std::span(result).first(size), operands.scratch}, out);
+    });
+    CHECK(found == parts.numerator.size() + parts.denominator.size());
+}
+
+TEST_CASE("wide order checks scratch for both cross products" * doctest::test_suite("map_wide_numbers")) {
+    capacity_operands operands;
+    std::array<std::uint64_t, compare_limit> scratch;
+    for (std::size_t size = 0; size <= scratch.size(); ++size) {
+        CAPTURE(size);
+        int order = -17;
+        const auto status = operands.a.compare(operands.b, std::span(scratch).first(size), order);
+        if (status == exact_status::ok) {
+            CHECK(size > 0);
+            CHECK(order == 1);
+            return;
+        }
+        CHECK(status == exact_status::capacity);
+        CHECK(order == -17);
+    }
+    FAIL("Documented comparison scratch bound did not fit the cross products");
 }

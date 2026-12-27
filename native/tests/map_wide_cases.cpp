@@ -29,6 +29,10 @@ constexpr std::array borders{
     source_fraction{-1, {1024, 1}, {1024, 3}},
     source_fraction{1, {1024, 1}, {-1, 1}},
     source_fraction{1, {-1, 1}, {1074, 0}},
+    source_fraction{1, {1024, 1, -1, true}, {-1, 1}},
+    source_fraction{1, {1024, 0}, {-1, 1}},
+    source_fraction{1, {-1, 1}, {1024, 1, -1, true}},
+    source_fraction{1, {-1, 1}, {1024, 0}},
 };
 
 std::uint64_t next(std::uint64_t& state) noexcept {
@@ -54,10 +58,23 @@ wide_detail::words span_of(const source_part& part, std::span<std::uint64_t> sto
     if (part.bit < 0)
         return {&part.low, 1};
     const auto bit = static_cast<unsigned>(part.bit);
+    if (part.below_power && part.low != 0) {
+        const auto count = (bit + 63U) / 64U;
+        auto below = storage.first(count);
+        std::fill(below.begin(), below.end(), UINT64_MAX);
+        below.front() -= part.low - 1;
+        if (bit % 64 != 0)
+            below.back() &= (std::uint64_t{1} << (bit % 64)) - 1;
+        return below;
+    }
     const auto count = bit / 64 + 1;
     std::fill_n(storage.begin(), count, 0);
     storage.front() = part.low;
     storage[count - 1] += std::uint64_t{1} << (bit % 64);
+    if (part.extra_bit >= 0) {
+        const auto extra = static_cast<unsigned>(part.extra_bit);
+        storage[extra / 64] += std::uint64_t{1} << (extra % 64);
+    }
     return storage.first(count);
 }
 
@@ -125,7 +142,8 @@ sample generate(std::string_view kind, std::uint64_t seed, int index) {
             right = {sb, {-1, (c & UINT32_MAX) | 1U}, {kind == "equal-denominator" ? exponent : exponent + 19, 0}};
         }
     } else if (const auto shift = leading_bit(kind, index); shift >= 0) {
-        left = {sa, {shift, a & UINT32_MAX}, {shift - index % 4, (b & UINT32_MAX) | 1U}};
+        const auto extra = shift >= 127 && shift <= 511 ? shift - 2 - shift / 128 - index % 19 : -1;
+        left = {sa, {shift, a & UINT32_MAX, extra}, {shift - index % 4, (b & UINT32_MAX) | 1U}};
         right = {sb, {shift - index % 3, c & UINT32_MAX}, {shift - index % 6, (d & UINT32_MAX) | 1U}};
     } else {
         const bool word = kind == "word";

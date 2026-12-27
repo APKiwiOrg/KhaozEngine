@@ -59,9 +59,11 @@ exact_status wide_rational::publish(wide_fraction_parts parts, mutable_words res
                   result.begin() + static_cast<std::ptrdiff_t>(n_words));
         parts.denominator = result.subspan(n_words, d_words);
     }
+    const auto numerator = part::borrowed(parts.numerator);
+    const auto denominator = part::borrowed(parts.denominator);
     out.sign_ = parts.sign;
-    out.numerator_ = part::borrowed(parts.numerator);
-    out.denominator_ = part::borrowed(parts.denominator);
+    out.numerator_ = numerator;
+    out.denominator_ = denominator;
     return exact_status::ok;
 }
 

@@ -18,9 +18,6 @@ struct uint128 {
     constexpr int bit_length() const noexcept {
         return high != 0 ? 128 - std::countl_zero(high) : 64 - std::countl_zero(low);
     }
-    constexpr int trailing_zeros() const noexcept {
-        return low != 0 ? std::countr_zero(low) : 64 + std::countr_zero(high);
-    }
 
     friend constexpr uint128 operator+(uint128 a, uint128 b) noexcept {
         const auto sum = a.low + b.low;

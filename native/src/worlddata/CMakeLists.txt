@@ -38,7 +38,11 @@ add_library(khaoz_native_worlddata_objects OBJECT
     json/json_writer.cpp
     json/token_reader.cpp
     json/utf16_text.cpp
+    map/exact_affine.cpp
+    map/exact_geometry.cpp
+    map/exact_interval.cpp
     map/exact_value.cpp
+    map/wide_integer.cpp
     store/change_set.cpp
     store/document.cpp
     store/product_cache.cpp
@@ -145,7 +149,7 @@ else()
     set(worlddata_fp_environment_options -frounding-math)
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
-set_property(SOURCE map/exact_value.cpp
+set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"

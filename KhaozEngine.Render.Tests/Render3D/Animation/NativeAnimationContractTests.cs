@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using System.Text.Json.Nodes;
-using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal.Animation;
 using KhaozEngine.Tests.Attachments;
@@ -32,8 +31,7 @@ namespace KhaozEngine.Tests.Render3D.Animation
         [Fact]
         public void ANewPlayerAndStackUseTheEngineThisProcessAsksFor()
         {
-            AnimationEngine expected = AnimationTestHost.Requested
-                ?? (NativeLibraryGate.Probe().Status == NativeProbeStatus.Ready ? AnimationEngine.Native : AnimationEngine.Managed);
+            AnimationEngine expected = AnimationTestHost.Requested ?? AnimationEngine.Managed;
 
             Assert.Equal(expected, new AnimationPlayer(Two()).Engine);
             Assert.Equal(expected, new LayeredAnimator(Two()).Engine);

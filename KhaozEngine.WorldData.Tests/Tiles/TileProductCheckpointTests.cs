@@ -80,7 +80,7 @@ public sealed class TileProductCheckpointTests
         TileWorldFile.Save(Shore(), root, force: true);
         TileWorldDocument control = Shore(), subject = TileWorldFile.Load(root);
         TileWorldCatalogs catalogs = Stock(), selected = Stock();
-        using var mirror = TileVersionReads.Open(subject);
+        using var lifetime = TileVersionReads.Open(subject);
         CompareProducts(control, subject, catalogs, selected);
 
         var asked = Questions.Of(subject);
@@ -131,7 +131,7 @@ public sealed class TileProductCheckpointTests
         CompareSaved(control);
 
         AssertSame(earlier, Products(held, flags, asked, selected));
-        mirror.Dispose();
+        lifetime.Dispose();
         Assert.Equal(collision, TileBakeParityTests.Rows(baked.Copy()));
         Assert.Equal(findings, Findings(result));
         using var again = Check(plan);
@@ -140,7 +140,7 @@ public sealed class TileProductCheckpointTests
         void CompareSaved(TileWorldDocument expected)
         {
             var saved = TileWorldFile.Load(root);
-            using var savedMirror = TileVersionReads.Open(saved);
+            using var savedLifetime = TileVersionReads.Open(saved);
             CompareProducts(expected, saved, catalogs, selected);
         }
     }

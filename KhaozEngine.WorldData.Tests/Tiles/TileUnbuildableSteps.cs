@@ -15,9 +15,6 @@ internal static class TileUnbuildableSteps
     private const ulong ShortLayer = (ulong)KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, NoObject = (ulong)KHAOZ_TILES_OUTCOME_NULL_REFERENCE;
     private const ulong BadArgument = (ulong)KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE;
 
-    /// <summary>The steps that ask nothing but the broken body.</summary>
-    internal static bool Whole(uint step) => step is 7008 or 7009;
-
     /// <summary>The layer at the length of a region, padded with what an absent one reads as.</summary>
     internal static TileLayer<T>? Layer<T>(T[]? values) where T : unmanaged, IEquatable<T>
     {

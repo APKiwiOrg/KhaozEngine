@@ -44,11 +44,11 @@ public sealed partial class TileCatalogClockTests
         };
         PropertyInfo property = entry.GetType().GetProperty(field)!;
         object next = SecondValue(property, entry);
-        Assert.True(image.Matches(catalog));
+        Assert.True(image.MatchesValues(catalog));
         long before = TileCatalogWrites.Count;
         property.SetValue(entry, next);
         Assert.Equal(before + 1, TileCatalogWrites.Count);
-        Assert.False(image.Matches(catalog));
+        Assert.False(image.MatchesValues(catalog));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed partial class TileCatalogClockTests
         long before = TileCatalogWrites.Count;
         material.Name = material.Name;
         Assert.Equal(before + 1, TileCatalogWrites.Count);
-        Assert.True(image.Matches(catalog));
+        Assert.True(image.MatchesValues(catalog));
     }
 
     [Fact]

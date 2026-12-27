@@ -36,27 +36,7 @@ public sealed class TileWorldSource
         if (_markers.Count != 0) document.Touch(TileWorldPart.Index);
     }
 
-    internal (Dictionary<RegionCoord, string> Known, Dictionary<string, TileMarker> Markers) CopyIndex()
-    {
-        var markers = new Dictionary<string, TileMarker>(_markers.Count, StringComparer.Ordinal);
-        foreach (var (name, marker) in _markers) markers.Add(name, marker.Copy());
-        return (new(_known), markers);
-    }
-
     internal Dictionary<string, TileMarker>.ValueCollection MarkerEntries => _markers.Values;
-
-    internal bool MatchesIndex(List<TileWorldManifestMarker> rows)
-    {
-        if (_markers.Count != rows.Count) return false;
-        int i = 0;
-        foreach (var (_, marker) in _markers)
-        {
-            var row = rows[i++];
-            if (row.Name != marker.Name || row.X != marker.X || row.Z != marker.Z || row.Plane != marker.Plane ||
-                !TileValueEquality.SameTags(row.Tags, marker.Tags)) return false;
-        }
-        return true;
-    }
 
     /// <summary>
     /// A marker by name, out of the manifest's index, with NO region read. What a client uses to find the spawn
@@ -202,8 +182,6 @@ public sealed class TileWorldSource
         if (!_known.ContainsKey(c)) _known.EnsureCapacity(checked(_known.Count + 1));
         Document.UnloadedRegionHashes.ReserveKnown();
         Document.UnloadedRegionHashes.ReserveDeparture();
-        Document.TileTracking?.ReserveRecord(c, 3);
-        Document.TileTracking?.Record(c, TileTransition.Compare);
 
         r.Trim();
         Document.DetachRegion(c);
@@ -215,7 +193,6 @@ public sealed class TileWorldSource
             foreach (var (name, marker) in refreshed) _markers[name] = marker;
             Document.Touch(TileWorldPart.Index);
         }
-        Document.TileTracking?.Record(c, TileTransition.Unload);
         return true;
     }
 
@@ -227,14 +204,12 @@ public sealed class TileWorldSource
             return false;
         var stale = IndexedMarkerNames(c);
         Document.UnloadedRegionHashes.ReserveDeparture();
-        Document.TileTracking?.ReserveRecord(c, 1);
 
         bool loaded = Document.DetachRegion(c, deleted: true);
         if (!loaded) Document.UnloadedRegionHashes.Deleted(c);
         _known.Remove(c);
         foreach (string name in stale) _markers.Remove(name);
         if (stale.Count != 0) Document.Touch(TileWorldPart.Index);
-        if (!loaded) Document.TileTracking?.Record(c, TileTransition.Delete);
         return true;
     }
 

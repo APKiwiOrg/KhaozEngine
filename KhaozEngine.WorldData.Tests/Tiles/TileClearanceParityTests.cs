@@ -158,7 +158,7 @@ public sealed unsafe class TileClearanceParityTests
         foreach (var (x, z) in places)
         {
             var document = new TileWorldDocument { PlaneCount = 1 };
-            using var mirror = TileVersionReads.Open(document);
+            using var lifetime = TileVersionReads.Open(document);
             var listed = document.GetOrCreateRegion(RegionCoord.Of(x, z)).Objects;
             for (int i = 0; i < obstacles; i++)
             {

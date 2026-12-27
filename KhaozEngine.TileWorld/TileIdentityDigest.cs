@@ -6,41 +6,6 @@ using static KhaozEngine.Native.Interop.khaoz_tiles_identity_kind;
 
 namespace KhaozEngine.TileWorld;
 
-internal sealed unsafe class TileCanonicalImage
-{
-    private readonly khaoz_tiles_canonical_desc _descriptor;
-    private readonly byte[] _canonical;
-
-    internal TileCanonicalImage(ulong lease, ulong lineage, TileRegionRows rows)
-    {
-        if (!rows.CanonicalWritable || rows.Revision == 0) throw new InvalidDataException();
-        var detached = TileRegionRows.Decode(rows.Encode());
-        _descriptor = new()
-        {
-            byte_size = (uint)sizeof(khaoz_tiles_canonical_desc), abi_version = KHAOZ_NATIVE_ABI_VERSION,
-            lease = lease, expected_lineage = lineage, revision = detached.Revision,
-            key = new() { rx = detached.Region.Coord.Rx, rz = detached.Region.Coord.Rz },
-        };
-        _canonical = TileRegionFile.WriteCanonical(detached.Region);
-    }
-
-    internal void Attach(ulong document)
-    {
-        var desc = _descriptor;
-        fixed (byte* data = _canonical)
-        {
-            desc.canonical = new()
-            {
-                byte_size = (uint)sizeof(khaoz_tiles_byte_view), abi_version = KHAOZ_NATIVE_ABI_VERSION,
-                bytes = data, count = (uint)_canonical.Length,
-            };
-            khaoz_tiles_refusal error;
-            int status = khaoz_tiles_set_canonical(document, &desc, &error);
-            TileNativeRefusal.ThrowIfFailed(status, error);
-        }
-    }
-}
-
 internal static unsafe class TileIdentityDigest
 {
     internal static string Read(ulong lease, khaoz_tiles_read_context context, khaoz_tiles_identity_kind kind,

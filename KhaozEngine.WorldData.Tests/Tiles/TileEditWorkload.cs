@@ -54,7 +54,7 @@ internal sealed class TileEditWorkload(TileWorkloadWorld world, TileWorkloadRows
     private void Writes()
     {
         var document = world.Load();
-        using var mirror = TileVersionReads.Open(document);
+        using var lifetime = TileVersionReads.Open(document);
         TileRegion[] regions = [.. document.Regions.Values.Where(region => region.Planes[0].Heights is not null)];
         short height = 0;
         rows.Add("first write to a published layer", ManagedSide, Whole, regions.Length, () =>
@@ -85,7 +85,7 @@ internal sealed class TileEditWorkload(TileWorkloadWorld world, TileWorkloadRows
         rows.Add("stroke, one step", ManagedSide, Whole, steps, () => Of(() => Stroke(plain, publish: false)));
 
         var published = new TileEditingDocument(world.Load(), _catalogs);
-        using var mirror = TileVersionReads.Open(published.Document);
+        using var lifetime = TileVersionReads.Open(published.Document);
         Publish(published.Document);
         rows.Add("stroke, one step with a publication", NativeSide, Whole, steps, () => Of(() => Stroke(published, publish: true)));
 
@@ -142,7 +142,7 @@ internal sealed class TileEditWorkload(TileWorkloadWorld world, TileWorkloadRows
                     foreach (var key in known) source.EnsureLoaded(key);
                 });
             });
-            using var mirror = TileVersionReads.Open(source.Document);
+            using var lifetime = TileVersionReads.Open(source.Document);
             foreach (bool comes in (bool[])[true, false])
                 rows.Add(comes ? "open, one region loaded" : "open, one region unloaded", NativeSide, Open, 1, () =>
                 {
@@ -166,7 +166,7 @@ internal sealed class TileEditWorkload(TileWorkloadWorld world, TileWorkloadRows
         var document = world.Load();
         string plant = _catalogs.Archetypes.Keys.First();
         document.SetFoliageLayer(new("raster", 0, 0, 0, 1, 4096, 4096, new byte[TileFoliageLayer.MaxDensitySamples], 1, 1, 1, 1, 0, [new(plant, 1)]));
-        using var mirror = TileVersionReads.Open(document);
+        using var lifetime = TileVersionReads.Open(document);
         var (x, z) = _spots[0];
         rows.Add("open, one corner edited beside the largest raster", NativeSide, Open, 1, () =>
         {

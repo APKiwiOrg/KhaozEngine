@@ -924,7 +924,7 @@ return owning results.
 KhaozEngine.TileWorld -> KhaozEngine.Primitives      (the foundation leaf, declared like every sibling package)
 KhaozEngine.TileWorld -> KhaozEngine.Serialization   (Jsonc for the JSONC-tolerant manifest and catalog reads)
 KhaozEngine.TileWorld -> KhaozEngine.Content         (JsonSchemaValidator against the embedded catalog schema)
-KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry, the memory of tile layers, comparison-only worldstore and tiles mirror, internal renderer lease)
+KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry, the memory of tile layers, comparison-only worldstore and tiles calls, internal renderer lease)
 KhaozEngine.Foundation -> KhaozEngine.TileWorld      (umbrella ProjectReference, like every other Foundation package)
 ```
 
@@ -1221,8 +1221,8 @@ uses the same alphabet, padding and whitespace rules as `Convert.FromBase64Strin
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
 `KhaozEngine.TileWorld` references `KhaozEngine.Native` for correctly rounded `worldmath` trigonometry and for the
 memory of its tile layers, which come from the `tiles` exports `khaoz_tiles_block_create` and `khaoz_tiles_block_release`.
-Its internal comparison mirrors of documents and collision maps also call the `worldstore` and `tiles` exports, and so
-do its internal adapters for the collision bake, the path search and the clearance check. Only comparison tests reach them,
+The internal native versions of its documents and mirrors of its collision maps also call the `worldstore` and `tiles`
+exports, and so do its internal adapters for the collision bake, the path search and the clearance check. Only comparison tests reach them,
 and no TileWorld read, bake, search or check routes through them yet.
 TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)

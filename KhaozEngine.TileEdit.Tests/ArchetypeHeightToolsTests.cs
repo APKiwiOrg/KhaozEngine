@@ -189,7 +189,7 @@ public class ArchetypeHeightToolsTests
         Assert.Equal(3f, f.Session.Editing!.Catalogs.Archetype("pillar")!.CollisionHeight);
         Assert.Same(catalog, f.Session.Editing.Catalogs);
         Assert.True(TileCatalogWrites.Count > beforeRefresh);
-        Assert.False(image.Matches(catalog));
+        Assert.False(image.MatchesValues(catalog));
     }
 
     // Ruling B2: a value the loader would reject is an error entry and never reaches the file. Ruling B12: an id the

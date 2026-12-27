@@ -11,124 +11,45 @@ at run time. A NuGet publish for a supported RID picks it up from `KhaozEngine.N
 TileWorld is a sibling of `KhaozEngine.MapDoc`. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
 
-Only comparison tests use the native tiles ABI to read original manifests, regions and catalogs,
-to publish detached snapshots or to answer the [compared products](#compared-products). The
-comparison reader adopts each region or catalog request after the full readback succeeds. A failure preserves the previously loaded objects and
-catalog selection. Catalogs load separately in caller order. A failed native append requires
-a fresh catalog request, even if allocation failed. The comparison reader can reconstruct
-a streaming source and catalog from a retained lease after file removal. It compares scheme 2
-world, catalog and combined identities on that lease. Preparing a canonical hash trims a
-detached copy and preserves the layers of the published regions. The native calls reject overlapping
-output storage without overwriting the shared bytes.
+Only comparison tests read original manifests, regions and catalogs through the native tiles ABI. The comparison
+reader adopts each region or catalog request after the full readback succeeds, and a failure keeps the previously
+loaded objects and catalog selection. Catalogs load one at a time in caller order. A failed native append needs a
+fresh catalog request, even when an allocation failed. The reader can rebuild a streaming source and its catalog from
+a retained lease after the files are gone, and compares the world, catalog and combined identities of scheme 2 on that
+lease. The native calls reject output storage that overlaps their input.
 
-## Managed comparison reads
+## Native versions
 
-A document has no native copy until an internal caller starts one with `StartNativeMirror`. That caller owns
-the copy, called the document's mirror, and disposes it. A second start while one is open throws
-`InvalidOperationException`, and so does a comparison read without an owner. The first read makes the copy
-and starts the residency journal. Ordinary queries, edits, loads and saves stay on the managed document.
-Without an owner they track nothing, unless a comparison test starts the journal itself.
+A document can have a native counterpart, a native document of its own that is made at the first internal use. Only
+comparison tests ask for one today. The public methods read and edit the managed document, so a document without a
+counterpart hands nothing over. The counterpart needs no owner, its handles are freed with the document.
 
-Starting, reading, editing and disposing happen on the owner's thread. Disposing the mirror frees the
-native writer, drops a commit that is still pending and ends the journal. The published copy stays for the
-borrows that still hold it, and their leases can be read from any thread. It is freed as the last of them
-ends, without waiting for a finalizer. A read that has not finished ends before the mirror, or it lives on
-as such a borrow. The next start makes a new copy with a new journal and a new lineage.
+The counterpart holds versions. A version is the whole world, with what its source knows of the regions that are not
+loaded, at one time of the document. Nothing changes it afterwards.
 
-A comparison borrows one immutable version for admission, copy-out and identity reads. Computing the
-comparison digest leaves the document's layers, tag order and dirty flags alone. A direct layer or
-list edit on a clean region is visible to the next comparison. A normal save can still reuse that region's
-previous file until the region is marked dirty or the save is forced.
+- A question on the writing thread gets the newest version. It stays the same while the document is unchanged and the
+  catalog selection has the same values. Otherwise the world is handed over as a new version that readers do not see.
+- Publishing shows a version. The shown version is one reference, so a reader gets one whole world or the next one.
+- Versions that were never shown are dropped when native code refuses a publication as stale, when the outcome of a
+  hand-over or a publication is unknown and when a catalog selection goes back to the shown one. The counterpart goes
+  on from the shown version. If the native side then reports a version that the engine does not know, the counterpart
+  closes, and the next use starts a new one with a new lineage.
+- A refusal changes nothing that readers see. The next question hands the same edits over again.
 
-A full publication can serve a narrower request, but that borrow can access only the requested data. Repeating
-an unchanged partial request also avoids the writer lock. For example, a pending unloaded
-region can prevent global resident enumeration while a catalog read remains valid.
-Changing partial coverage requires a fresh comparison. A product call needs the raw lease
-and its context. Only a borrow requested with full coverage hands them out, and each use checks
-that the borrow is still active.
+Edits, hand-overs and publications happen on the document's thread. A hold keeps its version readable after the
+counterpart has moved on, and it can be read from any thread.
 
-The comparison bridge keeps the document token private to its single writer. Reads
-and pending commits share the document's lineage, an ID that grants no write access.
-The writer uses the token to obtain the current lease and checks the lineage on each
-receipt, including when it retries a failed capture.
+### What a hand-over sends
 
-After the first publication, the comparison writer requires the previous commit for the same
-document and generation. It uses the retained catalog reference and frozen rows to keep an
-unchanged binding. A missing commit or missing selection for a complete catalog fails before
-publication. Comparison tests can start tracking without a mirror. The journal takes an initial
-inventory of residents and unloaded hashes, then compares selected bodies even when clean.
-It shares the adopted image's immutable index and keeps separate observations only for
-uncovered rows and changes that no adopted publication covers yet. The shared index changes
-only at adoption. A patch refused before its commit leaves it with the current publication,
-and the retry reuses the pending observations. A keyed publication carries the selected
-region's change cause and source action even while its position in the global order remains
-pending. An edit wins over a load or unload of the same region in one batch.
-The journal also keeps one net cause for the resident order since the last publication that
-covered it. Loads and unloads alone make it a residency change. A creation or a restore makes
-it an edit, and so does a deletion that removes a resident directly. Deleting a loaded region
-of a streaming source detaches it first, which is a residency change for the order, and the
-deletion itself is the edit on that region's row. Published in the same batch, that edit row
-still makes the order an edit. If an earlier keyed patch already published the removal, the
-order keeps the journal's cause.
-A change in the relative order of residents the journal has already seen is always an edit,
-even while another region's load or unload still awaits full coverage. To judge that, the
-journal keeps the resident and unloaded coordinates in the order of its last comparison
-whenever they differ from the adopted order. It keeps coordinates only, never region rows.
-A region that enters or leaves shifts the others without reordering them.
-With no pending order transition the cause is an edit. The first publication of a document
-without residents takes that path, because creating its order block is document creation
-and not a load. The first patch that covers all residents carries the cause, and the journal
-clears it only when that publication is adopted. A patch that covers all residents without an
-order cause fails before publication with `KHAOZ_TILES_INCOMPLETE_SCOPE`.
-The writer stages every row and every unloaded hash the header lists with the action and
-cause its batch names. A row or listed hash the batch leaves unnamed, or a resident row whose
-projection keeps instead of upserting, fails before publication with
-`KHAOZ_TILES_INCOMPLETE_SCOPE` and the region coordinate. An acknowledged entry that keeps both
-actions, or any action that clears a resident the image still holds, is an invalid entry and
-fails with an argument error instead. A comparison that runs without a journal names its own
-comparison actions.
+The document counts the time of each change, on the region that changed or on one of its other parts: the header, the
+foliage layers, the clearance settings and the marker index of the source. Layer writes, list edits and edits of an
+object or a marker count whether or not anything is marked dirty. Dirty flags only say what a save has to write.
 
-If the native commit succeeds but capturing its lease fails, the request fails and the
-commit stays pending. Fresh readers cannot borrow the previous publication. Under the
-writer lock, the next request recaptures the committed generation on the same document
-before publishing any further edits. Adoption cannot half-happen. The journal prepares its new
-baseline, retained observations and order while the commit is still pending, so a failure
-there leaves the commit pending for the next request, with the previous lease still held.
-Swapping in the matching lease, installing the baseline and acknowledging the included region
-and serial pairs then only assign prepared values. The reader then checks current inputs again.
-Existing borrows keep their snapshots through replacement and the end of the mirror. Disposing
-any copy of a borrow ends that acquisition once. Other borrows remain valid.
-
-### What a publication sends
-
-The native copy shares the [layers](#layers) of the document. A capture marks the layers that it covers and takes a share
-of each, and it copies the objects, the markers and their tags. The next write to such a layer goes into new memory, so
-the copy keeps what was published.
-
-**A read that finds nothing changed costs a comparison.** Two layers in the same memory are equal without a look at their
-values. A layer that was replaced by an equal one is compared value by value on each read, until something else in its
-region changes. The same holds for a foliage layer that an equal object replaced, until something else in the header
-changes.
-
-**A full read after a change sends what changed.** Two rules save the rest, and the second one asks for more:
-
-| | Saves | When |
-| --- | --- | --- |
-| A region uses its image again | The copy in C# | It is the same `TileRegion` object as in the publication before, and every field is equal |
-| A region stays in the native copy | Its rows, its canonical text and the native work | The read and the publication before it both cover the whole world, the region uses its image of that publication again, and the journal has no entry for it |
-
-- A region that was detached and restored, or that another order moved, has an entry in the journal. It uses its image
-  again and is still sent, because the journal hands out a receipt for it.
-- A region is sent with its objects, markers and canonical text, and with the tokens of its layers instead of their values.
-- The catalog is sent when another one is selected or when the selected one changed. Two equal catalogs are two selections.
-- **The header is sent with each patch,** with the density of every foliage layer. A patch without it would withdraw the
-  coverage of the header, the foliage and the clearance. Its bytes are made again when something in it changed or when the
-  publication before did not cover all of it.
-- **A scoped publication makes the next full one send every region.** It covers only what it names, so nothing says that
-  the other regions are still current. The full read after that one sends what changed. A scoped read that finds a current
-  full publication uses that one and changes nothing.
-
-A native refusal gets no second try in another form. The next read sends the regions of the refused patch again.
+A hand-over sends the changed parts, each loaded region that changed since the newest version, each region that left
+the document since then and the catalog when the selection has other values. The first one sends everything. A region
+goes with its objects, its markers and the tokens of its layers. The native side shares the [layers](#layers) of the
+document and the packed rows of objects and markers, so no value of an unchanged layer is copied. The next write to a
+shared layer goes into new memory, so a version keeps what it was handed.
 
 ### Renderer lease
 
@@ -160,7 +81,7 @@ a share of its own before the lease ends, as
 ### Compared products
 
 The [tiles ABI](../native/README.md#world-data-domain) also computes what this package derives from a document or a collision
-map. Comparison tests ask a borrow for each answer and compare it with the managed one:
+map. Comparison tests ask a hold of a version, or a borrow of a map, for each answer and compare it with the managed one:
 
 | Native answer | Managed counterpart |
 | --- | --- |
@@ -175,12 +96,12 @@ map. Comparison tests ask a borrow for each answer and compare it with the manag
 | Water bodies and mask cuts | `TileWaterBodies` |
 | The clearance check | `TileWorldClearance` |
 
-No game gets any of these native answers. The public methods read the managed document and map and create no mirror, so a
-document without an owner for one tracks nothing. Moving a public method to its native answer is a separate, later
-change.
+No game gets any of these native answers. The public methods read the managed document and map and create no native
+counterpart. Moving a public method to its native answer is a separate, later change.
 
-All answers of one borrow are for the same version of its world or map. An edit, a new publication or a save changes none
-of them, even between the call that counts a result and the call that fills it. The next borrow answers for the edit.
+All answers of one hold or borrow are for the same version of its world or map. An edit, a new publication or a save
+changes none of them, even between the call that counts a result and the call that fills it. The next one answers for
+the edit.
 A comparison leaves the dirty flags, the layers and the order of objects and tags as they were.
 
 The answers differ in these cases, which that later change has to settle:
@@ -190,7 +111,7 @@ The answers differ in these cases, which that later change has to settle:
 | A clearance mesh so tall that it needs more samples than an array holds | `TileClearanceUnsupportedException` | Checks the world |
 | A clearance check with at least one rule, in a world with an object without the waiver tag whose archetype has a null `Id` | `TileClearanceUnsupportedException` | `ArgumentNullException` for `key` |
 | A clearance check whose findings need more than 2^32 - 1 rows, tags or bytes of text | `InvalidOperationException` | Checks the world |
-| A mesh source that edits the document during a clearance check | The world as it was borrowed | Can place an object where the edit moved it |
+| A mesh source that edits the document during a clearance check | The world of its version | Can place an object where the edit moved it |
 | A path search that is refused for its agent size | Leaves the `Capacity` of the scratch alone | Can raise it first |
 | A rebake of a map with another plane count than the world, or a bake whose result passes the 32-bit counts | `NotSupportedException` | Takes the input |
 
@@ -200,8 +121,7 @@ what a failed rebake and a source that writes into its own mesh do.
 ### Collision map comparison reads
 
 A `TileCollisionMap` has a mirror of its own, with its own native document and lineage. Only comparison tests
-make one, nothing in production does. Unlike the mirror of a document it needs no owner. It starts with
-the first internal comparison read of that map. Until then the map holds no mirror, and its methods
+make one, nothing in production does. It starts with the first internal comparison read of that map. Until then the map holds no mirror, and its methods
 make no native call. Every public method keeps reading and writing the managed map. The read borrows
 one immutable copy. It answers `CanStand` and `CanStep` natively, hands out the raw lease and context
 for one native map call, and copies the planes, keys and flags into a detached map. That copy has the
@@ -242,7 +162,7 @@ it allocates nothing and cannot fail. A `Regions` view taken earlier stays valid
 managed rebake gives it, which can differ from its place in the result, because the live dictionary can have a free slot
 that no copy shows. A region that keeps its flags is not marked.
 
-- An empty rectangle changes nothing on any plane, but the borrow of the world still has to be a full one.
+- An empty rectangle changes nothing on any plane and asks the native side nothing.
 - `NotSupportedException` means that only the managed baker takes the input: a map with another plane count than the
   world, or a result past the 32-bit counts.
 - A plane count that `Bake` gets wrong throws `ArgumentException`.
@@ -294,8 +214,8 @@ a call. It copies the positions and indices of a mesh before it asks for the nex
 earlier mesh changes nothing. The native check gets all copies at once. The returned list owns its texts. The plan and the
 result are released on every path, before the call returns or throws.
 
-The whole check answers for the world as it was borrowed. A source can edit the document in `TryLoad`, read it again or
-start another check, and only a later borrow sees the edit. This is a planned change from the managed check, which fixes its
+The whole check answers for the version it was given. A source can edit the document in `TryLoad`, read it again or
+start another check, and only a later version has the edit. This is a planned change from the managed check, which fixes its
 rules and its list of objects before the first mesh but places the objects after the last one. There an edit in a call can
 move an object in the same check. The other planned change concerns a source that casts the lists of a `ClearanceMesh` and
 writes an index past its positions into them before it returns. That is a `clearance.mesh` finding here, and the managed
@@ -314,7 +234,7 @@ check throws an `IndexOutOfRangeException`. The public check is not routed, so o
   which that check takes. It is null when the native plan refused the world because an object without the waiver tag has an
   archetype with a null `Id`. The managed check throws an `ArgumentNullException` for `key` there, also before the first
   mesh. The type is its own, so a `NotSupportedException` of the source never looks like it.
-- The check needs a full borrow with catalogs. Another one throws `TileAdmissionException` before the first mesh.
+- The check needs a version with catalogs. One without throws `TileAdmissionException` before the first mesh.
 
 ## Coordinates and rotation
 

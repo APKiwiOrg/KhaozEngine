@@ -8,8 +8,7 @@ using System.Text;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>Retain says that the base has the same and stays as it is. Only the patch writer uses it.</summary>
-internal enum TileBlockAction : byte { Keep = 0, Clear = 1, Replace = 2, Retain = 3 }
+internal enum TileBlockAction : byte { Keep = 0, Clear = 1, Replace = 2 }
 
 internal sealed record TileManifestRows(TileWorldManifest Manifest, string SourceName,
     TileBlockAction Foliage, TileBlockAction Clearance)
@@ -20,34 +19,6 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
     internal static TileManifestRows Stage(TileWorldManifest manifest, string sourceName) => new(manifest, sourceName,
         manifest.FoliageLayers is null ? TileBlockAction.Clear : TileBlockAction.Replace,
         manifest.Clearance is null ? TileBlockAction.Clear : TileBlockAction.Replace);
-
-    internal static TileManifestRows Stage(TileWorldDocument doc, in TileReadScope scope)
-    {
-        var m = new TileWorldManifest
-        {
-            FormatVersion = TileWorldFile.CurrentFormatVersion, Id = doc.Id, DisplayName = doc.DisplayName,
-            TileSize = doc.TileSize, PlaneHeight = doc.PlaneHeight, PlaneCount = doc.PlaneCount,
-            NextObjectId = doc.NextObjectId, CatalogPaths = [.. doc.CatalogPaths],
-        };
-        foreach (var (coord, hash) in doc.UnloadedRegionHashes)
-            m.Regions.Add(new() { Rx = coord.Rx, Rz = coord.Rz, Hash = hash });
-        if (doc.Source is { } source)
-            foreach (var marker in source.CopyIndex().Markers.Values)
-                m.Markers.Add(new() { Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane, Tags = marker.Tags is { } tags ? [.. tags] : null });
-        if (scope.Foliage && doc.FoliageLayers.Count != 0)
-        {
-            m.FoliageLayers = [];
-            for (int i = 0; i < doc.FoliageLayers.Count; i++)
-                m.FoliageLayers.Add(TileWorldFile.FoliageToDto(doc.FoliageLayers[i]));
-        }
-        if (scope.Clearance && doc.Clearance is { } clearance) m.Clearance = TileWorldFile.ClearanceToDto(clearance);
-        var rows = Stage(m, "");
-        return rows with
-        {
-            Foliage = scope.Foliage ? rows.Foliage : TileBlockAction.Keep,
-            Clearance = scope.Clearance ? rows.Clearance : TileBlockAction.Keep,
-        };
-    }
 
     internal byte[] Encode() => Encode(Foliage, Manifest.FoliageLayers);
 

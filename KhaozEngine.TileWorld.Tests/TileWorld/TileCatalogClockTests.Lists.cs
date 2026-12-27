@@ -40,7 +40,7 @@ public sealed partial class TileCatalogClockTests
             if (operation == "clear empty") items.Clear();
             if (operation == "reverse single") items.RemoveAt(1);
             var image = Capture(catalog);
-            Assert.True(image.Matches(catalog));
+            Assert.True(image.MatchesValues(catalog));
             long before = TileCatalogWrites.Count;
             bool changed = true;
             switch (operation)
@@ -80,7 +80,7 @@ public sealed partial class TileCatalogClockTests
             }
 
             Assert.Equal(before + (changed ? 1 : 0), TileCatalogWrites.Count);
-            Assert.Equal(!changed, image.Matches(catalog));
+            Assert.Equal(!changed, image.MatchesValues(catalog));
         }
     }
 }

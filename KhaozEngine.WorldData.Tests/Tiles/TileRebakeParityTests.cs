@@ -33,7 +33,7 @@ public sealed class TileRebakeParityTests
             foreach (var plane in document.GetOrCreateRegion(new(rx, 0)).Planes)
                 plane.UnderlayOrAlloc().Fill((ushort)9);
         document.AddObject("oak", -3, 10, 0, rotation: 0);
-        using var worldMirror = TileVersionReads.Open(document);
+        using var worldLifetime = TileVersionReads.Open(document);
         using var read = Read(document, catalogs);
 
         TileCollisionMap custom = TileCollisionBaker.Bake(document, catalogs), matched = TileCollisionBaker.Bake(document, catalogs);
@@ -60,7 +60,7 @@ public sealed class TileRebakeParityTests
     public void EveryRebakeAlongTheSeamsMatchesTheLiveOne()
     {
         var document = Seams(out var catalogs);
-        using var worldMirror = TileVersionReads.Open(document);
+        using var worldLifetime = TileVersionReads.Open(document);
         using var read = Read(document, catalogs);
         var map = TileCollisionBaker.Bake(document, catalogs);
         foreach (var region in document.Regions.Keys)
@@ -89,7 +89,7 @@ public sealed class TileRebakeParityTests
         var document = new TileWorldDocument { PlaneCount = 1 };
         foreach (var region in (RegionCoord[])[last, added]) document.GetOrCreateRegion(region);
         var catalogs = Catalogs();
-        using var worldMirror = TileVersionReads.Open(document);
+        using var worldLifetime = TileVersionReads.Open(document);
         using var read = Read(document, catalogs);
         TileCollisionMap map = Holed(), live = Holed(), replayed = Holed();
         using var mapMirror = map.StartNativeMirror();
@@ -149,7 +149,7 @@ public sealed class TileRebakeParityTests
 
             var document = new TileWorldDocument();
             var catalogs = TileBakeParityTests.Apply(document, new(), scene);
-            using var worldMirror = TileVersionReads.Open(document);
+            using var worldLifetime = TileVersionReads.Open(document);
             using var read = Read(document, catalogs);
             TileCollisionMap map = Live(stored), live = Live(stored);
             using var mapMirror = map.StartNativeMirror();

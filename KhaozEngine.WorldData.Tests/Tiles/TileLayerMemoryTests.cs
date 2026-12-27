@@ -41,7 +41,7 @@ public sealed class TileLayerMemoryTests
         AssertGrown(start, 3, (2 + 1 + 2) * Count);
 
         // A published copy adds none, and a region that goes takes its own along.
-        using var mirror = TileVersionReads.Open(document);
+        using var lifetime = TileVersionReads.Open(document);
         Publish(document, null);
         AssertGrown(start, 3, (2 + 1 + 2) * Count);
         Assert.True(document.DeleteRegion(new(2, 0)));

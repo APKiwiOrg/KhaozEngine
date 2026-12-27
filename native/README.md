@@ -2444,13 +2444,12 @@ shipping RIDs.
 On each shipping RID, `worlddata.TilesTrace` and [TileTraceMatchesGolden](../KhaozEngine.WorldData.Tests/Tiles/TileTraceTests.cs)
 replay the [same TileWorld commands](tests/fixtures/tiles/inventory.json). Both compare fields before
 hashing the ordered result frames. C# cannot hold a layer of another length than a region or an empty
-object slot, so the managed runner asks those worlds over legal stand-ins, takes each failure that
-needs the broken content from the frozen oracle and leaves live steps 7008 and 7009 out. A native
+object slot, so the managed runner asks those worlds over legal stand-ins and takes each failure that
+needs the broken content from the frozen oracle. A native
 region holds a short layer but no empty slot either. The native runner puts an object of an unknown
-archetype there, takes only the failures at such a slot from the recording, and wants step 7009 refused. Resident
+archetype there and takes only the failures at such a slot from the recording. Resident
 transitions share membership, live and indexed marker positions and unloaded hashes. The managed runner also checks source ownership, dirty state, unload
-refusals and migration callbacks. Native publication and admission contracts have a separate digest
-because they have no managed file-format equivalent. The test gates validate the single `KETT`
+refusals and migration callbacks. The test gates validate the single `KETT`
 record attached to each runner and the named companion results before printing the verified record.
 
 The two little-endian streams start with `KETT`, the schema version, the 20 raw bytes of the
@@ -2494,20 +2493,20 @@ it. Each registry fixes:
 - All 25 families in opcode order, with their names, inclusive step ranges and exact common and pending
   counts, zeros included.
 - The active families, which are the ones with common steps.
-- Every retained step with its opcode and ordered executing sides, 430 common and 41 pending.
+- Every retained step with its opcode and ordered executing sides, 802 common and 9 pending.
 - One SHA-256 over the retained common records and one over the pending records. A record is the u32 step
-  and opcode, the input bytes, the full expected frame and then the optional `nativeInput`,
-  `liveCanonical` and `liveInput` strings in UTF-8. A u32 byte length precedes each block, and a presence
-  byte precedes the length of each optional string. The two `residencyCanonical` strings follow the common
-  records as two more counted UTF-8 blocks. The digests cover the bytes that never reach a stream.
+  and opcode, the input bytes, the full expected frame and then the optional `nativeInput` string in UTF-8.
+  A u32 byte length precedes each block, and a presence byte precedes the length of the optional string. The
+  two `residencyCanonical` strings follow the common records as two more counted UTF-8 blocks. The digests
+  cover the bytes that never reach a stream.
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 96 managed and 38 native names and needs one passing result for each, and for
+their results. It holds the 96 managed and 37 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
-No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
-`publicationContract` or the `*Oracle` source records. Other managed tests check
+No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback` or
+the `*Oracle` source records. Other managed tests check
 `formatCasesSha256`, the two hashes in `catalogSchemaOracle` and parts of `engineFormat` and
 `originalReadback`. The rest documents where the frozen rows came from.
 
@@ -2538,7 +2537,7 @@ A product entry in the inventory repeats `operation`, `case`, `pair` and `phase`
 generator copies them from the list and stops when the list and the oracle's cases name different steps. The
 native replay checks the operation name against the payload, while case, pair and phase names rest on review of
 the list. Its executing sides are `managed` and `native-` followed by the lowercase family name. No digest
-covers product entries, so an entry that carries `nativeInput`, `liveCanonical` or `liveInput` is refused. The
+covers product entries, so an entry that carries `nativeInput` or another further field is refused. The
 first segment of a family also adds the opcode to the active list in each language.
 
 Steps 14001 to 14014 replay the [tile coordinate arithmetic](src/worlddata/tiles/tile_math.hpp). It has no C
@@ -3267,11 +3266,11 @@ files stay in the managed tests.
 
 The streaming comparison also asks both worlds for every [compared product](../KhaozEngine.TileWorld/README.md#compared-products)
 after each edit, save, unload, failed load, deletion, restore and catalog repair. It publishes the control through a second
-document, so the control itself never gets a mirror. The two worlds have to give the same native rows, and each has to match
+document, so the control itself never gets a native counterpart. The two worlds have to give the same native rows, and each has to match
 its own managed answers. Only the deck rows have their managed comparison elsewhere, in the tile physics tests.
 [TileProductCheckpointTests](../KhaozEngine.WorldData.Tests/Tiles/TileProductCheckpointTests.cs) does the same on a world with
 a ramp, water, decks, boxes and a clearance overlap. It holds one borrow while the world is edited, published again and saved,
-and it reads a finished bake and a prepared clearance check after the mirror is gone.
+and it reads a finished bake and a prepared clearance check after the document's counterpart has closed.
 
 For a local corpus, the diagnostic `TilePrivateCorpusTests.CompareSuppliedCorpus` takes absolute
 paths in `M5_TILE_CORPUS` and `M5_TILE_OUT`. Supply a readable tree containing at least one

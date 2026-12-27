@@ -102,7 +102,7 @@ public sealed class TileClearanceBridgeTests
     public void AcquisitionUsesThePreCallbackWorldAndOwnsEachReturn()
     {
         World world = new(), other = new();
-        using var mirror = TileVersionReads.Open(world.Document);
+        using var lifetime = TileVersionReads.Open(world.Document);
         Assert.Equal(Before, Exposed(world.CheckLive(Steady())));
         Assert.Equal(Before, Exposed(world.Check(Steady())));
 
@@ -127,7 +127,7 @@ public sealed class TileClearanceBridgeTests
         foreach (var mesh in given) Spoil(mesh);
         world.Objects.Clear();
         Assert.Empty(world.Check(Steady()));
-        mirror.Dispose();
+        lifetime.Dispose();
         Assert.Equal(returned, first);
         Assert.Equal(After, Exposed(second));
         Assert.Equal(After, Exposed(nested));
@@ -158,7 +158,7 @@ public sealed class TileClearanceBridgeTests
     {
         const string gone = "nothing under this name", refused = "not a mesh";
         var world = new World();
-        using var mirror = TileVersionReads.Open(world.Document);
+        using var lifetime = TileVersionReads.Open(world.Document);
 
         // No ClearanceMesh holds an index past its positions unless its source wrote it there. The managed check never looks again.
         Source broken = new(reference =>
@@ -217,7 +217,7 @@ public sealed class TileClearanceBridgeTests
     public void WorldsThatOnlyTheManagedCheckTakesThrowATypeOfTheirOwn()
     {
         var world = new World();
-        using var mirror = TileVersionReads.Open(world.Document);
+        using var lifetime = TileVersionReads.Open(world.Document);
         Assert.Equal(Dot, Assert.Throws<TileClearanceUnsupportedException>(() => world.Check(Endless())).MeshRef);
 
         world.Catalogs.Archetypes["o"].Id = null!;
@@ -234,7 +234,7 @@ public sealed class TileClearanceBridgeTests
     public void AWorldWithoutRulesNeedsASourceButAsksItNothing()
     {
         var world = new World();
-        using var mirror = TileVersionReads.Open(world.Document);
+        using var lifetime = TileVersionReads.Open(world.Document);
         world.Document.SetClearance(null);
         var source = Steady();
         foreach (var check in (Func<ITileMeshGeometry, IReadOnlyList<TileWorldIssue>>[])[world.Check, world.CheckLive])
@@ -250,7 +250,7 @@ public sealed class TileClearanceBridgeTests
     public void EveryExitReleasesItsPlanAndItsResult()
     {
         var world = new World();
-        using var mirror = TileVersionReads.Open(world.Document);
+        using var lifetime = TileVersionReads.Open(world.Document);
         var (firstPlan, firstResult) = Adopted();
         Assert.Equal(Before, Exposed(world.Check(Steady())));
         Assert.Throws<IOException>(() => world.Check(new Source(_ => throw new IOException())));

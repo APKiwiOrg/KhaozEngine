@@ -27,26 +27,17 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_byte_view.bytes), 8), (nameof(khaoz_tiles_byte_view.count), 16),
             (nameof(khaoz_tiles_byte_view.reserved), 20));
         CheckLayout<khaoz_tiles_digest256>(32, 1, (nameof(khaoz_tiles_digest256.bytes), 0));
-        CheckVocabulary<khaoz_tiles_action>(4, "a0cd649b962013ba8e2d77dbe70599ee8937dfbc8095086ab488859b1feb26b2");
-        CheckVocabulary<khaoz_tiles_patch_tag>(2, "47764cb83cf8db0a511e303002936c66e88fac53aad44d010ad40cdfad048b0f");
+        CheckVocabulary<khaoz_tiles_action>(2, "37c7417be6ee85e6158afd3d967476610ca7dcb261a0c99e51b4b7b59ed3a085");
         CheckVocabulary<khaoz_tiles_selection>(3, "78803fdd71d7a732c8f0418fc1094cd7506f8bfebaa5cd387845a760c70e424e");
-        CheckVocabulary<khaoz_tiles_membership>(4, "93b59b4f2ddd4051ac791da1c1be0e3b9d20df710d7710ef7378a9d026788061");
+        CheckVocabulary<khaoz_tiles_membership>(3, "fa2c14b0beb90ec8e7b0fb64cf502e71e62c1bea3e2796d164a142104bd7cf99");
         CheckVocabulary<khaoz_tiles_operation>(8, "e357b9b34042e658cf2b8ef8ae2e01c27d39b28f50abc1e735954f57af8e62cf");
-        CheckLayout<khaoz_tiles_canonical_desc>(64, 8,
-            (nameof(khaoz_tiles_canonical_desc.byte_size), 0),
-            (nameof(khaoz_tiles_canonical_desc.abi_version), 4),
-            (nameof(khaoz_tiles_canonical_desc.lease), 8),
-            (nameof(khaoz_tiles_canonical_desc.expected_lineage), 16),
-            (nameof(khaoz_tiles_canonical_desc.key), 24),
-            (nameof(khaoz_tiles_canonical_desc.revision), 32),
-            (nameof(khaoz_tiles_canonical_desc.canonical), 40));
         CheckLayout<khaoz_tiles_hash_case>(32, 8,
             (nameof(khaoz_tiles_hash_case.key), 0),
             (nameof(khaoz_tiles_hash_case.raw), 8),
             (nameof(khaoz_tiles_hash_case.lower), 16),
             (nameof(khaoz_tiles_hash_case.count), 24),
             (nameof(khaoz_tiles_hash_case.present), 28));
-        CheckVocabulary<khaoz_tiles_admission_reason>(13, "437038ff87da4b2b3853ea252baf353a829f04cd3d67276ac403dabcca12e6cb");
+        CheckVocabulary<khaoz_tiles_admission_reason>(11, "8765515feee6ba49f7a9f6721b30f9b3e2d7006703012fe74f5f139e3c54de59");
         CheckVocabulary<khaoz_tiles_identity_kind>(3, "95bf4b1182fa8b77ea1894fe1a88fb646c56fa1e4d7bb6576f2e0c157b34dbfa");
         CheckVocabulary<khaoz_tiles_file_tag>(2, "b523260e8f99b8d80479707d61d7f06376d39fe7cee166b8aa00363d227ac992");
         CheckVocabulary<khaoz_tiles_input_failure>(5, "b9a4dd136fff59832d52e47fc0e00ac8ce7bc8379c019de9f3de07105e3f0ddc");
@@ -127,49 +118,10 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_read_context.abi_version), 4),
             (nameof(khaoz_tiles_read_context.expected_lineage), 8),
             (nameof(khaoz_tiles_read_context.expected_binding), 16));
-        CheckLayout<khaoz_tiles_shared_plane>(56, 8,
-            (nameof(khaoz_tiles_shared_plane.layers), 0),
-            (nameof(khaoz_tiles_shared_plane.coverage), 48),
-            (nameof(khaoz_tiles_shared_plane.presence), 49),
-            (nameof(khaoz_tiles_shared_plane.reserved), 50));
         CheckLayout<khaoz_tiles_layer_counts>(24, 8,
             (nameof(khaoz_tiles_layer_counts.buffers), 0),
             (nameof(khaoz_tiles_layer_counts.bytes), 8),
             (nameof(khaoz_tiles_layer_counts.holders), 16));
-        CheckLayout<khaoz_tiles_patch_region>(56, 8,
-            (nameof(khaoz_tiles_patch_region.rx), 0),
-            (nameof(khaoz_tiles_patch_region.rz), 4),
-            (nameof(khaoz_tiles_patch_region.rows), 8),
-            (nameof(khaoz_tiles_patch_region.canonical), 16),
-            (nameof(khaoz_tiles_patch_region.row_bytes), 24),
-            (nameof(khaoz_tiles_patch_region.canonical_bytes), 28),
-            (nameof(khaoz_tiles_patch_region.ordinal), 32),
-            (nameof(khaoz_tiles_patch_region.action), 36),
-            (nameof(khaoz_tiles_patch_region.source_action), 37),
-            (nameof(khaoz_tiles_patch_region.cause), 38),
-            (nameof(khaoz_tiles_patch_region.reserved), 39),
-            (nameof(khaoz_tiles_patch_region.planes), 40),
-            (nameof(khaoz_tiles_patch_region.plane_count), 48),
-            (nameof(khaoz_tiles_patch_region.reserved2), 52));
-        CheckLayout<khaoz_tiles_patch_desc>(80, 8,
-            (nameof(khaoz_tiles_patch_desc.byte_size), 0),
-            (nameof(khaoz_tiles_patch_desc.abi_version), 4),
-            (nameof(khaoz_tiles_patch_desc.lineage), 8),
-            (nameof(khaoz_tiles_patch_desc.expected_base), 16),
-            (nameof(khaoz_tiles_patch_desc.prior_binding), 24),
-            (nameof(khaoz_tiles_patch_desc.header), 32),
-            (nameof(khaoz_tiles_patch_desc.catalog), 40),
-            (nameof(khaoz_tiles_patch_desc.regions), 48),
-            (nameof(khaoz_tiles_patch_desc.header_bytes), 56),
-            (nameof(khaoz_tiles_patch_desc.catalog_bytes), 60),
-            (nameof(khaoz_tiles_patch_desc.region_count), 64),
-            (nameof(khaoz_tiles_patch_desc.tag), 68),
-            (nameof(khaoz_tiles_patch_desc.all_residents), 69),
-            (nameof(khaoz_tiles_patch_desc.catalog_action), 70),
-            (nameof(khaoz_tiles_patch_desc.catalog_covered), 71),
-            (nameof(khaoz_tiles_patch_desc.has_order_cause), 72),
-            (nameof(khaoz_tiles_patch_desc.order_cause), 73),
-            (nameof(khaoz_tiles_patch_desc.reserved), 74));
         CheckLayout<khaoz_tiles_publication_info>(32, 8,
             (nameof(khaoz_tiles_publication_info.lineage), 0),
             (nameof(khaoz_tiles_publication_info.generation), 8),

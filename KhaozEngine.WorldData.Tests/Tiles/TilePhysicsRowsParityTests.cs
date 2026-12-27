@@ -28,7 +28,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
     public void DeckProjectionUsesStablePlacementOrder()
     {
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = TileVersionReads.Open(document);
+        using var lifetime = TileVersionReads.Open(document);
         var region = document.GetOrCreateRegion(default);
         region.Planes[0].HeightsOrAlloc().Fill((short)100);
         (long Id, char Key, int X, int Z, int Rotation)[] listed =
@@ -62,7 +62,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
     {
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = TileVersionReads.Open(document);
+        using var lifetime = TileVersionReads.Open(document);
         var objects = document.GetRegion(default)!.Objects;
         var oak = catalogs.Archetypes["oak"];
         oak.CollisionBoxes = [null!, new() { MinX = -0.25f, MaxX = 0.25f, MinY = 0.5f, MaxY = 2f, MinZ = -0.5f, MaxZ = 0.5f }];

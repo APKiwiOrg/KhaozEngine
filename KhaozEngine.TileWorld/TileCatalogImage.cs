@@ -21,8 +21,6 @@ internal sealed class TileCatalogImage
     internal bool SameSelection(TileCatalogImage? previous) =>
         previous is not null && _selection == previous._selection && Rows.SequenceEqual(previous.Rows);
 
-    internal bool Matches(TileWorldCatalogs? catalog) => catalog == _selection && MatchesValues(_selection);
-
     internal bool MatchesValues(TileWorldCatalogs catalog)
     {
         if (catalog.MaterialCount != _frozen.Materials.Length ||

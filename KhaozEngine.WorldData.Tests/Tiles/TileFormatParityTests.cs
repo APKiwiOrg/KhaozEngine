@@ -462,28 +462,6 @@ public sealed partial class TileFormatParityTests
         return observed;
     }
 
-    [Fact]
-    public void PartialRegionRowsOmitUnexaminedLayersAndLists()
-    {
-        var region = new TileRegion(new(-1, 0), 1);
-        region.Planes[0].Overlay = new(TileRegion.TileCount);
-        region.Planes[0].Overlay![0] = 42;
-        region.Objects.Add(new() { Rotation = -9, Tags = ["\ud800"] });
-        region.Markers.Add(new() { Name = "gate" });
-        var rows = new TileRegionRows(region, ulong.MaxValue, [1], true, false);
-        var bytes = rows.Encode();
-        var copy = TileRegionRows.Decode(bytes);
-        Assert.Equal(ulong.MaxValue, copy.Revision);
-        Assert.Equal(new byte[] { 1 }, copy.LayerCoverage);
-        Assert.Null(copy.Region.Planes[0].Heights);
-        Assert.Null(copy.Region.Planes[0].Overlay);
-        Assert.False(copy.MarkersCovered);
-        Assert.Equal(-9, Assert.Single(copy.Region.Objects).Rotation);
-        Assert.Equal("\ud800", Assert.Single(copy.Region.Objects[0].Tags!));
-        Assert.Equal(bytes, copy.Encode());
-        Assert.Throws<InvalidDataException>(() => (rows with { LayerCoverage = [64] }).Encode());
-    }
-
     public static IEnumerable<object[]> MetadataSteps() => TileOracleRunner.FormatCases(TileOracleRunner.FixtureRoot)
         .Where(command => command.Opcode == TileOpcode.Metadata).Select(command => new object[] { command.Step });
 

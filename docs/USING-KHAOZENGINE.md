@@ -764,7 +764,10 @@ differences before repinning:
   `NativeRendererException` with reason `SplatAlbedoReadbackRequiresManaged`.
 - A custom host calls `PrepareFrame(width, height)` before it opens the frame command list. The call without a size
   prepares nothing natively, and the draw is then refused with `FrameNotPrepared`. After native 3D recording, bind the
-  window framebuffer again before recording later passes on the list. `GameApp3D` and `Render3DSurface` do both.
+  window framebuffer again before recording later passes on the list. `GameApp3D` does both.
+  `Render3DSurface.Render` only binds the framebuffer again, so its host calls `PrepareFrame(width, height)` first.
+- Queue every draw and set the camera, `Post` and time before `PrepareFrame(width, height)`. The native renderer
+  draws what it captured there, and later changes are not in the frame.
 - A host that wraps the command list or the framebuffer in a class of its own has no native token to pass, so the
   draw is refused with `HostTokenUnavailable`. A wrapped GPU device has none either and draws managed.
 - `Scene3D.PassObserver` reports only the `device.scene.begin` CPU phase. Native render passes emit no observer
@@ -4489,11 +4492,13 @@ scene.UnloadSharedTexture("art/hull.png");     // false when nothing was cached 
   On the managed renderer, a frame with no bound water keeps the legacy late binding on either form.
   A native scene captures its first view at the first sized preparation of a `Begin` and each later view when
   it is drawn, as the [Render3D renderer contract describes](../KhaozEngine.Render3D/README.md#renderer-selection).
-  Every host the engine ships prepares for you, so a game needs no change. `GameApp3D` prepares with its frame size.
-  `Render3DPreview.Capture` and the `Render3DSnapshot` captures call `Begin` themselves and prepare with their own
-  target size, so a draw callback needs no preparation, and one that also calls `PrepareFrame` with that size is a
-  latched no-op. `Render3DSurface.Render` records inside the frame's open list, so its call is the no-argument
-  safety net and bound water must already be prepared at the frame's size. The record entry point itself is
+  `GameApp3D`, `Render3DPreview.Capture` and the `Render3DSnapshot` captures prepare for you, so a game on them
+  needs no change. `GameApp3D` prepares with its frame size. The preview and the snapshot captures call `Begin`
+  themselves and prepare with their own target size, so a draw callback needs no preparation, and one that also
+  calls `PrepareFrame` with that size is a latched no-op. `Render3DSurface.Render` only binds the framebuffer
+  again, so its host calls `PrepareFrame(width, height)` first. It records inside the frame's open list, so its own
+  call is the no-argument safety net, which prepares nothing natively, and bound water must already be prepared at
+  the frame's size. The record entry point itself is
   internal, so those are the only ways a `Scene3D` is rendered. A custom host calls `PrepareFrame(width, height)`
   after queueing and before recording. The order it enforces, the same order those hosts follow, is:
 
@@ -22754,16 +22759,16 @@ consumer's own list gets whatever its backend does. And the register is per DEVI
 contract is: recording on two threads at once is refused here exactly as it is on one, even on a backend whose
 own object model would allow it.
 
-**A `Render3DSurface` driven off a raw `AppWindow.Run(onFrame)`, with no `onPrepare`, still nests, and that is
-the whole of what happens (18.0.0, issue #690).** `Render3DSurface.Render` calls `Scene3D.PrepareFrame` as a
-safety net, but by then the frame's list is open, so a scene with a producer that owns a command list (today: the
+**On the managed renderer, a `Render3DSurface` driven off a raw `AppWindow.Run(onFrame)`, with no `onPrepare`,
+still nests, and that is the whole of what happens (18.0.0, issue #690).** `Render3DSurface.Render` calls
+`Scene3D.PrepareFrame` as a safety net, but by then the frame's list is open, so a scene with a producer that owns a command list (today: the
 FFT ocean, and `Scene3D.Begin`'s retire barrier once a retirement is pending) gets `GpuNestedRecordingException`
 with `Reason = GpuNestedRecordingRefusal.RecordingAlreadyOpen`. `Owner` identifies the open recording and
 `Attempted` the refused producer. The register refuses before any list begins, with the same reason and
 identifiers on all three backends. Queue and prepare the scene in `onPrepare`, then call `Render` from
 `onFrame`, or subclass `GameApp3D`, which supplies those phases. The data-dependence above
 applies here too, so a raw-`AppWindow` host with no ocean can run for a long time before the first unload turns
-its missing phase into an exception.
+its missing phase into an exception. A native scene refuses that host's first draw with `FrameNotPrepared`.
 
 ### Uniform buffers on the native Direct3D 11 backend (17.32.0)
 

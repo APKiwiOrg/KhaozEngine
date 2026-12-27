@@ -246,7 +246,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 "A dispatch was recorded on a native Metal command list with no compute pipeline bound. Call "
                 + "SetComputePipeline first. Metal takes the threadgroup size as an ARGUMENT to "
                 + "dispatchThreadgroups:threadsPerThreadgroup: rather than reading it out of the bound kernel the "
-                + "way Direct3D 11 and Vulkan do, so without a pipeline this backend does not know how many "
+                + "way Vulkan does, so without a pipeline this backend does not know how many "
                 + "threads a group has, quite apart from having no kernel to run.")
             { Backend = GpuBackendKind.MetalNative, Command = nameof(Dispatch) };
 

@@ -15,7 +15,7 @@ constexpr float unit_length_tolerance = 0.00674F;
 constexpr float weight_step = 2e-7F;
 
 // One component as the file holds it. A double holds every component of every type exactly.
-double load(const byte_view& bytes, std::uint64_t offset, component_type type) {
+double load_component(const byte_view& bytes, std::uint64_t offset, component_type type) {
     switch (type) {
     case component_type::i8:
         return static_cast<std::int8_t>(bytes.u8(offset));
@@ -65,7 +65,7 @@ using raw_element = std::array<double, 16>;
 void load_element(const byte_view& bytes, std::uint64_t offset, const checked_accessor& accessor, raw_element& raw) {
     const std::uint32_t width = component_bytes(accessor.component);
     for (std::uint32_t c = 0; c < component_count(accessor.element); ++c)
-        raw[c] = load(bytes, offset + std::uint64_t{c} * width, accessor.component);
+        raw[c] = load_component(bytes, offset + std::uint64_t{c} * width, accessor.component);
 }
 
 // The sparse entries ordered by element, the last of several for one element winning, as the loader of today.
@@ -77,7 +77,8 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> replacements(const checked_
     const std::uint32_t width = component_bytes(sparse.key_type);
     result.reserve(sparse.count);
     for (std::uint32_t entry = 0; entry < sparse.count; ++entry) {
-        const auto key = static_cast<std::uint32_t>(load(sparse.keys, std::uint64_t{entry} * width, sparse.key_type));
+        const auto key =
+            static_cast<std::uint32_t>(load_component(sparse.keys, std::uint64_t{entry} * width, sparse.key_type));
         if (key >= accessor.count)
             refuse(refusal_reason::sparse_index_out_of_range, at, key, accessor.count);
         result.emplace_back(key, entry);

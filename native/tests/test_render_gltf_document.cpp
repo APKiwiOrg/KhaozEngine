@@ -27,8 +27,8 @@ struct text_rule {
     refusal expected;
 };
 
-constexpr refusal at(refusal_reason reason, gltf_table table, std::uint32_t index = 0, std::uint64_t found = 0,
-                     std::uint64_t bound = 0) {
+constexpr refusal refusal_at(refusal_reason reason, gltf_table table, std::uint32_t index = 0, std::uint64_t found = 0,
+                             std::uint64_t bound = 0) {
     return {reason, table, index, found, bound};
 }
 
@@ -51,93 +51,100 @@ constexpr auto primitives = gltf_table::primitives;
 constexpr auto animations = gltf_table::animations;
 
 constexpr std::array<text_rule, 52> text_rules{{
-    {"a second comma", R"("scene":0,)", R"("scene":0,,)", at(refusal_reason::json_invalid, json)},
-    {"a trailing comma", R"([0.1,0,0])", R"([0.1,0,0,])", at(refusal_reason::json_invalid, json)},
-    {"a comment", R"("scene":0,)", R"("scene":0,/* */)", at(refusal_reason::json_invalid, json)},
-    {"bytes that are not UTF-8", R"("name":"root")", "\"name\":\"r\xC3\"", at(refusal_reason::json_invalid_text, json)},
-    {"a lone surrogate", R"("name":"root")", R"("name":"\ud800")", at(refusal_reason::json_invalid_text, json)},
+    {"a second comma", R"("scene":0,)", R"("scene":0,,)", refusal_at(refusal_reason::json_invalid, json)},
+    {"a trailing comma", R"([0.1,0,0])", R"([0.1,0,0,])", refusal_at(refusal_reason::json_invalid, json)},
+    {"a comment", R"("scene":0,)", R"("scene":0,/* */)", refusal_at(refusal_reason::json_invalid, json)},
+    {"bytes that are not UTF-8", R"("name":"root")", "\"name\":\"r\xC3\"",
+     refusal_at(refusal_reason::json_invalid_text, json)},
+    {"a lone surrogate", R"("name":"root")", R"("name":"\ud800")", refusal_at(refusal_reason::json_invalid_text, json)},
     {"a member twice", R"("name":"root",)", R"("name":"root","name":"x",)",
-     at(refusal_reason::json_duplicate_member, json)},
+     refusal_at(refusal_reason::json_duplicate_member, json)},
     {"a member twice in extras, once escaped", R"("asset":{"version":"2.0"})",
-     R"("asset":{"version":"2.0","extras":{"a":1,"\u0061":2}})", at(refusal_reason::json_duplicate_member, json)},
+     R"("asset":{"version":"2.0","extras":{"a":1,"\u0061":2}})",
+     refusal_at(refusal_reason::json_duplicate_member, json)},
     {"a number written as text", R"("count":3,"type":"SCALAR")", R"("count":"3","type":"SCALAR")",
-     at(refusal_reason::json_wrong_type, accessors, 1, string_kind, number_kind)},
+     refusal_at(refusal_reason::json_wrong_type, accessors, 1, string_kind, number_kind)},
     {"an entry that is no object", R"([{"wrapS":33071}])", R"([1])",
-     at(refusal_reason::json_wrong_type, samplers, 0, number_kind, object_kind)},
+     refusal_at(refusal_reason::json_wrong_type, samplers, 0, number_kind, object_kind)},
     {"a table that is no array", R"([{"wrapS":33071}])", R"({})",
-     at(refusal_reason::json_wrong_type, samplers, 0, object_kind, array_kind)},
+     refusal_at(refusal_reason::json_wrong_type, samplers, 0, object_kind, array_kind)},
     {"no asset", R"("asset":{"version":"2.0"},)", "",
-     at(refusal_reason::json_wrong_type, json, 0, missing_kind, object_kind)},
+     refusal_at(refusal_reason::json_wrong_type, json, 0, missing_kind, object_kind)},
     {"a fraction for a count", R"("count":3,"type":"SCALAR")", R"("count":3.0,"type":"SCALAR")",
-     at(refusal_reason::json_not_an_integer, accessors, 1)},
-    {"an exponent for an integer", "33071", "1e3", at(refusal_reason::json_not_an_integer, samplers)},
-    {"a negative index", R"("mesh":0)", R"("mesh":-1)", at(refusal_reason::json_not_an_integer, nodes, 1)},
+     refusal_at(refusal_reason::json_not_an_integer, accessors, 1)},
+    {"an exponent for an integer", "33071", "1e3", refusal_at(refusal_reason::json_not_an_integer, samplers)},
+    {"a negative index", R"("mesh":0)", R"("mesh":-1)", refusal_at(refusal_reason::json_not_an_integer, nodes, 1)},
     {"an integer past 32 bits", "33071", "4294967296",
-     at(refusal_reason::number_over_32_bits, samplers, 0, most_u32 + 1, most_u32)},
-    {"a float past every float", "[0.1,0,0]", "[1e39,0,0]", at(refusal_reason::json_number_not_finite, nodes)},
+     refusal_at(refusal_reason::number_over_32_bits, samplers, 0, most_u32 + 1, most_u32)},
+    {"a float past every float", "[0.1,0,0]", "[1e39,0,0]", refusal_at(refusal_reason::json_number_not_finite, nodes)},
     {"a factor past every double", R"("alphaCutoff":0.3)", R"("alphaCutoff":1e400)",
-     at(refusal_reason::json_number_not_finite, materials)},
-    {"two numbers for a translation", "[0.1,0,0]", "[0.1,0]", at(refusal_reason::json_array_length, nodes, 0, 2, 3)},
+     refusal_at(refusal_reason::json_number_not_finite, materials)},
+    {"two numbers for a translation", "[0.1,0,0]", "[0.1,0]",
+     refusal_at(refusal_reason::json_array_length, nodes, 0, 2, 3)},
     {"an empty array", R"("joints":[0,1])", R"("joints":[])",
-     at(refusal_reason::json_array_length, gltf_table::skins, 0, 0, 1)},
-    {"an unknown component type", "5123", "5124", at(refusal_reason::json_unknown_value, accessors, 1, 5124)},
-    {"an unknown element type", R"("VEC3")", R"("VEC5")", at(refusal_reason::json_unknown_value, accessors)},
-    {"an unknown alpha mode", R"("mask")", R"("fade")", at(refusal_reason::json_unknown_value, materials)},
+     refusal_at(refusal_reason::json_array_length, gltf_table::skins, 0, 0, 1)},
+    {"an unknown component type", "5123", "5124", refusal_at(refusal_reason::json_unknown_value, accessors, 1, 5124)},
+    {"an unknown element type", R"("VEC3")", R"("VEC5")", refusal_at(refusal_reason::json_unknown_value, accessors)},
+    {"an unknown alpha mode", R"("mask")", R"("fade")", refusal_at(refusal_reason::json_unknown_value, materials)},
     {"an unknown animated path", R"("path":"translation")", R"("path":"morph")",
-     at(refusal_reason::json_unknown_value, animations)},
+     refusal_at(refusal_reason::json_unknown_value, animations)},
     {"an unknown view target", R"("byteLength":36})", R"("byteLength":36,"target":34961})",
-     at(refusal_reason::json_unknown_value, views, 0, 34961)},
+     refusal_at(refusal_reason::json_unknown_value, views, 0, 34961)},
     {"a stride of zero", R"("byteLength":36})", R"("byteLength":36,"byteStride":0})",
-     at(refusal_reason::view_stride_invalid, views, 0, 0, 252)},
+     refusal_at(refusal_reason::view_stride_invalid, views, 0, 0, 252)},
     {"version 1", R"("version":"2.0")", R"("version":"1.0")",
-     at(refusal_reason::asset_version_unsupported, json, 0, 1, 2)},
+     refusal_at(refusal_reason::asset_version_unsupported, json, 0, 1, 2)},
     {"a version of one number", R"("version":"2.0")", R"("version":"2")",
-     at(refusal_reason::asset_version_unsupported, json, 0, 2, 2)},
+     refusal_at(refusal_reason::asset_version_unsupported, json, 0, 2, 2)},
     {"an unknown required extension", R"("scene":0,)",
      R"("scene":0,"extensionsRequired":["KHR_draco_mesh_compression"],)",
-     at(refusal_reason::required_extension_unknown, json)},
+     refusal_at(refusal_reason::required_extension_unknown, json)},
     {"an extension that is not listed", R"(["KHR_materials_emissive_strength"])", R"(["KHR_materials_unlit"])",
-     at(refusal_reason::extension_not_listed, json)},
+     refusal_at(refusal_reason::extension_not_listed, json)},
     {"an unlisted extension on a node", R"("mesh":0)", R"("mesh":0,"extensions":{"EXT_other":{}})",
-     at(refusal_reason::extension_not_listed, json)},
+     refusal_at(refusal_reason::extension_not_listed, json)},
     {"primitives with different morph targets", R"("material":0}])",
      R"("material":0},{"attributes":{"POSITION":0},"targets":[{"POSITION":0}]}])",
-     at(refusal_reason::mesh_morph_targets_differ, primitives, 1, 1, 0)},
+     refusal_at(refusal_reason::mesh_morph_targets_differ, primitives, 1, 1, 0)},
     {"a morph weight without a target", R"("name":"tri",)", R"("name":"tri","weights":[1],)",
-     at(refusal_reason::mesh_morph_weights_count, gltf_table::meshes, 0, 1, 0)},
-    {"an empty buffer", R"("byteLength":44})", R"("byteLength":0})", at(refusal_reason::buffer_empty, buffers)},
+     refusal_at(refusal_reason::mesh_morph_weights_count, gltf_table::meshes, 0, 1, 0)},
+    {"an empty buffer", R"("byteLength":44})", R"("byteLength":0})", refusal_at(refusal_reason::buffer_empty, buffers)},
     {"a buffer longer than its bytes", R"("byteLength":44})", R"("byteLength":48})",
-     at(refusal_reason::buffer_too_short, buffers, 0, 44, 48)},
+     refusal_at(refusal_reason::buffer_too_short, buffers, 0, 44, 48)},
     {"a data uri of another type", "data:image/png;", "data:image/gif;",
-     at(refusal_reason::data_uri_unsupported, images, 1)},
-    {"a letter outside base64", "iVBORw0=", "iVB*Rw0=", at(refusal_reason::data_uri_invalid_base64, images, 1, 3)},
-    {"base64 cut short", "iVBORw0=", "iVBORw0", at(refusal_reason::data_uri_invalid_base64, images, 1, 7, 4)},
-    {"a rooted path", "../textures/wood%20a.png", "%2Fetc/passwd", at(refusal_reason::external_path_rooted, images)},
-    {"a drive", "../textures/wood%20a.png", "C%3A/x.png", at(refusal_reason::external_path_character, images)},
-    {"a backslash", "../textures/wood%20a.png", "..%5Cx.png", at(refusal_reason::external_path_character, images)},
+     refusal_at(refusal_reason::data_uri_unsupported, images, 1)},
+    {"a letter outside base64",
+     "iVBORw0=", "iVB*Rw0=", refusal_at(refusal_reason::data_uri_invalid_base64, images, 1, 3)},
+    {"base64 cut short", "iVBORw0=", "iVBORw0", refusal_at(refusal_reason::data_uri_invalid_base64, images, 1, 7, 4)},
+    {"a rooted path", "../textures/wood%20a.png", "%2Fetc/passwd",
+     refusal_at(refusal_reason::external_path_rooted, images)},
+    {"a drive", "../textures/wood%20a.png", "C%3A/x.png", refusal_at(refusal_reason::external_path_character, images)},
+    {"a backslash", "../textures/wood%20a.png", "..%5Cx.png",
+     refusal_at(refusal_reason::external_path_character, images)},
     {"a control character", "../textures/wood%20a.png", "x%00.png",
-     at(refusal_reason::external_path_character, images)},
+     refusal_at(refusal_reason::external_path_character, images)},
     {"a path to a folder", "../textures/wood%20a.png", "textures/..",
-     at(refusal_reason::external_path_names_no_file, images)},
+     refusal_at(refusal_reason::external_path_names_no_file, images)},
     {"a view of a buffer that is not there", R"("buffer":0,"byteLength":36)", R"("buffer":1,"byteLength":36)",
-     at(refusal_reason::index_out_of_range, views, 0, 1, 1)},
+     refusal_at(refusal_reason::index_out_of_range, views, 0, 1, 1)},
     {"an accessor that is not there", R"("indices":1)", R"("indices":2)",
-     at(refusal_reason::index_out_of_range, primitives, 0, 2, 2)},
+     refusal_at(refusal_reason::index_out_of_range, primitives, 0, 2, 2)},
     {"a material that is not there", R"("material":0)", R"("material":1)",
-     at(refusal_reason::index_out_of_range, primitives, 0, 1, 1)},
+     refusal_at(refusal_reason::index_out_of_range, primitives, 0, 1, 1)},
     {"an image that is not there", R"("source":0,)", R"("source":2,)",
-     at(refusal_reason::index_out_of_range, gltf_table::textures, 0, 2, 2)},
+     refusal_at(refusal_reason::index_out_of_range, gltf_table::textures, 0, 2, 2)},
     {"a child that is not there", R"("children":[1])", R"("children":[2])",
-     at(refusal_reason::index_out_of_range, nodes, 0, 2, 2)},
+     refusal_at(refusal_reason::index_out_of_range, nodes, 0, 2, 2)},
     {"a scene that is not there", R"("scene":0,)", R"("scene":1,)",
-     at(refusal_reason::index_out_of_range, gltf_table::scenes, 0, 1, 1)},
+     refusal_at(refusal_reason::index_out_of_range, gltf_table::scenes, 0, 1, 1)},
     {"a sampler of another animation", R"("channels":[{)", R"("channels":[{"sampler":1,)",
-     at(refusal_reason::index_out_of_range, animations, 0, 1, 1)},
+     refusal_at(refusal_reason::index_out_of_range, animations, 0, 1, 1)},
     {"a camera that is not there", R"("mesh":0)", R"("mesh":0,"camera":0)",
-     at(refusal_reason::index_out_of_range, nodes, 1, 0, 0)},
+     refusal_at(refusal_reason::index_out_of_range, nodes, 1, 0, 0)},
     {"a value past its declared maximum", R"("max":[1,1,0])", R"("max":[1,0.5,0])",
-     at(refusal_reason::accessor_value_outside_bounds, accessors, 0, 2)},
-    {"a tree with a cycle", R"({"mesh":0})", R"({"mesh":0,"children":[0]})", at(refusal_reason::node_cycle, nodes)},
+     refusal_at(refusal_reason::accessor_value_outside_bounds, accessors, 0, 2)},
+    {"a tree with a cycle", R"({"mesh":0})", R"({"mesh":0,"children":[0]})",
+     refusal_at(refusal_reason::node_cycle, nodes)},
 }};
 
 std::string repeated(std::string_view part, std::size_t times) {
@@ -230,33 +237,33 @@ TEST_SUITE("RenderGltfDocument") {
                         R"("scene":0,"extras":)" + repeated("[", arrays) + repeated("]", arrays) + ",");
         };
         CHECK_FALSE(refusal_of_text(nested(63)));
-        CHECK(refusal_of_text(nested(64)) == at(refusal_reason::json_too_deep, json, 0, 65, 64));
+        CHECK(refusal_of_text(nested(64)) == refusal_at(refusal_reason::json_too_deep, json, 0, 65, 64));
 
         const auto named = [](std::size_t length) {
             return with(triangle_json(), R"("name":"wood")", R"("name":")" + std::string(length, 'a') + "\"");
         };
         CHECK_FALSE(refusal_of_text(named(4096)));
-        CHECK(refusal_of_text(named(4097)) == at(refusal_reason::string_too_long, materials, 0, 4097, 4096));
+        CHECK(refusal_of_text(named(4097)) == refusal_at(refusal_reason::string_too_long, materials, 0, 4097, 4096));
 
         const auto listed = [](std::size_t length) {
             return with(triangle_json(), R"("extensionsUsed":[)",
                         R"("extensionsUsed":[")" + std::string(length, 'a') + "\",");
         };
         CHECK_FALSE(refusal_of_text(listed(4096)));
-        CHECK(refusal_of_text(listed(4097)) == at(refusal_reason::string_too_long, json, 0, 4097, 4096));
+        CHECK(refusal_of_text(listed(4097)) == refusal_at(refusal_reason::string_too_long, json, 0, 4097, 4096));
 
         const auto sampled = [](std::size_t count) {
             return with(triangle_json(), R"([{"wrapS":33071}])", "[{}" + repeated(",{}", count - 1) + "]");
         };
         CHECK_FALSE(refusal_of_text(sampled(65536)));
-        CHECK(refusal_of_text(sampled(65537)) == at(refusal_reason::table_too_long, samplers, 0, 65537, 65536));
+        CHECK(refusal_of_text(sampled(65537)) == refusal_at(refusal_reason::table_too_long, samplers, 0, 65537, 65536));
 
         const auto with_primitives = [](std::size_t extra) {
             return with(triangle_json(), R"("material":0}])", R"("material":0})" + repeated(",{}", extra) + "]");
         };
         CHECK_FALSE(refusal_of_text(with_primitives(65535)));
         CHECK(refusal_of_text(with_primitives(65536)) ==
-              at(refusal_reason::too_many_primitives, primitives, 65536, 65537, 65536));
+              refusal_at(refusal_reason::too_many_primitives, primitives, 65536, 65537, 65536));
 
         const auto with_attributes = [](int count) {
             std::string attributes = R"({"POSITION":0)";
@@ -265,7 +272,8 @@ TEST_SUITE("RenderGltfDocument") {
             return with(triangle_json(), R"({"POSITION":0},"indices":1)", attributes + R"(},"indices":1)");
         };
         CHECK_FALSE(refusal_of_text(with_attributes(64)));
-        CHECK(refusal_of_text(with_attributes(65)) == at(refusal_reason::too_many_attributes, primitives, 0, 65, 64));
+        CHECK(refusal_of_text(with_attributes(65)) ==
+              refusal_at(refusal_reason::too_many_attributes, primitives, 0, 65, 64));
     }
 
     TEST_CASE("BuffersComeFromTheChunkADataUriOrAFile") {
@@ -274,7 +282,8 @@ TEST_SUITE("RenderGltfDocument") {
             with(triangle_json(), R"({"byteLength":44})",
                  R"({"byteLength":44,"uri":"data:application/octet-stream;base64,)" + base64_of(bytes) + "\"}");
         CHECK_FALSE(refusal_of_model(model_file(by_uri)));
-        CHECK(refusal_of_model(model_file(triangle_json())) == at(refusal_reason::buffer_without_data, buffers));
+        CHECK(refusal_of_model(model_file(triangle_json())) ==
+              refusal_at(refusal_reason::buffer_without_data, buffers));
 
         const std::string outside =
             with(triangle_json(), R"({"byteLength":44})", R"({"byteLength":44,"uri":"mesh%201.bin"})");
@@ -283,9 +292,9 @@ TEST_SUITE("RenderGltfDocument") {
         CHECK_FALSE(refusal_of_model(file, file_access::files, given));
         work_count work;
         CHECK(open_document(file, file_access::files, work).requests[0].path == "mesh 1.bin");
-        CHECK(refusal_of_model(file, file_access::none) == at(refusal_reason::external_without_files, buffers));
+        CHECK(refusal_of_model(file, file_access::none) == refusal_at(refusal_reason::external_without_files, buffers));
         CHECK(refusal_of_model(model_file(triangle_json(), bytes), file_access::none) ==
-              at(refusal_reason::external_without_files, images));
+              refusal_at(refusal_reason::external_without_files, images));
     }
 
     TEST_CASE("ExternalFilesAndAllBuffersTogetherStopAtTheirLimits") {
@@ -299,10 +308,10 @@ TEST_SUITE("RenderGltfDocument") {
         const std::span<const std::byte> whole{memory.get(), largest};
         const std::array<std::span<const std::byte>, 3> together{whole, whole, whole};
         CHECK(refusal_of_model(file, file_access::files, together) ==
-              at(refusal_reason::buffers_too_large, buffers, 2, 768 * mebibyte, 512 * mebibyte));
+              refusal_at(refusal_reason::buffers_too_large, buffers, 2, 768 * mebibyte, 512 * mebibyte));
         const std::array<std::span<const std::byte>, 3> too_long{std::span{memory.get(), largest + 1}, whole, whole};
         CHECK(refusal_of_model(file, file_access::files, too_long) ==
-              at(refusal_reason::file_too_large, buffers, 0, largest + 1, largest));
+              refusal_at(refusal_reason::file_too_large, buffers, 0, largest + 1, largest));
     }
 
     TEST_CASE("PathsAreDecodedOnceNormalisedAndCountedAboveTheFolder") {
@@ -333,9 +342,9 @@ TEST_SUITE("RenderGltfDocument") {
         const auto refused = [](std::string_view uri) {
             return refusal_of_text(with(triangle_json(), "../textures/wood%20a.png", uri));
         };
-        const refusal rooted = at(refusal_reason::external_path_rooted, images);
-        const refusal character = at(refusal_reason::external_path_character, images);
-        const refusal no_file = at(refusal_reason::external_path_names_no_file, images);
+        const refusal rooted = refusal_at(refusal_reason::external_path_rooted, images);
+        const refusal character = refusal_at(refusal_reason::external_path_character, images);
+        const refusal no_file = refusal_at(refusal_reason::external_path_names_no_file, images);
         CHECK(refused("/x.png") == rooted);
         CHECK(refused("file:x.png") == character);
         CHECK(refused(R"(\\\\host\\x.png)") == character);
@@ -346,6 +355,6 @@ TEST_SUITE("RenderGltfDocument") {
         CHECK(refused(".") == no_file);
         CHECK(refused("a/b/..") == no_file);
         CHECK(refused("a/") == no_file);
-        CHECK(refused(std::string(4097, 'a')) == at(refusal_reason::string_too_long, images, 0, 4097, 4096));
+        CHECK(refused(std::string(4097, 'a')) == refusal_at(refusal_reason::string_too_long, images, 0, 4097, 4096));
     }
 }

@@ -15,7 +15,7 @@ namespace khaoz::worlddata::map {
 
 struct membership_cold_failure final : std::exception {
     membership_cold_failure(membership_status status_value, std::optional<space_refusal> refusal_reason_value) noexcept
-        : status(status_value), reason(std::move(refusal_reason_value)) {}
+        : status(status_value), reason(refusal_reason_value) {}
 
     membership_status status;
     std::optional<space_refusal> reason;

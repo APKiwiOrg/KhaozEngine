@@ -70,7 +70,7 @@ membership_bound_plan classify_bound(const map_effective_view& view, const topol
     }
     plan.validates_patch = !lower;
     if (opening != nullptr) {
-        const auto& source = std::get<horizontal_opening>(opening->value);
+        const auto& source = *std::get_if<horizontal_opening>(&opening->value);
         if (source.patch != patch.key ||
             std::ranges::find(source.slot_cells, cell.demand.slot) == source.slot_cells.end())
             return plan;

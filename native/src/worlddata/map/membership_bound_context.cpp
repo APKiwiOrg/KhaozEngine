@@ -76,7 +76,7 @@ std::variant<std::size_t, membership_cold_failure> opening_count(const validated
     if (const auto* error = std::get_if<refusal>(&split))
         return with_reason(*error);
     cell_triangles triangles;
-    return triangulate(value.overlay == 0 ? std::uint8_t{0} : value.cut, value.rotation, std::get<bool>(split),
+    return triangulate(value.overlay == 0 ? std::uint8_t{0} : value.cut, value.rotation, *std::get_if<bool>(&split),
                        triangles);
 }
 
@@ -89,7 +89,7 @@ make_opening_parents(const fp::FpScope& fp, const validated_ground& input, std::
     const auto anchor = submission_anchor_of(input);
     if (!std::holds_alternative<submission_anchor>(anchor))
         return precision;
-    const membership_patch_geometry geometry(fp, input, std::get<submission_anchor>(anchor));
+    const membership_patch_geometry geometry(fp, input, *std::get_if<submission_anchor>(&anchor));
     std::size_t count = 0;
     if (!geometry.parents(local, into, count))
         return precision;

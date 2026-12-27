@@ -185,7 +185,7 @@ public sealed partial class TileCatalogClockTests
             CollisionBoxes = [new() { MinX = 2, MaxX = 3 }, new() { MinX = 1, MaxX = 2 }],
         })]));
 
-    private static TileCatalogImage Capture(TileWorldCatalogs catalog) => new(catalog, TileCatalogRows.Stage(catalog)!);
+    private static TileCatalogImage Capture(TileWorldCatalogs catalog) => new(TileCatalogRows.Stage(catalog)!);
 
     private static object SecondValue(PropertyInfo property, object entry)
     {

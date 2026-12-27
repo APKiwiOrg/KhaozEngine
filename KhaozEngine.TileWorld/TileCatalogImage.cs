@@ -5,21 +5,16 @@ namespace KhaozEngine.TileWorld;
 
 internal sealed class TileCatalogImage
 {
-    private readonly TileWorldCatalogs _selection;
     private readonly byte[] _rows;
     private readonly TileCatalogRows _frozen;
 
     internal ReadOnlySpan<byte> Rows => _rows;
 
-    internal TileCatalogImage(TileWorldCatalogs selection, TileCatalogRows staged)
+    internal TileCatalogImage(TileCatalogRows staged)
     {
-        _selection = selection;
         _rows = staged.Encode();
         _frozen = TileCatalogRows.Decode(_rows);
     }
-
-    internal bool SameSelection(TileCatalogImage? previous) =>
-        previous is not null && _selection == previous._selection && Rows.SequenceEqual(previous.Rows);
 
     internal bool MatchesValues(TileWorldCatalogs catalog)
     {

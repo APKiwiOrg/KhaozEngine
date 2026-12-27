@@ -2726,7 +2726,7 @@ it. Each registry fixes:
 - All 25 families in opcode order, with their names, inclusive step ranges and exact common and pending
   counts, zeros included.
 - The active families, which are the ones with common steps.
-- Every retained step with its opcode and ordered executing sides, 802 common and 9 pending.
+- Every retained step with its opcode and ordered executing sides, 420 common and 9 pending.
 - One SHA-256 over the retained common records and one over the pending records. A record is the u32 step
   and opcode, the input bytes, the full expected frame and then the optional `nativeInput` string in UTF-8.
   A u32 byte length precedes each block, and a presence byte precedes the length of the optional string. The

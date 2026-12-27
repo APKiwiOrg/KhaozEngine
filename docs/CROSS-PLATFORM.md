@@ -825,8 +825,8 @@ mixes ground, foliage, water, an interior cut, highlights and effects while its 
 changes and a view is dropped. It compares the village's ocean maps only at the frames for which the managed
 clock runs the sea at the frame's own time.
 A tile-world row loads a saved world, edits a corner, and draws ground, water and foliage natively.
-`TileWorldDocument.TileTracking` stays null. Drawing through `TileWorldView` uses the document data
-without starting a native tile read or its edit journal.
+`TileWorldDocument.Native` stays null. Drawing through `TileWorldView` uses the document data without
+handing the world to its native copy.
 The water cases compare the three water plane goldens and one scene of two looks, overlapping planes and
 a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
 4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,

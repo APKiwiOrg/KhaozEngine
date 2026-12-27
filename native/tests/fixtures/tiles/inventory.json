@@ -1995,10 +1995,6 @@
         "blob": "52a52007d2f1ac5a0d62489cc41f3cba01d05939"
       },
       {
-        "path": "KhaozEngine.TileWorld/TileWorldValidator.cs",
-        "blob": "9ee6a799bd9e42e3c5c2600cc95735c4f5f90048"
-      },
-      {
         "path": "KhaozEngine.TileWorld/TileRegion.cs",
         "blob": "bf0eca9baa97e2bc417ef836efb0d9a67a701779"
       },

@@ -9,6 +9,7 @@ internal sealed class TileMirrorGates
 {
     private Handoff? _beforeBorrow, _beforePublish;
     private TaskCompletionSource? _beforeWriter;
+
     internal void BeforeBorrow()
     {
         if (_beforeBorrow is not null) Interlocked.Exchange(ref _beforeBorrow, null)?.Pause();

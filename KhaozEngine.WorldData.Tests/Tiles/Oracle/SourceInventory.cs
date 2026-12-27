@@ -316,8 +316,8 @@ internal static class SourceInventory
         .. InteriorSources,
     ];
 
-    /// <summary>Current storage and input code used by the interior collector.</summary>
-    internal static readonly Pin[] CollectorLayerSources =
+    /// <summary>Files that the interior collector runs, pinned as this checkout has them and not as they stand in O.</summary>
+    internal static readonly Pin[] CollectorReviewedSources =
     [
         new("KhaozEngine.TileWorld/TileCollisionBaker.cs", "5d545d293f3975774d44c73db5b1b8e24a887d98",
             "ff33f6de708fd63ca97e4d377d0d89cc65d64237630cec9fc7fda5637690dd63"),
@@ -329,8 +329,6 @@ internal static class SourceInventory
             "b3c006b031662e322ba86cee6b50e1bd0287ecb23dcc8e2a6fdea228a755e6a7"),
         new("KhaozEngine.TileWorld/TileLayer.cs", "52a52007d2f1ac5a0d62489cc41f3cba01d05939",
             "f7b7c88a3984e29aad1e5be0ee37e21cd7dc387cf1d966d59a04ea0150f6a789"),
-        new("KhaozEngine.TileWorld/TileWorldValidator.cs", "9ee6a799bd9e42e3c5c2600cc95735c4f5f90048",
-            "a8d19118f2a81992fd85d5fc48d9451077c91fa404cd54d81133b2f8c7679f74"),
         new("KhaozEngine.TileWorld/TileRegion.cs", "bf0eca9baa97e2bc417ef836efb0d9a67a701779",
             "a615f6cad6a802c53d9f3d433a16201b997fef3e6d52fa6c768bd7c5cb17f238"),
         new("KhaozEngine.TileWorld/TileRegionTable.cs", "0f9f3d1a1d54b796eabf97f1cd8cf3ea526512d8",
@@ -349,12 +347,12 @@ internal static class SourceInventory
 
     /// <summary>The pinned files that decide what TileWorldInteriors.Collect answers. TileWorldDocument.cs and TileWorldCatalogs.cs do too, but both differ from O, so CollectorExcerpts has their lines.</summary>
     internal static readonly Pin[] CollectorSources = [.. InteriorSources.Where(pin =>
-        Array.TrueForAll(CollectorLayerSources, reviewed => reviewed.Path != pin.Path)), .. Sources.Where(pin =>
-        Array.TrueForAll(CollectorLayerSources, reviewed => reviewed.Path != pin.Path) && (ClearanceSources.Contains(pin) || pin.Path is
+        pin.Path != "KhaozEngine.TileWorld/TileWorldValidator.cs" &&
+        Array.TrueForAll(CollectorReviewedSources, reviewed => reviewed.Path != pin.Path)), .. Sources.Where(pin =>
+        Array.TrueForAll(CollectorReviewedSources, reviewed => reviewed.Path != pin.Path) && (ClearanceSources.Contains(pin) || pin.Path is
             "KhaozEngine.TileWorld/TileWorldSpace.cs" or "KhaozEngine.TileWorld/TileObjectPlacement.cs" or
-            "KhaozEngine.TileWorld/TileCoords.cs" or "KhaozEngine.TileWorld/TileRegion.cs" or
-            "KhaozEngine.TileWorld/TileObject.cs" or "native/managed/PortableMath.cs" or
-            "native/src/worlddata/math/portable_math.cpp")), .. CollectorLayerSources];
+            "KhaozEngine.TileWorld/TileCoords.cs" or "native/managed/PortableMath.cs" or
+            "native/src/worlddata/math/portable_math.cpp")), .. CollectorReviewedSources];
 
     /// <summary>Some lines of a file whose rest may differ from O. They stand in O as well, unless they are newer.</summary>
     internal sealed record Excerpt(string Path, string First, int Lines, string Sha256, bool Newer = false);

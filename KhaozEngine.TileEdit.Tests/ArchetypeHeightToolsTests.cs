@@ -175,7 +175,7 @@ public class ArchetypeHeightToolsTests
         Assert.Equal(2.5f, f.Session.Editing!.Catalogs.Archetype("pillar")!.CollisionHeight);
 
         var catalog = f.Session.Editing.Catalogs;
-        var image = new TileCatalogImage(catalog, TileCatalogRows.Stage(catalog)!);
+        var image = new TileCatalogImage(TileCatalogRows.Stage(catalog)!);
         long beforeRefresh = TileCatalogWrites.Count;
         string beforeOverwrite = File.ReadAllText(path);
         CollisionHeightsResult replaced = f.Tools.SetCollisionHeights(

@@ -17,6 +17,7 @@
 #include "worlddata/tiles/row_codec.hpp"
 #include "worlddata/tiles/tile_identity.hpp"
 #include "worlddata/tiles/walk_queries.hpp"
+#include "worldstore_test_document.hpp"
 
 #include <algorithm>
 #include <array>
@@ -480,6 +481,20 @@ void compare_marker_index(const paired_versions& worlds) {
     });
 }
 
+constexpr std::array<std::uint16_t, 3> raw_hash{'A', 'b', 'C'}, lower_hash{'a', 'b', 'c'};
+
+/// One case for each source of the header, in the order of the identity, with a hash that has both cases of letters.
+template <class Header> std::vector<khaoz_tiles_hash_case> unloaded_cases(const Header& header) {
+    std::vector<khaoz_tiles_hash_case> cases;
+    for (const auto& item : required_row(header.regions)) {
+        const auto& row = required_row(item);
+        cases.push_back(
+            {{row.rx, row.rz}, raw_hash.data(), lower_hash.data(), static_cast<std::uint32_t>(raw_hash.size()), 1});
+    }
+    std::ranges::sort(cases, {}, [](const auto& row) { return std::pair(row.key.rz, row.key.rx); });
+    return cases;
+}
+
 void compare_identities(const paired_versions& worlds) {
     for (const auto& authored : worlds.authored.residents) {
         const auto coord = authored.coord;
@@ -501,13 +516,8 @@ void compare_identities(const paired_versions& worlds) {
                               error.plane, error.object_id, error.tile_x, error.tile_z, error.tile_plane);
         });
     }
-    std::vector<khaoz_tiles_hash_case> cases;
-    constexpr std::array<std::uint16_t, 3> raw{'A', 'b', 'C'}, lower{'a', 'b', 'c'}, wrong{'A', 'x', 'C'};
-    for (const auto& item : required_row(worlds.authored.header.regions)) {
-        const auto& row = required_row(item);
-        cases.push_back({{row.rx, row.rz}, raw.data(), lower.data(), static_cast<std::uint32_t>(raw.size()), 1});
-    }
-    std::ranges::sort(cases, {}, [](const auto& row) { return std::pair(row.key.rz, row.key.rx); });
+    auto cases = unloaded_cases(worlds.authored.header);
+    constexpr std::array<std::uint16_t, 3> wrong{'A', 'x', 'C'};
     const auto answer = [&](const version& snapshot, const khaoz_tiles_read_context& context, std::uint32_t kind,
                             std::span<const khaoz_tiles_hash_case> rows) {
         refusal_detail error;
@@ -567,9 +577,120 @@ test::product_input sample_world() {
     return input;
 }
 
+const std::uint8_t* bytes_of(std::string_view text) {
+    const void* data = text.data();
+    return static_cast<const std::uint8_t*>(data);
+}
+
+/// The sample world as a reader of its files builds it, so that an answer about it owes nothing to a hand-over.
+struct file_world {
+    test::OwnedWorldDocument document;
+    test::RetainedLease lease;
+    khaoz_tiles_read_context context{static_cast<std::uint32_t>(sizeof(context)), KHAOZ_NATIVE_ABI_VERSION, 0, 0};
+
+    explicit file_world(const test::product_input& authored) {
+        std::vector<std::string> bodies;
+        std::string listed;
+        const auto list = [&](region_coord coord, std::string_view hash) {
+            listed += (listed.empty() ? "" : ",") + std::string(R"({"rx":)") + std::to_string(coord.rx) + R"(,"rz":)" +
+                      std::to_string(coord.rz) + R"(,"hash":")" + std::string(hash) + R"("})";
+        };
+        for (const auto& item : required_row(authored.header.regions))
+            list({required_row(item).rx, required_row(item).rz}, "AbC");
+        for (const auto& region : authored.residents) {
+            bodies.push_back(write_region_text(test::store_region(region)));
+            list(region.coord, digest_hex(sha256(std::as_bytes(std::span(bodies.back())))));
+        }
+        const auto world = R"({"formatVersion":1,"id":"w","planeCount":2,"foliageLayers":[{"id":"grass","plane":0,)"
+                           R"("originX":-2147483648,"originZ":-2147483648,"cellSize":2147483648,"width":3,"height":3,)"
+                           R"("density":"////////////","seed":7,"spacing":2,"scaleMin":1,"scaleMax":1,)"
+                           R"("archetypes":[{"id":"grass","weight":1}]}],"regions":[)" +
+                           listed + "]}";
+        constexpr std::string_view catalog =
+            R"({"materials":[{"id":9,"name":"soil","color":"#ffffff"},)"
+            R"({"id":4,"name":"water","color":"#ffffff","kind":"Water"}],)"
+            R"("archetypes":[{"id":"oak","name":"tree","meshRef":"tree.glb","sizeX":2,"collisionKind":"Solid",)"
+            R"("tags":["tree"],"walkSurfaces":[{"height":2}],)"
+            R"("collisionBoxes":[{"minX":-0.5,"maxX":0.5,"minY":0.25,"maxY":1,"minZ":-0.5,"maxZ":0.5}]}]})";
+
+        khaoz_tiles_publication_info info{};
+        khaoz_tiles_refusal refusal{};
+        const auto accepted = [&](khaoz_status status) {
+            REQUIRE(status == KHAOZ_OK);
+            REQUIRE_FALSE(refusal.present);
+        };
+        const khaoz_tiles_manifest_desc manifest{static_cast<std::uint32_t>(sizeof(manifest)),
+                                                 KHAOZ_NATIVE_ABI_VERSION,
+                                                 bytes_of("world"),
+                                                 bytes_of(world),
+                                                 5,
+                                                 static_cast<std::uint32_t>(world.size()),
+                                                 KHAOZ_TILES_ORIGINAL,
+                                                 0};
+        accepted(khaoz_tiles_read_manifest(document.token, &manifest, &info, &refusal));
+        context.expected_lineage = info.lineage;
+        for (std::size_t i = 0; i < bodies.size(); ++i) {
+            const auto coord = authored.residents[i].coord;
+            const khaoz_tiles_region_input body{static_cast<std::uint32_t>(sizeof(body)),
+                                                KHAOZ_NATIVE_ABI_VERSION,
+                                                bytes_of("body"),
+                                                bytes_of(bodies[i]),
+                                                4,
+                                                static_cast<std::uint32_t>(bodies[i].size()),
+                                                {coord.rx, coord.rz}};
+            accepted(khaoz_tiles_read_original_region(document.token, &body, &info, &refusal));
+        }
+        const khaoz_tiles_catalog_source source{static_cast<std::uint32_t>(sizeof(source)),
+                                                KHAOZ_NATIVE_ABI_VERSION,
+                                                bytes_of("fixture"),
+                                                bytes_of(catalog),
+                                                7,
+                                                static_cast<std::uint32_t>(catalog.size()),
+                                                0,
+                                                0};
+        accepted(khaoz_tiles_begin_catalog(document.token, 1, &info, &refusal));
+        accepted(khaoz_tiles_load_catalog_source(document.token, 0, &source, &info, &refusal));
+        accepted(khaoz_tiles_finish_catalog(document.token, &info, &refusal));
+        context.expected_binding = info.binding;
+        khaoz_worldstore_lease_info held{};
+        REQUIRE(khaoz_worldstore_lease_current(document.token, &held) == KHAOZ_OK);
+        lease.token = held.lease;
+    }
+};
+
 } // namespace
 
 TEST_SUITE("tiles_handover_readers") {
+    TEST_CASE("AHandedOverWorldHasTheIdentityOfItsFiles") {
+        auto input = sample_world();
+        // A catalog file cannot hold the null surface slot that the sample asks the other readers about.
+        if (!input.catalog)
+            throw std::logic_error("The fixture requires a catalog");
+        auto& surfaces = input.catalog->archetypes.front().walk_surfaces;
+        if (!surfaces)
+            throw std::logic_error("The fixture requires walk surfaces");
+        surfaces->erase(surfaces->begin());
+        test::handover_document document;
+        const auto world = document.prepare_world(input);
+        const file_world files(input);
+        const auto cases = unloaded_cases(input.header);
+        const auto identity = [&](khaoz_worldstore_token lease, const khaoz_tiles_read_context& context,
+                                  std::uint32_t kind) {
+            khaoz_tiles_digest256 digest{};
+            khaoz_tiles_refusal refusal{};
+            REQUIRE(khaoz_tiles_read_identity(lease, &context, kind, cases.data(),
+                                              static_cast<std::uint32_t>(cases.size()), &digest, &refusal) == KHAOZ_OK);
+            REQUIRE_FALSE(refusal.present);
+            return std::to_array(digest.bytes);
+        };
+        for (const auto kind : {KHAOZ_TILES_IDENTITY_WORLD, KHAOZ_TILES_IDENTITY_COMBINED}) {
+            CAPTURE(kind);
+            const auto value = static_cast<std::uint32_t>(kind);
+            CHECK(identity(world.lease.token, world.context, value) ==
+                  identity(files.lease.token, files.context, value));
+        }
+    }
+
     TEST_CASE("ReadersAgreeOnWholeSplitAndRetriedHandOvers") {
         struct reader {
             std::string_view name;

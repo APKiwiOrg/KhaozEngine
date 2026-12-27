@@ -45,6 +45,7 @@ public sealed partial class TileWorldDocument
     {
         public void Changed() => document.Touch(TileWorldPart.Header);
     }
+
     /// <summary>Every loaded region keyed by coordinate, enumerated in arrival order.</summary>
     public IReadOnlyDictionary<RegionCoord, TileRegion> Regions => _regions;
 

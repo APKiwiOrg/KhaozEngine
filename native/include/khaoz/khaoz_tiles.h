@@ -325,10 +325,7 @@ enum khaoz_tiles_refusal_field {
 };
 
 /* Collision-map patches take REMOVE and UPSERT. */
-enum khaoz_tiles_action {
-    KHAOZ_TILES_REMOVE = 1,
-    KHAOZ_TILES_UPSERT = 2,
-};
+enum khaoz_tiles_action { KHAOZ_TILES_REMOVE = 1, KHAOZ_TILES_UPSERT = 2 };
 enum khaoz_tiles_selection { KHAOZ_TILES_NONE = 0, KHAOZ_TILES_BUILDING = 1, KHAOZ_TILES_COMPLETE = 2 };
 enum khaoz_tiles_membership { KHAOZ_TILES_RESIDENT = 1, KHAOZ_TILES_UNLOADED = 2, KHAOZ_TILES_ABSENT = 3 };
 enum khaoz_tiles_operation {
@@ -1541,7 +1538,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_prepare_version(khaoz_worldstore_t
                                                               khaoz_tiles_refusal* refusal);
 /* Shows the newest hand-over version from a live lease of this document. Already shown succeeds without changing it. */
 /* A refusal says STALE_BASE for an older or an abandoned version, WRONG_LINEAGE for a lease of another document and */
-/* WRONG_FAMILY for a version of a patch. */
+/* WRONG_FAMILY for a version that was not handed over. */
 /* If the prepared lease was released before publishing, abandon the hidden versions. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_publish_version(khaoz_worldstore_token document,
                                                               khaoz_worldstore_token lease,

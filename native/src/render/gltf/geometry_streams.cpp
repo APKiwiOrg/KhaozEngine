@@ -52,13 +52,13 @@ frame_vec4 accessor_stream::vector_at(std::uint32_t index, bool color) const {
     if (!shape)
         return {};
     const auto replacement = sparse.empty() ? not_replaced : sparse[index];
-    if (!shape->view && replacement == not_replaced)
+    const auto* overlay = shape->sparse && replacement != not_replaced ? &*shape->sparse : nullptr;
+    if (!shape->view && !overlay)
         return {};
 
-    const bool replaced = replacement != not_replaced;
-    const byte_view& bytes = replaced ? shape->sparse->values : shape->base;
+    const byte_view& bytes = overlay ? overlay->values : shape->base;
     const auto offset =
-        replaced ? std::uint64_t{replacement} * shape->element_bytes : std::uint64_t{index} * shape->stride;
+        overlay ? std::uint64_t{replacement} * shape->element_bytes : std::uint64_t{index} * shape->stride;
     const auto width = component_bytes(shape->component);
     const auto lanes = std::min(component_count(shape->element), std::uint32_t{4});
     frame_vec4 value{0, 0, 0, color ? 1.0F : 0.0F};

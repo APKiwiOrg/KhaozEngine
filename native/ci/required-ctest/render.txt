@@ -42,6 +42,8 @@ render.Cpu.GltfContainer
 render.Cpu.GltfContent
 render.Cpu.GltfDamage
 render.Cpu.GltfDocument
+render.Cpu.GltfGeometry
+render.Cpu.GltfGeometryParity
 render.Cpu.GltfMemory
 render.Cpu.GltfParity
 render.Cpu.GltfRepositoryModels

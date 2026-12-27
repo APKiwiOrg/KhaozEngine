@@ -12,6 +12,7 @@ namespace khaoz::render::gltf {
 struct weld_key {
     explicit weld_key(const mesh_corner& corner) noexcept;
     [[nodiscard]] std::uint32_t hash() const;
+    [[nodiscard]] std::uint32_t hash(std::uint64_t seed) const noexcept;
 
     friend bool operator==(const weld_key&, const weld_key&) = default;
 

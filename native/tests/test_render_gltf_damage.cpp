@@ -1,5 +1,7 @@
 #include "gltf_test_models.hpp"
+#include "render/gltf/geometry.hpp"
 #include "render/gltf/limits.hpp"
+#include "render/gltf/world_matrices.hpp"
 
 #include <doctest/doctest.h>
 
@@ -28,7 +30,12 @@ constexpr std::uint32_t seed = 20261227;
 
 // The reasons no damaged copy meets. Each has a row of its own in the test case named above it, and a reason that is
 // in neither place fails the run.
-constexpr std::array<refusal_reason, 32> rows_elsewhere{
+constexpr std::array<refusal_reason, 35> rows_elsewhere{
+    // geometry: ComposedParentMustStillInvert, InstancingAndDegenerateIndexTriplesConsumeTheCornerBudget,
+    // AnAdversarialBucketStopsAtItsProbeLimit
+    refusal_reason::invalid_world_transform,
+    refusal_reason::no_triangles,
+    refusal_reason::weld_probes_over_budget,
     // content: InstancedPrimitivesAreBoundedBeforeGeometryAllocates
     refusal_reason::corners_over_budget,
     // container: AFileAndAJsonChunkPastTheirLimitsAreRefusedBeforeTheyAreRead
@@ -138,6 +145,40 @@ void walk(const loaded_document& document) {
     [[maybe_unused]] const volatile unsigned kept = sum;
 }
 
+void check_geometry(const loaded_document& document, work_count initial, tally& counts) {
+    constexpr khaoz::fp::runtime_math math{true, true};
+    const auto mesh_is_valid = [](const rigid_mesh& mesh) {
+        REQUIRE_FALSE(mesh.indices.empty());
+        REQUIRE(mesh.indices.size() % 3 == 0);
+        CHECK(std::all_of(mesh.indices.begin(), mesh.indices.end(),
+                          [&](auto vertex) { return vertex < mesh.vertices.size(); }));
+    };
+    const auto attempt = [&](const auto& call) {
+        auto work = initial;
+        try {
+            call(work);
+        } catch (const refused& error) {
+            counts.met.insert(error.record().reason);
+            if (error.record().reason == refusal_reason::range_outside_bytes)
+                FAIL("a range past the bytes reached geometry: " << error.record());
+        }
+    };
+    attempt([&](work_count& work) { mesh_is_valid(load_geometry(document, math, work)); });
+    attempt([&](work_count& work) {
+        const auto groups = load_groups(document, math, work);
+        REQUIRE_FALSE(groups.empty());
+        for (const auto& mesh : groups)
+            mesh_is_valid(mesh);
+    });
+    attempt([&](work_count& work) {
+        const auto parts = load_material_parts(document, math, work);
+        REQUIRE_FALSE(parts.empty());
+        for (const auto& part : parts)
+            mesh_is_valid(part.mesh);
+    });
+    attempt([&](work_count&) { static_cast<void>(load_named_nodes(document, math)); });
+}
+
 void answer(const std::vector<std::byte>& file, tally& counts) {
     static const std::array<std::byte, 4> png{std::byte{0x89}, std::byte{0x50}, std::byte{0x4E}, std::byte{0x47}};
     ++counts.cases;
@@ -145,7 +186,9 @@ void answer(const std::vector<std::byte>& file, tally& counts) {
         work_count work;
         opened_document opened = open_document(file, file_access::files, work);
         const std::vector<std::span<const std::byte>> files(opened.requests.size(), png);
-        walk(load_document(std::move(opened), files, work));
+        const auto document = load_document(std::move(opened), files, work);
+        walk(document);
+        check_geometry(document, work, counts);
     } catch (const refused& thrown) {
         ++counts.refused;
         counts.met.insert(thrown.record().reason);
@@ -309,7 +352,7 @@ void damage_at_random(const std::string& model, const std::vector<std::byte>& bi
 }
 
 void check_reasons_met(const tally& counts) {
-    for (int value = 0; value <= static_cast<int>(refusal_reason::corners_over_budget); ++value) {
+    for (int value = 0; value <= static_cast<int>(refusal_reason::weld_probes_over_budget); ++value) {
         const auto reason = static_cast<refusal_reason>(value);
         if (counts.met.contains(reason))
             continue;

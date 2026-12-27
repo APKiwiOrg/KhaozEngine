@@ -2,12 +2,16 @@
 #include "environment.hpp"
 #include "gltf_test_support.hpp"
 #include "render/gltf/document.hpp"
+#include "render/gltf/geometry.hpp"
+#include "render/gltf/world_matrices.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -170,7 +174,7 @@ std::vector<std::byte> read_file(const std::filesystem::path& path, std::uint64_
     return {bytes.begin(), bytes.end()};
 }
 
-std::string facts_of(const std::filesystem::path& folder, const std::string& name) {
+template <class Read> auto read_model(const std::filesystem::path& folder, const std::string& name, const Read& read) {
     const std::filesystem::path model = folder / name;
     const std::vector<std::byte> file = read_file(model, limits::file_bytes.most);
     const std::filesystem::path below = std::filesystem::path{name}.parent_path();
@@ -188,12 +192,17 @@ std::string facts_of(const std::filesystem::path& folder, const std::string& nam
     }
     const std::vector<std::span<const std::byte>> files(held.begin(), held.end());
     const loaded_document loaded = load_document(std::move(opened), files, work);
+    return read(loaded, work);
+}
 
-    std::string text = "model " + name + '\n';
-    add_tables(text, loaded.tables);
-    add_accessors(text, loaded.content.accessors);
-    add_numbers(text, loaded.tables);
-    return text;
+std::string facts_of(const std::filesystem::path& folder, const std::string& name) {
+    return read_model(folder, name, [&](const loaded_document& loaded, const work_count&) {
+        std::string text = "model " + name + '\n';
+        add_tables(text, loaded.tables);
+        add_accessors(text, loaded.content.accessors);
+        add_numbers(text, loaded.tables);
+        return text;
+    });
 }
 
 std::vector<std::string> lines_of(const std::string& text) {
@@ -236,7 +245,148 @@ void compare(const comparison& of) {
     CHECK((left == expected.end() && right == actual.end()));
 }
 
+constexpr std::uint64_t fnv_start = 14695981039346656037ULL;
+
+std::uint64_t hash_bytes(std::span<const std::byte> bytes, std::uint64_t hash = fnv_start) {
+    for (const std::byte value : bytes)
+        hash = (hash ^ std::to_integer<std::uint64_t>(value)) * 1099511628211ULL;
+    return hash;
+}
+
+std::string mesh_summary(const rigid_mesh& mesh) {
+    const auto vertices = hash_bytes(std::as_bytes(std::span{mesh.vertices}));
+    const auto indices = hash_bytes(std::as_bytes(std::span{mesh.indices}));
+    return std::to_string(mesh.vertices.size()) + ' ' + std::to_string(mesh.indices.size()) + ' ' +
+           hexadecimal<16>(vertices) + ' ' + hexadecimal<16>(indices) + '\n';
+}
+
+template <class Write> void add_geometry(std::string& text, std::string_view kind, const Write& write) {
+    std::string row;
+    try {
+        row = write();
+    } catch (const refused& error) {
+        REQUIRE(error.record().reason == refusal_reason::no_triangles);
+        row = "none\n";
+    }
+    text += std::string{kind} + ' ' + row;
+}
+
+std::string geometry_facts(const loaded_document& document, work_count baseline, khaoz::fp::runtime_math math) {
+    std::string text;
+    add_geometry(text, "scene", [&] {
+        auto work = baseline;
+        return "1\n" + mesh_summary(load_geometry(document, math, work));
+    });
+    add_geometry(text, "groups", [&] {
+        auto work = baseline;
+        const auto groups = load_groups(document, math, work);
+        std::string out = std::to_string(groups.size()) + '\n';
+        for (const auto& mesh : groups)
+            out += mesh_summary(mesh);
+        return out;
+    });
+    add_geometry(text, "parts", [&] {
+        auto work = baseline;
+        const auto parts = load_material_parts(document, math, work);
+        std::string out = std::to_string(parts.size()) + '\n';
+        for (const auto& part : parts) {
+            out += (part.material ? std::to_string(part.material->get()) : "-") + ' ';
+            out += mesh_summary(part.mesh);
+        }
+        return out;
+    });
+    const auto names = load_named_nodes(document, math);
+    auto hash = fnv_start;
+    for (const auto& node : names) {
+        const auto length = static_cast<std::uint32_t>(node.name.size());
+        hash = hash_bytes(std::as_bytes(std::span{&length, 1}), hash);
+        hash = hash_bytes(std::as_bytes(std::span{node.name.data(), node.name.size()}), hash);
+        hash = hash_bytes(std::as_bytes(std::span{node.world}), hash);
+    }
+    return text + "nodes " + std::to_string(names.size()) + ' ' + hexadecimal<16>(hash) + '\n';
+}
+
+struct arithmetic_case {
+    std::string_view tag;
+    khaoz::fp::runtime_math math;
+};
+
+void compare_geometry(const arithmetic_case& arithmetic, const std::filesystem::path& root) {
+    const auto given = khaoz::test::env_value("KHAOZ_GLTF_GEOMETRY_FACTS");
+    const std::filesystem::path fixtures = "fixtures/gltf";
+    const std::filesystem::path lists = given.empty() ? fixtures : std::filesystem::path{given};
+    const auto expected = lines_of(read_text(lists / (std::string{arithmetic.tag} + ".txt")));
+    REQUIRE_FALSE(expected.empty());
+    REQUIRE(expected.front() == arithmetic.tag);
+    const bool repo_available = std::filesystem::is_regular_file(root / "KhaozEngine.slnx");
+    std::size_t built_count = 0, repo_count = 0;
+    for (auto line = expected.begin() + 1; line != expected.end();) {
+        const std::string& header = *line++;
+        const bool is_built = header.starts_with("built ");
+        REQUIRE((is_built || header.starts_with("repo ")));
+        const auto end = std::find_if(line, expected.end(), [](const auto& row) {
+            return row.starts_with("built ") || row.starts_with("repo ");
+        });
+        if (is_built)
+            ++built_count;
+        else
+            ++repo_count;
+        if (is_built || repo_available) {
+            INFO(arithmetic.tag);
+            INFO(header);
+            const std::string actual = read_model(
+                is_built ? fixtures : root, header.substr(is_built ? 6 : 5),
+                [&](const auto& model, const auto& work) { return geometry_facts(model, work, arithmetic.math); });
+            const auto rows = lines_of(actual);
+            const auto [left, right] = std::mismatch(line, end, rows.begin(), rows.end());
+            INFO("managed: " << (left == end ? "" : *left));
+            INFO("native:  " << (right == rows.end() ? "" : *right));
+            CHECK((left == end && right == rows.end()));
+        }
+        line = end;
+    }
+    CHECK(built_count == 10);
+    CHECK(repo_count == 24);
+}
+
+void measure_geometry(const std::filesystem::path& root, const std::string& model) {
+    const auto load = [&] {
+        return read_model(root, model, [](const loaded_document& document, work_count work) {
+            return load_geometry(document, {true, true}, work);
+        });
+    };
+    const auto warm = load().indices.size();
+    std::array<double, 10> milliseconds{};
+    for (double& elapsed : milliseconds) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto mesh = load();
+        elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        CHECK(mesh.indices.size() == warm);
+    }
+    std::ranges::sort(milliseconds);
+    MESSAGE("Native " << model << ", " << std::filesystem::file_size(root / model) << " bytes, " << warm
+                      << " corners, median " << (milliseconds[4] + milliseconds[5]) / 2 << " ms");
+}
+
 } // namespace
+
+TEST_SUITE("RenderGltfGeometryParity") {
+    TEST_CASE("ManagedAndNativeGeometryAndNamedNodesHaveTheSameBits") {
+        const auto given = khaoz::test::env_value("KHAOZ_REPOSITORY_ROOT");
+        const std::filesystem::path root = given.empty() ? KHAOZ_REPOSITORY_ROOT : given;
+        constexpr std::array cases{
+            arithmetic_case{"arm-fused", {true, false}},
+            arithmetic_case{"sse-fused", {true, true}},
+            arithmetic_case{"sse-plain", {false, true}},
+        };
+        for (const auto& arithmetic : cases)
+            compare_geometry(arithmetic, root);
+
+        const auto bench = khaoz::test::env_value("KHAOZ_GLTF_GEOMETRY_BENCH");
+        if (!bench.empty())
+            measure_geometry(root, bench);
+    }
+}
 
 TEST_SUITE("RenderGltfParity") {
     TEST_CASE("TheBuiltModelsReadAsSharpGltfReadsThem") {

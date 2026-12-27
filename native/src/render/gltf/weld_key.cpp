@@ -13,15 +13,15 @@ namespace khaoz::render::gltf {
 namespace {
 
 std::uint64_t mix(std::uint64_t value) noexcept {
-    value = (value ^ (value >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
-    value = (value ^ (value >> 27)) * UINT64_C(0x94d049bb133111eb);
-    return value ^ (value >> 31);
+    value = (value ^ (value >> 30U)) * UINT64_C(0xbf58476d1ce4e5b9);
+    value = (value ^ (value >> 27U)) * UINT64_C(0x94d049bb133111eb);
+    return value ^ (value >> 31U);
 }
 
 std::uint64_t process_seed() {
     static const auto seed = [] {
         std::random_device random;
-        const auto high = std::uint64_t{random()} << 32;
+        const auto high = std::uint64_t{random()} << 32U;
         return high ^ std::uint64_t{random()};
     }();
     return seed;
@@ -54,12 +54,14 @@ weld_key::weld_key(const mesh_corner& corner) noexcept : normal_(corner.has_norm
             paint_ ? quantize_weld_lane(value.color[lane], 1e3F) : std::bit_cast<std::int32_t>(value.color[lane]);
 }
 
-std::uint32_t weld_key::hash() const {
-    const auto flags = std::uint64_t{normal_} | (std::uint64_t{paint_} << 1);
-    auto hash = mix(process_seed() ^ flags);
+std::uint32_t weld_key::hash() const { return hash(process_seed()); }
+
+std::uint32_t weld_key::hash(std::uint64_t seed) const noexcept {
+    const auto flags = std::uint64_t{normal_} | (std::uint64_t{paint_} << 1U);
+    auto state = mix(seed ^ flags);
     for (const auto lane : values_)
-        hash = mix(hash ^ static_cast<std::uint64_t>(lane));
-    return static_cast<std::uint32_t>(hash);
+        state = mix(state ^ static_cast<std::uint64_t>(lane));
+    return static_cast<std::uint32_t>(state);
 }
 
 } // namespace khaoz::render::gltf

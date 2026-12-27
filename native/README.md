@@ -2311,12 +2311,31 @@ It refuses, among others:
 An image is known by its first bytes. PNG and JPEG are readable. Anything else is noted as unreadable and is no
 refusal. Names are labels, never joined into a key or a path.
 
+`load_geometry`, `load_groups` and `load_material_parts` turn a checked document into welded meshes. Whole geometry
+uses mesh order, then node order within a mesh. Groups use node order and then unplaced meshes in mesh order.
+Unplaced meshes use the identity matrix. Parts use the first reference to each material, with one shared part for
+primitives without a material. The caller can supply a base colour for every material. `load_named_nodes` returns
+named nodes, including empties, in node order.
+
+Each geometry call admits up to 8,388,608 potential corners before allocating output. The reader visit budget
+includes those corners, even when repeated indices later remove a triangle. A primitive with no candidate triangle
+is left out of the instance and material walks. Modes 4, 5 and 6 produce triangles. A geometry call with no remaining
+triangles returns `no_triangles`.
+
+The geometry calls compose each world matrix once, parents first. The caller supplies the managed arithmetic flags
+for the fused steps and inverse form. Positions use the world transform and normals and tangent directions use the
+transposed inverse. Identity transforms preserve the source bits. Welding preserves the first corner for each key,
+smooths missing normals and derives missing tangents in triangle order. Probing uses a per-process seed and stops
+with a refusal after 256 probes for a single lookup or insertion.
+
 `render.Cpu.GltfDamage` answers more than 20,000 damaged copies of two models built from a constant seed, reads all
-that each accepted one reaches, and runs under the address and undefined behaviour sanitizers with the other tests.
+that each accepted one reaches, and passes it to all four geometry and named-node calls under the address and
+undefined behaviour sanitizers.
 `render.Cpu.GltfMemory` fails every allocation in turn. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels`
 compare the reader with lists written through SharpGLTF, described in
 [`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md). The repository case takes the checkout from
 `KHAOZ_REPOSITORY_ROOT`, by default the one it was built from, and skips when no model is there.
+`render.Cpu.GltfGeometryParity` compares the managed geometry and named-node bits across all three arithmetic forms.
 
 ## Audio and image domains
 

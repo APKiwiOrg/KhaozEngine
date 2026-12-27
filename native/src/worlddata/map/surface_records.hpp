@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lattice_address.hpp"
 #include "refusal.hpp"
 
 #include <optional>
@@ -7,12 +8,6 @@
 #include <variant>
 
 namespace khaoz::worlddata::map {
-
-struct lattice_address {
-    std::int64_t x;
-    std::int64_t z;
-    std::int32_t denominator;
-};
 
 struct lattice_vertex {
     std::string_view surface_id;

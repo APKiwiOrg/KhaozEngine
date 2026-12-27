@@ -3477,6 +3477,50 @@ Set `KE_MAP_PATCH_UPDATE` to the fixture directory and run the managed `MapPatch
 Then copy the refreshed fixtures with a managed build, reconfigure the CMake build and run
 `worlddata.MapPatch` and `MapPatchTraceTests` without the update setting.
 
+**Ground shapes and answers**
+
+`map/ground_surface.hpp` checks a surface against its decoded patch and `map/ground_shape.hpp` compiles it, as
+`MapSurfaceCompiler` does. A shape is one block of memory that nothing changes afterwards: the vertices with their
+lattice address, exact place and float offset, the faces in face key order with normal and paint, the fallback cells
+and the anchor. The counting pass sizes that block, so the face budget refuses before anything is allocated. The same
+memory resource also serves about 70 KB of scratch during a compile. A shared corner or side middle is found by its
+place in the patch. A reused corner is copied from the stored vertex, so only the shared middles of cell sides compare
+heights. Neither can differ for a decoded patch, in C# either, which is why a directed row calls the check itself.
+`map/ground_lattice.hpp` holds the frame math, among it the cell under a world point.
+Exact arithmetic uses the native wide integer operations where the compiler supplies them. The general divider
+normalizes the divisor and uses two half-word quotient digits when a full word instruction is unavailable.
+MSVC x64 uses its word division intrinsic in the same algorithm. Directed number rows compare that algorithm with
+the bitwise reference, including one and two corrections in the half-word estimates.
+
+`map/ground_query.hpp` answers points against one shape. It looks in the cells whose closed square holds the point,
+lowest cell first, which gives the first face in key order. Each batch computes the patch origin once. Metre cells
+use the coordinate directly, including a shift and mask for a power-of-two denominator. The interval filter decides the inside
+test, and the exact path only the cases near a border. A height is exact and only its reduced value has to fit 64-bit
+parts, so no intermediate step can refuse. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
+of the foliage support grid. Turned and scaled surfaces are not covered.
+
+The float results follow the managed order of operations. Normals use the tile vector math, which rounds where
+`Vector3` does, and the old tile ground keeps its float offsets beside the exact place. The files with float work
+build with the world data FP options.
+
+`ground-cases.tsv` holds single cases with their surface, payload, queries and reply: one for each check and border of
+the shape, the queries, the frame functions and the old tile height, and the first cases of the seeded themes.
+`ground-groups.tsv` pins for each group the case count, the number of faces or points, the kinds and the SHA-256. The
+shape groups are 9 themes with 21,204 patches, and their kinds are refusal numbers. The point groups are 5 themes times
+9 places with 530,457 points: 0 outside, 1 inside a face, 2 inside a fan, 3 a cell corner, 4 a side that two cells
+share, 5 a side on the outline, 6 a line inside a cell, 7 a vertex on a cell side and 8 a vertex inside a cell. Kind 9
+marks the points put 2^-40 beside a place, which also count under one of the 9. The frame, old tile height and table
+groups have 20,000 cases each.
+
+Both drivers make the seeded surfaces, payloads and points from the same integer generator. To refresh the two files,
+run the managed test with the update setting, rebuild the managed project so that it copies them, reconfigure the
+native build and run both sides without the setting.
+
+```sh
+KE_MAP_GROUND_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~MapGroundTraceTests'
+ctest --test-dir "$build" -R '^worlddata\.MapGround$'
+```
+
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded

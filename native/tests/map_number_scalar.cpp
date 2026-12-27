@@ -17,12 +17,12 @@ void write128(uint128 value, std::span<std::int64_t> out) {
     out[1] = std::bit_cast<std::int64_t>(value.high);
 }
 
-void portable(const inputs& in, std::span<std::int64_t> out) {
+void integer_words(const inputs& in, std::span<std::int64_t> out) {
     const auto a = static_cast<std::uint64_t>(in.a), b = static_cast<std::uint64_t>(in.b);
-    const auto p = portable_product(a, b);
+    const auto p = product(a, b);
     const auto dividend = uint128{static_cast<std::uint64_t>(in.c), a};
     const auto divisor = in.step % 2 == 0 ? uint128::from(b | 1U) : uint128{static_cast<std::uint64_t>(in.da), b};
-    const auto [q, r] = portable_divide(dividend, divisor);
+    const auto [q, r] = divide(dividend, divisor);
     const auto g = gcd(p, divisor);
     write128(p, out.subspan(2));
     write128(q, out.subspan(4));
@@ -113,7 +113,7 @@ void evaluate(const khaoz::fp::FpScope& scope, std::string_view op, const inputs
             out[2] = order(exact_xz{a, b} <=> exact_xz{in.third(), in.step % 2 == 0 ? b : a});
         else {
             REQUIRE(op == "portable");
-            portable(in, out);
+            integer_words(in, out);
         }
         return;
     }

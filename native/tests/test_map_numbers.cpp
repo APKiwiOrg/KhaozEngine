@@ -5,9 +5,11 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cstdlib>
 #include <fstream>
 #include <memory>
+#include <ostream>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -15,6 +17,22 @@
 using namespace map_number_tests;
 
 namespace {
+
+// The divisor is positive. Start at its highest alignment that can fit in the dividend.
+constexpr uint128_division bitwise_divide(uint128 dividend, uint128 divisor) noexcept {
+    if (dividend.high == 0 && divisor.high == 0)
+        return {uint128::from(dividend.low / divisor.low), uint128::from(dividend.low % divisor.low)};
+    uint128 quotient{};
+    const auto shift = dividend.bit_length() - divisor.bit_length();
+    auto aligned = shift >= 0 ? divisor << shift : divisor;
+    for (int i = shift; i >= 0; --i, aligned = aligned >> 1) {
+        if (dividend >= aligned) {
+            dividend = dividend - aligned;
+            quotient = quotient + (uint128::from(1) << i);
+        }
+    }
+    return {quotient, dividend};
+}
 
 std::string environment(const char* name) {
 #if defined(_MSC_VER)
@@ -141,6 +159,41 @@ TEST_CASE_FIXTURE(number_fixture, "managed number edge rows" * doctest::test_sui
         ++cases;
     }
     CHECK(cases >= 100);
+}
+
+TEST_CASE("integer division agrees with the bitwise reference at word boundaries" * doctest::test_suite("map_numbers")) {
+    struct division_case {
+        const char* name;
+        uint128 dividend;
+        uint128 divisor;
+    };
+    constexpr auto max = UINT64_MAX;
+    const std::array cases{
+        division_case{"smallest divisor", {max, max}, {0, 1}},
+        division_case{"largest divisor and zero remainder", {max, max}, {max, max}},
+        division_case{"divisor exceeds dividend", {0, 1}, {max, max}},
+        division_case{"high word equals divisor", {max, 0}, {0, max}},
+        division_case{"divisor at the word boundary", {max, max}, {1, 0}},
+        division_case{"divisor just below the word boundary", {max, max}, {0, max}},
+        division_case{"divisor just above the word boundary", {max, max}, {1, 1}},
+        division_case{"wide quotient estimate needs correction", {2, 1}, {1, 1}},
+        division_case{"largest low word and high word below divisor", {max - 1, max}, {0, max}},
+        division_case{"word estimate needs one correction", {0x86297a48ee784eb8U, 0x49553dd67de86adeU},
+                      {0, 0xa701cf6cdb748b9eU}},
+        division_case{"word estimate needs two corrections", {0x064e78e24dc46d8bU, 0x270e0b44d856d615U},
+                      {0, 0xb292116bc740d68eU}},
+    };
+    for (const auto& item : cases) {
+        CAPTURE(item.name);
+        const auto expected = bitwise_divide(item.dividend, item.divisor);
+        const auto actual = divide(item.dividend, item.divisor);
+        CHECK(actual.quotient == expected.quotient);
+        CHECK(actual.remainder == expected.remainder);
+        const auto general =
+            int128_detail::divide_normalized<int128_detail::divide_word_portable>(item.dividend, item.divisor);
+        CHECK(general.quotient == expected.quotient);
+        CHECK(general.remainder == expected.remainder);
+    }
 }
 
 TEST_CASE("large coefficients need caller storage" * doctest::test_suite("map_numbers")) {

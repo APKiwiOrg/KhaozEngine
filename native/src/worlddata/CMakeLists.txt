@@ -46,6 +46,13 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/choice_values.cpp
     map/decoded_file.cpp
     map/embedded_patches.cpp
+    map/ground_compile.cpp
+    map/ground_lattice.cpp
+    map/ground_legacy.cpp
+    map/ground_query.cpp
+    map/ground_surface.cpp
+    map/ground_topology.cpp
+    map/ground_vertices.cpp
     map/json_value.cpp
     map/lattice_values.cpp
     map/map_root.cpp
@@ -189,9 +196,8 @@ else()
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
-    map/wide_rational_float.cpp
-    map/map_root.cpp
-    map/water_block.cpp
+    map/wide_rational_float.cpp map/ground_compile.cpp map/ground_lattice.cpp map/ground_legacy.cpp
+    map/ground_query.cpp map/ground_vertices.cpp map/map_root.cpp map/water_block.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"
@@ -312,6 +318,8 @@ set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.
     "${PROJECT_SOURCE_DIR}/tests/measure_tiles_channels.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_root.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_water.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp" "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_frames.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")
@@ -363,6 +371,11 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_json_damage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_water_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_water.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_case.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_row.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_frames.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_wide_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_wide_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_wide_evaluate.cpp"
@@ -448,16 +461,17 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 18 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
+    khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapRoot 5 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapWater 3 --test-suite=map_water)
-    khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
+    khaoz_add_doctest(worlddata.MapNumbers 5 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
-        worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
+        worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapGround PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv ground-cases.tsv ground-groups.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
             root-grammar.txt root-groups.tsv root-rows.tsv root-skips.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"

@@ -7,7 +7,6 @@ namespace {
 
 using enum refusal_reason;
 using enum local_patch_field;
-constexpr std::uint8_t invalid_resolution = 2;
 constexpr std::size_t slot_size = 64;
 
 void check_cells(const surface_patch_view& patch, std::vector<local_patch_issue>& findings) {
@@ -95,7 +94,9 @@ void check_edges(const surface_patch_view& patch, std::vector<local_patch_issue>
     }
 }
 
-refusal_text indexed_path(std::string_view name, std::int32_t index, std::string_view suffix = {}) noexcept {
+} // namespace
+
+refusal_text indexed_path(std::string_view name, std::int32_t index, std::string_view suffix) noexcept {
     std::array<char, 64> text{};
     auto* cursor = std::copy(name.begin(), name.end(), text.data());
     *cursor++ = '[';
@@ -104,8 +105,6 @@ refusal_text indexed_path(std::string_view name, std::int32_t index, std::string
     cursor = std::copy(suffix.begin(), suffix.end(), cursor);
     return std::string_view(text.data(), static_cast<std::size_t>(cursor - text.data()));
 }
-
-} // namespace
 
 patch_findings::patch_findings(patch_key_view key, const patch_rectangle& rectangle,
                                std::vector<local_patch_issue> issues) noexcept

@@ -3266,6 +3266,12 @@ visits pages in managed traversal order and charges metadata checks before testi
 Manifest overlap detection uses a reverse sweep of compressed X intervals. It finds the earliest
 overlapping page in the managed manifest order, then scans its successors once for the second page.
 
+The Release `worlddata.MapPages` and managed `MapPageTests` suites compare grouped SHA-256
+traces over the same generated inputs. `pages-recipes.tsv` defines the page edits and boundary
+cases. `pages.tsv` and `page-questions.tsv` include a sample answer per group.
+With `KE_MAP_PAGES_OUTPUT` set to an existing directory, the tests write the traces there for
+comparison or an intentional fixture refresh.
+
 **Map number traces**
 
 The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.

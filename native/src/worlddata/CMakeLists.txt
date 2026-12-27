@@ -315,6 +315,8 @@ target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_hacl>)
 if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_pages.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_page_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_refusal.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_wide_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_wide_cases.cpp"
@@ -402,10 +404,11 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Store 18 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
+    khaoz_add_doctest(worlddata.MapPages 7 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
-    set_tests_properties(worlddata.MapRefusals worlddata.MapNumbers worlddata.MapWideNumbers PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture refusals.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv)
+    set_tests_properties(worlddata.MapRefusals worlddata.MapPages worlddata.MapNumbers worlddata.MapWideNumbers PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture refusals.tsv pages-recipes.tsv pages.tsv page-questions.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()

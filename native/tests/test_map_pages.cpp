@@ -1,0 +1,218 @@
+#include "map_page_trace.hpp"
+
+#include <doctest/doctest.h>
+
+#include <array>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+
+namespace {
+
+using namespace khaoz::worlddata::map;
+using map_page_trace::name;
+namespace fs = std::filesystem;
+
+void compare_trace(const char* fixture, const std::string& text) {
+    if (const auto* output = std::getenv("KE_MAP_PAGES_OUTPUT")) {
+        const auto path = fs::path(output) / fixture;
+        std::ofstream file(path, std::ios::binary);
+        REQUIRE(file.is_open());
+        file << text;
+        REQUIRE(static_cast<bool>(file));
+        return;
+    }
+    std::ifstream file(fs::path("fixtures/map") / fixture, std::ios::binary);
+    REQUIRE(file.is_open());
+    std::size_t pos = 0;
+    for (std::string reference; std::getline(file, reference);) {
+        if (reference.ends_with('\r'))
+            reference.pop_back();
+        const auto end = text.find('\n', pos);
+        REQUIRE(end != std::string::npos);
+        CAPTURE(reference.substr(0, reference.find('\t')));
+        CHECK(std::string_view(text).substr(pos, end - pos) == reference);
+        pos = end + 1;
+    }
+    CHECK(pos == text.size());
+}
+
+class scratch_folder {
+  public:
+    scratch_folder()
+        : path(fs::temp_directory_path() /
+               ("khaoz-map-pages-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))) {
+        REQUIRE(fs::create_directory(path));
+    }
+
+    ~scratch_folder() {
+        std::error_code error;
+        fs::remove_all(path, error);
+    }
+
+    fs::path path;
+};
+
+const surface_storage_failure& failed(const surface_file_read& result, surface_patch_status status) {
+    const auto* failure = std::get_if<surface_storage_failure>(&result);
+    REQUIRE(failure != nullptr);
+    CHECK(failure->status == status);
+    return *failure;
+}
+
+TEST_SUITE("map_pages") {
+
+    TEST_CASE("directory and index page answers match the managed traces") {
+        compare_trace("pages.tsv", map_page_trace::page_groups());
+    }
+
+    TEST_CASE("lookup order and sparse knowledge match the managed traces") {
+        compare_trace("page-questions.tsv", map_page_trace::question_groups());
+    }
+
+    TEST_CASE("manifest overlap retains both original indices of the first sorted pair") {
+        const std::array<std::string_view, 1> surfaces{"s"};
+        constexpr auto edge = std::numeric_limits<std::int64_t>::max();
+        const auto result = surface_storage_index::make(
+            {
+                {"s", {edge - 4, 3, edge, 4}, name(0)},
+                {"s", {edge - 5, 4, edge, 5}, name(1)},
+                {"s", {edge - 5, 1, edge - 1, 5}, name(2)},
+                {"s", {edge - 10, 2, edge - 6, 6}, name(3)},
+            },
+            surfaces);
+        const auto* problem = std::get_if<refusal>(&result);
+        REQUIRE(problem != nullptr);
+        CHECK(problem->reason == refusal_reason::storage_directory_pages_overlap);
+        CHECK(problem->has(refusal_field::index));
+        CHECK(problem->has(refusal_field::other_index));
+        CHECK(problem->index() == 2);
+        CHECK(problem->other_index() == 0);
+    }
+
+    TEST_CASE("manifest mismatches are validated before overlaps and duplicate keys retain the second page digest") {
+        const std::array<std::string_view, 1> surfaces{"s"};
+        const surface_slot_rect bounds{0, 0, 2, 2};
+        const auto invalid = surface_storage_index::make(
+            {
+                {"s", bounds, name(0)},
+                {"s", bounds, name(1)},
+                {"z", bounds, name(2)},
+            },
+            surfaces);
+        const auto* missing = std::get_if<refusal>(&invalid);
+        REQUIRE(missing != nullptr);
+        CHECK(missing->reason == refusal_reason::reference_missing);
+        CHECK(missing->expected_hash().view() == name(2));
+
+        surface_index_entry entry{};
+        entry.key = {"s", 0, 0};
+        const auto duplicate = surface_storage_index::make({}, surfaces, {}, {{name(1), {entry}}, {name(2), {entry}}});
+        const auto* collision = std::get_if<refusal>(&duplicate);
+        REQUIRE(collision != nullptr);
+        CHECK(collision->reason == refusal_reason::identity_duplicate);
+        CHECK(collision->expected_hash().view() == name(2));
+        CHECK(collision->patch().surface_id.view() == "s");
+    }
+
+    TEST_CASE("limits account for visits, reads, ranges and metadata independently before the work") {
+        surface_page_budget budget(1);
+        CHECK_FALSE(budget.before_visit());
+        CHECK_FALSE(budget.before_read());
+        const auto visit = budget.before_visit();
+        const auto attempt = budget.before_read();
+        REQUIRE(visit);
+        REQUIRE(attempt);
+        CHECK(visit->actual_count() == 2);
+        CHECK(attempt->actual_count() == 2);
+        for (std::int64_t i = 0; i < surface_page_budget::ceiling(1); ++i) {
+            REQUIRE_FALSE(budget.before_range());
+            REQUIRE_FALSE(budget.before_metadata());
+        }
+        const auto range = budget.before_range();
+        const auto metadata = budget.before_metadata();
+        REQUIRE(range);
+        REQUIRE(metadata);
+        CHECK(range->budget().view() == "MaxPageRangeOperations");
+        CHECK(metadata->budget().view() == "MaxPageMetadataChecks");
+        CHECK(range->actual_count() == 1026);
+        CHECK(metadata->actual_count() == 1026);
+        CHECK(budget.ranges() == 1025);
+        CHECK(budget.metadata() == 1025);
+    }
+
+    TEST_CASE("memory reads reject malicious names, bad lengths, growth and unverified content") {
+        const auto digest = map_page_trace::hash("abc");
+        const auto wrong = name(1);
+        const std::string contents = "abc";
+        const std::string too_long(max_surface_page_bytes + 1, 'x');
+        const auto bytes = std::as_bytes(std::span(contents));
+        constexpr auto kind = surface_file_kind::patch;
+        const auto verify = [&](std::span<const std::byte> payload, std::string_view requested,
+                                std::optional<std::int64_t> initial = {}) {
+            const std::array files{surface_memory_file{kind, requested, payload, initial}};
+            return surface_memory_source(files).read(kind, requested);
+        };
+        CHECK(std::holds_alternative<std::vector<std::byte>>(verify(bytes, digest)));
+        const auto bad_name = verify(bytes, "../surface");
+        CHECK(failed(bad_name, surface_patch_status::corrupt).detail->reason == refusal_reason::digest_malformed);
+        const auto empty = verify({}, digest);
+        CHECK(failed(empty, surface_patch_status::corrupt).detail->reason == refusal_reason::value_outside_range);
+        const auto oversized = verify(std::as_bytes(std::span(too_long)), digest);
+        CHECK(failed(oversized, surface_patch_status::corrupt).detail->reason ==
+              refusal_reason::work_capacity_exceeded);
+        const auto growth = verify(bytes, digest, 2);
+        const auto& changed = failed(growth, surface_patch_status::corrupt).detail;
+        REQUIRE(changed);
+        CHECK(changed->reason == refusal_reason::storage_read_changed);
+        CHECK(changed->expected_byte_count() == 2);
+        CHECK(changed->actual_byte_count() == 3);
+        CHECK_FALSE(changed->has(refusal_field::actual_hash));
+        const auto shrunk = verify(bytes, digest, 4);
+        CHECK_FALSE(failed(shrunk, surface_patch_status::corrupt).detail);
+        const auto mismatch = verify(bytes, wrong);
+        const auto& problem = failed(mismatch, surface_patch_status::corrupt).detail;
+        REQUIRE(problem);
+        CHECK(problem->reason == refusal_reason::digest_mismatch);
+        CHECK(problem->actual_hash().view() == digest);
+        CHECK(problem->expected_hash().view() == wrong);
+        const auto absent = surface_memory_source({}).read(kind, digest);
+        CHECK_FALSE(failed(absent, surface_patch_status::missing).detail);
+    }
+
+    TEST_CASE("folder reads require UTF-8 paths and regular digest files in the correct folders") {
+        const scratch_folder temp;
+        const auto root = temp.path / fs::path(u8"map-\u65e5");
+        const auto root_utf8 = root.u8string();
+        const std::string root_text(root_utf8.begin(), root_utf8.end());
+        const surface_folder_source source(root_text);
+        const std::string digest = map_page_trace::hash("abc");
+        const auto base = root / "tiles" / "surfaces";
+        const auto file = digest + ".json";
+
+        CHECK_FALSE(failed(source.read(surface_file_kind::directory, digest), surface_patch_status::missing).detail);
+        const auto write = [&](const fs::path& box) {
+            fs::create_directories(box);
+            std::ofstream(box / file, std::ios::binary) << "abc";
+        };
+        write(base / "d");
+        write(base / "i");
+        write(base / "p" / digest.substr(0, 2));
+        CHECK(std::holds_alternative<std::vector<std::byte>>(source.read(surface_file_kind::directory, digest)));
+        CHECK(std::holds_alternative<std::vector<std::byte>>(source.read(surface_file_kind::index, digest)));
+        CHECK(std::holds_alternative<std::vector<std::byte>>(source.read(surface_file_kind::patch, digest)));
+
+        fs::remove(base / "d" / file);
+        fs::create_directory(base / "d" / file);
+        CHECK_FALSE(failed(source.read(surface_file_kind::directory, digest), surface_patch_status::corrupt).detail);
+#ifndef _WIN32
+        fs::remove(base / "d" / file);
+        fs::create_symlink(base / "i" / file, base / "d" / file);
+        CHECK_FALSE(failed(source.read(surface_file_kind::directory, digest), surface_patch_status::corrupt).detail);
+#endif
+    }
+
+} // TEST_SUITE
+} // namespace

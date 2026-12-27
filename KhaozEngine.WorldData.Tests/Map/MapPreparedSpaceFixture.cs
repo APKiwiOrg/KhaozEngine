@@ -64,6 +64,8 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             new MapSpaceFootprint("footprint", fault == "missing-space" ? FloorRef("missing") : fault == "alias-chain" ? fartherAlias : legacy ? cave : alias, floorKey, [slot, slot + 1],
                 new(legacy ? MapBoundKind.LegacyExteriorV1 : MapBoundKind.SupportFloor, "floor", null),
                 legacy ? new(MapBoundKind.OpenTop, null, null) :
+                fault == "ceiling-named-opening" ? new(MapBoundKind.Ceiling, "ceiling", CeilingRef("opening")) :
+                fault == "ceiling-unnamed-opening" ? new(MapBoundKind.Ceiling, null, CeilingRef("opening")) :
                 opening ? new(MapBoundKind.HorizontalOpening, null, CeilingRef("opening")) : new(MapBoundKind.Ceiling, "ceiling", null)),
         ]);
         if (fault is "seam-tie" or "independent-tie")

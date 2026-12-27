@@ -130,12 +130,16 @@ TEST_SUITE("map_spaces") {
         constexpr std::array extra_seeds{2, 6, 1, 1, 1, 6, 6, 2, 1};
         constexpr std::array extra_faults{"alias-chain", "equal-floor", "floor-hole", "floor-hole", "", "", "",
                                           "competing",   "short-band"};
-        for (int scenario = 0; scenario < seeds + 9; ++scenario) {
-            const auto seed = scenario < seeds ? scenario : extra_seeds[static_cast<std::size_t>(scenario - seeds)];
-            const std::string_view fault =
-                scenario < seeds ? "" : extra_faults[static_cast<std::size_t>(scenario - seeds)];
+        for (int scenario = 0; scenario < seeds + 14; ++scenario) {
+            const auto seed = scenario < seeds       ? scenario
+                              : scenario < seeds + 9 ? extra_seeds[static_cast<std::size_t>(scenario - seeds)]
+                                                     : 1;
+            const std::string_view fault = scenario < seeds ? ""
+                                           : scenario < seeds + 9
+                                               ? extra_faults[static_cast<std::size_t>(scenario - seeds)]
+                                               : "ceiling-named-opening";
             std::optional<map::space_query_limits> limits;
-            if (scenario >= 67 && scenario <= 70)
+            if ((scenario >= 67 && scenario <= 70) || scenario >= seeds + 9)
                 limits.emplace();
             switch (scenario) {
             case 67:
@@ -151,6 +155,8 @@ TEST_SUITE("map_spaces") {
                 limits->inspected_faces = 3;
                 break;
             default:
+                if (scenario >= seeds + 9)
+                    limits->inspected_faces = 4 + 2 * (scenario - seeds - 9);
                 break;
             }
             map_space_tests::prepared_fixture fixture(seed, fault, limits);
@@ -180,7 +186,7 @@ TEST_SUITE("map_spaces") {
                     rows.push_back(std::move(row));
             }
         }
-        groups.push_back(group.row("observer", seeds + 9));
+        groups.push_back(group.row("observer", seeds + 14));
         compare("space-observation-cases.tsv", rows);
         compare("space-observation-groups.tsv", groups);
     }
@@ -320,8 +326,8 @@ TEST_SUITE("map_support") {
         std::ofstream details;
         if (dump)
             details.open(std::filesystem::path(*dump) / "cold.native.tsv");
-        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6,
-                                         6, 6, 6, 6, 2, 2, 2, 2, 2, 2, 2, 2, 6, 2};
+        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6,
+                                         6, 6, 6, 2, 2, 2, 2, 2, 2, 2, 2, 6, 2, 1, 1};
         constexpr std::array extra_faults{"alias-chain",
                                           "equal-floor",
                                           "floor-hole",
@@ -350,7 +356,9 @@ TEST_SUITE("map_support") {
                                           "chain-edge-unsourced",
                                           "chain-authored-sourced",
                                           "null-instance",
-                                          "outside-scope"};
+                                          "outside-scope",
+                                          "ceiling-named-opening",
+                                          "ceiling-unnamed-opening"};
         const khaoz::fp::FpScope fp;
         warm_worker worker;
         std::vector<std::unique_ptr<kept_scene>> scenes;

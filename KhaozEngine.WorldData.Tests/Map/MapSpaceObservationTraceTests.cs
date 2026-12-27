@@ -24,15 +24,17 @@ public sealed class MapSpaceObservationTraceTests
         var compared = new List<string>();
         var group = new MapGroundGroup();
         var words = new MapGroundWords();
-        for (int index = 0; index < seeds + 9; index++)
+        for (int index = 0; index < seeds + 14; index++)
         {
             int seed = index < seeds ? index : index switch { 64 => 2, 65 => 6, 66 => 1, 67 => 1, 68 => 1, 69 => 6, 70 => 6, 71 => 2, _ => 1 };
             string fault = index switch {
-                64 => "alias-chain", 65 => "equal-floor", 66 or 67 => "floor-hole", 71 => "competing", 72 => "short-band", _ => ""
+                64 => "alias-chain", 65 => "equal-floor", 66 or 67 => "floor-hole", 71 => "competing", 72 => "short-band",
+                >= 73 => "ceiling-named-opening", _ => ""
             };
             MapQueryLimits? limits = index switch {
                 67 => new(MaxCandidatePatches: 0), 68 => new(MaxInspectedFaces: 0),
-                69 => new(MaxRecordReads: 0), 70 => new(MaxInspectedFaces: 3), _ => null,
+                69 => new(MaxRecordReads: 0), 70 => new(MaxInspectedFaces: 3),
+                >= 73 => new(MaxInspectedFaces: 4 + 2 * (index - 73)), _ => null,
             };
             var made = MapPreparedSpaceFixture.Make(seed, fault, limits);
             var view = made.View;
@@ -56,7 +58,7 @@ public sealed class MapSpaceObservationTraceTests
                 group.Tally((int)observed.Status);
             }
         }
-        groups.Add(group.Row("observer", seeds + 9));
+        groups.Add(group.Row("observer", seeds + 14));
         if (dump is not null) File.WriteAllLines(Path.Combine(dump, "observation.managed.tsv"), compared);
         Fixture("space-observation-scopes.tsv", scopeRows);
         Fixture("space-observation-cases.tsv", readable);

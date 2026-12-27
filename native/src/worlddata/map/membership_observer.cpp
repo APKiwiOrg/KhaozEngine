@@ -22,8 +22,8 @@ bool above(std::size_t value, std::int32_t limit) noexcept {
 membership_observer::membership_observer(const membership_prepared_view& scene)
     : scene_(scene), indexed_(scene.indexed_view()), work_(scene.parts(), scene.prisms().size()),
       portal_bands_(scene.portals().size()), patch_stamps_(scene.cells().patch_count()),
-      cell_stamps_(scene.cells().rows().size()), opening_stamps_(scene.openings().size()),
-      patch_faces_(scene.cells().patch_count()) {
+      cell_stamps_(scene.cells().rows().size()), recount_stamps_(scene.cells().rows().size()),
+      opening_stamps_(scene.openings().size()), patch_faces_(scene.cells().patch_count()) {
     auto horizontal_scope = indexed_.scope;
     horizontal_scope.min_y.reset();
     horizontal_scope.max_y.reset();
@@ -96,6 +96,7 @@ void membership_observer::reset() {
     if (++generation_ == static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
         std::ranges::fill(patch_stamps_, 0);
         std::ranges::fill(cell_stamps_, 0);
+        std::ranges::fill(recount_stamps_, 0);
         std::ranges::fill(opening_stamps_, 0);
         generation_ = 1;
     }
@@ -178,7 +179,7 @@ bool membership_observer::add_chain(const membership_portal_segment& part) {
 
 void membership_observer::add_bound(const membership_bound_plan& bound) {
     if (bound.cell != no_membership_cell && !bound.legacy)
-        demands_.push_back({bound.cell, bound.opening});
+        demands_.push_back({bound.cell, bound.opening, bound.counts_again});
 }
 
 bool membership_observer::charge_faces() noexcept {
@@ -194,6 +195,10 @@ bool membership_observer::charge_faces() noexcept {
             physical_stamp = generation_;
             faces += cell.physical_faces;
             patch_faces_[patch] += cell.physical_faces;
+        }
+        if (entry.counts_again && recount_stamps_[entry.cell] != generation_) {
+            recount_stamps_[entry.cell] = generation_;
+            faces += cell.physical_faces;
         }
         if (entry.opening != no_membership_cell) {
             auto& opening_stamp = opening_stamps_[entry.opening];

@@ -18,6 +18,8 @@ struct membership_bound_plan {
     std::size_t opening = no_membership_cell;
     std::optional<space_legacy_tag> legacy;
     bool validates_patch = false;
+    /// The bound names an opening that is not its face, and the released count takes the cell's faces again.
+    bool counts_again = false;
 };
 
 struct membership_bound_table {

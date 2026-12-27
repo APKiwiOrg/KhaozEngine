@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Scene;
@@ -21,8 +22,13 @@ public sealed class MapSpacePreparationRefusalTests
         (int Seed, string Fault)[] cases = [
             (0, "incomplete"), (1, "present-opening"), (2, "missing-space"), (3, "missing-storey"),
             (6, "wrong-parent"), (9, "prism-precision"), (12, "pair-capacity"), (6, "null-instance"),
+            (1, "ceiling-unnamed-opening"),
         ];
         var rows = new List<string> { "case\tseed\tstatus\trefusal" };
+        // The real preparation names its source in the identity of each footprint. No asset is read.
+        using var documents = MapDocumentSource.FromDocument(new MapDocument());
+        var captured = MapSceneSource.Capture(documents,
+            MapAssetClosure.Load([], new MapDirectoryAssetSource(AppContext.BaseDirectory))).Source!;
         foreach (var (seed, fault) in cases)
         {
             var view = MapPreparedSpaceFixture.Make(seed, fault).View;
@@ -34,7 +40,7 @@ public sealed class MapSpacePreparationRefusalTests
                 [], [], [], view.Scope.Limits);
             var scope = new MapSceneScope(view.Scope, new(0, 0, 0, 0, 0, 0), MapSceneChannels.All);
             var witness = new MapSceneWitness("", "", "", [], [], [], [], fault != "incomplete", false);
-            var scene = new MapScopedScene(null!, scope, witness, product, view, null);
+            var scene = new MapScopedScene(captured, scope, witness, product, view, null);
             string status, refusal = "-";
             try
             {

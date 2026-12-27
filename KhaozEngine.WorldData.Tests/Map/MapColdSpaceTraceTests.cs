@@ -26,6 +26,7 @@ public sealed class MapColdSpaceTraceTests
             (6, "self-cross-room"), (2, "parent-cycle"), (2, "broken-parent"),
             (2, "child-cave"), (2, "chain-mid"), (2, "chain-height"), (2, "chain-top-height"),
             (2, "chain-edge-unsourced"), (2, "chain-authored-sourced"), (6, "null-instance"), (2, "outside-scope"),
+            (1, "ceiling-named-opening"), (1, "ceiling-unnamed-opening"),
         ];
         int cases = seeds + extra.Length;
         var groups = new List<string> { "group\tcount\titems\tkinds\tsha256" };

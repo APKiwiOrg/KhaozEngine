@@ -121,7 +121,10 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
              floor_key,
              footprint_slots_,
              {legacy ? map::bound_kind::legacy_exterior_v1 : map::bound_kind::support_floor, "floor", {}},
-             legacy    ? map::bound_ref{map::bound_kind::open_top, {}, {}}
+             legacy ? map::bound_ref{map::bound_kind::open_top, {}, {}}
+             : fault == "ceiling-named-opening"
+                 ? map::bound_ref{map::bound_kind::ceiling, "ceiling", ceiling_ref("opening")}
+             : fault == "ceiling-unnamed-opening" ? map::bound_ref{map::bound_kind::ceiling, {}, ceiling_ref("opening")}
              : opening ? map::bound_ref{map::bound_kind::horizontal_opening, {}, ceiling_ref("opening")}
                        : map::bound_ref{map::bound_kind::ceiling, "ceiling", {}}}},
     };

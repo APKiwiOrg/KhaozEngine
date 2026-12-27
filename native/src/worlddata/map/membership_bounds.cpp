@@ -43,6 +43,7 @@ membership_bound_plan classify_bound(const map_effective_view& view, const topol
     const bool lower = same_bound(footprint.lower, bound);
     membership_bound_plan plan;
     plan.cell = rank;
+    plan.counts_again = opening == nullptr && bound.opening.has_value();
     if (!lower && bound.kind == bound_kind::legacy_exterior_v1) {
         plan.status = membership_status::invalid;
         return plan;
@@ -121,6 +122,15 @@ build_bound(const map_effective_view& view, const topology_record& row, const bo
             return bad;
         if (bound.kind == bound_kind::horizontal_opening && opening == nullptr)
             return bad;
+        // Only an opening face may take its surface from the opening. A missing floor is classified below.
+        const bool lower = same_bound(footprint.lower, bound);
+        if (!bound.surface_id && bound.kind != bound_kind::horizontal_opening &&
+            !(lower ? floor_kind(bound.kind) : bound.kind == bound_kind::legacy_exterior_v1)) {
+            space_refusal reason{refusal_reason::schema_value_required};
+            reason.detail.record_id(row.id).field_path(lower ? "Lower.SurfaceId" : "Upper.SurfaceId");
+            reason.space_id = footprint.space.id;
+            return membership_prepare_failure{invalid, reason};
+        }
         auto plan = classify_bound(view, row, bound, opening, rank, cells.rows()[rank], openings);
         if (plan.status == membership_status::not_representable)
             return precision;

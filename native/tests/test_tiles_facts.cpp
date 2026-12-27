@@ -749,11 +749,11 @@ TEST_SUITE("tiles_facts") {
                 CAPTURE(region.rz);
                 const bool resident =
                     std::ranges::any_of(input.residents, [&](const auto& row) { return row.coord == region; });
-                const bool unloaded = std::ranges::any_of(
+                const bool listed = std::ranges::any_of(
                     sources, [&](const auto& row) { return row && region == region_coord{row->rx, row->rz}; });
-                const std::uint32_t known = resident   ? KHAOZ_TILES_RESIDENT
-                                            : unloaded ? KHAOZ_TILES_UNLOADED
-                                                       : KHAOZ_TILES_ABSENT;
+                const std::uint32_t known = resident ? KHAOZ_TILES_RESIDENT
+                                            : listed ? KHAOZ_TILES_UNLOADED
+                                                     : KHAOZ_TILES_ABSENT;
                 for (int repeat = 0; repeat < 2; ++repeat) {
                     CHECK(view.resident(region) == find_region(world.snapshot(), region));
                     CHECK(view.membership(region) == known);

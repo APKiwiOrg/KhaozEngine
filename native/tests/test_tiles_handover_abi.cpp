@@ -103,7 +103,7 @@ TEST_SUITE("tiles_handover_abi") {
         CHECK(document.writer().publish(*before));
         CHECK(measure_blocks() == blocks);
         const auto after = document.prepare(rows, 1);
-        CHECK(find_region(*after.snapshot, near_region)->planes.front().heights->at(0) == 41);
+        CHECK(required_row(find_region(*after.snapshot, near_region)->planes.front().heights).at(0) == 41);
     }
 
     TEST_CASE("HiddenBaseRefusalsNameTheNewestAndPreserveItForRetry") {
@@ -168,7 +168,7 @@ TEST_SUITE("tiles_handover_abi") {
             edit.add_loaded(amended, false);
         }
         const auto retried = document.prepare(edit, 2);
-        CHECK(find_region(*retried.snapshot, near_region)->planes.front().overlay->at(68) == 7);
+        CHECK(required_row(find_region(*retried.snapshot, near_region)->planes.front().overlay).at(68) == 7);
     }
 
     TEST_CASE("AValidMapDocumentAndAnExpiredDocumentHaveDistinctRefusals") {

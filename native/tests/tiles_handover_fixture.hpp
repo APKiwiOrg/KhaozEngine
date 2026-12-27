@@ -125,7 +125,8 @@ class handover_rows {
         if (!value)
             return {};
         const auto units = tiles::ordinal_key(tiles::text_ref(value));
-        REQUIRE(units);
+        if (!units)
+            throw tiles::invalid_manifest_row{};
         auto& stored = texts_.emplace_back(units->begin(), units->end());
         return {stored.data(), static_cast<std::uint32_t>(stored.size()), 1, {}};
     }

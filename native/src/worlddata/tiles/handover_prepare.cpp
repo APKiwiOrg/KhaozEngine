@@ -86,7 +86,7 @@ void stage_header(document& owner, const version& base, world_changes& changes) 
                        .draft<tile_block<manifest>>(tile_key(manifest_kind),
                                                     identity_changed ? edit : index_cause(changes.regions))
                        .value;
-    if (identity_changed) {
+    if (identity_changed && changes.header) {
         auto& incoming = *changes.header;
         header.format_version = incoming.format_version;
         header.id = std::move(incoming.id);

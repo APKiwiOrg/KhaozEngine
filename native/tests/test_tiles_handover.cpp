@@ -72,13 +72,16 @@ TEST_SUITE("tiles_handover") {
         auto near_stamps = generations_at(base, near_region);
         auto far_stamps = generations_at(base, far_region);
         auto binding = base.context.expected_binding;
+        struct changed_channels {
+            std::uint32_t nearby, distant;
+        };
         const auto step = [&](std::string_view name, const test::handover_rows& rows, std::uint32_t loaded,
-                              std::uint32_t near_changes, std::uint32_t far_changes, bool catalog_changes = false) {
+                              changed_channels channels_changed, bool catalog_changes = false) {
             CAPTURE(name);
             const auto next = document.prepare(rows, loaded);
             const auto next_near = generations_at(next, near_region), next_far = generations_at(next, far_region);
-            check_channels(near_stamps, next_near, near_changes);
-            check_channels(far_stamps, next_far, far_changes);
+            check_channels(near_stamps, next_near, channels_changed.nearby);
+            check_channels(far_stamps, next_far, channels_changed.distant);
             CHECK((next.context.expected_binding != binding) == catalog_changes);
             near_stamps = next_near;
             far_stamps = next_far;
@@ -91,54 +94,54 @@ TEST_SUITE("tiles_handover") {
             test::set_tile(near.planes.front().underlay, 13, 4);
             test::handover_rows tiles;
             tiles.add_loaded(near, false);
-            step("tile", tiles, 3, local, 0);
+            step("tile", tiles, 3, {local, 0});
             near.objects.push_back(test::stored_object("oak", {3, 2, 0}));
             ++input.header.next_object_id;
             test::handover_rows objects;
             objects.add_loaded(near, false);
             objects.set_header(input.header);
-            step("object and next id", objects, 3, local, 0);
+            step("object and next id", objects, 3, {local, 0});
             near.markers.push_back({std::string("gate"), 4, 2, 0, std::nullopt});
             test::handover_rows markers;
             markers.add_loaded(near, false);
-            step("marker", markers, 3, local, 0);
+            step("marker", markers, 3, {local, 0});
         }
         SUBCASE("Names, equal headers, foliage, clearance and catalog bindings") {
             input.header.display_name = std::string("new name");
             test::handover_rows metadata;
             metadata.set_header(input.header);
-            step("name", metadata, 3, 0, 0);
+            step("name", metadata, 3, {});
             const auto header = tile_part<manifest>(*document.writer().lease_newest(), manifest_kind);
-            step("equal header", metadata, 3, 0, 0);
+            step("equal header", metadata, 3, {});
             CHECK(tile_part<manifest>(*document.writer().lease_newest(), manifest_kind) == header);
             ++input.header.next_object_id;
             metadata.set_header(input.header);
-            step("next id alone", metadata, 3, 0, 0);
+            step("next id alone", metadata, 3, {});
             input.header.foliage_layers = {test::cover::grass_on()};
             input.header.foliage_action = block_action::replace;
             test::handover_rows foliage;
             foliage.set_parts(input);
-            step("foliage and equal catalog", foliage, 3, channels::cover_channels, channels::cover_channels);
+            step("foliage and equal catalog", foliage, 3, {channels::cover_channels, channels::cover_channels});
             input.header.clearance.emplace().mesh_root = std::string("mesh");
             input.header.clearance_action = block_action::replace;
             test::handover_rows clearance;
             clearance.set_parts(input);
-            step("clearance", clearance, 3, 0, 0);
+            step("clearance", clearance, 3, {});
             input.catalog->materials.front().name = std::string("other soil");
             test::handover_rows catalogs;
             catalogs.set_catalog(input.catalog);
-            step("different catalog", catalogs, 3, uses_catalog, uses_catalog, true);
+            step("different catalog", catalogs, 3, {uses_catalog, uses_catalog}, true);
         }
         SUBCASE("Unload, reload and removal") {
             test::handover_rows unload;
             unload.add_known({adjacent_region.rx, adjacent_region.rz, std::string("hash")}, KHAOZ_WORLDSTORE_RESIDENCY);
-            step("unload", unload, 2, local, 0);
+            step("unload", unload, 2, {local, 0});
             test::handover_rows load;
             load.add_loaded(input.residents.back(), true, KHAOZ_WORLDSTORE_RESIDENCY);
-            step("load", load, 3, local, 0);
+            step("load", load, 3, {local, 0});
             test::handover_rows remove;
             remove.add_state(adjacent_region, KHAOZ_TILES_REGION_GONE);
-            step("remove", remove, 2, local, 0);
+            step("remove", remove, 2, {local, 0});
         }
     }
 
@@ -154,6 +157,7 @@ TEST_SUITE("tiles_handover") {
         CHECK(ordered_members(moved) == std::vector{loaded(far_region), loaded(adjacent_region), loaded(near_region)});
         auto stays = document.prepare(move, 3);
         CHECK(ordered_members(stays) == ordered_members(moved));
+        CHECK(diff(*moved.snapshot, *stays.snapshot).empty());
         test::handover_rows depart;
         depart.add_known({adjacent_region.rx, adjacent_region.rz, std::string("hash")}, KHAOZ_WORLDSTORE_RESIDENCY);
         depart.add_state(far_region, KHAOZ_TILES_REGION_GONE);

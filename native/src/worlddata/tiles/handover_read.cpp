@@ -81,10 +81,9 @@ template <class Read> khaoz_status read_part(const khaoz_tiles_byte_view* view, 
     std::span<const std::uint8_t> bytes;
     if (const auto status = byte_view(view, bytes); status != KHAOZ_OK)
         return status;
+    const void* data = bytes.data();
     const std::string_view payload =
-        bytes.empty()
-            ? std::string_view{}
-            : std::string_view(static_cast<const char*>(static_cast<const void*>(bytes.data())), bytes.size());
+        bytes.empty() ? std::string_view{} : std::string_view(static_cast<const char*>(data), bytes.size());
     return read(payload) ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT;
 }
 
@@ -186,11 +185,11 @@ bool has_whole_layers(const region_block& body) noexcept {
     });
 }
 
-khaoz_status wrong_planes(region_coord coord, std::size_t actual, std::int32_t expected, refusal_detail& refusal) {
+khaoz_status wrong_planes(const region_block& body, std::int32_t expected, refusal_detail& refusal) {
     refusal.reason = KHAOZ_TILES_REASON_REGION_PLANE_COUNT_MISMATCH;
-    refusal.rx = coord.rx;
-    refusal.rz = coord.rz;
-    refusal.actual_plane_count = static_cast<std::int32_t>(actual);
+    refusal.rx = body.coord.rx;
+    refusal.rz = body.coord.rz;
+    refusal.actual_plane_count = static_cast<std::int32_t>(body.planes.size());
     refusal.expected_plane_count = expected;
     return KHAOZ_ERROR_INVALID_ARGUMENT;
 }
@@ -202,7 +201,7 @@ khaoz_status check_world(const version& base, const khaoz_tiles_handover& input,
     for (const auto& change : changes.regions) {
         if (change.body) {
             if (!std::cmp_equal(change.body->planes.size(), planes))
-                return wrong_planes(change.coord, change.body->planes.size(), planes, refusal);
+                return wrong_planes(*change.body, planes, refusal);
             if (change.body->planes.empty())
                 return KHAOZ_ERROR_INVALID_ARGUMENT;
         }
@@ -215,7 +214,7 @@ khaoz_status check_world(const version& base, const khaoz_tiles_handover& input,
             const region_coord coord{entry.key.x, entry.key.z};
             const auto* body = find_region(base, coord);
             if (body && !std::cmp_equal(body->planes.size(), planes))
-                return wrong_planes(coord, body->planes.size(), planes, refusal);
+                return wrong_planes(*body, planes, refusal);
         }
     }
     auto loaded_count = loaded.size();

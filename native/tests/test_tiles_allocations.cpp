@@ -426,7 +426,7 @@ TEST_CASE("EveryHandOverAllocationFailureKeepsTheHiddenBaseAndAllowsRetry" * doc
         REQUIRE(document.writer().publish(*base.snapshot));
         const auto retried = document.prepare(changed, 1);
         REQUIRE(find_region(*retried.snapshot, body.coord));
-        CHECK(find_region(*retried.snapshot, body.coord)->planes.front().overlay->at(0) == 9);
+        CHECK(required_row(find_region(*retried.snapshot, body.coord)->planes.front().overlay).at(0) == 9);
     }
     CHECK(failures > 1);
 }

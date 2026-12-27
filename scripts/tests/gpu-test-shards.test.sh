@@ -288,6 +288,43 @@ check "a diagnostic knows the last slice of the Windows plan" 'diagnostic=["rend
 check "a diagnostic refuses a shard that is not a Vulkan render slice" 1 "$(run diagnostic-scopes rest)"
 check "a diagnostic refuses a repeated shard" 1 "$(run diagnostic-scopes render-10,render-10)"
 
+check_comparison_renderers() {
+  rc=0
+  python3 -B - "$here" > "$OUTFILE" 2>&1 <<'PYTHON' || rc=$?
+import json
+from pathlib import Path
+import sys
+
+here = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(here))
+from packed_gpu_gate_workflows import EXECUTE, Call, Context, Dispatch
+
+root = here.parents[1]
+workflows = {path.name: path.read_text() for path in (root / ".github/workflows").glob("*.yml")}
+dispatch = Dispatch(workflows, root, {"cross-platform-gpu.yml/legs/pick": EXECUTE})
+for inputs in ({}, {"bake": True}, {"renderer": "both", "vulkanImplementation": "both", "metalImplementation": "both"}):
+    call = Call(dispatch, "cross-platform-gpu.yml", "workflow_dispatch", inputs)
+    suite = next(step for step in call.jobs["gpu-golden"]["steps"] if step.get("id") == "suite")
+    for row in call.matrices("gpu-golden"):
+        context = Context(call, "gpu-golden", row)
+        context.step = suite
+        comparison = row["provider"] in ("control", "candidate") and not row.get("nativeRenderer")
+        expected = "managed" if inputs.get("bake") or comparison else ""
+        assert context.value(suite["env"].get("KE_RENDERER", "")) == expected, row
+
+for provider in ("stock", "control", "candidate"):
+    row = {"provider": provider, "vulkanEvidence": provider != "stock"}
+    call = Call(dispatch, "gpu-vulkan-sync.yml", "workflow_call", {"matrix": json.dumps([row])})
+    context = Context(call, "sync", row)
+    suite = next(step for step in call.jobs["sync"]["steps"] if step.get("id") == "suite")
+    context.step = suite
+    expected = "" if provider == "stock" else "managed"
+    assert context.value(suite["env"].get("KE_RENDERER", "")) == expected, row
+PYTHON
+  echo "$rc"
+}
+check "provider comparisons draw managed, stock and native renderer suites keep the default" 0 "$(check_comparison_renderers)"
+
 echo "renderer filters"
 check "Vulkan comparison excludes driver fixtures and opt-in renderer rows" \
   '(Category!=Diagnostic)&VulkanFixture!=Required&NativeRendererGpu!=Required' \

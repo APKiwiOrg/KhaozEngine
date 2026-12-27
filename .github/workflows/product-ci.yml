@@ -1217,6 +1217,7 @@ jobs:
           KE_VULKAN_VALIDATION: sync
           VK_LAYER_PATH: ${{ env.SYNC_LAYER_PATH }}
           KE_UPDATE_GOLDENS: '0'
+          KE_RENDERER: managed
         run: |
           python3 -B native/scripts/ci_sync_validation_layer.py check
           render="$RUNNER_TEMP/gpu-render"

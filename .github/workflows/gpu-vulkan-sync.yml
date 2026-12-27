@@ -122,6 +122,7 @@ jobs:
           KE_VULKAN_TEST_PROVIDER: ${{ matrix.vulkanEvidence && matrix.provider || '' }}
           KE_VULKAN_SUITE_EVIDENCE: ${{ matrix.vulkanEvidence && format('{0}/TestResults/vulkan-observations', github.workspace) || '' }}
           KE_GPU_TESTS: '1'
+          KE_RENDERER: ${{ (matrix.provider == 'control' || matrix.provider == 'candidate') && 'managed' || '' }}
           KE_GRAPHICS_BACKEND: vulkan-native
           VULKAN_SUITE: ${{ matrix.vulkanEvidence && '1' || '' }}
           CPP_PROVIDER: ${{ matrix.provider != 'control' && '1' || '' }}

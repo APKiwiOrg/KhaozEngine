@@ -111,6 +111,8 @@ def host_receipts(directory, provider, qualification, rows, problems):
             problems.append("CONTROL_ONLY_HOST_INSTRUMENTED")
         if proof["provider"] != PROVIDERS[provider][0]:
             problems.append("PROVIDER_SUBSTITUTION")
+        if proof.get("renderer") != "managed":
+            problems.append("COMPARISON_RENDERER_MISMATCH")
         host_event = {"assembly": assembly, "pid": int(pid), "provider": proof["provider"]}
         if proof.get("validationSink") is not True or not recorded_event(
                 events, proof.get("validationEvent"), "host", host_event):

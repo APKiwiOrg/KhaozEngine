@@ -687,8 +687,9 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   a fault in many scenes shifts the rest along. The visible line has the number of scenes beyond 0.01 and the largest
   distance. None of this fails the run. Both sets of pictures are in the evidence. The run never writes a committed
   golden.
-- **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too. A native
-  case has no managed twin, so a red one is always a finding.
+- **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too.
+  Both runs draw with the managed renderer so the repeat measures the effect of changing the backend. A native-only
+  case is always a finding when it fails.
 - **Issue 2270.** The verdict names the result of `ShadowParity_FlagOnVsOff` by itself. Only the C++ providers show
   that fault, so a green repeat on the managed backend is no proof of a new one. The prepare job reads from the tested
   tree whether the skin upload is still inside the cascade shadow pass. If it is, a failure is expected and is that
@@ -752,8 +753,8 @@ The engine selects the app's renderer option first, then the case-insensitive `K
 then its default, `Native`. A device without a native GPU token takes the managed renderer. Golden bakes select
 `Managed` by name.
 
-The ordinary jobs set no `KE_RENDERER`, so the Linux Vulkan, Windows Vulkan and Metal suites draw with the native
-renderer. A Direct3D 11 device has no native token, so that leg is the one full suite of the managed renderer.
+The ordinary jobs on the stock provider leave `KE_RENDERER` unset, so Linux Vulkan, Windows Vulkan and Metal
+draw with the native renderer. Provider comparison jobs select the managed renderer on both sides. A Direct3D 11 device has no native token, so that leg is the one full suite of the managed renderer.
 Removing that backend needs a new home for the suite, or removes managed 3D with it.
 
 A test names the managed renderer only when it reads managed objects, is one arm of a paired row or tests the choice.
@@ -1274,7 +1275,9 @@ on `macos-26`. `control` is the Objective-C provider. The default `stock` is the
 golden bakes always run it. How much of the suite a trigger runs is in [Shards and tiers](#shards-and-tiers). The
 stock provider needs the verified library below in every shard, `projects-1` included.
 Each provider runs in its own test processes with `KE_GRAPHICS_BACKEND=metal-native` and the committed
-`metal-native` goldens. The control runs the full suite, including Cocoa and the MapEditor tooling shard.
+`metal-native` goldens. Control and candidate set `KE_RENDERER=managed` so they compare GPU providers. The
+receipt checks the value recorded by each test process. The control runs the full suite, including Cocoa and the
+MapEditor tooling shard.
 The candidate runs the Render and TileEdit comparison cases declared in
 `scripts/metal-suite-roster.json`.
 
@@ -1651,7 +1654,9 @@ the dispatch commit and tree.
 
 The routes each have their own run group and select full qualification. Vulkan uses the existing
 strict shards and sync subset. Each shard builds the managed suite once and launches the providers
-in separate processes on the same runner. Both providers must have clean validation, a complete
+in separate processes on the same runner. Both set `KE_RENDERER=managed` so qualification compares the GPU
+providers. The packed Windows Vulkan golden comparison uses the same renderer for both providers. Both providers
+must have clean validation, a complete
 discovery and TRX census and passing required rows. The rest shard also requires the provider probes
 and candidate contracts. Each case must match the control outcome, including the approved skip
 reason or the failure type and assertion details. The failure details include failing golden cells
@@ -2304,8 +2309,9 @@ asked for by name. Both write a comparison receipt, and `both` runs them side by
 [Windows Vulkan leg](#windows-vulkan-leg) runs both providers only when it is selected alone. In a larger
 selection `both` runs the candidate there.
 Comparisons pin the same lavapipe packages and adapter in both implementations.
-They run in separate processes against the `vulkan-native` goldens and each gets the strict
-shards and the sync subset. Every job on the C++ provider requires a verified Product CI native stage
+Control and candidate run in separate processes against the `vulkan-native` goldens. Both use
+`KE_RENDERER=managed` in the strict shards and sync subset so they compare GPU providers. The suite receipt
+checks the value recorded by each test process. Every job on the C++ provider requires a verified Product CI native stage
 for the committed native inputs, because a library built on the runner has no GPU domain. A bake takes only
 the stock provider, so the references are the ones a game's backend writes.
 

@@ -305,7 +305,7 @@ class ReceiptTests(unittest.TestCase):
                case_sink=True, device_free=False, case_class="MTLDebugDevice", diagnostic_recording="full",
                tier="push", recorded_fault=False, provider_diagnostics=True, recording_failed=False,
                outcome="Passed", contract=None, sample_mask=1, boundary=None, shared_device=False,
-               timestamps=None, skipped=()):
+               timestamps=None, skipped=(), renderer="managed"):
         provider_name, default_case_type, device_category = {
             "candidate": ("CppMetalProvider", "CppMetalDevice", "CppMetalDevice"),
             "control": ("MetalBackendProvider", "MetalGpuDevice", "MetalGpuDevice"),
@@ -327,7 +327,8 @@ class ReceiptTests(unittest.TestCase):
             discovery = results / "cases.jsonl"
             log = results / "suite-output.log"
             log.write_text("" if diagnostic_recording == "empty" else "Test run completed.\n")
-            host_proof = {"provider": provider_name, "validationSink": sink, "validationEvent": "host"}
+            host_proof = {"provider": provider_name, "validationSink": sink, "validationEvent": "host",
+                          "renderer": renderer}
             (observations / f"{self.assembly}-12.host.json").write_text(json.dumps(host_proof))
             if recording_failed is not None:
                 (observations / f"{self.assembly}-12.validation-status.json").write_text(
@@ -376,6 +377,13 @@ class ReceiptTests(unittest.TestCase):
                     "" if diagnostic_recording == "empty-recording" else
                     "".join(json.dumps(entry) + "\n" for entry in recorded))
             return receipt(provider, observations, results, discovery, tier, scope, None)
+
+    def test_comparison_receipts_require_the_process_to_select_managed(self):
+        for provider in ("control", "candidate"):
+            for renderer in (None, "native", "managed"):
+                with self.subTest(provider=provider, renderer=renderer):
+                    problems = self.replay("focused", [(self.live, "")], provider=provider, renderer=renderer)["problems"]
+                    self.assertEqual(renderer != "managed", "COMPARISON_RENDERER_MISMATCH" in problems)
 
     def test_control_only_shader_fixture_is_outside_candidate_receipts(self):
         self.assertIn("CONTROL_ONLY_CASE_ON_CANDIDATE", self.replay("focused", [(self.objective_c, "")])["problems"])

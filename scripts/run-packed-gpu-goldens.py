@@ -87,6 +87,7 @@ def windows(args):
     selection = tool("gpu-test-shards.py", "comparison-filter", selection).stdout.strip() + "&VulkanFixture!=Window"
     environment = {**process_env(WINDOWS_ENV), "KE_GRAPHICS_BACKEND": "vulkan-native", "KE_VULKAN_DEVICE": "llvmpipe",
                    "KE_VULKAN_REQUIRED": "1", "KE_VULKAN_VALIDATION": "strict", "KE_NATIVE_PHYSICS": "1",
+                   "KE_RENDERER": "managed",
                    "KE_VULKAN_GOLDEN_REFERENCE": str(args.reference.resolve() / "grids")}
     problems = []
     for provider in ("control", "candidate"):

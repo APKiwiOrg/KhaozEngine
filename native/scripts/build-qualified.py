@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from native_build_recipe import read_recipe, worldmath_llvm_identity
+from native_build_recipe import needs_pinned_llvm, read_recipe, worldmath_llvm_identity
 from native_build_tools import install_worldmath_llvm
 from native_isa import audit_target_flags
 from native_source import NATIVE, committed_files, export_snapshot, source_identity, verify_contents
@@ -28,7 +28,7 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
                  "-DCMAKE_SUPPRESS_REGENERATION=ON"]
     if ninja is not None:
         configure.append(f"-DCMAKE_MAKE_PROGRAM:FILEPATH={ninja.as_posix()}")
-    worldmath_subbuild = rid == "win-x64" and "worlddata" in domains
+    worldmath_subbuild = needs_pinned_llvm(rid, domains)
     clang_cl = None
     if worldmath_subbuild:
         target = read_recipe(snapshot)["shipping"][rid]

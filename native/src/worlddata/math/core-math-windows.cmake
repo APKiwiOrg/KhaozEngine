@@ -2,7 +2,16 @@ if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
     message(FATAL_ERROR "The Windows CORE-MATH sub-build requires the Ninja generator")
 endif()
 
-find_program(KHAOZ_NATIVE_CORE_MATH_CLANG_CL NAMES clang-cl REQUIRED)
+find_program(KHAOZ_NATIVE_CORE_MATH_CLANG_CL NAMES clang-cl)
+if(NOT KHAOZ_NATIVE_CORE_MATH_CLANG_CL)
+    set(core_math_recipe "${PROJECT_SOURCE_DIR}/ci/build-recipe.json")
+    file(READ "${core_math_recipe}" core_math_recipe_json)
+    string(JSON core_math_clang_version GET "${core_math_recipe_json}" shipping win-x64 build_tools clang-cl version)
+    message(FATAL_ERROR "The worlddata and render domains need clang-cl ${core_math_clang_version} for the correctly "
+        "rounded math of CORE-MATH, which cl does not compile. ${core_math_recipe} names the archive under "
+        "shipping.win-x64.build_tools.clang-cl. Unpack it and pass "
+        "-DKHAOZ_NATIVE_CORE_MATH_CLANG_CL=<unpacked archive>/bin/clang-cl.exe.")
+endif()
 if(NOT KHAOZ_NATIVE_CORE_MATH_BUILTINS)
     execute_process(
         COMMAND "${KHAOZ_NATIVE_CORE_MATH_CLANG_CL}" /clang:-print-resource-dir

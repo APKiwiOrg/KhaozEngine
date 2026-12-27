@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 from native_source import NATIVE, pack_source_identity
+from native_build_recipe import needs_pinned_llvm
 from native_notices import MissingVendorNotice, render_notices
 from native_stage import LIBRARIES, StageRefusal, validate, write_inventory
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_notice_inputs
@@ -307,28 +308,39 @@ target_link_libraries(khaoz_native_objects INTERFACE khaoz_core_math)
                     self.assertEqual(refusal.exception.identifiers, {"missing": missing_names, "extra": extra_names})
                     self.assertFalse(refused.exists())
 
-    def test_windows_worlddata_rejects_missing_or_mismatched_llvm_provenance(self):
-        with tempfile.TemporaryDirectory() as temp:
-            stage = Path(temp) / "stage"
-            entries = fixture(stage, domains=["worlddata"])
-            entry = entries["win-x64"]
-            for rid in entries.keys() - {"win-x64"}:
-                shutil.rmtree(stage / "lib" / rid)
-                shutil.rmtree(stage / "symbols" / rid)
-            recipe = json.loads((NATIVE / "ci/build-recipe.json").read_text(encoding="utf-8"))
-            llvm = recipe["shipping"]["win-x64"]["build_tools"]["clang-cl"]
-            write_inventory(stage, {"win-x64": entry})
-            validate(stage, ["worlddata"], {"win-x64"}, entry["source"])
-            for evidence in (None, {"version": "0.0.0", "archive_sha256": llvm["sha256"]},
-                             {"version": llvm["version"], "archive_sha256": "0" * 64}):
-                if evidence is None:
-                    entry["toolchain"].pop("worldmath_llvm", None)
-                else:
-                    entry["toolchain"]["worldmath_llvm"] = evidence
+    def test_windows_core_math_builds_reject_missing_or_mismatched_llvm_provenance(self):
+        recipe = json.loads((NATIVE / "ci/build-recipe.json").read_text(encoding="utf-8"))
+        llvm = recipe["shipping"]["win-x64"]["build_tools"]["clang-cl"]
+        for domains in (["worlddata"], ["gpu", "render"]):
+            with self.subTest(domains=domains), tempfile.TemporaryDirectory() as temp:
+                stage = Path(temp) / "stage"
+                entries = fixture(stage, domains=domains)
+                entry = entries["win-x64"]
+                for rid in entries.keys() - {"win-x64"}:
+                    shutil.rmtree(stage / "lib" / rid)
+                    shutil.rmtree(stage / "symbols" / rid)
                 write_inventory(stage, {"win-x64": entry})
-                with self.subTest(evidence=evidence), self.assertRaises(StageRefusal) as mismatch:
-                    validate(stage, ["worlddata"], {"win-x64"}, entry["source"])
-                self.assertEqual(mismatch.exception.reason, "KHAOZ_STAGE_BUILD_RECIPE")
+                validate(stage, domains, {"win-x64"}, entry["source"])
+                for evidence in (None, {"version": "0.0.0", "archive_sha256": llvm["sha256"]},
+                                 {"version": llvm["version"], "archive_sha256": "0" * 64}):
+                    if evidence is None:
+                        entry["toolchain"].pop("worldmath_llvm", None)
+                    else:
+                        entry["toolchain"]["worldmath_llvm"] = evidence
+                    write_inventory(stage, {"win-x64": entry})
+                    with self.subTest(evidence=evidence), self.assertRaises(StageRefusal) as mismatch:
+                        validate(stage, domains, {"win-x64"}, entry["source"])
+                    self.assertEqual(mismatch.exception.reason, "KHAOZ_STAGE_BUILD_RECIPE")
+
+    def test_only_windows_builds_that_link_core_math_need_the_pinned_llvm(self):
+        for rid, domains, needed in (
+            ("win-x64", ["gpu", "render"], True),
+            ("win-x64", ["worlddata"], True),
+            ("win-x64", ["gpu", "physics"], False),
+            ("linux-x64", ["gpu", "render", "worlddata"], False),
+        ):
+            with self.subTest(rid=rid, domains=domains):
+                self.assertEqual(needs_pinned_llvm(rid, domains), needed)
 
     def test_metal_header_input_requires_the_osx_arm64_notice(self):
         with tempfile.TemporaryDirectory() as temp:

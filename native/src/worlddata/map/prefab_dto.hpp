@@ -134,7 +134,8 @@ template <typename T> bool omit_dto_member(const T& value, omit_member omit) {
         return omit == omit_member::empty && value.empty();
     else if constexpr (std::is_integral_v<T>)
         return omit == omit_member::default_value && value == 0;
-    return false;
+    else
+        return false;
 }
 
 template <typename T> void write_dto(form_writer& out, const T& value) {

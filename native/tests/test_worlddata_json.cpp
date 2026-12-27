@@ -156,6 +156,63 @@ void check_lookup_rows(std::string_view group, duplicate_policy duplicates, name
     }));
 }
 
+void check_reader_modes() {
+    struct syntax_case {
+        std::string_view text;
+        bool jsonc;
+        bool strict;
+    };
+    constexpr syntax_case rows[] = {
+        {"/* lead */{}", true, false},
+        {"{}// tail\n", true, false},
+        {R"({/* before name */"x":0})", true, false},
+        {R"({"x"/* before colon */:0})", false, false},
+        {R"({"x":/* after colon */0})", true, false},
+        {R"({"x":0/* before comma */,"y":0})", true, false},
+        {R"({"x":0,/* after comma */"y":0})", true, false},
+        {R"({"x":0/* before close */})", true, false},
+        {"[/* before element */0]", true, false},
+        {"[0,/* between elements */1]", true, false},
+        {R"({"x":0,})", true, false},
+        {"[0,]", true, false},
+        {R"({"x":"a,]/*text*/"})", true, true},
+    };
+    const auto ignore = [](const khaoz::fp::FpScope&, node) {};
+    for (const auto& row : rows) {
+        CAPTURE(row.text);
+        CHECK(reader::read(row.text, ignore) == row.jsonc);
+        CHECK(reader::read(row.text, ignore, {.strict = true}) == row.strict);
+    }
+
+    constexpr std::size_t depth_rows[] = {16, 17, 64, 65};
+    for (const auto depth : depth_rows) {
+        const auto nested = std::string(depth, '[') + "0" + std::string(depth, ']');
+        CAPTURE(depth);
+        CHECK(reader::read(nested, ignore) == (depth <= 64));
+        CHECK(reader::read(nested, ignore, {.strict = true, .max_depth = 16}) == (depth <= 16));
+        CHECK(reader::read(nested, ignore, {.strict = true, .max_depth = 64}) == (depth <= 64));
+        CHECK(reader::read(nested, ignore, {.strict = true, .max_depth = 0}) == (depth <= 64));
+    }
+    CHECK_FALSE(reader::read("0", ignore, {.strict = true, .max_depth = 65}));
+}
+
+void check_wide_object() {
+    constexpr std::size_t members = 1'000'000;
+    std::string object = "{";
+    object.reserve(members * 6 + 1);
+    for (std::size_t index = 0; index < members; ++index)
+        object += "\"a\":0,";
+    object.back() = '}';
+    std::size_t visited = 0;
+    REQUIRE(reader::read(object,
+                         [&](const khaoz::fp::FpScope&, node root) {
+                             CHECK(root.size() == members);
+                             root.for_each_member([&](std::string_view, node) { ++visited; });
+                         },
+                         {.strict = true, .max_depth = 16}));
+    CHECK(visited == members);
+}
+
 void write_sample(writer& json) {
     json.begin_object();
     json.name("label<");
@@ -334,6 +391,8 @@ TEST_SUITE("worlddata_json") {
             CHECK_THROWS_AS(static_cast<void>(item.value.string()), invalid_text);
             CHECK(root.at(5).number_text() == "-0.25");
         }));
+        check_reader_modes();
+        check_wide_object();
     }
 
     TEST_CASE("JsonDocumentsRestoreTheCallerFloatingPointEnvironment") {

@@ -12,6 +12,13 @@ constexpr bool is_digit(char value) { return value >= '0' && value <= '9'; }
 
 } // namespace
 
+token_reader::token_reader(std::string_view text, read_options options) : text_(text), options_(options) {
+    if (options_.max_depth == 0)
+        options_.max_depth = default_json_depth;
+    if (options_.max_depth > objects_.size())
+        throw read_error{};
+}
+
 token token_reader::read() {
     skip_trivia();
     if (pos_ == text_.size()) {
@@ -37,6 +44,8 @@ token token_reader::read() {
     if (pos_ == text_.size())
         throw read_error{};
     const char next = text_[pos_];
+    if (options_.strict && one_of(next, "}]"))
+        throw read_error{};
     if (objects_[depth_ - 1])
         return next == '}' ? close(next) : name(next);
     return next == ']' ? close(next) : value(next);
@@ -48,8 +57,11 @@ void token_reader::skip_spaces() {
 }
 
 void token_reader::skip_trivia() {
-    for (skip_spaces(); pos_ < text_.size() && text_[pos_] == '/'; skip_spaces())
+    for (skip_spaces(); pos_ < text_.size() && text_[pos_] == '/'; skip_spaces()) {
+        if (options_.strict)
+            throw read_error{};
         skip_comment();
+    }
 }
 
 void token_reader::skip_comment() {
@@ -83,7 +95,7 @@ token token_reader::value(char marker) {
         return last_ = token::string;
     }
     if (marker == '{' || marker == '[') {
-        if (depth_ == objects_.size())
+        if (depth_ == options_.max_depth)
             throw read_error{};
         objects_[depth_++] = marker == '{';
         ++pos_;
@@ -204,7 +216,8 @@ void token_reader::number() {
         digits();
     }
     // A number inside a container must be followed by a delimiter, so the end of the input fails it there.
-    if (pos_ == text_.size() ? depth_ != 0 : !one_of(text_[pos_], ",}] \n\r\t/"))
+    const std::string_view delimiters = options_.strict ? ",}] \n\r\t" : ",}] \n\r\t/";
+    if (pos_ == text_.size() ? depth_ != 0 : !one_of(text_[pos_], delimiters))
         throw read_error{};
     value_ = text_.substr(start, pos_ - start);
 }

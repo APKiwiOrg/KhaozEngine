@@ -444,6 +444,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
             cleanupReached = true;
             throw cleanup;
         }) : new AppWindow(silk, device);
+        app.CloseRetry = new() { LimitMilliseconds = 0 };
         const int deviceFailure = 7;
         fixture.Fault(device, deviceFailure);
         fixture.RefuseRegistryDetach();

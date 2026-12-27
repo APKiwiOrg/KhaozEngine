@@ -485,15 +485,20 @@ and SDL throws `NativeWindowException` with reason `WindowPlatformFailureReason.
 When a Silk frame fails, `Run()` propagates the failure after the host callback returns so the owner
 thread can still dispose the window.
 
-When the backend supports a bounded close drain, disposal waits for submitted GPU commands before
-releasing resources. If the drain cannot confirm completion within the backend's budget, disposal
-attempts to hide the window, retains all resources, and throws the backend's close exception directly.
-Call `Dispose()` again on the same thread to retry the drain.
+The GPU can be a moment late when a window closes. macOS gives the last picture back only while the window's
+events are processed. If a close is inconclusive, disposal attempts to hide the window, processes the system's
+events and repeats the close for up to two seconds. On macOS that usually takes a few hundredths of a second. No
+input filter, frame or resize of the game runs in that time. A GPU that is ready at the first attempt costs no
+wait. A window whose constructor fails closes the same way.
 
-If the GPU later cannot confirm that presentation has finished, disposal also attempts to hide the window,
-retains its native handle and GPU context, and throws the backend's close exception. Exclusive fullscreen
-windows on Silk are minimized before hiding to release the display. Vulkan reports `VulkanResultException`
-with reason `VulkanResultRefusal.PresentationCloseInconclusive`.
+Two steps can be inconclusive. When the backend supports a bounded close drain, disposal waits for submitted GPU
+commands before releasing resources. After the managed teardown, the GPU close confirms that presentation has
+finished. When the time runs out, disposal throws the backend's close exception directly. After the drain it still
+holds all resources, after the GPU close the native window and the GPU context. Call `Dispose()` again on the same
+thread to try once more.
+
+Exclusive fullscreen windows on Silk are minimized before hiding to release the display. Vulkan reports
+`VulkanResultException` with reason `VulkanResultRefusal.PresentationCloseInconclusive`.
 
 After managed teardown, a retry resumes at GPU close or window destruction. Both Silk and SDL destroy
 the window once the backend releases it. The first saved drain or teardown error surfaces after window

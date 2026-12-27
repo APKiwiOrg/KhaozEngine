@@ -31789,8 +31789,8 @@ throw `MetalBackendCreationUnsupportedException` with `NativeLibraryUnavailable`
 `ExpectedAbi`, and `ActualAbi` when the asset reports an ABI.
 The C++ backend opens borrowed Cocoa windows through
 `GpuDeviceContext.CreateForWindow`. A busy or inconclusive close keeps the device and borrowed
-Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window and retains
-the context while GPU close remains pending. See the
+Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window, processes events and
+repeats the close for up to two seconds, and keeps the context if it still remains pending. See the
 [Cocoa ownership and resize contract](../KhaozEngine.Gpu.Metal/README.md#cocoa-host-ownership).
 `MetalEncoderRefusal` identifies a missing render descriptor, a missing recording or an encoder still open.
 `MetalBindRecordsRefusal` identifies a missing pipeline table, nil encoder or argument-space mismatch.

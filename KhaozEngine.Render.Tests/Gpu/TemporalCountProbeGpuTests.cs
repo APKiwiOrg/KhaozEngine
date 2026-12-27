@@ -34,6 +34,13 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
+        // The counts of a drained frame land at the next preparation.
+        static void Land(TemporalFixture fx)
+        {
+            fx.Scene.Begin();
+            fx.Scene.PrepareFrame(W, H);
+        }
+
         static TemporalFixture Fixture(Jump jump, SceneDebugView view = SceneDebugView.None,
             TemporalHistoryDetail detail = TemporalHistoryDetail.Display) => new(W, H, s =>
         {
@@ -54,7 +61,7 @@ namespace KhaozEngine.Tests.Gpu
             for (int n = 0; n < jump.JumpFrame; n++) fx.Frame(jump.Draw);
             fx.Scene.RequestTemporalCounts();
             fx.Frame(jump.Draw);
-            fx.Scene.CollectTemporalCountsForTests();
+            Land(fx);
             TemporalDiagnostics d = fx.Scene.LastTemporalDiagnostics;
             output.WriteLine($"reveal: disoccluded {d.DisoccludedPixels}, reactive {d.ReactivePixels}, "
                 + $"clipped {d.ClippedPixels}, frame {d.CountsFrameIndex}");
@@ -70,7 +77,7 @@ namespace KhaozEngine.Tests.Gpu
             for (int n = 0; n < 24; n++) fx.Frame(jump.Draw);
             fx.Scene.RequestTemporalCounts();
             fx.Frame(jump.Draw);
-            fx.Scene.CollectTemporalCountsForTests();
+            Land(fx);
             TemporalDiagnostics d = fx.Scene.LastTemporalDiagnostics;
             output.WriteLine($"still: disoccluded {d.DisoccludedPixels}, reactive {d.ReactivePixels}, "
                 + $"clipped {d.ClippedPixels}");
@@ -92,7 +99,7 @@ namespace KhaozEngine.Tests.Gpu
             for (int n = 0; n < jump.RecolourFrame; n++) fx.Frames(1, jump.Draw);
             fx.Scene.RequestTemporalCounts();
             fx.Frame(jump.Draw);
-            fx.Scene.CollectTemporalCountsForTests();
+            Land(fx);
             TemporalDiagnostics d = fx.Scene.LastTemporalDiagnostics;
             output.WriteLine($"recolour: disoccluded {d.DisoccludedPixels}, reactive {d.ReactivePixels}, "
                 + $"clipped {d.ClippedPixels} of {W * H - 3600} wall pixels");
@@ -128,7 +135,7 @@ namespace KhaozEngine.Tests.Gpu
             for (int n = 0; n < jump.JumpFrame; n++) fx.Frames(1, jump.Draw);
             fx.Scene.RequestTemporalCounts();
             byte[] view = fx.Frame(jump.Draw);
-            fx.Scene.CollectTemporalCountsForTests();
+            Land(fx);
 
             int red = 0;
             foreach ((int x, int y) in SamplePixels(W, H))

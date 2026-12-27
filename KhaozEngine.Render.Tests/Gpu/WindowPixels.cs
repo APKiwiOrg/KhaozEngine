@@ -8,12 +8,16 @@ namespace KhaozEngine.Tests.Gpu;
 /// <summary>One frame of a window or of a target in its format, with its pixels in RGBA order.</summary>
 internal readonly record struct WindowPixels(ulong Digest, int Width, int Height, byte[] Rgba)
 {
+    internal GpuPixelFormat? SourceFormat { get; init; }
+
     internal ReadOnlySpan<byte> At(int x, int y) => Rgba.AsSpan((y * Width + x) * 4, 4);
 
     /// <summary>Copies padded four byte rows out of a mapping and swaps the channels of a BGRA8 source.</summary>
     internal static byte[] Unpack(in MappedData map, uint width, uint height, uint pitch, GpuPixelFormat format)
     {
         int rowBytes = checked((int)width * 4);
+        if (height == 0 || pitch < rowBytes || (ulong)(height - 1) * pitch + (uint)rowBytes > map.SizeInBytes)
+            throw new ArgumentException("The mapped staging bytes do not cover the drawable.", nameof(map));
         var rgba = new byte[checked(rowBytes * (int)height)];
         for (int y = 0; y < height; y++)
             Marshal.Copy(checked(map.Data + (nint)(y * pitch)), rgba, y * rowBytes, rowBytes);

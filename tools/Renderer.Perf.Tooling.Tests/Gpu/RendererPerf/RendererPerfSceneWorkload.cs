@@ -18,7 +18,7 @@ internal sealed class RendererPerfSceneWorkload : IRendererPerfNativeWork
     internal readonly SpriteBatch? _ui;
     readonly Action<IGpuDevice, IGpuTexture>? _validate;
     bool _cold, _validated, _disposed;
-    long _frames;
+    long _frames, _managedFrames;
     int _firstIndex;
 
     internal RendererPerfSceneWorkload(IGpuDevice device, IRenderPassObserver observer, RendererPerfRecipeIdentity expected,
@@ -40,7 +40,7 @@ internal sealed class RendererPerfSceneWorkload : IRendererPerfNativeWork
             _texture = texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(RendererPerfRecipe.Width,
                 RendererPerfRecipe.Height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             Target = target = device.Factory.CreateFramebuffer(null, texture);
-            Scene = scene = new(device, target.Outputs);
+            Scene = scene = new(device, target.Outputs, renderer: RendererKind.Managed);
             _recipe.ResetBlock(scene);
             if (_recipe.UiScene is { } ui)
             {
@@ -81,6 +81,7 @@ internal sealed class RendererPerfSceneWorkload : IRendererPerfNativeWork
                 .Add("foliage.candidateInstances", Scene.LastFoliageStats.CandidateInstances);
             var facts = ImmutableDictionary<string, RendererPerfMetric>.Empty
                 .Add("recordedFrames", RendererPerfDriver.Value(_frames, "count", "production scene records, excludes cold preparation"))
+                .Add("renderer.managedFrames", RendererPerfDriver.Value(_managedFrames, "count", "records Scene3D.LastFrameRenderer reported as managed"))
                 .Add("validation.image", _validated ? RendererPerfDriver.Value(1, "count", "one cold output validation after the final batch")
                     : new(null, "count", "cold output validation", RendererPerfMetricStatus.NotExecuted, "The final batch has not completed."));
             return new(_identity, "public-engine-primitives/1", _recipe.Facts.SequenceSha256, expected, actual, facts);
@@ -126,6 +127,7 @@ internal sealed class RendererPerfSceneWorkload : IRendererPerfNativeWork
             finally { _observer.EndPass(commands, key); }
         }
         _frames++;
+        if (Scene.LastFrameRenderer == RendererKind.Managed) _managedFrames++;
         if (frameIndex < 0) return;
         if (Scene.DrawnSkinnedInstances != _recipe.Facts.ActorInstances || Scene.CulledSkinnedInstances != 0
             || !Scene.UseGpuSkinning || Scene.LastShadowPassDiagnostics.CascadeCount != _recipe.Facts.Schedule.DirectionalCascades)

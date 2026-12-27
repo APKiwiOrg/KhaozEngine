@@ -46,7 +46,7 @@ namespace KhaozEngine.Gpu.Internal
     internal sealed class GpuRetireBarrier : IRetireBarrier
     {
         readonly IGpuDevice _gd;
-        readonly IGpuCommandList _cl;
+        IGpuCommandList? _cl;
         // Signaled fences handed back by the pool. Reset and reused, so a streaming session allocates a couple of
         // device fences total rather than one per drained frame.
         readonly Stack<IGpuFence> _free;
@@ -56,10 +56,10 @@ namespace KhaozEngine.Gpu.Internal
         /// completion (see <see cref="GpuCapabilities.SupportsCompletionFences"/>). Null is the whole fallback
         /// mechanism: the pool takes it and keeps draining on a frame count, which is the behaviour every backend
         /// had before fences existed here.</summary>
-        public static IRetireBarrier? TryCreate(IGpuDevice gd, int maxSealedBatches)
-            => gd.Capabilities.SupportsCompletionFences ? new GpuRetireBarrier(gd, maxSealedBatches) : null;
+        public static IRetireBarrier? TryCreate(IGpuDevice gd, int maxSealedBatches, bool deferCommandList)
+            => gd.Capabilities.SupportsCompletionFences ? new GpuRetireBarrier(gd, maxSealedBatches, deferCommandList) : null;
 
-        GpuRetireBarrier(IGpuDevice gd, int maxSealedBatches)
+        GpuRetireBarrier(IGpuDevice gd, int maxSealedBatches, bool deferCommandList)
         {
             _gd = gd;
             int supportedCap = GpuRetireQueue.DefaultMaxSealedBatches
@@ -88,11 +88,12 @@ namespace KhaozEngine.Gpu.Internal
             // KE_D3D11_RECORD=immediate the hazard is exactly as described above and the barrier is exactly as
             // unsafe as it was on the incumbent, which is one of the reasons that driver is an A/B lever rather
             // than a supported configuration (decision M1, spec section 10.3).
-            _cl = gd.Factory.CreateCommandList();
+            if (!deferCommandList) _cl = gd.Factory.CreateCommandList();
         }
 
         public IGpuFence? Submit()
         {
+            var commands = _cl ??= _gd.Factory.CreateCommandList();
             IGpuFence fence;
             if (_free.Count > 0) { fence = _free.Pop(); fence.Reset(); }
             else
@@ -108,8 +109,8 @@ namespace KhaozEngine.Gpu.Internal
                 // The body is deliberately empty: the submission itself is the marker, not anything recorded into
                 // it (see the class note). Opened through the seam's register so a barrier fired from inside an
                 // open recording refuses by name rather than resetting that recording's device state (#424).
-                using (GpuRecording.Open(_gd, _cl, "GpuRetireBarrier.Submit")) { }
-                _gd.Submit(_cl, fence);
+                using (GpuRecording.Open(_gd, commands, "GpuRetireBarrier.Submit")) { }
+                _gd.Submit(commands, fence);
             }
             catch
             {
@@ -128,7 +129,7 @@ namespace KhaozEngine.Gpu.Internal
         public void Dispose()
         {
             while (_free.Count > 0) _free.Pop().Dispose();
-            _cl.Dispose();
+            _cl?.Dispose();
         }
     }
 }

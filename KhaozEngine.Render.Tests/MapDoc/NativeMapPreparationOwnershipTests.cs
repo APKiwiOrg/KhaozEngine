@@ -24,10 +24,10 @@ public sealed class NativeMapPreparationOwnershipTests
         Assert.Equal(0, cache.Count);
         Assert.True(samples > held);
         // Both accepted groups still own their columns. Only the three-slot cache index retires here.
-        // Cache controls 248, two array headers 48, three 32-byte entries and three 4-byte buckets.
-        Assert.Equal(before - 404, residency.Lifetime.CpuBytes);
+        // Cache controls 256, two array headers 48, three 32-byte entries and three 4-byte buckets.
+        Assert.Equal(before - 412, residency.Lifetime.CpuBytes);
         reader.Dispose(); reader.Dispose();
-        Assert.Equal(before - 404, residency.Lifetime.CpuBytes);
+        Assert.Equal(before - 412, residency.Lifetime.CpuBytes);
     }
 
     [Fact]
@@ -51,14 +51,8 @@ public sealed class NativeMapPreparationOwnershipTests
             residency.CurrentTransition.Findings.FirstOrDefault());
         ResidencyFixture.Complete(residency, scheduler);
         var plan = residency.AcceptedPlans.Single();
-        long source = state.Source.Data.CaptureWork.RetainedBytes + state.Extents.MetadataBytes +
-            state.Closure.CapturedResources.Sum(r => (long)r.ByteLength);
-        long samples = MapFoliageRenderCache.For(plan.FoliageContext).RetainedBytes;
-        long receipts = plan.PreparationOwnership!.Bytes + plan.Scene.PreparationOwnership!.Bytes +
-            plan.FoliageContext.PreparationOwnership!.Bytes + samples;
         long uploads = plan.Resources.Sum(r => device.MeasureUpload(r).PeakCpuBytes);
-        long recording = 512L + 512L * plan.Resources.Count;
-        Assert.Equal(source + residency.AssetCache.RetainedBytes + receipts + uploads + recording, residency.Lifetime.CpuBytes);
+        Assert.Equal(MapRenderInventoryAudit.ResidentBytes(residency, [state], residency.AcceptedPlans, uploads), residency.Lifetime.CpuBytes);
         residency.Dispose();
         Assert.Equal(0, residency.Lifetime.CpuBytes);
     }

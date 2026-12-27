@@ -56,7 +56,7 @@ def managed_projects(root, job=None):
     return [project for project, label in projects.items() if job in (None, label)]
 
 
-def run_managed_tests(projects, library, fixtures=None, *, job="build", windows=sys.platform == "win32"):
+def run_managed_tests(projects, library, fixtures=None, *, job="build", windows=sys.platform == "win32", kept=None):
     if job == "physics" and (projects.count(TILE_PHYSICS_PROJECT) != 1
                              or REQUIRED_SUITES.get(TILE_PHYSICS_PROJECT) != "managed-tileworld-physics"):
         raise ValueError("The physics job requires the registered tile physics project and suite")
@@ -80,7 +80,7 @@ def run_managed_tests(projects, library, fixtures=None, *, job="build", windows=
         properties.append(f"-p:KhaozNativeFixturePath={fixtures.resolve()}")
     with tempfile.TemporaryDirectory(prefix="ke-native-managed-") as directory:
         for index, project in enumerate(projects):
-            results = Path(directory) / str(index)
+            results = (kept / job if kept else Path(directory)) / str(index)
             selected = WINDOWS_RENDER_FILTER if windows and project == RENDER_PROJECT else NATIVE_FILTER
             subprocess.run(
                 ["dotnet", "test", project, "-c", "Release", "--filter", selected,
@@ -102,13 +102,14 @@ def main():
     parser.add_argument("library", type=Path)
     parser.add_argument("fixtures", type=Path, nargs="?")
     parser.add_argument("--job", choices=JOBS, default="build")
+    parser.add_argument("--results", type=Path, help="Keep the TRX files in this folder")
     args = parser.parse_args()
 
     try:
         projects = managed_projects(ROOT, args.job)
         if projects:
             (ROOT / "local-feed").mkdir(exist_ok=True)
-        run_managed_tests(projects, args.library, args.fixtures, job=args.job)
+        run_managed_tests(projects, args.library, args.fixtures, job=args.job, kept=args.results)
     except (OSError, subprocess.CalledProcessError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Managed native tests refused: {error}\n")
 

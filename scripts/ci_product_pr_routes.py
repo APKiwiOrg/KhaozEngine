@@ -35,6 +35,7 @@ FULL_PR_NON_TEST_SKIPS = (
     'GPU / desktop-packed',
 )
 UNSHARDED_SUITE_SKIP = 'GPU / ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }} / full suite'
+NATIVE_RENDERER_RECEIPT_SKIP = 'GPU / ${{ matrix.os }} / ${{ matrix.backend }}-native-renderer / receipt'
 
 
 def desktop_packed_window_matrix():
@@ -43,7 +44,12 @@ def desktop_packed_window_matrix():
 
 
 def full_non_test_skips(event):
-    return FULL_PR_NON_TEST_SKIPS if event == 'merge_group' else (*FULL_PR_NON_TEST_SKIPS, UNSHARDED_SUITE_SKIP)
+    skips = FULL_PR_NON_TEST_SKIPS
+    if event != 'merge_group':
+        skips += (UNSHARDED_SUITE_SKIP,)
+    if event in ('pull_request', 'merge_group', 'push'):
+        skips += (NATIVE_RENDERER_RECEIPT_SKIP,)
+    return skips
 
 
 def full_pr_verdict(full, event, labels):

@@ -17,7 +17,36 @@
     "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.ANativeSceneInAWindowMatchesTheManagedOne",
     "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AGameWithoutASystemWindowDrawsNativeLikeManaged",
     "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AGameInAVisibleWindowDrawsNativeLikeManaged",
-    "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow"
+    "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowOfALostDeviceReportsOnlyItsCleanupFailure",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowRetainsTheHostUntilNativeCloseFinishes",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CandidateConfiguresBothDrawablePoolDepthsAndVsyncModes",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CloseDrainCanRetryAWindowedDevice",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CountersFollowTheFramesAndTheDeferredWrites",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.DeviceLossIsQuietAndSaysWhyOnce",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.FirstWriteAcquiresAndPresentKeepsTheBorrowedFramebuffer",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.HeadlessCloseDrainCanRetry",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PresentReceiptsFollowTheLastWriterAndRejectAnEarlierFrame",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.ResizeAndVsyncCoalesceAfterThePreviousPresentIsScheduled",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SplitAndUnsplitDrawableBytesAgreeWithTheSharedRingProtected",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.VsyncReenableAppliesAtTheOwnerBoundary",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.WindowedDeviceLossIsQuietAndLetsTheWindowClose",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.WorkerDisposeCannotWithdrawTheOwnersWindow",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateCopiesThePresentedFrame",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateObservesRecycledDrawableUsageAcrossCaptureRequests",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateRejectsThePreviousRecordingWhenTheNextDrawableIsCopyable",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateRetainsAnUnpresentedCaptureThroughClose",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceAllowsOffscreenRecordingWithoutAnArm",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceConsumesAnArmSetDuringPresent",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceRejectsAMalformedArmBeforePresent",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceStartsAndStopsAfterPresent"
+  ],
+  "window_capture": [
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceAdmitsAWorkerBufferAfterCaptureStarts",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceConsumesAnArmSetDuringPresent",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceDefersAnArmWhileAnEncodedBufferIsUnsubmitted",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceIncludesTheSplitRecordingBegunDuringPresent",
+    "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceStartsAndStopsAfterPresent"
   ],
   "candidate_prefixes": [
     "KhaozEngine.Tests.Gpu.TemporalDetailExactCostGpuTests.",
@@ -889,6 +918,12 @@
     "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.AFragmentOnlySecondUniformBufferAtSetOneIsRead",
     "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.ASecondUniformBufferReadByTheFragmentStageAloneIsRead"
   ],
+  "timestamp_cases": {
+    "KhaozEngine.Render.Tests": [
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipRefusalsNameTheirContextAndOwners",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted"
+    ]
+  },
   "device_free_cases": {
     "KhaozEngine.Render.Tests": [
       "KhaozEngine.Tests.Gpu.CoverageGpuArithmeticTests.Inventory_words_and_precise_lowering_are_pinned",

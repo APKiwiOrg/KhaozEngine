@@ -31,10 +31,14 @@ internal static class PairedPointLightUploads
     }
 
     /// <summary>Compares the lights, the image of the water bodies and the words by which a fragment finds its cluster.</summary>
-    internal static void CompareWithWater(Scene3D managed, Scene3D native, RecordingGpuCommandList recording)
+    internal static void CompareWithWater(Scene3D managed, Scene3D native, RecordingGpuCommandList recording) =>
+        CompareWithWater(managed, native, recording, comparePreparedLights: true);
+
+    internal static void CompareWithWater(Scene3D managed, Scene3D native, RecordingGpuCommandList recording,
+        bool comparePreparedLights)
     {
         CompareImage(managed, native, recording, KHAOZ_RENDER_IMAGE_WATER_VOLUMES);
-        Compare(managed, native, recording);
+        Compare(managed, native, recording, comparePreparedLights);
     }
 
     static byte[] ReadUpload(Scene3D managed, RecordingGpuCommandList recording, khaoz_render_image_kind kind)

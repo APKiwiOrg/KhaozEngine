@@ -1022,7 +1022,7 @@ unloads regions outside the ring and settles newly visible materialised regions 
 Selected prop-layer builds settle too, so their ordinary frame apply budget cannot leave capture gaps.
 The roof observer follows the target on plane 0 unless a fixed `observer` was supplied.
 Keep the document and catalogs unchanged during capture. Camera poses must be finite and distinct.
-Without `cameraFrame`, the initial pose is fixed and `configureScene` can still replace the camera.
+Without `cameraFrame`, the initial pose is fixed and `configureScene` can still replace the camera. Use `CapturePerspectiveSequenceWithGpuTime` for per-frame GPU execution time when available.
 
 ## Tests and goldens
 

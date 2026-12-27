@@ -7,13 +7,17 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import struct
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
 
+from vulkan_crash_stack import STACK_SECONDS, capture
 from vulkan_hardware_host import KEEP_DRIVER, environment, launch, test_command
-from vulkan_hardware_plan import ADAPTERS, COMPLETE, FENCE, HARDWARE, IDLE, ROUTES, STAGES, WATCHED, windows
+from vulkan_hardware_plan import (ADAPTERS, CACHE_STARTS, COMPLETE, DRIVER_MISSING, FENCE, HARDWARE, IDLE, LAYER_MISSING,
+                                  NAMED, ROUTES, TRACE, TRACED, WATCHED, windows)
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/probes/window-system"))
@@ -30,8 +34,13 @@ GRACE_SECONDS = 40
 # How far the repeat of red tests may go past the clock that ends the other stages.
 RECHECK_SECONDS = 180
 RELOAD_SECONDS = 60
-# Software gets through a fraction of a long run, and each of its processes still has to finish a test.
+# Software gets through a fraction of these long runs, and each of its processes still has to finish a test.
 SOFTWARE_SECONDS = 90
+# A case with a process of its own that hangs may take the first of these. A native one that has less than the second left
+# is not started.
+CASE_SECONDS, SHORTEST_CASE = 60, 15
+# The first crash may also have to install the debugger. After it a stack takes about a second.
+LATER_STACK_SECONDS = 15
 # What the stages before the window leave it. A window or a loader query that hangs may not take more than its share.
 WINDOW_RESERVE, WINDOW_SLACK, WINDOW_SECONDS, QUERY_SECONDS = 180, 20, 45, 5
 
@@ -53,6 +62,7 @@ class Session:
         self.bundle = bundle
         self.path = bundle.evidence / "session.json"
         self.state = json.loads(self.path.read_text(encoding="utf-8")) if self.path.is_file() else None
+        self.stack_seconds = STACK_SECONDS
 
     def save(self):
         write(self.path, self.state)
@@ -80,6 +90,7 @@ def begin(bundle, kind, minutes, since=None, fences=False):
             raise ValueError(f"{image} is not the qualified native library")
     if bundle.windows:
         register_layer(bundle.layer)
+    shutil.rmtree(bundle.pipelines, ignore_errors=True)
     began = since or time.time()
     routes = ROUTES[kind, bundle.facts["system"]]
     session.state = {"kind": kind, "began": began, "deadline": began + minutes * 60, "stopped": None, "adapter": None,
@@ -149,7 +160,11 @@ def seen_devices(observations, kind):
     problems = {problem for device in devices for problem in adapter_problems(device, kind)}
     if any(map(lost_driver, traces)):
         problems.add("DRIVER_LOST")
+    # The test host opens the devices. What the driver refused did not start anything.
+    seeds = max(([row["seed"] for row in trace if row["kind"] == "pipeline_cache" and row["result"] == 0]
+                 for trace in traces), key=len, default=[])
     return ({"adapters": [json.loads(row) for row in sorted(adapters)], "devices_opened": len(devices),
+             "cache_bytes": {"first": seeds[0], "last": seeds[-1]} if seeds else None,
              "most_instances": max((sum(row["kind"] == "instance" for row in trace) for trace in traces), default=0)},
             problems)
 
@@ -192,7 +207,15 @@ def outcomes(bundle, run, folder):
             "passed": sorted(row["test"] for row in rows if row["outcome"] == "Passed") if not inventory else [],
             "not_run": [case[2] for case in census["missing"]], "failed": failed, "skipped": skipped,
             "unfinished": sorted({case[1] for case in census["missing"]}),
+            "named": named(rows, census["missing"]),
             "watched": {name: row["outcome"] for name in WATCHED for row in rows if row["method"].endswith(f".{name}")}}
+
+
+def named(rows, missing):
+    """The results of the contract tests that the verdict names, counted for each."""
+    results = [(row["method"], row["outcome"]) for row in rows] + [(case[1], "NotRun") for case in missing]
+    counts = {name: Counter(outcome for method, outcome in results if method.endswith(f".{name}")) for name in NAMED}
+    return {name: dict(found) for name, found in counts.items() if found}
 
 
 def unrecorded(bundle, run):
@@ -200,7 +223,8 @@ def unrecorded(bundle, run):
     if run.golden != "compare" or run.stage != "goldens":
         return []
     reference = bundle.evidence / run.stage / run.name.replace("compare", "reference") / "run.json"
-    return json.loads(reference.read_text(encoding="utf-8"))["unfinished"]
+    late = json.loads(reference.read_text(encoding="utf-8"))["unfinished"]
+    return late + [method.removesuffix(TRACED) + TRACE for method in late if method.endswith(f".{TRACED}")]
 
 
 def interrupted(folder):
@@ -216,7 +240,7 @@ def broke_off(ending, failed, log):
     return aborted or ending.code not in (0, int(bool(failed)))
 
 
-def run_tests(session, run, seconds=None):
+def run_tests(session, run, seconds=None, extra=()):
     bundle = session.bundle
     folder = bundle.evidence / run.stage / run.name
     folder.mkdir(parents=True)
@@ -235,15 +259,25 @@ def run_tests(session, run, seconds=None):
         record.update(outcomes(bundle, run, folder))
     else:
         started = time.monotonic()
-        env = environment(bundle, run, session.kind, folder, validation=bool(record["validation"]))
-        ending = launch(test_command(bundle, run, folder, seconds), env, folder / "run.log", seconds + GRACE_SECONDS,
-                        show=RESULT_LINE.match)
-        elapsed = time.monotonic() - started
+        env = {**environment(bundle, run, session.kind, folder, validation=bool(record["validation"])), **dict(extra)}
+        command, limit = test_command(bundle, run, folder, seconds), seconds + GRACE_SECONDS
+        if run.dumps:
+            taken = capture(command, env, folder, limit, session.stack_seconds, show=RESULT_LINE.match)
+            ending, elapsed = taken["ending"], taken["seconds"]
+            record["stacks"] = {key: taken[key] for key in ("driver_kept", "crashes", "unread", "error") if key in taken}
+            if taken["crashes"]:
+                session.stack_seconds = LATER_STACK_SECONDS
+        else:
+            ending = launch(command, env, folder / "run.log", limit, show=RESULT_LINE.match)
+            elapsed = time.monotonic() - started
         record.update(outcomes(bundle, run, folder))
         ended = ending.how
         if ended == "finished" and (set(record["unfinished"]) - set(without)
                                     or broke_off(ending, record["failed"], folder / "run.log")):
             ended = "limit" if elapsed >= seconds else "crashed"
+        if record.get("stacks", {}).get("crashes") and ended == "finished":
+            # The console reports no crash of a host that has sent its last result.
+            ended = "crashed"
         record.update(ended=ended, exit=ending.code, seconds=round(elapsed, 1), peak_mb=ending.peak_mb,
                       free_mb=ending.free_mb, running=[] if ended == "finished" else interrupted(folder))
     # The fixture tests replace the loader with their own, so nothing reports the adapter they open.
@@ -258,12 +292,29 @@ def run_tests(session, run, seconds=None):
     return record
 
 
+def driver_model():
+    """What Windows runs the GPU with: WDDM for graphics, TCC for computing alone, or nothing if no driver answers."""
+    try:
+        model = subprocess.run(["nvidia-smi", "--query-gpu=driver_model.current", "--format=csv,noheader"],
+                               capture_output=True, text=True, timeout=30, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"::warning::The driver model is unknown: {error}", flush=True)
+        return ""
+    print(f"Driver model: {model}", flush=True)
+    return model
+
+
 def adapter(session, run):
     """Name the adapter the C++ provider opened. Nothing else runs on a machine that fails here."""
+    model = driver_model() if session.bundle.windows and session.kind == HARDWARE else "WDDM"
+    if "TCC" in model:
+        session.stop(f"{DRIVER_MISSING}, Windows still has the one for computing alone")
+        return None
     record = run_tests(session, run)
     session.state["validation"] = record["outcomes"].get("Passed") == 1
     if not session.state["validation"]:
-        print("::warning::The device did not open under the validation layer. Trying once without the layer", flush=True)
+        print("::warning::The device did not open under the validation layer. Trying once without it, to name the cause",
+              flush=True)
         record = run_tests(session, replace(run, name="report-unvalidated", validation=""))
     for seen in record.get("adapters", []):
         session.state["adapter"] = seen
@@ -271,8 +322,14 @@ def adapter(session, run):
               f"driver {seen['driver_name']} {seen['driver_info']}, opened by the C++ provider, "
               f"validation layer {'on' if session.state['validation'] else 'unavailable'}", flush=True)
     session.save()
-    if record.get("problems") or record["outcomes"].get("Passed") != 1:
+    failed = record.get("problems") or record["outcomes"].get("Passed") != 1
+    if failed and not model:
+        # No good machine is given back over a tool, so the device had to decide.
+        session.stop(f"{DRIVER_MISSING}, nothing answers for the GPU and no device opened")
+    elif failed:
         session.stop(f"no {session.kind} adapter: {', '.join(record.get('problems') or ['DEVICE_REPORT_FAILED'])}")
+    elif not session.state["validation"]:
+        session.stop(f"{LAYER_MISSING}, the device opens only without it, see adapter/report/run.log")
     elif not session.bundle.windows and (problem := reload_problem(count_reloads(session, run))):
         session.stop(f"{run.stage}/{run.name}: {problem}")
     elif session.kind != HARDWARE:
@@ -287,8 +344,8 @@ def count_reloads(session, run):
     driver = kept["VK_DRIVER_FILES"]
     kept.update(VK_LOADER_DEBUG="error,warn,info,driver")
     if session.kind != HARDWARE:
-        # lavapipe never leaves a process, because glibc keeps a library with unique C++ symbols. Mesa's virtio driver
-        # finds no device here and leaves with every instance.
+        # The lavapipe of Ubuntu 24.04 never leaves a process, because glibc keeps a library with unique C++ symbols.
+        # Mesa's virtio driver finds no device here and leaves with every instance.
         others = sorted(map(str, Path(driver).parent.glob("virtio_icd*.json")))
         kept["VK_DRIVER_FILES"] = os.pathsep.join([driver, *others])
     for name, env in (("kept", kept), ("unloading", {key: value for key, value in kept.items() if key != KEEP_DRIVER})):
@@ -311,12 +368,101 @@ def reload_problem(seen):
     return None if held else f"DRIVER_NOT_KEPT {kept}"
 
 
-def run_native(session, run):
+def fnv1a(data):
+    """The hash that vulkan-suite-loader.cpp records of the bytes a cache starts with."""
+    value = 0xCBF29CE484222325
+    for byte in data:
+        value = (value ^ byte) * 0x100000001B3 & 0xFFFFFFFFFFFFFFFF
+    return f"{value:016x}"
+
+
+def saved_cache(folder):
+    """What one start left in the cache folder, read from the header that Vulkan prescribes."""
+    files = list(folder.iterdir())
+    data = files[0].read_bytes() if len(files) == 1 else b""
+    if len(data) < 16:
+        return {"files": len(files), "bytes": len(data), "header": None, "vendor": None, "hash": None}
+    header, version, vendor, _ = struct.unpack_from("<4I", data)
+    return {"files": 1, "bytes": len(data), "header": [header, version], "vendor": vendor, "hash": fnv1a(data)}
+
+
+def cache_failures(start, before, kind):
+    vendor = ADAPTERS[kind].vendor
+    failures = [] if start["passed"] else ["the test did not pass"]
+    if start["ended"] != "finished":
+        # A process can die after the result of its test is written.
+        failures.append(f"the process ended {start['ended']}")
+    if start["header"] != [32, 1] or start["vendor"] != vendor:
+        failures.append(f"no cache of this driver: {start['files']} files, header {start['header']}, vendor {start['vendor']}")
+    elif start["bytes"] <= 32 and kind == HARDWARE:
+        # lavapipe saves the header and never a pipeline.
+        failures.append("the cache holds no pipeline")
+    if before and (before["hash"] is None or [before["bytes"], 0, before["hash"]] not in start["seeds"]):
+        failures.append(f"the driver did not take the {before['bytes']} saved bytes with hash {before['hash']}: {start['seeds']}")
+    return failures
+
+
+def test_seconds(folder):
+    """The time of the tests themselves, without the start of the test console."""
+    path = folder / "results.trx"
+    durations = [row.get("duration", "0:0:0") for row in ET.parse(path).iter() if row.tag.endswith("}UnitTestResult")] \
+        if path.is_file() else []
+    return round(sum(float(part) * 60 ** place for duration in durations
+                     for place, part in enumerate(reversed(duration.split(":")))), 3)
+
+
+def run_cache(session, run, seconds):
+    """Run one test in two processes on a cache folder of their own. The second has to take what the first one saved."""
+    folder = session.bundle.evidence / run.stage / run.name
+    files = folder / "files"
+    files.mkdir(parents=True)
+    began, starts = time.monotonic(), []
+    # NVIDIA keeps a cache of its own, which can warm the second start as well. This variable is documented for OpenGL.
+    extra = {"KE_VULKAN_PIPELINE_CACHE": str(files), "__GL_SHADER_DISK_CACHE": "0"}
+    for name in CACHE_STARTS:
+        # The test console says nothing of a process that dies in exit(). The collector sees it, and exists on Linux only.
+        part = replace(run, kind="tests", name=f"{run.name}/{name}", dumps=not session.bundle.windows)
+        record = run_tests(session, part, seconds - (time.monotonic() - began), extra)
+        traces = [read_lines(path) for path in (folder / name / "observations").glob("vulkan-*.jsonl")]
+        start = {"start": name, "ended": record["ended"], "stacks": record.get("stacks"), "passed": record["outcomes"] == {"Passed": 1},
+                 "peak_mb": record.get("peak_mb", 0), "seconds": test_seconds(folder / name), **saved_cache(files),
+                 "seeds": [[row["seed"], row["result"], row.get("hash")] for trace in traces for row in trace
+                           if row["kind"] == "pipeline_cache"]}
+        start["failures"] = ([] if record["ended"] == "dropped" else
+                             cache_failures(start, starts[0] if starts else None, session.kind))
+        starts.append(start)
+        print(f"  {name}: {' '.join(start['failures']) or record['ended']}, {start['bytes']} bytes, "
+              f"{start['seconds']} s, seeds {start['seeds']}", flush=True)
+    ran = [start for start in starts if start["ended"] != "dropped"]
+    failed = [start for start in ran if start["failures"]]
+    ended = [start["ended"] for start in ran if start["ended"] != "finished"] + ["limit"] * (len(ran) < len(starts))
+    record = {"stage": run.stage, "run": run.name, "provider": "candidate", "selected": len(starts), "starts": starts,
+              "ended": ended[0] if ended else "failed" if failed else "passed", "validation": "",
+              "seconds": round(time.monotonic() - began, 1), "peak_mb": max(start["peak_mb"] for start in starts),
+              "outcomes": {"Passed": len(ran) - len(failed), "Failed": len(failed)},
+              "not_run": [start["start"] for start in starts if start not in ran],
+              "failed": [{"test": start["start"], "method": f"cache.{start['start']}", "assembly": "cache",
+                          "reason": ". ".join(start["failures"])} for start in failed]}
+    if stacks := [start["stacks"] for start in starts if start["stacks"]]:
+        record["stacks"] = {**stacks[-1], **stacks[0], "crashes": [crash for seen in stacks for crash in seen["crashes"]],
+                            "unread": sum(seen["unread"] for seen in stacks)}
+    write(folder / "run.json", record)
+    return record
+
+
+def native_outcome(ending, seconds):
+    """A case that the end of the group cuts off did not run. Only one that used up its own time hangs."""
+    if ending.how == "hung" and seconds < CASE_SECONDS:
+        return "NotRun"
+    return "Passed" if (ending.how, ending.code) == ("finished", 0) else "Failed"
+
+
+def run_native(session, run, seconds):
     bundle = session.bundle
     home = bundle.tools / "native"
     folder = bundle.evidence / run.stage / run.name
     started = time.monotonic()
-    deadline = started + min(run.minutes * 60, session.seconds_left())
+    deadline = started + seconds
     observations = folder / "observations"
     observations.mkdir(parents=True)
     results, unproven = [], 0
@@ -331,14 +477,15 @@ def run_native(session, run):
         else:
             unproven += 1
         left = deadline - time.monotonic()
-        if left < 5 or not session.state["validation"]:
-            results.append({"name": case["name"], "outcome": "NotRun"})
+        if left < SHORTEST_CASE or not session.state["validation"]:
+            results.append({"name": case["name"], "outcome": "NotRun", "seconds": 0})
             continue
         command = [home / case["command"][0], *case["command"][1:]]
-        ending = launch(command, env, folder / f"{case['name']}.log", min(60, left), cwd=home)
-        outcome = "Passed" if (ending.how, ending.code) == ("finished", 0) else "Failed"
-        results.append({"name": case["name"], "outcome": outcome, "ending": ending})
-        print(f"  {outcome} {case['name']}", flush=True)
+        limit, began = min(CASE_SECONDS, left), time.monotonic()
+        ending = launch(command, env, folder / f"{case['name']}.log", limit, cwd=home)
+        outcome, took = native_outcome(ending, limit), round(time.monotonic() - began, 1)
+        results.append({"name": case["name"], "outcome": outcome, "ending": ending, "seconds": took})
+        print(f"  {outcome} {case['name']} in {took} s", flush=True)
     counts = Counter(row["outcome"] for row in results)
     seen, problems = seen_devices(observations, session.kind)
     if problems:
@@ -349,6 +496,7 @@ def run_native(session, run):
               "ended": "finished" if not counts["NotRun"] else "limit", "validation": "1",
               "outcomes": {key: value for key, value in counts.items() if key != "NotRun"},
               "not_run": [row["name"] for row in results if row["outcome"] == "NotRun"],
+              "cases": [{key: row[key] for key in ("name", "outcome", "seconds")} for row in results],
               **seen, "problems": sorted(problems), "unproven": unproven if seen["devices_opened"] else len(results),
               "failed": [{"test": row["name"], "method": row["name"], "assembly": "native",
                           "reason": f"{row['ending'].how}, exit {row['ending'].code}"}
@@ -484,39 +632,54 @@ def recheck(session, run):
         if not methods or session.state["stopped"]:
             continue
         repeated = replace(run, name=f"{source.stage}-{source.name}", validation=source.validation, golden=source.golden,
+                           cached=source.cached,
                            selection="|".join(f"FullyQualifiedName={method}" for method in methods))
         run_tests(session, repeated, until - time.monotonic())
 
 
-def share(session, run, until):
+def ends_of(runs, began):
+    """When each run of a step has to be over. What one leaves of its minutes goes to the next."""
+    ends = {}
+    for run in runs:
+        ends.setdefault((run.stage, run.group or run.name), max(ends.values(), default=began) + run.minutes * 60)
+    return ends
+
+
+def share(session, run, end):
     """The seconds for one run. The parts of a split run draw on the same minutes, in order."""
-    if session.kind != HARDWARE and run.group:
-        # Each part shows its route in a third of the time.
-        parts = sum((other.stage, other.group) == (run.stage, run.group) for other in session.bundle.runs)
-        seconds = max(run.minutes * 20 / parts, SOFTWARE_SECONDS)
-    else:
-        seconds = until.setdefault(run.group or run.name, time.monotonic() + run.minutes * 60) - time.monotonic()
-    reserve = WINDOW_RESERVE if STAGES.index(run.stage) < STAGES.index("window") else 0
-    return min(seconds, session.seconds_left() - GRACE_SECONDS - reserve)
+    bundle = session.bundle
+    seconds = end - time.monotonic()
+    if run.dumps:
+        seconds = min(seconds, CASE_SECONDS)
+    if session.kind != HARDWARE and (run.rest or run.group):
+        # Each process shows its route in a fraction of the time.
+        seconds = SOFTWARE_SECONDS
+    waiting = any(other.kind == "window" and not (bundle.evidence / other.stage / other.name / "run.json").is_file()
+                  for other in bundle.runs)
+    return min(seconds, session.seconds_left() - GRACE_SECONDS - (WINDOW_RESERVE if waiting else 0))
 
 
-def stage(bundle, name):
+def stage(bundle, name, only=""):
     session = Session(bundle)
     if session.state is None:
         raise ValueError("The run has not begun")
     if session.state["stopped"]:
         print(f"::error::Not started, the run was stopped: {session.state['stopped']}")
         return 2
-    kinds = {"native": run_native, "window": run_window, "recheck": recheck}
-    records, until = [], {}
-    for run in (run for run in bundle.runs if run.stage == name):
+    timed = {"tests": run_tests, "native": run_native, "cache": run_cache}
+    records, runs = [], [run for run in bundle.runs if run.started_by == name and run.group.startswith(only)]
+    if not runs:
+        print(f"::error::The step {name} has nothing to run{f' for {only}' if only else ''}", flush=True)
+        return 2
+    ends = ends_of(runs, time.monotonic())
+    for run in runs:
         print(f"::group::{run.stage}/{run.name}", flush=True)
         if run.stage == "adapter":
             record = adapter(session, run)
-        elif run.kind == "tests":
-            record = run_tests(session, run, share(session, run, until))
+        elif run.kind in timed:
+            record = timed[run.kind](session, run, share(session, run, ends[run.stage, run.group or run.name]))
         else:
-            record = kinds[run.kind](session, run)
+            record = (run_window if run.kind == "window" else recheck)(session, run)
         print("::endgroup::", flush=True)
         if record is not None:
             records.append(record)

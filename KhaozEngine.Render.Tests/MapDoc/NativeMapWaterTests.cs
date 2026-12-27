@@ -276,7 +276,7 @@ public sealed class NativeMapWaterTests
         var factory = (FakeGpuResourceFactory)device.Factory;
         using var target = factory.CreateTexture(GpuTextureDescription.Texture2D(16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var framebuffer = factory.CreateFramebuffer(null, target);
-        using var scene = new Scene3D(device, framebuffer.Outputs);
+        using var scene = new Scene3D(device, framebuffer.Outputs, renderer: RendererKind.Managed);
         var mesh = scene.LoadWaterMesh(resource.Mesh, resource.ClipData);
         int buffers = factory.Buffers.Count;
         var surface = new WaterSurfaceMesh(mesh, new(32000, 0, -32000), Matrix4x4.Identity, new() { Opacity = .4f });

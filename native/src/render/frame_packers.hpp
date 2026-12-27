@@ -1,6 +1,8 @@
 #pragma once
 
 #include "ambient_occlusion_images.hpp"
+#include "beam_images.hpp"
+#include "billboard_images.hpp"
 #include "environment_images.hpp"
 #include "foliage_images.hpp"
 #include "ground_decal_images.hpp"
@@ -8,6 +10,8 @@
 #include "khaoz/khaoz_render.h"
 #include "lighting_clusters.hpp"
 #include "outline_images.hpp"
+#include "overlay_mesh_images.hpp"
+#include "particle_images.hpp"
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
 #include "rigid_image.hpp"
@@ -18,6 +22,8 @@
 #include "skinned_packer.hpp"
 #include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
+#include "textured_billboard_images.hpp"
+#include "trail_images.hpp"
 #include "water_caustic_images.hpp"
 #include "water_images.hpp"
 
@@ -105,6 +111,14 @@ struct packed_frame_images {
     std::array<float, 8> starfield{};
     std::array<float, 16> display_view_projection{};
     std::vector<khaoz_render_line_vertex> display_lines;
+    std::vector<std::byte> display_fills;
+    std::vector<std::byte> depth_lines;
+    billboard_images billboards;
+    beam_images beams;
+    trail_images trails;
+    overlay_mesh_images overlays;
+    textured_billboard_images textured_billboards;
+    particle_images particles;
     bool has_tone{};
     bool has_starfield{};
 

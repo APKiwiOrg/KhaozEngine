@@ -8,7 +8,7 @@ using static KhaozEngine.Tests.Windowing.PlatformReplayProcess;
 
 namespace KhaozEngine.Tests.Windowing;
 
-public sealed partial class AppWindowDisposalTests
+public sealed partial class AppWindowReplayTests
 {
     [NativeTheory]
     [InlineData("answer-frame-at-once")]
@@ -26,7 +26,10 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("answer-cut-at-once")]
     [InlineData("answer-fitted")]
     public Task Native_window_system_gets_time_to_answer(string scenario) => Run(scenario);
+}
 
+public sealed partial class AppWindowDisposalTests
+{
     internal static void ReplayAnswer(string scenario)
     {
         switch (scenario)

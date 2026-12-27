@@ -55,8 +55,144 @@ mkdir -p local-feed
 ```
 
 The library lands in `native/out/build/$preset`. Pass that folder as `KhaozNativeLibPath` to `dotnet build` or
-`dotnet run`, which copies the library into the output. Without the property a clean checkout has no native
-library, so it opens neither a window nor a GPU device. Configuring the same folder with fewer domains later replaces the library.
+`dotnet run`, which copies the library into the output. Staging skips native libraries and test fixtures whose size and
+modification time match the destination so that MSBuild can confirm a finished build without copying them again.
+Without the property a clean checkout has no native library, so it opens neither a window nor a GPU device.
+Configuring the same folder with fewer domains later replaces the library.
+
+### Local development build
+
+`macos-arm64-dev` is `macos-arm64` with precompiled headers, for repeated builds on a Mac. Configure it once per
+worktree and build the same folder, `native/out/build/macos-arm64-dev`, again after each change:
+
+```sh
+cd native
+cmake --preset macos-arm64-dev -DKHAOZ_NATIVE_DOMAINS="gpu;image;render;worlddata"
+cmake --build --preset macos-arm64-dev
+ctest --preset macos-arm64-dev --no-tests=error -LE gpu-driver
+python3 -B scripts/check-native-dev-sources.py
+```
+
+The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LOADER` to name a Vulkan loader.
+
+| Preset | Use |
+| --- | --- |
+| `macos-arm64-dev` | Repeated local builds and tests. Never evidence for a gate |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate |
+| `linux-x64-asan` | The sanitizer and lint job |
+
+A build with precompiled headers is never evidence for a gate. The precompiled header gives a source file includes
+that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
+`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
+refuses the variable, and its receipt names the preset it used.
+
+[`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
+more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
+volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build without
+one.
+
+The header is parsed with the options, flags and definitions its users share, and a source with others builds
+without it. Clang marks a function for strict floating point when it parses it. With a header parsed without
+`-frounding-math`, `std::isnan` compiles to other instructions in the world data sources and fewer library calls are
+inlined. Contraction options are read at each use, so a source that only adds `-ffp-contract=off` keeps the header.
+[`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) refuses that option on the generated header, so give it
+the lint database below.
+
+[`check-native-dev-sources.py`](scripts/check-native-dev-sources.py) finds a missing include before a shipping build
+does. Run it after a dev build that succeeded, because it refuses a build folder in which Ninja still has an object to
+build. It takes every path under `native/` that changed since the merge base with `origin/main`, and every other
+changed file that the build reads. An ignored input outside this build folder is `UNCHECKED` because a clean checkout
+lacks it. A path passes only when the script can show that everything that reads it was parsed
+or compiled without the precompiled header:
+
+- Ninja's dependency log names the units that read a file, whatever kind of file it is.
+- A file that decided the configuration, such as a `CMakeLists.txt`, a template or an export list, counts as read by
+  every unit.
+- The includes and the build files of the whole folder name the readers that this build does not compile, such as the
+  sources of another platform or of a domain that is not configured.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | Every changed path passed |
+| 1 | A `FAILED` line names a source that does not parse, or an `UNCHECKED` line names a path and why it was not shown |
+| 3 | Nothing failed, but a `TOO MANY` line names a path whose units were left out |
+
+The check parses 40 units at most, to stay within two minutes on a busy Mac. At load 70 a run took 127 s with 51 units
+and 156 s with 92. It leaves out the paths with the most readers first, such as a build file or `khaoz_core.h`, which
+more than 400 units read.
+`--most-units` changes that number. The ordinary build decides about every `UNCHECKED` and `TOO MANY` path. Markdown,
+C# and the tests of the scripts are left out, because no native build reads them.
+
+The check also writes `lint/compile_commands.json` in the build folder. LLVM's clang-tidy cannot read the precompiled
+headers of Apple's compiler, so this database leaves them out. It lists each first-party file once and names the macOS
+SDK. `--database-only` skips the parse:
+
+```sh
+python3 -B scripts/check-native-dev-sources.py --database-only
+clang-tidy -quiet -p out/build/macos-arm64-dev/lint --config-file=.clang-tidy src/gpu/vulkan/device.cpp
+```
+
+`cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
+warning has no object, and the next build compiles it again.
+
+### Deliberate faults
+
+Use [the break runner](../docs/CONTRIBUTOR-RULES.md#writing-tests) to check a deliberate fault. It tries the
+named tests in order, one CTest name or xUnit v2 entry per command. A catch needs one entry to give
+`pass, fail, pass, fail` in clean, fault, clean, fault order. Other entries can show `did not fail` or `[not run]`.
+C++ stops after a catch. C# checks the remaining entries too, so a missing case or failed clean test still matters.
+Both failures must match. The runner prints and compares the failing cases when doctest reports their names.
+For a command without case information it compares exit statuses. An expected hang needs two timeouts and both
+clean runs must finish within a third of the limit. Four passes mean the fault survived if the
+test reached it. A failed clean test or inconsistent result is `unclear`. A dash marks a step left out once it can
+no longer prove a catch.
+
+Tests run serially at a fixed path. Before each command the runner checks inode, change time and size, restores
+modified or missing files, removes additions and installs the selected outputs. Home, cache and temporary directories
+are private. The time limit covers the command even if a child keeps its output open. Each finished verdict prints
+immediately. A change to the source tree or original build during testing invalidates the run and names a changed file.
+The checkout comparison excludes its top-level `.worktrees/` folder. Check any reported change before rebuilding,
+since the runner cannot safely undo it. The xUnit host uses the test project's dependency manifest to load native
+packages and exits after writing the results, even if a foreground thread is still running.
+
+Limits on the evidence include the following.
+
+- A guard shows entry into a function. Separate C++ builds show that the changed object loaded. C# shows which
+  test cases ran. None of these guarantees that a particular line executed.
+- Fixed ports, external services, absolute paths and processes that escape the test can still share state.
+- Tests that search parent directories of the output for the repository can fail on the clean run and give
+  `unclear` because the working folder is outside the checkout.
+- A flaky test can reproduce the four expected outcomes by chance.
+
+#### C# example
+
+From the repository root, save this as `bounds.toml` to check the radius test against a full diagonal.
+
+```toml
+project = "KhaozEngine.Render.Tests"
+
+[[fault]]
+name = "full-diagonal"
+file = "KhaozEngine.Render3D/Culling/MeshBounds.cs"
+old = "Radius = (max - min).Length() * 0.5f;"
+new = "Radius = (max - min).Length();"
+tests = ["KhaozEngine.Tests.Render3D.MeshBoundsTests.FromVertices_computes_aabb_center_and_radius"]
+```
+
+Use a finished native build with the domains the test project needs. This project reaches world data, so the
+library needs `worlddata` even for this CPU test. The [local development build](#local-development-build)
+above includes it. Keep both variables set for the Release build and the runner.
+
+```sh
+export KhaozNativeLibPath="$PWD/native/out/build/macos-arm64-dev"
+export KhaozNativeLibraryOnly=true
+sh scripts/build-release-tests.sh KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+python3 -B scripts/native-break.py bounds.toml
+```
+
+The runner reuses the finished build's embedded resources, including its shader bundles. It refuses a missing
+resource or a fault in a source that is also embedded. A failed clean test reports its exception type, message
+and first stack frame when available.
 
 ### Test runners and sanitizers
 
@@ -592,15 +728,15 @@ device, so it can prove the manifest, loaded driver DLL and active validation la
 discovery refuses. The same session then runs the [matched AppWindow comparison](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification)
 on the Silk host and on the engine's SDL host. Both C++ probes link the provisioned SDL3. The engine's SDL host is the
 vendored SDL3 linked statically in `khaoz_native`, so it needs a library with the platform domain. The verified stage
-has it, and a job without a stage builds one with the GPU and platform domains for diagnostics.
+has it, and a job without a stage builds one with the GPU, platform and render domains for diagnostics.
 Each Linux session also runs one C++ AppWindow pass through `khaoz_gpu_wait_fixture` with
 `KE_GPU_FIXTURE_NO_PRESENT_FENCES=1`. The fixture forwards to the pinned driver and hides the surface and swapchain
 maintenance extensions and their feature. The pass resizes, enters borderless fullscreen, returns and closes under
 synchronization validation, and `present_idle.py` requires its receipt to name the present queue idle route. It proves
 that route alone and never counts towards a profile. Windows has no such pass, because the fixture is POSIX only.
-Profile qualification requires both native probes and the application comparison against the verified Product CI RID
-part. The Windows profiles also require the loader witness under the same registration, and the log of each AppWindow
-process must name the pinned manifest. Every pinned profile must qualify.
+Profile qualification requires both native probes, the application comparison and on lavapipe the scene comparison
+against the verified Product CI RID part. The Windows profiles also require the loader witness under the same registration, and the
+log of each AppWindow process must name the pinned manifest. Every pinned profile must qualify.
 The artifacts include both provider receipts of each host and the expected run record. Replay with `compare_receipts.py`
 and pass the profile, window kind, managed receipt, candidate receipt and expected run record in that order, then
 `--host silk` or `--host sdl` for the host they ran on. The receipts of the
@@ -1084,7 +1220,9 @@ for zero validation errors. The pump's lines would otherwise be discarded, so an
 process prints warnings and errors to the console and a failed zero-error check lists the latest ones.
 The screen effects fault tests list them the same way. The render jobs upload their TRX files to
 keep the failure messages. The timeout fixture holds work behind a real timeline semaphore
-so the first wait is inconclusive regardless of driver speed.
+so the first wait is inconclusive regardless of driver speed. It also raises the validation error
+`KE-fixture-early-release` when the library destroys a buffer or image before it has seen the last
+submission that uses it complete.
 
 The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion
 on the C++ backend with `KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate`.
@@ -1171,6 +1309,12 @@ Their producer revisions advance when the corresponding payload bytes change.
 The native packet registry defines accepted kinds and their shapes. The managed writer registry emits
 the version 1 blocks in wire order.
 The fixed-width feature set uses bit `n - 1` for feature id `n`.
+
+Pass `KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS` to opt in to CPU timings on `khaoz_render_record`.
+`pass_timings` returns nanoseconds for the shadow depth, model, transparents and post groups.
+Each group includes the preparation and recording of its active passes. The results exclude record
+admission, frame target allocation and publication. With the flag clear the recorder reads no clock
+and these fields are zero. The flag sits outside the prepared packet and its digest.
 
 Frames with point lights supply the submission-ordered 104-byte light rows (kind 12) and the
 184-byte cluster view (kind 13). An explicit PointLights (16) requirement needs a nonempty light
@@ -1423,7 +1567,7 @@ that the device can record. Such a view records in this order after the opaque p
 1. Blob shadows, the two ambient occlusion draws, then the background. A view that does not resolve draws
    its background after the depth and normal resolve instead.
 2. The opaque copy of scene color, which holds the occluded scene and the background but no ground decal.
-3. Ground decals and the distortion field.
+3. Textured billboards, beams, trails, overlay meshes and silhouettes, followed by ground decals, water, depth-tested debug lines and the distortion field.
 4. With an outline, the outlined scene color and the outlined opaque copy, into the two scene pings.
 5. The resolve. The split entry prepares at the internal size into four images and the next previous
    depth, then accumulates at display size. The fused entry resolves in one pass and then stores depth.
@@ -1454,6 +1598,86 @@ with `counts_requested`, out of 9216, and the frame index they belong to. The st
 record, so later records without a request leave the counts readable. Reading them waits for the GPU.
 Submit the list that sampled them first, and read them before the next record with a request, which
 overwrites the image.
+
+Display fills (block 40, feature 29) and depth-tested lines (block 41, feature 30) carry
+28-byte render-relative vertices in submission order. Fills require complete triangles and
+depth lines require complete pairs. Prepared images 60 and 61 return those vertex bytes.
+The effects ranges are blocks 40 to 59, prepared images 60 to 87, recorded diagnostics
+40 to 63 and render or asset refusal reasons 80 to 97.
+Empty queues omit their blocks and draws. Depth lines use the jittered matrix and the
+internal colour and depth targets after water, before the colour resolve. They test depth
+with less-or-equal and leave it intact. Fills draw on the host with the unjittered matrix
+before the display lines. Both use the alpha-blended `effects.line` shader.
+
+Display and textured billboards, beams, trails and overlay meshes require the 160-byte effect settings in block 42. Supply the
+raw camera forward of the current view. Supply the saved display billboard right and up with
+the valid flag once the first additive submission or the first recorded billboard view sets
+that basis. The caller keeps it across views until the next Begin. Set reserved lanes to zero.
+
+Display billboards (feature 22) use 48-byte rows in block 43. Rows carry absolute centres, half-size in world units, tint and blend (0 alpha, 1 additive). Additive sprites
+draw in submission order, then alpha sprites draw far to near using absolute camera depth.
+Equal depths keep submission order. NaN depths sort first. The camera basis stays fixed across
+views after its first use in a Begin, including when an additive submission captures it early.
+Native expands the sorted rows after rebasing. Prepared image 62 contains the resulting 36-byte
+vertices in draw order. The draws use the host target and the unjittered display matrix after
+display lines, with fog evaluated per blend.
+
+Textured billboards (feature 23) use 64-byte rows in block 48. The absolute centre, half-size,
+UV rectangle, tint and keyed texture describe one sprite. Native sorts both blends by depth,
+then groups consecutive equal texture and blend pairs. Prepared images 66 and 67 hold the
+36-byte vertices and the runs. Each live run samples its texture with the linear sampler and
+uses the current view's fog and billboard basis. The draws use the model target after the
+opaque copy with the same depth and attachment rules as beams. A stale key skips its run.
+A cached set that names an unloaded texture leaves at the next successful record, including
+a view with no billboards, or when the asset retires. Refusal 83 puts the zero-based billboard
+row in `descriptor_value`, the minimum texture key in `expected` and the supplied key in `actual`.
+
+Beams (feature 24) use 96-byte rows in block 44 for their two absolute endpoints, full width
+in world units, colours, shape and animation. The shape lanes carry core fraction of the
+half-width, glow falloff exponent, end taper fraction of length and zero. The animation lanes
+carry pulse speed in radians per second, pulse amplitude fraction, scroll speed in cycles per
+second and zero. Native rebases the ends and skips rows that become
+degenerate. Image 63 contains the resulting 84-byte vertices. The additive beam pass draws to
+the model colour after the temporal opaque copy, testing depth and preserving every other
+attachment. The pipeline uses the motion shader when the model target has motion.
+
+Trails (feature 25) use 32-byte style rows in block 45 and 32-byte samples in block 46. Each style
+names a contiguous range of at least two samples and a blend (0 alpha, 1 additive). Each sample
+carries its absolute position, half-width in world units, facing and alpha. Native rebases before building corners from neighbouring samples
+and emits additive strips before alpha strips. Image 64 returns the 40-byte vertices in draw order.
+The passes share the beam depth and attachment rules, and use each blend's fog uniform.
+Refusal 82 puts the zero-based style row in `descriptor_value`. For too few samples,
+`expected` is the minimum and `actual` is the supplied sample count. When all styles would
+exceed capacity, they are the remaining capacity and the number of segments requested by that row.
+
+Overlay meshes (feature 26) use 72-byte rows in block 47 for the mesh key and absolute
+world transform. They sort by absolute view depth, far to near, with submission order for
+ties. Prepared image 65 contains a 256-byte slot per sorted row. Its first 128 bytes carry the
+clip-corrected raster matrix and the world matrix with render-relative translation. A stale
+mesh keeps its slot and is skipped. Each live mesh records one indexed alpha draw after trails
+with the same depth and attachment rules, including the motion variant.
+
+Particles (feature 20) use 112-byte rows in block 49 and the effect settings in block 42.
+The settings carry a fresh right and up, the inverse of the jittered raster matrix before clip
+correction, soft fade distance and the full-quality flag. The particle pass runs after water
+and before depth lines. It tests hardware depth without writing it and samples the resolved
+linear depth for soft fades, including at 4x MSAA. Prepared images 68, 69 and 70 contain the
+96-byte instances, the 192-byte frame uniform and the draw runs. Native sorts by absolute
+view depth, with equal depths in submission order, then rebases the positions. The facade
+adds the recorded sprite count to the frame instance count. Runs combine only adjacent
+instances with the same atlas and motion-sheet keys. Zero selects a neutral texture. An
+unloaded key also selects the neutral texture and leaves the instance's flipbook playback
+intact. Sets name both keys and the resolved depth target. A successful record drops sets
+naming unpublished textures or replaced depth targets even while the queue is empty. An
+asset release also drops the sets that still name its image.
+
+The particle row carries the absolute centre, size, velocity, rotation, tint, shape and
+fade lanes. An active flipbook specifies positive row and column counts, two texture caller
+keys, frame, motion strength and the loop and UV flip flags. Native wraps or clamps the frame
+and packs the motion strength to 1/64 steps with ties to even. Without a motion key, strength is
+zero. Refusals 84 and 85 identify the zero-based particle row in `descriptor_value`. Reason 84
+reports the violated grid bound and supplied dimension in `expected` and `actual`. Reason 85
+reports the largest allowed key and supplied key.
 
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera
@@ -2129,9 +2353,11 @@ Each ground material owns set 1 of its programs. That set names the cascade map,
 which are rows 7 to 10 of the shared `model.rigid` set. It is replaced in the same step as the material sets above, and
 only when one of those four rows changed. When a new shadow map cannot give every ground material its set, the map is not taken.
 
-RGBA8 textures
-accept either the full mip chain or level zero alone. A full chain with multiple levels is generated
-on a setup list and drained before creation returns. Rigid meshes hold the 64-byte model vertex
+RGBA8 textures take a nonzero caller key and an exact mip level count from one to the full chain.
+For multiple levels, the create call generates the requested levels on a setup list and drains it
+before returning. Staged textures become usable by key when the last upload or mip submission
+completes. Unpublishing removes the key immediately. The token can still serve material references
+until the owner releases it. Rigid meshes hold the 64-byte model vertex
 stream, the 12-byte outline-normal stream, the original GPU index width and their material token.
 Skinned meshes hold the 96-byte rest vertex stream, the original GPU index width, a bone count, a
 rest-pose sphere and their material token. A view names a loaded skinned mesh as its source. It draws
@@ -3286,6 +3512,52 @@ unit that is not printable ASCII, and an absent one is the bare word `absent`:
 KETT_ROWS=/tmp/rows ctest --test-dir "$build" -R 'worlddata\.TilesTrace'
 KETT_ROWS=/tmp/rows dotnet test KhaozEngine.WorldData.Tests -c Release --no-build --filter "FullyQualifiedName~TileTraceTests"
 python3 native/scripts/compare-tile-rows.py /tmp/rows
+```
+
+**Map number traces**
+
+The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.
+`numbers.tsv` records the case count, overflow count, predicate fallback count and SHA-256 for
+each operation and operand class. Both drivers recreate the operands from the group seed and
+hash little-endian signed 64-bit result words. `numbers-edges.tsv` shows individual border cases
+with input parts, status, exact-path flag and result words. Floating-point results are stored as bits.
+
+To refresh the fixtures after an intentional reference change, run the managed test in Release
+with `KE_MAP_NUMBERS_UPDATE` set to the absolute fixture directory. Rebuild the managed test to copy
+the new fixtures, reconfigure the native build to pick them up, then run both checks without the
+update variable.
+
+```sh
+KE_MAP_NUMBERS_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~MapNumberTests'
+ctest --test-dir "$build" -R '^worlddata\.MapNumbers$'
+```
+
+For a mismatched group, set `KE_MAP_NUMBERS_DUMP` to its operation and class, such as
+`sign/full`. Set `KE_MAP_NUMBERS_OUTPUT` to a different output file for each driver. Both write
+the individual result rows in the same order for a text diff.
+
+Wide water fractions keep one 64-bit limb per part inline. Larger parts use the caller's result
+span. The caller supplies a separate scratch span for intermediate arithmetic. Both spans stay
+separate from live operands. Arithmetic publishes its result only when the supplied storage fits.
+Negation, absolute value, minimum and maximum can share a large operand's result storage, which
+must outlive the returned value. `wide_rational_storage::result_limbs` and
+`wide_rational_storage::scratch_limbs` give sufficient capacity from the longest operand part
+in limbs. Pass `true` to `scratch_limbs` for comparison, which needs no result span.
+Binary64 input needs at most 17 result limbs and no scratch. C# was faster when adding fractions from about
+16 limbs per part, a size the recorded map never reached, and the next stage will count how
+often arithmetic leaves the inline path.
+
+Binary64 conversion truncates the numerator and denominator to
+their leading 53 bits, saturates each part to infinity when required, then divides them.
+
+`wide-rationals.tsv` and `wide-rational-edges.tsv` carry the same proof for wide water fractions,
+including results beyond fixed predicate storage, narrowing limits and every binary64 exponent.
+The readable rows show rational parts in hexadecimal. Use `KE_WIDE_RATIONALS_UPDATE` to refresh
+the files, and use the same dump variables to diagnose a differing operation and class.
+
+```sh
+KE_WIDE_RATIONALS_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~WideRationalTests'
+ctest --test-dir "$build" -R '^worlddata\.MapWideNumbers$'
 ```
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
@@ -5364,7 +5636,19 @@ which has only the core exports, and `khaoz_native_platform_partial_fixture`, wh
 without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
 capture replay uses SDL's headless dummy driver, which supports relative mouse mode. On Windows the host state
 replay and both [SDL window life replays](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
-`run-managed-tests.py` requires both replays in the Windows native build and prints the adapters they report.
+The Direct3D 11 replay opens that backend on the staged shipping library. The job pins no adapter for it, so the engine takes
+the one DXGI ranks first for performance. The Vulkan replay runs on the pinned software driver. `run-managed-tests.py`
+requires both replays in the Windows native build. It prints the adapters they report, and a failure includes them.
+The host state replay and the two window life replays stay in the serial `NativeDeviceLifecycle` collection. The other window
+replays start a child on a driver that opens no window and change nothing in the test host, so `AppWindowReplayTests` runs
+beside other test classes.
+
+A child that needs a given native library, or none, starts from a read-only copy of the test output. Cases that run at
+the same time share one copy per library, and the last one to finish removes them. Give a class with several such cases
+`IClassFixture<NativeTestStage>`, which keeps its copies until the class ends. Without it each case makes its own. A test
+host holds a lock on an `.owner` file beside each copy. A copy whose lock is free was left by a crashed or cancelled run,
+and the next host that makes a copy removes it. On macOS and Linux a child that writes beside its assemblies fails. Windows
+only protects the files already there. Have a child write to a temporary directory of its own.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each RID's native build runs the listed projects against its staged shipping
@@ -5465,10 +5749,53 @@ validates the stage before packing. A host-only stage supports development build
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
 jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
-CTest JUnit results must include each required case, with no skipped or failed results.
-On Windows the native tests run with the standard page heap, which checks each heap block when it is freed.
-A crashed test leaves its dump and a `cdb` report in the `native-crash-dumps-win-x64` artifact and the job log.
-[The page heap script](../scripts/windows-page-heap.ps1) arms and reads both.
+CTest JUnit results must include each required case, with no skipped or failed results. The six
+`gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
+Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with
+CTest's `SKIP_RETURN_CODE`, so CTest reports a skip and the check accepts it for these names only. A failed case and
+a missing executable have other results and stay red. A physical Mac runs all six.
+On Windows `khaoz_native_tests.exe` runs with page heap. Windows Server 2025 gives each heap block its own pages with
+the standard setting too, so both settings act alike:
+
+- A write into a released block, or past the last page of a block, stops at once with `0xc0000005`.
+- A write past the end of a block inside its last page stops with `0xc0000421` and stop code `f` when the block is
+  released, also when that is at process exit. Without page heap it goes unnoticed.
+- A second release stops with `0xc0000421` and stop code `7`.
+
+Its 294 tests take 11.5 seconds with page heap and 9.4 without
+([#2260](https://github.com/APKiwiOrg/KhaozEngine/issues/2260)).
+
+A crash of this program leaves a crash report in the job log and in the `native-crash-report-win-x64` artifact. The other
+native test programs leave none. They run without page heap, and a crash in one of them is red and prints the name of its
+case. The dump never leaves the runner, because a dump holds the memory and the environment of the process and both the
+log and the artifacts are public. The report holds the exception, the heap block it is about, the stack of the stopped
+thread, the stacks of every thread and the modules. It names a block in use with the stack that allocated it and a released block with the stack that
+released it. Page heap drops the stack of the allocation when a block is released, so the report cannot have it. When no
+block can be named, the report says why. Registers, stack words and other contents stay out. After heap damage a pointer
+can hold bytes of data. An address where the process had memory is a real address and no content, so the report shows it,
+and also one near null. For every other address it says `outside every library`. When the debugger fails or stops early,
+the report says that it is incomplete.
+
+[The page heap script](../scripts/windows-page-heap.ps1) arms page heap and writes the report. It takes the block from
+page heap's own records in the dump ([`windows_page_heap.py`](../scripts/windows_page_heap.py)), because `!heap -p -a` of
+Microsoft's debugger [prints nothing since version 10.0.22621](https://github.com/microsoft/WinDbg-Feedback/issues/99).
+Before the tests start, each run damages a block on purpose (`crash-report` in
+[`test_crash_report.cpp`](tests/test_crash_report.cpp)) and fails unless the report names it. No native test has run at that
+point, so the fault then lies in the crash report and not in the product. A new Windows can change the layout of page heap's
+records, which the reader takes from the public symbols of `ntdll`, and a new debugger can change its output.
+
+When that happens, every landing is red until the report is repaired. One small pull request gets landings moving again. It
+takes the call with `-Check` out of the step `Build and test Windows` in
+[`product-ci.yml`](../.github/workflows/product-ci.yml) and names an issue for the repair. Its own run is green, because
+a pull request runs its own version of the workflow. Page heap stays on without the call and a crash is still red, but its
+report can be wrong or missing until the repair puts the call back.
+
+The script also sets `KHAOZ_TEST_CRASH_DUMPS` to the name of the program, and [`doctest_main.cpp`](tests/doctest_main.cpp)
+lets Windows write a dump only in the program with this name. doctest itself ends a crashed process with `exit(1)`, which
+leaves nothing to read, so its handler is off on Windows. The runner prints the name of the crashed case instead, and the process keeps its real exit code. Windows
+ends a process over a damaged heap, a refused CRT parameter or a failed `/GS` check without asking it, so then only the
+CTest name and the stack name the case. No crash or failed assertion opens a dialog.
+
 Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
 Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.
 The platform window lease rows need `gpu` and `platform` together, because the lease builds only when both

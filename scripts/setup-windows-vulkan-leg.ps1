@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Destination, [switch]$Evidence, [switch]$SkipTestHostStage)
+param([Parameter(Mandatory)][string]$Destination, [switch]$Evidence, [switch]$Validation, [switch]$SkipTestHostStage)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -22,6 +22,18 @@ $runtime = Receive-VerifiedArchive `
 # precision tests fail with both providers. https://github.com/APKiwiOrg/KhaozEngine/issues/2268
 $mesa = Receive-VerifiedArchive $pin.archive 'lavapipe.zip' $pin.sha256
 
+if ($Validation) {
+    # The layer is the one the window-system probe pins.
+    $pinned = Get-PinnedDownload "$PSScriptRoot/../native/probes/window-system/setup-windows.ps1" 'vulkan-sdk.exe'
+    $sdk = Receive-VerifiedArchive $pinned.Uri 'vulkan-sdk.exe' $pinned.Sha256
+    $sdkRoot = Join-Path $Destination 'sdk'
+    $installer = Start-Process -FilePath $sdk -ArgumentList @('--root', "`"$sdkRoot`"", '--accept-licenses',
+        '--default-answer', '--confirm-command', 'install', 'copy_only=1') -Wait -PassThru
+    if ($installer.ExitCode -ne 0) { throw "Vulkan SDK installer exited $($installer.ExitCode)" }
+    $layer = (Resolve-Path -LiteralPath "$sdkRoot/Bin/VkLayer_khronos_validation.json").ProviderPath
+    $layerLibrary = (Resolve-Path -LiteralPath (Get-ManifestLibrary $layer 'layer')).ProviderPath
+}
+
 $installer = Start-Process -FilePath $runtime -ArgumentList '/S' -Wait -PassThru
 if ($installer.ExitCode -ne 0) { throw "Vulkan runtime installer exited $($installer.ExitCode)" }
 $loader = (Resolve-Path -LiteralPath "$env:SystemRoot/System32/vulkan-1.dll").ProviderPath
@@ -34,6 +46,12 @@ Assert-NoVulkanDriver ([Microsoft.Win32.Registry]::LocalMachine) ([Microsoft.Win
 # An elevated Vulkan loader ignores VK_DRIVER_FILES, so the registry selects the driver.
 $drivers = New-Item -Force 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
 New-ItemProperty -LiteralPath $drivers.PSPath -Name $manifest -Value 0 -PropertyType DWord | Out-Null
+if ($Validation) {
+    # An elevated loader ignores VK_LAYER_PATH too.
+    $layers = New-Item -Force 'HKLM:\SOFTWARE\Khronos\Vulkan\ExplicitLayers'
+    New-ItemProperty -LiteralPath $layers.PSPath -Name $layer -Value 0 -PropertyType DWord | Out-Null
+    Get-FileHash $layer, $layerLibrary | Format-List
+}
 
 $library = (Resolve-Path -LiteralPath "$env:KhaozNativeLibPath/khaoz_native.dll").ProviderPath
 if (-not $SkipTestHostStage) {
@@ -43,6 +61,10 @@ if ($env:GITHUB_ENV) {
     'KE_WINDOWS_VULKAN_TESTS=1' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 }
 Get-Content $manifest
+$driverDigest = (Get-FileHash $driver).Hash.ToLowerInvariant()
+@{ library = (Get-FileHash $library).Hash.ToLowerInvariant(); driver = $driverDigest
+    driver_version = $pin.driver_version; compiler = $pin.compiler } |
+    ConvertTo-Json | Out-File -FilePath TestResults/windows-vulkan-provider.json -Encoding utf8NoBOM
 if (-not $Evidence) { return }
 
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
@@ -54,7 +76,7 @@ cl.exe /nologo /std:c++20 /EHsc /W4 /WX /LD /I native/third_party/vulkan-headers
     "/Fo$Destination/vulkan-suite-loader.obj" scripts/vulkan-suite-loader.cpp /link "/OUT:$audit"
 
 $receipt = 'TestResults/profile.json'
-@{ driver = (Get-FileHash $driver).Hash.ToLowerInvariant(); loader = (Get-FileHash $loader).Hash.ToLowerInvariant()
+@{ driver = $driverDigest; loader = (Get-FileHash $loader).Hash.ToLowerInvariant()
     driver_version = $pin.driver_version; compiler = $pin.compiler } |
     ConvertTo-Json | Out-File -FilePath $receipt -Encoding utf8NoBOM
 "VULKAN_SUITE_NATIVE=$library", "VULKAN_SUITE_PROFILE=$receipt", 'VULKAN_SUITE_PYTHON=python',

@@ -466,8 +466,8 @@ bool can_handover_trace_world(const tile_command& step, const test::product_inpu
     };
     const auto duplicate = [&](const test::region_draft& row) {
         return std::ranges::any_of(required_row(input.header.regions), [&](const auto& slot) {
-            const auto& known = required_row(slot);
-            return region_coord{known.rx, known.rz} == row.coord;
+            const auto& listed = required_row(slot);
+            return region_coord{listed.rx, listed.rz} == row.coord;
         });
     };
     const bool wrong_plane_count = std::ranges::any_of(input.residents, plane_mismatch);

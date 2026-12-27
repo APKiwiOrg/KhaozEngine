@@ -490,8 +490,8 @@ typedef struct khaoz_tiles_world_header {
     float plane_height;
 } khaoz_tiles_world_header;
 
-/* Null parts are kept. An empty byte view clears its part. The first hand-over requires a header and base and lineage
- * zero. */
+/* Null parts are kept. An empty byte view clears its part. The first hand-over needs a header, and zero as base and */
+/* as lineage. */
 typedef struct khaoz_tiles_handover {
     uint32_t byte_size;
     uint32_t abi_version;

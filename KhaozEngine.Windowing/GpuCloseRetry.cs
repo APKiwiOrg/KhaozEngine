@@ -7,7 +7,7 @@ namespace KhaozEngine.Windowing;
 /// <summary>Repeats a GPU close whose outcome is still open, for a bounded time.</summary>
 internal sealed class GpuCloseRetry
 {
-    // On a hosted Mac the last picture came back at most 26 ms late in 60 late closes. A loaded machine needs more room.
+    // On hosted Macs the last pictures of a hidden window came back within 48 ms. A loaded machine needs more room.
     internal int LimitMilliseconds { get; init; } = 2000;
     internal Func<long> Clock { get; init; } = static () => Environment.TickCount64;
     internal Action<int> Pause { get; init; } = Thread.Sleep;
@@ -28,6 +28,7 @@ internal sealed class GpuCloseRetry
                 if (start is null)
                 {
                     start = Clock();
+                    // Before the next attempt, because Core Animation can keep the drawables of a visible window for seconds.
                     hide();
                 }
                 if (Clock() - start >= LimitMilliseconds) throw;

@@ -33,7 +33,7 @@ public sealed partial class CandidateTests
         using var foreignBuffer = new ForeignBuffer();
         using var ownBuffer = Staging(device);
 
-        (Action apply, Type actualType, Type expectedType) = operation switch
+        (Action Apply, Type ActualType, Type ExpectedType) binding = operation switch
         {
             "framebuffer" => (() => commands.SetFramebuffer(foreign), typeof(ForeignBinding), typeof(CppGpuFramebuffer)),
             "vertex" => (() => commands.SetVertexBuffer(0, foreignBuffer), typeof(ForeignBuffer), typeof(CppGpuBuffer)),
@@ -47,10 +47,10 @@ public sealed partial class CandidateTests
         };
 
         commands.Begin();
-        var refusal = Assert.Throws<GpuResourceOwnershipArgumentException>(apply);
+        var refusal = Assert.Throws<GpuResourceOwnershipArgumentException>(binding.Apply);
         Assert.Equal((GpuResourceOwnershipRefusal.ForeignBackend, parameter, GpuBackendKind.VulkanNative),
             (refusal.Reason, refusal.ParamName, refusal.ExpectedBackend));
-        Assert.Equal((actualType, expectedType, kind, context),
+        Assert.Equal((binding.ActualType, binding.ExpectedType, kind, context),
             (refusal.ActualType, refusal.ExpectedType, refusal.ResourceKind, refusal.Context));
         commands.End();
     }

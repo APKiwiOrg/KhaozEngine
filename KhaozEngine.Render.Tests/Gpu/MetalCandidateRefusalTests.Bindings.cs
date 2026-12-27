@@ -32,7 +32,7 @@ public sealed partial class MetalCandidateRefusalTests
         using var foreignBuffer = new FakeBuffer(16);
         using var ownBuffer = device.Factory.CreateBuffer(new(16, GpuBufferUsage.Staging));
 
-        (Action apply, Type actualType, Type expectedType) = operation switch
+        (Action Apply, Type ActualType, Type ExpectedType) binding = operation switch
         {
             "framebuffer" => (() => commands.SetFramebuffer(foreignFramebuffer), typeof(FakeFramebuffer), typeof(CppMetalFramebuffer)),
             "vertex" => (() => commands.SetVertexBuffer(0, foreignBuffer), typeof(FakeBuffer), typeof(CppMetalBuffer)),
@@ -46,10 +46,10 @@ public sealed partial class MetalCandidateRefusalTests
         };
 
         commands.Begin();
-        var refusal = Assert.Throws<GpuResourceOwnershipArgumentException>(apply);
+        var refusal = Assert.Throws<GpuResourceOwnershipArgumentException>(binding.Apply);
         Assert.Equal((GpuResourceOwnershipRefusal.ForeignBackend, parameter, GpuBackendKind.MetalNative),
             (refusal.Reason, refusal.ParamName, refusal.ExpectedBackend));
-        Assert.Equal((actualType, expectedType, kind, context),
+        Assert.Equal((binding.ActualType, binding.ExpectedType, kind, context),
             (refusal.ActualType, refusal.ExpectedType, refusal.ResourceKind, refusal.Context));
         commands.End();
     }

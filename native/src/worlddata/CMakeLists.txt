@@ -223,6 +223,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_lattice.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_lowest.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_facts.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_version_view.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_channels.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_cache.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_boxes.cpp"
@@ -342,6 +343,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_kept_regions.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_product_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_facts.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_version_view.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_channels.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_cache.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_read.cpp"
@@ -430,6 +432,7 @@ if(BUILD_TESTING)
     endforeach()
     khaoz_add_doctest(worlddata.TilesProductRead 14 --test-suite=tiles_product_read)
     khaoz_add_doctest(worlddata.TilesFacts 10 --test-suite=tiles_facts)
+    khaoz_add_doctest(worlddata.TilesVersionView 4 --test-suite=tiles_version_view)
     khaoz_add_doctest(worlddata.TilesChannels 4 --test-suite=tiles_channels)
     khaoz_add_doctest(worlddata.TilesCache 9 --test-suite=tiles_cache)
     khaoz_add_doctest(worlddata.TilesRead 1 --test-suite=tiles_read)
@@ -536,7 +539,7 @@ if(BUILD_TESTING)
     if(MSVC)
         target_compile_options(khaoz_native_tiles_allocation_tests PRIVATE /EHsc)
     endif()
-    khaoz_add_doctest(worlddata.TilesAllocations 7 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.TilesAllocations 8 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_allocations)
     khaoz_add_doctest(worlddata.TilesFlights 15 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_flights)

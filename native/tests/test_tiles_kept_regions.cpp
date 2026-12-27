@@ -5,7 +5,7 @@
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/store/version.hpp"
 #include "worlddata/tiles/admission.hpp"
-#include "worlddata/tiles/patch.hpp"
+#include "worlddata/tiles/region_source.hpp"
 #include "worlddata/tiles/version_facts.hpp"
 
 #include <algorithm>

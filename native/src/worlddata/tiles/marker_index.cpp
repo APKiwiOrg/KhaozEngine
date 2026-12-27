@@ -39,24 +39,19 @@ class name_index {
     std::map<std::u16string, marker_ref> markers_;
 };
 
-std::uint32_t membership_of(const admission& state, region_coord region) {
-    const auto row = state.regions.find(tile_key(region_kind, region));
-    return row == state.regions.end() ? std::uint32_t{KHAOZ_TILES_ABSENT} : row->second.membership;
-}
-
 } // namespace
 
 std::vector<marker_ref> index_markers(const version& snapshot,
                                       const std::vector<std::optional<manifest_marker>>& carried,
                                       refusal_detail& error) {
-    const auto& state = require_covered(snapshot, KHAOZ_TILES_RESIDENTS, error);
+    require_covered(snapshot, KHAOZ_TILES_RESIDENTS, error);
     name_index index(error);
     for (std::size_t i = 0; i < carried.size(); ++i) {
         const auto& marker = carried[i];
         if (!marker)
             refuse_write(error, KHAOZ_TILES_WRITE_SLOT_EMPTY, "markers[" + std::to_string(i) + ']');
         const auto home = region_of(marker->x, marker->z);
-        if (membership_of(state, home) != KHAOZ_TILES_UNLOADED)
+        if (state_of(snapshot, home) != KHAOZ_TILES_UNLOADED)
             continue;
         if (!marker->name) {
             name_region(error, home);
@@ -66,10 +61,8 @@ std::vector<marker_ref> index_markers(const version& snapshot,
     }
 
     std::vector<const region_block*> residents;
-    for (const auto& [key, row] : state.regions) {
-        if (row.membership != KHAOZ_TILES_RESIDENT)
-            continue;
-        const region_coord region{key.x, key.z};
+    for (const auto entry : loaded_regions(snapshot)) {
+        const auto region = entry.coord();
         const auto* body = find_region(snapshot, region);
         if (!body || !body->markers_covered) {
             error.admission_reason = KHAOZ_TILES_UNCOVERED_FIELD;

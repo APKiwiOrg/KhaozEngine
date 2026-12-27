@@ -2,7 +2,9 @@
 
 #include "../json/dotnet_number_text.hpp"
 #include "../json/utf16_text.hpp"
+#include "catalog.hpp"
 #include "common/fp_scope.hpp"
+#include "region_source.hpp"
 
 #include <algorithm>
 #include <array>
@@ -178,12 +180,9 @@ digest256 world_identity(const fp::FpScope& scope, const version& snapshot, cons
     scheme_text world(scope, "");
     world.write(geometry.tile_size, '\n', geometry.plane_count, '\n', geometry.plane_height, '\n');
     auto hashes = unloaded;
-    for (const auto& [key, row] : admission_of(snapshot)->regions) {
-        if (row.membership != KHAOZ_TILES_RESIDENT)
-            continue;
-        const region_coord coord{key.x, key.z};
-        const auto hex = digest_hex(part<canonical_content>(snapshot, canonical_kind, coord)->digest);
-        hashes.emplace(std::pair(key.z, key.x), std::u16string(hex.begin(), hex.end()));
+    for (const auto entry : loaded_regions(snapshot)) {
+        const auto hex = digest_hex(region_digest(snapshot, entry.coord()));
+        hashes.emplace(std::pair(entry.key.z, entry.key.x), std::u16string(hex.begin(), hex.end()));
     }
     for (const auto& [pos, hash] : hashes)
         world.region(pos.second, pos.first, hash);
@@ -234,18 +233,16 @@ khaoz_status identity_inputs(const version& snapshot, const khaoz_tiles_read_con
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     };
     std::map<std::pair<int32_t, int32_t>, const source_hash*> sources;
-    for (const auto& [key, row] : admission_of(snapshot)->regions) {
-        const region_coord coord{key.x, key.z};
-        if (row.membership == KHAOZ_TILES_RESIDENT) {
-            auto body = find_region(snapshot, coord);
-            auto canonical = part<canonical_content>(snapshot, canonical_kind, coord);
-            if (!body || !canonical || canonical->revision != body->generation())
+    for (const auto entry : regions_of(snapshot)) {
+        const auto coord = entry.coord();
+        if (entry.membership == KHAOZ_TILES_RESIDENT) {
+            if (!has_region_digest(snapshot, coord))
                 return reject(coord, KHAOZ_TILES_MISSING_CANONICAL);
-        } else if (row.membership == KHAOZ_TILES_UNLOADED) {
-            auto source = part<source_hash>(snapshot, source_kind, coord);
+        } else if (entry.membership == KHAOZ_TILES_UNLOADED) {
+            const auto* source = tile_part<source_hash>(snapshot, source_kind, coord);
             if (!source)
                 return reject(coord, KHAOZ_TILES_INCOMPLETE_SCOPE);
-            sources.emplace(std::pair(key.z, key.x), source);
+            sources.emplace(std::pair(entry.key.z, entry.key.x), source);
         }
     }
     for (const auto& [key, source] : sources) {

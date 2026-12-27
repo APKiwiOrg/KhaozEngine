@@ -29,14 +29,10 @@ product_check uncovered(region_coord region, std::string_view field, std::option
 }
 
 // A full patch rebuilds the list from unique resident rows, so a repeated key cannot be published.
-bool lists_the_residents(const resident_order& order, const admission& state) {
-    const auto resident = [&](region_coord coord) {
-        const auto found = state.regions.find(tile_key(region_kind, coord));
-        return found != state.regions.end() && found->second.membership == KHAOZ_TILES_RESIDENT;
-    };
-    const auto residents = std::ranges::count_if(
-        state.regions, [](const auto& entry) { return entry.second.membership == KHAOZ_TILES_RESIDENT; });
-    return std::cmp_equal(order.size(), residents) && std::ranges::all_of(order, resident);
+bool lists_the_residents(const resident_order& order, const version& snapshot) {
+    const auto resident = [&](region_coord coord) { return state_of(snapshot, coord) == KHAOZ_TILES_RESIDENT; };
+    return std::cmp_equal(order.size(), std::ranges::distance(loaded_regions(snapshot))) &&
+           std::ranges::all_of(order, resident);
 }
 
 product_check check_resident(const version& snapshot, region_coord coord, const coverage& fields) {
@@ -64,25 +60,31 @@ const admission* tiles_state(const version& snapshot) {
     return state && state->family == family::tiles ? state : nullptr;
 }
 
-product_check find_gap(const version& snapshot, const admission& state) {
-    if (!state.all_residents)
+product_check find_gap(const version& snapshot) {
+    const auto scope = scope_of(snapshot);
+    if (!scope.all_residents)
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "residents");
-    if (!state.header)
+    if (!scope.header)
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "header");
     if (!tile_part<manifest>(snapshot, geometry_kind))
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "geometry");
     const auto* order = tile_part<resident_order>(snapshot, order_kind);
-    if (!order || !lists_the_residents(*order, state))
+    if (!order || !lists_the_residents(*order, snapshot) ||
+        (!uses_legacy_admission(snapshot) && order_has_repeats(snapshot)))
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "order");
 
-    for (const auto& [key, fields] : state.regions) {
-        const region_coord coord{key.x, key.z};
-        if (fields.membership == KHAOZ_TILES_UNKNOWN)
+    for (const auto entry : regions_of(snapshot)) {
+        const auto coord = entry.coord();
+        if (entry.membership == KHAOZ_TILES_UNKNOWN)
             return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "membership", coord);
-        if (fields.membership != KHAOZ_TILES_RESIDENT)
+        if (entry.membership != KHAOZ_TILES_RESIDENT)
             continue;
-        if (const auto gap = check_resident(snapshot, coord, fields); gap.reason)
-            return gap;
+        if (entry.fields) {
+            if (const auto gap = check_resident(snapshot, coord, *entry.fields); gap.reason)
+                return gap;
+        } else if (!find_region(snapshot, coord)) {
+            return uncovered(coord, "region");
+        }
     }
     return {};
 }
@@ -108,7 +110,7 @@ product_check check_complete(const version& snapshot) {
     if (snapshot.remembers(version_fact::complete))
         return {};
     const auto* state = tiles_state(snapshot);
-    const auto gap = state ? find_gap(snapshot, *state) : deny(KHAOZ_TILES_WRONG_FAMILY);
+    const auto gap = state ? find_gap(snapshot) : deny(KHAOZ_TILES_WRONG_FAMILY);
     if (!gap.reason)
         snapshot.remember(version_fact::complete);
     return gap;
@@ -126,10 +128,10 @@ product_check admit_product(const version& snapshot, const khaoz_tiles_read_cont
     if (need != product_need::world) {
         if (!catalog(snapshot))
             return deny(KHAOZ_TILES_CATALOG_UNAVAILABLE);
-        if (state->binding != context.expected_binding)
+        if (binding_of(snapshot) != context.expected_binding)
             return deny(KHAOZ_TILES_WRONG_BINDING);
     }
-    if (need == product_need::clearance && !state->clearance)
+    if (need == product_need::clearance && !scope_of(snapshot).clearance)
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "clearance");
 
     product_check ok;
@@ -147,17 +149,14 @@ const region_block* product_view::resident(region_coord coord) const {
 
 std::uint32_t product_view::membership(region_coord coord) const {
     auto& known = seen.at(coord).membership;
-    if (!known) {
-        const auto found = state->regions.find(tile_key(region_kind, coord));
-        known = found == state->regions.end() ? std::uint32_t{KHAOZ_TILES_ABSENT} : found->second.membership;
-    }
+    if (!known)
+        known = state_of(*snapshot, coord);
     return *known;
 }
 
 product_view product_view_of(const version& snapshot, product_need need) {
     const auto& geometry = admitted(tile_part<manifest>(snapshot, geometry_kind));
     product_view view{&snapshot,
-                      &admitted(admission_of(snapshot)),
                       {geometry.tile_size, geometry.plane_count, geometry.plane_height},
                       admitted(tile_part<resident_order>(snapshot, order_kind)),
                       nullptr,

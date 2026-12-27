@@ -10,8 +10,8 @@
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/product_cache.hpp"
 #include "worlddata/tiles/catalog_copy.hpp"
-#include "worlddata/tiles/patch.hpp"
 #include "worlddata/tiles/product_read.hpp"
+#include "worlddata/tiles/region_source.hpp"
 
 #include <algorithm>
 #include <array>
@@ -737,7 +737,6 @@ TEST_SUITE("tiles_facts") {
             sources.emplace_back(manifest_region{region.rx, region.rz, std::string("AbC")});
         const lone_world world(input);
         const auto view = product_view_of(world.snapshot(), product_need::world);
-        const auto& entries = view.state->regions;
 
         std::vector<region_coord> regions;
         for (const std::int32_t rz : {-4, 0, 1, 4})
@@ -748,9 +747,13 @@ TEST_SUITE("tiles_facts") {
             for (const auto region : regions) {
                 CAPTURE(region.rx);
                 CAPTURE(region.rz);
-                const auto entry = entries.find(tile_key(region_kind, region));
-                const std::uint32_t known =
-                    entry == entries.end() ? std::uint32_t{KHAOZ_TILES_ABSENT} : entry->second.membership;
+                const bool resident =
+                    std::ranges::any_of(input.residents, [&](const auto& row) { return row.coord == region; });
+                const bool unloaded = std::ranges::any_of(
+                    sources, [&](const auto& row) { return row && region == region_coord{row->rx, row->rz}; });
+                const std::uint32_t known = resident   ? KHAOZ_TILES_RESIDENT
+                                            : unloaded ? KHAOZ_TILES_UNLOADED
+                                                       : KHAOZ_TILES_ABSENT;
                 for (int repeat = 0; repeat < 2; ++repeat) {
                     CHECK(view.resident(region) == find_region(world.snapshot(), region));
                     CHECK(view.membership(region) == known);

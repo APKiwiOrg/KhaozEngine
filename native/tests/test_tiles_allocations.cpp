@@ -4,6 +4,7 @@
 #include "tiles_cover_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
+#include "tiles_version_twin.hpp"
 #include "tiles_walk_fixture.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/tiles/cover_objects.hpp"
@@ -13,10 +14,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <latch>
 #include <memory>
 #include <new>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -141,6 +144,55 @@ TEST_CASE("GenerationsAllocateNothing" * doctest::test_suite("tiles_allocations"
                 CHECK((read.interiors_generation != 0) == (row.status == KHAOZ_OK));
             }
     }
+    test::twin_document document;
+    const auto twin = document.publish(test::complete_world());
+    const auto read = read_counted(twin, {0, 0});
+    CHECK(read.status == KHAOZ_OK);
+    CHECK(read.interiors_status == KHAOZ_OK);
+    CHECK(read.allocations == 0);
+}
+
+TEST_CASE("ARegionDigestFollowsItsBlockAndRetriesAfterAllocationFailure" * doctest::test_suite("tiles_allocations")) {
+    test::twin_document document;
+    const auto input = test::complete_world();
+    const auto world = document.publish(input);
+    constexpr region_coord origin{0, 0}, west{-1, 0};
+    test::fail_allocation_after(0);
+    CHECK_THROWS_AS(static_cast<void>(region_digest(*world.snapshot, origin)), std::bad_alloc);
+    REQUIRE_FALSE(test::allocation_failure_pending());
+
+    const auto first = region_digest(*world.snapshot, origin);
+    auto& owner = document.writer();
+    constexpr auto edit = change_cause::edit;
+    auto& metadata = owner.draft<tile_block<manifest>>(tile_key(manifest_kind), edit).value;
+    metadata.display_name = std::string("another display name");
+    const auto shared = owner.publish();
+    REQUIRE(find_region(*shared, origin) == find_region(*world.snapshot, origin));
+    const auto before = test::scalar_allocations();
+    const auto from_shared_block = region_digest(*shared, origin);
+    const auto allocations = test::scalar_allocations() - before;
+    CHECK(from_shared_block == first);
+    CHECK(allocations == 0);
+
+    auto changed = input.residents.back();
+    changed.objects.front().rotation += 1;
+    owner.draft<region_block>(tile_key(region_kind, origin), edit) = store_region(std::move(changed));
+    const auto edited = owner.publish();
+    CHECK(region_digest(*edited, origin) != first);
+    CHECK(region_digest(*world.snapshot, origin) == first);
+
+    digest256 left{}, right{};
+    std::latch ready(2);
+    const auto read_region = [&](digest256& output) {
+        ready.arrive_and_wait();
+        output = region_digest(*edited, west);
+    };
+    std::jthread one([&] { read_region(left); });
+    std::jthread two([&] { read_region(right); });
+    one.join();
+    two.join();
+    CHECK(left == right);
+    CHECK(left == region_digest(*edited, west));
 }
 
 TEST_CASE("AWarmReadAllocatesNothing" * doctest::test_suite("tiles_allocations")) {

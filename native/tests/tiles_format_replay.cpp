@@ -5,6 +5,7 @@
 #include "tiles_region_draft.hpp"
 #include "worlddata/tiles/format_copy.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
+#include "worlddata/tiles/patch.hpp"
 #include "worlddata/tiles/region_rows.hpp"
 
 #include <ostream>

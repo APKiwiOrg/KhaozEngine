@@ -61,6 +61,7 @@ struct stray_objects {
 
 /// The first block in key order that contradicts the membership, the order or the objects of a complete version, or the
 /// state block when it is missing. No writer publishes one, so it finds only a version that was drafted by hand.
+[[nodiscard]] bool order_has_repeats(const version& snapshot);
 [[nodiscard]] std::optional<block_key> first_mismatch(const version& snapshot);
 
 } // namespace khaoz::worlddata::tiles

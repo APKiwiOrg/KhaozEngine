@@ -81,4 +81,21 @@ TEST_SUITE("map_space_allocations") {
         CHECK(std::get<map::membership_boundary_identity>(again).digest.data() == kept.digest.data());
     }
 
+    TEST_CASE("a question takes room for its own parts, not for every footprint of the view") {
+        map_space_tests::prepared_fixture fixture(6, "far-footprints");
+        open_scope(fixture);
+        const map::membership_cold_view cold(fixture.view);
+        const khaoz::fp::FpScope fp;
+        const auto world = centre(fixture);
+        const auto frame = map::cold_presentation(fp, fixture.view.scope, world);
+        const auto first = map::query_cold_membership(cold, frame, world);
+        REQUIRE(first.prepared);
+        counted::reset_peak_bytes();
+        const auto before = counted::live_bytes();
+        const auto answer = map::query_cold_membership(cold, frame, world, {}, &*first.prepared);
+        CHECK(answer.observation.status == first.observation.status);
+        CHECK(answer.observation.status == map::membership_status::resolved);
+        CHECK(counted::peak_bytes() - before < 512 * 1024);
+    }
+
 } // TEST_SUITE

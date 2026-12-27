@@ -536,10 +536,8 @@ membership_cold_result query_cold_membership(const membership_cold_view& input, 
         }
         const auto& context = shared == nullptr ? *result.prepared : *shared;
         result.context_available = true;
-        const auto part_count = input.part_limit();
-        if (part_count == 0)
-            throw membership_cold_failure{capacity_exceeded, {}};
-        membership_point_work work(part_count, input.prisms().size());
+        membership_point_work work(std::max<std::size_t>(1, plan.candidates.size() + input.prisms().size()),
+                                   input.prisms().size(), true);
         cold_kernel_input adapter(fp, input, plan, context, horizontal(query_point),
                                   column ? std::nullopt : std::optional{query_point.y});
         if (column) {

@@ -27,7 +27,6 @@ class membership_cold_view {
     [[nodiscard]] std::span<const topology_record* const> prisms() const noexcept { return prisms_; }
     [[nodiscard]] std::size_t prism_vertices() const noexcept { return prism_vertices_; }
     [[nodiscard]] membership_room_failure room_failure() const noexcept { return room_failure_; }
-    [[nodiscard]] std::size_t part_limit() const noexcept;
     [[nodiscard]] membership_boundary_result boundary(std::string_view owner, std::string_view role) const {
         return cache_.boundary(owner, role);
     }

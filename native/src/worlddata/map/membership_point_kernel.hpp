@@ -39,8 +39,23 @@ struct membership_selection {
 
 class membership_point_work {
   public:
-    membership_point_work(std::size_t parts, std::size_t prisms)
-        : raw(parts), included(parts), cuts(parts), visits(prisms), removed(parts) {}
+    /// A prepared view knows the room its parts need. A cold question starts from its candidates and grows.
+    membership_point_work(std::size_t parts, std::size_t prisms, bool grows = false)
+        : raw(parts), included(parts), cuts(parts), visits(prisms), removed(parts), grows_(grows) {}
+
+    /// Makes room for one question, keeping what an earlier one needed.
+    void reserve(std::size_t parts, std::size_t prisms) {
+        if (parts > raw.size())
+            resize(parts);
+        visits.resize(prisms);
+    }
+
+    [[nodiscard]] bool grow() {
+        if (!grows_)
+            return false;
+        resize(std::max<std::size_t>(1, raw.size() * 2));
+        return true;
+    }
 
     [[nodiscard]] static constexpr std::size_t bytes_per_part() noexcept {
         return 2 * sizeof(membership_part) + sizeof(std::size_t) + sizeof(std::uint8_t);
@@ -51,6 +66,16 @@ class membership_point_work {
     std::vector<std::size_t> cuts;
     std::vector<std::uint8_t> visits;
     std::vector<std::uint8_t> removed;
+
+  private:
+    void resize(std::size_t parts) {
+        raw.resize(parts);
+        included.resize(parts);
+        cuts.resize(parts);
+        removed.resize(parts);
+    }
+
+    bool grows_;
 };
 
 [[nodiscard]] inline bool membership_contains(const membership_part& part, exact_value y) noexcept {
@@ -151,8 +176,8 @@ template <typename Input> class membership_point_kernel {
         return a.lower < b.lower || (a.lower == b.lower && input_.before_space(occupied_space(a), occupied_space(b)));
     }
 
-    [[nodiscard]] bool add(const membership_part& part) noexcept {
-        if (raw_ == work_.raw.size()) {
+    [[nodiscard]] bool add(const membership_part& part) {
+        if (raw_ == work_.raw.size() && !work_.grow()) {
             status_ = membership_status::capacity_exceeded;
             return false;
         }

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using KhaozEngine.Game;
 using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.MapDoc;
@@ -201,6 +202,10 @@ internal static class ImageDecodeProcess
         var transition = residency.Update().Transition;
         Assert.Equal(MapSceneStatus.Invalid, transition.Status);
         Assert.Equal(failure, transition.BackendFailure);
+
+        fixture.Document.Placements[0].Yaw = .5f;
+        var turned = Assert.Throws<NativeLibraryUnavailableException>(() => fixture.State(ResidencyFixture.Window()));
+        Assert.Equal((NativeProbeStatus.AbiMismatch, failure.ActualAbi), (turned.Reason, turned.ActualAbi));
     }
 
     private static void VerifyHeaderRefusal()

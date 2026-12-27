@@ -134,3 +134,35 @@ semantic-models-empty	stored	1	@COUNT@	models	0
 semantic-layer-duplicate	stored	1
 version-precedes-arrays	inline	1	"id":"@L0@","payloadVersion":1	"id":"@L0@","payloadVersion":-2	"models":[{"assetId":"model-b","weight":2.5e0},{"assetId":"model-a","weight":@WEIGHT@}]	"models":0
 section-limit	inline	1
+semantic-layer-empty	stored	1
+semantic-policy-empty	stored	1	"id":"legacy-tile"	"id":""
+semantic-rule-empty	stored	1	"id":"rule","assetId"	"id":"","assetId"
+semantic-depth	stored	1	"depth":96	"depth":1048577
+semantic-mask-duplicate	stored	1	"exceptionMasks":[	"exceptionMasks":[{"id":"mask","owner":{"scope":"World","kind":"Record","id":"owner"},"support":{"kind":"Surface","surfaceId":"ground"},"kind":"RoofAbove","footprint":{"minX":-1,"minZ":-2,"maxX":3,"maxZ":4}},
+semantic-owner-duplicate	stored	1	"ownerSupports":[	"ownerSupports":[{"support":{"kind":"Surface","surfaceId":"ground"},"owner":{"scope":"World","kind":"Marker","id":"owner-2"}},
+semantic-owner-binding	stored	1	"ownerSupports":[{"support":{"kind":"Surface","surfaceId":"ground"}	"ownerSupports":[{"support":{"kind":"Space","spaceId":"space","referenceY":0,"searchBelow":0,"searchAbove":-1}
+semantic-rect-z	stored	1	"minZ":-2,"maxX":3,"maxZ":4	"minZ":-2,"maxX":3,"maxZ":-2
+semantic-chunk-z	stored	1	"x":1,"z":1	"x":1,"z":3
+stored-pack-tie-first-digest	stored	1	"payloadSha256":"@PACK0@","chunkCount":3,"byteLength":3204}	"payloadSha256":"BAD","chunkCount":3,"byteLength":3204},{"layerId":"@L0@","region":{"x":0,"z":0},"payloadSha256":"@PACK0@","chunkCount":0,"byteLength":3204}
+stored-pack-tie-first-count	stored	1	"payloadSha256":"@PACK0@","chunkCount":3,"byteLength":3204}	"payloadSha256":"@PACK0@","chunkCount":0,"byteLength":3204},{"layerId":"@L0@","region":{"x":0,"z":0},"payloadSha256":"BAD","chunkCount":3,"byteLength":3204}
+stored-missing-packs	stored	1
+preflight-count-before-next-layer	inline	1	@COUNT@	models	257
+preflight-next-layer-before-density	inline	1	"id":"@L1@","payloadVersion":1	"id":"@L1@","payloadVersion":2	"density":"@D0@"	"density":"!!!!"
+preflight-missing-before-overflow	inline	1	,"originX":0	@DELETE@	"width":96	"width":2147483648
+chunk-unknown-before-base64	inline	1	"x":1,"z":1,"density":"@D0@"	"x":1,"unrecognized":1,"z":1,"density":"!!!!"
+capacity-set-layers-exact	inline	1	@COUNT@	layers	256
+capacity-materials-exact	inline	1	@COUNT@	materials	65535
+capacity-allowed-materials-exact	inline	1	@COUNT@	allowedVisibleMaterials	65535
+capacity-rules-exact	inline	1	@COUNT@	clearanceRules	4096
+capacity-masks-exact	inline	1	@COUNT@	exceptionMasks	4096
+capacity-owner-supports-exact	inline	1	@COUNT@	ownerSupports	65536
+capacity-layer-chunks-exact	inline	1	@COUNT@	chunks	16384
+capacity-document-chunks-exact	inline	1
+capacity-regions-exact	stored	1	@COUNT@	regions	4096
+capacity-packs-exact	stored	1	@COUNT@	packs	65536
+stored-pack-limit-exact	stored	1	"chunkCount":3,"byteLength":3204	"chunkCount":16384,"byteLength":17432588
+semantic-extent-exact	stored	1	"width":96	"width":1048576	"depth":96	"depth":1048576
+density-token-bytes-exact	inline	1	"density":"@D0@"	"density":"@RAW_EXACT@"
+density-characters-exact	inline	1	"density":"@D0@"	"density":"@CHARS_EXACT@"
+density-escaped-ascii-over	inline	1	"density":"@D0@"	"density":"@ESCAPED_ASCII@"
+section-limit-exact	inline	1

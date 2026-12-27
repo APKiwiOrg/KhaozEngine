@@ -160,7 +160,8 @@ std::string make(const corpus& input, const recipe& row, std::uint32_t seed, boo
     const auto weight = std::to_string(next(state) % 31 + 1);
     const auto shift = next(state) % positions.size();
     const auto pack_shift = next(state) % 3;
-    const bool extras = next(state) % 3 != 0 || row.name == "semantic-layer-duplicate";
+    const bool extras =
+        next(state) % 3 != 0 || row.name == "semantic-layer-duplicate" || row.name.starts_with("preflight-");
     std::array<std::string, positions.size()> encodings;
     std::array<std::string, positions.size()> hashes;
     for (std::size_t index = 0; index < encodings.size(); ++index) {
@@ -205,23 +206,32 @@ std::string make(const corpus& input, const recipe& row, std::uint32_t seed, boo
         return "0";
     if (row.name == "wrong-layers")
         return stored ? R"({"payloadVersion":1,"layers":{},"packs":[]})" : R"({"payloadVersion":1,"layers":{}})";
-    if (row.name == "capacity-document-chunks") {
+    if (row.name.starts_with("capacity-document-chunks")) {
         std::string layers("[");
         auto heavy = input.layer;
         replace(heavy, "@CHUNKS@", repetitions("0", 16'384));
         replace(heavy, "@LAYER@", "@L0@");
         for (std::size_t index = 0; index < 4; ++index)
             append(layers, heavy);
-        replace_list(heavy, {.name = "chunks", .replacement = "[0]"});
-        append(layers, heavy);
+        if (row.name == "capacity-document-chunks") {
+            replace_list(heavy, {.name = "chunks", .replacement = "[0]"});
+            append(layers, heavy);
+        }
         layers += ']';
         replace_list(result, {.name = "layers", .replacement = layers});
     } else if (row.name == "semantic-layer-duplicate") {
         replace(result, "@L1@", "@L0@");
-    } else if (row.name == "section-limit") {
+    } else if (row.name == "semantic-layer-empty") {
+        replace(result, "@L0@", "");
+    } else if (row.name == "stored-missing-packs") {
+        result.resize(result.rfind(R"(,"packs":)"));
+        result += '}';
+    } else if (row.name.starts_with("section-limit")) {
         return R"({ "payloadVersion": /* compact copy omits trivia */ 1, "layers": [] })";
     } else if (row.edits.size() == 3 && row.edits[0] == "@COUNT@") {
         replace_list(result, {.name = row.edits[1], .replacement = repetitions("0", std::stoul(row.edits[2]))});
+        if (row.name == "preflight-count-before-next-layer")
+            replace(result, R"("id":"@L1@","payloadVersion":1)", R"("id":"@L1@","payloadVersion":2)", false);
     } else {
         for (std::size_t index = 0; index + 1 < row.edits.size(); index += 2)
             replace(result, row.edits[index], row.edits[index + 1] == "@DELETE@" ? "" : row.edits[index + 1], false);
@@ -255,6 +265,12 @@ std::string make(const corpus& input, const recipe& row, std::uint32_t seed, boo
         replace(result, "@UTF16_LIMIT@", repeated_token("\\uD800\\uDC00", 683) + "AAA");
     if (row.name == "density-raw-limit")
         replace(result, "@RAW_LIMIT@", repeated_token("\\u002B", 1369));
+    if (row.name == "density-token-bytes-exact")
+        replace(result, "@RAW_EXACT@", repeated_token("\\u002B", 1368));
+    if (row.name == "density-characters-exact")
+        replace(result, "@CHARS_EXACT@", std::string(1368, 'A'));
+    if (row.name == "density-escaped-ascii-over")
+        replace(result, "@ESCAPED_ASCII@", repeated_token("\\u0041", 1369));
     if (row.name == "byte-utf8")
         replace(result, "@BADUTF8@", "\xc0\xaf");
     if (row.name == "cut")

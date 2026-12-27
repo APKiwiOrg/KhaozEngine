@@ -84,7 +84,7 @@ internal sealed class MapFoliageCases
         uint weight = Next(ref state) % 31 + 1;
         uint shift = Next(ref state) % (uint)Positions.Length;
         int packShift = (int)(Next(ref state) % 3);
-        bool extras = Next(ref state) % 3 != 0 || row.Name == "semantic-layer-duplicate";
+        bool extras = Next(ref state) % 3 != 0 || row.Name == "semantic-layer-duplicate" || row.Name.StartsWith("preflight-", StringComparison.Ordinal);
         string[] encodings = new string[Positions.Length];
         string[] hashes = new string[Positions.Length];
         byte[] density = new byte[1024];
@@ -131,19 +131,32 @@ internal sealed class MapFoliageCases
         switch (row.Name)
         {
             case "capacity-document-chunks":
+            case "capacity-document-chunks-exact":
                 string heavy = _layer.Replace("@CHUNKS@", Zeros(16_384), StringComparison.Ordinal)
                     .Replace("@LAYER@", "@L0@", StringComparison.Ordinal);
-                text = ReplaceList(text, "layers", "[" + string.Join(",", Enumerable.Repeat(heavy, 4)) + "," +
-                    ReplaceList(heavy, "chunks", "[0]") + "]");
+                string layersAtLimit = "[" + string.Join(",", Enumerable.Repeat(heavy, 4));
+                if (row.Name == "capacity-document-chunks") layersAtLimit += "," + ReplaceList(heavy, "chunks", "[0]");
+                text = ReplaceList(text, "layers", layersAtLimit + "]");
                 break;
             case "semantic-layer-duplicate":
                 text = text.Replace("@L1@", "@L0@", StringComparison.Ordinal);
                 break;
+            case "semantic-layer-empty":
+                text = text.Replace("@L0@", "", StringComparison.Ordinal);
+                break;
+            case "stored-missing-packs":
+                text = text[..text.LastIndexOf(",\"packs\":", StringComparison.Ordinal)] + "}";
+                break;
             case "section-limit":
+            case "section-limit-exact":
                 return """{ "payloadVersion": /* compact copy omits trivia */ 1, "layers": [] }""";
             default:
                 if (row.Edits is ["@COUNT@", string name, string count])
+                {
                     text = ReplaceList(text, name, Zeros(int.Parse(count, CultureInfo.InvariantCulture)));
+                    if (row.Name == "preflight-count-before-next-layer")
+                        text = ReplaceOne(text, "\"id\":\"@L1@\",\"payloadVersion\":1", "\"id\":\"@L1@\",\"payloadVersion\":2");
+                }
                 else
                     for (int index = 0; index + 1 < row.Edits.Length; index += 2)
                         text = ReplaceOne(text, row.Edits[index], row.Edits[index + 1] == "@DELETE@" ? "" : row.Edits[index + 1]);
@@ -178,6 +191,12 @@ internal sealed class MapFoliageCases
             text = text.Replace("@UTF16_LIMIT@", string.Concat(Enumerable.Repeat("\\uD800\\uDC00", 683)) + "AAA", StringComparison.Ordinal);
         if (row.Name == "density-raw-limit")
             text = text.Replace("@RAW_LIMIT@", string.Concat(Enumerable.Repeat("\\u002B", 1369)), StringComparison.Ordinal);
+        if (row.Name == "density-token-bytes-exact")
+            text = text.Replace("@RAW_EXACT@", string.Concat(Enumerable.Repeat("\\u002B", 1368)), StringComparison.Ordinal);
+        if (row.Name == "density-characters-exact")
+            text = text.Replace("@CHARS_EXACT@", new string('A', 1368), StringComparison.Ordinal);
+        if (row.Name == "density-escaped-ascii-over")
+            text = text.Replace("@ESCAPED_ASCII@", string.Concat(Enumerable.Repeat("\\u0041", 1369)), StringComparison.Ordinal);
         if (row.Name == "cut") return text[..^(1 + (int)seed)];
         return row.Name == "second-value" ? text + " 0" : text;
     }

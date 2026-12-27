@@ -78,6 +78,7 @@
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/RetireFenceGpuTests.cs retire fences seen by a wrapped device
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/ShaderCutPixelIdentityGpuTests.cs lit visibility targets
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/ShadowReconfigureGpuTests.cs shadow atlases seen by a wrapped device
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/OceanFftPingPongPerfGpuTests.cs managed ocean stall counters
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalCountProbeAllocationGpuTests.cs count probe counters
 2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalCountProbeGpuTests.cs count probe counters
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalDebugViewAllocationGpuTests.cs debug view and post targets

@@ -210,7 +210,7 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   `ShadowCascadeCullPerfGpuTests.A_small_caster_fixture_draws_fewer_instances_with_culling` and
   `OceanFftPingPongPerfGpuTests.The_fft_ocean_costs_no_steady_state_gpu_drain`. Atlas equality stays
   byte-exact and the hold cadence retains its 400-frame observation horizon. Cascade draw counts
-  and FFT stall counters use small fixed frame bounds, described in
+  and managed FFT stall counters use small fixed frame bounds, described in
   [`RENDERER-PERFORMANCE.md`](RENDERER-PERFORMANCE.md#default-correctness-and-on-demand-probes).
 - CI runs Release. Local `dotnet test` defaults to Debug. Tests around `Debug.Assert`,
   `[Conditional("DEBUG")]` or `#if DEBUG` need a Release run and a configuration-independent

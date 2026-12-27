@@ -466,10 +466,10 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
 bool in_scope(const fp::FpScope&, const space_scope& scope, membership_frame_point presentation,
               std::optional<exact_point> point, bool column) {
     if (point) {
-        membership_scope volume;
-        if (exact_scope(scope, volume) != exact_status::ok)
-            throw precision;
-        return volume.contains(*point);
+        const auto admitted = exact_admission(scope, *point);
+        if (const auto* inside = std::get_if<bool>(&admitted))
+            return *inside;
+        throw precision;
     }
     return presentation.x >= scope.minimum.x && presentation.x <= scope.maximum.x &&
            presentation.z >= scope.minimum.z && presentation.z <= scope.maximum.z &&

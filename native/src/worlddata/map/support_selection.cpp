@@ -127,10 +127,10 @@ std::vector<const topology_record*> covering_footprints(const membership_cold_vi
 
 bool admitted_scope(const space_scope& scope, const membership_frame_point& point, std::optional<exact_point> exact) {
     if (exact) {
-        membership_scope area;
-        if (exact_scope(scope, area) != exact_status::ok)
-            throw membership_cold_failure{membership_status::not_representable, {}};
-        return area.contains(*exact);
+        const auto admitted = exact_admission(scope, *exact);
+        if (const auto* inside = std::get_if<bool>(&admitted))
+            return *inside;
+        throw membership_cold_failure{membership_status::not_representable, {}};
     }
     return point.x >= scope.minimum.x && point.x <= scope.maximum.x && point.z >= scope.minimum.z &&
            point.z <= scope.maximum.z && (!scope.min_y || point.y >= *scope.min_y) &&

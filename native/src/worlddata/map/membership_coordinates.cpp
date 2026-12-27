@@ -22,6 +22,17 @@ exact_status optional_height(std::optional<float> local, std::optional<exact_val
     return exact_value::from_single(*local, result.emplace());
 }
 
+exact_status scope_rectangle(const space_scope& scope, membership_rect& result) noexcept {
+    auto status = axis_world(scope.minimum.x, scope.frame.x, result.minimum.x);
+    if (status == exact_status::ok)
+        status = axis_world(scope.minimum.z, scope.frame.z, result.minimum.z);
+    if (status == exact_status::ok)
+        status = axis_world(scope.maximum.x, scope.frame.x, result.maximum.x);
+    if (status == exact_status::ok)
+        status = axis_world(scope.maximum.z, scope.frame.z, result.maximum.z);
+    return status;
+}
+
 } // namespace
 
 bool membership_rect::contains(exact_xz point) const noexcept {
@@ -41,6 +52,23 @@ bool finite(membership_frame_point point) noexcept {
     return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
 }
 
+scope_admission exact_admission(const space_scope& scope, exact_point point) noexcept {
+    membership_rect rectangle;
+    if (const auto status = scope_rectangle(scope, rectangle); status != exact_status::ok)
+        return status;
+    if (!rectangle.contains({point.x, point.z}))
+        return false;
+    std::optional<exact_value> bound;
+    if (const auto status = optional_height(scope.min_y, bound); status != exact_status::ok)
+        return status;
+    if (bound && point.y < *bound)
+        return false;
+    bound.reset();
+    if (const auto status = optional_height(scope.max_y, bound); status != exact_status::ok)
+        return status;
+    return !bound || point.y <= *bound;
+}
+
 exact_status observer_world(membership_frame_point point, exact_point& world) noexcept {
     world = {};
     exact_point result;
@@ -57,13 +85,7 @@ exact_status observer_world(membership_frame_point point, exact_point& world) no
 exact_status exact_scope(const space_scope& scope, membership_scope& result) noexcept {
     result = {};
     membership_scope converted;
-    auto status = axis_world(scope.minimum.x, scope.frame.x, converted.horizontal.minimum.x);
-    if (status == exact_status::ok)
-        status = axis_world(scope.minimum.z, scope.frame.z, converted.horizontal.minimum.z);
-    if (status == exact_status::ok)
-        status = axis_world(scope.maximum.x, scope.frame.x, converted.horizontal.maximum.x);
-    if (status == exact_status::ok)
-        status = axis_world(scope.maximum.z, scope.frame.z, converted.horizontal.maximum.z);
+    auto status = scope_rectangle(scope, converted.horizontal);
     if (status == exact_status::ok)
         status = optional_height(scope.min_y, converted.low);
     if (status == exact_status::ok)

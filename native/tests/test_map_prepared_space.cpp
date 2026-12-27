@@ -1,4 +1,5 @@
 #include "map_prepared_space_fixture.hpp"
+#include "map_trace_environment.hpp"
 
 #include "map_ground_trace.hpp"
 #include "worlddata/map/ground_query.hpp"
@@ -6,7 +7,6 @@
 #include <doctest/doctest.h>
 
 #include <array>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -141,10 +141,10 @@ TEST_SUITE("map_spaces") {
         std::vector<std::string> summary{"group\tcount\titems\tkinds\tsha256"};
         map_ground_tests::group group;
         map_ground_tests::words words;
-        const auto* dump = std::getenv("KE_MAP_SPACES_DUMP");
+        const auto dump = map_trace::environment("KE_MAP_SPACES_DUMP");
         std::ofstream details;
-        if (dump != nullptr)
-            details.open(std::filesystem::path(dump) / "prepared.native.tsv");
+        if (dump)
+            details.open(std::filesystem::path(*dump) / "prepared.native.tsv");
         constexpr int count = 64;
         for (int index = 0; index < count; ++index)
             record_trace(index, [&](const std::string& answer) {

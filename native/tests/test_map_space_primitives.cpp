@@ -1,4 +1,5 @@
 #include "map_ground_trace.hpp"
+#include "map_trace_environment.hpp"
 
 #include "worlddata/map/membership_polygon.hpp"
 #include "worlddata/map/membership_triangle.hpp"
@@ -226,13 +227,13 @@ TEST_SUITE("map_spaces") {
         constexpr std::array traces{observer, polygon, triangle, lower};
         std::vector<std::string> groups{"group\tcount\titems\tkinds\tsha256"};
         std::vector<std::string> readable{"group\tcase\tplace\tanswer"};
-        const auto* dump = std::getenv("KE_MAP_SPACES_DUMP");
+        const auto dump = map_trace::environment("KE_MAP_SPACES_DUMP");
         for (std::size_t kind = 0; kind < names.size(); ++kind) {
             map_ground_tests::group group;
             map_ground_tests::words words;
             std::ofstream details;
-            if (dump != nullptr)
-                details.open(std::filesystem::path(dump) / (std::string(names[kind]) + ".native.tsv"));
+            if (dump)
+                details.open(std::filesystem::path(*dump) / (std::string(names[kind]) + ".native.tsv"));
             for (int i = 0; i < cases; ++i) {
                 const auto answers = traces[kind](i);
                 for (std::size_t place = 0; place < answers.size(); ++place) {

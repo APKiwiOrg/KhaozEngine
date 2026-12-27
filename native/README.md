@@ -3387,6 +3387,12 @@ The tile hash streams the compact managed tile body into SHA-256. Entity rows so
 UTF-16 ordinal ID, sculpt rows sort by (Z, X), and tags retain their authored order.
 The hash omits the schema annotation and null optional record members.
 
+The tile loader accepts exactly 64 lowercase hex digits before constructing a path.
+Tiles use signed decimal coordinates under `tiles/s_<x >> 4>_<z >> 4>/`. The loader opens
+a file once, checks the size on that handle against the 64 MiB budget, and checks
+the canonical digest after parsing. A checked read also validates the tile's findings,
+while an identity read can verify the pinned content before applying its own checks.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.

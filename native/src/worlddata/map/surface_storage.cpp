@@ -32,16 +32,24 @@ surface_storage_failure corrupt(std::optional<refusal> detail = {}) { return {su
 
 surface_storage_failure missing() { return {surface_patch_status::missing, {}}; }
 
-template <typename Read> surface_file_read read_snapshot(std::int64_t count, std::string_view digest, Read read) {
-    if (count < 1 || std::cmp_greater(count, max_surface_page_bytes))
-        return corrupt(refusal(count < 1 ? reason::value_outside_range : reason::work_capacity_exceeded)
+struct snapshot_rules {
+    std::string_view digest;
+    std::size_t max_bytes = max_surface_page_bytes;
+    bool page = true;
+};
+
+template <typename Read> surface_file_read read_snapshot(std::int64_t count, snapshot_rules rules, Read read) {
+    const std::int64_t minimum = rules.page ? 1 : 0;
+    const auto maximum = static_cast<std::int64_t>(rules.max_bytes);
+    if (count < minimum || count > maximum)
+        return corrupt(refusal(count < minimum ? reason::value_outside_range : reason::work_capacity_exceeded)
                            .field_path("ByteCount")
                            .actual_byte_count(count)
                            .actual_integer(count)
-                           .minimum_integer(1)
-                           .maximum_integer(max_surface_page_bytes)
-                           .budget("MaxPageBytes")
-                           .limit(max_surface_page_bytes));
+                           .minimum_integer(minimum)
+                           .maximum_integer(maximum)
+                           .budget(rules.page ? "MaxPageBytes" : "MaxTileBytes")
+                           .limit(maximum));
 
     std::vector<std::byte> bytes(static_cast<std::size_t>(count));
     std::span<std::byte> remaining(bytes);
@@ -58,17 +66,19 @@ template <typename Read> surface_file_read read_snapshot(std::int64_t count, std
     if (*extra)
         return corrupt(refusal(reason::storage_read_changed)
                            .field_path("ByteCount")
-                           .expected_hash(digest)
+                           .expected_hash(rules.digest)
                            .expected_byte_count(count)
                            .actual_byte_count(count + 1));
-    const auto actual = tiles::digest_hex(sha256(bytes));
-    if (actual != digest)
-        return corrupt(refusal(reason::digest_mismatch)
-                           .field_path("sha256")
-                           .expected_hash(digest)
-                           .actual_hash(std::string_view(actual))
-                           .expected_byte_count(count)
-                           .actual_byte_count(count));
+    if (rules.page) {
+        const auto actual = tiles::digest_hex(sha256(bytes));
+        if (actual != rules.digest)
+            return corrupt(refusal(reason::digest_mismatch)
+                               .field_path("sha256")
+                               .expected_hash(rules.digest)
+                               .actual_hash(std::string_view(actual))
+                               .expected_byte_count(count)
+                               .actual_byte_count(count));
+    }
     return bytes;
 }
 
@@ -99,7 +109,7 @@ std::wstring extended_path(const std::filesystem::path& path) {
     return LR"(\\?\)" + full;
 }
 
-surface_file_read read_file(const std::filesystem::path& path, std::string_view digest) {
+surface_file_read read_file(const std::filesystem::path& path, snapshot_rules rules) {
     // Links are followed, as C# follows them, so the checks are on what was opened.
     const payload_handle file(CreateFileW(extended_path(path).c_str(), GENERIC_READ,
                                           FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
@@ -113,7 +123,7 @@ surface_file_read read_file(const std::filesystem::path& path, std::string_view 
     if (GetFileType(file.handle) != FILE_TYPE_DISK || !GetFileInformationByHandle(file.handle, &facts) ||
         (facts.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 || !GetFileSizeEx(file.handle, &size))
         return corrupt();
-    return read_snapshot(size.QuadPart, digest, [&](std::span<std::byte> bytes) -> std::optional<std::size_t> {
+    return read_snapshot(size.QuadPart, rules, [&](std::span<std::byte> bytes) -> std::optional<std::size_t> {
         DWORD count = 0;
         if (!ReadFile(file.handle, bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr))
             return {};
@@ -146,7 +156,7 @@ std::optional<std::size_t> read_some(int file, std::span<std::byte> bytes) {
     return static_cast<std::size_t>(count);
 }
 
-surface_file_read read_file(const std::filesystem::path& path, std::string_view digest) {
+surface_file_read read_file(const std::filesystem::path& path, snapshot_rules rules) {
     // Links are followed, as C# follows them. O_NONBLOCK keeps a pipe from holding the open, and only a regular
     // file at the end is read.
     const payload_handle file(open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK));
@@ -155,7 +165,7 @@ surface_file_read read_file(const std::filesystem::path& path, std::string_view 
     struct stat facts{};
     if (fstat(file.handle, &facts) == -1 || !S_ISREG(facts.st_mode))
         return corrupt();
-    return read_snapshot(facts.st_size, digest,
+    return read_snapshot(facts.st_size, rules,
                          [&](std::span<std::byte> bytes) { return read_some(file.handle, bytes); });
 }
 
@@ -225,7 +235,7 @@ surface_file_read surface_folder_source::read_verified_name(surface_file_kind ki
     if (kind == surface_file_kind::patch)
         path /= name.substr(0, 2);
     path /= std::string(name) + ".json";
-    return read_file(path, name);
+    return read_file(path, {name});
 }
 
 surface_file_read surface_memory_source::read_verified_name(surface_file_kind kind, std::string_view name) const {
@@ -235,12 +245,27 @@ surface_file_read surface_memory_source::read_verified_name(surface_file_kind ki
         return missing();
     const auto length = match->snapshot_length.value_or(static_cast<std::int64_t>(match->bytes.size()));
     auto remaining = match->bytes;
-    return read_snapshot(length, name, [&](std::span<std::byte> bytes) -> std::optional<std::size_t> {
+    return read_snapshot(length, {name}, [&](std::span<std::byte> bytes) -> std::optional<std::size_t> {
         const auto count = std::min(bytes.size(), remaining.size());
         std::ranges::copy(remaining.first(count), bytes.begin());
         remaining = remaining.subspan(count);
         return count;
     });
+}
+
+surface_file_read read_tile_snapshot(const std::filesystem::path& path, std::string_view digest,
+                                     std::size_t max_bytes) noexcept {
+    try {
+#ifdef _WIN32
+        if (!extended_syntax(path.native()))
+            return read_file(std::filesystem::absolute(path), {digest, max_bytes, false});
+#endif
+        return read_file(path, {digest, max_bytes, false});
+    } catch (const std::bad_alloc&) {
+        return corrupt(refusal(reason::out_of_memory));
+    } catch (...) {
+        return corrupt();
+    }
 }
 
 } // namespace khaoz::worlddata::map

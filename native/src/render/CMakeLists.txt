@@ -187,6 +187,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_content.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_damage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_document.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_parity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_decals.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_materials.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_highlights.cpp"
@@ -251,6 +252,21 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfContent 9 --test-suite=RenderGltfContent)
     khaoz_add_doctest(render.Cpu.GltfDamage 3 --test-suite=RenderGltfDamage)
     khaoz_add_doctest(render.Cpu.GltfDocument 6 --test-suite=RenderGltfDocument)
+
+    foreach(fixture README.md built.txt repository-models.txt textures/white-pixel.png models/cubic.glb
+                    models/external-image.glb models/indices-u32.glb models/normalised.glb models/numbers.glb
+                    models/sparse.glb)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/gltf/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/gltf/${fixture}" COPYONLY)
+    endforeach()
+    khaoz_add_doctest(render.Cpu.GltfParity 1 --test-suite=RenderGltfParity)
+    set_tests_properties(render.Cpu.GltfParity PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    # The models of the repository stand outside native/, which a build of the exported tree does not have.
+    if(EXISTS "${PROJECT_SOURCE_DIR}/../KhaozEngine.Showcase/assets")
+        khaoz_add_doctest(render.Cpu.GltfRepositoryModels 1 --test-suite=RenderGltfRepositoryModels)
+        set_tests_properties(render.Cpu.GltfRepositoryModels PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
+            ENVIRONMENT "KHAOZ_REPOSITORY_ROOT=${PROJECT_SOURCE_DIR}/..")
+    endif()
 
     function(khaoz_add_render_driver_tests)
         set(portable)

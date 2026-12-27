@@ -340,6 +340,13 @@ prism-domain-not-object	refused|30|field_path=24
 slots-not-array	refused|34|field_path=736c6f7443656c6c73
 record-list-not-array	refused|34|field_path=7265636f7264206c697374
 unsigned-negative-zero	refused|25|patch=67726f756e64,0,0
+name-bad-after-null-type	refused|31|field_path=74797065
+name-bad-after-unknown-member	refused|29|field_path=7a7a7a
+name-like-type-after-type	refused|25|patch=67726f756e64,0,0
+name-like-type-before-type	refused|50|field_path=74797065|actual_text=6e6f7065|record_id=72
+name-like-id-after-id	refused|25|patch=67726f756e64,0,0
+name-bad-unlike-searched	refused|50|field_path=74797065|actual_text=6e6f7065|record_id=72
+name-bad-utf8-after-unknown-type	refused|50|field_path=74797065|actual_text=6e6f7065|record_id=72
 at-payload-cap	ok|191f0d0b7ba4e1fe3ad2557f47c8cfce975e2bf7580b63f4156fec874e198337|d4e30ab1038c81575143f9c5d4d8d5479ec20687e0eaf578acdce186530fc35d
 over-payload-cap	refused|103|budget=537572666163655061746368456e636f6465644279746573|actual_byte_count=1048577|limit=1048576
 at-depth-cap	refused|30

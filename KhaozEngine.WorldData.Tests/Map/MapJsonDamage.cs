@@ -91,11 +91,11 @@ internal static class MapJsonDamage
         @"""\u001f""", "[0]", "[null]", "{\"a\":1}", "3", "5", "0", "\"9223372036854775808\"", " 1 ", "65",
     ];
 
-    private static readonly string[] WrongNames =
-    [
+    private static readonly byte[][] WrongNames = new[]
+    {
         "\"zz\"", "\"a.b\"", @"""a\u2028""", "\"\"", "\"" + new string('k', 193) + "\"", "\"Type\"",
-        @"""\u0069d""", @"""typ\u0065""",
-    ];
+        @"""\u0069d""", @"""typ\u0065""", @"""\ud800""", @"""bad\ud800""", @"""typ\ud800""", @"""id\udc00""",
+    }.Select(Encoding.UTF8.GetBytes).Append([(byte)'"', (byte)'b', 0xff, (byte)'"']).ToArray();
 
     internal static void Member(JsonTree root, Dice roll, string focus)
     {
@@ -150,7 +150,7 @@ internal static class MapJsonDamage
 
     private static void AddMember(JsonTree target, Dice roll)
     {
-        byte[] name = Encoding.UTF8.GetBytes(roll.Pick(WrongNames));
+        byte[] name = WrongNames[roll.Below(WrongNames.Length)];
         JsonTree value = Trap(roll);
         target.Items.Insert(roll.Below(target.Items.Count + 1), (name, value));
     }
@@ -178,7 +178,7 @@ internal static class MapJsonDamage
                 target.Items.RemoveAt(at);
                 break;
             case 3:
-                target.Items[at] = (Encoding.UTF8.GetBytes(roll.Pick(WrongNames)), target.Items[at].Value);
+                target.Items[at] = (WrongNames[roll.Below(WrongNames.Length)], target.Items[at].Value);
                 break;
             case 4:
                 int other = roll.Below(target.Items.Count);

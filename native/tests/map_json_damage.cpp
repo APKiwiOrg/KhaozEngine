@@ -54,11 +54,12 @@ const std::vector<std::string>& traps() {
     return values;
 }
 
-/// Names that are unknown, escaped, long or close to a known one.
+/// Names that are unknown, escaped, long, close to a known one or impossible to decode.
 const std::vector<std::string>& wrong_names() {
     static const std::vector<std::string> values = {
-        R"("zz")",   R"("a.b")",     R"("a\u2028")",  R"("")", '"' + repeated("k", 193) + '"',
-        R"("Type")", R"("\u0069d")", R"("typ\u0065")"};
+        R"("zz")",        R"("a.b")",      R"("a\u2028")",   R"("")",       '"' + repeated("k", 193) + '"',
+        R"("Type")",      R"("\u0069d")",  R"("typ\u0065")", R"("\ud800")", R"("bad\ud800")",
+        R"("typ\ud800")", R"("id\udc00")", "\"b\xff\""};
     return values;
 }
 

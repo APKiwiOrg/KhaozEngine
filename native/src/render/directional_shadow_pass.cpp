@@ -153,8 +153,8 @@ void directional_shadow_pass::prepare_routes(pass_context& context, uint32_t cas
                 continue;
             const auto route = route_for(span.kind, mesh->cuts_out_shadow());
             routes_.ensure(context, route, uniforms_.borrow());
-            if (cuts_out(route) && !context.directional_cutouts.contains(span.key))
-                context.directional_cutouts.emplace(span.key, routes_.create_albedo_set(context, route, mesh->albedo));
+            if (cuts_out(route) && !cutouts_.contains(span.key))
+                cutouts_.emplace(span.key, routes_.create_albedo_set(context, route, mesh->albedo));
         }
     const auto& skins = context.frame.images.skins;
     for (const auto& skin : skins.skins)
@@ -189,7 +189,7 @@ void directional_shadow_pass::draw_cascade(pass_context& context, uint32_t casca
             bound = route;
         }
         if (cuts_out(route))
-            commands.set_resource_set(1, context.directional_cutouts.at(span.key).borrow());
+            commands.set_resource_set(1, cutouts_.at(span.key).borrow());
         commands.set_vertex_buffer(0, mesh->vertices);
         commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
         commands.set_index_buffer(mesh->indices, mesh->index_format);
@@ -240,6 +240,7 @@ void directional_shadow_pass::record(pass_context& context) {
 }
 
 void directional_shadow_pass::publish() noexcept {
+    cutouts_.clear();
     held_light_ = pending_light_;
     if ((diagnostics_.flags & KHAOZ_RENDER_SHADOW_RENDERED) == 0)
         return;
@@ -255,6 +256,7 @@ void directional_shadow_pass::publish() noexcept {
 }
 
 void directional_shadow_pass::discard() noexcept {
+    cutouts_.clear();
     skins_.discard();
     foliage_.discard();
 }
@@ -266,6 +268,8 @@ recorded_lut directional_shadow_pass::rendered_atlas() const noexcept {
 }
 
 void directional_shadow_pass::abandon() noexcept {
+    for (auto& [_, set] : cutouts_)
+        set.abandon();
     routes_.abandon();
     skins_.abandon();
     foliage_.abandon();

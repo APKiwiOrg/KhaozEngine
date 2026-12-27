@@ -24,7 +24,7 @@ internal sealed class RigidPointShadowRig : IDisposable
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         _target = Factory.CreateFramebuffer(null, _texture);
         Settings = new ShadowSettings { Mode = ShadowMode.Off };
-        Scene = new Scene3D(Device, _target.Outputs, Settings);
+        Scene = new Scene3D(Device, _target.Outputs, Settings, renderer: RendererKind.Managed);
         Box = Scene.LoadMesh(MeshPrimitives.Box(0.5f));
         _tube = SkinnedMeshBuilder.BuildTube(0.35f, 2f, 4, 6, 3, Axis.Z);
         _skinned = Scene.LoadSkinnedMesh(_tube);

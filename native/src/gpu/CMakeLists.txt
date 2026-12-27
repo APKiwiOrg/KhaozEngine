@@ -308,7 +308,7 @@ if(BUILD_TESTING)
     add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
         ../../tests/test_gpu_device_backend.cpp
         ../../tests/test_gpu_multisampling.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
-        ../../tests/test_gpu_legacy_routing.cpp
+        ../../tests/test_gpu_legacy_routing.cpp ../../tests/test_gpu_release_observer.cpp
         ../../tests/test_gpu_compute.cpp ../../tests/test_gpu_shader_access.cpp
         ../../tests/test_gpu_mipmaps.cpp ../../tests/test_gpu_texture_parity.cpp ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
         ../../tests/test_gpu_descriptor_pools.cpp ../../tests/test_gpu_timestamps.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
@@ -376,7 +376,8 @@ if(BUILD_TESTING)
         DescriptorPoolsBudgetTypesAndReuseReleasedSlots DescriptorPoolRetriesExhaustionAndFragmentationWithoutSpendingBudget
         DescriptorPoolPreservesBudgetAfterNonRetryableFailure DescriptorPoolKeepsFailedFreeCapacitySpent
         ShaderStorageBarriersDependOnThePreviousAccess ShaderStorageImagesOrderLaterAccessToTheSameImage
-        StagingCopiesOrderShaderWritesToTheSourceRange StorageDependenciesCoverBothShaderBindPoints)
+        StagingCopiesOrderShaderWritesToTheSourceRange StorageDependenciesCoverBothShaderBindPoints
+        ReleaseObserverFindsAResourceFreedBeforeItsWait)
     add_gpu_case(gpu.Abi.RefusesCaseOnlyFilter Abi descriptorSize)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
@@ -439,6 +440,11 @@ if(BUILD_TESTING)
         foreach(case MetalIdleReadbackSurvivesRegistryContention MetalIdleUploadFenceSurvivesRegistryContention
             MetalCompletedFencePollSurvivesRegistryContentionWithoutAnIdleWait MetalFiniteDrainDeclinesAnOccupiedStateGate)
             set_tests_properties("gpu.Metal.${case}" PROPERTIES TIMEOUT 60)
+        endforeach()
+        foreach(case MetalTimestampPollSurvivesAnOccupiedReadbackGate MetalTimestampTailResolvesAndRejectsCompletionLoss
+            MetalTimestampLossDuringClockSamplingSkipsTheCounterRead MetalTimestampTailUsesThePoolsPreparedStageDescriptor
+            MetalTimestampInvalidSampleRemainsTerminal MetalTimestampSubmissionRetainsARevokedPoolThroughCompletion)
+            set_tests_properties("gpu.Metal.${case}" PROPERTIES SKIP_RETURN_CODE 77)
         endforeach()
         foreach(case DeviceDescriptionReportsMetalBackend MetalBufferBlitReadsBackInSubmitOrder MetalRecordingAndFenceRefusals
             MetalMemoryReportHasNoAllocationCount

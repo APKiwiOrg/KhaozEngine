@@ -157,22 +157,28 @@ PY
 check "the FXC job selects two test classes that exist" 0 "$_rc"
 
 echo "expand: a Product CI call picks one leg"
-called_legs() { # legs input, event. Runs the workflow's own leg picker. Echoes "<entries> <backends> <sharded> <rids>"
-  python3 - "$here/../../.github/workflows/cross-platform-gpu.yml" "$1" "$2" "$here/../.." > "$OUTFILE" 2>&1 <<'PYTHON'
-import json, os, subprocess, sys, tempfile, textwrap
-workflow, legs, event, root = sys.argv[1:]
+PICKED=$TMPROOT/picked
+run_picker() { # legs input, event, renderer, bake. Runs the workflow's own leg picker and keeps its outputs in $PICKED
+  python3 - "$here/../../.github/workflows/cross-platform-gpu.yml" "$1" "$2" "$3" "$4" "$here/../.." "$PICKED" > "$OUTFILE" 2>&1 <<'PYTHON'
+import os, subprocess, sys, textwrap
+workflow, legs, event, renderer, bake, root, picked = sys.argv[1:]
 text = open(workflow).read()
 call = text.split("  workflow_call:\n", 1)[1].split("\n  schedule:", 1)[0]
 assert "      legs:\n" in call and "        default: all\n" in call, "the call input defaults to every leg"
 step = text.split("      - id: pick\n", 1)[1].split("\n  vulkan-stage:", 1)[0]
 assert "          WANT: ${{ inputs.legs || 'all' }}\n" in step, "the picker reads the call input"
 script = textwrap.dedent(step.split("        run: |\n", 1)[1])
-with tempfile.NamedTemporaryFile("r") as output:
-    subprocess.run(["bash", "-c", script], cwd=root, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                   env=dict(os.environ, WANT=legs, EVENT=event, BAKE="false", RENDER_FILTER="", RENDERER="managed",
-                            METAL_IMPLEMENTATION="stock", VULKAN_IMPLEMENTATION="stock",
-                            GITHUB_OUTPUT=output.name))
-    lines = dict(line.split("=", 1) for line in output.read().splitlines())
+open(picked, "w").close()
+subprocess.run(["bash", "-c", script], cwd=root, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+               env=dict(os.environ, WANT=legs, EVENT=event, BAKE=bake, RENDER_FILTER="", RENDERER=renderer,
+                        METAL_IMPLEMENTATION="stock", VULKAN_IMPLEMENTATION="stock", GITHUB_OUTPUT=picked))
+PYTHON
+}
+called_legs() { # legs input, event. Echoes "<entries> <backends> <sharded> <rids>"
+  run_picker "$1" "$2" managed false || { cat "$OUTFILE"; return; }
+  python3 - "$PICKED" > "$OUTFILE" 2>&1 <<'PYTHON'
+import json, sys
+lines = dict(line.split("=", 1) for line in open(sys.argv[1]).read().splitlines())
 matrix = json.loads(lines["matrix"])["include"]
 full = {e["leg"] for e in matrix if e["full"]}
 print(len(matrix), ",".join(sorted({e["leg"] for e in matrix})), ",".join(sorted(full)) or "none",
@@ -209,20 +215,56 @@ import json, sys
 outputs = dict(line.split("=", 1) for line in open(sys.argv[1]).read().splitlines())
 rows = json.loads(outputs["matrix"])["include"]
 native = [row for row in rows if row.get("nativeRenderer")]
-assert all(row["provider"] == "candidate" and row["shard"] == "" for row in native)
-print(len(rows) - len(native), ",".join(row["backend"] for row in native) or "none",
+assert all(row["provider"] == "candidate" for row in native if row["leg"] != "windows-vulkan-native")
+jobs = {}
+for row in native:
+    jobs[row["leg"]] = jobs.get(row["leg"], 0) + 1
+print(len(rows) - len(native), ",".join(f"{leg}:{count}" for leg, count in jobs.items()) or "none",
       outputs["candidate"], outputs["metal_candidate"], len(json.loads(outputs["sync"])))
 PYTHON
 }
 check "managed uses only the existing managed legs" "4 none false false 1" "$(renderer_rows managed)"
-check "native uses both C++ candidates with no managed or sync rows" \
-  "0 metal-native,vulkan-native true true 0" "$(renderer_rows native)"
-check "both keeps the managed legs and adds both C++ candidates" \
-  "4 metal-native,vulkan-native true true 1" "$(renderer_rows both)"
+check "native splits each Vulkan leg into parts, with no managed or sync rows" \
+  "0 metal-native:1,vulkan-native:8,windows-vulkan-native:8 true true 0" "$(renderer_rows native)"
+check "both keeps the managed legs and adds the native renderer jobs" \
+  "4 metal-native:1,vulkan-native:8,windows-vulkan-native:8 true true 1" "$(renderer_rows both)"
 check "native mode refuses bake selection" 1 "$(rc=0; native_matrix native true "$renderer_legs" || rc=$?; echo "$rc")"
-no_renderer_legs='[{"os":"windows-latest","backend":"direct3d11-native","fullSuite":"weekly"},{"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native","fullSuite":"scheduled"}]'
-check "native mode refuses a selection without candidate legs" 1 \
-  "$(rc=0; native_matrix native false "$no_renderer_legs" || rc=$?; echo "$rc")"
+check "native mode refuses a selection without a renderer leg" 1 \
+  "$(rc=0; native_matrix native false "$d3d11_leg" || rc=$?; echo "$rc")"
+
+# The Windows entry takes its driver, validation tier, runtime identifier and verified stage from its own fields.
+windows_native() { # legs input, renderer, bake. Runs the workflow's own leg picker
+  _rc=0
+  run_picker "$1" workflow_dispatch "$2" "$3" || { echo refused; return; }
+  python3 - "$PICKED" <<'PYTHON'
+import json, sys
+outputs = dict(line.split("=", 1) for line in open(sys.argv[1]).read().splitlines())
+rows = [row for row in json.loads(outputs["matrix"])["include"] if row.get("nativeRenderer")
+        and row["leg"] == "windows-vulkan-native"]
+if not rows:
+    print("none")
+    sys.exit()
+shards = [row.pop("shard") for row in rows]
+assert all(row == rows[0] for row in rows), "the parts of a leg differ only in their shard"
+assert rows[0].pop("testFilter"), "the entry keeps the leg's filter"
+assert all("windows-vulkan-native" in [entry["leg"] for entry in json.loads(outputs[name])]
+           for name in ("native-sharded",)), "the leg has a combined receipt check"
+print(",".join(shards), json.dumps(rows[0], sort_keys=True, separators=(",", ":")),
+      outputs["physics-rids"].count("win-x64"), outputs["gpu-rids"].count("win-x64"))
+PYTHON
+}
+windows_entry='vulkan-1,vulkan-2,vulkan-3,vulkan-4,vulkan-5,vulkan-6,vulkan-8,vulkan-7 {"backend":"vulkan-native","d3d11Adapter":"","full":true,"fullSuite":"scheduled","leg":"windows-vulkan-native","metalEvidence":false,"nativeContracts":false,"nativeRenderer":true,"os":"windows-latest","osPrimary":"","primary":"","provider":"stock","providerSuffix":"-native-renderer","rid":"win-x64","runner":"windows-latest","vulkanDevice":"llvmpipe","vulkanEvidence":false,"vulkanValidation":"strict"} 1 1'
+for legs in windows-vulkan-native all; do
+  for renderer in native both; do
+    check "$legs with renderer=$renderer plans the Windows renderer parts" "$windows_entry" \
+      "$(windows_native "$legs" "$renderer" false)"
+  done
+done
+check "a managed dispatch has no Windows renderer entry" none "$(windows_native all managed false)"
+check "a bake has no Windows renderer entry" none "$(windows_native all managed true)"
+
+check "Metal has no renderer parts" 1 "$(run native-renderer-filter metal-native vulkan-1)"
+check "an unknown renderer part is refused" 1 "$(run native-renderer-filter vulkan-native vulkan-9)"
 
 echo "headless routes"
 check "each headless route takes its own plan" \
@@ -641,3 +683,4 @@ echo "gpu-test-shards.test: $pass passed, $fail failed"
 
 python3 -B "$here/vulkan-suite-evidence.test.py"
 python3 -B "$here/metal-suite-evidence.test.py"
+python3 -B "$here/native-renderer-leg.test.py"

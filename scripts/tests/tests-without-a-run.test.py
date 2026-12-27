@@ -1,0 +1,469 @@
+"""A landing is red for a test that nothing ran, a list that is out of date and a result file that is missing."""
+
+from contextlib import redirect_stderr, redirect_stdout
+from email.message import Message
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import importlib.util
+from io import BytesIO, StringIO
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError, URLError
+import xml.etree.ElementTree as ET
+from zipfile import ZIP_DEFLATED, ZipFile
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+ROOT = SCRIPTS.parent
+sys.path[:0] = [str(SCRIPTS), str(Path(__file__).resolve().parent), str(ROOT / "native/scripts")]
+from packed_gpu_gate_workflows import Context, Document
+
+SPEC = importlib.util.spec_from_file_location("tests_without_a_run", SCRIPTS / "tests-without-a-run.py")
+RULE = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = RULE
+SPEC.loader.exec_module(RULE)
+ROSTER = json.loads(RULE.ROSTER.read_text())
+LOCAL = "./.github/workflows/"
+# How the condition of a call starts when the scope of a landing decides.
+SCOPED = "!cancelled() && needs.scope.result == 'success' && "
+# Each of these is false in a landing, and so is a condition that only joins it to others with &&.
+ELSEWHERE = {"github.event_name == 'workflow_dispatch'", "inputs.pr-stage-source == ''"}
+PLAIN = re.compile(r"always\(\)|[\w.-]+ [!=]= '[^']*'")
+
+
+def landing_makes_call(condition):
+    if condition is None or condition.startswith(SCOPED):
+        return True
+    parts = condition.split(" && ")
+    if all(PLAIN.fullmatch(part) for part in parts) and not ELSEWHERE.isdisjoint(parts):
+        return False
+    raise ValueError(f"Does a landing make this call? Teach landing_makes_call its condition: {condition}")
+
+
+def landing_workflows(name="product-ci.yml"):
+    """The workflow of a landing with every workflow that it can call."""
+    found = {name: Document(name, (ROOT / ".github/workflows" / name).read_text()).read()}
+    for job in found[name]["jobs"].values():
+        if job.get("uses", "").startswith(LOCAL) and landing_makes_call(job.get("if")):
+            found |= landing_workflows(job["uses"].removeprefix(LOCAL))
+    return found
+
+
+WORKFLOWS = landing_workflows()
+
+PROJECT = "Example.Tests"
+RUNS, SKIPS, LATER = "Example.Window.Opens", "Example.Window.Closes(depth: 1)", "Example.Window.Resizes"
+NATIVE = "gpu.Metal.Timestamps"
+
+
+def trx(**outcomes):
+    root = ET.Element("{ns}TestRun")
+    definitions, found = (ET.SubElement(root, "{ns}" + name) for name in ("TestDefinitions", "Results"))
+    for number, (test, reason) in enumerate(outcomes.items()):
+        owner, _, method = test.partition("(")[0].rpartition(".")
+        unit = ET.SubElement(definitions, "{ns}UnitTest", id=str(number))
+        ET.SubElement(unit, "{ns}TestMethod", className=owner, name=method, codeBase=f"D:\\out\\{PROJECT}.dll")
+        row = ET.SubElement(found, "{ns}UnitTestResult", testId=str(number), outcome="NotExecuted" if reason else "Passed")
+        ET.SubElement(ET.SubElement(row, "{ns}Output"), "{ns}Message").text = reason
+    return ET.tostring(root)
+
+
+def ctest(name, skipped):
+    root = ET.Element("testsuite")
+    case = ET.SubElement(root, "testcase", name=name, status="notrun" if skipped else "run")
+    if skipped:
+        ET.SubElement(case, "skipped", message="SKIP_RETURN_CODE=77")
+        ET.SubElement(case, "system-out").text = "doctest\nSkipped: no counters\n"
+    return ET.tostring(root)
+
+
+class JudgementTests(unittest.TestCase):
+    def landing(self, runs, entries=(), names=(RUNS, SKIPS.partition("(")[0]), project=None):
+        """Judge runs of the form name -> (full, {archive: content or None})."""
+        output = StringIO()
+        with tempfile.TemporaryDirectory() as scratch, redirect_stdout(output), \
+                patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": scratch + "/summary"}):
+            folders = [Path(scratch) / run for run in runs]
+            for folder, (full, archives) in zip(folders, runs.values()):
+                folder.mkdir()
+                kept = {name: "job " + name for name in archives}
+                (folder / "run.json").write_text(json.dumps(dict(run=folder.name, full=full, kept=kept)))
+                for name, content in archives.items():
+                    if content:
+                        (folder / name).mkdir()
+                        (folder / name / ("tests.trx" if b"TestRun" in content else "ctest.xml")).write_bytes(content)
+            if names:
+                first = next(iter(next(iter(runs.values()))[1]))
+                (folders[0] / first / RULE.NAMES).write_text("".join(f"{PROJECT}\t{name}\n" for name in names))
+            status = RULE.check(folders, [dict(test=name, reason="reason", runs="by hand", **(dict(project=project) if project else {}))
+                                          for name in entries])
+        return status, output.getvalue()
+
+    def test_a_full_landing_is_red_for_each_kind_of_gap(self):
+        both = {RUNS: None, SKIPS: "needs a window"}
+        closes = SKIPS.partition("(")[0]
+        for label, archives, options, named in (
+            ("skipped in every job", {"linux": trx(**both), "mac": trx(**both)}, {}, [closes, PROJECT, "job linux, job mac", "needs a window"]),
+            ("selected by no job", {"linux": trx(**both)}, dict(entries=[closes], names=(RUNS, closes, LATER)), [LATER, PROJECT]),
+            ("native test skipped", {"linux": trx(**{RUNS: None}), "mac": ctest(NATIVE, True)}, dict(names=(RUNS,)), [NATIVE, "no counters"]),
+            ("result file missing", {"linux": trx(**both), "mac": None}, dict(entries=[closes]), ["mac"]),
+            ("result file damaged", {"linux": trx(**both), "mac": trx(**both)[:90]}, dict(entries=[closes]), ["mac"]),
+            ("names missing", {"linux": trx(**both)}, dict(entries=[closes], names=()), [RULE.NAMES]),
+            ("listed test ran", {"linux": trx(**both)}, dict(entries=[closes, RUNS]), [RUNS]),
+            ("listed class ran in part", {"linux": trx(**both)}, dict(entries=["Example.Window"]), ["Example.Window", RUNS]),
+            ("listed test is gone", {"linux": trx(**both)}, dict(entries=[closes, LATER]), [LATER]),
+            ("listed for another project", {"linux": trx(**both)}, dict(entries=[closes], project="Other.Tests"), [closes, "Other.Tests"]),
+            ("result file without its test", {"linux": trx(**both), "mac": trx(**both).replace(b'testId="1"', b'testId="9"')},
+             dict(entries=[closes]), ["mac"]),
+        ):
+            with self.subTest(label):
+                status, output = self.landing({"queue": (True, archives)}, **options)
+                self.assertEqual(1, status)
+                for part in named:
+                    self.assertIn(part, output)
+
+    def test_a_test_needs_one_job_or_one_entry(self):
+        closes = SKIPS.partition("(")[0]
+        for label, archives, options in (
+            ("another job ran it", {"linux": trx(**{RUNS: None, SKIPS: "needs a window"}), "mac": trx(**{SKIPS: None})}, {}),
+            ("the test is listed", {"linux": trx(**{RUNS: None, SKIPS: "needs a window"})}, dict(entries=[closes])),
+            ("it is listed for its project", {"linux": trx(**{RUNS: None, SKIPS: "needs a window"})}, dict(entries=[closes], project=PROJECT)),
+            ("a project of the same name ran it", {"linux": trx(**{RUNS: None, SKIPS: "needs a window"}),
+                                                   "mac": trx(**{SKIPS: None}).replace(PROJECT.encode(), b"Other.Tests")},
+             dict(entries=[closes], project=PROJECT)),
+            ("its class is listed", {"linux": trx(**{RUNS: None, "Example.Azure.Live": "needs an account"})},
+             dict(entries=["Example.Azure"], names=(RUNS,))),
+        ):
+            with self.subTest(label):
+                self.assertEqual(0, self.landing({"queue": (True, archives)}, **options)[0])
+
+    def test_only_a_landing_with_every_suite_is_judged(self):
+        skipped = trx(**{RUNS: None, SKIPS: "needs a window"})
+        status, output = self.landing({"queue": (False, {"mac": skipped, "windows": None})}, entries=[LATER], names=())
+        self.assertEqual((0, True), (status, "windows" in output))
+        status, output = self.landing({"queue": (False, {"mac": skipped})}, entries=[LATER], names=())
+        self.assertEqual((0, True), (status, SKIPS.partition("(")[0] in output))
+        # The pull request run that a short landing reuses had every suite except the full Metal one.
+        short = {"pull-request": (True, {"linux": skipped}), "queue": (False, {"mac": skipped})}
+        self.assertEqual(1, self.landing(short)[0])
+        short["queue"] = (False, {"mac": trx(**{SKIPS: None})})
+        self.assertEqual(0, self.landing(short)[0])
+
+
+def archive(**files):
+    content = BytesIO()
+    with ZipFile(content, "w", ZIP_DEFLATED) as target:
+        for name, data in files.items():
+            target.writestr(name, data)
+    return content.getvalue()
+
+
+def refused(code, body=b"", **headers):
+    message = Message()
+    body = body if isinstance(body, BytesIO) else BytesIO(body)
+    for name, value in headers.items():
+        message[name.replace("_", "-")] = str(value)
+    return HTTPError("https://example.test", code, "refused", message, body)
+
+
+def listing(key, *rows):
+    return json.dumps({"total_count": len(rows), key: rows}).encode()
+
+
+def job(name, *steps, conclusion="success"):
+    return dict(name=name, conclusion=conclusion, steps=[dict(name=step, conclusion=ended) for step, ended in steps])
+
+
+LINUX = job("Linux", (RULE.KEEP + "linux", "success"), (RULE.KEEP + "other", "skipped"))
+VERDICT = job(RULE.VERDICT, ("Check", None), conclusion=None)
+ARCHIVE = dict(id=1, name="linux", expired=False, created_at="2026-01-01T10:00:00Z")
+MARKER = dict(id=3, name=RULE.FULL + "7", expired=False, created_at="2026-01-01T11:00:00Z")
+GOOD = archive(**{"tests.trx": trx(**{RUNS: None}), RULE.NAMES: f"{PROJECT}\t{RUNS}\n"})
+# The middle of the compressed data, so that the archive itself still opens.
+DAMAGED = GOOD[:90] + bytes(40) + GOOD[130:]
+
+
+class Stalled(BytesIO):
+    def read1(self, size=-1):
+        raise TimeoutError
+
+    read = read1
+
+
+class DownloadTests(unittest.TestCase):
+    """GitHub answers each request with the next entry of its list, and stays with the last one."""
+
+    def dripping(self, content, seconds):
+        """An answer that needs these seconds of the test's clock for each tenth of its content."""
+        test, size = self, len(content) // 9
+
+        class Dripping(BytesIO):
+            def read1(self, _=-1):
+                test.clock += seconds
+                return super().read1(size)
+
+            def read(self, wanted=-1):
+                return b"".join(iter(self.read1, b""))
+
+        return lambda: Dripping(content)
+
+    def ask(self, action, answers):
+        asked, self.waits, self.clock, self.timeouts = [], [], 0, []
+
+        def pause(seconds):
+            self.waits.append(seconds)
+            self.clock += seconds
+
+        def answer(request, timeout):
+            self.timeouts.append(timeout)
+            endpoint = request.full_url.partition("/actions/")[2].partition("?")[0]
+            asked.append(endpoint)
+            given = answers[endpoint]
+            given = given[min(asked.count(endpoint), len(given)) - 1] if isinstance(given, list) else given
+            if isinstance(given, Exception):
+                raise given
+            return given() if callable(given) else BytesIO(given)
+
+        with tempfile.TemporaryDirectory() as scratch, patch.object(RULE, "urlopen", answer), patch.object(RULE, "sleep", pause), \
+                patch.object(RULE, "monotonic", lambda: self.clock), \
+                patch.dict("os.environ", {"GITHUB_REPOSITORY": "owner/engine", "GH_TOKEN": "token", "GITHUB_STEP_SUMMARY": scratch + "/summary"}), \
+                redirect_stderr(StringIO()), redirect_stdout(StringIO()) as self.output:
+            return action(Path(scratch) / "results")
+
+    def fetch(self, answers):
+        def action(folder):
+            RULE.fetch(RULE.GitHub(), 7, folder, True)
+            return RULE.read([folder])[0].ran
+
+        return self.ask(action, {"runs/7/jobs": listing("jobs", LINUX, VERDICT), "runs/7/artifacts": listing("artifacts", ARCHIVE),
+                                 "artifacts/1/zip": GOOD, **answers})
+
+    def landing(self, answers, full="true", reused=None, unset=()):
+        def action(folder):
+            for name in unset:
+                del os.environ[name]
+            command = ["script", "landing", str(folder), "--run", "7", "--full", full, *(["--reused", reused] if reused else [])]
+            roster = folder.with_name("roster.json")
+            roster.write_text(json.dumps(dict(groups=[], tests=[])))
+            with patch.object(sys, "argv", command), patch.object(RULE, "ROSTER", roster):
+                return RULE.main()
+
+        return self.ask(action, {f"runs/{run}/{key}": listing(key, *rows) for run in (7, 8) for key, rows in
+                                 (("jobs", (LINUX, VERDICT)), ("artifacts", (ARCHIVE,)))} | {"artifacts/1/zip": GOOD} | answers)
+
+    def test_a_fault_is_repeated_three_times_with_longer_waits(self):
+        for name, endpoint, fault in (
+                ("server", "artifacts/1/zip", refused(502)), ("network", "runs/7/jobs", URLError("reset")),
+                ("time", "artifacts/1/zip", TimeoutError()), ("broken JSON", "runs/7/artifacts", b'{"total_count": 1, "arti'),
+                ("other JSON", "runs/7/jobs", b"{}"), ("a JSON list", "runs/7/artifacts", b"[]"),
+                ("refusal without its text", "runs/7/jobs", refused(403, Stalled())),
+                ("no archive", "artifacts/1/zip", b"PK"), ("damaged archive", "artifacts/1/zip", DAMAGED)):
+            with self.subTest(name):
+                good = {"artifacts/1/zip": GOOD, "runs/7/jobs": listing("jobs", LINUX), "runs/7/artifacts": listing("artifacts", ARCHIVE)}[endpoint]
+                self.assertEqual({(PROJECT, RUNS)}, self.fetch({endpoint: [fault, fault, fault, good]}))
+                self.assertEqual([5, 15, 45], self.waits)
+                with self.assertRaises(RULE.Unavailable):
+                    self.fetch({endpoint: fault})
+                self.assertEqual([5, 15, 45], self.waits)
+
+    def test_a_rate_limit_waits_as_long_as_github_asks(self):
+        for name, fault, least in (("named", refused(429, retry_after=70), 70), ("secondary", refused(403, b"a secondary rate limit"), 60),
+                                   ("used up", refused(403, x_ratelimit_remaining=0, x_ratelimit_reset=int(time.time()) + 90), 85),
+                                   ("no limit", refused(403, b"no access"), 5)):
+            with self.subTest(name):
+                self.fetch({"artifacts/1/zip": [fault, GOOD]})
+                self.assertEqual(1, len(self.waits))
+                self.assertTrue(least <= self.waits[0] <= least + 10, self.waits)
+        with self.assertRaises(RULE.Unavailable):
+            self.fetch({"artifacts/1/zip": [refused(429, retry_after=3600), GOOD]})
+        self.assertEqual([], self.waits)
+
+    def test_an_answer_that_only_drips_ends_at_the_time_limit(self):
+        piece = RULE.SECONDS // 4
+        self.assertEqual({(PROJECT, RUNS)}, self.fetch({"artifacts/1/zip": [self.dripping(GOOD, piece), GOOD]}))
+        self.assertEqual([5], self.waits)
+        self.assertLessEqual(self.clock, RULE.SECONDS + piece + 5)
+        self.assertLessEqual(max(self.timeouts), RULE.SECONDS)
+
+    def test_the_token_does_not_follow_an_archive_to_its_host(self):
+        seen = {}
+
+        class Host(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen[self.server.server_port] = self.headers.get("Authorization")
+                storage = self.server is hosts[1]
+                self.send_response(200 if storage else 302)
+                if not storage:
+                    self.send_header("Location", f"http://localhost:{hosts[1].server_port}/archive")
+                self.end_headers()
+                self.wfile.write(GOOD if storage else b"")
+
+            def log_message(self, *_):
+                pass
+
+        hosts = [HTTPServer(("127.0.0.1", 0), Host) for _ in range(2)]
+        for host in hosts:
+            threading.Thread(target=host.serve_forever, daemon=True).start()
+            self.addCleanup(host.server_close)
+            self.addCleanup(host.shutdown)
+        api, storage = (host.server_port for host in hosts)
+        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {
+                "GITHUB_API_URL": f"http://127.0.0.1:{api}", "GITHUB_REPOSITORY": "owner/engine", "GH_TOKEN": "token", "no_proxy": "*"}):
+            RULE.GitHub().unpack(ARCHIVE, folder)
+            self.assertTrue((Path(folder) / "tests.trx").is_file())
+        self.assertEqual({api: "Bearer token", storage: None}, seen)
+
+    def test_a_check_without_its_token_or_repository_says_so(self):
+        for unset in (["GH_TOKEN"], ["GITHUB_REPOSITORY"], ["GH_TOKEN", "GITHUB_REPOSITORY"]):
+            for full, expected in (("true", 1), ("false", 0)):
+                with self.subTest(unset=unset, full=full):
+                    self.assertEqual(expected, self.landing({}, full=full, unset=unset))
+                    self.assertEqual(([], []), (self.timeouts, self.waits))
+                    for part in (RULE.SETUP, *unset):
+                        self.assertIn(part, self.output.getvalue())
+                    self.assertNotIn(RULE.MISSING, self.output.getvalue())
+
+    def test_the_archive_of_the_last_attempt_counts(self):
+        older = dict(ARCHIVE, id=5, created_at="2026-01-01T09:00:00Z")
+        for rows in ((ARCHIVE, older), (older, ARCHIVE)):
+            self.assertEqual({(PROJECT, RUNS)}, self.fetch({"runs/7/artifacts": listing("artifacts", *rows), "artifacts/5/zip": b"older"}))
+
+    def test_a_job_that_github_still_shows_as_open_blames_no_test(self):
+        for name, row in (("job", job("Mac", conclusion=None)), ("step", job("Mac", (RULE.KEEP + "mac", None)))):
+            with self.subTest(name):
+                late = listing("jobs", LINUX, row)
+                self.assertEqual({(PROJECT, RUNS)}, self.fetch({"runs/7/jobs": [late, listing("jobs", LINUX, VERDICT)]}))
+                self.assertEqual([5], self.waits)
+                self.assertEqual(1, self.landing({"runs/7/jobs": late}))
+                self.assertIn("Mac", self.output.getvalue())
+                self.assertIn(RULE.MISSING, self.output.getvalue())
+
+    def test_only_a_landing_with_every_suite_is_red_over_a_missing_answer(self):
+        marked = {"runs/8/artifacts": listing("artifacts", ARCHIVE, MARKER)}
+        self.assertEqual(0, self.landing({}))
+        for name, answers in (("server", {"artifacts/1/zip": refused(502)}), ("broken JSON", {"runs/7/jobs": b"{"}),
+                              ("damaged archive", {"artifacts/1/zip": DAMAGED})):
+            for landing, expected in ((dict(full="true"), 1), (dict(full="false"), 0), (dict(full="false", reused="8"), 0),
+                                      (dict(full="true", reused="8"), 0), (dict(full="true", reused="8", marked=True), 1)):
+                with self.subTest(name, **landing):
+                    more = marked if landing.pop("marked", False) else {}
+                    self.assertEqual(expected, self.landing({**answers, **more}, **landing))
+
+
+class LoggerTests(unittest.TestCase):
+    """Each GPU row of a landing that keeps its results also writes them."""
+
+    GPU = "cross-platform-gpu.yml"
+
+    class Row(Context):
+        def __init__(self, workflow, job, matrix, event):
+            super().__init__(None, job, matrix)
+            self.workflow, self.event = workflow, event
+
+        def lookup(self, head, *rest):
+            if head == "matrix":
+                return self.matrix.get(rest[0])
+            if head == "env":
+                return self.resolve(self.workflow["jobs"][self.job]["env"][rest[0]])
+            return {("github", "event_name"): self.event, ("inputs", "pr-stage-source"): "current"}.get((head, *rest))
+
+    def test_every_row_that_keeps_its_results_writes_them(self):
+        workflow = WORKFLOWS[self.GPU]
+        plan = next(step["run"] for step in workflow["jobs"]["legs"]["steps"] if "gpu-test-shards.py expand" in step.get("run", ""))
+        legs = re.search(r"all='(\[.*?\n *\])'", plan, re.S)[1]
+        steps = workflow["jobs"]["gpu-golden"]["steps"]
+        keeps = [step for step in steps if step.get("name", "").startswith(RULE.KEEP)]
+        suite, = (step for step in steps if "KE_TEST_LOGGER_ARGS" in step.get("env", {}))
+        for event, renderer in (("merge_group", "managed"), ("pull_request", "managed"), ("workflow_dispatch", "both")):
+            planned = subprocess.run([sys.executable, "-B", SCRIPTS / "gpu-test-shards.py", "expand"], input=legs, text=True, check=True,
+                                     capture_output=True, env={"PATH": "", "EVENT": event, "WANT": "all", "RENDERER": renderer}).stdout
+            rows = json.loads(re.search(r"^matrix=(.*)$", planned, re.M)[1])["include"]
+            self.assertGreater(len(rows), 2)
+            for matrix in rows:
+                with self.subTest(event=event, leg=matrix["leg"], shard=matrix["shard"]):
+                    row = self.Row(workflow, "gpu-golden", matrix, event)
+                    keep, = (step for step in keeps if row.holds(row.condition(step["if"])))
+                    files = row.resolve(keep["with"]["path"]).split()
+                    if matrix.get("nativeRenderer"):
+                        self.assertIn(f"TestResults/native-renderer-{matrix['backend']}.trx", files)
+                        continue
+                    self.assertIn("TestResults/*.trx", files)
+                    self.assertIn("--logger trx", row.resolve(suite["env"]["KE_TEST_LOGGER_ARGS"]))
+
+
+class RepositoryTests(unittest.TestCase):
+    # A command that lists names runs no test.
+    STARTS_TESTS = re.compile(r"""\bdotnet["']?[\s,]+["']?(?:test|vstest)\b(?!.*(?:--list-tests|/ListFully))|(?:\bctest|CTEST_EXE)\b.*(?:--output-junit|--test-dir)""")
+    SCRIPT = re.compile(r"(?:[\w.-]+/)*scripts/[\w.-]+\.(?:sh|py|ps1)")
+    # It reads the list of projects in run-managed-tests.py and starts nothing.
+    STARTS_NOTHING = frozenset({"scripts/ci-product-build.py"})
+
+    def starts_tests(self, text, seen=STARTS_NOTHING):
+        """Whether a step or a script starts tests, by itself or through another script."""
+        lines = [line for line in re.sub(r"\\\n", " ", text).splitlines() if not line.lstrip().startswith("#")]
+        if any(self.STARTS_TESTS.search(line) for line in lines):
+            return True
+        named = {name for line in lines for name in self.SCRIPT.findall(line)} - seen
+        return any(self.starts_tests((ROOT / name).read_text(), seen | named) for name in named if (ROOT / name).is_file())
+
+    def step_starts_tests(self, step):
+        # A job can check this repository out into a folder of its own and use the action from there.
+        local = re.fullmatch(r"\./(?:[\w-]+/)?(\.github/actions/[\w-]+)", step.get("uses", ""))
+        return self.starts_tests((ROOT / local[1] / "action.yml").read_text() if local else step.get("run", ""))
+
+    def test_the_scripts_that_start_tests_are_seen(self):
+        for name, starts in (("scripts/ci-product-sql.sh", True), ("scripts/test-native-physics-stage.sh", True),
+                             ("native/scripts/run-managed-tests.py", True), ("native/scripts/test-sanitized-gpu-driver.sh", True),
+                             ("scripts/vulkan-suite-discover.sh", False), ("scripts/gpu-shard-build.sh", False)):
+            with self.subTest(name):
+                self.assertEqual(starts, self.starts_tests(f"sh {name} now"))
+
+    def test_a_call_is_left_out_only_by_a_condition_that_is_known(self):
+        dispatch = "github.event_name == 'workflow_dispatch' && inputs.legs == 'desktop-packed'"
+        self.assertTrue(landing_makes_call(None))
+        self.assertTrue(landing_makes_call(SCOPED + "needs.scope.outputs.pr-gpu == 'true'"))
+        self.assertFalse(landing_makes_call(dispatch))
+        for unknown in (f"!({dispatch})", f"{dispatch} || inputs.always == 'true'", "inputs.legs == 'desktop-packed'",
+                        f"!(inputs.more == 'true' && {dispatch})"):
+            with self.subTest(unknown), self.assertRaises(ValueError):
+                landing_makes_call(unknown)
+
+    def test_every_job_that_runs_tests_keeps_its_results(self):
+        found = 0
+        for file, workflow in WORKFLOWS.items():
+            for name, job in workflow["jobs"].items():
+                steps = job.get("steps", [])
+                kept = {step["name"].removeprefix(RULE.KEEP): step for step in steps if step.get("name", "").startswith(RULE.KEEP)}
+                if not any(map(self.step_starts_tests, steps)):
+                    self.assertFalse(kept)
+                    continue
+                found += 1
+                with self.subTest(file=file, job=name):
+                    self.assertTrue(kept)
+                    for archive, step in kept.items():
+                        self.assertEqual(archive, step["with"]["name"])
+                        self.assertEqual("${{ github.run_attempt > 1 }}", step["with"]["overwrite"])
+        self.assertGreater(found, 10)
+
+    def test_every_entry_says_why_and_where(self):
+        native = {line for path in (ROOT / "native/ci/required-ctest").glob("*.txt") for line in path.read_text().splitlines()}
+        for entry in ROSTER["tests"]:
+            with self.subTest(entry["test"]):
+                self.assertTrue(entry["reason"] and entry["runs"])
+                self.assertLessEqual(set(entry), {"test", "project", "reason", "runs"})
+                self.assertTrue(entry["test"].startswith(("KhaozEngine.Tests.", "Renderer.Perf.Tests.")) or entry["test"] in native)
+        for group in ROSTER["groups"]:
+            with self.subTest(group["filter"]):
+                self.assertTrue(group["reason"] and group["runs"])
+                self.assertRegex(group["filter"], r"^\w+=\w+$")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -43,7 +43,7 @@ public sealed class InteriorCutContractTests
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             32, 24, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var target = device.Factory.CreateFramebuffer(null, texture);
-        using var scene = new Scene3D(device, target.Outputs);
+        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
         scene.UseGpuSkinning = false;
         scene.FrustumCulling = false;
         scene.Post.Starfield = false;
@@ -163,7 +163,7 @@ public sealed class InteriorCutContractTests
             16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var target = factory.CreateFramebuffer(null, targetTexture);
         FakeTexture zero, reactivated;
-        using (var scene = new Scene3D(device, target.Outputs))
+        using (var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed))
         {
             MeshHandle plain = scene.LoadMesh(MeshPrimitives.Box(1));
             var albedo = scene.LoadTexture(new byte[] { 255, 100, 50, 255 }, 1, 1);

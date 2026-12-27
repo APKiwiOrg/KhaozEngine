@@ -118,6 +118,14 @@ void end_destroy(uint64_t token) {
     }
 }
 
+// 64 bit FNV-1a, http://www.isthe.com/chongo/tech/comp/fnv/. scripts/vulkan_hardware_run.py hashes the saved file alike.
+uint64_t fnv1a(const void* data, size_t size) {
+    uint64_t hash = 0xcbf29ce484222325;
+    for (size_t index = 0; index < size; ++index)
+        hash = (hash ^ static_cast<const unsigned char*>(data)[index]) * 0x100000001b3;
+    return hash;
+}
+
 constexpr char layer_name[] = "VK_LAYER_KHRONOS_validation";
 
 VkLayerProperties layer_properties() {
@@ -328,6 +336,20 @@ AUDIT_EXPORT void VKAPI_CALL vkDestroyInstance(VkInstance instance, const VkAllo
     end_destroy(token);
 }
 
+AUDIT_EXPORT VkResult VKAPI_CALL vkCreatePipelineCache(VkDevice device, const VkPipelineCacheCreateInfo* info,
+    const VkAllocationCallbacks* allocator, VkPipelineCache* cache) {
+    const auto next = system_symbol<PFN_vkCreatePipelineCache>("vkCreatePipelineCache");
+    if (next == nullptr) return VK_ERROR_INITIALIZATION_FAILED;
+    const auto result = next(device, info, allocator, cache);
+    if (FILE* log = receipt()) {
+        std::fprintf(log, "{\"kind\":\"pipeline_cache\",\"seed\":%" PRIu64 ",\"hash\":\"%016" PRIx64 "\",\"result\":%d}\n",
+                     static_cast<uint64_t>(info->initialDataSize), fnv1a(info->pInitialData, info->initialDataSize),
+                     static_cast<int>(result));
+        std::fclose(log);
+    }
+    return result;
+}
+
 AUDIT_EXPORT PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char* name) {
     const std::lock_guard lock(devices_mutex);
     if (!live_devices.contains(device)) {
@@ -339,6 +361,8 @@ AUDIT_EXPORT PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, 
     const auto address = next(device, name);
     if (address != nullptr && std::strcmp(name, "vkDestroyDevice") == 0)
         return std::bit_cast<PFN_vkVoidFunction>(&vkDestroyDevice);
+    if (address != nullptr && std::strcmp(name, "vkCreatePipelineCache") == 0)
+        return std::bit_cast<PFN_vkVoidFunction>(&vkCreatePipelineCache);
     return address;
 }
 

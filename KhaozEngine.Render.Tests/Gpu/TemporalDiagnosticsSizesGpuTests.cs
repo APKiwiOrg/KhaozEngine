@@ -1,3 +1,4 @@
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using Xunit;
 
@@ -56,7 +57,7 @@ namespace KhaozEngine.Tests.Gpu
             {
                 s.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
                 s.Post.Temporal.Upscale = TemporalUpscale.Quality;
-            });
+            }, renderer: RendererKind.Managed);
             fx.Frames(2, (_, _) => { });
             TemporalDiagnostics frame = fx.Scene.LastTemporalDiagnostics;
             Assert.Equal((213, 120, 320, 180), (frame.InternalWidth, frame.InternalHeight, frame.DisplayWidth,

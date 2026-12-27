@@ -1,7 +1,7 @@
 #include "region_scan.hpp"
 
+#include "../common/ordinal_fold.hpp"
 #include "../json/token_reader.hpp"
-#include "manifest_input.hpp"
 
 #include <algorithm>
 #include <array>

@@ -29,6 +29,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     common/base64.cpp
     common/hacl_sha256.c
+    common/ordinal_fold.cpp
     common/sha256.cpp
     common/sha256_arm.cpp
     common/sha256_x86.cpp

@@ -3338,7 +3338,7 @@ Use the array visitor for a full pass because indexed access can walk from the f
 Lookup chooses last-wins or duplicate refusal and uses either exact names or .NET ordinal
 case-insensitive matching for ASCII keys.
 
-The TileWorld manifest reader uses [ordinal casing from .NET 10 with invariant globalization](src/worlddata/tiles/ordinal_fold_table.inc)
+The TileWorld manifest reader uses [ordinal casing from .NET 10 with invariant globalization](src/worlddata/common/ordinal_fold_table.inc)
 so every native build compares Unicode member names the same way. Original roots reject duplicate
 keys, including unknown extensions. Migrated roots bind in source order. The managed loader uses
 the host's ICU data when ICU is enabled. It can treat a case pair newer than that data as distinct

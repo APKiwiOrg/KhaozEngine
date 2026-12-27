@@ -15,7 +15,7 @@ struct limit {
 
 namespace limits {
 
-inline constexpr std::uint64_t mebibyte = 1024 * 1024;
+inline constexpr std::uint64_t mebibyte = std::uint64_t{1024} * 1024;
 // The largest model of the engine and its games has 4.8 MB.
 inline constexpr limit file_bytes{refusal_reason::file_too_large, 256 * mebibyte};
 // yyjson needs about 16 bytes for each value, so the document of this much text stays under 256 MiB.

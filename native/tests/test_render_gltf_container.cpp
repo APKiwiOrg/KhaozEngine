@@ -12,6 +12,7 @@
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -21,8 +22,11 @@ namespace {
 using namespace khaoz::render::gltf;
 using namespace khaoz::test::gltf;
 
-std::string_view text_of(const byte_view& view) {
-    return {reinterpret_cast<const char*>(view.bytes().data()), view.bytes().size()};
+std::string text_of(const byte_view& view) {
+    std::string text;
+    for (const std::byte value : view.bytes())
+        text.push_back(static_cast<char>(value));
+    return text;
 }
 
 std::optional<refusal> refusal_of_file(const std::vector<std::byte>& file) {
@@ -40,10 +44,10 @@ TEST_SUITE("RenderGltfContainer") {
     TEST_CASE("TheJsonAndBinaryChunksAreFoundAndOtherChunksAreSkipped") {
         const auto file =
             glb_of({{json_type, "{}  "}, {binary_type, "abcdefgh"}, {other_type, "xxxx"}, {other_type, "yyyy"}});
-        const glb parts = read_glb(file);
+        glb parts = read_glb(file);
         CHECK(text_of(parts.json) == "{}  ");
         REQUIRE(parts.binary);
-        CHECK(text_of(*parts.binary) == "abcdefgh");
+        CHECK(text_of(present(parts.binary)) == "abcdefgh");
 
         const glb bare = read_glb(glb_of({{json_type, "{}  "}}));
         CHECK_FALSE(bare.binary);
@@ -154,7 +158,7 @@ TEST_SUITE("RenderGltfContainer") {
         CHECK(refusal_of([&] { static_cast<void>((checked{most} + 1).value(at)); }) == overflow);
         CHECK(refusal_of([&] { static_cast<void>((checked{1} + most).value(at)); }) == overflow);
         CHECK(refusal_of([&] {
-                  static_cast<void>((checked{std::uint64_t{1} << 32} * (std::uint64_t{1} << 32)).value(at));
+                  static_cast<void>((checked{std::uint64_t{1} << 32U} * (std::uint64_t{1} << 32U)).value(at));
               }) == overflow);
         // A later term does not clear an earlier overflow.
         CHECK(refusal_of([&] { static_cast<void>(((checked{most} + 2) * 0 + 1).value(at)); }) == overflow);

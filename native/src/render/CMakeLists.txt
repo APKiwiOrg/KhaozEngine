@@ -42,7 +42,14 @@ add_library(khaoz_render_objects OBJECT
     gfx/device.cpp
     gfx/readback.cpp
     gfx/recorder.cpp
+    gltf/accessor_layout.cpp
+    gltf/accessor_scans.cpp
+    gltf/content_checks.cpp
     gltf/glb.cpp
+    gltf/matrix_checks.cpp
+    gltf/node_checks.cpp
+    gltf/primitive_checks.cpp
+    gltf/rig_checks.cpp
     ground_decal_images.cpp
     ground_decal_pass.cpp
     ground_materials.cpp
@@ -151,6 +158,7 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
     beam_images.cpp billboard_images.cpp trail_images.cpp overlay_mesh_images.cpp textured_billboard_images.cpp particle_images.cpp
     silhouette_images.cpp outline_images.cpp foliage_anchors.cpp foliage_images.cpp cascade_foliage.cpp point_shadow_foliage.cpp
+    gltf/accessor_scans.cpp gltf/matrix_checks.cpp gltf/node_checks.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
@@ -167,7 +175,9 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_foliage_shadows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_accessors.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_container.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_content.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_decals.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_materials.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_highlights.cpp"
@@ -227,7 +237,9 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.PointShadows 4 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
+    khaoz_add_doctest(render.Cpu.GltfAccessors 8 --test-suite=RenderGltfAccessors)
     khaoz_add_doctest(render.Cpu.GltfContainer 6 --test-suite=RenderGltfContainer)
+    khaoz_add_doctest(render.Cpu.GltfContent 9 --test-suite=RenderGltfContent)
 
     function(khaoz_add_render_driver_tests)
         set(portable)

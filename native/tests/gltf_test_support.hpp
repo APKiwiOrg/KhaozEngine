@@ -2,20 +2,44 @@
 
 #include "render/gltf/refusal.hpp"
 
+#include <doctest/doctest.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
+#include <ostream>
 #include <span>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+namespace khaoz::render::gltf {
+
+// For the failure message of a test.
+inline std::ostream& operator<<(std::ostream& out, const refusal& record) {
+    return out << "reason " << static_cast<int>(record.reason) << " table " << static_cast<int>(record.table)
+               << " index " << record.index << " found " << record.found << " bound " << record.bound;
+}
+
+} // namespace khaoz::render::gltf
 
 namespace khaoz::test::gltf {
 
 using khaoz::render::gltf::gltf_table;
 using khaoz::render::gltf::refusal;
 using khaoz::render::gltf::refusal_reason;
+
+// Checks, without ending the case, that the call refused with exactly this record.
+#define CHECK_REFUSAL(record, expected)                                                                                \
+    do {                                                                                                               \
+        const auto actual_ = (record);                                                                                 \
+        if (!actual_)                                                                                                  \
+            FAIL_CHECK("accepted, expected " << (expected));                                                           \
+        else                                                                                                           \
+            CHECK(*actual_ == (expected));                                                                             \
+    } while (false)
 
 // The record of the refusal the call throws, or nothing when it succeeds.
 template <class Call> std::optional<refusal> refusal_of(Call&& call) {
@@ -25,6 +49,13 @@ template <class Call> std::optional<refusal> refusal_of(Call&& call) {
         return thrown.record();
     }
     return std::nullopt;
+}
+
+// The value of an optional a test has just set up.
+template <class Value> Value& present(std::optional<Value>& value) {
+    if (!value)
+        throw std::logic_error("the test expected a value");
+    return *value;
 }
 
 inline void put_u32(std::vector<std::byte>& bytes, std::uint32_t value) {

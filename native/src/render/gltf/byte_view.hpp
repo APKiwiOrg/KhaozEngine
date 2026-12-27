@@ -26,17 +26,17 @@ class byte_view {
 
     [[nodiscard]] std::uint8_t u8(std::uint64_t offset) const {
         require(offset, 1);
-        return static_cast<std::uint8_t>(load(offset, 1));
+        return static_cast<std::uint8_t>(load<1>(offset));
     }
 
     [[nodiscard]] std::uint16_t u16(std::uint64_t offset) const {
         require(offset, 2);
-        return static_cast<std::uint16_t>(load(offset, 2));
+        return static_cast<std::uint16_t>(load<2>(offset));
     }
 
     [[nodiscard]] std::uint32_t u32(std::uint64_t offset) const {
         require(offset, 4);
-        return load(offset, 4);
+        return load<4>(offset);
     }
 
     [[nodiscard]] float f32(std::uint64_t offset) const { return std::bit_cast<float>(u32(offset)); }
@@ -47,10 +47,10 @@ class byte_view {
             refuse(refusal_reason::range_outside_bytes, at_, offset, size());
     }
 
-    [[nodiscard]] std::uint32_t load(std::uint64_t offset, unsigned count) const noexcept {
+    template <unsigned Count> [[nodiscard]] std::uint32_t load(std::uint64_t offset) const noexcept {
         const std::byte* from = bytes_.data() + static_cast<std::size_t>(offset);
         std::uint32_t value = 0;
-        for (unsigned index = 0; index < count; ++index)
+        for (unsigned index = 0; index < Count; ++index)
             value |= std::to_integer<std::uint32_t>(from[index]) << (8U * index);
         return value;
     }

@@ -135,6 +135,8 @@ std::string accepted(const map_root& root, root_form form) {
 
 } // namespace
 
+std::string refusal_row(const refusal& error) { return refused(error); }
+
 std::string answer(std::string_view bytes, root_form form, std::span<const std::string_view> feature_types) {
     const auto result = read_map_root(bytes, {form, feature_types});
     if (const auto* error = std::get_if<refusal>(&result))

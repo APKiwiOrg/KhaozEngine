@@ -3366,6 +3366,21 @@ The root retains the decoded blocks after computing both digests.
 
 `supportRecipe` has a reader and is the example. A block without one leaves the root without a digest.
 
+**Water**
+
+The root retains the water media, bodies, domains and cover anchors in authored order.
+The root codec and patch prism codec share the domain reader and writer. The water writer sorts media
+by key and bodies by id in UTF-16 ordinal order, preserving the order of equal keys. Rectangles,
+rings, vertices and covers keep their authored order. Ring addresses reduce before the denominator
+limit is checked. Body levels and medium speed scales write either sign of zero as zero, and a
+missing display name stays absent.
+
+The water trace compares the compact block digest and both root digests against C#. For each root
+form it covers 1,000 valid roots, 2,000 roots with one to three member edits, and 1,000 roots with
+one to three byte edits. The directed fixture covers 50 kinds in each form. The allocation suite
+checks the retained block's live heap against a linear input bound and injects failure at every
+allocation of a whole-root read with water.
+
 **Map number traces**
 
 The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.

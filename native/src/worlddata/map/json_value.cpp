@@ -48,6 +48,17 @@ bool json_value::boolean() const {
     return reader.text() == "true";
 }
 
+bool json_value::has_readable_text() const {
+    auto reader = before_;
+    const auto depth = reader.depth();
+    do {
+        reader.read();
+        if (reader.fault() != json::text_fault::none)
+            return false;
+    } while (reader.depth() > depth);
+    return true;
+}
+
 void json_value::skip(json::token_reader& reader) {
     const auto depth = reader.depth();
     reader.read();

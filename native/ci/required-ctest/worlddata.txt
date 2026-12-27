@@ -7,6 +7,8 @@ worlddata.MapMemory
 worlddata.MapPages
 worlddata.MapRoot
 worlddata.MapRootAllocations
+worlddata.MapWater
+worlddata.MapWaterAllocations
 worlddata.MapNumbers
 worlddata.MapWideNumbers
 worlddata.Json

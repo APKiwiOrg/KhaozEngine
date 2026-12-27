@@ -79,9 +79,9 @@ public sealed unsafe class TileLatticeParityTests
         return TileWorldReplay.Run(command, worlds, Apply, (in read, live) => Answer(read, command, queries, live));
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
+    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
     {
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             switch (command.Word(0))
@@ -90,12 +90,12 @@ public sealed unsafe class TileLatticeParityTests
                     bool strict = LatticeOracle.Next(command, ref at) == LatticeOracle.Strict;
                     int x = LatticeOracle.Next(command, ref at), z = LatticeOracle.Next(command, ref at);
                     var corner = Compare(read, live, strict, new(x, z, LatticeOracle.Next(command, ref at)), out var missed);
-                    rows.AddRange(Failure(missed) ?? CornerRows(corner, strict));
+                    rows.Add(Failure(missed) ?? CornerRows(corner, strict));
                     break;
                 case LatticeOracle.HeightOperation:
                     float worldX = LatticeOracle.Real(command, ref at), worldZ = LatticeOracle.Real(command, ref at);
                     float? metres = Compare(read, live, worldX, worldZ, LatticeOracle.Next(command, ref at), out var failed);
-                    rows.AddRange(Failure(failed) ?? [TileRow.Float(1, metres.GetValueOrDefault()) with { Present = metres.HasValue }]);
+                    rows.Add(Failure(failed) ?? [TileRow.Float(1, metres.GetValueOrDefault()) with { Present = metres.HasValue }]);
                     break;
                 default:
                     throw new InvalidDataException($"Unknown lattice operation {command.Word(0)}.");
@@ -230,8 +230,9 @@ public sealed unsafe class TileLatticeParityTests
             Assert.Equal(region.Planes.Length, planes.Length);
             for (int i = 0; i < planes.Length; i++)
             {
-                planes[i].Heights = region.Planes[i].Heights is { } heights ? new(heights) : null;
-                planes[i].OverlayShape = region.Planes[i].ShapeLength < 0 ? null : new(region.Planes[i].ShapeLength);
+                planes[i].Heights = TileUnbuildableSteps.Layer(region.Planes[i].Heights);
+                int shapes = region.Planes[i].ShapeLength;
+                planes[i].OverlayShape = TileUnbuildableSteps.Layer(shapes < 0 ? null : new byte[shapes]);
             }
         }
         foreach (var key in world.Unloaded) document.UnloadedRegionHashes.Add(Key(key), "AbC");

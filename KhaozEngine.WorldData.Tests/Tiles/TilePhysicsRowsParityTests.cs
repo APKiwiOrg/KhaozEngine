@@ -11,7 +11,6 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
 using static KhaozEngine.Native.Interop.khaoz_tiles_admission_reason;
 using static KhaozEngine.Native.Interop.khaoz_tiles_collider_kind;
-using static KhaozEngine.Native.Interop.khaoz_tiles_outcome_kind;
 using static KhaozEngine.Tests.WorldData.TileKeyedCatalogs;
 using static KhaozEngine.Tests.WorldData.TileProductFixture;
 
@@ -82,11 +81,6 @@ public sealed unsafe class TilePhysicsRowsParityTests
         oak.IsRoof = true;
         using (var covered = Read(document, catalogs)) AssertEmpty(Project(covered, document, catalogs, default, Thickness, out _));
 
-        objects.Add(null!);
-        using var holed = Read(document, catalogs);
-        AssertEmpty(Project(holed, null, null, default, Thickness, out var outcome));
-        Assert.Equal((KHAOZ_TILES_OUTCOME_NULL_REFERENCE, 1u), (TileProductOutcome.Read(outcome).Kind, TileProductOutcome.Read(outcome).Index));
-
         var after = Project(held, null, null, default, Thickness, out _);
         Assert.Equal(before.Boxes.Select(Bytes), after.Boxes.Select(Bytes));
         Assert.Equal(before.Decks.Select(Bytes), after.Decks.Select(Bytes));
@@ -111,16 +105,16 @@ public sealed unsafe class TilePhysicsRowsParityTests
             TileBoxParityTests.SetShapes(catalogs, scene.Walk.Placed.Archetypes, scene.Shapes);
         }
 
-        List<TileRow> Answer(in TileNativeRead read, TileWorldDocument? live)
+        List<TileRow[]> Answer(in TileNativeRead read, TileWorldDocument? live)
         {
-            var rows = new List<TileRow>();
+            var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
             {
                 var query = PhysicsRowsOracle.ReadQuery(command, ref at);
                 Assert.Equal(0, query.Plane);
                 var (boxes, decks) = Project(read, live, catalogs, new(query.Region.Rx, query.Region.Rz), query.Thickness, out var outcome);
-                if (TileProductOutcome.Read(outcome).ToException() is { } error) rows.AddRange(TileOutcomeRows.Failure(error));
-                else rows.AddRange([new(1, TileFieldType.U32, (uint)boxes.Length), new(2, TileFieldType.U32, (uint)decks.Length),
+                if (TileProductOutcome.Read(outcome).ToException() is { } error) rows.Add(TileOutcomeRows.Failure(error));
+                else rows.Add([new(1, TileFieldType.U32, (uint)boxes.Length), new(2, TileFieldType.U32, (uint)decks.Length),
                     .. boxes.Concat(decks).SelectMany(Fields)]);
             }
             return rows;

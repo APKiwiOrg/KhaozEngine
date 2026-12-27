@@ -160,12 +160,6 @@ public sealed unsafe class TileBakeParityTests
             Assert.Equal(held.Map.Flags, before.Copy().Map.Flags);
         }
 
-        var objects = document.GetRegion(new(-1, 0))!.Objects;
-        objects.Add(null!);
-        Fails(new(KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
-        { Region = new(-1, 0), Index = 1 });
-        objects.RemoveAt(1);
-
         document.GetOrCreateRegion(new(last, 0));
         Fails(new(KHAOZ_TILES_OUTCOME_INVALID_OPERATION, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_X_FAR_EDGE)
         { Region = new(last, 0) });
@@ -207,7 +201,7 @@ public sealed unsafe class TileBakeParityTests
         {
             var objects = document.GetRegion(new(region.Coord.Rx, region.Coord.Rz))!.Objects;
             objects.Clear();
-            objects.AddRange(placed.Select(item => item.Words is null ? null! : new TileObject
+            objects.AddRange(placed.Select(item => item.Words is null ? TileUnbuildableSteps.EmptySlot() : new TileObject
             {
                 ArchetypeId = Id(item.Key)!, X = item.X, Z = item.Z, Plane = item.Plane, Rotation = item.Rotation,
             }));
@@ -221,9 +215,9 @@ public sealed unsafe class TileBakeParityTests
         return catalogs;
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
+    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
     {
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             Assert.Equal((int)BakeOracle.FullMode, LatticeOracle.Next(command, ref at));
@@ -231,13 +225,13 @@ public sealed unsafe class TileBakeParityTests
             if (TileProductOutcome.Read(outcome).ToException() is { } error)
             {
                 if (live is not null) AssertSameFailure(() => TileCollisionBaker.Bake(live, catalogs), outcome);
-                rows.AddRange(TileOutcomeRows.Failure(error));
+                rows.Add(TileOutcomeRows.Failure(error));
                 continue;
             }
             using var baked = new Baked(token);
             var copy = baked.Copy();
             if (live is not null) AssertLive(TileCollisionBaker.Bake(live, catalogs), copy);
-            rows.AddRange(Rows(copy));
+            rows.Add([.. Rows(copy)]);
         }
         return rows;
     }

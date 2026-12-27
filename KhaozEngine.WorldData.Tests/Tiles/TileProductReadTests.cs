@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
@@ -54,6 +53,16 @@ public sealed class TileProductReadTests
             Assert.Equal(default, context);
         }
     });
+
+    /// <summary>One plane with one raised corner.</summary>
+    private static TileWorldDocument OnePlane()
+    {
+        var document = new TileWorldDocument { PlaneCount = 1 };
+        var plane = document.GetOrCreateRegion(default).Planes[0];
+        plane.Heights = new(TileRegion.TileCount);
+        plane.Heights[0] = 1;
+        return document;
+    }
 
     [NativeFact]
     public void NarrowBorrowCannotSpendFullCoverage()
@@ -130,82 +139,33 @@ public sealed class TileProductReadTests
     [NativeFact]
     public void ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible()
     {
-        var shortLayers = ShortLayers();
-        using var mirror = shortLayers.StartNativeMirror();
-        using var held = Read(shortLayers, null);
+        var onePlane = OnePlane();
+        using var mirror = onePlane.StartNativeMirror();
+        using var held = Read(onePlane, null);
         Admitted(held);
-        shortLayers.PlaneCount = 2;
-        using var edited = Read(shortLayers, null);
+        onePlane.PlaneCount = 2;
+        using var edited = Read(onePlane, null);
         Assert.True(edited.Generation > held.Generation);
         Admitted(edited);
         Admitted(held);
         Assert.Equal(1, held.CopyManifestForTests().PlaneCount);
         Assert.Equal(2, edited.CopyManifestForTests().PlaneCount);
         Assert.Single(edited.CopyRegion(default).Planes);
-
-        var nullSlots = NullSlots();
-        using var slotMirror = nullSlots.StartNativeMirror();
-        using var holes = Read(nullSlots, null);
-        Admitted(holes);
-        Assert.Equal(0, holes.Admit(KHAOZ_TILES_REGION).canonical_valid);
-        Assert.Null(Assert.Single(holes.CopyRegion(default).Objects));
-    }
-
-    [Fact]
-    public void UnrepresentableInputKeepsItsReasonAndReleasesNoPair()
-    {
-        var nullPlane = Complete();
-        nullPlane.GetRegion(default)!.Planes[1] = null!;
-        var nullRegion = Complete();
-        ((IDictionary<RegionCoord, TileRegion>)nullRegion.Regions)[default] = null!;
-        var nullArchetype = Catalogs();
-        ((IDictionary<string, TileObjectArchetype>)nullArchetype.Archetypes)["oak"] = null!;
-
-        Ineligible(nullPlane, Catalogs(), TileLiveIssue.NullPlane);
-        Ineligible(nullRegion, Catalogs(), TileLiveIssue.InvalidResident);
-        Ineligible(Complete(), nullArchetype, TileLiveIssue.InvalidCatalogEntry);
-
-        static void Ineligible(TileWorldDocument document, TileWorldCatalogs catalogs, TileLiveIssue issue)
-        {
-            using var mirror = document.StartNativeMirror();
-            using var read = Read(document, catalogs);
-            Assert.Equal(issue, read.Reason);
-            Assert.IsType<InvalidOperationException>(Denied<InvalidOperationException>(read));
-        }
     }
 
     [Fact]
     public void OutcomesRebuildTheFailureEachManagedReadThrows()
     {
-        const uint key = (uint)KHAOZ_TILES_OUTCOME_HAS_KEY, plane = (uint)KHAOZ_TILES_OUTCOME_HAS_PLANE,
-            index = (uint)KHAOZ_TILES_OUTCOME_HAS_INDEX;
-        var layers = ShortLayers();
+        const uint key = (uint)KHAOZ_TILES_OUTCOME_HAS_KEY;
+        var layers = OnePlane();
         Assert.Equal(1, layers.CornerHeightCm(0, 0, 0));
         Assert.Equal(TileSettings.None, layers.GetSettings(63, 63, 0));
         Assert.Equal(0, layers.GetUnderlay(63, 63, 0));
-        AssertSameFailure(() => layers.CornerHeightCm(1, 0, 0), new()
-        {
-            kind = (byte)KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, field = (byte)KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS,
-            presence = key | plane | index, index = 1,
-        });
-        AssertSameFailure(() => layers.GetOverlayShape(0, 0, 0), new()
-        {
-            kind = (byte)KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, field = (byte)KHAOZ_TILES_OUTCOME_FIELD_OVERLAY_SHAPE,
-            presence = key | plane | index,
-        });
         AssertSameFailure(() => layers.GetUnderlay(64, 0, 1), Argument(KHAOZ_TILES_PARAMETER_PLANE));
         layers.PlaneCount = 2;
         Assert.Equal(0, layers.GetUnderlay(64, 0, 1));
         AssertSameFailure(() => layers.GetUnderlay(0, 0, 1), Argument(KHAOZ_TILES_PARAMETER_P));
         AssertSameFailure(() => layers.CornerHeightCm(0, 0, 1), Argument(KHAOZ_TILES_PARAMETER_P));
-
-        var holes = NullSlots();
-        Assert.Equal(12, holes.CornerHeightCm(63, 63, 0));
-        AssertSameFailure(() => TileCollisionBaker.Bake(holes, new()), new()
-        {
-            kind = (byte)KHAOZ_TILES_OUTCOME_NULL_REFERENCE, field = (byte)KHAOZ_TILES_OUTCOME_FIELD_OBJECTS,
-            presence = key | index,
-        });
 
         const int last = int.MaxValue / TileRegion.Size;
         Assert.Equal(last * TileRegion.Size, new RegionCoord(last - 1, 0).Rect.X1);
@@ -259,6 +219,7 @@ public sealed class TileProductReadTests
         Assert.Equal(default(RegionCoord), present.Region);
         Assert.Equal(0, present.Plane);
         Assert.Equal(0u, present.Index);
+        Assert.IsType<NullReferenceException>(present.ToException());
     }
 
     [Fact]

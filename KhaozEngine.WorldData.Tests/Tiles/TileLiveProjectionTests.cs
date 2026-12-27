@@ -18,7 +18,8 @@ public sealed class TileLiveProjectionTests
 {
     private static readonly TileReadScope HeightOnly = new([default], Layers: 1, Plane: 0);
 
-    public static IEnumerable<object[]> Steps() => LiveOracle.Cases().Select(c => new object[] { c.Step });
+    public static IEnumerable<object[]> Steps() =>
+        LiveOracle.Cases().Where(c => !TileUnbuildableSteps.Whole(c.Step)).Select(c => new object[] { c.Step });
 
     [Theory]
     [MemberData(nameof(Steps))]
@@ -36,7 +37,7 @@ public sealed class TileLiveProjectionTests
         TileWorldCatalogs? catalog = null;
         TileReadScope scope = TileReadScope.Full;
         if (step == 7002) catalog = EditedCatalog();
-        if (step is >= 7003 and <= 7009)
+        if (step is >= 7003 and <= 7007)
         {
             TileRegion body = doc.GetOrCreateRegion(default);
             if (step is 7003 or 7004)
@@ -53,15 +54,8 @@ public sealed class TileLiveProjectionTests
                     if (step == 7005) heights[0] = 37;
                     body.Planes[0].Heights = new(heights);
                 }
-                body.Markers.Add(null!);
+                body.Markers.Add(new() { Name = "gate" });
             }
-            if (step == 7008)
-            {
-                body.Planes[0].Heights = [1];
-                body.Planes[0].Settings = new(TileRegion.TileCount + 1);
-                body.Planes[0].OverlayShape = [];
-            }
-            if (step == 7009) { body.Objects.Add(null!); body.Markers.Add(null!); }
         }
         if (step == 7010)
         {
@@ -97,13 +91,12 @@ public sealed class TileLiveProjectionTests
             {
                 Assert.Equal(37, decoded.Region.Planes[0].Heights![0]);
                 Assert.False(decoded.MarkersCovered);
-                Assert.Null(Assert.Single(doc.GetRegion(default)!.Markers));
+                Assert.Single(doc.GetRegion(default)!.Markers);
             }
             Assert.Equal(expected, decoded.Encode());
             string? canonical = LiveOracle.Canonical(step);
             Assert.Equal(canonical, text.Length != 0 ? Encoding.UTF8.GetString(text) : null);
             Assert.True(doc.GetRegion(default)!.Dirty);
-            if (step == 7008) Assert.NotNull(doc.GetRegion(default)!.Planes[0].Settings);
         }
         Assert.True(image.Matches(doc, catalog, scope));
         return TileOracleTests.AssertEncoded(command, observed);
@@ -133,7 +126,7 @@ public sealed class TileLiveProjectionTests
         var doc = new TileWorldDocument();
         var missing = new RegionCoord(2, 1);
         var present = new RegionCoord(-1, 0);
-        doc.GetOrCreateRegion(present).Planes[0].Heights = [37];
+        doc.GetOrCreateRegion(present).Planes[0].Heights = new(TileRegion.TileCount);
         var distinct = HeightOnly with { Keys = [missing, present] };
         var repeated = HeightOnly with { Keys = [missing, present, present, missing] };
         Assert.True(TileLiveImage.Capture(doc, null, distinct).Matches(doc, null, repeated));
@@ -158,20 +151,26 @@ public sealed class TileLiveProjectionTests
     {
         var doc = new TileWorldDocument();
         var region = doc.GetOrCreateRegion(default);
-        region.Planes[0].Heights = [10];
-        region.Planes[1] = null!;
-        region.Markers.Add(null!);
+        region.Planes[0].Heights = Raised(10);
+        region.Markers.Add(new() { Name = "gate" });
         var image = TileLiveImage.Capture(doc, null, HeightOnly);
-        var full = TileLiveImage.Capture(doc, null, TileReadScope.Full);
-        Assert.Equal(TileLiveIssue.NullPlane, full.Issue);
         Assert.False(image.Matches(doc, null, TileReadScope.Full));
-        region.Planes[0].Underlay = [1];
-        region.Planes[0].Heights = [10];
+        region.Planes[0].Underlay = new(TileRegion.TileCount);
+        region.Planes[1].Heights = Raised(5);
+        region.Markers[0].Name = "moved";
+        region.Planes[0].Heights = Raised(10);
         doc.GetOrCreateRegion(new(1, 2));
         Assert.True(image.Matches(doc, null, HeightOnly));
         region.Planes[0].Heights![0] = 11;
         Assert.False(image.Matches(doc, null, HeightOnly));
         Assert.Equal(10, image.Regions[0].Frozen!.Region.Planes[0].Heights![0]);
+
+        static TileLayer<short> Raised(short corner)
+        {
+            var layer = new TileLayer<short>(TileRegion.TileCount);
+            layer[0] = corner;
+            return layer;
+        }
     }
 
     [Fact]
@@ -209,7 +208,7 @@ public sealed class TileLiveProjectionTests
         doc.SetFoliageLayer(new("grass", 0, 0, 0, 1, 1, 1, [2], 1, 1, 1, 1, 0, [new("B", 1)]));
         doc.UnloadedRegionHashes.Add(new(1, 0), "AbC");
         var body = doc.GetOrCreateRegion(default);
-        body.Planes[0].Heights = [1];
+        body.Planes[0].Heights = new(TileRegion.TileCount);
         body.Markers.Add(new() { Name = "name", Tags = ["b"] });
         body.Objects.Add(new() { Id = 7, Tags = ["a"] });
         var image = TileLiveImage.Capture(doc, catalog, TileReadScope.Full);

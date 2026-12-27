@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
@@ -59,9 +58,6 @@ public sealed unsafe class TileWalkParityTests
             var plane = document.GetOrCreateRegion(key).Planes[0];
             for (int i = 0; i < TileRegion.TileCount; i++) plane.HeightsOrAlloc()[i] = (short)((i + key.Rx) * 7919 % 300 - 150);
         }
-        // The heights of the last region end in its middle, and its objects stand on both sides of that row.
-        var cut = document.GetRegion(regions[^1])!;
-        cut.Planes[0].Heights = new(cut.Planes[0].Heights!.ToArray()[..(40 * TileRegion.Size)]);
 
         (int SizeX, int SizeZ, float Offset)[] shapes = [(2, 1, 0f), (3, 2, W0cOffset), (1, 1, 45f), (4, 1, 90f)];
         var catalogs = Load(['a', 'b', 'c', 'd']);
@@ -88,11 +84,13 @@ public sealed unsafe class TileWalkParityTests
             int plane = i % 2;
             var point = new Vector3(Near(40f), Near(4f) + 3f, Near(40f));
             float? height = Sample(read, document, catalogs, new(point.X, point.Z, plane), out var outcome);
-            seen.Add(("height", plane, outcome.kind != 0 ? "failure" : height is null ? "miss" : "answer"));
+            Assert.Equal(0, outcome.kind);
+            seen.Add(("height", plane, height is null ? "miss" : "answer"));
             var hit = Cast(read, document, catalogs, new(point, new(Near(1f), Near(1f) - 0.8f, Near(1f)), i % 3 == 0 ? 3f : 40f, plane), out outcome);
-            seen.Add(("ray", plane, outcome.kind != 0 ? "failure" : hit.found == 0 ? "miss" : "answer"));
+            Assert.Equal(0, outcome.kind);
+            seen.Add(("ray", plane, hit.found == 0 ? "miss" : "answer"));
         }
-        Assert.Equal(12, seen.Count);
+        Assert.Equal(8, seen.Count);
     }
 
     internal static TileRowFrame Replay(TileCommand command)
@@ -104,7 +102,7 @@ public sealed unsafe class TileWalkParityTests
             (in read, live) => Answer(read, command, queries, live, catalogs), () => catalogs);
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
+    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
     {
         bool sample = command.Word(0) switch
         {
@@ -112,13 +110,13 @@ public sealed unsafe class TileWalkParityTests
             WalkOracle.RaycastOperation => false,
             var unknown => throw new InvalidDataException($"Unknown walk operation {unknown}."),
         };
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             khaoz_tiles_product_outcome outcome;
             var answer = sample ? HeightRows(Sample(read, live, catalogs, ReadPoint(command, ref at), out outcome))
                 : HitRows(Cast(read, live, catalogs, ReadRay(command, ref at), out outcome));
-            rows.AddRange(TileLatticeParityTests.Failure(outcome) ?? answer);
+            rows.Add(TileLatticeParityTests.Failure(outcome) ?? answer);
         }
         return rows;
     }

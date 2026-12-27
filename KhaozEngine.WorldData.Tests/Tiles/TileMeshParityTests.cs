@@ -73,15 +73,15 @@ public sealed unsafe class TileMeshParityTests
         return TileWorldReplay.Run(command, worlds, TileCellsParityTests.Apply, (in read, live) => Answer(read, command, queries, live));
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
+    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
     {
         Assert.Equal(MeshOracle.BuildOperation, command.Word(0));
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             var region = new RegionCoord(LatticeOracle.Next(command, ref at), LatticeOracle.Next(command, ref at));
             var mesh = Build(read, live, region, LatticeOracle.Next(command, ref at), out var outcome);
-            rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : MeshRows(mesh));
+            rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : MeshRows(mesh));
         }
         return rows;
     }

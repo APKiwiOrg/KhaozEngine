@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
@@ -131,44 +130,16 @@ public sealed class TileRendererLeaseTests
     }
 
     [NativeFact]
-    public void AWorldThatCannotBeCopiedSaysWhy()
-    {
-        var document = Complete();
-        var catalogs = Catalogs();
-        var region = document.GetRegion(Edited)!;
-        var plane = region.Planes[1];
-        var oak = catalogs.Archetypes["oak"];
-        using var owner = document.StartNativeMirror();
-        using var held = Acquire(owner, catalogs);
-
-        Refused(TileLiveIssue.NullPlane, () => region.Planes[1] = null!, () => region.Planes[1] = plane);
-        Refused(TileLiveIssue.InvalidResident, () => Residents(null!), () => Residents(region));
-        Refused(TileLiveIssue.InvalidCatalogEntry, () => Archetypes(null!), () => Archetypes(oak));
-
-        void Residents(TileRegion body) => ((IDictionary<RegionCoord, TileRegion>)document.Regions)[Edited] = body;
-        void Archetypes(TileObjectArchetype row) => ((IDictionary<string, TileObjectArchetype>)catalogs.Archetypes)["oak"] = row;
-
-        void Refused(TileLiveIssue expected, Action damage, Action repair)
-        {
-            damage();
-            Assert.False(owner.TryAcquireRendererLease(catalogs, out var none, out var issue));
-            Assert.Null(none);
-            Assert.Equal(expected, issue);
-            AssertAdmitted(held);
-            repair();
-            using var repaired = Acquire(owner, catalogs);
-            AssertAdmitted(repaired);
-        }
-    }
-
-    [NativeFact]
     public void AFailedCallThrowsAndTheNextLeaseFinishesIt()
     {
         var document = Complete();
         var catalogs = Catalogs();
         using var owner = document.StartNativeMirror();
+        using var held = Acquire(owner, catalogs);
+        Edit(document, 70);
         owner.FailNextCaptureForTests();
         Assert.Throws<InvalidOperationException>(() => owner.TryAcquireRendererLease(catalogs, out _, out _));
+        AssertAdmitted(held);
         ulong pending = owner.PendingForTests.generation;
         Assert.NotEqual(0UL, pending);
         using var lease = Acquire(owner, catalogs);

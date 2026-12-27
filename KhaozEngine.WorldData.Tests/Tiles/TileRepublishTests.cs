@@ -68,7 +68,6 @@ public sealed class TileRepublishTests
 
         internal TileRegion Region(RegionCoord key) => Document.GetRegion(key)!;
         internal TilePlaneData Ground(RegionCoord key) => Region(key).Planes[0];
-        internal IDictionary<RegionCoord, TileRegion> Residents => (IDictionary<RegionCoord, TileRegion>)Document.Regions;
         internal void Save() => TileWorldFile.Save(Document, _files.Directory);
         internal TileNativeRead Read() => TileProductFixture.Read(Document, Catalogs);
 
@@ -125,15 +124,14 @@ public sealed class TileRepublishTests
                 s.Document.RestoreRegion(region);
             }, [B]),
             new("another object with the same region", s =>
-                s.Residents[B] = TileRegionRows.Decode(TileFormatCorpus.Body(s.Region(B))).Region, null),
-            new("an edit beside that region", s => s.Document.SetCornerHeightCm(5, 4, 0, 79), [A, B]),
-            new("a new region", s => s.Document.GetOrCreateRegion(new(4, 4)), [new(4, 4)]),
-            new("another order", s =>
             {
-                var turned = s.Residents.Take(2).Reverse().Concat(s.Residents.Skip(2)).ToArray();
-                s.Residents.Clear();
-                foreach (var (key, region) in turned) s.Residents.Add(key, region);
-            }, [B, A]),
+                var twin = TileRegionRows.Decode(TileFormatCorpus.Body(s.Region(B))).Region;
+                Assert.True(s.Document.DetachRegion(B));
+                s.Document.RestoreRegion(twin);
+            }, [B]),
+            new("an edit beside that region", s => s.Document.SetCornerHeightCm(5, 4, 0, 79), [A]),
+            new("a new region", s => s.Document.GetOrCreateRegion(new(4, 4)), [new(4, 4)]),
+            new("another order", s => s.Document.Reorder(B, A, new(4, 4), E), [B, A, new(4, 4), E]),
             new("a catalog edit", s => s.FirstCatalogs.Archetypes["oak"].SizeZ = 2, []),
             new("another catalog", s => s.UsesOther = true, []),
             new("the first catalog again", s => s.UsesOther = false, []),
@@ -389,7 +387,6 @@ public sealed class TileRepublishTests
 
     [NativeTheory]
     [InlineData("refused before the commit")]
-    [InlineData("a world that cannot be copied")]
     [InlineData("committed and not adopted")]
     [InlineData("committed and refused by the journal")]
     [InlineData("adopted by a retry")]
@@ -408,21 +405,13 @@ public sealed class TileRepublishTests
         subject.Read().Dispose();
         var heights = subject.Ground(A).Heights!;
         heights[0] = 500;
-        // A world that cannot be copied is refused before anything of it is shared.
-        bool committed = false, shared = true;
+        bool committed = false;
         switch (ending)
         {
             case "refused before the commit":
                 subject.Document.UnloadedRegionHashes.Add(A, "conflict");
                 subject.FailToRead<TileAdmissionException>();
                 subject.Document.UnloadedRegionHashes.Remove(A);
-                break;
-            case "a world that cannot be copied":
-                var plane = subject.Ground(B);
-                subject.Region(B).Planes[0] = null!;
-                using (var none = subject.Read()) Assert.Equal(TileLiveIssue.NullPlane, none.Reason);
-                subject.Region(B).Planes[0] = plane;
-                shared = false;
                 break;
             case "committed and refused by the journal":
                 subject.Document.TileTracking!.FailNextAdoptionForTests();
@@ -443,7 +432,7 @@ public sealed class TileRepublishTests
             Assert.Equal(500, adopted.CopyRegion(A).Planes[0].Heights![0]);
             return;
         }
-        Assert.Equal(shared, MovesWhenWritten(heights));
+        Assert.True(MovesWhenWritten(heights));
         if (ending == "disposed while it was pending") return;
 
         // Native code can already read what is committed, whether the document has adopted it or not.

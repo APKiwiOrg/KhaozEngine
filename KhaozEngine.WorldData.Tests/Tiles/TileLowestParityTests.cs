@@ -46,7 +46,7 @@ public sealed unsafe class TileLowestParityTests
     {
         const int worlds = 24, ranges = 64, last = int.MaxValue / Size, first = int.MinValue / Size;
         var random = new Random(54);
-        var seen = new HashSet<(bool Limits, bool Base, bool Failed)>();
+        var seen = new HashSet<(bool Limits, bool Base)>();
         for (int world = 0; world < worlds; world++)
         {
             bool limits = world % 2 != 0;
@@ -54,7 +54,7 @@ public sealed unsafe class TileLowestParityTests
             using var mirror = document.StartNativeMirror();
             for (int left = random.Next(1, 7); left > 0; left--) Load(new(Region(), Region()));
             // The origin of this one wraps onto that of another region.
-            document.GetOrCreateRegion(limits ? new(last + 1, last) : new(1 << 26, 0)).Planes[0].Heights = [-900];
+            Raise(document, limits ? new(last + 1, last) : new(1 << 26, 0), -900);
             // A region that loads into a freed slot comes before the ones that were there first.
             var gone = document.Regions.Keys.First();
             Assert.True(document.DetachRegion(gone));
@@ -65,15 +65,13 @@ public sealed unsafe class TileLowestParityTests
             for (int i = 0; i < ranges; i++)
             {
                 int x = Corner(), z = Corner(), plane = random.Next(3) == 0 ? 1 : 0;
-                var (lowest, _) = Lowest(read, document, new(plane, x, Past(x), z, Past(z)), out var outcome);
-                bool failed = outcome.kind != 0;
-                seen.Add((limits, !failed && lowest == plane * document.PlaneHeightCm, failed));
+                var (lowest, _) = Lowest(read, document, new(plane, x, Past(x), z, Past(z)));
+                seen.Add((limits, lowest == plane * document.PlaneHeightCm));
             }
 
             void Load(RegionCoord key)
             {
-                // Only a range that reaches past the end of a short layer fails.
-                var heights = new short[random.Next(8) == 0 ? random.Next(TileRegion.TileCount) : TileRegion.TileCount];
+                var heights = new short[TileRegion.TileCount];
                 for (int i = 0; i < heights.Length; i++) heights[i] = (short)(random.Next(900) + 50);
                 document.GetOrCreateRegion(key).Planes[0].Heights = new(heights);
             }
@@ -83,7 +81,7 @@ public sealed unsafe class TileLowestParityTests
             int Past(int corner) => random.Next(16) == 0 ? int.MaxValue
                 : (int)Math.Clamp(corner + (long)random.Next(-1, random.Next(2) == 0 ? 4 : 2 * Size), int.MinValue, int.MaxValue);
         }
-        Assert.Equal(6, seen.Count);
+        Assert.Equal(4, seen.Count);
     }
 
     internal static TileRowFrame Replay(TileCommand command)
@@ -103,10 +101,10 @@ public sealed unsafe class TileLowestParityTests
         }
 
         // The loaded corners have no C export, so a held read repeats those of the document that it was published from.
-        List<TileRow> Answer(in TileNativeRead read, TileWorldDocument? live)
+        List<TileRow[]> Answer(in TileNativeRead read, TileWorldDocument? live)
         {
             if (live is not null) bounds.Add(read.Generation, TileLoadedCorners.Of(live));
-            var rows = new List<TileRow>();
+            var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
             {
                 var query = LowestOracle.ReadQuery(command, ref at);
@@ -115,7 +113,7 @@ public sealed unsafe class TileLowestParityTests
                     bounds[read.Generation].Under(query.Metres.MinX, query.Metres.MaxX, query.Metres.MinZ, query.Metres.MaxZ,
                         out x0, out x1, out z0, out z1);
                 var (lowest, corners) = Lowest(read, live, new(query.Plane, x0, x1, z0, z1), out var outcome);
-                rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) :
+                rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) :
                 [
                     Edge(1, x0), Edge(2, x1), Edge(3, z0), Edge(4, z1),
                     new(5, TileFieldType.I16, (ushort)lowest), new(6, TileFieldType.I64, (ulong)corners),

@@ -357,12 +357,12 @@ public sealed class TileBridgeTests
     }
 
     [NativeFact]
-    public void HeightOnlyBorrowStillDeniesCopyAndIdentityAfterNullMarkerRepair()
+    public void HeightOnlyBorrowStillDeniesCopyAndIdentityAfterAMarkerIsReplaced()
     {
         var doc = World();
         using var mirror = doc.StartNativeMirror();
         var body = doc.GetRegion(A)!;
-        body.Markers.Add(null!);
+        body.Markers.Add(new() { Name = "gate" });
         body.Planes[0].Heights![0] = 37;
         using var partial = Read(doc, null, Height);
         CheckPartial(partial);
@@ -411,24 +411,6 @@ public sealed class TileBridgeTests
         }).Reason);
         CheckMissingUnderlay(restricted);
         Assert.Equal(7, old.CopyRegion(A).Planes[0].Heights![0]);
-    }
-
-    [NativeFact]
-    public void UnrepresentableRequiredPlaneDoesNotPreventHeightInAnotherPlane()
-    {
-        var doc = new TileWorldDocument { PlaneCount = 2 };
-        var body = doc.GetOrCreateRegion(A);
-        body.Planes[1] = null!;
-        using var mirror = doc.StartNativeMirror();
-        using var refused = Read(doc, null, Full);
-        Assert.Equal(TileLiveIssue.NullPlane, refused.Reason);
-        Assert.Equal(0UL, refused.Generation);
-        using var scoped = Read(doc, null, Height);
-        Assert.Equal(scoped.Generation, scoped.Admit(KHAOZ_TILES_FIELDS, A, layers: 1).generation);
-        body.Planes[1] = new();
-        using var repaired = Read(doc, null, Full);
-        Assert.Equal(TileLiveIssue.None, repaired.Reason);
-        Assert.Equal(repaired.Generation, repaired.Admit(KHAOZ_TILES_FIELDS, A, plane: 1, layers: 1).generation);
     }
 
     private static T Refused<T>(in TileNativeRead read, Action<TileNativeRead> attempt) where T : Exception

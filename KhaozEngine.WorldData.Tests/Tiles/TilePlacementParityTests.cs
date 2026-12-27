@@ -110,8 +110,8 @@ public sealed unsafe class TilePlacementParityTests
         using var mirror = document.StartNativeMirror();
         var objects = document.GetRegion(default)!.Objects;
         objects[0].Rotation = rawTurn;
-        objects.AddRange([null!, new() { Id = long.MinValue, ArchetypeId = "Oak", X = 3, Z = 4 }, new() { ArchetypeId = "oak", Plane = 2 }]);
-        khaoz_tiles_placement_desc first = Attached(default, 0, new(1, 2, 0)), unknown = Attached(default, 2, default);
+        objects.AddRange([new() { Id = long.MinValue, ArchetypeId = "Oak", X = 3, Z = 4 }, new() { ArchetypeId = "oak", Plane = 2 }]);
+        khaoz_tiles_placement_desc first = Attached(default, 0, new(1, 2, 0)), unknown = Attached(default, 1, default);
         khaoz_tiles_placement_desc unloaded = Attached(new(0, 1), 6, default);
 
         using var held = Read(document, catalogs);
@@ -138,12 +138,10 @@ public sealed unsafe class TilePlacementParityTests
         miss = Place(edited, document, catalogs, unloaded, out _);
         Assert.Equal(Bytes(new() { region = unloaded.region, object_slot = 6 }), Bytes(miss));
 
-        Fails(edited, 1, new(KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
-        { Region = default(RegionCoord), Index = 1 }, document);
-        Fails(edited, 3, new(KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_PLANE, KHAOZ_TILES_OUTCOME_FIELD_NONE)
+        Fails(edited, 2, new(KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_PLANE, KHAOZ_TILES_OUTCOME_FIELD_NONE)
         { Plane = 2 }, document);
         // No live read takes a slot, so nothing shows how it fails past the end.
-        foreach (uint slot in (uint[])[4, 1u << 31, uint.MaxValue])
+        foreach (uint slot in (uint[])[3, 1u << 31, uint.MaxValue])
             Fails(edited, slot, new(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
             { Region = default(RegionCoord), Index = slot }, null);
 
@@ -177,7 +175,7 @@ public sealed unsafe class TilePlacementParityTests
         {
             var objects = document.GetRegion(new(region.Coord.Rx, region.Coord.Rz))!.Objects;
             objects.Clear();
-            objects.AddRange(placed.Select(item => item.Words is null ? null! : new TileObject
+            objects.AddRange(placed.Select(item => item.Words is null ? TileUnbuildableSteps.EmptySlot() : new TileObject
             {
                 Id = item.Id, ArchetypeId = Id(item.Key)!, X = item.X, Z = item.Z, Plane = item.Plane, Rotation = item.Rotation,
             }));
@@ -192,9 +190,9 @@ public sealed unsafe class TilePlacementParityTests
         return catalogs;
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
+    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
     {
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             var query = PlacementOracle.ReadQuery(command, ref at);
@@ -203,8 +201,8 @@ public sealed unsafe class TilePlacementParityTests
                 ? Attached(new(query.Region.Rx, query.Region.Rz), (uint)query.Slot, origin)
                 : Supplied(archetype.SizeX, archetype.SizeZ, archetype.YawOffset, new(placed.X, placed.Z, placed.Plane), placed.Rotation, origin);
             var row = Place(read, live, catalogs, asked, out var outcome);
-            rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error
-                ? TileOutcomeRows.Failure(error) : Fields(row, query.Attached));
+            rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error
+                ? TileOutcomeRows.Failure(error) : [.. Fields(row, query.Attached)]);
         }
         return rows;
     }

@@ -200,10 +200,10 @@ public sealed class TileRebakeParityTests
         }
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileCollisionMap[] maps,
+    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileCollisionMap[] maps,
         TileWorldDocument? live, TileWorldCatalogs catalogs)
     {
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             var (index, x, z, width, height, plane) = RebakeOracle.ReadQuery(command, ref at);
@@ -214,13 +214,13 @@ public sealed class TileRebakeParityTests
             if (TileProductOutcome.Read(outcome).ToException() is { } error)
             {
                 if (live is not null) AssertSameFailure(() => TileCollisionBaker.Rebake(Twin(map), live, catalogs, dirty, plane), outcome);
-                rows.AddRange(TileOutcomeRows.Failure(error));
+                rows.Add(TileOutcomeRows.Failure(error));
                 continue;
             }
             using var result = new Baked(token);
             var copy = result.Copy();
             if (live is not null) AssertLive(map, copy, dirty, plane, live, catalogs);
-            rows.AddRange(Rows(copy));
+            rows.Add([.. Rows(copy)]);
         }
         return rows;
     }

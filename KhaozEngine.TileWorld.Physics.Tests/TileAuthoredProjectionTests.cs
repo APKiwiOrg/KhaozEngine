@@ -29,6 +29,7 @@ public sealed class TileAuthoredProjectionTests
     {
         var commands = Steps("tiles.trace", stream => { stream.Word(); return stream.Take(stream.Word()); });
         var frames = Steps("tiles.expected", ReadFields);
+        var skipped = new List<(int Step, int Rx, int Rz)>();
         foreach (int step in Enumerable.Range(First, Count))
         {
             var words = new Stream(commands[step]);
@@ -43,25 +44,32 @@ public sealed class TileAuthoredProjectionTests
                 queries.Add(new(region, words.Real()));
             }
             int call = 0;
-            foreach (var (document, catalogs) in worlds)
+            foreach (var (document, catalogs, broken) in worlds)
             {
-                var wanted = queries.Select(query => ReadAnswer(answers, query.Region)).ToArray();
-                for (int at = 0, end; at < wanted.Length; at = end, call++)
+                // A failure of an empty object slot or a short layer is test_tiles_trace's alone, since no C# world holds either.
+                var split = queries.Select(query => (Query: query, Answer: ReadAnswer(answers, query.Region))).ToArray()
+                    .ToLookup(row => broken.Contains(row.Query.Region) && row.Answer.Failure?.Type is { } type &&
+                        (type == typeof(IndexOutOfRangeException) || type == typeof(NullReferenceException)));
+                skipped.AddRange(split[true].Select(row => (step, row.Query.Region.Rx, row.Query.Region.Rz)));
+                var asked = split[false].ToArray();
+                for (int at = 0, end; at < asked.Length; at = end, call++)
                 {
                     // One build lists the boxes of every region it is given before the first deck. A failure ends a build, so it has its own.
-                    for (end = at + 1; wanted[at].Failure is null && end < wanted.Length && wanted[end].Failure is null &&
-                        queries[end].Thickness.Equals(queries[at].Thickness);) end++;
-                    var (thickness, regions) = (queries[at].Thickness, queries[at..end].Select(query => query.Region).ToArray());
+                    for (end = at + 1; asked[at].Answer.Failure is null && end < asked.Length && asked[end].Answer.Failure is null &&
+                        asked[end].Query.Thickness.Equals(asked[at].Query.Thickness);) end++;
+                    var (thickness, regions) = (asked[at].Query.Thickness, asked[at..end].Select(row => row.Query.Region).ToArray());
+                    var wanted = asked[at..end].Select(row => row.Answer).ToArray();
                     Row[] built = [];
                     var error = Record.Exception(() => built = Build(document, catalogs, regions, thickness));
                     (Type, string?)? thrown = error is null ? null : (error.GetType(), (error as ArgumentException)?.ParamName);
-                    Assert.Equal((step, call, wanted[at].Failure), (step, call, thrown));
-                    Assert.Equal(wanted[at..end].SelectMany(answer => answer.Boxes).Concat(wanted[at..end].SelectMany(answer => answer.Decks))
+                    Assert.Equal((step, call, wanted[0].Failure), (step, call, thrown));
+                    Assert.Equal(wanted.SelectMany(answer => answer.Boxes).Concat(wanted.SelectMany(answer => answer.Decks))
                         .Select(row => row with { Step = step, Call = call }), built.Select(row => row with { Step = step, Call = call }));
                 }
             }
             Assert.Empty(answers);
         }
+        Assert.Equal([(20205, 0, 0), (20205, 4, 0)], skipped);
     }
 
     /// <summary>The object and walk surface passes of the installed colliders, without the solids that list no box.</summary>
@@ -120,8 +128,9 @@ public sealed class TileAuthoredProjectionTests
         }
     }
 
-    private static (TileWorldDocument Document, TileWorldCatalogs Catalogs) ReadWorld(Stream words)
+    private static (TileWorldDocument Document, TileWorldCatalogs Catalogs, HashSet<RegionCoord> Broken) ReadWorld(Stream words)
     {
+        var broken = new HashSet<RegionCoord>();
         var document = new TileWorldDocument { PlaneCount = words.Word(), PlaneHeight = words.Real(), TileSize = words.Real() };
         var regions = new TileRegion[words.Word()];
         for (int i = 0; i < regions.Length; i++)
@@ -130,7 +139,14 @@ public sealed class TileAuthoredProjectionTests
             Assert.Equal(words.Word(), regions[i].Planes.Length);
             foreach (var plane in regions[i].Planes)
             {
-                plane.Heights = words.Layer() is { } heights ? new(heights) : null;
+                var heights = words.Layer();
+                if (heights is not null && heights.Length != TileRegion.TileCount)
+                {
+                    // A layer of the length of a region stands in, padded with what an absent one reads as.
+                    broken.Add(regions[i].Coord);
+                    Array.Resize(ref heights, TileRegion.TileCount);
+                }
+                plane.Heights = heights is null ? null : new(heights);
                 for (int layer = 0; layer < 5; layer++) Assert.Null(words.Layer());
             }
         }
@@ -144,10 +160,15 @@ public sealed class TileAuthoredProjectionTests
         }), "keyed");
         foreach (var region in regions)
             for (int left = words.Word(); left > 0; left--)
-                region.Objects.Add(words.Word() == 0 ? null! : new()
+            {
+                bool empty = words.Word() == 0;
+                // An object with a key that no catalog has stands in an empty slot, so the slots behind it keep their numbers.
+                if (empty) broken.Add(region.Coord);
+                region.Objects.Add(empty ? new TileObject { ArchetypeId = "no such archetype" } : new()
                 {
                     Id = words.Word(), ArchetypeId = words.Key()!, X = words.Word(), Z = words.Word(), Plane = words.Word(), Rotation = words.Word(),
                 });
+            }
         var archetypes = listed.Select(row => catalogs.Archetypes[row.Id]).ToArray();
         foreach (var (row, archetype) in listed.Zip(archetypes))
         {
@@ -169,7 +190,7 @@ public sealed class TileAuthoredProjectionTests
                 YawDegrees = words.Real(),
             });
         }
-        return (document, catalogs);
+        return (document, catalogs, broken);
     }
 
     /// <summary>The bodies of this test's steps in one shared fixture stream, by step.</summary>

@@ -19,7 +19,7 @@ internal static class TileCoverRows
         if (TileChannelTables.Folder is { } folder)
             TileChannelTables.Write(folder, command.Step, "samples", ["answer", .. Names],
                 CoverOracle.Read(command).Select((row, answer) => ((int[])[answer], row)).Where(found => found.row.Length == Names.Length));
-        return TileOracleTests.AssertRows(command, [.. Answers(command).SelectMany(row => row)]);
+        return TileOracleTests.AssertRows(command, TileUnbuildableSteps.Rows(command, Answers(command)));
     }
 
     private static IEnumerable<TileRow[]> Answers(TileCommand command)

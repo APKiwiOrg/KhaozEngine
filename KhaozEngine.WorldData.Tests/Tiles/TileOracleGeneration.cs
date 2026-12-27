@@ -178,7 +178,7 @@ public sealed class TileOracleGeneration
                     unchanged = "TileBridgeTests.UnchangedReaderFinishesWhileTheSlowWriterHoldsTheGate",
                     retirement = "TileBridgeTests.RetirementBetweenComparisonAndBorrowRetriesTheNewPublication",
                     directEdit = "TileBridgeTests.CleanSaveDoesNotHideDirectChangesAndNarrowReadsCannotExpandThroughAFullHit",
-                    height = "TileBridgeTests.HeightOnlyBorrowStillDeniesCopyAndIdentityAfterNullMarkerRepair",
+                    height = "TileBridgeTests.HeightOnlyBorrowStillDeniesCopyAndIdentityAfterAMarkerIsReplaced",
                     recapture = "TileBridgeTests.MatchingRecaptureAdoptsThePendingGenerationExactlyOnce",
                     adoption = "TileBridgeTests.FailedAdoptionKeepsTheCommitPendingUntilTheNextReadFinishesItOnce",
                     repair = "TileBridgeTests.FurtherEditAfterFailureKeepsTheSwitchedCatalogAndOldBorrowSeparate",

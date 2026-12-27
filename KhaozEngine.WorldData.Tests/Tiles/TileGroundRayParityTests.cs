@@ -117,14 +117,14 @@ public sealed unsafe class TileGroundRayParityTests
         return TileWorldReplay.Run(command, worlds, TileCellsParityTests.Apply, (in read, live) => Answer(read, command, queries, live));
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
+    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
     {
         Assert.Equal(GroundRayOracle.RaycastOperation, command.Word(0));
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             var hit = Cast(read, live, ReadRay(command, ref at), out var outcome);
-            rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : HitRows(hit));
+            rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : HitRows(hit));
         }
         return rows;
     }

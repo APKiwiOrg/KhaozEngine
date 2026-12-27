@@ -1,9 +1,9 @@
 #include "water_block.hpp"
 
 #include "map_text.hpp"
+#include "map_write.hpp"
 #include "water_write.hpp"
 
-#include <algorithm>
 #include <vector>
 
 namespace khaoz::worlddata::map {
@@ -15,14 +15,8 @@ template <typename Row, typename Emit>
 auto ordered(form_writer& out, std::string_view name, std::span<const Row> rows, std::string_view Row::* key,
              Emit emit) {
     return field(name, [&out, rows, key, emit] {
-        std::vector<const Row*> order;
-        order.reserve(rows.size());
-        for (const auto& row : rows)
-            order.push_back(&row);
-        std::ranges::sort(order, [key](const Row* a, const Row* b) {
-            const auto by_key = ordinal_compare(a->*key, b->*key);
-            return by_key == 0 ? a < b : by_key < 0;
-        });
+        const auto order = stable_row_order(
+            rows, [key](const Row& left, const Row& right) { return ordinal_compare(left.*key, right.*key); });
         out.array([&] {
             for (const auto* row : order)
                 emit(out, *row);

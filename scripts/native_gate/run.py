@@ -12,8 +12,7 @@ from .parts import read_results, receipt_path, run_part
 from .planner import Plan, Planner, make_step, native_part
 from .receipts import read_json, write_json
 from .steps import StepFailed
-from .suites import measured
-from .tools import cache_folder
+from .timings import class_file, remember
 from .tree import GateError
 
 MOST_SLICES = 20
@@ -29,6 +28,7 @@ class Summary:
         self.gate = gate
         self.head = gate.tree.head
         self.rows = []
+        self.interrupted_parts = set()
         self.plan = Plan()
 
     def add(self, part, step, result):
@@ -222,6 +222,7 @@ def _collect(gate, part, summary):
         result = results.get(step.name) or _missing(part)
         summary.add(part.name, step.name, {**result, "state": "failed"} if result["state"] == "unfinished" else result)
     if results and not finished:
+        summary.interrupted_parts.add(part.name)
         summary.fail(part.name, f"{part.name} as a whole", CUT_SHORT)
 
 
@@ -248,15 +249,19 @@ def _remember(gate, summary):
     """Keep step times and class times, which shape the parts of the next run and never a verdict."""
     if not gate.receipts.enabled:
         return
-    timings, classes = {}, {}
+    samples = {"timings.json": {}}
     for row in summary.rows:
+        if row["part"] in summary.interrupted_parts:
+            continue
         if row["state"] == "passed":
-            timings[row["step"]] = row["seconds"]
-            for name, seconds in (row.get("data") or {}).get("classes", {}).items():
-                suite = row["step"].rstrip("0123456789").strip()
-                classes.setdefault(suite, {})[name] = seconds
-    for name, found in (("timings.json", timings), *((f"classes/{suite.replace(' ', '-')}.json", found) for suite, found in classes.items())):
-        write_json(cache_folder() / name, measured(name) | found)
+            samples["timings.json"][row["step"]] = row["seconds"]
+        if row["state"] not in ("passed", "failed"):
+            continue
+        data = row.get("data") or {}
+        if classes := data.get("classes"):
+            suite = data.get("timing group", row["step"].rstrip(" 0123456789"))
+            samples.setdefault(f"classes/{class_file(suite)}", {}).update(classes)
+    remember(samples)
 
 
 def _drop_old_runs(gate, kept=10):

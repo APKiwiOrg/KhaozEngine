@@ -46,7 +46,7 @@ const admission* inspect(const catalog_request& request, const version& current,
     const auto* state = admission_of(current);
     if (!state || state->family != family::tiles)
         request.error.admission_reason = KHAOZ_TILES_WRONG_FAMILY;
-    else if (!uses_legacy_admission(current))
+    else if (!state->from_files)
         request.error.admission_reason = KHAOZ_TILES_STALE_BASE;
     else if (state->lineage != request.lineage)
         request.error.admission_reason = KHAOZ_TILES_WRONG_LINEAGE;
@@ -85,11 +85,10 @@ khaoz_status begin_catalog(const catalog_request& request, uint32_t count) {
     if (!old)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const auto* header = dynamic_cast<const tile_block<manifest>*>(current->find(tile_key(manifest_kind)));
-    if (!old->header || !header || header->value.source_name == manifest_text(std::string{}))
+    if (!header || header->value.source_name == manifest_text(std::string{}))
         return deny(request.error, KHAOZ_TILES_INCOMPLETE_SCOPE);
     auto next = *old;
     next.selection = KHAOZ_TILES_BUILDING;
-    next.catalog = false;
     next.binding = 0;
     next.attempt = catalog_attempt{count, 0};
     request.info = publish_catalog(request.owner, *current, std::move(next), catalog_block{});
@@ -129,7 +128,6 @@ khaoz_status finish_catalog(const catalog_request& request) {
         return KHAOZ_ERROR_INTERNAL;
     auto next = *old;
     next.selection = KHAOZ_TILES_COMPLETE;
-    next.catalog = true;
     next.binding = ++next.last_binding;
     next.attempt.reset();
     request.info = publish_catalog(request.owner, *current, std::move(next), std::nullopt);

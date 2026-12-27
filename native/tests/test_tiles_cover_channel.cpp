@@ -168,7 +168,6 @@ void replay_lattices(const tile_command& step, row_reader& input, manifest_frame
     constexpr std::uint8_t addresses = 0, empty = 1, refused = 2;
     text_table table(step.input.step, "lattices");
     const auto count = input.count(16);
-    test::legacy_product_document legacy;
     for (std::uint32_t answer = 0; answer < count; ++answer) {
         const auto rx = integer(input), rz = integer(input);
         const float tile_size = single(input);
@@ -188,12 +187,9 @@ void replay_lattices(const tile_command& step, row_reader& input, manifest_frame
             }
             return std::pair(state, laid);
         };
-        const auto twins = prepare_trace_twins(step, world, legacy);
-        const auto [state, laid] = lay(*twins.front());
-        const auto [actual_state, actual] = lay(*twins.back());
-        CHECK(actual_state == state);
-        CHECK((std::tie(actual.first_x, actual.last_x, actual.first_z, actual.last_z) ==
-               std::tie(laid.first_x, laid.last_x, laid.first_z, laid.last_z)));
+        test::product_document document;
+        const auto publication = publish_trace_world(step, world, document);
+        const auto [state, laid] = lay(*publication.snapshot);
         answer_rows(rows, answer).add(table, [&](const auto& visit) {
             visit(50, field_type::u8, "state", state);
             visit(51, field_type::i32, "first_x", laid.first_x);
@@ -209,7 +205,7 @@ vec3 read_vector(row_reader& input) {
     return {x, y, z};
 }
 
-/// A sine reaches six elements. They are at most one step of the scale from the held ones, and the others are equal.
+/// The held matrices are the managed ones, so every element is equal.
 void replay_transforms(const tile_command& step, row_reader& input, manifest_frame& rows) {
     constexpr std::array<std::array<std::string_view, 4>, 4> names{{{"m11", "m12", "m13", "m14"},
                                                                     {"m21", "m22", "m23", "m24"},
@@ -228,19 +224,10 @@ void replay_transforms(const tile_command& step, row_reader& input, manifest_fra
             for (auto& element : line)
                 element = single(input);
         const auto matrix = cover_transform(step.scope, row);
-        // Only the last two yaws have another sine in the library of the platform, so the products round alike.
-        CHECK((matrix == managed || answer + 2 >= count));
-        const float bound = std::nextafter(row.scale, std::numeric_limits<float>::infinity()) - row.scale;
+        CHECK(matrix == managed);
         answer_rows(rows, answer).add(table, [&](const auto& visit) {
-            for (std::uint32_t at = 0; at < 16; ++at) {
-                const std::size_t line = at / 4, column = at % 4;
-                const float element = matrix.rows.at(line).at(column);
-                const float difference = std::abs(element - managed.rows.at(line).at(column));
-                if (column != 3 && line % 2 == 0)
-                    visit(60 + at, field_type::u8, names.at(line).at(column), flag(difference <= bound));
-                else
-                    visit(60 + at, field_type::f32, names.at(line).at(column), element);
-            }
+            for (std::uint32_t at = 0; at < 16; ++at)
+                visit(60 + at, field_type::f32, names.at(at / 4).at(at % 4), matrix.rows.at(at / 4).at(at % 4));
         });
     }
 }

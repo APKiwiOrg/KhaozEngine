@@ -51,6 +51,7 @@ public static class NativeMapPlacements
             if (!assets.ById.ContainsKey(placement.AssetId)) throw new MapRenderAssetRefusal(MapRenderAssetStatus.Missing, "Canonical cell member has no selected asset: " + placement.AssetId);
         try
         {
+            // The per-part envelope covers the handle tables and the payload lookup.
             admission.ReserveBytes(checked(1024L + 512L * assets.ById.Count + 128L * scene.Placements.Count +
                 assets.ById.Values.Sum(a => a.Lods.Sum(l => 128L + 32L * l.BorrowParts.Count))));
             var instances = new List<NativePropInstance>();
@@ -64,8 +65,8 @@ public static class NativeMapPlacements
                 var tiers = new List<NativePropLod>();
                 foreach (var lod in asset.Lods)
                 {
-                    var ids = new List<MeshHandle>();
-                    foreach (var part in lod.BorrowParts) { ids.Add(new(nextHandle++)); }
+                    var ids = new MeshHandle[lod.BorrowParts.Count];
+                    for (int i = 0; i < ids.Length; i++) ids[i] = new(nextHandle++);
                     tiers.Add(new(lod.Index, ids));
                 }
                 handles.Add(asset.AssetId, Array.AsReadOnly(tiers.ToArray()));
@@ -75,30 +76,42 @@ public static class NativeMapPlacements
             var selectedPlacements = scene.Placements.Where(p => routing.Entries[p.PlacementId] == MapPlacementRoute.Ordinary)
                 .Select(p => (Scene: scene, Placement: p))
                 .Concat(cells.Cells.SelectMany(cell => cell.Members.Select(p => (Scene: cell.Scene, Placement: p))));
-            foreach (var (placementScene, placement) in selectedPlacements)
             {
-                admission.ReserveBytes(256);
-                var pose = Pose(placementScene, placement); var anchor = Anchor(pose);
-                posesById.Add(placement.PlacementId, pose);
-                var instance = new NativePropInstance(placement.PlacementId, placement.NumericId, placement.AssetId,
-                    MapRenderTransform.ToLocal(pose, anchor), new(anchor.X, anchor.Y, anchor.Z));
-                instances.Add(instance);
-                var bounds = Bounds(assets.ById[placement.AssetId].Descriptor, pose);
-                boundsById.Add(placement.PlacementId, bounds);
-                var kind = roofs.Contains(placement.PlacementId) ? MapRenderKind.Roof : MapRenderKind.Placement;
-                foreach (var lod in assets.ById[placement.AssetId].Lods)
-                    for (int i = 0; i < lod.BorrowParts.Count; i++)
-                    {
-                        var part = lod.BorrowParts[i];
-                        var key = new MapRenderKey(kind, placement.PlacementId, "part/" + i, lod.Index);
-                        var payload = MapPlacementPayloadPreparation.Copy(part.Mesh, part.Maps);
-                        string digest = MapPlacementDigest.Hash(w =>
+                // Each decoded asset, tier and part already has a unique handle in this batch.
+                var payloads = new MapRigidResource?[nextHandle];
+                foreach (var (placementScene, placement) in selectedPlacements)
+                {
+                    admission.ReserveBytes(256);
+                    var pose = Pose(placementScene, placement); var anchor = Anchor(pose);
+                    posesById.Add(placement.PlacementId, pose);
+                    var instance = new NativePropInstance(placement.PlacementId, placement.NumericId, placement.AssetId,
+                        MapRenderTransform.ToLocal(pose, anchor), new(anchor.X, anchor.Y, anchor.Z));
+                    instances.Add(instance);
+                    var asset = assets.ById[placement.AssetId];
+                    var bounds = Bounds(asset.Descriptor, pose);
+                    boundsById.Add(placement.PlacementId, bounds);
+                    var kind = roofs.Contains(placement.PlacementId) ? MapRenderKind.Roof : MapRenderKind.Placement;
+                    foreach (var lod in asset.Lods)
+                        for (int i = 0; i < lod.BorrowParts.Count; i++)
                         {
-                            w.WriteStartArray(); w.WriteStringValue(assets.Closure.GetResource(lod.ResourceId).Reference.Sha256);
-                            w.WriteNumberValue(assets.ById[placement.AssetId].Descriptor.SourceUnitsToMetres); w.WriteNumberValue(i); w.WriteEndArray();
-                        });
-                        parts.Add(new(key, handles[placement.AssetId][lod.Index].Parts[i], anchor, bounds, payload, digest));
-                    }
+                            var handle = handles[placement.AssetId][lod.Index].Parts[i];
+                            var payload = payloads[handle.Index];
+                            bool ownsPayload = payload is null;
+                            if (payload is null)
+                            {
+                                var part = lod.BorrowParts[i];
+                                payloads[handle.Index] = payload = MapPlacementPayloadPreparation.Copy(part.Mesh, part.Maps);
+                            }
+                            else admission.ReserveBytes(256); // A shared payload's row has no copy to pay for it.
+                            var key = new MapRenderKey(kind, placement.PlacementId, "part/" + i, lod.Index);
+                            string digest = MapPlacementDigest.Hash(w =>
+                            {
+                                w.WriteStartArray(); w.WriteStringValue(assets.Closure.GetResource(lod.ResourceId).Reference.Sha256);
+                                w.WriteNumberValue(asset.Descriptor.SourceUnitsToMetres); w.WriteNumberValue(i); w.WriteEndArray();
+                            });
+                            parts.Add(new(key, handle, anchor, bounds, payload, digest, ownsPayload));
+                        }
+                }
             }
             var clusters = new List<NativePropClusterCpuBuild>();
             var ordinary = new List<PropLayer>();
@@ -339,7 +352,7 @@ public static class NativeMapPlacements
         const double submissionAllowance = .0001;
         double minX = double.PositiveInfinity, minY = double.PositiveInfinity, minZ = double.PositiveInfinity;
         double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity, maxZ = double.NegativeInfinity;
-        var (sin, cos) = Math.SinCos(pose.YawRadians);
+        var (sin, cos) = MapYawMath.SinCos(pose.YawRadians);
         foreach (var bounds in new MapLocalBounds?[] { asset.RenderBounds, asset.LodBounds, includeLights ? asset.LightBounds : null })
         {
             if (bounds is not { } box) continue;

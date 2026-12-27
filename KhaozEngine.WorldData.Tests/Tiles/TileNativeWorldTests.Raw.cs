@@ -10,6 +10,31 @@ namespace KhaozEngine.Tests.WorldData;
 
 public sealed partial class TileNativeWorldTests
 {
+    [NativeFact]
+    public void RawHeaderAndDuplicateObjectRowsSurviveReadback()
+    {
+        var doc = new TileWorldDocument { PlaneCount = 1, TileSize = -0f };
+        var region = doc.GetOrCreateRegion(Home);
+        region.Objects.Add(new() { Id = 9, ArchetypeId = "oak", X = Home.OriginX + 17, Rotation = 5, Tags = [] });
+        region.Objects.Add(new() { Id = 9, ArchetypeId = "oak", X = Home.OriginX + 2, Rotation = -1, Tags = [] });
+
+        using var lifetime = TileVersionReads.Open(doc);
+        using var held = TileNativeWorld.Of(doc).Publish().Hold();
+        var (manifest, loaded) = Manifest(in held);
+        Assert.Equal(0x80000000u, BitConverter.SingleToUInt32Bits(manifest.TileSize));
+        Assert.Equal((byte)1, Assert.Single(loaded));
+        var objects = TileVersionReads.ReadRows(held.ProductLease(out _), Home).Region.Objects;
+        Assert.Collection(objects,
+            row => Check(row, Home.OriginX + 17, 5),
+            row => Check(row, Home.OriginX + 2, -1));
+
+        static void Check(TileObject row, int x, int turn)
+        {
+            Assert.Equal((9L, x, turn), (row.Id, row.X, row.Rotation));
+            Assert.Empty(row.Tags!);
+        }
+    }
+
     [NativeTheory]
     [InlineData(1)]
     [InlineData(2)]

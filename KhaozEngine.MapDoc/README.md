@@ -224,6 +224,12 @@ return the requested declared surface. Violations refuse instead of publishing i
 Engine-owned sessions reconcile their append-only reservations by count and the newly requested key
 after the initial snapshot. Custom producers retain full snapshot validation.
 
+An engine session hands the semantic digest along with the copy it makes, so the intake does not hash it
+again. Reads from a resident or effective source reuse the patch digest after capture, and a stored source
+hashes each payload it reads from disk. The owner keeps the digest beside the patch object, so a changed
+copy is hashed for itself. Intake hashes payloads from other sessions, including wrappers around engine
+sessions.
+
 Acquired fact admission uses `SchemaValueRequired` for missing surface metadata, frame, patch, key
 identity or empty range, and `SchemaEnumUnsupported` for undefined role, presence or patch status.
 `FieldPath` names the first failed branch. Negative `PagesRead` uses `ValueOutsideRange` with
@@ -366,7 +372,9 @@ another limit.
 
 `MapFrameLocal.ToFrame` converts a compiled patch or strip into a `MapFrameMesh` in one `WorldFrame` with
 world-datum heights, and `MapFrameLocal.CompileInFrame` places an exact local patch by a `MapTransform`,
-composing in double before the one frame-local float rounding. Neither takes an absolute world-float round
+composing in double before the one frame-local float rounding. Yaw uses the native correctly rounded world math at
+the precision of the pose, and support selection uses its binary32 slope angle. A yaw of zero needs no native library,
+every other yaw throws when the library is missing or outdated. Neither takes an absolute world-float round
 trip. They are new in 20.30.0, and R5 consumes them.
 `ToFrame` reports `FrameRadiusExceeded` with `Limit`, the patch when available and the checked local
 `PositionX`/`PositionZ` when anchor subtraction succeeded. Nonfinite positions instead report
@@ -1027,12 +1035,15 @@ Exact polygons, triangles, face keys and cells live in frozen column pages. Sixt
 entire signed Int64 range inline. Larger canonical unsigned magnitudes use ledger-owned pages, with the same
 1,925-bit ceiling and construction-time normalization. Queries retain exact boundary ownership, acquired-cell first-match
 rank and precision refusals. They allocate no geometry and make no admission calls.
-Matching footprint geometry can share physical pages within an admission attempt. Its full key includes source and
-generation, closure, record and lattice versions, effective instance path, exact pose, lattice, ordered slots and
-compilation policy. Equal counts never establish identity. Selected cell products and 32-byte frozen bound rows remain
+Matching footprint polygons share physical pages across window and roof cohort scopes. The key uses source generation,
+closure, footprint record and its version, lattice patch, frame, effective surface pose and ordered slots.
+Cell polygons use these lattice coordinates to form horizontal corners. Selected cell products and 32-byte frozen bound rows remain
 private to their view. Bound status, failure detail, compatibility and opening side tables are fully inventoried.
 Each buffer owns its mutable stamps, active rows and fixed-limb registers. Retiring one buffer preserves every other lease.
 The final footprint lease releases its page receipts, window attribution and cache entry together.
+When render residency keeps an accepted window, a new window can borrow its matching paid footprint across
+admissions. The new window owns its ledger view of the shared pages. The replacement itself is described under
+[Composite residency and replacement](../KhaozEngine.MapDoc.Render3D/README.md#composite-residency-and-replacement).
 `RetainedBytes` describes a buffer's reachable obligation, including borrowed scene inventory. `SharedCapacityBytes`
 reports footprint leases and `PrivateCapacityBytes` reports private products and query scratch. Root accounting deduplicates
 physical page identities and includes cache controls, so buffer totals must not be summed as root inventory.

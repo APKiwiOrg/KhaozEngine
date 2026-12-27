@@ -17,10 +17,6 @@ template <class T>
 concept layer_element =
     std::same_as<T, std::int16_t> || std::same_as<T, std::uint16_t> || std::same_as<T, std::uint8_t>;
 
-/// How often the whole process has compared two layers by their values so far.
-[[nodiscard]] std::size_t value_comparisons() noexcept;
-void count_value_comparison() noexcept;
-
 template <layer_element T>
 inline constexpr khaoz_tiles_block_kind block_kind_of =
     sizeof(T) == 1 ? KHAOZ_TILES_BLOCK_BYTES : KHAOZ_TILES_BLOCK_SHORTS;
@@ -61,14 +57,6 @@ template <layer_element T> class layer {
         if (index >= size_)
             throw std::out_of_range("Layer index out of range");
         return data()[index];
-    }
-
-    /// By the block first, and by the values only when there are two.
-    friend bool operator==(const layer& lhs, const layer& rhs) noexcept {
-        if (lhs.data() == rhs.data())
-            return true;
-        count_value_comparison();
-        return std::ranges::equal(lhs, rhs);
     }
 
   private:

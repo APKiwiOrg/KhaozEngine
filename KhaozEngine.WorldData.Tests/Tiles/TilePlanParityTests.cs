@@ -106,7 +106,7 @@ public sealed unsafe class TilePlanParityTests
         int[] keys = [.. Enumerable.Range('a', kinds)];
         RegionCoord[] regions = [default, new(-1, 0), new(0, -1)];
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = TileVersionReads.Open(document);
+        using var lifetime = TileVersionReads.Open(document);
         foreach (var key in regions) document.GetOrCreateRegion(key);
         var catalogs = Load(keys);
         var seen = new HashSet<int>();

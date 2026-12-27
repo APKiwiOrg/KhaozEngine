@@ -93,7 +93,7 @@ public sealed unsafe class TileBakeParityTests
     public void EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake()
     {
         var document = Seams(out var catalogs);
-        using var mirror = TileVersionReads.Open(document);
+        using var lifetime = TileVersionReads.Open(document);
         var live = TileCollisionBaker.Bake(document, catalogs);
         Assert.Equal(0x1ff, Capture(live).Flags.Aggregate(0, (bits, tile) => bits | tile));
         using var read = Read(document, catalogs);
@@ -143,7 +143,7 @@ public sealed unsafe class TileBakeParityTests
         const int last = int.MaxValue / Size;
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = TileVersionReads.Open(document);
+        using var lifetime = TileVersionReads.Open(document);
         using var first = Read(document, catalogs);
         using var before = new Baked(Bake(first, out _));
         var held = before.Copy();

@@ -56,7 +56,8 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
     }
     public IMapSurfaceAcquisitionSession OpenAcquisition(MapSurfaceScope scope) => new Acquisition(this, scope);
 
-    sealed partial class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations
+    sealed partial class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations,
+        IMapDigestedPayloadSession
     {
         sealed record Part(IMapSurfaceAcquisitionSession Session, IReadOnlySet<string> Ids);
         readonly MapComposedSurfaceSource _source;
@@ -185,6 +186,12 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
             var read = part.Session.ReadPatch(key);
             return read with { PagesRead = PagesRead - before };
         }
+        public string? TakeDigest(MapSurfacePatch payload)
+        {
+            foreach (var part in _parts)
+                if (part.Session is IMapDigestedPayloadSession engine && engine.TakeDigest(payload) is { } digest) return digest;
+            return null;
+        }
         public bool TryGetIncidentRecords(MapPatchKey key, out IReadOnlyList<MapRecordRef>? records)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -208,7 +215,7 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
     static MapSurfaceScope LocalScope(MapSurfaceScope scope, MapEffectiveTransform pose)
     {
         var rectangle = scope.WorldRectangle();
-        var (sin, cos) = Math.SinCos(pose.YawRadians);
+        var (sin, cos) = MapYawMath.SinCos(pose.YawRadians);
         var points = new[] { (rectangle.MinX, rectangle.MinZ), (rectangle.MinX, rectangle.MaxZ),
             (rectangle.MaxX, rectangle.MinZ), (rectangle.MaxX, rectangle.MaxZ) }.Select(p =>
         {

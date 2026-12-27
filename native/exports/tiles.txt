@@ -1,5 +1,4 @@
 khaoz_tiles_abandon_versions
-khaoz_tiles_apply_patch
 khaoz_tiles_bake_collision
 khaoz_tiles_begin_catalog
 khaoz_tiles_can_stand
@@ -18,9 +17,6 @@ khaoz_tiles_lattice_position
 khaoz_tiles_block_create
 khaoz_tiles_block_release
 khaoz_tiles_block_usage
-khaoz_tiles_layer_create
-khaoz_tiles_layer_release
-khaoz_tiles_layer_usage
 khaoz_tiles_load_catalog_source
 khaoz_tiles_lowest_corner
 khaoz_tiles_patch_collision_map
@@ -54,7 +50,6 @@ khaoz_tiles_release_refusal
 khaoz_tiles_sample_bilinear
 khaoz_tiles_sample_ground
 khaoz_tiles_sample_walk_surface
-khaoz_tiles_set_canonical
 khaoz_tiles_water_mask_rectangles
 khaoz_tiles_write_manifest
 khaoz_tiles_write_prefab

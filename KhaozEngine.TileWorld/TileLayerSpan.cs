@@ -16,8 +16,5 @@ internal readonly unsafe ref struct TileLayerSpan<T> where T : unmanaged
         Values = new(block.Data, block.Slots);
     }
 
-    /// <summary>Whether both reads look at one buffer. Equal values in two buffers do not count.</summary>
-    internal bool SameBuffer(in TileLayerSpan<T> other) => _block == other._block;
-
     public void Dispose() => GC.KeepAlive(_block);
 }

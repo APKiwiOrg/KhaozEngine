@@ -32,8 +32,7 @@ struct product_check {
 [[nodiscard]] product_check admit_product(const version& snapshot, const khaoz_tiles_read_context& context,
                                           product_need need);
 
-/// The part of the check that depends on the version alone: its family, and from its scope to the coverage of each
-/// resident.
+/// Checks the version's family, geometry, resident order and resident bodies.
 [[nodiscard]] product_check check_complete(const version& snapshot);
 
 struct tile_geometry {

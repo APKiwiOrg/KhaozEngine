@@ -22,9 +22,8 @@ struct product_input {
     tiles::manifest header;
     /// Published in this order.
     std::vector<region_draft> residents;
-    /// Empty clears the selection while catalog_covered holds.
+    /// Empty clears the selection.
     std::optional<tiles::catalog_data> catalog;
-    bool all_residents = true, header_covered = true, catalog_covered = true;
     /// Keeps the current binding instead of selecting the rows again.
     bool same_catalog = false;
 };

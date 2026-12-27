@@ -267,7 +267,7 @@ public sealed partial class WaterColumnResourceLifecycleTests
     public void FreshSceneBorrowsShadowsWithoutWaterAllocationsOrRetirements()
     {
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         var factory = (FakeGpuResourceFactory)device.Factory;
         Assert.Equal(0, scene.RetiredResourceCount);
         // The construction inventory before M5 (0af218d5b), without standalone column fallbacks, plus the one
@@ -290,7 +290,7 @@ public sealed partial class WaterColumnResourceLifecycleTests
     public void EmptyFramesDoNotCreateOrUploadWaterColumnResources(bool viewportPrepared)
     {
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         scene.Post.Starfield = false;
         scene.Post.RenderScale = RenderScale.MatchViewport;
         var uploads = new List<IGpuTexture>();

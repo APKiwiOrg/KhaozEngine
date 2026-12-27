@@ -26,7 +26,7 @@ public sealed unsafe class TileWalkParityTests
     public void WalkRayKeepsTheNearestCoveredPoint()
     {
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = TileVersionReads.Open(document);
+        using var lifetime = TileVersionReads.Open(document);
         var region = document.GetOrCreateRegion(default);
         region.Planes[0].HeightsOrAlloc().Fill((short)50);
         region.Objects.AddRange([Deck(9, "l", 10), Deck(2, "h", 10), Deck(7, "h", 14), Deck(3, "l", 14), Deck(5, "l", 18), Deck(8, "l", 22), Deck(4, "l", 22)]);
@@ -51,7 +51,7 @@ public sealed unsafe class TileWalkParityTests
     public void QueriesFollowTheLiveSurfacesAcrossTurnsAndSeams()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = TileVersionReads.Open(document);
+        using var lifetime = TileVersionReads.Open(document);
         RegionCoord[] regions = [default, new(-1, 0), new(0, -1), new(-1, -1)];
         foreach (var key in regions)
         {

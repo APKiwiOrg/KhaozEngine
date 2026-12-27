@@ -14,7 +14,7 @@ public sealed class AtmosphereHorizonGpuTests
     [GpuFact]
     public void HorizonEndpoint_IntegratesPastThePlanetTangent()
     {
-        using var fixture = new AtmosphereGoldenScene();
+        using var fixture = new AtmosphereGoldenScene { Renderer = RendererKind.Managed };
         fixture.Capture(.5f);
         var device = fixture.GpuDevice;
         var factory = device.Factory;

@@ -3,10 +3,10 @@
 #include "tiles_region_draft.hpp"
 
 #include "common/fp_scope.hpp"
+#include "tiles_region_rows.hpp"
 #include "worlddata/json/json_reader.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/tiles/region_read.hpp"
-#include "worlddata/tiles/region_rows.hpp"
 
 #include <cstdint>
 #include <fstream>
@@ -110,8 +110,6 @@ std::string replay_region(const khaoz::fp::FpScope& scope, std::uint32_t step, s
         std::uint64_t revision = 1;
         REQUIRE(decode_region_rows(rows, detached, revision));
         CHECK(revision == 0);
-        rows.pop_back();
-        CHECK_FALSE(decode_region_rows(rows, detached, revision));
         rows.clear();
         CHECK(encode_region_rows(detached) == expected.substr(sizeof(step)));
     } else {
@@ -159,16 +157,14 @@ TEST_CASE("RawRegionMatchesFrozenRows" * doctest::test_suite("tiles_regions")) {
     }));
 }
 
-TEST_CASE("RegionRevisionAndPartialCoverageSurviveReadback" * doctest::test_suite("tiles_regions")) {
+TEST_CASE("RegionRevisionAndRawRowsSurviveReadback" * doctest::test_suite("tiles_regions")) {
     document doc;
     constexpr block_key key{1, 2, -1, 0, 0};
     khaoz::test::region_draft draft;
     draft.coord = {-1, 0};
     auto& plane = draft.planes.emplace_back();
-    plane.coverage = 1;
     plane.overlay.emplace(1, 42);
-    draft.markers_covered = false;
-    draft.markers.emplace_back(manifest_marker{std::string("hidden"), 0, 0, 0, std::nullopt});
+    draft.markers.emplace_back(manifest_marker{std::string("gate"), 0, 0, 0, std::nullopt});
     auto& obj = draft.objects.emplace_back();
     obj.rotation = -9;
     const std::u16string raw_text(1, static_cast<char16_t>(0xd800U));
@@ -187,16 +183,14 @@ TEST_CASE("RegionRevisionAndPartialCoverageSurviveReadback" * doctest::test_suit
     CHECK(revision != second->generation());
     REQUIRE(decoded.generation() == 0);
     REQUIRE(decoded.planes.size() == 1);
-    CHECK(decoded.planes[0].coverage == 1);
     CHECK_FALSE(decoded.planes[0].heights.has_value());
-    CHECK_FALSE(decoded.planes[0].overlay.has_value());
-    CHECK_FALSE(decoded.markers_covered);
-    CHECK(marker_count(decoded) == 0);
+    CHECK(required_row(decoded.planes[0].overlay).at(0) == 42);
+    const auto marker = marker_in(decoded, 0);
+    REQUIRE(marker);
+    CHECK(ordinal_key(borrowed(marker).name) == u"gate");
     const auto object = object_in(decoded, 0);
     CHECK((object && borrowed(object).rotation == -9));
     CHECK((object && same_text(borrowed(object).archetype_id, text_ref(manifest_text(raw_text)))));
-    decoded.planes[0].coverage = 64;
-    CHECK_THROWS_AS(static_cast<void>(encode_region_rows(decoded)), invalid_manifest_row);
 }
 
 } // namespace

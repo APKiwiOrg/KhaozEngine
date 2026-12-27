@@ -4,7 +4,6 @@
 #include "version_facts.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <stdexcept>
 #include <utility>
 
@@ -22,36 +21,10 @@ product_check deny(khaoz_tiles_admission_reason reason, std::string_view field =
     return result;
 }
 
-product_check uncovered(region_coord region, std::string_view field, std::optional<std::int32_t> plane = std::nullopt) {
-    auto result = deny(KHAOZ_TILES_UNCOVERED_FIELD, field, region);
-    result.plane = plane;
-    return result;
-}
-
-// A full patch rebuilds the list from unique resident rows, so a repeated key cannot be published.
 bool lists_the_residents(const resident_order& order, const version& snapshot) {
     const auto resident = [&](region_coord coord) { return state_of(snapshot, coord) == KHAOZ_TILES_RESIDENT; };
     return std::cmp_equal(order.size(), std::ranges::distance(loaded_regions(snapshot))) &&
            std::ranges::all_of(order, resident);
-}
-
-product_check check_resident(const version& snapshot, region_coord coord, const coverage& fields) {
-    const auto* body = find_region(snapshot, coord);
-    if (!body)
-        return uncovered(coord, "region");
-    if (!fields.objects || !body->objects_covered)
-        return uncovered(coord, "objects");
-    if (!fields.markers || !body->markers_covered)
-        return uncovered(coord, "markers");
-    const auto planes = std::max(fields.planes.size(), body->planes.size());
-    for (std::size_t plane = 0; plane < planes; ++plane) {
-        const bool captured = plane < fields.planes.size() && plane < body->planes.size();
-        const unsigned held = captured ? unsigned{fields.planes[plane]} & body->planes[plane].coverage : 0U;
-        if (const unsigned missing = region_plane::full & ~held; missing != 0)
-            return uncovered(coord, layer_names.at(static_cast<std::size_t>(std::countr_zero(missing))),
-                             static_cast<std::int32_t>(plane));
-    }
-    return {};
 }
 
 /// Null for another family and for a version without a state.
@@ -61,31 +34,15 @@ const admission* tiles_state(const version& snapshot) {
 }
 
 product_check find_gap(const version& snapshot) {
-    const auto scope = scope_of(snapshot);
-    if (!scope.all_residents)
-        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "residents");
-    if (!scope.header)
-        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "header");
     if (!tile_part<manifest>(snapshot, geometry_kind))
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "geometry");
     const auto* order = tile_part<resident_order>(snapshot, order_kind);
-    if (!order || !lists_the_residents(*order, snapshot) ||
-        (!uses_legacy_admission(snapshot) && order_has_repeats(snapshot)))
+    if (!order || !lists_the_residents(*order, snapshot) || order_has_repeats(snapshot))
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "order");
 
-    for (const auto entry : regions_of(snapshot)) {
-        const auto coord = entry.coord();
-        if (entry.membership == KHAOZ_TILES_UNKNOWN)
-            return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "membership", coord);
-        if (entry.membership != KHAOZ_TILES_RESIDENT)
-            continue;
-        if (entry.fields) {
-            if (const auto gap = check_resident(snapshot, coord, *entry.fields); gap.reason)
-                return gap;
-        } else if (!find_region(snapshot, coord)) {
-            return uncovered(coord, "region");
-        }
-    }
+    for (const auto entry : loaded_regions(snapshot))
+        if (!find_region(snapshot, entry.coord()))
+            return deny(KHAOZ_TILES_UNCOVERED_FIELD, "region", entry.coord());
     return {};
 }
 
@@ -131,8 +88,6 @@ product_check admit_product(const version& snapshot, const khaoz_tiles_read_cont
         if (binding_of(snapshot) != context.expected_binding)
             return deny(KHAOZ_TILES_WRONG_BINDING);
     }
-    if (need == product_need::clearance && !scope_of(snapshot).clearance)
-        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "clearance");
 
     product_check ok;
     ok.value.generation = snapshot.generation();

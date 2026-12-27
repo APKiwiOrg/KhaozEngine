@@ -316,47 +316,68 @@ internal static class SourceInventory
         .. InteriorSources,
     ];
 
-    /// <summary>Files of the collector that are pinned as reviewed and not as they stand in O, because O keeps the layers of a plane in arrays and they are native memory now.</summary>
-    internal static readonly Pin[] CollectorLayerSources =
+    /// <summary>Files that the interior collector runs, pinned as this checkout has them and not as they stand in O.</summary>
+    internal static readonly Pin[] CollectorReviewedSources =
     [
-        new("KhaozEngine.TileWorld/TileCollisionBaker.cs", "57e42f86fd83b32081171948fd0b9bcbe95e4e9c",
-            "b6ed0c4756bff520c3aa15711e637993542f28c356d6aee8c2b40cabcefa95fc"),
+        new("KhaozEngine.TileWorld/TileCollisionBaker.cs", "5d545d293f3975774d44c73db5b1b8e24a887d98",
+            "ff33f6de708fd63ca97e4d377d0d89cc65d64237630cec9fc7fda5637690dd63"),
         new("KhaozEngine.TileWorld/TileWorldDocument.Heights.cs", "978359d91d798d5738cfcc1259e169dd7b68bb76",
             "d4e71c18271c08c29f663c8b6b393d45a415341f604daa13ccc311117e2e3744"),
         new("KhaozEngine.TileWorld/TileWorldDocument.Tiles.cs", "4b1628f9cb2f11f40794eafd3fbfa1349c6ad0e6",
             "5721d8fa928e28963cb3ab6b49ca942de2742edcd2238bdd004c99c124603052"),
-        new("KhaozEngine.TileWorld/TileLayers.cs", "47b664e7c68204d0793928e122420da7705e9caa",
-            "c5a7fb412b35bf96b94c791bc7beef2a0ba36985efdc53dff97365e5f15a948c"),
-        new("KhaozEngine.TileWorld/TileLayer.cs", "531e387cb7001a5a1bdb15eba1ebebc03efc347e",
-            "9a8f6472f723633c2eab90588951d8ee276c7be4875ab7961f93ca554b064b06"),
-        new("KhaozEngine.TileWorld/TileLayerBuffer.cs", "3cc9e2c5f3dc0630f343f42efc882e2336f1d146",
-            "356eda53ee4cc193713389a2f67d91bd6764a72f71bc1e3abd34f67e3cb016f4"),
+        new("KhaozEngine.TileWorld/TileLayers.cs", "fbc50abadc712e8df59969a77964f6a8af09cced",
+            "b3c006b031662e322ba86cee6b50e1bd0287ecb23dcc8e2a6fdea228a755e6a7"),
+        new("KhaozEngine.TileWorld/TileLayer.cs", "52a52007d2f1ac5a0d62489cc41f3cba01d05939",
+            "f7b7c88a3984e29aad1e5be0ee37e21cd7dc387cf1d966d59a04ea0150f6a789"),
+        new("KhaozEngine.TileWorld/TileRegion.cs", "bf0eca9baa97e2bc417ef836efb0d9a67a701779",
+            "a615f6cad6a802c53d9f3d433a16201b997fef3e6d52fa6c768bd7c5cb17f238"),
+        new("KhaozEngine.TileWorld/TileRegionTable.cs", "0f9f3d1a1d54b796eabf97f1cd8cf3ea526512d8",
+            "ffc6108a361d543d047eee9c6faad746831f3d24c4661b31e62f84f3d89cfbe0"),
+        new("KhaozEngine.TileWorld/TileObject.cs", "ff8be47cdd04dd9cfe56578ad9d51a6e09c232e2",
+            "55d86d87872548471f626c6e083dc44a10bf2ed1fd7bd9385dcbf824648250f2"),
+        new("KhaozEngine.TileWorld/TileList.cs", "87ee3d4bbf4912af1ef27cbcadd6d2e49d93d5cf",
+            "1cf68420cc27a60fb2a601d34525c5be49c9e9a622e79d6e3d8da0bd8f463ba3"),
+        new("KhaozEngine.TileWorld/TileRowKeeper.cs", "ad788bf3ad7edea9e396654d0bc6d9b4cf6815c0",
+            "a7b1b1ece74a2ed69c334b2b931c1303f357c3500b47e8dc148823c2f89afd1e"),
+        new("KhaozEngine.TileWorld/TilePlanes.cs", "5dcea56f28b021f67d58670e0ce965461bf116b7",
+            "709bf6a735cf7353a84b0ba6a5cdc07c87ca53480ed021be3138ddcbc95aea0e"),
+        new("KhaozEngine.TileWorld/TileNativeBlock.cs", "f5e79323456438f2392b04b208c1ec50377fe610",
+            "26a335811ecc815ee3ef827344505ee8ef260a2ad5dc00c615c5f47e41f19d93"),
     ];
 
     /// <summary>The pinned files that decide what TileWorldInteriors.Collect answers. TileWorldDocument.cs and TileWorldCatalogs.cs do too, but both differ from O, so CollectorExcerpts has their lines.</summary>
-    internal static readonly Pin[] CollectorSources = [.. InteriorSources, .. Sources.Where(pin =>
-        Array.TrueForAll(CollectorLayerSources, reviewed => reviewed.Path != pin.Path) && (ClearanceSources.Contains(pin) || pin.Path is
+    internal static readonly Pin[] CollectorSources = [.. InteriorSources.Where(pin =>
+        pin.Path != "KhaozEngine.TileWorld/TileWorldValidator.cs" &&
+        Array.TrueForAll(CollectorReviewedSources, reviewed => reviewed.Path != pin.Path)), .. Sources.Where(pin =>
+        Array.TrueForAll(CollectorReviewedSources, reviewed => reviewed.Path != pin.Path) && (ClearanceSources.Contains(pin) || pin.Path is
             "KhaozEngine.TileWorld/TileWorldSpace.cs" or "KhaozEngine.TileWorld/TileObjectPlacement.cs" or
-            "KhaozEngine.TileWorld/TileCoords.cs" or "KhaozEngine.TileWorld/TileRegion.cs" or
-            "KhaozEngine.TileWorld/TileObject.cs" or "native/managed/PortableMath.cs" or
-            "native/src/worlddata/math/portable_math.cpp")), .. CollectorLayerSources];
+            "KhaozEngine.TileWorld/TileCoords.cs" or "native/managed/PortableMath.cs" or
+            "native/src/worlddata/math/portable_math.cpp")), .. CollectorReviewedSources];
 
     /// <summary>Some lines of a file whose rest may differ from O. They stand in O as well, unless they are newer.</summary>
     internal sealed record Excerpt(string Path, string First, int Lines, string Sha256, bool Newer = false);
 
-    /// <summary>What the interior oracle runs of TileWorldDocument.cs and TileWorldCatalogs.cs: the order of the objects, the footprints and the lookup.</summary>
+    /// <summary>What the interior oracle runs of files that it does not pin whole: the regions and their order, the refusal of a plane, the finding, the footprints and the lookup. The header setters, TileKnownRegions and the change marks run too, and only hold or count what they get.</summary>
     internal static readonly Excerpt[] CollectorExcerpts =
     [
-        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    readonly Dictionary<RegionCoord, TileRegion> _regions = new();", 1,
-            "76aaddcc50976a8184d342f694d3ceead8d518a75188b0d95837819434304e8b"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    readonly TileRegionTable _regions = new();", 1,
+            "e293893b633950d008a0c07b59dfdfd93658e18e9d4618a0554a14d8331fa501", Newer: true),
         new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public IReadOnlyDictionary<RegionCoord, TileRegion> Regions => _regions;", 1,
             "754fe92b1a56d64dea9e4901ac053d9153d21fbb8583104015a7d581b93104d1"),
-        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public TileRegion? GetRegion(RegionCoord c) => _regions.TryGetValue(c, out TileRegion? r) ? r : null;", 1,
-            "f3e5f4f9d1e472fa496e0a4ae1ee95a5a329f9e584f2b5bd5879c18d4f145ffe"),
-        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public TileRegion GetOrCreateRegion(RegionCoord c)", 10,
-            "958f7b0b52b3864891190b1e464d8a2a80e14ec4d51f68dddadb822bef6259b1", Newer: true),
-        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public IEnumerable<TileObject> AllObjects() => _regions.Values.SelectMany(r => r.Objects);", 1,
-            "a7e669d7df22d64f3b1d27b7de8d495bf55241a66298066451573f75c22fe36d"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public TileRegion? GetRegion(RegionCoord c) => _regions.Find(c);", 1,
+            "8dc401fe5b66c94ca3c52302e4f40477b3717169298bf9e256263bc397e109e4", Newer: true),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public TileRegion GetOrCreateRegion(RegionCoord c)", 9,
+            "3ec5b7ec7c04ebfedfbbb0184969f6b294ba63dc451639d420858d57bd213973", Newer: true),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    private void Attach(TileRegion region, TileArrival arrival)", 10,
+            "47bd771c603ce67fa4ee86387a2d7d5dc381044e080084e18f78ea5f18144626", Newer: true),
+        new("KhaozEngine.TileWorld/TileWorldDocument.Objects.cs", "    public IEnumerable<TileObject> AllObjects() => _regions.Values.SelectMany(r => r.Objects);", 1,
+            "a7e669d7df22d64f3b1d27b7de8d495bf55241a66298066451573f75c22fe36d", Newer: true),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public TileRegion? RegionAt(int x, int z) => GetRegion(RegionCoord.Of(x, z));", 1,
+            "eee3f92e8e72f07dd70fe168ce6fa45cc371129df07864099f6e58a8f43b2683"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    void RequirePlane(int plane)", 4,
+            "3a6c435050579e0eb12a117459e6a07fccc721b27fe0cd3aa12f364504263f91"),
+        new("KhaozEngine.TileWorld/TileWorldValidator.cs", "public sealed record TileWorldIssue(string Code, string Message, RegionCoord? Region, TileCoord? Tile)", 6,
+            "d40f7c12e0f49c4d995528c14d7d976848e79ddf2a92cc92429b6fadf5f0c186"),
         new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    public static (int SizeX, int SizeZ) Rotated(TileObjectArchetype a, int rotation) =>", 2,
             "220175ca680f997623b205bf74a2365a6b2d4a5fed92d151f89679b64c040b9c"),
         new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    public static TileRect Of(TileObjectArchetype a, int x, int z, int rotation)", 5,

@@ -20,7 +20,7 @@ public sealed unsafe class TileDrawnParityTests
     public void DrawnHeightDoesNotInterpolateAcrossTheSplit()
     {
         var document = new TileWorldDocument();
-        using var mirror = TileVersionReads.Open(document);
+        using var lifetime = TileVersionReads.Open(document);
         var plane = document.GetOrCreateRegion(default).Planes[0];
         plane.UnderlayOrAlloc().Fill((ushort)9);
         plane.HeightsOrAlloc().Fill((short)25);
@@ -39,7 +39,7 @@ public sealed unsafe class TileDrawnParityTests
     public void SamplesFollowTheLiveSurfaceAcrossCutsAndSeams()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = TileVersionReads.Open(document);
+        using var lifetime = TileVersionReads.Open(document);
         foreach (var key in (RegionCoord[])[new(-1, 0), default])
         {
             var plane = document.GetOrCreateRegion(key).Planes[0];

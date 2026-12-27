@@ -58,7 +58,7 @@ internal sealed unsafe partial class TileNativeWorld
                 version = null;
                 return false;
             }
-            image = new(catalogs!, staged);
+            image = new(staged);
         }
         version = HandOver(_writer ??= new TileNativeWriter(), previous, image, replace, catalogs ?? previous?.CatalogsOf,
             catalogs is null ? previous?.CatalogsAt ?? 0 : sampled);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tiles_handover_rows.hpp"
+#include "tiles_region_rows.hpp"
 #include "worlddata/tiles/admission.hpp"
 #include "worlddata/tiles/catalog.hpp"
 #include "worlddata/tiles/region_source.hpp"

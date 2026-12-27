@@ -127,6 +127,7 @@ namespace KhaozEngine.Render3D
         public void UnloadTexture(TextureHandle h)
         {
             if (_disposalComplete) return;
+            if (h.IsValid && NativeTextureToken(h) != 0) _nativeRenderer!.RequireOwnerThread();
             if (ReleaseMaterialTexture(h)) return;
             RetireTexture(h);
         }
@@ -153,7 +154,7 @@ namespace KhaozEngine.Render3D
             // later load reusing this freed slot would otherwise bind the stale (disposed) texture. It is handed
             // the queue so those sets are retired as well: it would otherwise drain the device itself, which would
             // have left a stall on this path for any scene that draws particles at all.
-            _particleRenderer.InvalidateTextureSets(_retired);
+            _particleRenderer?.InvalidateTextureSets(_retired);
         }
 
         /// <summary>Free a skinned mesh's GPU buffers and release its slot. A <c>default</c> handle is a no-op. A

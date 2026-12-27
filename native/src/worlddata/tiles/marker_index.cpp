@@ -64,9 +64,9 @@ std::vector<marker_ref> index_markers(const version& snapshot,
     for (const auto entry : loaded_regions(snapshot)) {
         const auto region = entry.coord();
         const auto* body = find_region(snapshot, region);
-        if (!body || !body->markers_covered) {
+        if (!body) {
             error.admission_reason = KHAOZ_TILES_UNCOVERED_FIELD;
-            error.field = "markers";
+            error.field = "region";
             name_region(error, region);
             throw write_refused{};
         }

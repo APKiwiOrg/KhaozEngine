@@ -18,12 +18,10 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed partial class MetalCandidateWindowFrameGpuTests
 {
     [MetalWindowFixtureFact]
-    [Trait("Category", "MetalWindowQualification")]
     public Task SdlAppWindowResizeForwardsTheFramebufferExtent()
         => Run("appwindow-resize-sdl", MetalWindowFixtureFactAttribute.Fixture, sdlHost: true);
 
     [MetalWindowFixtureFact]
-    [Trait("Category", "MetalWindowQualification")]
     public Task SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes()
         => Run("appwindow-close-sdl", MetalWindowFixtureFactAttribute.Fixture, sdlHost: true);
 
@@ -115,6 +113,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
     {
         using var companion = OpenSdlWindow("Hidden SDL Metal companion");
         var closing = OpenSdlWindow("Hidden SDL Metal close");
+        closing.CloseRetry = new() { LimitMilliseconds = 0 };
         nint window = closing.NativeWindowForTests;
         var device = (CppMetalWindowDevice)closing.GpuDevice;
         using (var commands = device.Factory.CreateCommandList())

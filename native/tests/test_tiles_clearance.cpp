@@ -11,7 +11,6 @@
 #include "tiles_inventory.hpp"
 #include "tiles_manifest_frame.hpp"
 #include "tiles_outcome_rows.hpp"
-#include "tiles_patch_product_fixture.hpp"
 #include "tiles_plan_calls.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_rule_fixture.hpp"
@@ -302,7 +301,7 @@ void replay_clearance(const tile_command& step, row_sink& sink) {
     using math_results = std::array<std::vector<owned_result>, every_math.size()>;
     std::array<math_results, 2> results;
     {
-        test::legacy_product_document document;
+        test::product_document document;
         for (auto left = input.count(ground_world_bytes); left > 0; --left) {
             const auto authored = read_rule_world(input);
             std::vector<mesh_source> sources;
@@ -314,19 +313,9 @@ void replay_clearance(const tile_command& step, row_sink& sink) {
                 for (std::size_t form = 0; form < every_math.size(); ++form)
                     held.at(form).emplace_back(plan.token, every_math.at(form).math, meshes);
             };
-            const bool expressible = can_handover_trace_world(step, authored);
-            if (expressible) {
-                for (std::size_t mode = 0; mode < results.size(); ++mode) {
-                    test::handover_document whole;
-                    const auto publication = whole.prepare_world(authored, mode != 0);
-                    whole.publish(publication);
-                    collect(publication, results.at(mode));
-                }
-            } else {
-                const auto patch = document.publish(authored);
-                for (auto& mode : results)
-                    collect(patch, mode);
-            }
+            const auto worlds = publish_trace_pair(step, authored, document);
+            for (std::size_t form = 0; form < worlds.size(); ++form)
+                collect(worlds.at(form), results.at(form));
         }
     }
     input.end();

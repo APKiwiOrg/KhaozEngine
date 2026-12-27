@@ -1,5 +1,6 @@
 #include "fp_test_environment.hpp"
 #include "tiles_product_fixture.hpp"
+#include "tiles_region_rows.hpp"
 #include "worlddata/tiles/admission.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/manifest_write.hpp"

@@ -52,7 +52,7 @@ public sealed class TileBakeBridgeTests
         RegionCoord far = new(9, 9);
         var document = Soiled(far, East);
         var catalogs = Catalogs();
-        using var worldMirror = TileVersionReads.Open(document);
+        using var worldLifetime = TileVersionReads.Open(document);
         var world = TileNativeWorld.Of(document);
         using var initial = world.Publish(catalogs).Hold();
         TileCollisionMap map, live = TileCollisionBaker.Bake(document, catalogs);
@@ -136,7 +136,7 @@ public sealed class TileBakeBridgeTests
             var stored = full ? [] : RebakeOracle.ReadPriors(command, ref at);
             var document = new TileWorldDocument();
             var catalogs = new TileWorldCatalogs();
-            using var worldMirror = TileVersionReads.Open(document);
+            using var worldLifetime = TileVersionReads.Open(document);
             List<TileRow[]> answers = [];
             foreach (var scene in scenes)
             {
@@ -202,7 +202,7 @@ public sealed class TileBakeBridgeTests
             var stored = Assert.Single(RebakeOracle.ReadPriors(command, ref at));
             var document = new TileWorldDocument();
             var catalogs = Apply(document, new(), scene);
-            using var worldMirror = TileVersionReads.Open(document);
+            using var worldLifetime = TileVersionReads.Open(document);
             using var read = Read(document, catalogs);
             var map = TileRebakeParityTests.Live(stored);
             using var mapMirror = map.StartNativeMirror();
@@ -244,7 +244,7 @@ public sealed class TileBakeBridgeTests
     {
         var document = Complete();
         var catalogs = Catalogs();
-        using var worldMirror = TileVersionReads.Open(document);
+        using var worldLifetime = TileVersionReads.Open(document);
         TileCollisionMap map = Deeper(), live = Deeper();
         using var mapMirror = map.StartNativeMirror();
         using var held = TileMapMirror.Read(map);
@@ -295,7 +295,7 @@ public sealed class TileBakeBridgeTests
     {
         var document = Soiled(Home, West);
         var catalogs = Catalogs();
-        using var worldMirror = TileVersionReads.Open(document);
+        using var worldLifetime = TileVersionReads.Open(document);
         using var read = Read(document, catalogs);
         var map = TileBakeAdapter.Bake(read, 2);
         using var mapMirror = map.StartNativeMirror();
@@ -343,7 +343,7 @@ public sealed class TileBakeBridgeTests
     {
         var document = Soiled(Home, West);
         var catalogs = Catalogs();
-        using var worldMirror = TileVersionReads.Open(document);
+        using var worldLifetime = TileVersionReads.Open(document);
         var map = TileCollisionBaker.Bake(document, catalogs);
         using var mapMirror = map.StartNativeMirror();
         map.Install(Swap(West, South));

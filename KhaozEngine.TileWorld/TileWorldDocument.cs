@@ -45,27 +45,6 @@ public sealed partial class TileWorldDocument
     {
         public void Changed() => document.Touch(TileWorldPart.Header);
     }
-    /// <summary>Null while nothing owns a native copy of this document.</summary>
-    internal TileNativeMirror? NativeMirror { get; private set; }
-    internal TileResidencyJournal? TileTracking { get; private set; }
-
-    /// <summary>Hands the document's only native copy to the caller, who disposes it.</summary>
-    internal TileNativeMirror StartNativeMirror()
-    {
-        if (NativeMirror is not null) throw new InvalidOperationException("The native copy of this document already has an owner.");
-        return NativeMirror = new(this);
-    }
-
-    /// <summary>Called by an owner that ends. It leaves a later owner and its tracking alone.</summary>
-    internal void EndNativeMirror(TileNativeMirror mirror)
-    {
-        if (NativeMirror != mirror) return;
-        NativeMirror = null;
-        TileTracking = null;
-    }
-
-    internal TileResidencyJournal StartTileTracking() => TileTracking ??= new(this);
-    internal TileResidencyJournal StartTileTracking(TileLiveIndex initial) => TileTracking ??= new(this, initial);
 
     /// <summary>Every loaded region keyed by coordinate, enumerated in arrival order.</summary>
     public IReadOnlyDictionary<RegionCoord, TileRegion> Regions => _regions;
@@ -94,7 +73,7 @@ public sealed partial class TileWorldDocument
         if (UnloadedRegionHashes.ContainsKey(c))
             throw new TileWorldException(TileWorldRefusal.RegionNotLoaded, UnloadedMessage(c)) { Region = c };
         var region = new TileRegion(c, PlaneCount) { Dirty = true };
-        Attach(region, TileArrival.Made, TileTransition.Create);
+        Attach(region, TileArrival.Made);
         return region;
     }
 
@@ -108,7 +87,7 @@ public sealed partial class TileWorldDocument
         if (region.Planes.Length != PlaneCount)
             throw new TileWorldException(TileWorldRefusal.RegionPlaneCountMismatch, $"region {region.Coord}: has {region.Planes.Length} planes, the document has {PlaneCount}")
             { Region = region.Coord, ActualPlaneCount = region.Planes.Length, ExpectedPlaneCount = PlaneCount };
-        Attach(region, TileArrival.Loaded, TileTransition.Attach);
+        Attach(region, TileArrival.Loaded);
     }
 
     /// <summary>Puts a region this document previously held back where it was, the undo of a region delete.
@@ -122,7 +101,7 @@ public sealed partial class TileWorldDocument
         if (region.Planes.Length != PlaneCount)
             throw new TileWorldException(TileWorldRefusal.RegionPlaneCountMismatch, $"region {region.Coord}: cannot restore a region with {region.Planes.Length} planes into a document with {PlaneCount}")
             { Region = region.Coord, ActualPlaneCount = region.Planes.Length, ExpectedPlaneCount = PlaneCount };
-        Attach(region, TileArrival.Made, TileTransition.Restore);
+        Attach(region, TileArrival.Made);
     }
 
     private static void RequireFreeRegion(TileRegion region)
@@ -131,18 +110,15 @@ public sealed partial class TileWorldDocument
         if (region.World is not null) throw new InvalidOperationException("The region already belongs to a world.");
     }
 
-    private void Attach(TileRegion region, TileArrival arrival, TileTransition transition)
+    private void Attach(TileRegion region, TileArrival arrival)
     {
         if (_regions.ContainsKey(region.Coord)) throw new ArgumentException("A region already occupies that coordinate.", nameof(region));
         _regions.Reserve();
         if (region.Objects.Count != 0) _objectIndex.EnsureCapacity(checked(_objectIndex.Count + region.Objects.Count));
-        var journal = TileTracking;
-        var observation = journal?.PrepareJoin(region);
         _regions.Add(region);
         region.SetWorld(this, arrival);
         UnloadedRegionHashes.Arrived(region.Coord);
         foreach (TileObject o in region.Objects) _objectIndex[o.Id] = region;
-        if (observation is not null) journal!.RecordJoin(region.Coord, transition, observation);
     }
 
     /// <summary>Drops the region and its objects from the index. False when it was not there.
@@ -160,9 +136,7 @@ public sealed partial class TileWorldDocument
         if (Source is not null) return Source.DeleteRegion(c);
         if (DetachRegion(c, deleted: true)) return true;
         if (!UnloadedRegionHashes.ContainsKey(c)) return false;
-        TileTracking?.ReserveRecord(c, 1);
         UnloadedRegionHashes.Deleted(c);
-        TileTracking?.Record(c, TileTransition.Delete);
         return true;
     }
 
@@ -174,13 +148,11 @@ public sealed partial class TileWorldDocument
         // Without a source nothing can bring the region back, so its removal is an edit.
         bool edited = deleted || Source is null;
         UnloadedRegionHashes.ReserveDeparture();
-        TileTracking?.ReserveRecord(c, 1);
         _regions.Remove(c, out _);
         if (deleted) UnloadedRegionHashes.Deleted(c);
         else UnloadedRegionHashes.Left(r, edited);
         r.SetWorld(null, default);
         foreach (TileObject o in r.Objects) _objectIndex.Remove(o.Id);
-        TileTracking?.Record(c, edited ? TileTransition.Delete : TileTransition.Detach);
         return true;
     }
 

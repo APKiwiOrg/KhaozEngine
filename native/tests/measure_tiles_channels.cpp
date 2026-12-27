@@ -1,5 +1,6 @@
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "tiles_region_draft.hpp"
+#include "tiles_region_rows.hpp"
 #include "worlddata/terrain/cover.hpp"
 #include "worlddata/tiles/archetypes_channel.hpp"
 #include "worlddata/tiles/catalog_rows.hpp"
@@ -15,7 +16,6 @@
 #include "worlddata/tiles/materials_channel.hpp"
 #include "worlddata/tiles/objects_channel.hpp"
 #include "worlddata/tiles/reach_channel.hpp"
-#include "worlddata/tiles/region_rows.hpp"
 #include "worlddata/tiles/walk_channel.hpp"
 #include "worlddata/tiles/water_channel.hpp"
 #include "worlddata/tiles/world_description.hpp"
@@ -405,8 +405,9 @@ void measure_edits(const exported_world& world, region_coord region) {
     add_row("layer of 4096 values made and released", [&] {
         khaoz_worldstore_token token{};
         void* data = nullptr;
-        const bool made = khaoz_tiles_layer_create(2, 4096, heights.data(), &token, &data) == KHAOZ_OK;
-        return made && khaoz_tiles_layer_release(token) == KHAOZ_OK ? heights.data() : nullptr;
+        const bool made = khaoz_tiles_block_create(KHAOZ_TILES_BLOCK_SHORTS, 4096, heights.data(), nullptr, 0, &token,
+                                                   &data) == KHAOZ_OK;
+        return made && khaoz_tiles_block_release(token) == KHAOZ_OK ? heights.data() : nullptr;
     });
 }
 

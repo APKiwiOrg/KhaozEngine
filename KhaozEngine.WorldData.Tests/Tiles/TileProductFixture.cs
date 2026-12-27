@@ -135,12 +135,12 @@ internal static class TileProductFixture
         var asked = Questions.Of(control);
         RegionState[] controlState = RegionState.Of(control), subjectState = RegionState.Of(subject);
 
-        // The control has to stay without a mirror, so a copy of its regions is published.
+        // A separate document publishes the input regions for the native comparison.
         var published = new TileWorldDocument { TileSize = control.TileSize, PlaneCount = control.PlaneCount, PlaneHeight = control.PlaneHeight };
         foreach (var region in control.Regions.Values) published.AttachRegion(TileRegionRows.Decode(TileFormatCorpus.Body(region)).Region);
         foreach (var (key, hash) in control.UnloadedRegionHashes) published.UnloadedRegionHashes.Add(key, hash);
         published.SetClearance(control.Clearance);
-        using var mirror = TileVersionReads.Open(published);
+        using var lifetime = TileVersionReads.Open(published);
 
         AssertSame(Answer(published, control, controlCatalogs), Answer(subject, subject, subjectCatalogs));
         Assert.Null(control.Native);

@@ -150,22 +150,15 @@ inline void move_first_object(region_draft& draft, std::int32_t x) {
          {{0, refused::InvalidMask}, {every, refused::WrongFamily}, {Height, refused::WrongFamily, {}, home, 0, true}},
          {{refused::WrongFamily}, {refused::WrongFamily, {}, true}},
          [](worlddata::document& owner) { state_of(owner).family = tiles::family::map; }});
-    worlds.push_back({"a part of the residents",
-                      changed([](auto& world) { world.all_residents = false; }),
-                      {{every, refused::IncompleteCoverage},
+    worlds.push_back({"missing geometry",
+                      asked_world(),
+                      {{every, refused::IncompleteCoverage, {}},
                        {Height, refused::WrongLineage, {}, home, 0, true},
                        {Height, refused::IncompleteCoverage, {}, home, 0, false, true}},
-                      {{refused::IncompleteCoverage},
+                      {{refused::IncompleteCoverage, {}},
                        {refused::WrongLineage, {}, true},
-                       {refused::IncompleteCoverage, {}, false, true}}});
-    worlds.push_back({"an uncovered layer beside a moved object",
-                      asked_world(),
-                      {{Materials, refused::IncompleteCoverage, body_of(east)}},
-                      {{refused::IncompleteCoverage, body_of(east)}},
-                      [=](worlddata::document& owner) {
-                          state_of(owner).regions.at(body_of(east)).planes.at(1) = 1;
-                          move_by_hand(owner);
-                      }});
+                       {refused::IncompleteCoverage, {}, false, true}},
+                      [](worlddata::document& owner) { owner.remove(geometry_block, worlddata::change_cause::edit); }});
     worlds.push_back(
         {"an object that moved in its body alone",
          asked_world(),
@@ -197,22 +190,6 @@ inline void move_first_object(region_draft& draft, std::int32_t x) {
                           changed.coord = far_east;
                           move_first_object(changed, far_east.rx * 64 + 10);
                           body = store_region(std::move(changed));
-                      }});
-    worlds.push_back({"an unloaded region without its entry",
-                      asked_world(),
-                      {{Height, refused::IncompleteCoverage, tiles::tile_key(tiles::source_kind, unloaded)}},
-                      {{refused::IncompleteCoverage, tiles::tile_key(tiles::source_kind, unloaded)}},
-                      [](worlddata::document& owner) { state_of(owner).regions.erase(body_of(unloaded)); }});
-    worlds.push_back({"an unloaded region with a second entry",
-                      asked_world(),
-                      {{Height, refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind)},
-                       {Cover, refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind), far_east}},
-                      {{refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind)}},
-                      [](worlddata::document& owner) {
-                          auto& entries = state_of(owner).regions;
-                          auto second = body_of(unloaded);
-                          second.index = 1;
-                          entries.emplace(second, entries.at(body_of(unloaded)));
                       }});
     worlds.push_back({"no catalog",
                       changed([](auto& world) { world.catalog.reset(); }),
@@ -326,21 +303,6 @@ inline void move_first_object(region_draft& draft, std::int32_t x) {
     };
 
     std::vector<request_world> worlds;
-    worlds.push_back({"foliage left out",
-                      changed([](auto& world) { world.header.foliage_action = tiles::block_action::keep; }),
-                      {{Cover, refused::IncompleteCoverage, foliage_block},
-                       {CoverFlat, refused::IncompleteCoverage, foliage_block},
-                       {channels::every_channel, refused::IncompleteCoverage, foliage_block},
-                       {others},
-                       {Cover, refused::WrongLineage, {}, home, 0, true},
-                       {Cover, refused::IncompleteCoverage, foliage_block, nowhere, 9, false, true}}});
-    worlds.push_back({"foliage and residents left out",
-                      changed([](auto& world) {
-                          world.header.foliage_action = tiles::block_action::keep;
-                          world.all_residents = false;
-                      }),
-                      {{Cover, refused::IncompleteCoverage}},
-                      {{refused::IncompleteCoverage}}});
     worlds.push_back({"a layer that no constructor accepts, over short ground",
                       planted([=](auto& world) {
                           cover::layer_of(world).spacing = 0.0F;

@@ -94,7 +94,7 @@ public sealed partial class TileFormatParityTests
     }
 
     [NativeFact]
-    public void WorldIdentityTracksResidencyAndFoliageAndRefusesCoverageGaps()
+    public void WorldIdentityTracksResidencyAndFoliage()
     {
         var doc = new TileWorldDocument { PlaneCount = 1 };
         using var lifetime = TileVersionReads.Open(doc);

@@ -1,5 +1,4 @@
 #include "common/fp_scope.hpp"
-#include "tiles_patch_product_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/manifest_write.hpp"
@@ -663,34 +662,17 @@ TEST_SUITE("tiles_write") {
         CHECK(text.find("\"id\": \"grass\"") != std::string::npos);
     }
 
-    TEST_CASE("AFileNeedsTheWholeOfWhatItHolds") {
+    TEST_CASE("ARegionFileRequiresAResidentBody") {
         auto input = test::empty_world();
         input.header.regions = {manifest_region{5, 0, std::string{}}};
         input.residents.push_back(test::empty_region(origin));
-        test::legacy_product_document document;
+        test::product_document document;
         const auto whole = document.publish(input);
         for (const region_coord key : {region_coord{5, 0}, region_coord{9, 9}}) {
             const auto refused = region_refusal(whole, key);
             CHECK(refused.admission_reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
         }
 
-        input.header_covered = false;
-        test::legacy_product_document headless;
-        const auto body_only = headless.publish(input);
-        for (const auto& refused : {region_refusal(body_only, origin), manifest_refusal(body_only)})
-            CHECK(refused.admission_reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
-
-        input.header_covered = true;
-        input.all_residents = false;
-        test::legacy_product_document partial;
-        const auto some = partial.publish(input);
-        CHECK_FALSE(region_file(some, origin).empty());
-        const auto refused = manifest_refusal(some);
-        CHECK(refused.admission_reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
-
-        input.residents.front().planes.front().coverage = 1;
-        const auto uncovered = region_refusal(partial.publish(input), origin);
-        CHECK(uncovered.admission_reason == KHAOZ_TILES_UNCOVERED_FIELD);
-        CHECK(uncovered.rx == 0);
+        CHECK_FALSE(region_file(whole, origin).empty());
     }
 }

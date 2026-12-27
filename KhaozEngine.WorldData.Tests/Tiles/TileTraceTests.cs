@@ -69,14 +69,12 @@ public sealed class TileTraceTests(ITestOutputHelper output)
 
     private static TileRowFrame Replay(TileCommand command) => command.Opcode switch
     {
-        _ when TileUnbuildableSteps.Whole(command.Step) => TileRowCodec.EncodeFrame(command.Step, Portable(command)),
         TileOpcode.Protocol => TileRowCodec.EncodeFrame(command.Step, Evaluate(command)),
         TileOpcode.Manifest when !OriginalReadback(command) => TileFormatParityTests.ReplayHeader(command),
         TileOpcode.Manifest or TileOpcode.Migration or TileOpcode.Metadata or TileOpcode.Region =>
             TileFormatParityTests.ReplayOriginal(command),
         TileOpcode.Catalog when CatalogReadback(command) => TileFormatParityTests.ReplayCatalog(command, native: true),
         TileOpcode.Catalog => TileFormatParityTests.ReplaySchema(command),
-        TileOpcode.Live => TileLiveProjectionTests.ReplayLive(command),
         TileOpcode.Identity => TileFormatParityTests.ReplayIdentity(command),
         TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload =>
             TileNativeWorldResidencyTests.Replay(command),

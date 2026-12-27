@@ -516,7 +516,7 @@ public sealed class TileLayerTests
     {
         Assert.False(NativeLibrary.TryLoad("khaoz_native", typeof(TileWorldDocument).Assembly,
             DllImportSearchPath.SafeDirectories | DllImportSearchPath.AssemblyDirectory, out _));
-        string empty = Path.Combine(AppContext.BaseDirectory, "empty-world");
+        string empty = Path.Combine(Path.GetDirectoryName(world)!, "empty-world");
         var document = new TileWorldDocument { Id = "empty", PlaneCount = 2 };
         document.AddObject("tree", document.GetOrCreateRegion(default).Coord.OriginX + 1, 2, 0, 1);
         document.SetMarker("spawn", 3, 3, 0);

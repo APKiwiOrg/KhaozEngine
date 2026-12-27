@@ -9,9 +9,12 @@ namespace KhaozEngine.Tests.WorldData;
 public sealed class TileRegionRowsTests
 {
     [Theory]
-    [InlineData(14u, 22u)]
-    [InlineData(25u, 31u)]
-    public void ARowThatIsAbsentIsRefusedAndNotLeftOut(uint presence, uint last)
+    [InlineData(5u, 1, 7u, 11u)]
+    [InlineData(12u, 0, 13u, 22u)]
+    [InlineData(14u, 0, 15u, 22u)]
+    [InlineData(23u, 0, 24u, 30u)]
+    [InlineData(25u, 0, 26u, 30u)]
+    public void AnIncompleteRegionRowIsRefused(uint flag, int value, uint first, uint last)
     {
         var region = new TileRegion(default, 1);
         region.Objects.Add(new() { ArchetypeId = "oak" });
@@ -29,8 +32,8 @@ public sealed class TileRegionRowsTests
             uint id = BinaryPrimitives.ReadUInt32LittleEndian(field);
             field = field[..(10 + BinaryPrimitives.ReadInt32LittleEndian(field[6..]))];
             at += field.Length;
-            if (id == presence) field[^1] = 0;
-            if (id > presence && id <= last) continue;
+            if (id == flag) field[^1] = (byte)value;
+            if (id >= first && id <= last) continue;
             absent.Write(field);
             fields++;
         }

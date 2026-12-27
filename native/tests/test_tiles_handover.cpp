@@ -1,10 +1,12 @@
 #include "tiles_cover_fixture.hpp"
 #include "tiles_handover_fixture.hpp"
 #include "tiles_product_reads.hpp"
+#include "tiles_region_rows.hpp"
 #include "worlddata/tiles/format_copy.hpp"
 #include "worlddata/tiles/region_source.hpp"
 
 #include <array>
+#include <bit>
 #include <ostream>
 #include <span>
 
@@ -34,7 +36,7 @@ void check_channels(const channels::slot_values<std::uint64_t>& before,
     }
 }
 
-auto ordered_members(const test::product_publication& world) {
+auto copied_manifest(const test::product_publication& world) {
     khaoz_tiles_refusal refusal{};
     khaoz_tiles_manifest_counts counts{};
     khaoz_tiles_manifest_buffers buffers{};
@@ -47,6 +49,11 @@ auto ordered_members(const test::product_publication& world) {
     REQUIRE(khaoz_tiles_copy_manifest(world.lease.token, &buffers, &counts, &refusal) == KHAOZ_OK);
     manifest read;
     REQUIRE(decode_manifest_rows(bytes, read));
+    return std::pair(std::move(read), std::move(flags));
+}
+
+auto ordered_members(const test::product_publication& world) {
+    const auto [read, flags] = copied_manifest(world);
     const auto& rows = required_row(read.regions);
     REQUIRE(rows.size() == flags.size());
     std::vector<std::pair<region_coord, bool>> members;
@@ -63,6 +70,46 @@ auto ordered_members(const test::product_publication& world) {
 } // namespace
 
 TEST_SUITE("tiles_handover") {
+    TEST_CASE("RawHeaderAndDuplicateObjectRowsSurviveReadback") {
+        auto input = test::empty_world();
+        input.header.tile_size = -0.0F;
+        auto& region = input.residents.emplace_back(test::empty_region(near_region));
+        auto last = test::stored_object("oak", {17, 9, 0}, 5);
+        last.tags.emplace();
+        auto first = test::stored_object("oak", {2, 1, 0}, -1);
+        first.tags.emplace();
+        region.objects = {last, first};
+        test::handover_document document;
+        const auto read = document.prepare_world(input);
+        const auto [header, flags] = copied_manifest(read);
+        CHECK(std::bit_cast<std::uint32_t>(header.tile_size) == std::bit_cast<std::uint32_t>(input.header.tile_size));
+        CHECK(flags == std::vector<std::uint8_t>{1});
+
+        khaoz_tiles_region_counts counts{};
+        khaoz_tiles_region_buffers buffers{};
+        khaoz_tiles_refusal refusal{};
+        const auto copy = [&] { return khaoz_tiles_read_region(read.lease.token, {}, &buffers, &counts, &refusal); };
+        REQUIRE(copy() == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        std::vector<std::uint8_t> rows(counts.rows_required);
+        buffers.rows = rows.data();
+        buffers.row_capacity = counts.rows_required;
+        REQUIRE(copy() == KHAOZ_OK);
+        CHECK(counts.rows_written == rows.size());
+        region_block decoded;
+        std::uint64_t revision{};
+        REQUIRE(decode_region_rows(std::string(rows.begin(), rows.end()), decoded, revision));
+        REQUIRE(object_count(decoded) == region.objects.size());
+        for (std::size_t slot = 0; slot < region.objects.size(); ++slot) {
+            const auto object = borrowed(object_in(decoded, slot));
+            CHECK(object.id == region.objects.at(slot).id);
+            CHECK(object.x == region.objects.at(slot).x);
+            CHECK(object.rotation == region.objects.at(slot).rotation);
+            CHECK(static_cast<bool>(object.tags));
+            CHECK(object.tags.size() == 0);
+        }
+        CHECK(same_region_rows(decoded, test::store_region(region)));
+    }
+
     TEST_CASE("PartsOnlyInvalidateChannelsThatUseThem") {
         auto input = test::catalog_world(
             {test::empty_region(near_region), test::empty_region(far_region), test::empty_region(adjacent_region)});

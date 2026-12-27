@@ -55,7 +55,7 @@ public sealed class TileOracleGeneration
         // The interior oracle calls the collector of this checkout, so what it runs has to be the reviewed code.
         Assert.All(SourceInventory.CollectorSources, pin => Assert.Equal(pin.Blob, Git("hash-object", Path.Combine(root, pin.Path))));
         SourceInventory.VerifyCollector(source, root);
-        CheckLiveRows();
+        CheckCollectorRows();
         SourceInventory.VerifyExcerpts(source, File.ReadAllText(Path.Combine(root, SourceInventory.WitnessFile)));
         Assert.Null(TileOracleDependencies.Check());
 
@@ -95,14 +95,14 @@ public sealed class TileOracleGeneration
             tree = SourceInventory.ControlTree,
             schema = TileRowCodec.Schema,
             opcodeVersion = 1,
-            families = Enum.GetValues<TileOpcode>().Select(opcode => new
+            families = TileInventory.Families.Select((name, index) => new
             {
-                name = opcode.ToString(),
-                opcode = (uint)opcode,
-                first = Math.Max(1u, ((uint)opcode - 1) * TileOracleRunner.FamilyWidth),
-                last = (uint)opcode * TileOracleRunner.FamilyWidth - 1,
-                commonCount = common.Count(command => command.Opcode == opcode),
-                pendingCount = pending.Count(command => command.Opcode == opcode),
+                name,
+                opcode = (uint)index + 1,
+                first = Math.Max(1u, (uint)index * TileOracleRunner.FamilyWidth),
+                last = ((uint)index + 1) * TileOracleRunner.FamilyWidth - 1,
+                commonCount = common.Count(command => (uint)command.Opcode == (uint)index + 1),
+                pendingCount = pending.Count(command => (uint)command.Opcode == (uint)index + 1),
             }),
             commonCount = common.Length,
             engineFormat = EngineFormatInventory(root, common, pending),
@@ -118,7 +118,6 @@ public sealed class TileOracleGeneration
             regionOracle = TileOracleProvenance.Region,
             catalogSchemaOracle = TileOracleProvenance.CatalogSchema(fixtures),
             catalogOracle = TileOracleProvenance.Catalog,
-            liveOracle = TileOracleProvenance.Live,
             identityOracle = TileOracleProvenance.Identity,
             residencyOracle = TileOracleProvenance.Residency,
             coordinatesOracle = TileOracleProvenance.Coordinates,
@@ -154,7 +153,6 @@ public sealed class TileOracleGeneration
             coverOracle = TileOracleProvenance.Cover,
             coverChannelOracle = TileOracleProvenance.CoverChannels,
             interiorOracle = TileOracleProvenance.Interiors,
-            publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
                 executingSides = new[] { "managed-original", "native-format" },
@@ -173,29 +171,29 @@ public sealed class TileOracleGeneration
                 {
                     callbacks = "TileTraceTests.TileTraceMatchesGolden",
                     residency = "TileTraceTests.TileTraceMatchesGolden",
-                    selection = "TileBridgeTests.EqualCatalogsSwitchClearAndReselectOnOneLineage",
-                    capture = "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase",
-                    unchanged = "TileBridgeTests.UnchangedReaderFinishesWhileTheSlowWriterHoldsTheGate",
-                    retirement = "TileBridgeTests.RetirementBetweenComparisonAndBorrowRetriesTheNewPublication",
-                    directEdit = "TileBridgeTests.CleanSaveDoesNotHideDirectChangesAndNarrowReadsCannotExpandThroughAFullHit",
-                    height = "TileBridgeTests.HeightOnlyBorrowStillDeniesCopyAndIdentityAfterAMarkerIsReplaced",
-                    recapture = "TileBridgeTests.MatchingRecaptureAdoptsThePendingGenerationExactlyOnce",
-                    adoption = "TileBridgeTests.FailedAdoptionKeepsTheCommitPendingUntilTheNextReadFinishesItOnce",
-                    repair = "TileBridgeTests.FurtherEditAfterFailureKeepsTheSwitchedCatalogAndOldBorrowSeparate",
-                    sparse = "TileBridgeTests.KnownOnlyDeletionSurvivesScopedAdoptionAndFailedFullCapture",
-                    reload = "TileResidencyTests.KeyedReloadRequiresHeaderAndRemovesTheAdoptedSourceWithResidencyCause",
+                    selection = "TileNativeWorldTests.EqualCatalogsReuseTheVersionAndRememberTheLastSelection",
+                    capture = "TileNativeWorldTests.AnUncertainPrepareReturnsToTheShownBasisAndKeepsEarlierHolds(basis: \"shown\")",
+                    unchanged = "TileRendererLeaseTests.ARendererCanReadItsVersionWhileTheDocumentPreparesShowsAndAbandons",
+                    retirement = "TileRendererLeaseTests.ASecondDisposeLeavesTheNextLeaseAlone",
+                    directEdit = "TileNativeWorldTests.IncrementalQuestionsMatchTheManagedWorldAndAFreshNativeTwin",
+                    adoption = "TileNativeWorldTests.AnUncertainPublishRecoversTheVersionNativeAlreadyShows(hasShown: True)",
+                    repair = "TileNativeWorldCauseTests.AnAbandonedPrepareRetriesTheCurrentCatalogAndKnownRegionEdits(deleteKnown: False)",
+                    knownDeletion = "TileNativeWorldCauseTests.AnAbandonedPrepareRetriesTheCurrentCatalogAndKnownRegionEdits(deleteKnown: True)",
+                    reload = "TileNativeWorldCauseTests.LoadingAKnownRegionRemovesItsSourceWithResidencyCause",
                     layout = "TileLayoutTests.RecordsMatchC11Layout",
-                    refusal = "TilePatchTests.PartialHeightRefusalRetainsFieldAcrossShortRetryAndReleasesEvenWhenTranslationFails",
-                    lineage = "TilePatchTests.EqualGenerationsAndEqualCatalogsDoNotSubstituteForRetainedOwner",
+                    refusal = "TileNativeWorldTests.TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(unknownReason: False)",
+                    refusalUnknown = "TileNativeWorldTests.TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(unknownReason: True)",
+                    lineage = "TileNativeWorldTests.StaleBaseAbandonsHiddenVersionsAndResetsOnlyForAForeignShow(foreignShown: True, duringPublish: False)",
                     missing = "TileFormatParityTests.ReuseAndMissPrecedeFileIoAndFailedLoadKeepsThePublishedBody",
                     owner = "TileFormatParityTests.DuplicateOwnerWinsBeforeBrokenThirdCatalog",
                     canonical = "TileFormatParityTests.CanonicalTreeSurvivesIndependentReconstruction",
                     migrated = "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
                     normalized = "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
                     streaming = "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
-                    productScope = "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
+                    productHold = "TileNativeWorldTests.TwoHoldsOutliveEndAndCopiesOfAHoldEndTogether",
+                    rawHandover = "TileNativeWorldTests.RawHeaderAndDuplicateObjectRowsSurviveReadback",
                     productRefresh = "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
-                    productAccess = "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
+                    productAccess = "TileNativeWorldTests.PlaneCountRefusalPreservesItsFieldsAndThePreviousVersion",
                     productCheckpoint = "TileProductCheckpointTests.OneBorrowKeepsEveryProductOnTheSameEdit",
                     strictOwner = "TileLatticeParityTests.StrictOwnerStopsAtKnownUnloaded",
                     farHeight = "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
@@ -270,7 +268,7 @@ public sealed class TileOracleGeneration
                 },
                 native = new
                 {
-                    scope = "TilesPatch", format = "TilesFormat", restart = "TilesCatalogFailure",
+                    format = "TilesFormat", restart = "TilesCatalogFailure",
                     layout = "TilesLayout", refusal = "TilesWire", product = "TilesProductRead",
                     lattice = "TilesLattice", lowest = "TilesLowest", boxes = "TilesBoxes", physicsRows = "TilesPhysicsRows", cells = "TilesCells", mesh = "TilesMesh",
                     drawn = "TilesDrawn",
@@ -316,8 +314,6 @@ public sealed class TileOracleGeneration
             phase = reviewed.GetValueOrDefault(command.Step)?.Phase,
             executingSides = TileOracleRunner.ExecutingSides(command),
             nativeInput = TileOracleRunner.NativeHeaderInput(command),
-            liveCanonical = command.Opcode == TileOpcode.Live ? LiveOracle.Canonical(command.Step) : null,
-            liveInput = command.Opcode == TileOpcode.Live ? Convert.ToHexStringLower(Frame(command).Bytes.AsSpan(4)) : null,
             input = Convert.ToHexStringLower(command.Payload),
             expected = Convert.ToHexStringLower(Frame(command).Bytes),
         };
@@ -332,8 +328,11 @@ public sealed class TileOracleGeneration
 
     private static object EngineFormatInventory(string root, TileCommand[] common, TileCommand[] pending)
     {
+        // SavedWorldJudgeTests judges its own scripts and worlds against the frozen engine, so the corpus leaves them out.
+        const string judged = ":(exclude)KhaozEngine.TileWorld.Tests/TileWorld/Saves";
         string[] shipped = Git("-C", root, "ls-files", "--", "*world.json", "*/regions/r_*.json", "*tileworld*.json",
-            "KhaozEngine.TileWorld.Tests/*.json").Split('\n');
+            "KhaozEngine.TileWorld.Tests/*.json", ":(exclude)KhaozEngine.TileWorld.Tests/Fixtures/SavedWorlds",
+            ":(exclude)native/tests/fixtures/saved-worlds").Split('\n');
         Assert.Equal(new[]
         {
             "KhaozEngine.TileWorld/tileworld.catalog.schema.json",
@@ -345,11 +344,11 @@ public sealed class TileOracleGeneration
         var migrations = common.Concat(pending).Where(c => c.Opcode == TileOpcode.Migration)
             .Select(TileOracleRunner.MigrationCase).ToArray();
         Assert.Equal(new[] { tests + "TileWorldFileTests.cs", tests + "TileWorldManifestRefusalTests.cs" },
-            Git("-C", root, "grep", "-l", "-w", "RegisterMigration", "--", "KhaozEngine.TileWorld.Tests/*.cs").Split('\n'));
+            Git("-C", root, "grep", "-l", "-w", "RegisterMigration", "--", "KhaozEngine.TileWorld.Tests/*.cs", judged).Split('\n'));
         CheckMigrationSource("TileWorldFileTests.cs", 134, 155, (3005, 0, 5));
         CheckMigrationSource("TileWorldManifestRefusalTests.cs", 104, 125, (3003, 0, 3), (3006, 0, 6));
         Assert.Equal(new[] { tests + "TilePrefabTests.cs", tests + "TileWorldFileTests.cs" },
-            Git("-C", root, "grep", "-l", "-F", "TilePrefabFile.", "--", tests + "*.cs").Split('\n'));
+            Git("-C", root, "grep", "-l", "-F", "TilePrefabFile.", "--", tests + "*.cs", judged).Split('\n'));
 
         return new
         {
@@ -479,7 +478,7 @@ public sealed class TileOracleGeneration
     }
 
     /// <summary>The numbers of the collision kinds, and that the rows which the interior oracle fills keep what they are given. Neither shows in a pinned source.</summary>
-    private static void CheckLiveRows()
+    private static void CheckCollectorRows()
     {
         string[] kinds = ["None", "Solid", "Wall", "WallCorner", "Diagonal"];
         Assert.Equal(kinds, kinds.Select((_, value) => ((TileCollisionKind)value).ToString()));

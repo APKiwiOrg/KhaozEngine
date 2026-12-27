@@ -1,4 +1,3 @@
-#include "tiles_patch_product_fixture.hpp"
 #include "worlddata/tiles/clearance_plan.hpp"
 
 #include "abi/tiles_plan.hpp"
@@ -129,13 +128,13 @@ void replay_plan(const tile_command& step, row_sink& sink) {
     };
     std::array<std::vector<answer>, 2> modes;
     {
-        test::legacy_product_document document;
+        test::product_document document;
         for (auto left = input.count(12); left > 0; --left) {
             const auto authored = read_plan_world(input);
-            const auto versions = prepare_trace_twins(step, authored, document);
+            const auto versions = publish_trace_pair(step, authored, document);
             for (std::size_t form = 0; form < versions.size(); ++form) {
                 auto& next = modes.at(form).emplace_back();
-                next.plan = plan_clearance(step.scope, versions.at(form), next.outcome);
+                next.plan = plan_clearance(step.scope, versions.at(form).snapshot, next.outcome);
             }
         }
     }
@@ -376,7 +375,7 @@ TEST_SUITE("tiles_plan") {
     }
 
     TEST_CASE("PlanExportKeepsRefusalAndTransportApart") {
-        test::legacy_product_document document, other;
+        test::product_document document, other;
         const auto input = shared_mesh_world();
         auto world = document.publish(input);
         const auto check_clear = [](const prepared& answer, khaoz_status status) {
@@ -390,11 +389,6 @@ TEST_SUITE("tiles_plan") {
             test::check_reason(answer.refusal, reason);
         };
 
-        auto uncovered = input;
-        uncovered.header.clearance.reset();
-        uncovered.header.clearance_action = block_action::keep;
-        const auto partial = document.publish(uncovered);
-        refused(partial, partial.context, KHAOZ_TILES_INCOMPLETE_SCOPE);
         auto bare = input;
         bare.catalog.reset();
         const auto unselected = document.publish(bare);

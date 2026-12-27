@@ -13,7 +13,8 @@ using KhaozEngine.Terrain;
 
 namespace KhaozEngine.MapDoc.Render3D;
 
-internal sealed record MapPlacementPart(MapRenderKey Key, MeshHandle Handle, MapSubmissionAnchor Anchor, MapBox3 Bounds, MapRigidResource Payload, string Digest);
+internal sealed record MapPlacementPart(MapRenderKey Key, MeshHandle Handle, MapSubmissionAnchor Anchor, MapBox3 Bounds,
+    MapRigidResource Payload, string Digest, bool OwnsPayload = true);
 
 /// <summary>Frozen placement inventory and CPU resources. Accepted HLOD handles are borrowed from publication.</summary>
 public sealed partial class MapPlacementRenderBatch : IDisposable
@@ -45,7 +46,7 @@ public sealed partial class MapPlacementRenderBatch : IDisposable
         {
             var inventory = new MapNativeInventory();
             return checked(1024L + 128L * (Inventory.Count + Markers.Count) + 256L * _parts.Count + 32L * Clusters.Count +
-                _parts.Sum(p => MapNativeInventory.Mesh(p.Payload.BorrowMesh, p.Payload.BorrowMaps)) +
+                _parts.Sum(p => p.OwnsPayload ? MapNativeInventory.Mesh(p.Payload.BorrowMesh, p.Payload.BorrowMaps) : 0) +
                 _ordinary.Concat(_roofs).Sum(inventory.Layer) + Clusters.Sum(c => MapNativeInventory.Mesh(c.BorrowMesh) +
                     inventory.Layer(c.Request.BorrowLayer) + inventory.WeldPlacements(c.Request) + 16L * c.Request.Instances.Count +
                     8L * c.BorrowContributions.Count + c.BorrowContributions.Sum(m => MapNativeInventory.Mesh(m))) + FrameRetainedBytes);

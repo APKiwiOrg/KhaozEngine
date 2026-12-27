@@ -111,7 +111,7 @@ public sealed class MapPresentationGeometry
                 var selection = pair.Selection is null ? collider! : PhysicsShapeScale.Uniform(pair.Selection, scale);
                 admission.ReserveBytes(SweepBytes(selection));
                 var anchor = new MapSubmissionAnchor(checked((long)Math.Floor(transform.X)), checked((long)Math.Floor(transform.Y)), checked((long)Math.Floor(transform.Z)));
-                var (sin, cos) = Math.SinCos(transform.YawRadians * .5);
+                var (sin, cos) = MapYawMath.SinCos(transform.YawRadians * .5);
                 var pose = new Pose(new((float)(transform.X - anchor.X), (float)(transform.Y - anchor.Y), (float)(transform.Z - anchor.Z)), new(0, (float)sin, 0, (float)cos));
                 var envelope = PropQueryGeometry.RaiseEnvelope(selection, pose, 1);
                 var row = new MapPresentationPlacement(placement, anchor, pose, collider, envelope.Shape, envelope.Pose, envelope.RaiseMetres, admission);

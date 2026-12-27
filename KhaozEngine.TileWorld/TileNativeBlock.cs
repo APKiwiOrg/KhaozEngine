@@ -86,7 +86,7 @@ internal sealed unsafe class TileNativeBlock
     /// <summary>How many finalizers could not end their share. Anything but zero is a fault of this class.</summary>
     internal static int RefusedReleasesForTests => Volatile.Read(ref _refusedReleases);
 
-    /// <summary>The native layers of the whole process.</summary>
+    /// <summary>The native tile blocks of the whole process.</summary>
     internal static (ulong Buffers, ulong Bytes, ulong Holders) UsageForTests()
     {
         khaoz_tiles_layer_counts counts;

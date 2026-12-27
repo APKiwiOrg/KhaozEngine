@@ -1,4 +1,5 @@
 #include "map_root_trace.hpp"
+#include "map_trace_environment.hpp"
 #include "map_water_cases.hpp"
 #include "worlddata/common/sha256.hpp"
 #include "worlddata/map/map_root.hpp"
@@ -10,7 +11,6 @@
 #include <doctest/doctest.h>
 
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <ostream>
@@ -139,9 +139,9 @@ void trace(root_form form, std::string_view kind, std::string& groups, std::stri
         .append("\t")
         .append(hash(all))
         .append("\n");
-    if (const char* dump = std::getenv("KE_WATER_TRACE")) {
+    if (const auto dump = map_trace::environment("KE_WATER_TRACE")) {
         const auto name = std::string(prefix).append("-").append(kind).append(".native");
-        std::ofstream file(std::filesystem::path(dump) / name, std::ios::binary);
+        std::ofstream file(std::filesystem::path(*dump) / name, std::ios::binary);
         file << all;
     }
 }
@@ -162,8 +162,8 @@ TEST_CASE("water normal form and both root digests match the managed trace") {
 
 TEST_CASE("water boundary and first refusal rows match the managed trace") {
     const auto rows = directed();
-    if (const char* dump = std::getenv("KE_WATER_TRACE")) {
-        std::ofstream file(std::filesystem::path(dump) / "water-directed.native", std::ios::binary);
+    if (const auto dump = map_trace::environment("KE_WATER_TRACE")) {
+        std::ofstream file(std::filesystem::path(*dump) / "water-directed.native", std::ios::binary);
         file << rows;
     }
     compare("water-directed-answers.tsv", rows);

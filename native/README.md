@@ -2242,6 +2242,69 @@ materials before their textures. Destroying the renderer drains the device befor
 cascade placeholder applies before the directional pass publishes its atlas. With cascade strength
 zero, the shader returns before sampling it.
 
+### Model files (glTF)
+
+`src/render/gltf/` reads a GLB model into checked tables. Only the tests call it, and no ABI area exports it. The
+engine's models are still loaded by `GltfLoader` in `KhaozEngine.Render3D`.
+
+A model file is input from outside, so the reader is written to answer any bytes with a document or a refusal.
+`open_document` walks the container and the JSON text and returns the tables and the files the model names.
+`load_document` takes the bytes of those files and runs every check that needs them. The reader opens no file. A caller
+that loads from bytes passes `file_access::none`, and an external uri is then refused. A request carries the path
+relative to the model's folder, decoded once and normalised, and the number of levels it climbs above that folder, so
+the caller can refuse one that leaves its root. A rooted path, and one holding a colon, a backslash or a control
+character, is refused. Both results borrow the file and the given bytes.
+
+A refusal is a `refused` exception with a `refusal_reason`, the table, the index in it and two numbers. Callers tell
+refusals apart by the reason, never by text. No name or path from the file is part of it.
+
+The limits are constants in `limits.hpp`, with no option. Each has its own reason.
+
+| Limit | Most |
+|---|---|
+| Model file, and each external file | 256 MiB |
+| JSON chunk | 16 MiB |
+| All buffers together, data URIs decoded | 512 MiB |
+| JSON nesting, `extras` included | 64 |
+| Entries of any one table | 65,536 |
+| Primitives of all meshes | 65,536 |
+| Attributes of one primitive | 64 |
+| Node depth | 256 |
+| Elements of one accessor, with or without a view | 16,777,216 |
+| Bytes all accessors decode, at 32 bits for each component | 1 GiB |
+| Elements all checks visit, counted for each use | 268,435,456 |
+| Entries of a sparse part | the accessor's count |
+| One string | 4,096 bytes |
+
+Work stays at or below n log n in the size of the file. An accessor is read once and its result kept, however many
+primitives use it, and a pair of accessors likewise. Duplicate member names are found by sorting. The tests hold the
+counts of visited elements and compared names, never a time.
+
+Numbers from the file go through checked arithmetic and every index is checked once against its table. Integers are
+digits only and fit 32 bits. A float is finite. Node transforms, matrices, base colour and emissive factors are rounded
+to a float once. Weights, accessor `min` and `max` and the other material factors are read as `double` and narrowed,
+which is how `GltfLoader` rounds them.
+
+It refuses, among others:
+
+- A GLB whose first chunk is not JSON, a binary chunk anywhere but second, a chunk that is empty or unpadded, and any
+  byte after the declared length. Other chunks after the first are skipped.
+- JSON that is not strict (comments, trailing commas, invalid UTF-8, a member name twice), a required extension it does
+  not know, and an extension object missing from `extensionsUsed`.
+- A view, accessor or sparse part that does not fit its bytes, a stride or alignment the format forbids, and an element
+  outside its accessor's `min` or `max`.
+- A normal or tangent further than 0.00674 from unit length, a node rotation further than 0.00769, skin weights that do
+  not sum to one, a joint or vertex index past its table, a node with two parents, a cycle and a node transform that
+  cannot be decomposed.
+
+An image is known by its first bytes. PNG and JPEG are readable. Anything else is noted as unreadable and is no
+refusal. Names are labels, never joined into a key or a path.
+
+`render.Cpu.GltfDamage` answers more than 20,000 damaged copies of a model built from a constant seed, and runs under
+the address and undefined behaviour sanitizers with the other tests. `render.Cpu.GltfParity` and
+`render.Cpu.GltfRepositoryModels` compare the reader with lists written through SharpGLTF, described in
+[`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md).
+
 ## Audio and image domains
 
 ### Device-free audio mixer

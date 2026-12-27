@@ -215,6 +215,9 @@ class Variant:
         """Return a word of a link command as it is in the copy, which has none of CMake's own folders."""
         if "CMakeFiles/" not in match[0]:
             return self.build.moved(match[0], self.out)
+        # The linker writes this one for Ninja, which deletes it once it has read it.
+        if option := re.match(r"(?:-Wl,)?--dependency-file=", match[0]):
+            return f"{option[0]}{self.folder / 'link.d'}"
         path = (self.build.folder / match[0]).resolve()
         if not path.exists():
             raise ValueError(f"a link command names {match[0]}, which is not a file of {self.build.folder}")

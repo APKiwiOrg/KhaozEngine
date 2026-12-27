@@ -335,10 +335,6 @@ TEST_SUITE("tiles_write_abi") {
         auto input = test::empty_world();
         input.header.plane_height = std::numeric_limits<float>::quiet_NaN();
         input.residents.push_back(test::empty_region({2, 3}));
-        // Its far edge would be 2^31, and an item asks for it.
-        constexpr region_coord last{33554431, 0};
-        auto& past = input.residents.emplace_back(test::empty_region(last));
-        past.objects.push_back(test::stored_object("oak", {2147483584, 0, 0}));
         test::product_document document;
         const auto world = document.publish(input);
         save_rows rows;
@@ -364,7 +360,14 @@ TEST_SUITE("tiles_write_abi") {
         CHECK(number.scalar_presence == 0);
         CHECK(field_of(number) == "planeHeight");
 
-        const auto region = refuse(region_call(world.lease.token, last));
+        // The far edge of this region would be 2^31, and an item asks for it.
+        constexpr region_coord last{33554431, 0};
+        auto far_input = test::empty_world();
+        far_input.residents.push_back(test::empty_region(last));
+        far_input.residents.back().objects.push_back(test::stored_object("oak", {2147483584, 0, 0}));
+        test::product_document far_document;
+        const auto far_world = far_document.publish(far_input);
+        const auto region = refuse(region_call(far_world.lease.token, last));
         CHECK(region.family == KHAOZ_TILES_FAMILY_WRITE);
         CHECK(region.reason == KHAOZ_TILES_WRITE_REGION_PAST_LAST_TILE);
         CHECK(region.scalar_presence == KHAOZ_TILES_HAS_REGION);

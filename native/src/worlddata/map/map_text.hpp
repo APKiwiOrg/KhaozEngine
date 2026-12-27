@@ -1,11 +1,14 @@
 #pragma once
 
+#include "refusal.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <string_view>
 
 namespace khaoz::worlddata::map {
 
+/// The order of C#'s StringComparer.Ordinal, which compares UTF-16 units.
 [[nodiscard]] inline int ordinal_compare(std::string_view first, std::string_view second) noexcept {
     const auto [a, b] = std::mismatch(first.begin(), first.end(), second.begin(), second.end());
     if (a == first.end() || b == second.end())
@@ -15,6 +18,22 @@ namespace khaoz::worlddata::map {
     // UTF-16 puts a surrogate pair before the last two UTF-8 ranges in the BMP.
     const auto rank = [](unsigned char ch) { return ch >= 0xf0U ? ch - 2 : ch >= 0xeeU ? ch + 8 : ch; };
     return rank(x) < rank(y) ? -1 : 1;
+}
+
+struct ordinal_less {
+    using is_transparent = void;
+    [[nodiscard]] bool operator()(std::string_view a, std::string_view b) const noexcept {
+        return ordinal_compare(a, b) < 0;
+    }
+};
+
+/// The order of C#'s patch keys: surface, then slot Z, then slot X.
+[[nodiscard]] inline int key_compare(patch_key_view a, patch_key_view b) noexcept {
+    if (const auto order = ordinal_compare(a.surface_id, b.surface_id); order != 0)
+        return order;
+    if (a.slot_z != b.slot_z)
+        return a.slot_z < b.slot_z ? -1 : 1;
+    return a.slot_x < b.slot_x ? -1 : a.slot_x > b.slot_x ? 1 : 0;
 }
 
 [[nodiscard]] inline std::size_t utf16_length(std::string_view text) noexcept {
@@ -27,6 +46,7 @@ namespace khaoz::worlddata::map {
     return units;
 }
 
+/// C#'s string.IsNullOrWhiteSpace.
 [[nodiscard]] inline bool blank(std::string_view text) noexcept {
     while (!text.empty()) {
         const auto lead = static_cast<unsigned char>(text.front());

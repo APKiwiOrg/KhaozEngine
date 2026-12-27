@@ -33,10 +33,10 @@ std::int32_t read_coordinate(const json_value& value, std::string_view path) {
 
 void check_deltas(const json_value& value, const sculpt_tile& tile, const std::string& path, std::string_view outer) {
     if (value.kind() != json_kind::array)
-        surface_detail::reject_surface(tile.keyed(reason::schema_array_required, path));
+        reject(tile.keyed(reason::schema_array_required, path));
     std::int64_t count = 0;
     const auto mismatch = [&] {
-        surface_detail::reject_surface(
+        reject(
             tile.keyed(reason::schema_array_length_mismatch, path).actual_count(count).expected_count(deltas_per_tile));
     };
     value.for_each_element([&](std::size_t, const json_value& delta) {
@@ -56,8 +56,7 @@ void check_tile(const json_value& from, std::int32_t index, std::string_view out
     const auto path = "$.tiles[" + std::to_string(index) + ']';
     sculpt_tile tile{index, {}, {}};
     if (from.kind() != json_kind::object)
-        surface_detail::reject_surface(
-            refusal(reason::schema_object_required).field_path(std::string_view(path)).index(index));
+        reject(refusal(reason::schema_object_required).field_path(std::string_view(path)).index(index));
     bool deltas = false;
     from.for_each_member([&](const raw_text& raw, const json_value& value) {
         const auto name = readable_text(raw);
@@ -71,7 +70,7 @@ void check_tile(const json_value& from, std::int32_t index, std::string_view out
         }
     });
     if (!deltas)
-        surface_detail::reject_surface(tile.keyed(reason::schema_member_missing, path + ".deltas"));
+        reject(tile.keyed(reason::schema_member_missing, path + ".deltas"));
 }
 
 } // namespace
@@ -81,7 +80,7 @@ float check_terrain_overrides(const json_value& from, value_reading& reading) {
     if (from.kind() == json_kind::null)
         return cell_size;
     if (from.kind() != json_kind::object)
-        surface_detail::reject_surface(refusal(reason::schema_object_required).field_path("$"));
+        reject(refusal(reason::schema_object_required).field_path("$"));
     from.for_each_member([&](const raw_text& raw, const json_value& value) {
         const auto name = readable_text(raw);
         if (name == "cellSize") {
@@ -90,7 +89,7 @@ float check_terrain_overrides(const json_value& from, value_reading& reading) {
             cell_size = binary32_of(reading, value);
         } else if (name == "tiles") {
             if (value.kind() != json_kind::array)
-                surface_detail::reject_surface(refusal(reason::schema_array_required).field_path("$.tiles"));
+                reject(refusal(reason::schema_array_required).field_path("$.tiles"));
             value.for_each_element([&](std::size_t index, const json_value& tile) {
                 check_tile(tile, static_cast<std::int32_t>(index), reading.path);
             });

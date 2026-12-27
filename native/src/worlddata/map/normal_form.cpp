@@ -1,7 +1,7 @@
 #include "normal_form.hpp"
 
-#include "surface_pages.hpp"
-#include "surface_refusal_error.hpp"
+#include "map_text.hpp"
+#include "refusal_error.hpp"
 
 #include "../json/dotnet_number_text.hpp"
 #include "../json/js_escape.hpp"
@@ -18,7 +18,7 @@ namespace {
 std::string readable(const raw_text& text) {
     auto decoded = text.decoded();
     if (!decoded)
-        surface_detail::reject_surface(refusal(refusal_reason::schema_malformed));
+        reject(refusal(refusal_reason::schema_malformed));
     return *std::move(decoded);
 }
 
@@ -51,7 +51,7 @@ void form_writer::quoted(std::string_view utf8) {
 void form_writer::object(std::vector<member> members) {
     begin_value();
     if (order_ == member_order::ordinal)
-        std::ranges::sort(members, surface_detail::ordinal_less{}, &member::name);
+        std::ranges::sort(members, ordinal_less{}, &member::name);
     output_.push_back('{');
     bool first = true;
     for (const auto& entry : members) {

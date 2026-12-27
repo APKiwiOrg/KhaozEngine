@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Xunit;
 using static KhaozEngine.Tests.WorldData.MapReading.MapPageTrace;
 
@@ -12,8 +13,12 @@ public sealed class MapPageTests
         Match("pages.tsv", MapPageRecipeTrace.Groups());
 
     [Fact]
-    public void LookupOrderAndSparseKnowledgeMatchNativeFixtures() =>
-        Match("page-questions.tsv", MapPageQuestionTrace.Groups());
+    public void LookupOrderAndSparseKnowledgeMatchNativeFixtures()
+    {
+        var killers = MapPageQuestionTrace.Killers();
+        Match("page-killer.tsv", string.Concat(killers.Select(order => string.Join(' ', order) + "\n")));
+        Match("page-questions.tsv", MapPageQuestionTrace.Groups(killers));
+    }
 
     static void Match(string name, string rows)
     {

@@ -1,6 +1,7 @@
 #include "foliage_read.hpp"
 
-#include "patch_text.hpp"
+#include "map_json.hpp"
+#include "map_text.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,8 +17,6 @@
 
 namespace khaoz::worlddata::map::foliage {
 namespace {
-
-[[noreturn]] void reject(const refusal& detail) { surface_detail::reject_surface(detail); }
 
 class layer_validation {
   public:
@@ -45,7 +44,7 @@ class layer_validation {
 };
 
 std::string item_path(std::string_view list, std::size_t index, std::string_view field = {}) {
-    auto path = std::string(list).append("[").append(std::to_string(index)).append("]");
+    auto path = khaoz::worlddata::map::item_path(list, index);
     if (!field.empty())
         path.append(".").append(field);
     return path;

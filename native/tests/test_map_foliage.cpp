@@ -65,7 +65,7 @@ std::string answer(std::string_view text, bool stored, bool whole, std::size_t s
                 row += std::get<no_digest>(native) == no_digest::value_unwritable ? "-" : "?";
         }
         return row;
-    } catch (const surface_detail::surface_refusal_error& error) {
+    } catch (const refusal_error& error) {
         return map_root_trace::refusal_row(error.detail);
     } catch (const khaoz::worlddata::json::read_error&) {
         return map_root_trace::refusal_row(refusal(refusal_reason::schema_malformed));

@@ -18,11 +18,11 @@ refusal numeric_refusal(refusal_reason reason, bool allow_zero) noexcept {
 std::int64_t read_identity(const json_value& from, bool allow_zero) {
     constexpr auto malformed = refusal_reason::schema_int64_malformed;
     if (from.kind() != json_kind::string)
-        surface_detail::reject_surface(numeric_refusal(malformed, allow_zero));
+        reject(numeric_refusal(malformed, allow_zero));
     const auto text = readable_text(from.string());
     if (text.empty() || text.size() > 19 || (text.size() > 1 && text.front() == '0') ||
         !std::ranges::all_of(text, [](char digit) { return digit >= '0' && digit <= '9'; }))
-        surface_detail::reject_surface(numeric_refusal(malformed, allow_zero).actual_text(std::string_view(text)));
+        reject(numeric_refusal(malformed, allow_zero).actual_text(std::string_view(text)));
     std::int64_t value = 0;
     const bool parsed = std::from_chars(text.data(), text.data() + text.size(), value).ec == std::errc{};
     if (!parsed || (!allow_zero && value == 0)) {
@@ -30,7 +30,7 @@ std::int64_t read_identity(const json_value& from, bool allow_zero) {
             numeric_refusal(refusal_reason::value_outside_range, allow_zero).actual_text(std::string_view(text));
         if (parsed)
             refused.actual_integer(value);
-        surface_detail::reject_surface(refused);
+        reject(refused);
     }
     return value;
 }

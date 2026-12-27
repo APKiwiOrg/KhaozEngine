@@ -203,7 +203,7 @@ class member_check {
         const auto kind = value.kind();
         if (kind == json_kind::null) {
             if (native && !node.has(nullable))
-                surface_detail::reject_surface(refusal(reason::schema_member_null).field_path(std::string_view(path_)));
+                reject(refusal(reason::schema_member_null).field_path(std::string_view(path_)));
             return;
         }
         check_union(value, one_of, index, native);
@@ -227,8 +227,7 @@ class member_check {
                 if (entry.node == index && !member_named(value, entry.name)) {
                     auto path = path_;
                     append_property(path, entry.name);
-                    surface_detail::reject_surface(
-                        refusal(reason::schema_member_missing).field_path(std::string_view(path)));
+                    reject(refusal(reason::schema_member_missing).field_path(std::string_view(path)));
                 }
             }
         }
@@ -245,8 +244,7 @@ class member_check {
                 check(child, declared->child, native || block || same_member_name(name, "supportBinding"));
             } else if (is_closed) {
                 append_property(path_, name);
-                surface_detail::reject_surface(
-                    refusal(reason::schema_member_unknown).field_path(std::string_view(path_)));
+                reject(refusal(reason::schema_member_unknown).field_path(std::string_view(path_)));
             }
             path_.resize(length);
         });
@@ -312,7 +310,7 @@ void require_distinct_names(const json_value& value, std::string_view path) {
     });
     std::ranges::sort(names, member_name_before);
     if (std::ranges::adjacent_find(names, same_member_name) != names.end())
-        surface_detail::reject_surface(refusal(reason::schema_member_duplicate).field_path(path));
+        reject(refusal(reason::schema_member_duplicate).field_path(path));
     if (unreadable)
         refuse_unreadable();
 }

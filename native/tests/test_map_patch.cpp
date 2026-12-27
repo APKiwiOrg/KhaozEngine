@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <memory_resource>
 #include <ostream>
 #include <string>
@@ -67,6 +68,31 @@ TEST_SUITE("map_patch") {
         REQUIRE(patch->data().presence.size() == 1);
         CHECK(patch->data().presence[0] == 1);
         CHECK(std::get<std::string>(encode_surface_patch(*patch)) == sample);
+    }
+
+    TEST_CASE("writer enforces the list limit at item 64") {
+        constexpr std::size_t tag_size = 2750;
+        constexpr std::string_view record =
+            R"({"type":"space","id":"room","kind":0,"parent":null,"aliasOf":null,"domainTags":[)";
+        constexpr auto bytes_at_64 = sample.size() - 2 + record.size() + 64 * (tag_size * 6 + 3) - 1;
+        const std::string tag(tag_size, '+');
+        std::array<std::string_view, 65> tags;
+        tags.fill(tag);
+        for (const auto count : {63U, 64U, 65U}) {
+            CAPTURE(count);
+            const topology_record record_input{
+                "room", space_record{space_kind::cave, {}, {}, std::span(tags).first(count), {}, {}, {}}};
+            const auto result = surface_record_digest(key, record_input);
+            const auto* error = std::get_if<refusal>(&result);
+            if (count == 63) {
+                CHECK(error == nullptr);
+                continue;
+            }
+            REQUIRE(error != nullptr);
+            CHECK(error->reason == refusal_reason::work_capacity_exceeded);
+            REQUIRE(error->has(refusal_field::actual_byte_count));
+            CHECK(error->actual_byte_count() == static_cast<std::int64_t>(bytes_at_64));
+        }
     }
 
     TEST_CASE("rectangle validation precedes the packed value checks") {

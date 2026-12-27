@@ -104,7 +104,7 @@ class values {
                 return static_cast<Enum>(found - names.begin());
             detail.actual_text(text);
         }
-        surface_detail::reject_surface(detail);
+        khaoz::worlddata::map::reject(detail);
     }
 
   private:

@@ -59,7 +59,7 @@ void check_feature(const json_value& from, value_reading& reading) {
         refuse_value(reading.path);
     const auto type = discriminator(from);
     if (!type || type->kind() == json_kind::null)
-        surface_detail::reject_surface(refusal(reason::schema_value_required).field_path("$.type"));
+        reject(refusal(reason::schema_value_required).field_path("$.type"));
     if (type->kind() != json_kind::string)
         refuse_value(reading.path);
     const auto name = readable_text(type->string());
@@ -68,7 +68,7 @@ void check_feature(const json_value& from, value_reading& reading) {
                                 ? engine != nullptr
                                 : std::ranges::find(reading.feature_types, name) != reading.feature_types.end();
     if (!registered)
-        surface_detail::reject_surface(
+        reject(
             refusal(reason::document_terrain_feature_unknown).field_path("$.type").actual_text(std::string_view(name)));
     if (engine == nullptr) {
         reading.unknown_feature = true;

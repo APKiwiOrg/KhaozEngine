@@ -33,7 +33,7 @@ void check_peak(std::string_view text, bool stored, bool accepted) {
     std::optional<refusal_reason> failure;
     try {
         (void)foliage::read(json_value::document(text), stored);
-    } catch (const surface_detail::surface_refusal_error& error) {
+    } catch (const refusal_error& error) {
         failure = error.detail.reason;
     }
     const auto peak = counted::peak_bytes() - baseline;

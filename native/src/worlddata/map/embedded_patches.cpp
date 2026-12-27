@@ -1,7 +1,7 @@
 #include "embedded_patches.hpp"
 
 #include "patch_limits.hpp"
-#include "surface_refusal_error.hpp"
+#include "refusal_error.hpp"
 #include "typed_value.hpp"
 
 #include "../json/js_escape.hpp"
@@ -52,10 +52,10 @@ class patch_text {
   private:
     void check_depth(std::size_t depth) const {
         if (depth >= max_embedded_depth)
-            surface_detail::reject_surface(refusal(reason::work_capacity_exceeded)
-                                               .budget("MaxEmbeddingDepth")
-                                               .actual_count(static_cast<std::int64_t>(depth) + 1)
-                                               .limit(max_embedded_depth));
+            reject(refusal(reason::work_capacity_exceeded)
+                       .budget("MaxEmbeddingDepth")
+                       .actual_count(static_cast<std::int64_t>(depth) + 1)
+                       .limit(max_embedded_depth));
     }
 
     void object(const json_value& from, std::size_t depth) {
@@ -87,9 +87,8 @@ class patch_text {
 
     void reserve(std::size_t length) const {
         if (length > limit_ - output_.size())
-            surface_detail::reject_surface(
-                over_bytes(static_cast<std::int64_t>(output_.size()) + static_cast<std::int64_t>(length),
-                           static_cast<std::int64_t>(limit_)));
+            reject(over_bytes(static_cast<std::int64_t>(output_.size()) + static_cast<std::int64_t>(length),
+                              static_cast<std::int64_t>(limit_)));
     }
 
     void put(std::string_view piece) {
@@ -118,9 +117,8 @@ class patch_text {
             units += (byte & 0xc0U) == 0x80U ? 0 : byte >= 0xf0U ? 2 : 1;
         }
         if (units > limit_ - output_.size() - 2)
-            surface_detail::reject_surface(
-                over_bytes(static_cast<std::int64_t>(output_.size()) + 2 + static_cast<std::int64_t>(units),
-                           static_cast<std::int64_t>(limit_)));
+            reject(over_bytes(static_cast<std::int64_t>(output_.size()) + 2 + static_cast<std::int64_t>(units),
+                              static_cast<std::int64_t>(limit_)));
         put("\"");
         if (packed && base64(text)) {
             put(text);
@@ -156,7 +154,7 @@ surface_page_key embedded_key(const json_value& patch) {
     // In MapSurfaceEmbedding.Read this converter runs outside the typed JSON refusal wrapper.
     try {
         return patch_key_of(*found);
-    } catch (const surface_detail::surface_refusal_error&) {
+    } catch (const refusal_error&) {
         refuse_unreadable();
     }
 }
@@ -168,27 +166,25 @@ std::vector<surface_patch> read_embedded_patches(const std::optional<json_value>
     if (!patches)
         return result;
     if (patches->kind() != json_kind::array)
-        surface_detail::reject_surface(refusal(reason::schema_array_required).field_path(root_path));
+        reject(refusal(reason::schema_array_required).field_path(root_path));
     std::int64_t count = 0;
     patches->for_each_element([&](std::size_t, const json_value&) { ++count; });
     if (count > max_embedded_patches)
-        surface_detail::reject_surface(refusal(reason::work_capacity_exceeded)
-                                           .field_path(root_path)
-                                           .budget("MaxEmbeddedPatches")
-                                           .actual_count(count)
-                                           .limit(max_embedded_patches));
+        reject(refusal(reason::work_capacity_exceeded)
+                   .field_path(root_path)
+                   .budget("MaxEmbeddedPatches")
+                   .actual_count(count)
+                   .limit(max_embedded_patches));
     std::int64_t remaining = max_embedded_bytes - 2;
     std::set<std::tuple<std::string, std::int64_t, std::int64_t>> keys;
     patches->for_each_element([&](std::size_t at, const json_value& patch) {
         const auto index = static_cast<std::int32_t>(at);
         const auto path = std::string(root_path) + '[' + std::to_string(at) + ']';
         if (patch.kind() != json_kind::object)
-            surface_detail::reject_surface(
-                refusal(reason::schema_object_required).field_path(std::string_view(path)).index(index));
+            reject(refusal(reason::schema_object_required).field_path(std::string_view(path)).index(index));
         if (at != 0) {
             if (remaining < 1)
-                surface_detail::reject_surface(
-                    over_bytes(max_embedded_bytes - remaining + 1, max_embedded_bytes).field_path(root_path));
+                reject(over_bytes(max_embedded_bytes - remaining + 1, max_embedded_bytes).field_path(root_path));
             --remaining;
         }
         patch_text text(std::min<std::int64_t>(max_patch_encoded_bytes, remaining));
@@ -198,12 +194,12 @@ std::vector<surface_patch> read_embedded_patches(const std::optional<json_value>
         const auto key = embedded_key(patch);
         auto decoded = decode_surface_patch(text.bytes(), key.view());
         if (const auto* error = std::get_if<patch_error>(&decoded))
-            surface_detail::reject_surface(error->first);
+            reject(error->first);
         if (!keys.emplace(key.surface_id, key.slot_x, key.slot_z).second)
-            surface_detail::reject_surface(refusal(reason::identity_duplicate)
-                                               .patch(refusal_key(key.view()))
-                                               .field_path(std::string_view(path + ".key"))
-                                               .index(index));
+            reject(refusal(reason::identity_duplicate)
+                       .patch(refusal_key(key.view()))
+                       .field_path(std::string_view(path + ".key"))
+                       .index(index));
         result.push_back(std::move(std::get<surface_patch>(decoded)));
     });
     return result;

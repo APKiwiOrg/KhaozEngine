@@ -9,20 +9,13 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 
 internal static class MapPatchTraceInputs
 {
-    internal static uint Next(uint seed)
-    {
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        return seed ^ (seed << 5);
-    }
-
     internal static string Valid(int width, int depth, uint seed, string record)
     {
         byte[] heights = new byte[(width + 1) * (depth + 1) * 4];
         byte[] cells = new byte[width * depth * 8];
         byte[] presence = new byte[((width * depth + 63) / 64) * 8];
         BinaryPrimitives.WriteUInt32LittleEndian(heights, seed);
-        BinaryPrimitives.WriteUInt32LittleEndian(heights.AsSpan(heights.Length - 4), Next(seed));
+        BinaryPrimitives.WriteUInt32LittleEndian(heights.AsSpan(heights.Length - 4), Dice.Next(seed));
         BinaryPrimitives.WriteUInt16LittleEndian(cells, unchecked((ushort)(seed >> 16)));
         cells[4] = (byte)(seed & 3);
         cells[5] = (byte)((seed >> 2) & 3);
@@ -36,35 +29,8 @@ internal static class MapPatchTraceInputs
             + "\",\"cornerDependencies\":[],\"edgeSubdivisions\":[],\"records\":[" + record + "]}";
     }
 
-    internal static byte[] Damaged(int rule, uint seed)
-    {
-        string source = Valid(1, 1, seed, "");
-        int at = (int)(Next(seed) % (uint)source.Length);
-        if (rule == 0)
-        {
-            byte[] bytes = Encoding.UTF8.GetBytes(source);
-            bytes[at] ^= (byte)(seed % 255 + 1);
-            return bytes;
-        }
-
-        string[] numbers = ["0", "-1", "65", "2147483648", "1.0", "1e2", "-0"];
-        string[] texts = [@"""\u2007""", @"""\uD800""", @"""\u0000""", "\"other\"", "null", "[]"];
-        string[] keys = ["Width", "widths", "cellWidth", "w", ""];
-        string result = rule switch
-        {
-            1 => source[..at],
-            2 => source.Remove(at, Math.Min((int)(seed % 15 + 1), source.Length - at)),
-            3 => source.Insert(1, "\"width\":1,"),
-            4 => Move(source, at, (int)(seed % (uint)source.Length)),
-            5 => source.Replace("\"width\"", "\"" + keys[(int)(seed % (uint)keys.Length)] + "\"", StringComparison.Ordinal),
-            6 => source.Replace("\"width\":1", "\"width\":" + numbers[(int)(seed % (uint)numbers.Length)], StringComparison.Ordinal),
-            7 => source.Replace("\"ground\"", texts[(int)(seed % (uint)texts.Length)], StringComparison.Ordinal),
-            8 => source + (seed % 2 == 0 ? " []" : "/*x*/"),
-            9 => source.Replace("\"heights\":\"", "\"heights\":\"!", StringComparison.Ordinal),
-            _ => throw new ArgumentOutOfRangeException(nameof(rule)),
-        };
-        return Encoding.UTF8.GetBytes(result);
-    }
+    internal const string PrismOverflowCase = "encode-infinity-before-cap";
+    internal const string PrismOverflowAtCapacityCase = "encode-infinity-at-cap-in-prism";
 
     internal static List<(string Name, string Wire)> Directed(string fixtureFolder)
     {
@@ -76,6 +42,9 @@ internal static class MapPatchTraceInputs
             rows.Add((line[..delimiter], line[(delimiter + 1)..]));
         }
         string sample = Valid(1, 1, 0, "");
+        string escaped = sample.Replace("ground", "\\u0067round", StringComparison.Ordinal);
+        rows.Add(("cut-inside-escape", escaped[..(escaped.IndexOf("\\u0067", StringComparison.Ordinal) + 3)]));
+        rows.Add(("cut-before-final-brace", sample[..^1]));
         rows.Add(("at-payload-cap", sample.PadRight(1_048_576)));
         rows.Add(("over-payload-cap", sample.PadRight(1_048_577)));
         rows.Add(("at-depth-cap", new string('[', 16) + "0" + new string(']', 16)));
@@ -87,13 +56,34 @@ internal static class MapPatchTraceInputs
         rows.Add(("over-vertex-count", ArrayReplacement(chain, "vertices", 4_098)));
         string opening = rows[4].Item2;
         rows.Add(("over-slot-count", ArrayReplacement(opening, "slotCells", 4_097)));
+        void Encoded(string name, string records) => rows.Add((name, Valid(1, 1, 0, records)));
+        Encoded("encode-over-cap", PastCapRecord("a"));
+        Encoded("encode-cap-before-blank", PastCapRecord("a") + "," + PrismRecord("b", "null", "0"));
+        Encoded("encode-cap-before-infinity", PastCapRecord("a") + "," + PrismRecord("b", "\"s\"", "1e39"));
+        Encoded(PrismOverflowCase, PrismRecord("a", "\"s\"", "1e39") + "," + PastCapRecord("b"));
+        string escapedInstance = '"' + new string('+', 300_000) + '"';
+        Encoded("encode-cap-before-blank-in-prism", PrismRecord("a", "null", "0", escapedInstance));
+        Encoded("encode-cap-before-infinity-in-prism", PrismRecord("a", "\"s\"", "1e39", escapedInstance));
+        string instanceAtCap = '"' + new string('+', 174_654) + "aaa\"";
+        Encoded(PrismOverflowAtCapacityCase, PrismRecord("a", "\"s\"", "1e39", instanceAtCap));
+        Encoded("encode-infinity-one-over-cap-in-prism", PrismRecord("a", "\"s\"", "1e39",
+            instanceAtCap.Insert(instanceAtCap.Length - 1, "a")));
         return rows;
     }
 
-    private static string Move(string source, int from, int to)
+    // An escape makes six canonical bytes of one, so a payload under the cap passes it when it is written.
+    private static string PastCapRecord(string id) =>
+        "{\"type\":\"space\",\"id\":\"" + id + "\",\"kind\":0,\"parent\":null,\"aliasOf\":null,\"domainTags\":[\""
+        + new string('+', 300_000) + "\"],\"walls\":[],\"portals\":[],\"links\":[]}";
+
+    private static string PrismRecord(string id, string storey, string lower, string instance = "null")
     {
-        string moved = source.Remove(from, 1).Insert(to, source[from].ToString());
-        return moved == source ? " " + moved : moved;
+        const string owner = """{"id":"r","anchor":{"surfaceId":"g","slotX":"0","slotZ":"0"}}""";
+        return "{\"type\":\"prism\",\"id\":\"" + id + "\",\"payloadVersion\":1,\"space\":" + owner + ",\"parent\":" + owner
+            + ",\"instanceId\":" + instance + ",\"storeyId\":" + storey
+            + ",\"footprint\":{\"frame\":{\"cellUnitMetres\":{\"numerator\":1,\"denominator\":1},"
+            + "\"heightUnitMetres\":{\"numerator\":1,\"denominator\":1},\"rowDirection\":\"PositiveZ\",\"datum\":\"WorldY0\"},"
+            + "\"rects\":[],\"rings\":[]},\"lowerY\":" + lower + ",\"upperY\":1}";
     }
 
     private static string WithArray(string source, string name, int count) =>

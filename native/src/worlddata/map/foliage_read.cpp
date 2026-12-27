@@ -2,7 +2,7 @@
 
 #include "../common/base64.hpp"
 #include "common/fp_scope.hpp"
-#include "patch_text.hpp"
+#include "map_text.hpp"
 
 #include <algorithm>
 #include <array>
@@ -29,25 +29,25 @@ void read_chunk(layer& result, const json_value& value, location at, const value
     constexpr auto max_token_bytes = 6 * max_density_token_chars + 2;
     const auto bytes = encoded_text_size(raw);
     if (bytes > max_token_bytes)
-        surface_detail::reject_surface(at.error(reason::work_capacity_exceeded)
-                                           .budget("density token UTF-8 bytes")
-                                           .actual_byte_count(static_cast<std::int64_t>(bytes))
-                                           .limit(max_token_bytes));
+        khaoz::worlddata::map::reject(at.error(reason::work_capacity_exceeded)
+                                          .budget("density token UTF-8 bytes")
+                                          .actual_byte_count(static_cast<std::int64_t>(bytes))
+                                          .limit(max_token_bytes));
     std::string decoded;
     const auto text = text_view(raw, decoded);
     const auto units = utf16_length(text);
     if (units > max_density_token_chars)
-        surface_detail::reject_surface(at.error(reason::work_capacity_exceeded)
-                                           .budget("density token characters")
-                                           .actual_count(static_cast<std::int64_t>(units))
-                                           .limit(max_density_token_chars));
+        khaoz::worlddata::map::reject(at.error(reason::work_capacity_exceeded)
+                                          .budget("density token characters")
+                                          .actual_count(static_cast<std::int64_t>(units))
+                                          .limit(max_density_token_chars));
     std::vector<std::byte> density_data;
     if (!decode_base64(text, density_data))
         at.reject(reason::schema_base64_malformed);
     if (density_data.size() != density_bytes)
-        surface_detail::reject_surface(at.error(reason::schema_array_length_mismatch)
-                                           .actual_byte_count(static_cast<std::int64_t>(density_data.size()))
-                                           .expected_byte_count(density_bytes));
+        khaoz::worlddata::map::reject(at.error(reason::schema_array_length_mismatch)
+                                          .actual_byte_count(static_cast<std::int64_t>(density_data.size()))
+                                          .expected_byte_count(density_bytes));
     if (encode_base64(density_data) != text)
         at.reject(reason::schema_base64_malformed);
     result.chunks.push_back({key, sha256(density_data), index});
@@ -92,9 +92,9 @@ std::unique_ptr<const block> read(const json_value& value, bool stored, std::siz
         at.reject(reason::foliage_section_null);
     const auto bytes = compact_byte_count(value);
     if (bytes > section_ceiling)
-        surface_detail::reject_surface(at.error(reason::foliage_section_byte_limit_exceeded)
-                                           .actual_byte_count(static_cast<std::int64_t>(bytes))
-                                           .limit(static_cast<std::int64_t>(section_ceiling)));
+        khaoz::worlddata::map::reject(at.error(reason::foliage_section_byte_limit_exceeded)
+                                          .actual_byte_count(static_cast<std::int64_t>(bytes))
+                                          .limit(static_cast<std::int64_t>(section_ceiling)));
     constexpr std::array<std::string_view, 2> inline_names{"payloadVersion", "layers"};
     const fp::FpScope fp;
     auto result = std::make_unique<block>(stored);
@@ -111,7 +111,7 @@ std::unique_ptr<const block> read(const json_value& value, bool stored, std::siz
             counts[index] = check_lists(layer_fields, here);
             document_chunks += counts[index].chunks;
             if (document_chunks > max_document_chunks)
-                surface_detail::reject_surface(
+                khaoz::worlddata::map::reject(
                     here.property("chunks")
                         .error(reason::work_capacity_exceeded)
                         .budget("decoded density bytes per document")

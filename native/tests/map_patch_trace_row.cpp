@@ -42,11 +42,15 @@ void append(std::string& result, const refusal_versions& input) {
 
 template <typename Integer> void append(std::string& result, Integer input) { result.append(std::to_string(input)); }
 
-void write_refusal(std::string& result, const refusal& error, bool finding = false) {
-    result.append(finding ? "|finding|" : "|");
+enum class refusal_source : std::uint8_t { reading, finding, writing };
+
+// C#'s byte count of a refused write depends on when its writer empties a buffer, so it is left out.
+void write_refusal(std::string& result, const refusal& error, refusal_source source = refusal_source::reading) {
+    result.append(source == refusal_source::finding ? "|finding|" : "|");
     append(result, static_cast<unsigned>(error.reason));
 #define KHAOZ_MAP_FIELD(type, name)                                                                                    \
-    if (error.has(refusal_field::name)) {                                                                              \
+    if (error.has(refusal_field::name) &&                                                                              \
+        (source != refusal_source::writing || refusal_field::name != refusal_field::actual_byte_count)) {              \
         result.append("|" #name "=");                                                                                  \
         append(result, error.name());                                                                                  \
     }
@@ -70,7 +74,7 @@ std::string evaluate(std::string_view bytes, bool require_round_trip) {
         write_refusal(row, error->first);
         for (std::size_t i = 0; i < error->findings.size(); ++i) {
             if (const auto finding = error->findings.at(i))
-                write_refusal(row, *finding, true);
+                write_refusal(row, *finding, refusal_source::finding);
             else
                 FAIL("Missing local finding");
         }
@@ -80,7 +84,7 @@ std::string evaluate(std::string_view bytes, bool require_round_trip) {
     const auto encoded = encode_surface_patch(patch);
     if (const auto* error = std::get_if<refusal>(&encoded)) {
         std::string row = "encode|refused";
-        write_refusal(row, *error);
+        write_refusal(row, *error, refusal_source::writing);
         return row;
     }
     const auto& canonical = std::get<std::string>(encoded);

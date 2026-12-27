@@ -1,25 +1,32 @@
 #include "map_page_trace.hpp"
+#include "map_test_folder.hpp"
+#include "map_trace_environment.hpp"
 
 #include <doctest/doctest.h>
 
 #include <array>
-#include <chrono>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <ostream>
 #include <stdexcept>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 namespace {
 
 using namespace khaoz::worlddata::map;
 using map_page_trace::name;
+using map_trace::long_path;
+using map_trace::scratch_folder;
 namespace fs = std::filesystem;
 
 void compare_trace(const char* fixture, const std::string& text) {
-    if (const auto* output = std::getenv("KE_MAP_PAGES_OUTPUT")) {
-        const auto path = fs::path(output) / fixture;
+    if (const auto output = map_trace::environment("KE_MAP_PAGES_OUTPUT")) {
+        const auto path = fs::path(*output) / fixture;
         std::ofstream file(path, std::ios::binary);
         REQUIRE(file.is_open());
         file << text;
@@ -41,20 +48,15 @@ void compare_trace(const char* fixture, const std::string& text) {
     CHECK(pos == text.size());
 }
 
-class scratch_folder {
+class restore_working_folder {
   public:
-    scratch_folder()
-        : path(fs::temp_directory_path() /
-               ("khaoz-map-pages-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))) {
-        REQUIRE(fs::create_directory(path));
-    }
-
-    ~scratch_folder() {
+    ~restore_working_folder() {
         std::error_code error;
-        fs::remove_all(path, error);
+        fs::current_path(previous_, error);
     }
 
-    fs::path path;
+  private:
+    const fs::path previous_ = fs::current_path();
 };
 
 const surface_storage_failure& failed(const surface_file_read& result, surface_patch_status status) {
@@ -254,14 +256,115 @@ TEST_SUITE("map_pages") {
         CHECK(std::holds_alternative<std::vector<std::byte>>(source.read(surface_file_kind::index, digest)));
         CHECK(std::holds_alternative<std::vector<std::byte>>(source.read(surface_file_kind::patch, digest)));
 
+        const auto corrupt = [&] {
+            CHECK_FALSE(
+                failed(source.read(surface_file_kind::directory, digest), surface_patch_status::corrupt).detail);
+        };
         fs::remove(base / "d" / file);
         fs::create_directory(base / "d" / file);
-        CHECK_FALSE(failed(source.read(surface_file_kind::directory, digest), surface_patch_status::corrupt).detail);
+        corrupt();
 #ifndef _WIN32
+        // Links are followed, as C# follows them. Only a regular file at the end is read, and nothing waits for one.
+        const auto link = [&](const fs::path& target) {
+            fs::remove(base / "d" / file);
+            fs::create_symlink(target, base / "d" / file);
+        };
+        link(base / "i" / file);
+        CHECK(std::holds_alternative<std::vector<std::byte>>(source.read(surface_file_kind::directory, digest)));
+        link(base / "i");
+        corrupt();
+        const auto pipe = temp.path / "pipe";
+        REQUIRE(mkfifo(pipe.c_str(), 0600) == 0);
+        link(pipe);
+        corrupt();
         fs::remove(base / "d" / file);
-        fs::create_symlink(base / "i" / file, base / "d" / file);
-        CHECK_FALSE(failed(source.read(surface_file_kind::directory, digest), surface_patch_status::corrupt).detail);
+        REQUIRE(mkfifo((base / "d" / file).c_str(), 0600) == 0);
+        corrupt();
 #endif
+        fs::remove_all(base / "d");
+        std::ofstream(base / "d", std::ios::binary) << "abc";
+        CHECK_FALSE(failed(source.read(surface_file_kind::directory, digest), surface_patch_status::missing).detail);
+    }
+
+    TEST_CASE("folder roots resolve before the source opens a digest file") {
+        const scratch_folder temp;
+        const auto root = temp.path / "map";
+        const auto digest = map_page_trace::hash("abc");
+        const auto box = root / "tiles" / "surfaces" / "d";
+        const auto filename = digest + ".json";
+        fs::create_directories(box);
+        std::ofstream(box / filename, std::ios::binary) << "abc";
+
+        std::ifstream fixture("fixtures/map/storage-roots.tsv");
+        REQUIRE(fixture.is_open());
+        std::map<std::string, std::string, std::less<>> expected;
+        for (std::string scenario, status; fixture >> scenario;) {
+            REQUIRE(static_cast<bool>(fixture >> status));
+            expected.emplace(scenario, status);
+        }
+
+        const auto utf8 = [](const fs::path& path) {
+            const auto value = path.u8string();
+            return std::string(value.begin(), value.end());
+        };
+        const auto check = [&](std::string_view scenario, const surface_folder_source& source) {
+            CAPTURE(scenario);
+            const auto row = expected.find(scenario);
+            REQUIRE(row != expected.end());
+            const auto result = source.read(surface_file_kind::directory, digest);
+            if (row->second == "Present") {
+                CHECK(std::holds_alternative<std::vector<std::byte>>(result));
+                return;
+            }
+            REQUIRE((row->second == "Missing" || row->second == "Corrupt"));
+            const auto status =
+                row->second == "Missing" ? surface_patch_status::missing : surface_patch_status::corrupt;
+            CHECK_FALSE(failed(result, status).detail);
+        };
+
+        check("missing-root", surface_folder_source(utf8(temp.path / "missing")));
+        check("empty-root", surface_folder_source(""));
+        check("missing-parent", surface_folder_source(utf8(temp.path / "missing" / ".." / "map")));
+        {
+            const restore_working_folder restore;
+            fs::current_path(temp.path);
+            const surface_folder_source source("map");
+            fs::current_path(root / "tiles");
+            check("relative-after-chdir", source);
+        }
+
+#ifdef _WIN32
+        check("ordinary-drive", surface_folder_source(utf8(root)));
+        check("trailing-dots", surface_folder_source(utf8(root) + "..."));
+        check("trailing-spaces", surface_folder_source(utf8(root) + "   "));
+        check("extended-slash", surface_folder_source(R"(\\?\)" + utf8(temp.path) + "/map"));
+        check("extended-dotdot", surface_folder_source(R"(\\?\)" + utf8(temp.path / "missing" / ".." / "map")));
+        const auto& native = root.native();
+        if (native.size() > 2 && native[1] == L':') {
+            const fs::path share(LR"(\\localhost\)" + native.substr(0, 1) + L'$' + native.substr(2));
+            std::error_code error;
+            if (fs::is_regular_file(share / "tiles" / "surfaces" / "d" / filename, error))
+                check("unc-share", surface_folder_source(utf8(share)));
+        }
+#else
+        const auto leaf = temp.path / "other" / "leaf";
+        fs::create_directories(leaf);
+        fs::create_directory_symlink(leaf, temp.path / "link");
+        check("symlink-parent", surface_folder_source(utf8(temp.path / "link" / ".." / "map")));
+#endif
+    }
+
+    TEST_CASE("a folder root past the Windows path limit is read") {
+        const scratch_folder temp;
+        const auto root = temp.path / std::string(120, 'a') / std::string(120, 'b') / std::string(40, 'c');
+        const std::string digest = map_page_trace::hash("abc");
+        const auto box = long_path(root / "tiles" / "surfaces" / "d");
+        fs::create_directories(box);
+        std::ofstream(box / (digest + ".json"), std::ios::binary) << "abc";
+        const auto utf8 = root.u8string();
+        REQUIRE(utf8.size() > 260);
+        const surface_folder_source source(std::string(utf8.begin(), utf8.end()));
+        CHECK(std::holds_alternative<std::vector<std::byte>>(source.read(surface_file_kind::directory, digest)));
     }
 
 } // TEST_SUITE

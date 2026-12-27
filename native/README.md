@@ -3257,20 +3257,33 @@ python3 native/scripts/compare-tile-rows.py /tmp/rows
 
 The private world data reader opens directory, index and patch files by their lowercase SHA-256
 names. It checks the opened file's length, end of stream and raw byte digest before using the bytes.
-The folder source accepts UTF-8 roots and refuses links under the root. The memory source uses the
-same snapshot checks.
+The folder source resolves its UTF-8 root at construction, using the current working directory and
+normalizing relative segments before it follows links. A folder, pipe or device at the payload path
+is a corrupt store. The reader refuses pipes without waiting for a writer. On Windows ordinary roots
+are normalized before joining the digest path, which is given the `\\?\`
+prefix for deep roots. An already extended root is kept verbatim. A file where an ancestor folder is
+expected reports a missing payload. An unresolvable root reports `Corrupt` on read. C# expands
+existing Windows 8.3 names when it opens the map, while the native source retains the alias.
+The memory source uses the same snapshot checks.
 
 The directory and index decoders use the shared JSON reader in strict mode with a depth limit of
 16. They check the closed tree before reading typed fields. Directory entries and patch metadata
 retain their stored order. Index entries must be in patch-key order. The sparse manifest index
 treats a covering unread page as unloaded. The lookup visits pages in managed traversal order
-and charges metadata checks before testing node bounds.
+and charges metadata checks before testing node bounds. For an input of N bytes, the supported 64-bit
+Release builds request at most `(45 + 24 + 16 + 3)N + 16 KiB` of live decoder heap. The terms cover
+JSON parsing, simultaneous child-vector blocks, duplicate names and path growth. The later typed
+rows and uniqueness checks fit within 40N plus the same fixed space. The root reserves its child
+slots once to avoid growing a large flat list.
 Manifest overlap detection uses a reverse sweep of compressed X intervals. It finds the earliest
 overlapping page in the managed manifest order, then scans its successors once for the second page.
 
 The Release `worlddata.MapPages` and managed `MapPageTests` suites compare grouped SHA-256
-traces over the same generated inputs. `pages-recipes.tsv` defines the page edits and boundary
-cases. `pages.tsv` and `page-questions.tsv` include a sample answer per group.
+traces over the same generated inputs. `pages-recipes.tsv` covers 117 directed recipes over 2,074
+inputs. Two seeded groups cover 10,000 valid directory pages and 10,000 valid index pages. Ten other
+groups cover 80,000 directory pages and 20,000 index pages, with one to three edits to each input. `pages.tsv` and `page-questions.tsv` include a sample
+answer per group. `page-killer.tsv` holds the two manifests that drive the managed sort into heap sort. With `KE_MAP_PAGES_ROWS` set to an existing directory both
+drivers write the rows of the seeded pages there.
 With `KE_MAP_PAGES_OUTPUT` set to an existing directory, the tests write the traces there for
 comparison or an intentional fixture refresh.
 
@@ -3341,7 +3354,7 @@ value, so no tree of the file is built. The text behind it is already checked fo
 UTF-8 and member names that differ only in case, and it outlives the block, so a block may keep
 views into it.
 
-- A reader refuses through `surface_detail::reject_surface` with C#'s reason and identifiers. When
+- A reader refuses through `reject` with C#'s reason and identifiers. When
   C# reports no field path of its own, the path is `$.` and the member's name.
 - C# converters compare member names exactly, after their escapes are read.
 - A JSON null reaches a reader only where the schema allows it, which is `foliage`.
@@ -3434,14 +3447,35 @@ Both the patch digest and one-record envelope digest use the managed `kemap/surf
 Decoder arena allocations have a limit of 128 times the input bytes plus 8 KiB. The JSON tree
 and Base64 scratch are temporary. Managed malformed-JSON coordinates are absent from native refusals
 because the shared JSON reader reports a parse result without coordinates.
-A failed allocation, in the arena or in the JSON tree, returns the native out-of-memory reason.
-The writer checks its final byte count. The managed codec can report an earlier count from a flush checkpoint.
+For an input of N bytes, the patch decoder requests at most `(45 + 128 + 3 + 32 + 3 + 5)N + 16 KiB`
+of live heap on supported 64-bit Release builds. The terms cover JSON parsing, arena blocks,
+record IDs, findings, Base64 scratch and diagnostics. Both decoder bounds exclude caller storage
+and allocator bookkeeping. The 45N JSON term covers up to 20N for simultaneous yyjson value
+buffers, 22N for saved text faults and 3N for the input copy. The tests hold the bounds against
+dense inputs and fail each allocation in turn on valid, damaged and folder-backed reads.
+The writer checks its size where the managed codec does: after each record, after every 64 entries of
+a record list and at the end of that list. Capacity also wins when the bytes already written exceed
+the limit as a writer refusal unwinds. Numeric properties are validated before their names are
+emitted. Allocation failure stays out-of-memory. The byte count depends on when the writer empties
+its buffer, so the traces compare the reason and omit that count.
+A prism outside the binary32 range fails during encoding. C++ reports `ValueNonfinite` and
+the managed writer throws an untyped `ArgumentException`.
 
 The patch traces compare encoded bytes, patch and record digests, refusal identifiers and finding order.
 `patch-inputs.tsv` contains directed input payloads. `patch-cases.tsv` contains their expected replies,
 including the count and size boundaries generated by the test drivers.
-`patch-groups.tsv` pins the seed, case count and digest for each group. The generated cases include
-every patch rectangle size, all nine record kinds and ten classes of input mutations.
+`patch-groups.tsv` pins the seed, case count and digest for each group. Both sides make the seeded cases
+with the same integer generator. The valid corpus covers all nine record kinds, corner and edge
+entries, and small pools of shuffled IDs, surfaces, slots and addresses, so that each sort key of the
+encoder decides between entries. A damaged patch is such a patch with one to three damages, to its JSON
+members and elements or to its bytes.
+
+A case count says how many patches one seeded rule ran over, not how many checks differ. `dimensions`
+is one rule over 4,096 sizes, `rich` one generator over 12,000 patches, `members` ten kinds of member
+damage over 25,000 patches. Four byte-damage groups cover 10,000 patches each, and `bytes-cut`
+covers 200 seeded truncations.
+With `KE_MAP_PATCH_OUTPUT` set to an existing directory both drivers also write the rows of each group
+there, for a text diff.
 Set `KE_MAP_PATCH_UPDATE` to the fixture directory and run the managed `MapPatchTraceTests` to refresh.
 Then copy the refreshed fixtures with a managed build, reconfigure the CMake build and run
 `worlddata.MapPatch` and `MapPatchTraceTests` without the update setting.
@@ -3527,7 +3561,9 @@ colon. A raw U+2028 or U+2029 in a single-line comment is invalid. Both are allo
 and block comments. The token reader also gives the text of `true`, `false` and `null`, and `position()`
 is the byte offset where it stands. After a refusal that is the offset at which System.Text.Json reports
 the fault. yyjson takes its memory from `operator new`, so a failed allocation throws `std::bad_alloc`
-and never looks like bad JSON. The writer counts its bytes in `bytes_written()` and has no limit of its own. Nodes and their text views borrow the document during the read callback.
+and never looks like bad JSON. The writer counts its bytes in `bytes_written()` and has no limit
+of its own.
+Nodes and their text views borrow the document during the read callback.
 Number nodes preserve their original tokens. Within that callback, fast_float rounds complete
 JSON numbers directly to the requested IEEE width on every RID, including signed zero,
 subnormals and signed infinity. Malformed tokens and valid numeric prefixes followed by extra

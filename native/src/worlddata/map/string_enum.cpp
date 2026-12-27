@@ -1,8 +1,8 @@
 #include "string_enum.hpp"
 
+#include "map_text.hpp"
 #include "member_name.hpp"
-#include "surface_pages.hpp"
-#include "surface_refusal_error.hpp"
+#include "refusal_error.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -19,7 +19,7 @@ std::string_view trim_start(std::string_view text) {
         std::size_t size = 1;
         while (size < text.size() && continuation(text[size]))
             ++size;
-        if (!surface_detail::whitespace(text.substr(0, size)))
+        if (!blank(text.substr(0, size)))
             break;
         text.remove_prefix(size);
     }
@@ -31,7 +31,7 @@ std::string_view trim_end(std::string_view text) {
         auto start = text.size() - 1;
         while (start > 0 && continuation(text[start]))
             --start;
-        if (!surface_detail::whitespace(text.substr(start)))
+        if (!blank(text.substr(start)))
             break;
         text = text.substr(0, start);
     }
@@ -87,7 +87,7 @@ std::optional<std::int64_t> read_string_enum(const json_value& value, const enum
         // C# cannot read a lone surrogate at all, which is no refusal of the enum's member.
         const auto decoded = value.string().decoded();
         if (!decoded)
-            surface_detail::reject_surface(refusal(refusal_reason::schema_malformed));
+            reject(refusal(refusal_reason::schema_malformed));
         const auto text = trim_end(trim_start(*decoded));
         if (text.empty())
             return std::nullopt;

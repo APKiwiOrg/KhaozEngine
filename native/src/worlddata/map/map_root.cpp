@@ -34,10 +34,9 @@ void check_syntax(std::string_view text) {
     } catch (const json::read_error&) {
         const auto before = text.substr(0, reader.position());
         const auto line_start = before.rfind('\n') + 1;
-        surface_detail::reject_surface(
-            refusal(reason::schema_malformed)
-                .line_number(std::ranges::count(before, '\n'))
-                .byte_position_in_line(static_cast<std::int64_t>(before.size() - line_start)));
+        reject(refusal(reason::schema_malformed)
+                   .line_number(std::ranges::count(before, '\n'))
+                   .byte_position_in_line(static_cast<std::int64_t>(before.size() - line_start)));
     }
 }
 
@@ -47,16 +46,15 @@ std::int32_t read_version(const json_value& root) {
     const auto refused = [](reason code) { return refusal(code).field_path("$.formatVersion"); };
     if (!number || *number < std::numeric_limits<std::int32_t>::min() ||
         *number > std::numeric_limits<std::int32_t>::max())
-        surface_detail::reject_surface(refused(reason::schema_member_missing));
+        reject(refused(reason::schema_member_missing));
     const auto version = static_cast<std::int32_t>(*number);
     if (version > current_version)
-        surface_detail::reject_surface(refused(reason::document_version_unsupported)
-                                           .actual_version(version)
-                                           .supported_versions({current_version}));
+        reject(refused(reason::document_version_unsupported)
+                   .actual_version(version)
+                   .supported_versions({current_version}));
     // The migrations are C#'s, so an older map is refused with the step that is missing here.
     if (version < current_version)
-        surface_detail::reject_surface(
-            refused(reason::document_migration_missing).actual_version(version).target_version(version + 1));
+        reject(refused(reason::document_migration_missing).actual_version(version).target_version(version + 1));
     return version;
 }
 
@@ -124,7 +122,7 @@ struct root_reader {
         check_syntax(result->text_);
         const auto root = json_value::document(result->text_);
         if (root.kind() != json_kind::object)
-            surface_detail::reject_surface(refusal(reason::schema_object_required).field_path("$"));
+            reject(refusal(reason::schema_object_required).field_path("$"));
         require_unique_members(root);
         result->version_ = read_version(root);
         const bool manifest = options.form == root_form::manifest;
@@ -197,7 +195,7 @@ std::optional<json_value> map_root::member(std::string_view name) const {
 map_root_result read_map_root(std::string_view file, const root_options& options) noexcept {
     try {
         return root_reader::read(file, options);
-    } catch (const surface_detail::surface_refusal_error& failure) {
+    } catch (const refusal_error& failure) {
         return failure.detail;
     } catch (const json::read_error&) {
         return refusal(reason::schema_malformed);

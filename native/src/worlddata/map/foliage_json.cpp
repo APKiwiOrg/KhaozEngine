@@ -1,6 +1,6 @@
 #include "foliage_json.hpp"
 
-#include "member_name.hpp"
+#include "map_json.hpp"
 #include "typed_value.hpp"
 
 #include "../json/js_escape.hpp"
@@ -37,13 +37,13 @@ bool writes_plain(char ch) {
 location location::property(std::string_view name) const {
     auto result = *this;
     if (track_members)
-        append_property(result.path, name);
+        result.path = member_path(path, name);
     return result;
 }
 
 location location::item(std::string_view name, std::size_t position) const {
     auto result = property(name);
-    result.path.append("[").append(std::to_string(position)).append("]");
+    result.path = item_path(result.path, position);
     result.index = static_cast<std::int32_t>(position);
     return result;
 }
@@ -60,7 +60,7 @@ refusal location::error(reason code) const noexcept {
     return result;
 }
 
-void location::reject(reason code) const { surface_detail::reject_surface(error(code)); }
+void location::reject(reason code) const { khaoz::worlddata::map::reject(error(code)); }
 
 std::string_view text_view(const raw_text& raw, std::string& decoded) {
     if (raw.fault != json::text_fault::none)
@@ -82,11 +82,11 @@ std::size_t count_array(const json_value& value, std::string_view name, std::siz
     std::size_t count = 0;
     value.for_each_element([&](std::size_t, const json_value&) { ++count; });
     if (count > max)
-        surface_detail::reject_surface(at.property(name)
-                                           .error(reason::work_capacity_exceeded)
-                                           .budget(name)
-                                           .actual_count(static_cast<std::int64_t>(count))
-                                           .limit(static_cast<std::int64_t>(max)));
+        khaoz::worlddata::map::reject(at.property(name)
+                                          .error(reason::work_capacity_exceeded)
+                                          .budget(name)
+                                          .actual_count(static_cast<std::int64_t>(count))
+                                          .limit(static_cast<std::int64_t>(max)));
     return count;
 }
 
@@ -169,7 +169,7 @@ digest256 parse_digest(std::string_view text) {
         return -1;
     };
     const auto reject = [&] {
-        surface_detail::reject_surface(refusal(reason::digest_malformed).actual_hash(text).field_path("$.foliage"));
+        khaoz::worlddata::map::reject(refusal(reason::digest_malformed).actual_hash(text).field_path("$.foliage"));
     };
     digest256 result{};
     if (text.size() != result.size() * 2)
@@ -209,7 +209,7 @@ float values::finite(const json_value& value, const location& at) const {
     auto detail = at.error(reason::value_nonfinite);
     if (const auto actual = number(value))
         detail.actual_number(*actual);
-    surface_detail::reject_surface(detail);
+    khaoz::worlddata::map::reject(detail);
 }
 
 std::int64_t values::integer_in(const json_value& value, const location& at, std::int64_t minimum,
@@ -223,7 +223,7 @@ std::int64_t values::integer_in(const json_value& value, const location& at, std
         detail.actual_integer(*actual);
     if (const auto real = number(value))
         detail.actual_number(*real);
-    surface_detail::reject_surface(detail);
+    khaoz::worlddata::map::reject(detail);
 }
 
 std::int32_t values::integer(const json_value& value, const location& at) const {
@@ -244,7 +244,7 @@ bool values::boolean(const json_value& value, const location& at) {
 void values::version(const json_value& value, const location& at) const {
     const auto actual = integer(value, at);
     if (actual != 1)
-        surface_detail::reject_surface(
+        khaoz::worlddata::map::reject(
             at.error(reason::schema_payload_version_unsupported).actual_version(actual).supported_versions({1}));
 }
 

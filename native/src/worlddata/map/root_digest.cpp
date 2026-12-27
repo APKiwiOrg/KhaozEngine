@@ -1,5 +1,6 @@
 #include "root_digest.hpp"
 
+#include "map_text.hpp"
 #include "member_name.hpp"
 #include "root_table.hpp"
 
@@ -90,7 +91,7 @@ std::optional<std::vector<patch_digest>> patches_of(const digest_source& source,
         if (const auto* const failed = std::get_if<refusal>(&digest)) {
             // Running out of memory is no property of the value.
             if (failed->reason == refusal_reason::out_of_memory)
-                surface_detail::reject_surface(*failed);
+                reject(*failed);
             return std::nullopt;
         }
         result.push_back({key, std::get<digest256>(digest)});
@@ -112,7 +113,7 @@ bool write_surfaces(const digest_source& source, form_writer& out, value_reading
         const auto first = id_of(*left);
         const auto second = id_of(*right);
         const auto before = [](const auto& one, const auto& other) {
-            return other && (!one || surface_detail::ordinal_less{}(*one, *other));
+            return other && (!one || ordinal_less{}(*one, *other));
         };
         return before(first, second) || (!before(second, first) && left < right);
     });
@@ -172,7 +173,7 @@ bool write_assets(const std::optional<json_value>& assets, std::size_t list_valu
     // Equal ids keep the order of the file.
     std::ranges::sort(sorted, [](const asset_row& left, const asset_row& right) {
         const auto before = [](const auto& one, const auto& other) {
-            return other && (!one || surface_detail::ordinal_less{}(*one, *other));
+            return other && (!one || ordinal_less{}(*one, *other));
         };
         return before(left.id, right.id) || (!before(right.id, left.id) && left.at < right.at);
     });

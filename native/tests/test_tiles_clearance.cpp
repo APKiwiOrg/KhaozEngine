@@ -366,6 +366,12 @@ struct live_rows {
     }
 };
 
+template <class Value> Value& writable(std::optional<Value>& held) {
+    if (!held)
+        throw std::runtime_error("The source has no value here");
+    return *held;
+}
+
 live_rows two_objects() {
     live_rows rows;
     rows.settings.rules.emplace().emplace_back(
@@ -379,14 +385,8 @@ live_rows two_objects() {
             rows.body.objects.emplace_back().emplace(object_on("", static_cast<std::int64_t>(name.size()), 3));
         object.archetype_id = u"key of " + name;
     }
-    rows.body.objects.back()->x = 65;
+    writable(rows.body.objects.back()).x = 65;
     return rows;
-}
-
-template <class Value> Value& writable(std::optional<Value>& held) {
-    if (!held)
-        throw std::runtime_error("The source has no value here");
-    return *held;
 }
 
 void overwrite(nullable_manifest_text& text) { std::ranges::fill(std::get<std::u16string>(writable(text)), u'#'); }

@@ -101,6 +101,13 @@ template <class Change> product_input changed(Change change) {
     return world;
 }
 
+inline void move_first_object(region_draft& draft, std::int32_t x) {
+    auto& first = draft.objects.front();
+    if (!first)
+        throw tiles::invalid_manifest_row{};
+    first->x = x;
+}
+
 /// The worlds without foliage.
 [[nodiscard]] inline std::vector<request_world> bare_worlds() {
     using namespace tiles::tile_channel;
@@ -108,7 +115,7 @@ template <class Change> product_input changed(Change change) {
     const auto move_by_hand = [](worlddata::document& owner) {
         auto& body = owner.draft<tiles::region_block>(body_of(far_east), worlddata::change_cause::edit);
         auto changed = copy_region(body);
-        changed.objects.front()->x = 10;
+        move_first_object(changed, 10);
         body = store_region(std::move(changed));
     };
     const auto two_bad = [](product_input& world) {
@@ -191,7 +198,7 @@ template <class Change> product_input changed(Change change) {
                           auto& body = owner.draft<tiles::region_block>(body_of(home), worlddata::change_cause::edit);
                           auto changed = copy_region(body);
                           changed.coord = far_east;
-                          changed.objects.front()->x = far_east.rx * 64 + 10;
+                          move_first_object(changed, far_east.rx * 64 + 10);
                           body = store_region(std::move(changed));
                       }});
     worlds.push_back({"an unloaded region without its entry",

@@ -167,9 +167,6 @@ internal sealed class TileLiveImage
         }
         return true;
     }
-
-    internal static bool SameBits(float? a, float? b) => a.HasValue == b.HasValue &&
-        BitConverter.SingleToUInt32Bits(a.GetValueOrDefault()) == BitConverter.SingleToUInt32Bits(b.GetValueOrDefault());
 }
 
 public sealed partial class TileWorldDocument

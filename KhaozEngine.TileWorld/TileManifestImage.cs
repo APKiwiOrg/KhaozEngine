@@ -1,6 +1,6 @@
 using System;
 using System.Linq;
-using static KhaozEngine.TileWorld.TileLiveImage;
+using static KhaozEngine.TileWorld.TileValueEquality;
 
 namespace KhaozEngine.TileWorld;
 
@@ -32,7 +32,7 @@ internal sealed class TileManifestImage
         var m = Frozen.Manifest;
         if (m.Id != doc.Id || m.DisplayName != doc.DisplayName || !SameBits(m.TileSize, doc.TileSize) ||
             !SameBits(m.PlaneHeight, doc.PlaneHeight) || m.PlaneCount != doc.PlaneCount ||
-            m.NextObjectId != doc.NextObjectId || !TileRegionImage.SameTags(m.CatalogPaths, doc.CatalogPaths) ||
+            m.NextObjectId != doc.NextObjectId || !SameTags(m.CatalogPaths, doc.CatalogPaths) ||
             m.Regions.Count != doc.UnloadedRegionHashes.Count) return false;
         int index = 0;
         foreach (var (coord, hash) in doc.UnloadedRegionHashes)
@@ -58,8 +58,8 @@ internal sealed class TileManifestImage
             var x = a.Rules[i];
             var y = b.Rules[i];
             if (x.Name != y.Name || !SameBits(x.Tolerance, y.Tolerance) ||
-                !TileRegionImage.SameTags(x.SubjectTags, y.SubjectTags) ||
-                !TileRegionImage.SameTags(x.ObstacleTags, y.ObstacleTags)) return false;
+                !SameTags(x.SubjectTags, y.SubjectTags) ||
+                !SameTags(x.ObstacleTags, y.ObstacleTags)) return false;
         }
         return true;
     }

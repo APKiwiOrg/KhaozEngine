@@ -51,7 +51,7 @@ public sealed class TileWorldSource
         {
             var row = rows[i++];
             if (row.Name != marker.Name || row.X != marker.X || row.Z != marker.Z || row.Plane != marker.Plane ||
-                !TileRegionImage.SameTags(row.Tags, marker.Tags)) return false;
+                !TileValueEquality.SameTags(row.Tags, marker.Tags)) return false;
         }
         return true;
     }
@@ -251,7 +251,7 @@ public sealed class TileWorldSource
         {
             var old = _markers[name];
             if (!refreshed.TryGetValue(name, out var next) || old.Coord != next.Coord ||
-                !TileRegionImage.SameTags(old.Tags, next.Tags)) return false;
+                !TileValueEquality.SameTags(old.Tags, next.Tags)) return false;
         }
         return true;
     }

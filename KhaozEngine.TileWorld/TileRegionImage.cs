@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace KhaozEngine.TileWorld;
 
@@ -111,7 +110,7 @@ internal sealed class TileRegionImage
                 var a = old.Objects[i];
                 var b = region.Objects[i];
                 if (a.Id != b.Id || a.ArchetypeId != b.ArchetypeId || a.X != b.X || a.Z != b.Z ||
-                    a.Plane != b.Plane || a.Rotation != b.Rotation || !SameTags(a.Tags, b.Tags)) return false;
+                    a.Plane != b.Plane || a.Rotation != b.Rotation || !TileValueEquality.SameTags(a.Tags, b.Tags)) return false;
             }
         }
         if (scope.Markers)
@@ -122,7 +121,7 @@ internal sealed class TileRegionImage
                 var a = old.Markers[i];
                 var b = region.Markers[i];
                 if (a.Name != b.Name || a.X != b.X || a.Z != b.Z || a.Plane != b.Plane ||
-                    !SameTags(a.Tags, b.Tags)) return false;
+                    !TileValueEquality.SameTags(a.Tags, b.Tags)) return false;
             }
         }
         return true;
@@ -143,14 +142,5 @@ internal sealed class TileRegionImage
         using var right = b.Read();
         // The buffer of the frozen side carries the mark, so nobody has written it since.
         return left.SameBuffer(right) || left.Values.SequenceEqual(right.Values);
-    }
-
-    internal static bool SameTags(IReadOnlyList<string>? a, IReadOnlyList<string>? b)
-    {
-        if (a is null || b is null) return a == b;
-        if (a.Count != b.Count) return false;
-        for (int i = 0; i < a.Count; i++)
-            if (a[i] != b[i]) return false;
-        return true;
     }
 }

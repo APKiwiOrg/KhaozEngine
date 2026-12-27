@@ -29,7 +29,8 @@ loaded, at one time of the document. Nothing changes it afterwards.
 
 - A question on the writing thread gets the newest version. It stays the same while the document is unchanged and the
   catalog selection has the same values. Otherwise the world is handed over as a new version that readers do not see.
-- Publishing shows a version. The shown version is one reference, so a reader gets one whole world or the next one.
+- Publishing shows a version. The shown version is one reference, so a reader gets one whole world or the next one. Take
+  the hold on the document's thread, because a later publication may end a version that nobody holds.
 - Versions that were never shown are dropped when native code refuses a publication as stale, when the outcome of a
   hand-over or a publication is unknown and when a catalog selection goes back to the shown one. The counterpart goes
   on from the shown version. If the native side then reports a version that the engine does not know, the counterpart
@@ -388,7 +389,7 @@ doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
   the same call can be tried again.
 
 The movement snapshot of `KhaozEngine.TileWorld.Physics` and the build snapshots of `KhaozEngine.TileWorld.Render3D`
-share the memory of a layer instead of copying it, and so does the [native copy](#what-a-publication-sends) of a document.
+share the memory of a layer instead of copying it, and so does the [native version](#what-a-hand-over-sends) of a document.
 Three objects keep that safe:
 
 | Object | Rule |

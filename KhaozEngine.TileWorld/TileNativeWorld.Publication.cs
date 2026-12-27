@@ -11,7 +11,7 @@ internal sealed unsafe partial class TileNativeWorld
     private volatile TileVersion? _shown;
     private bool _failAfterPublish;
 
-    /// <summary>The version visible to readers, sampled as one reference.</summary>
+    /// <summary>The version visible to readers, sampled as one reference. A hold on it is taken on the document's thread.</summary>
     internal TileVersion? Shown => _shown;
 
     /// <summary>Shows the current world with the catalog selection of the previously shown version.</summary>

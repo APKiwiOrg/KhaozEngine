@@ -93,7 +93,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - `Tags`, `WalkSurfaces` and `CollisionBoxes` of an archetype are nullable `TileList<T>`. `Materials` and `Archetypes`
     are read-only views, and a loader or `Merge` fills them.
   - The comparer, removal predicate or range source of a list cannot edit that list. A range source that throws adds
-    nothing. These lists have no `RemoveRange` and no `ForEach`.
+    nothing. A `TileList<T>` is no `List<T>` and has only part of its methods. Use LINQ, or `ToList()` where a `List<T>`
+    is needed.
   - Writing one tag or one catalog path takes longer, up to 0.15 us and 4 us. Reading costs the same, and `FindObject` is
     faster.
 - The internal native copy of a tile document takes over only what changed and shares the memory of the C# document. In a

@@ -183,7 +183,7 @@ bool decode_manifest_rows(std::string_view bytes, manifest& value) {
             }
         }
         refusal_detail error;
-        if (!in.done() || !index_manifest(m, {manifest_input_tag::trusted_live, {}, {}}, error) ||
+        if (!in.done() || !index_manifest(m, {manifest_input_tag::managed_rows, {}, {}}, error) ||
             marker_items.size() != markers)
             return false;
         value = std::move(m);

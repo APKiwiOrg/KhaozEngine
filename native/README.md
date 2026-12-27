@@ -3536,7 +3536,7 @@ ctest --test-dir "$build" -R '^worlddata\.MapWideNumbers$'
 ```
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
-format 1 reader and a trusted live publication against frozen control rows and a separately loaded
+format 1 reader and a publication of a live document against frozen control rows and a separately loaded
 managed world. It removes the reader's input copy before reconstructing a streaming source. Forced
 saves go to empty directories. Dirty-only saves start from separate copies so clean files and
 markers in unloaded regions can survive. The [fixture inventory](tests/fixtures/tiles/inventory.json)
@@ -5029,15 +5029,14 @@ record empty. Each step runs only when the ones before it pass:
 | `WrongFamily` | The version holds no tile world. | None |
 | `WrongLineage` | It belongs to another document. | None |
 | `IncompleteCoverage` | The publication has a gap, or a block contradicts its residents, their order, its unloaded regions or its stray objects. | The region with the gap, or the block. A gap of the whole publication has none. |
-| `IncompleteCoverage` | A Cover bit is set and the publication left the foliage settings out. | The foliage block |
 | `WrongCatalog` | No catalog is selected, or not the expected one. This holds for every mask, also for one without a catalog channel. | None |
 | `AbsentPlane` | The world has no such plane. | None |
 | `MissingTarget` | The region is unloaded or absent. | The requested region |
 | `ManagedOnlyInputs` | A Cover bit is set and a [setting](#what-refuses-a-batch) stops the whole batch. | The geometry or the foliage block |
 | `ManagedOnlyInputs` | A region that a requested channel reads is unreadable. | The first such region |
 
-The first row that applies gives the reason and the key. A world without its foliage settings and with the wrong catalog
-is `IncompleteCoverage`, and a bad layer comes before an unreadable region.
+The first row that applies gives the reason and the key, so a foliage layer that stops the batch comes before an
+unreadable region.
 
 An unreadable region has the reason `ManagedOnlyInputs`, because only the managed read may still answer there.
 A resident region is readable for a channel when all of these hold:
@@ -5045,11 +5044,9 @@ A resident region is readable for a channel when all of these hold:
 - It holds plane zero and the requested plane.
 - Each layer that the channel reads on the requested plane is absent or has at least 4,096 values. So are the heights
   of plane zero, if the channel reads heights.
-- No object slot is null, if the channel reads the objects of that region. Walk and Objects read those of the requested
-  region, and Reach those of every region it looks in.
 
-For a Cover bit, the planes of all foliage layers take the place of the requested one, all six tile layers of those
-planes count, and the objects are those of every region of the world.
+For a Cover bit, the planes of all foliage layers take the place of the requested one, and all six tile layers of those
+planes count.
 
 The region and generation reads check this before any build, for every region that a requested channel depends on.
 If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
@@ -5507,7 +5504,7 @@ order, and the first that applies wins:
 | Reason | Refused when | Key |
 | --- | --- | --- |
 | `WrongFamily`, `WrongLineage` | As for a region | None |
-| `IncompleteCoverage` | As for a region. Missing foliage settings do not matter here. | The region or the block |
+| `IncompleteCoverage` | As for a region | The region or the block |
 | `WrongCatalog` | As for a region | None |
 | `ManagedOnlyInputs` | The tile size is outside 0.001 to 1,000 metres. | The geometry block |
 | `ManagedOnlyInputs` | A region lacks a plane of the world, has a height layer with fewer than 4,096 values or a settings layer with any other number than 4,096, or stores a roof on a plane that the world lacks. | The first such region |

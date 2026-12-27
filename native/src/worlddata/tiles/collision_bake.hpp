@@ -2,7 +2,7 @@
 
 #include "catalog.hpp"
 #include "product_read.hpp"
-#include "region.hpp"
+#include "region_things.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -74,7 +74,7 @@ struct tile_dimensions {
 /// The sizes of an archetype after a raw count of quarter turns. An odd count swaps them.
 [[nodiscard]] tile_dimensions rotated_dimensions(const catalog_archetype& archetype, std::int32_t rotation) noexcept;
 /// The tiles an object covers. Its anchor has the lowest x and z.
-[[nodiscard]] tile_rect footprint(const catalog_archetype& archetype, const region_object& object) noexcept;
+[[nodiscard]] tile_rect footprint(const catalog_archetype& archetype, const object_ref& object) noexcept;
 
 /// Whether the ground of a tile blocks. Its settings stay unread when it has no underlay.
 [[nodiscard]] bool ground_blocked(const region_block& body, std::int32_t plane, std::int32_t index,
@@ -82,7 +82,7 @@ struct tile_dimensions {
 /// Bakes the ground of a region on every plane of the canvas.
 void bake_region_ground(const product_view& view, region_coord region, flag_canvas& canvas, product_outcome& outcome);
 /// Adds the flags of one object, also outside the region that lists it.
-void apply_object(const catalog_data& catalog, const region_object& object, region_coord region, flag_canvas& canvas,
+void apply_object(const catalog_data& catalog, const object_ref& object, region_coord region, flag_canvas& canvas,
                   product_outcome& outcome);
 
 /// Bakes the ground of every resident region, then every object. Empty when a read fails.

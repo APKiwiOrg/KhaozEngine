@@ -30,7 +30,7 @@ khaoz_status check_request(const khaoz_tiles_placement_desc* desc) noexcept {
                : KHAOZ_ERROR_INVALID_ARGUMENT;
 }
 
-void add_object(khaoz_tiles_placement_row& row, const region_object& object) noexcept {
+void add_object(khaoz_tiles_placement_row& row, const object_ref& object) noexcept {
     row.object_id = object.id;
     row.anchor_tile = {object.x, object.z, object.plane};
     row.rotation = object.rotation;
@@ -70,7 +70,7 @@ struct placement_call {
         archetype.size_x = desc.size_x;
         archetype.size_z = desc.size_z;
         archetype.yaw_offset_degrees = desc.yaw_offset_degrees;
-        region_object object;
+        object_ref object;
         object.x = desc.anchor_tile.x;
         object.z = desc.anchor_tile.z;
         object.plane = desc.anchor_tile.plane;
@@ -86,15 +86,16 @@ struct placement_call {
         row.region = desc.region;
         row.object_slot = desc.object_slot;
         const auto view = product_view_of(snapshot, product_need::catalog);
-        const auto [object, archetype] =
+        const auto [held, archetype] =
             find_attached(view, {desc.region.rx, desc.region.rz}, desc.object_slot, outcome);
-        if (!object)
+        if (!held)
             return row;
         row.has_object = 1;
-        add_object(row, *object);
+        const auto object = borrowed(held);
+        add_object(row, object);
         if (archetype) {
             row.roof = archetype->is_roof ? 1 : 0;
-            add_pose(row, pose({*archetype, *object}, outcome));
+            add_pose(row, pose({*archetype, object}, outcome));
         }
         return row;
     }

@@ -96,6 +96,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   proceed to publication or a later refusal.
 - `MapScene3DSink.Release` touches only the references of the released handle. Removing a large map window walked
   every reference of the scene for each of its handles, which could stop one update for seconds.
+- Support and space membership queries on a turned surface test one cell exactly instead of nine when the point lies
+  clear of its edges, with the same answers and refusals. Plant generation on such surfaces is faster.
 - Scoped water compilation reuses complete native patch queries and resolved inputs across cells while retaining each cell's own witness.
   A map can now fit `MaxPatchScopes`, `MaxPreparedFaces` or `MaxSourceUtf8Bytes` and continue to completion or reach a
   later refusal.

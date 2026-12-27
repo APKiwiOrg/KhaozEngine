@@ -2086,6 +2086,68 @@ COMBINED_SCENE_CASES = {
     COMBINED_SCENE_CLASS + f'TheVillageMatchesManagedAsItsCameraMoves(route: "{route}")'
     for route in ("temporal", "msaa")
 }
+
+def rows(method, *arguments):
+    return {f"KhaozEngine.Tests.{method}({row})" for row in arguments}
+
+
+# What holds the paired rows up: the contracts of the renderer, its choice and the comparison itself.
+RENDERER_CONTRACT_CASES = (
+    rows("Gpu.NativeRendererConstructionTests.AColdMippedLoadRefusesBeforeCreatingAnythingAndCanRetry",
+         *(f'kind: "{kind}", attempted: "Scene3D.{call}"' for kind, call in (
+             ("splat", "LoadSplatMaterial"), ("texture", "LoadTexture"), ("tile", "LoadTileGroundMaterial"))))
+    | rows("Gpu.NativeRendererConstructionTests.NativeConstructionCreatesOnlyHostResources", "preview: False", "preview: True")
+    | rows("Gpu.NativeRendererConstructionTests.NativeSceneLoadsDrawsAndUnloadsWithOnlyRetirementObjects", "extent: 48")
+    | rows("Gpu.NativeRendererCoverageTests.CoverageRefusesBeforeTheUncoveredHostDraws", "tileWorld: False", "tileWorld: True")
+    | rows("Gpu.NativeRendererSettingsTests.SettingsProduceDistinctManagedSignals",
+           *(f'signal: "debug view", view: {view}' for view in ("Disocclusion", "History", "MotionVectors", "Reactive", "Shimmer")),
+           'signal: "detail", view: None', 'signal: "irradiance", view: None')
+    | rows("Gpu.PairedPixelComparisonTests.OneChangedPixelIsLocatedAndJudgedAgainstBothLimits",
+           "width: 333, height: 3, delta: 2, aboveBar: 0, passes: False",
+           "width: 500, height: 2, delta: 2, aboveBar: 0, passes: True",
+           "width: 500, height: 2, delta: 3, aboveBar: 1, passes: False")
+    | rows("Render3D.NativeRendererRefusalTests.AssetRefusalsKeepTheirStructuredIdentifiers",
+           *(f"reason: {reason}, expected: {name}, hasValues: {values}" for reason, name, values in (
+               (57, "AssetIncomplete", True), (58, "AssetSubmitted", False), (64, "AssetDescriptorSize", True),
+               (65, "AssetDescriptorVersion", True), (66, "AssetDescriptorField", True), (67, "AssetTokenStale", True),
+               (68, "AssetTokenKind", True), (69, "AssetInUse", True), (70, "AssetProgramRequired", False),
+               (71, "AssetProgramLayout", False), (72, "AssetGpuFailure", False), (73, "AssetHostAllocation", False),
+               (74, "AssetDuplicateCallerKey", False))))
+    | rows("Render3D.NativeRendererRefusalTests.MalformedEffectRowsKeepTheirPacketIdentifiers",
+           *(f"reason: {reason}, kind: {kind}" for reason, kind in ((80, 43), (81, 45), (82, 45), (83, 48))))
+    | rows("Render3D.NativeRendererRefusalTests.MapsRendererRefusalAndItsIdentifiers",
+           *(f"reason: {reason}, expected: {name}, descriptorValue: {value}" for reason, name, value in (
+               (17, "PacketMalformed", "null"), (31, "ResourceRetirement", "null"), (32, "DescriptorBackend", 77),
+               (46, "PacketMalformed", 77), (47, "PacketMalformed", 77), (52, "PacketMalformed", 77),
+               (53, "PacketMalformed", 77))))
+    | rows("Render3D.NativeRendererRefusalTests.RecordedDiagnosticsRefusalsKeepTheirStructuredIdentifiers",
+           "reason: 40, status: 1, expected: RecordedDiagnosticsKind, kind: 0, hasByteCounts: False",
+           "reason: 41, status: 6, expected: RecordedDiagnosticsCapacity, kind: 101, hasByteCounts: True",
+           "reason: 42, status: 1, expected: FrameNotRecorded, kind: 0, hasByteCounts: False")
+    | rows("Render3D.SceneRendererSelectionTests.ManagedSelectionRecordsAManagedFrame",
+           'environment: "MaNaGeD", option: null, defaultRenderer: Native',
+           'environment: "native", option: Managed, defaultRenderer: Native',
+           'environment: "unknown", option: null, defaultRenderer: Native',
+           "environment: null, option: null, defaultRenderer: Managed",
+           "environment: null, option: null, defaultRenderer: Native")
+    | rows("Render3D.SceneRendererSelectionTests.NativeDeviceUsesTheDefaultUnlessEnvironmentOverridesIt",
+           'environment: "MaNaGeD", expected: Managed', 'environment: "unknown", expected: Native',
+           "environment: null, expected: Native")
+    | rows("Render3D.SceneRendererSelectionTests.NativeSelectionRefusesAManagedProvider",
+           'environment: "NaTiVe", option: null', 'environment: "managed", option: Native')
+    | {"KhaozEngine.Tests." + name for name in (
+        "Gpu.NativeRendererGoldenFamilyTests.ReadOnlyComparisonUsesTheRequestedFamilyEvenDuringABake",
+        "Gpu.NativeRendererRosterTests.EveryGoldenSnapshot3DSceneHasANativeRow",
+        "Gpu.PairedPixelComparisonTests.EqualRgbaFramesHaveNoDifference",
+        "Gpu.PairedPixelComparisonTests.PacketMismatchIsReportedBeforeExaminingTheImages",
+        "Gpu.PairedPixelComparisonTests.PixelFailureWritesFullResolutionEvidence",
+        "Render3D.NativeFramePacketTests.WarmWriterAllocatesNoManagedBytes",
+        "Render3D.NativeRendererRefusalTests.ASkinThatLeavesItsPaletteNamesTheVertexAndTheMesh",
+        "Render3D.NativeRendererRefusalTests.EveryNativeAssetKindAndFieldHasAPublicName",
+        "Render3D.NativeRendererRefusalTests.GradeAtlasSizeRefusalKeepsItsPublicAssetKindAndIdentifiers",
+        "Render3D.NativeRendererRefusalTests.StatusOnlyRegistrationFailureHasNoProgramIdentity",
+        "Render3D.SceneRendererSelectionTests.NativeSelectionRefusesAGoldenWrite")}
+)
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
@@ -2094,13 +2156,15 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
                                   | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES | P9_RENDERER_CASES | COMBINED_SCENE_CASES | READBACK_FIXTURE_CASES
-                                  | REQUIRED["managed-gpu-render-programs"])
+                                  | RENDERER_CONTRACT_CASES | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
     "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",
 }
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
 REQUIRED["windows-vulkan-native-renderer"] = REQUIRED["vulkan-native-renderer"]
+# These suites run whatever carries the trait, so a case that ran without an entry could later vanish unseen.
+CLOSED_SUITES = {"metal-native-renderer", "vulkan-native-renderer", "windows-vulkan-native-renderer"}
 
 
 DRIVER_CTEST_PREFIXES = {
@@ -2438,6 +2502,9 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
     foreign = sorted(name for name in counts if part_of(name) != native_part) if native_part is not None else []
     if foreign:
         raise ValueError(f"Cases of another part in native renderer part {native_part}: {foreign}")
+    unlisted = sorted(counts.keys() - set(REQUIRED[suite])) if suite in CLOSED_SUITES else []
+    if unlisted:
+        raise ValueError(f"Cases that ran without an entry in {suite}: {unlisted}")
     if missing or failed or len(results) < len(required):
         raise ValueError(f"Missing or duplicated required cases: {missing}. Failed or skipped cases: {failed}")
     if trace_side:

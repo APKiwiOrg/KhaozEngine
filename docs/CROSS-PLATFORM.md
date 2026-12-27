@@ -1229,7 +1229,7 @@ twice, also after a refused ambient occlusion request with and without a refused
 mask a resolve stores without the visibility attachment, and refuse a split entry on a device limited to
 four color attachments. The allocation fixture checks that warm keyed frames reuse their storage, with
 and without ambient occlusion.
-The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
+The ordinary suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
 
 `NativeRendererCostDiagnosticTests` prints what a warm frame costs with each renderer on one C++ device: the
 CPU time of prepare and record, the native packet call repeated on a prepared frame, and the GPU time where the

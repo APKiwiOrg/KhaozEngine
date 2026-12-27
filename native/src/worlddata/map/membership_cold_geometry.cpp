@@ -65,7 +65,8 @@ exact_point authored_point(const map_effective_view& view, const membership_cold
 }
 
 exact_point surface_chain_point(const fp::FpScope& fp, const membership_bound_context& context,
-                                const membership_cold_chain& plan, const chain_vertex& vertex) {
+                                const membership_cold_chain& plan, std::span<const membership_cell_demand> cells,
+                                const chain_vertex& vertex) {
     const auto& chain = std::get<boundary_chain>(plan.source->value);
     const auto key = *chain.source_patch;
     if (vertex.height_units || vertex.vertex.surface_id != key.surface_id)
@@ -92,7 +93,7 @@ exact_point surface_chain_point(const fp::FpScope& fp, const membership_bound_co
             broken_sequence(plan);
         found = v.exact;
     };
-    for (const auto cell : plan.cells) {
+    for (const auto cell : cells) {
         const auto local = patch_coordinates(geometry.patch(), cell.slot);
         for (const auto offset : {patch_cell{0, 0}, patch_cell{1, 0}, patch_cell{0, 1}, patch_cell{1, 1}}) {
             ground_vertex corner;
@@ -218,15 +219,17 @@ int cold_bound_direction(const fp::FpScope& fp, const membership_bound_context& 
 }
 
 exact_value cold_chain_height(const fp::FpScope& fp, const membership_bound_context& context,
-                              const membership_cold_chain& plan, exact_xz point) {
-    for (const auto cell : plan.cells)
+                              const membership_cold_plan& planned, std::size_t index, exact_xz point) {
+    const auto& plan = planned.chains[index];
+    const auto cells = std::span{planned.chain_cells}.subspan(plan.first_cell, plan.cell_count);
+    for (const auto cell : cells)
         if (context.physical(cell) == nullptr)
             throw unprepared_membership(context.view(), cell, "Faces");
     const auto& chain = std::get<boundary_chain>(plan.source->value);
     if ((chain.kind == chain_kind::surface_edge) != chain.source_patch.has_value())
         unresolved(plan, true);
     const auto height = [&](const auto& vertex) {
-        return chain.source_patch ? surface_chain_point(fp, context, plan, vertex)
+        return chain.source_patch ? surface_chain_point(fp, context, plan, cells, vertex)
                                   : authored_point(context.view(), plan, vertex);
     };
     const auto a = height(plan.ends.front()), b = height(plan.ends.back());

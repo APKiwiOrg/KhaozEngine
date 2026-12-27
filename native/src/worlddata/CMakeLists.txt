@@ -707,7 +707,7 @@ if(BUILD_TESTING)
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
-    khaoz_add_doctest(worlddata.MapSpaceAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSpaceAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)
 
     add_executable(khaoz_native_terrain_chunk_tests

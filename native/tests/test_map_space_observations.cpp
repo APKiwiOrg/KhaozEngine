@@ -259,7 +259,7 @@ std::string support_text(const map::support_outcome& outcome) {
 TEST_SUITE("map_support") {
 
     TEST_CASE("cold membership columns and support match C#") {
-        constexpr int seeds = 32;
+        constexpr int cold_seeds = 32;
         std::ifstream scopes("fixtures/map/space-cold-scopes.tsv", std::ios::binary);
         REQUIRE(scopes.is_open());
         std::string header;
@@ -304,10 +304,11 @@ TEST_SUITE("map_support") {
                                           "null-instance",
                                           "outside-scope"};
         const khaoz::fp::FpScope fp;
-        for (int scenario = 0; scenario < seeds + static_cast<int>(extra_faults.size()); ++scenario) {
-            const auto seed = scenario < seeds ? scenario : extra_seeds[static_cast<std::size_t>(scenario - seeds)];
+        for (int scenario = 0; scenario < cold_seeds + static_cast<int>(extra_faults.size()); ++scenario) {
+            const auto seed =
+                scenario < cold_seeds ? scenario : extra_seeds[static_cast<std::size_t>(scenario - cold_seeds)];
             const std::string_view fault =
-                scenario < seeds ? "" : extra_faults[static_cast<std::size_t>(scenario - seeds)];
+                scenario < cold_seeds ? "" : extra_faults[static_cast<std::size_t>(scenario - cold_seeds)];
             map_space_tests::prepared_fixture fixture(seed, fault);
             const auto fields = load_scope(scopes);
             REQUIRE(number<int>(fields[0]) == scenario);
@@ -337,7 +338,7 @@ TEST_SUITE("map_support") {
                 group.add(words.digest());
                 if (details.is_open())
                     details << row << '\n';
-                if (scenario < 3 || scenario >= seeds)
+                if (scenario < 3 || scenario >= cold_seeds)
                     rows.push_back(std::move(row));
             };
             map::exact_value height;
@@ -395,7 +396,7 @@ TEST_SUITE("map_support") {
                          : "crossed:" + cold_text(other.observation, false));
             }
         }
-        groups.push_back(group.row("cold-support", seeds + static_cast<int>(extra_faults.size())));
+        groups.push_back(group.row("cold-support", cold_seeds + static_cast<int>(extra_faults.size())));
         compare("space-cold-cases.tsv", rows);
         compare("space-cold-groups.tsv", groups);
     }

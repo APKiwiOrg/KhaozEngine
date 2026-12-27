@@ -85,10 +85,9 @@ class cold_kernel_input {
     std::optional<membership_part> portal(std::size_t index) {
         const auto& source = plan_.portals[index];
         const auto& record = std::get<cave_portal>(source.record->value);
-        const auto lower = cold_chain_height(fp_, context_, plan_.chains[source.lower], point_);
-        const auto upper = source.upper
-                               ? std::optional{cold_chain_height(fp_, context_, plan_.chains[*source.upper], point_)}
-                               : std::nullopt;
+        const auto lower = cold_chain_height(fp_, context_, plan_, source.lower, point_);
+        const auto upper =
+            source.upper ? std::optional{cold_chain_height(fp_, context_, plan_, *source.upper, point_)} : std::nullopt;
         if (y_ && (*y_ < lower || (upper && *upper <= *y_)))
             return std::nullopt;
         const auto space = space_for(input_, record.to_space);
@@ -524,7 +523,9 @@ membership_cold_result query_cold_membership(const membership_cold_view& input, 
             throw capacity;
         if (!input.prisms().empty() && incomplete)
             throw missing;
-        auto plan = cold_value(plan_cold_membership(fp, input, horizontal(query_point), extra, shared));
+        membership_cold_plan plan;
+        if (const auto failure = plan_cold_membership(fp, input, horizontal(query_point), extra, shared, plan))
+            throw *failure;
         const auto remaining = static_cast<std::size_t>(budgets.inspected_faces) - input.prism_vertices();
         if (shared == nullptr) {
             const auto max_patches = budgets.refinement

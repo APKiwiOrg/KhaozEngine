@@ -152,7 +152,7 @@ chain_result demand_chain(const fp::FpScope& fp, const map_effective_view& view,
         if (!on_segment(fp, point, std::get<exact_xz>(first), end) || (end == point && i + 1 < chain.vertices.size()))
             continue;
         const auto segment = chain.vertices.subspan(i - 1, 2);
-        membership_cold_chain prepared{ref, row, segment, {}};
+        membership_cold_chain prepared{ref, row, segment, out.chain_cells.size(), 0};
         const auto demand_result = membership_chain_cells(view, chain, segment);
         if (const auto* error = std::get_if<membership_prepare_failure>(&demand_result)) {
             if (error->status == membership_prepare_status::not_representable)
@@ -182,13 +182,14 @@ chain_result demand_chain(const fp::FpScope& fp, const map_effective_view& view,
                     const auto slot =
                         static_cast<std::int32_t>(z * 64 + static_cast<std::size_t>(std::countr_zero(bits)));
                     const membership_cell_demand cell{*demand.read, slot};
-                    prepared.cells.push_back(cell);
+                    out.chain_cells.push_back(cell);
                     out.demands.push_back({cell, {}});
                     bits &= bits - 1;
                 }
             }
         }
-        out.chains.push_back(std::move(prepared));
+        prepared.cell_count = out.chain_cells.size() - prepared.first_cell;
+        out.chains.push_back(prepared);
         return out.chains.size() - 1;
     }
     return bad_span(*row, chain.source_patch.value_or(ref.anchor));
@@ -245,12 +246,22 @@ membership_incidence cold_portal_incident(const fp::FpScope& fp, const map_effec
     return false;
 }
 
-membership_cold_plan_result plan_cold_membership(const fp::FpScope& fp, const membership_cold_view& input,
-                                                 exact_xz point, std::span<const membership_bound_request> extra,
-                                                 const membership_bound_context* shared) {
+std::optional<membership_cold_failure> plan_cold_membership(const fp::FpScope& fp, const membership_cold_view& input,
+                                                            exact_xz point,
+                                                            std::span<const membership_bound_request> extra,
+                                                            const membership_bound_context* shared,
+                                                            membership_cold_plan& result) {
     const auto& view = input.indexed();
-    membership_cold_plan result;
-    result.validated.resize(view.reads.size());
+    result.candidates.clear();
+    result.portals.clear();
+    result.chains.clear();
+    result.chain_cells.clear();
+    result.demands.clear();
+    result.incident.clear();
+    result.validated.clear();
+    // A shared context has checked its patches already.
+    if (shared == nullptr)
+        result.validated.resize(view.reads.size());
     for (const auto* row : input.footprints()) {
         const auto& footprint = std::get<space_footprint>(row->value);
         const auto cell = footprint_cell(view, footprint, point);
@@ -284,16 +295,15 @@ membership_cold_plan_result plan_cold_membership(const fp::FpScope& fp, const me
         }
         result.candidates.push_back(candidate);
     }
-    std::vector<const topology_record*> incident;
     for (const auto* row : input.portals()) {
         const auto& portal = std::get<cave_portal>(row->value);
         auto has = cold_portal_incident(fp, view, portal, point);
         if (const auto* failure = std::get_if<membership_cold_failure>(&has))
             return *failure;
         if (std::get<bool>(has))
-            incident.push_back(row);
+            result.incident.push_back(row);
     }
-    for (const auto* row : incident) {
+    for (const auto* row : result.incident) {
         const auto& portal = std::get<cave_portal>(row->value);
         if (portal_uses_prism(portal, input.prisms()))
             continue;
@@ -330,7 +340,7 @@ membership_cold_plan_result plan_cold_membership(const fp::FpScope& fp, const me
         result.demands.push_back({{read, slot}, {}});
     }
     result.demands.insert(result.demands.end(), extra.begin(), extra.end());
-    return result;
+    return std::nullopt;
 }
 
 } // namespace khaoz::worlddata::map

@@ -10,7 +10,7 @@ namespace khaoz::worlddata::map {
 [[nodiscard]] int cold_bound_direction(const fp::FpScope& fp, const membership_bound_context& context,
                                        const membership_context_bound& bound, exact_xz point);
 [[nodiscard]] exact_value cold_chain_height(const fp::FpScope& fp, const membership_bound_context& context,
-                                            const membership_cold_chain& plan, exact_xz point);
+                                            const membership_cold_plan& plan, std::size_t chain, exact_xz point);
 [[nodiscard]] membership_frame_point cold_presentation(const fp::FpScope& fp, const space_scope& scope,
                                                        exact_point exact) noexcept;
 

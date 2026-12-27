@@ -51,7 +51,8 @@ struct membership_cold_chain {
     record_ref reference;
     const topology_record* source;
     std::span<const chain_vertex> ends;
-    std::vector<membership_cell_demand> cells;
+    std::size_t first_cell = 0;
+    std::size_t cell_count = 0;
 };
 
 struct membership_cold_portal {
@@ -60,26 +61,28 @@ struct membership_cold_portal {
     std::optional<std::size_t> upper;
 };
 
+/// One point's plan. A worker keeps one and plans into it again and again.
 struct membership_cold_plan {
     membership_patch_validation validated;
     std::vector<membership_cold_candidate> candidates;
     std::vector<membership_cold_portal> portals;
     std::vector<membership_cold_chain> chains;
+    std::vector<membership_cell_demand> chain_cells;
     std::vector<membership_bound_request> demands;
+    std::vector<const topology_record*> incident;
 };
 
 using membership_vertex_result = std::variant<exact_xz, membership_cold_failure>;
-using membership_cold_plan_result = std::variant<membership_cold_plan, membership_cold_failure>;
 using membership_incidence = std::variant<bool, membership_cold_failure>;
 
 [[nodiscard]] membership_vertex_result cold_vertex(const map_effective_view& view,
                                                    const lattice_vertex& vertex) noexcept;
 [[nodiscard]] membership_incidence cold_portal_incident(const fp::FpScope& fp, const map_effective_view& view,
                                                         const cave_portal& portal, exact_xz point) noexcept;
-[[nodiscard]] membership_cold_plan_result plan_cold_membership(const fp::FpScope& fp, const membership_cold_view& view,
-                                                               exact_xz point,
-                                                               std::span<const membership_bound_request> extra,
-                                                               const membership_bound_context* shared);
+[[nodiscard]] std::optional<membership_cold_failure>
+plan_cold_membership(const fp::FpScope& fp, const membership_cold_view& view, exact_xz point,
+                     std::span<const membership_bound_request> extra, const membership_bound_context* shared,
+                     membership_cold_plan& into);
 
 [[nodiscard]] std::variant<lattice_cell, membership_cold_failure> cold_cell(const effective_surface& surface,
                                                                             exact_xz point) noexcept;

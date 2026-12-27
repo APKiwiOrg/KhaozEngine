@@ -38,8 +38,9 @@ TEST_SUITE("map_space_allocations") {
         const auto first =
             map::query_cold_membership(cold, map::cold_presentation(fp, fixture.view.scope, world), world);
         REQUIRE(first.prepared);
-        const auto plan = map::plan_cold_membership(fp, cold, {world.x, world.z}, {}, &*first.prepared);
-        const auto& demands = std::get<map::membership_cold_plan>(plan).demands;
+        map::membership_cold_plan plan;
+        REQUIRE(!map::plan_cold_membership(fp, cold, {world.x, world.z}, {}, &*first.prepared, plan));
+        const auto& demands = plan.demands;
         REQUIRE(!demands.empty());
         map::membership_face_tally tally;
         CHECK(!map::count_membership_point_faces(*first.prepared, demands, 4096, tally));
@@ -47,6 +48,24 @@ TEST_SUITE("map_space_allocations") {
         CHECK(!map::count_membership_point_faces(*first.prepared, demands, 4096, tally));
         CHECK(counted::scalar_allocations() == before);
         CHECK(map::count_membership_point_faces(*first.prepared, demands, 0, tally).has_value());
+    }
+
+    TEST_CASE("planning a question over a shared context takes no memory once the plan is warm") {
+        map_space_tests::prepared_fixture fixture(2);
+        open_scope(fixture);
+        const map::membership_cold_view cold(fixture.view);
+        const khaoz::fp::FpScope fp;
+        const auto world = centre(fixture);
+        const auto first =
+            map::query_cold_membership(cold, map::cold_presentation(fp, fixture.view.scope, world), world);
+        REQUIRE(first.prepared);
+        const map::exact_xz portal = fixture.portal_points[2];
+        map::membership_cold_plan plan;
+        REQUIRE(!map::plan_cold_membership(fp, cold, portal, {}, &*first.prepared, plan));
+        REQUIRE(!plan.chains.empty());
+        const auto before = counted::scalar_allocations();
+        REQUIRE(!map::plan_cold_membership(fp, cold, portal, {}, &*first.prepared, plan));
+        CHECK(counted::scalar_allocations() == before);
     }
 
 } // TEST_SUITE

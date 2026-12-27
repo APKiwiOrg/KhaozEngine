@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 
+#include <ostream>
 namespace map_patch_tests {
 namespace {
 
@@ -67,8 +68,12 @@ std::string evaluate(std::string_view bytes, bool require_round_trip) {
     if (const auto* error = std::get_if<patch_error>(&decoded)) {
         std::string row = "refused";
         write_refusal(row, error->first);
-        for (std::size_t i = 0; i < error->findings.size(); ++i)
-            write_refusal(row, *error->findings.at(i), true);
+        for (std::size_t i = 0; i < error->findings.size(); ++i) {
+            if (const auto finding = error->findings.at(i))
+                write_refusal(row, *finding, true);
+            else
+                FAIL("Missing local finding");
+        }
         return row;
     }
     const auto& patch = std::get<surface_patch>(decoded);

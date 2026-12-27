@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <memory_resource>
+#include <ostream>
 #include <string>
 
 using namespace khaoz::worlddata::map;
@@ -16,11 +17,16 @@ constexpr std::string_view sample =
     R"("heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=",)"
     R"("cornerDependencies":[],"edgeSubdivisions":[],"records":[]})";
 
-std::string replace(std::string_view text, std::string_view old, std::string_view updated) {
-    std::string result(text);
-    const auto index = result.find(old);
+struct patch_edit {
+    std::string_view before;
+    std::string_view after;
+};
+
+std::string edit_sample(patch_edit edit) {
+    std::string result(sample);
+    const auto index = result.find(edit.before);
     REQUIRE(index != std::string::npos);
-    result.replace(index, old.size(), updated);
+    result.replace(index, edit.before.size(), edit.after);
     return result;
 }
 
@@ -64,8 +70,8 @@ TEST_SUITE("map_patch") {
     }
 
     TEST_CASE("rectangle validation precedes the packed value checks") {
-        const auto bytes = replace(sample, R"("width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==")",
-                                   R"("width":65,"depth":1,"heights":false)");
+        const auto bytes = edit_sample(
+            {R"("width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==")", R"("width":65,"depth":1,"heights":false)"});
         const auto result = decode_surface_patch(bytes, key);
         const auto* error = std::get_if<patch_error>(&result);
         REQUIRE(error != nullptr);
@@ -100,12 +106,11 @@ TEST_SUITE("map_patch") {
             R"({"type":"opening","id":"\uE000","patch":{"surfaceId":"ground","slotX":"0","slotZ":"0"},"slotCells":[0]})";
         constexpr std::string_view supplementary =
             R"({"type":"opening","id":"\uD800\uDC00","patch":{"surfaceId":"ground","slotX":"0","slotZ":"0"},"slotCells":[0]})";
-        const auto source =
-            replace(sample, R"("records":[])",
-                    std::string(R"("records":[)") + std::string(high_bmp) + "," + std::string(supplementary) + "]");
+        const auto source = edit_sample({R"("records":[])", std::string(R"("records":[)") + std::string(high_bmp) +
+                                                                "," + std::string(supplementary) + "]"});
         const auto canonical =
-            replace(sample, R"("records":[])",
-                    std::string(R"("records":[)") + std::string(supplementary) + "," + std::string(high_bmp) + "]");
+            edit_sample({R"("records":[])", std::string(R"("records":[)") + std::string(supplementary) + "," +
+                                                std::string(high_bmp) + "]"});
         const auto parsed = decode_surface_patch(source, key);
         REQUIRE(std::holds_alternative<surface_patch>(parsed));
         CHECK(std::get<std::string>(encode_surface_patch(std::get<surface_patch>(parsed))) == canonical);
@@ -138,7 +143,7 @@ TEST_SUITE("map_patch") {
                 .append(R"(","patch":{"surfaceId":"ground","slotX":"0","slotZ":"0"},"slotCells":[0]})");
         }
         records += ']';
-        const auto bytes = replace(sample, R"("records":[])", records);
+        const auto bytes = edit_sample({R"("records":[])", records});
         counted_storage memory;
         memory.budget = 16 * bytes.size();
         {

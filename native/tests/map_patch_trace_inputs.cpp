@@ -8,6 +8,7 @@
 #include <array>
 #include <charconv>
 #include <fstream>
+#include <ostream>
 
 namespace map_patch_tests {
 namespace {
@@ -40,9 +41,14 @@ std::string zeros(unsigned count) {
     return items;
 }
 
-std::string with_array(std::string_view source, std::string_view name, unsigned count) {
-    std::string result(source);
-    const auto field = std::string("\"").append(name).append("\":[");
+struct payload_field {
+    std::string_view source;
+    std::string_view name;
+};
+
+std::string with_array(payload_field entry, unsigned count) {
+    std::string result(entry.source);
+    const auto field = std::string("\"").append(entry.name).append("\":[");
     const auto begin = result.find(field);
     REQUIRE(begin != std::string::npos);
     const auto start = begin + field.size();
@@ -52,9 +58,9 @@ std::string with_array(std::string_view source, std::string_view name, unsigned 
     return result;
 }
 
-std::string count_at_root(std::string_view source, std::string_view name, unsigned count) {
-    std::string result(source);
-    const auto field = std::string("\"").append(name).append("\":[]");
+std::string count_at_root(payload_field entry, unsigned count) {
+    std::string result(entry.source);
+    const auto field = std::string("\"").append(entry.name).append("\":[]");
     const auto begin = result.find(field);
     REQUIRE(begin != std::string::npos);
     result.insert(begin + field.size() - 1, zeros(count));
@@ -69,9 +75,11 @@ std::uint32_t next(std::uint32_t seed) noexcept {
     return seed ^ (seed << 5U);
 }
 
-std::string valid(int width, int depth, std::uint32_t seed, std::string_view record) {
-    const auto count = static_cast<std::size_t>(width * depth);
-    std::vector<std::byte> heights(static_cast<std::size_t>((width + 1) * (depth + 1)) * 4);
+std::string valid(dimensions size, std::uint32_t seed, std::string_view record) {
+    const auto width = static_cast<std::size_t>(size.width);
+    const auto depth = static_cast<std::size_t>(size.depth);
+    const auto count = width * depth;
+    std::vector<std::byte> heights((width + 1) * (depth + 1) * 4);
     std::vector<std::byte> cells(count * 8);
     std::vector<std::byte> presence(((count + 63) / 64) * 8);
     auto height_span = std::span(heights);
@@ -96,8 +104,8 @@ std::string valid(int width, int depth, std::uint32_t seed, std::string_view rec
     return bytes;
 }
 
-std::string damaged(unsigned rule, std::uint32_t seed) {
-    auto source = valid(1, 1, seed, {});
+std::string damaged(mutation_rule rule, std::uint32_t seed) {
+    auto source = valid({1, 1}, seed, {});
     const auto at = next(seed) % source.size();
     const auto replace = [&](std::string_view target, std::string_view substitute) {
         const auto index = source.find(target);
@@ -109,19 +117,19 @@ std::string damaged(unsigned rule, std::uint32_t seed) {
                                                        R"("other")",  "null",        "[]"};
     constexpr std::array<std::string_view, 5> keys = {R"("Width")", R"("widths")", R"("cellWidth")", R"("w")", R"("")"};
     switch (rule) {
-    case 0:
+    case mutation_rule::flip:
         source[at] = static_cast<char>(static_cast<unsigned char>(source[at]) ^ (seed % 255U + 1U));
         break;
-    case 1:
+    case mutation_rule::cut:
         source.resize(at);
         break;
-    case 2:
+    case mutation_rule::remove:
         source.erase(at, seed % 15U + 1U);
         break;
-    case 3:
+    case mutation_rule::repeat:
         source.insert(1, R"("width":1,)");
         break;
-    case 4: {
+    case mutation_rule::move: {
         const auto ch = source[at];
         const auto to = seed % source.size();
         const auto original = source;
@@ -130,19 +138,19 @@ std::string damaged(unsigned rule, std::uint32_t seed) {
             source.insert(0, 1, ' ');
         break;
     }
-    case 5:
+    case mutation_rule::rename:
         replace(R"("width")", keys[seed % keys.size()]);
         break;
-    case 6:
+    case mutation_rule::dimension:
         replace(R"("width":1)", std::string(R"("width":)").append(numbers[seed % numbers.size()]));
         break;
-    case 7:
+    case mutation_rule::surface_text:
         replace(R"("ground")", texts[seed % texts.size()]);
         break;
-    case 8:
+    case mutation_rule::trailing:
         source.append(seed % 2U == 0 ? " []" : "/*x*/");
         break;
-    case 9:
+    case mutation_rule::base64:
         replace(R"("heights":")", R"("heights":"!)");
         break;
     default:
@@ -165,7 +173,7 @@ std::vector<input_case> directed() {
         REQUIRE(delimiter != std::string::npos);
         inputs.push_back({row.substr(0, delimiter), decode_wire(std::string_view(row).substr(delimiter + 1))});
     }
-    const auto sample = valid(1, 1, 0, {});
+    const auto sample = valid({1, 1}, 0, {});
     const auto pad = [&](std::size_t size) {
         auto bytes = sample;
         bytes.resize(size, ' ');
@@ -179,11 +187,11 @@ std::vector<input_case> directed() {
     inputs.push_back({"over-payload-cap", pad(1'048'577)});
     inputs.push_back({"at-depth-cap", nested(16)});
     inputs.push_back({"over-depth-cap", nested(17)});
-    inputs.push_back({"over-record-count", count_at_root(sample, "records", 43'691)});
-    inputs.push_back({"over-dependency-count", count_at_root(sample, "cornerDependencies", 5)});
-    inputs.push_back({"over-edge-count", count_at_root(sample, "edgeSubdivisions", 5)});
-    inputs.push_back({"over-vertex-count", with_array(chain, "vertices", 4'098)});
-    inputs.push_back({"over-slot-count", with_array(opening, "slotCells", 4'097)});
+    inputs.push_back({"over-record-count", count_at_root({sample, "records"}, 43'691)});
+    inputs.push_back({"over-dependency-count", count_at_root({sample, "cornerDependencies"}, 5)});
+    inputs.push_back({"over-edge-count", count_at_root({sample, "edgeSubdivisions"}, 5)});
+    inputs.push_back({"over-vertex-count", with_array({chain, "vertices"}, 4'098)});
+    inputs.push_back({"over-slot-count", with_array({opening, "slotCells"}, 4'097)});
     return inputs;
 }
 

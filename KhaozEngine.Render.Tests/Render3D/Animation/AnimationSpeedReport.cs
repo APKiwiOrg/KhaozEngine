@@ -34,8 +34,11 @@ namespace KhaozEngine.Tests.Render3D.Animation
             bool verified = NativeClipUpload.VerifyLoadedTracks;
             try
             {
-                Line($"processor {RuntimeInformation.ProcessArchitecture}, fused runtime {NativeFrameMath.FusedTransforms}, "
-                    + $"x64 FMA {Fma.IsSupported}, processors {Environment.ProcessorCount}, {RuntimeInformation.OSDescription}");
+                bool instruction = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 || Fma.IsSupported;
+                string form = NativeFrameMath.FusedTransforms == 0 ? "two step"
+                    : instruction ? "fused by the instruction" : "fused by std::fma";
+                Line($"processor {RuntimeInformation.ProcessArchitecture}, native form {form}, x64 FMA {Fma.IsSupported}, "
+                    + $"logical processors {Environment.ProcessorCount}, {RuntimeInformation.OSDescription}");
                 foreach (bool verify in new[] { false, true })
                 {
                     NativeClipUpload.VerifyLoadedTracks = verify;
@@ -141,8 +144,7 @@ namespace KhaozEngine.Tests.Render3D.Animation
             player.Play(GltfLoader.LoadAnimations(RepositoryRig.Path)[1]);
             player.Update(0.4f);
             Matrix4x4[] palette = player.BonePalette();
-            Matrix4x4[] inverseBind = mesh.RestPose.ToArray();
-            for (int b = 0; b < inverseBind.Length; b++) Matrix4x4.Invert(inverseBind[b], out inverseBind[b]);
+            Matrix4x4[] inverseBind = mesh.InverseBind;
 
             var copy = new Matrix4x4[palette.Length];
             var slots = new List<Matrix4x4>();
@@ -154,7 +156,7 @@ namespace KhaozEngine.Tests.Render3D.Animation
             });
             Part("copy of the composed bones into the packet", () =>
             {
-                Span<Matrix4x4> into = MemoryMarshal.Cast<byte, Matrix4x4>(block);
+                Span<Matrix4x4> into = MemoryMarshal.Cast<byte, Matrix4x4>(block.AsSpan());
                 Span<Matrix4x4> from = CollectionsMarshal.AsSpan(slots);
                 for (int i = 0; i < Characters; i++)
                     from.Slice(i * SkinningMath.MaxBonesPerDraw, palette.Length).CopyTo(into[(i * palette.Length)..]);

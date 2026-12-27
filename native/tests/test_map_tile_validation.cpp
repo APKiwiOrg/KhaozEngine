@@ -76,6 +76,8 @@ TEST_CASE("tile validation retains every finding in managed order with exact ide
         CHECK(item.has(refusal_field::placement_id) == (row.id != nullptr && row.kind == "placement"));
         if (row.id != nullptr)
             CHECK(item.entity_id().view() == row.id);
+        if (row.id != nullptr && row.kind == "placement")
+            CHECK(item.placement_id().view() == row.id);
         CHECK(item.source_name().view() == "test");
         CHECK(item.path().view() == "file");
         CHECK(item.tile_x() == 0);

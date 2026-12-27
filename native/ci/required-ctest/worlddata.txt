@@ -10,6 +10,7 @@ worlddata.MapRootAllocations
 worlddata.MapWater
 worlddata.MapWaterAllocations
 worlddata.MapTiles
+worlddata.MapTileAllocations
 worlddata.MapNumbers
 worlddata.MapWideNumbers
 worlddata.Json

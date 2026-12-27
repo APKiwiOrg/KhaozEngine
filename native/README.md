@@ -3406,6 +3406,24 @@ in key order, a caller-supplied asset closure hash, and resolver and builder opt
 reads take verified patch facts from their caller. This is the identity of a map that has
 been read, before whole-document validation.
 
+For F encoded bytes, the tile parser's requested heap is bounded by 8,192 F + 128 KiB
+on the supported Release libraries. The decoder's temporary strings and retained text
+are linear in F. Duplicate checks hold only one object's names at a time, with bounded
+JSON depth. Each row, tag and scalar consumes at least one input byte, and vector growth
+holds at most an old and a new allocation at once. The row size limits used in this
+bound are checked in [the allocation suite](tests/test_map_tile_memory.cpp).
+Validation adds at most four findings per row and can hold two finding buffers during
+growth, covered by a further `12 F sizeof(refusal)` bytes. The allocation suite also
+injects failure at every allocation of a representative tile parse, validation and
+digest sequence.
+
+The seeded trace compares authored-order fields, tile and world hashes, the content
+digest and the authored identity projection. For each file form it covers 1,000 valid
+inputs, seven member-edit kinds over 2,000 inputs, and two byte-edit kinds over 1,000
+inputs, including 500 that decode with replacement. The directed tests exercise actual
+tile files, signed shard names, binary32 ownership, the ordered findings, and the
+whole-map and indexed routes with multiple tiles.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.

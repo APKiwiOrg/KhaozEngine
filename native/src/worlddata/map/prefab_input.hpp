@@ -110,10 +110,7 @@ template <typename T> T number(const fp::FpScope& scope, const json_value& value
 
 template <typename Read> auto list(const json_value& value, std::string_view path, Read read) {
     check_kind(value, json_kind::array, path);
-    std::size_t count = 0;
-    value.for_each_element([&](std::size_t, const json_value&) { ++count; });
     std::vector<decltype(read(value, path))> rows;
-    rows.reserve(count);
     value.for_each_element(
         [&](std::size_t at, const json_value& item) { rows.push_back(read(item, item_path(path, at))); });
     return rows;

@@ -142,11 +142,11 @@ struct prefab_remove_override {
 };
 
 struct prefab_replace_override {
-    prefab_child value;
+    std::unique_ptr<const prefab_child> value;
 };
 
 struct prefab_add_override {
-    prefab_child value;
+    std::unique_ptr<const prefab_child> value;
 };
 
 struct prefab_placement_override {

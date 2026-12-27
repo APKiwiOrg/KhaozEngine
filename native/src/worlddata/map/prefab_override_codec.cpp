@@ -32,9 +32,11 @@ prefab_override_value read_payload(dto_reading& reading, const object_fields<nam
                 std::make_unique<const prefab_override>(read_dto<prefab_override>(reading, fields[2], "$"))};
         return prefab_remove_override{};
     case override_kind::replace:
-        return prefab_replace_override{read_dto<prefab_child>(reading, fields[3], "$")};
+        return prefab_replace_override{
+            std::make_unique<const prefab_child>(read_dto<prefab_child>(reading, fields[3], "$"))};
     case override_kind::add:
-        return prefab_add_override{read_dto<prefab_child>(reading, fields[3], "$")};
+        return prefab_add_override{
+            std::make_unique<const prefab_child>(read_dto<prefab_child>(reading, fields[3], "$"))};
     case override_kind::transform:
         return read_dto<prefab_transform>(reading, fields[4], "$");
     case override_kind::placement:
@@ -102,7 +104,7 @@ void converter<prefab_override>::write(form_writer& out, const prefab_override& 
                 if (value.previous)
                     members.push_back({"previous", [&out, &value] { write_dto(out, *value.previous); }});
             } else if constexpr (std::is_same_v<T, prefab_replace_override> || std::is_same_v<T, prefab_add_override>) {
-                members.push_back({"value", [&out, &value] { write_dto(out, value.value); }});
+                members.push_back({"value", [&out, &value] { write_dto(out, *value.value); }});
             } else if constexpr (std::is_same_v<T, prefab_transform>) {
                 members.push_back({"transform", [&out, &value] { write_dto(out, value); }});
             } else {

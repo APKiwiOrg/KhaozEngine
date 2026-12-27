@@ -176,7 +176,7 @@ TEST_CASE("a prefab child without an authored transform retains the identity") {
     const auto& rows = root.prefabs()->data().instances;
     REQUIRE(rows.size() == 1);
     REQUIRE(rows.front().overrides.size() == 1);
-    const auto& child = std::get<prefab_add_override>(rows.front().overrides.front().value).value;
+    const auto& child = *std::get<prefab_add_override>(rows.front().overrides.front().value).value;
     CHECK(child.local_transform.scale == 1.0F);
     CHECK(child.local_transform.yaw_radians == 0.0F);
     CHECK(child.local_transform.position.x == 0.0F);

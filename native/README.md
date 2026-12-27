@@ -3418,6 +3418,24 @@ record types and both embedded patch codec routes. Sixteen paired capacity cases
 at the limit and the first count over it. The allocation suite injects failure at each allocation
 of a root read and checks short invalid rows against the block heap bound.
 
+Prefab read storage grows with admitted rows. A valid vector row uses its own input token text:
+a 144-byte override has at least 40 bytes of wrapper, a 400-byte boxed child at least 36 bytes,
+an ordinary building, attachment or pose row at least 24 bytes for at most 224 bytes, and a
+16-byte string view at least two bytes. Even when a vector's old and doubled storage coexist,
+32 times the compact input covers these disjoint row costs. A child payload is boxed only for
+an Add or Replace, so a Remove or Transform does not carry its storage.
+
+For a block with compact input size `N`, the other local admission costs fit within
+`96N + 128 KiB`. Intern nodes and their text take at most 40 bytes per input byte.
+The depth-bounded walk uses one path, short frames and one escape buffer. Temporary normalized
+object members, sorted pointers and the writer buffer use the rest. A wrapped patch or topology
+record has an additional arena of at most `128P + 8448` bytes for `P` encoded bytes, plus scratch
+of at most `96Pmax` for the largest current decode, from the shared patch bound. Each standalone
+record adds at most 256 bytes to its written envelope. Water children use the separate water bound
+on their wrapped text. A set that takes the digest copy can also hold its written bytes and a
+second admitted set. The allocation tests exercise the early bad row, path growth and the full
+set with nested overrides, attachments, transfers and both patch routes.
+
 **Map number traces**
 
 The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.

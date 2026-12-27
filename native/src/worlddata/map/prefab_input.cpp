@@ -47,6 +47,59 @@ constexpr std::array<std::string_view, 19> nullable{"numericId",
 constexpr std::array<std::string_view, 5> nullable_support{"surfaceId", "spaceId", "referenceY", "searchBelow",
                                                            "searchAbove"};
 
+enum class name_role : std::uint8_t {
+    ordinary,
+    nullable,
+    nullable_in_binding,
+    parent_space,
+    indoor_span,
+    support_binding,
+    references,
+    patches,
+    records
+};
+
+struct property_name {
+    std::size_t offset = 0;
+    std::size_t length = 0;
+    const capacity* collection = nullptr;
+    name_role role = name_role::ordinary;
+};
+
+name_role role_of(std::string_view name) {
+    if (name == "parentSpace")
+        return name_role::parent_space;
+    if (name == "indoorSpan")
+        return name_role::indoor_span;
+    if (name == "supportBinding")
+        return name_role::support_binding;
+    if (name == "references")
+        return name_role::references;
+    if (name == "patches")
+        return name_role::patches;
+    if (name == "records")
+        return name_role::records;
+    if (std::ranges::find(nullable, name) != nullable.end())
+        return name_role::nullable;
+    if (std::ranges::find(nullable_support, name) != nullable_support.end())
+        return name_role::nullable_in_binding;
+    return name_role::ordinary;
+}
+
+bool admits_null(name_role role, name_role parent) {
+    switch (role) {
+    case name_role::nullable:
+    case name_role::indoor_span:
+        return true;
+    case name_role::parent_space:
+        return parent != name_role::indoor_span;
+    case name_role::nullable_in_binding:
+        return parent == name_role::support_binding;
+    default:
+        return false;
+    }
+}
+
 void require_count(std::int64_t count, std::int64_t limit, std::string_view budget, std::string_view path) {
     if (count > limit)
         reject(refusal(reason::work_capacity_exceeded)
@@ -62,7 +115,7 @@ class capacity_walk {
     explicit capacity_walk(const limits& budget) : budget_(budget) {}
 
     void read(const json_value& value) {
-        visit(value, "", "");
+        visit(value, {}, name_role::ordinary);
         while (!stack_.empty()) {
             auto& frame = stack_.back();
             path_.resize(frame.path_length);
@@ -72,11 +125,11 @@ class capacity_walk {
                 continue;
             }
             if (next->name) {
-                auto name = readable_text(*next->name);
-                append_property(path_, name);
-                visit(next->value, std::move(name), frame.name);
+                const auto decoded = next->name->escaped ? readable_text(*next->name) : std::string{};
+                const auto name = next->name->escaped ? std::string_view(decoded) : next->name->raw;
+                visit(next->value, append_name(name), frame.name.role);
             } else {
-                path_ = item_path(path_, frame.index++);
+                append_index(frame.index++);
                 visit(next->value, frame.name, frame.parent);
             }
         }
@@ -85,13 +138,30 @@ class capacity_walk {
   private:
     struct frame {
         json_children items;
-        std::string name;
-        std::string parent;
+        property_name name;
+        name_role parent;
         std::size_t path_length;
         std::size_t index = 0;
     };
 
-    void visit(const json_value& value, std::string name, std::string_view parent) {
+    property_name append_name(std::string_view name) {
+        const auto before = path_.size();
+        append_property(path_, name);
+        const auto suffix = path_[before] == '[' ? 2U : 0U;
+        const auto found = std::ranges::find(capacities, name, &capacity::name);
+        const auto* collection = found == capacities.end() ? nullptr : &*found;
+        return {path_.size() - suffix - name.size(), name.size(), collection, role_of(name)};
+    }
+
+    void append_index(std::size_t index) {
+        std::array<char, 24> digits{};
+        const auto end = std::to_chars(digits.data(), digits.data() + digits.size(), index).ptr;
+        path_.push_back('[');
+        path_.append(digits.data(), end);
+        path_.push_back(']');
+    }
+
+    void visit(const json_value& value, property_name name, name_role parent) {
         switch (value.kind()) {
         case json_kind::object:
             object(value, path_);
@@ -100,15 +170,13 @@ class capacity_walk {
             array(value, name, path_);
             break;
         case json_kind::null:
-            if ((name == "parentSpace" && parent == "indoorSpan") ||
-                (std::ranges::find(nullable, name) == nullable.end() &&
-                 !(parent == "supportBinding" && std::ranges::find(nullable_support, name) != nullable_support.end())))
+            if (!admits_null(name.role, parent))
                 reject(refusal(reason::schema_value_required).field_path(std::string_view(path_)));
             return;
         default:
             return;
         }
-        stack_.push_back({json_children(value), std::move(name), std::string(parent), path_.size()});
+        stack_.push_back({json_children(value), name, parent, path_.size()});
     }
 
     void object(const json_value& value, std::string_view path) {
@@ -135,23 +203,24 @@ class capacity_walk {
         }
     }
 
-    void array(const json_value& value, std::string_view name, std::string_view path) {
+    void array(const json_value& value, property_name name, std::string_view path) {
         std::int64_t count = 0;
         value.for_each_element([&](std::size_t, const json_value&) { ++count; });
-        const auto found = std::ranges::find(capacities, name, &capacity::name);
-        const auto limit = found == capacities.end() ? budget_.geometry : budget_.*found->limit;
-        if (found != capacities.end() && found->aggregate) {
-            auto& total = totals_[static_cast<std::size_t>(found - capacities.begin())];
+        const auto* found = name.collection;
+        const auto limit = found == nullptr ? budget_.geometry : budget_.*found->limit;
+        const auto submitted_name = std::string_view(path).substr(name.offset, name.length);
+        if (found != nullptr && found->aggregate) {
+            auto& total = totals_[static_cast<std::size_t>(found - capacities.data())];
             total += count;
             if (total > limit)
-                require_count(total, limit, std::string("Aggregate.").append(name), path);
+                require_count(total, limit, std::string("Aggregate.").append(submitted_name), path);
         }
-        require_count(count, limit, name, path);
-        if (name == "references")
+        require_count(count, limit, submitted_name, path);
+        if (name.role == name_role::references)
             edges_ += count;
-        if (name == "patches")
+        if (name.role == name_role::patches)
             patches_ += count;
-        if (name == "records")
+        if (name.role == name_role::records)
             records_ += count;
         geometry_ += count;
         require_count(edges_, budget_.references, "Aggregate.ReferenceEdges", path);

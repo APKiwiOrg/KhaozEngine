@@ -37,9 +37,9 @@ const prefab_child* replacement(const prefab_override& value) {
         change = remove->previous.get();
     }
     if (const auto* replace = std::get_if<prefab_replace_override>(&change->value))
-        return &replace->value;
+        return replace->value.get();
     if (const auto* add = std::get_if<prefab_add_override>(&change->value))
-        return &add->value;
+        return add->value.get();
     return nullptr;
 }
 

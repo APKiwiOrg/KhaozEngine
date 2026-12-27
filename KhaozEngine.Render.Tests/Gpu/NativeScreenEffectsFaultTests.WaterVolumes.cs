@@ -28,6 +28,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         (byte[] Before, byte[] After) Draw(bool refused)
         {
             using var rig = new Rig(gpu, 48);
+            rig.ResetsUploadPool = true;
             var scene = rig.Scene;
             var ponds = Ponds(scene);
             // The atlas of the key light exists after the first frames.

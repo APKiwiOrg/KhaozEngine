@@ -82,6 +82,7 @@ public sealed partial class NativeScreenEffectsFaultTests
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         using var rig = new Rig(gpu, extent);
+        rig.ResetsUploadPool = true;
         var scene = rig.Scene;
         var draw = Seas(scene);
         // Larger than the upload buffers a device keeps, so each upload creates one beside the spectrum.
@@ -96,6 +97,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         {
             scene.Begin();
             draw(next, 3);
+            rig.ResetUploadBlocks();
             for (int i = 0; i < creation; i++) rig.Control(DelayBufferFailure);
             Assert.Equal(NativeRendererRefusal.AssetGpuFailure,
                 Assert.Throws<NativeRendererException>(() => scene.PrepareFrame(extent, extent)).Reason);

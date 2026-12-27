@@ -15,6 +15,7 @@ public sealed partial class NativeScreenEffectsFaultTests
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         using var rig = new Rig(gpu, extent);
+        rig.ResetsUploadPool = true;
         var scene = rig.Scene;
         var pools = new BoundedPools(scene);
         // Larger than the upload buffers a device keeps, so its upload creates one beside the domain.
@@ -36,6 +37,7 @@ public sealed partial class NativeScreenEffectsFaultTests
             Settle();
             Assert.Equal(buffers, rig.LiveBuffers());
             mesh = scene.LoadMesh(flat);
+            rig.ResetUploadBlocks();
             for (int i = 0; i < creation; i++) rig.Control(DelayBufferFailure);
             Assert.Equal(NativeRendererRefusal.AssetGpuFailure,
                 Assert.Throws<NativeRendererException>(() => scene.LoadWaterDomain(mesh, domain)).Reason);

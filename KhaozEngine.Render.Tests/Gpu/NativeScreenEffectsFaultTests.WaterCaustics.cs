@@ -38,6 +38,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         (byte[] Before, byte[] After) Draw(int refused)
         {
             using var rig = new Rig(gpu, 48);
+            rig.ResetsUploadPool = true;
             var scene = rig.Scene;
             var ponds = Bands(scene);
             for (int i = 0; i < 3; i++) Recorded();

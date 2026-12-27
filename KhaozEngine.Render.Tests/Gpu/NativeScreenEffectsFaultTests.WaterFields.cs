@@ -21,6 +21,7 @@ public sealed partial class NativeScreenEffectsFaultTests
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         using var rig = new Rig(gpu, 48);
+        rig.ResetsUploadPool = true;
         var scene = rig.Scene;
         var basin = new Basin(scene);
         var shore = upload == "replaced bathymetry" ? Shore(8, default, 0f) : null;
@@ -65,6 +66,7 @@ public sealed partial class NativeScreenEffectsFaultTests
                 scene.Begin();
                 basin.Draw(Bed.None, Bed.None, next);
             }
+            if (creation != 0) rig.ResetUploadBlocks();
             for (int i = 0; i < creation; i++) rig.Control(fault!.Value);
             if (optics)
                 scene.UnloadWaterOpticsField(upload == "lattice" ? scene.LoadWaterOpticsField(lattice)

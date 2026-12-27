@@ -97,7 +97,7 @@ std::string directed() {
     return rows;
 }
 
-void write_private_water(const char* input, const char* output) {
+std::string private_water(const char* input) {
     std::ifstream file(input, std::ios::binary);
     REQUIRE(file.is_open());
     const std::string bytes(std::istreambuf_iterator<char>(file), {});
@@ -110,9 +110,7 @@ void write_private_water(const char* input, const char* output) {
         form_writer writer(scope, encoded, member_order::written);
         water->write(writer);
     });
-    std::ofstream saved(output, std::ios::binary);
-    REQUIRE(saved.is_open());
-    saved << encoded;
+    return encoded;
 }
 
 void compare(const char* filename, const std::string& actual) {
@@ -187,8 +185,11 @@ TEST_CASE("water boundary and first refusal rows match the managed trace") {
     compare("water-directed-answers.tsv", rows);
     const char* input = std::getenv("KE_WATER_PRIVATE_INPUT");
     const char* output = std::getenv("KE_WATER_PRIVATE_OUTPUT");
-    if (input != nullptr && output != nullptr)
-        write_private_water(input, output);
+    if (input != nullptr && output != nullptr) {
+        std::ofstream saved(output, std::ios::binary);
+        REQUIRE(saved.is_open());
+        saved << private_water(input);
+    }
 }
 
 TEST_SUITE_END();

@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -76,7 +77,12 @@ template <typename Value, std::size_t N> class fields {
                            .field_path(std::string_view(member_path(path, names[index]))));
     }
 
-    [[nodiscard]] const Value& operator[](std::size_t index) const { return values_[index].value(); }
+    [[nodiscard]] const Value& operator[](std::size_t index) const {
+        const auto& value = values_[index];
+        if (!value)
+            throw std::logic_error("missing checked water member");
+        return *value;
+    }
     [[nodiscard]] bool has(std::size_t index) const { return values_[index].has_value(); }
 
   private:

@@ -3,27 +3,19 @@
 #include "surface_records.hpp"
 #include "water_input.hpp"
 
-#include <numeric>
-
 namespace khaoz::worlddata::map::water_wire {
 
 inline constexpr std::array<std::string_view, 2> row_names{"PositiveZ", "NegativeZ"};
 inline constexpr std::array<std::string_view, 1> datum_names{"WorldY0"};
 
 [[nodiscard]] lattice_address make_address(std::int64_t x, std::int64_t z, std::int32_t denominator);
+[[nodiscard]] lattice_unit make_unit(std::int32_t numerator, std::int32_t denominator);
 
 template <typename Value> lattice_unit read_unit(const Value& value, std::string_view path) {
     const fields parts(value, std::array<std::string_view, 2>{"numerator", "denominator"}, path);
     const auto numerator = integer(parts[0]);
     const auto denominator = integer(parts[1]);
-    if (numerator <= 0 || denominator <= 0)
-        reject(refusal(refusal_reason::value_outside_range)
-                   .field_path(numerator <= 0 ? "numerator" : "denominator")
-                   .actual_integer(numerator <= 0 ? numerator : denominator)
-                   .minimum_integer(1));
-    if (std::gcd(numerator, denominator) != 1)
-        reject(refusal(refusal_reason::surface_unit_unreduced).numerator(numerator).denominator(denominator));
-    return {numerator, denominator};
+    return make_unit(numerator, denominator);
 }
 
 template <typename Value> lattice_frame read_frame(const Value& value, std::string_view path) {

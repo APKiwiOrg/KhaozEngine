@@ -12,38 +12,24 @@ node property(node value, std::string_view name) {
     return *found;
 }
 
-void members(node value, std::initializer_list<std::string_view> names, std::string_view path) {
+void members(node value, std::initializer_list<std::string_view> names) {
     using enum refusal_reason;
-    const auto refuse = [&](refusal_reason reason, std::string_view name) {
-        auto error = refusal(reason);
-        if (!path.empty()) {
-            if (reason == schema_object_required)
-                error.field_path(path);
-            else {
-                const auto field = member_path(path, name);
-                error.field_path(std::string_view(field));
-            }
-        } else if (reason != schema_object_required) {
-            error.field_path(name);
-        }
-        reject(error);
-    };
     if (value.kind() != value_kind::object)
-        refuse(schema_object_required, {});
+        reject(refusal(schema_object_required));
     std::uint64_t seen = 0;
     value.for_each_member([&](std::string_view name, node) {
         const auto found = std::find(names.begin(), names.end(), name);
         if (found == names.end())
-            refuse(schema_member_unknown, name);
+            reject(refusal(schema_member_unknown).field_path(name));
         const auto bit = std::uint64_t{1} << static_cast<std::size_t>(found - names.begin());
         if ((seen & bit) != 0)
-            refuse(schema_member_duplicate, name);
+            reject(refusal(schema_member_duplicate).field_path(name));
         seen |= bit;
     });
     std::size_t index = 0;
     for (const auto name : names) {
         if ((seen & (std::uint64_t{1} << index)) == 0)
-            refuse(schema_member_missing, name);
+            reject(refusal(schema_member_missing).field_path(name));
         ++index;
     }
 }

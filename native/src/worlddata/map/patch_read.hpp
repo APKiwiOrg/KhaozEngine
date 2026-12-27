@@ -17,7 +17,7 @@ using json::value_kind;
 struct malformed final : std::exception {};
 
 [[nodiscard]] node property(node value, std::string_view name);
-void members(node value, std::initializer_list<std::string_view> names, std::string_view path = {});
+void members(node value, std::initializer_list<std::string_view> names);
 [[nodiscard]] std::size_t array_count(node array, std::size_t max_count, std::string_view name);
 
 template <typename T> [[nodiscard]] T number(node value) {

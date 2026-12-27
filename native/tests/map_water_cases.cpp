@@ -57,6 +57,8 @@ tree domain(dice& roll, int index) {
     const auto x = 12 * index;
     std::vector<tree> rects;
     std::vector<tree> rings;
+    rects.reserve(static_cast<std::size_t>(rect_count));
+    rings.reserve(static_cast<std::size_t>(ring_count));
     for (int i = 0; i < rect_count; ++i)
         rects.push_back(rect(roll, x + 3 * i));
     for (int i = 0; i < ring_count; ++i)
@@ -83,6 +85,7 @@ tree body(dice& roll, std::size_t index, std::string_view medium_key) {
     auto extent = domain(roll, static_cast<int>(index));
     const auto cover_count = roll.below(4) + 1;
     std::vector<tree> covers;
+    covers.reserve(cover_count);
     for (std::size_t i = 0; i < cover_count; ++i)
         covers.push_back(cover(roll, index, i));
     shuffle(roll, covers);
@@ -104,6 +107,8 @@ tree root(dice& roll, bool rich) {
     const auto body_count = media_count == 0 ? 0 : rich ? roll.below(4) + 2 : roll.below(6);
     std::vector<tree> media;
     std::vector<tree> bodies;
+    media.reserve(media_count);
+    bodies.reserve(body_count);
     for (std::size_t i = 0; i < media_count; ++i)
         media.push_back(medium(roll, keys[i]));
     for (std::size_t i = 0; i < body_count; ++i)

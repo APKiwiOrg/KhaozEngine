@@ -121,6 +121,8 @@ std::string residency(const tile_command& step, std::string_view operations) {
     manifest_frame rows;
     rows.present_row(2, membership.value.membership == KHAOZ_TILES_RESIDENT);
     const auto marker_row = body ? marker_in(*body, 0) : nullptr;
+    if (body && !marker_row)
+        throw invalid_manifest_row{};
     rows.signed_word(4, marker_row ? std::optional(borrowed(marker_row).x) : std::nullopt);
     rows.signed_word(5, marker ? std::optional(marker->x) : std::nullopt);
     rows.text(6, hash);

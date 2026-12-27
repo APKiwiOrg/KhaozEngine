@@ -283,7 +283,7 @@ TEST_SUITE("tiles_plan") {
             CAPTURE(i);
             const auto& [region, slot, object, piece] = plan.objects[i];
             CHECK((region == sources.at(i).region && slot == sources.at(i).slot && piece == sources.at(i).piece));
-            CHECK(object == object_in(*view.resident(region), slot));
+            CHECK((object && object == object_in(*view.resident(region), slot)));
         }
 
         REQUIRE(plan.rules.size() == 1);

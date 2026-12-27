@@ -38,6 +38,7 @@ inline constexpr limit decoded_bytes{refusal_reason::decoded_bytes_over_budget, 
 // Counted for each use, so that many users of one large accessor cannot multiply the work.
 inline constexpr limit visited_elements{refusal_reason::visits_over_budget, 268'435'456};
 inline constexpr limit geometry_corners{refusal_reason::corners_over_budget, 8'388'608};
+inline constexpr limit weld_probes{refusal_reason::weld_probes_over_budget, 256};
 inline constexpr limit string_bytes{refusal_reason::string_too_long, 4096};
 
 // A sparse part has at most as many entries as its accessor has elements.

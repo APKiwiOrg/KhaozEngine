@@ -1,0 +1,225 @@
+#include "geometry.hpp"
+
+#include "common/fp_scope.hpp"
+#include "common/matrix_inverse.hpp"
+#include "document.hpp"
+#include "geometry_budget.hpp"
+#include "geometry_streams.hpp"
+#include "geometry_vertex.hpp"
+#include "refusal.hpp"
+#include "render/frame_math.hpp"
+#include "tables.hpp"
+#include "weld_mesh.hpp"
+#include "work.hpp"
+#include "world_matrices.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace khaoz::render::gltf {
+namespace {
+
+constexpr corner_transform unplaced{identity_matrix, identity_matrix, true};
+
+struct primitive_use {
+    primitive_stream stream;
+    std::optional<material_index> material;
+};
+
+struct mesh_plan {
+    std::vector<primitive_use> primitives;
+    std::vector<std::uint32_t> nodes;
+};
+
+class geometry_plan {
+  public:
+    geometry_plan(const fp::FpScope& scope, const loaded_document& document, fp::runtime_math math, work_count& work,
+                  std::span<const frame_vec4> base_colors)
+        : streams_(document.content.accessors, work), meshes(document.tables.meshes.size()),
+          transforms(document.tables.nodes.size()) {
+        const auto& tables = document.tables;
+        if (!base_colors.empty() && base_colors.size() != tables.materials.size())
+            throw std::invalid_argument("Base colours must cover the material table");
+
+        std::uint32_t ordinal = 0;
+        for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh) {
+            for (const auto& primitive : tables.meshes[mesh].primitives) {
+                const subject at{gltf_table::primitives, ordinal++};
+                if (primitive_corner_bound(primitive, document.content.accessors) == 0)
+                    continue;
+                const auto color = base_color(tables, primitive.material, base_colors);
+                meshes[mesh].primitives.push_back({bind_primitive(primitive, streams_, at, color), primitive.material});
+            }
+        }
+
+        const auto worlds = world_matrices(scope, document, math);
+        for (std::uint32_t node = 0; node < tables.nodes.size(); ++node) {
+            const auto mesh = tables.nodes[node].mesh;
+            if (!mesh || meshes[mesh->get()].primitives.empty())
+                continue;
+            meshes[mesh->get()].nodes.push_back(node);
+            transforms[node] = transform_for(scope, worlds[node], math);
+        }
+    }
+
+    template <class Emit> void for_instances(const mesh_plan& mesh, const Emit& emit) const {
+        if (mesh.nodes.empty())
+            emit(unplaced);
+        else
+            for (const auto node : mesh.nodes)
+                emit(transforms[node]);
+    }
+
+  private:
+    static frame_vec4 base_color(const document_tables& tables, std::optional<material_index> material,
+                                 std::span<const frame_vec4> supplied) noexcept {
+        constexpr frame_vec4 grey{0.8F, 0.8F, 0.8F, 1.0F};
+        if (!material)
+            return grey;
+        const auto index = material->get();
+        if (!supplied.empty())
+            return supplied[index];
+        const auto& row = tables.materials[index];
+        return row.metallic_roughness ? row.base_color_factor : grey;
+    }
+
+    geometry_streams streams_;
+
+  public:
+    std::vector<mesh_plan> meshes;
+    std::vector<corner_transform> transforms;
+};
+
+struct part_mesh {
+    const mesh_plan* mesh;
+    std::vector<const primitive_stream*> streams;
+};
+
+struct part_plan {
+    std::optional<material_index> material;
+    std::vector<part_mesh> meshes;
+};
+
+std::vector<part_plan> index_parts(const geometry_plan& plan, const document_tables& tables) {
+    constexpr auto unused = std::numeric_limits<std::size_t>::max();
+    const auto material_key = [&](std::optional<material_index> material) -> std::size_t {
+        return material ? material->get() : tables.materials.size();
+    };
+    std::vector<std::size_t> lookup(tables.materials.size() + 1, unused);
+    std::vector<part_plan> parts;
+    for (const auto& mesh : tables.meshes) {
+        for (const auto& primitive : mesh.primitives) {
+            auto& index = lookup[material_key(primitive.material)];
+            if (index == unused) {
+                index = parts.size();
+                parts.push_back({primitive.material, {}});
+            }
+        }
+    }
+    for (const auto& mesh : plan.meshes) {
+        for (const auto& primitive : mesh.primitives) {
+            const auto index = lookup[material_key(primitive.material)];
+            auto& uses = parts[index].meshes;
+            if (uses.empty() || uses.back().mesh != &mesh)
+                uses.push_back({&mesh, {}});
+            uses.back().streams.push_back(&primitive.stream);
+        }
+    }
+    return parts;
+}
+
+void append(weld_mesh& output, const primitive_stream& stream, const corner_transform& transform, fp::runtime_math math,
+            work_count& work) {
+    work.visit_primitive(stream.triangle_count);
+    for_triangles(stream, [&](const std::array<std::uint32_t, 3>& triangle) {
+        const auto [a, b, c] = triangle;
+        output.add({stream.corner(a, transform, math.fused_steps), stream.corner(b, transform, math.fused_steps),
+                    stream.corner(c, transform, math.fused_steps)});
+    });
+}
+
+void append_mesh(weld_mesh& output, const mesh_plan& mesh, const corner_transform& transform, fp::runtime_math math,
+                 work_count& work) {
+    for (const auto& use : mesh.primitives)
+        append(output, use.stream, transform, math, work);
+}
+
+void admit(const loaded_document& document, work_count& work) {
+    if (budget_geometry(document.tables, document.content, work) == 0)
+        refuse(refusal_reason::no_triangles, {});
+}
+
+} // namespace
+
+rigid_mesh load_geometry(const loaded_document& document, fp::runtime_math math, work_count& work,
+                         std::span<const frame_vec4> base_colors) {
+    admit(document, work);
+    const fp::FpScope scope;
+    const geometry_plan plan(scope, document, math, work, base_colors);
+    weld_mesh output(work);
+    for (const auto& mesh : plan.meshes)
+        if (!mesh.primitives.empty())
+            plan.for_instances(mesh, [&](const auto& transform) { append_mesh(output, mesh, transform, math, work); });
+    auto result = output.finish();
+    if (result.indices.empty())
+        refuse(refusal_reason::no_triangles, {});
+    return result;
+}
+
+std::vector<rigid_mesh> load_groups(const loaded_document& document, fp::runtime_math math, work_count& work,
+                                    std::span<const frame_vec4> base_colors) {
+    admit(document, work);
+    const fp::FpScope scope;
+    const geometry_plan plan(scope, document, math, work, base_colors);
+    std::vector<rigid_mesh> groups;
+    const auto add_group = [&](const mesh_plan& mesh, const corner_transform& transform) {
+        if (mesh.primitives.empty())
+            return;
+        weld_mesh output(work);
+        append_mesh(output, mesh, transform, math, work);
+        auto group = output.finish();
+        if (!group.indices.empty())
+            groups.push_back(std::move(group));
+    };
+    for (std::size_t node = 0; node < document.tables.nodes.size(); ++node)
+        if (const auto mesh = document.tables.nodes[node].mesh)
+            add_group(plan.meshes[mesh->get()], plan.transforms[node]);
+    for (const auto& mesh : plan.meshes)
+        if (mesh.nodes.empty())
+            add_group(mesh, unplaced);
+    if (groups.empty())
+        refuse(refusal_reason::no_triangles, {});
+    return groups;
+}
+
+std::vector<material_part> load_material_parts(const loaded_document& document, fp::runtime_math math, work_count& work,
+                                               std::span<const frame_vec4> base_colors) {
+    admit(document, work);
+    const fp::FpScope scope;
+    const geometry_plan plan(scope, document, math, work, base_colors);
+    const auto pieces = index_parts(plan, document.tables);
+    std::vector<material_part> parts;
+    for (const auto& piece : pieces) {
+        weld_mesh output(work);
+        for (const auto& mesh : piece.meshes)
+            plan.for_instances(*mesh.mesh, [&](const auto& transform) {
+                for (const auto* stream : mesh.streams)
+                    append(output, *stream, transform, math, work);
+            });
+        auto part = output.finish();
+        if (!part.indices.empty())
+            parts.push_back({piece.material, std::move(part)});
+    }
+    if (parts.empty())
+        refuse(refusal_reason::no_triangles, {});
+    return parts;
+}
+
+} // namespace khaoz::render::gltf

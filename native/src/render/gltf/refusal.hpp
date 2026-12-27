@@ -126,7 +126,9 @@ enum class refusal_reason : std::uint8_t {
     primitive_attributes_empty,
     morph_target_empty,
     corners_over_budget,
-    invalid_world_transform
+    invalid_world_transform,
+    no_triangles,
+    weld_probes_over_budget
 };
 
 enum class gltf_table : std::uint8_t {

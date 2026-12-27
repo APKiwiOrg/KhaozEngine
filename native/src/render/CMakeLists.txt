@@ -47,6 +47,7 @@ add_library(khaoz_render_objects OBJECT
     gltf/accessor_values.cpp
     gltf/content_checks.cpp
     gltf/document.cpp
+    gltf/geometry.cpp
     gltf/geometry_budget.cpp
     gltf/geometry_streams.cpp
     gltf/glb.cpp
@@ -60,6 +61,8 @@ add_library(khaoz_render_objects OBJECT
     gltf/read_surfaces.cpp
     gltf/rig_checks.cpp
     gltf/uri.cpp
+    gltf/weld_key.cpp
+    gltf/weld_mesh.cpp
     gltf/world_matrices.cpp
     ground_decal_images.cpp
     ground_decal_pass.cpp
@@ -170,13 +173,14 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     beam_images.cpp billboard_images.cpp trail_images.cpp overlay_mesh_images.cpp textured_billboard_images.cpp particle_images.cpp
     silhouette_images.cpp outline_images.cpp foliage_anchors.cpp foliage_images.cpp cascade_foliage.cpp point_shadow_foliage.cpp
     gltf/accessor_scans.cpp gltf/accessor_values.cpp gltf/geometry_streams.cpp gltf/matrix_checks.cpp gltf/node_checks.cpp
+    gltf/weld_key.cpp gltf/weld_mesh.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 if(MSVC)
     set(gltf_geometry_fp /fp:precise "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")
 else()
     set(gltf_geometry_fp -ffp-contract=off -frounding-math)
 endif()
-set_source_files_properties(gltf/world_matrices.cpp PROPERTIES COMPILE_OPTIONS "${gltf_geometry_fp}")
+set_source_files_properties(gltf/geometry.cpp gltf/world_matrices.cpp PROPERTIES COMPILE_OPTIONS "${gltf_geometry_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)

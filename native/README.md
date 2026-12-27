@@ -3252,6 +3252,20 @@ KETT_ROWS=/tmp/rows dotnet test KhaozEngine.WorldData.Tests -c Release --no-buil
 python3 native/scripts/compare-tile-rows.py /tmp/rows
 ```
 
+**Map surface pages**
+
+The private world data reader opens directory, index and patch files by their lowercase SHA-256
+names. It checks the opened file's length, end of stream and raw byte digest before using the bytes.
+The folder source accepts UTF-8 roots and refuses links under the root. The memory source uses the
+same snapshot checks.
+
+The directory and index decoders check the closed JSON tree before reading typed fields. They
+retain the stored order of directory entries and patch metadata, and require index entries in
+patch-key order. The sparse manifest index treats a covering unread page as unloaded. The lookup
+visits pages in managed traversal order and charges metadata checks before testing node bounds.
+Manifest overlap detection uses a reverse sweep of compressed X intervals. It finds the earliest
+overlapping page in the managed manifest order, then scans its successors once for the second page.
+
 **Map number traces**
 
 The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.

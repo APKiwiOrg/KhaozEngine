@@ -42,6 +42,12 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/exact_geometry.cpp
     map/exact_interval.cpp
     map/exact_value.cpp
+    map/surface_manifest_overlap.cpp
+    map/surface_page_json.cpp
+    map/surface_page_lookup.cpp
+    map/surface_pages.cpp
+    map/surface_storage.cpp
+    map/surface_storage_index.cpp
     map/wide_integer.cpp
     map/wide_magnitude.cpp
     map/wide_rational.cpp

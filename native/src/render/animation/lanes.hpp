@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -28,7 +29,7 @@
 #error "The animation lanes are written for arm64 and x64."
 #endif
 
-// The only file of the evaluator with intrinsics. Each lane is one IEEE operation in binary32, as in scalar code.
+// The only file of the evaluator with intrinsics.
 namespace khaoz::render::animation::lanes {
 
 // How a * b + c is computed: rounded twice, or once by the processor's instruction, or once by std::fma where the
@@ -38,6 +39,38 @@ enum class form { two_step, fused_fast, fused_slow };
 #if defined(KHAOZ_ANIMATION_NEON)
 
 using four = float32x4_t;
+
+using double_pair = float64x2_t;
+
+KHAOZ_ANIMATION_INLINE double_pair widen_low(four value) noexcept { return vcvt_f64_f32(vget_low_f32(value)); }
+KHAOZ_ANIMATION_INLINE double_pair widen_high(four value) noexcept { return vcvt_high_f64_f32(value); }
+KHAOZ_ANIMATION_INLINE four narrow(double_pair low, double_pair high) noexcept {
+    return vcvt_high_f32_f64(vcvt_f32_f64(low), high);
+}
+KHAOZ_ANIMATION_INLINE double_pair splat_double(double value) noexcept { return vdupq_n_f64(value); }
+KHAOZ_ANIMATION_INLINE double_pair mul(double_pair a, double_pair b) noexcept { return vmulq_f64(a, b); }
+KHAOZ_ANIMATION_INLINE double_pair fused_add(double_pair a, double_pair b, double_pair c) noexcept {
+    return vfmaq_f64(c, a, b);
+}
+KHAOZ_ANIMATION_INLINE double fused_add(double a, double b, double c) noexcept {
+    return vgetq_lane_f64(fused_add(splat_double(a), splat_double(b), splat_double(c)), 0);
+}
+KHAOZ_ANIMATION_INLINE double sqrt_double(double value) noexcept {
+    return vgetq_lane_f64(vsqrtq_f64(splat_double(value)), 0);
+}
+KHAOZ_ANIMATION_INLINE four and_bits(four a, four b) noexcept {
+    return vreinterpretq_f32_u32(vandq_u32(vreinterpretq_u32_f32(a), vreinterpretq_u32_f32(b)));
+}
+KHAOZ_ANIMATION_INLINE four bits_at_most(four value, std::uint32_t bits) noexcept {
+    return vreinterpretq_f32_u32(vcleq_u32(vreinterpretq_u32_f32(value), vdupq_n_u32(bits)));
+}
+KHAOZ_ANIMATION_INLINE four equal_bits(four a, four b) noexcept {
+    return vreinterpretq_f32_u32(vceqq_u32(vreinterpretq_u32_f32(a), vreinterpretq_u32_f32(b)));
+}
+KHAOZ_ANIMATION_INLINE unsigned mask_bits(four value) noexcept {
+    const uint32x4_t positions{1U, 2U, 4U, 8U};
+    return vaddvq_u32(vandq_u32(vreinterpretq_u32_f32(value), positions));
+}
 
 KHAOZ_ANIMATION_INLINE four load(const float* from) noexcept { return vld1q_f32(from); }
 KHAOZ_ANIMATION_INLINE void store(float* to, four value) noexcept { vst1q_f32(to, value); }
@@ -81,6 +114,45 @@ inline bool processor_has_fused_multiply_add() noexcept { return true; }
 #else
 
 using four = __m128;
+
+using double_pair = __m128d;
+
+KHAOZ_ANIMATION_INLINE double_pair widen_low(four value) noexcept { return _mm_cvtps_pd(value); }
+KHAOZ_ANIMATION_INLINE double_pair widen_high(four value) noexcept { return _mm_cvtps_pd(_mm_movehl_ps(value, value)); }
+KHAOZ_ANIMATION_INLINE four narrow(double_pair low, double_pair high) noexcept {
+    return _mm_movelh_ps(_mm_cvtpd_ps(low), _mm_cvtpd_ps(high));
+}
+KHAOZ_ANIMATION_INLINE double_pair splat_double(double value) noexcept { return _mm_set1_pd(value); }
+KHAOZ_ANIMATION_INLINE double_pair mul(double_pair a, double_pair b) noexcept { return _mm_mul_pd(a, b); }
+KHAOZ_ANIMATION_INLINE double_pair fused_add(double_pair a, double_pair b, double_pair c) noexcept {
+#if defined(_MSC_VER) && !defined(__clang__)
+    return _mm_fmadd_pd(a, b, c);
+#else
+    __asm__("vfmadd231pd {%2, %1, %0|%0, %1, %2}" : "+x"(c) : "x"(a), "x"(b));
+    return c;
+#endif
+}
+KHAOZ_ANIMATION_INLINE double fused_add(double a, double b, double c) noexcept {
+#if defined(_MSC_VER) && !defined(__clang__)
+    return _mm_cvtsd_f64(_mm_fmadd_sd(_mm_set_sd(a), _mm_set_sd(b), _mm_set_sd(c)));
+#else
+    __asm__("vfmadd231sd {%2, %1, %0|%0, %1, %2}" : "+x"(c) : "x"(a), "x"(b));
+    return c;
+#endif
+}
+KHAOZ_ANIMATION_INLINE double sqrt_double(double value) noexcept {
+    return _mm_cvtsd_f64(_mm_sqrt_sd(_mm_setzero_pd(), _mm_set_sd(value)));
+}
+KHAOZ_ANIMATION_INLINE four and_bits(four a, four b) noexcept { return _mm_and_ps(a, b); }
+KHAOZ_ANIMATION_INLINE four bits_at_most(four value, std::uint32_t bits) noexcept {
+    const auto sign = _mm_set1_epi32(std::bit_cast<std::int32_t>(0x80000000U));
+    const auto limit = _mm_set1_epi32(std::bit_cast<std::int32_t>((bits + 1U) ^ 0x80000000U));
+    return _mm_castsi128_ps(_mm_cmpgt_epi32(limit, _mm_xor_si128(_mm_castps_si128(value), sign)));
+}
+KHAOZ_ANIMATION_INLINE four equal_bits(four a, four b) noexcept {
+    return _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_castps_si128(a), _mm_castps_si128(b)));
+}
+KHAOZ_ANIMATION_INLINE unsigned mask_bits(four value) noexcept { return static_cast<unsigned>(_mm_movemask_ps(value)); }
 
 KHAOZ_ANIMATION_INLINE four load(const float* from) noexcept { return _mm_loadu_ps(from); }
 KHAOZ_ANIMATION_INLINE void store(float* to, four value) noexcept { _mm_storeu_ps(to, value); }

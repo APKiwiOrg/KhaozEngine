@@ -217,12 +217,13 @@ if(BUILD_TESTING)
     add_executable(khaoz_render_animation_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp"
         "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_render_animation.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_render_animation.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_animation_trig.cpp")
     set_target_properties(khaoz_render_animation_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
     target_include_directories(khaoz_render_animation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_render_animation_tests PRIVATE
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
-    khaoz_add_doctest(render.Cpu.Animation 7 TARGET khaoz_render_animation_tests --test-suite=RenderAnimation)
+    khaoz_add_doctest(render.Cpu.Animation 8 TARGET khaoz_render_animation_tests --test-suite=RenderAnimation)
 
     khaoz_add_doctest(render.Cpu.RecordingSlots 2 --test-suite=RenderRecordingSlots)
     khaoz_add_doctest(render.Cpu.OutputLayout 2 --test-suite=RenderOutputLayout)

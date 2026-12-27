@@ -21,8 +21,17 @@ public sealed class MapPatchTraceTests
     {
         var rows = new List<string> { "case\tresult" };
         foreach (var (name, wire) in MapPatchTraceInputs.Directed(FixtureFolder))
-            rows.Add(name + "\t" + MapPatchTraceRow.Evaluate(MapPatchTraceInputs.Bytes(wire), true));
+            rows.Add(name + "\t" + MapPatchTraceRow.Evaluate(MapPatchTraceInputs.Bytes(wire), true,
+                expectPrismOverflow: name == MapPatchTraceInputs.PrismOverflowCase));
         CompareOrUpdate("patch-cases.tsv", rows);
+    }
+
+    [Fact]
+    public void AnUnmarkedPrismOverflowThrowsInTheTrace()
+    {
+        var input = MapPatchTraceInputs.Directed(FixtureFolder)
+            .Single(row => row.Name == MapPatchTraceInputs.PrismOverflowCase);
+        Assert.Throws<ArgumentException>(() => MapPatchTraceRow.Evaluate(MapPatchTraceInputs.Bytes(input.Wire), false));
     }
 
     [Theory]

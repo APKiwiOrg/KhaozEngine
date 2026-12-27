@@ -29,6 +29,8 @@ internal static class MapPatchTraceInputs
             + "\",\"cornerDependencies\":[],\"edgeSubdivisions\":[],\"records\":[" + record + "]}";
     }
 
+    internal const string PrismOverflowCase = "encode-infinity-before-cap";
+
     internal static List<(string Name, string Wire)> Directed(string fixtureFolder)
     {
         string[] inputs = File.ReadAllLines(Path.Combine(fixtureFolder, "patch-inputs.tsv"));
@@ -57,7 +59,7 @@ internal static class MapPatchTraceInputs
         Encoded("encode-over-cap", PastCapRecord("a"));
         Encoded("encode-cap-before-blank", PastCapRecord("a") + "," + PrismRecord("b", "null", "0"));
         Encoded("encode-cap-before-infinity", PastCapRecord("a") + "," + PrismRecord("b", "\"s\"", "1e39"));
-        Encoded("encode-infinity-before-cap", PrismRecord("a", "\"s\"", "1e39") + "," + PastCapRecord("b"));
+        Encoded(PrismOverflowCase, PrismRecord("a", "\"s\"", "1e39") + "," + PastCapRecord("b"));
         string escapedInstance = '"' + new string('+', 300_000) + '"';
         Encoded("encode-cap-before-blank-in-prism", PrismRecord("a", "null", "0", escapedInstance));
         Encoded("encode-cap-before-infinity-in-prism", PrismRecord("a", "\"s\"", "1e39", escapedInstance));

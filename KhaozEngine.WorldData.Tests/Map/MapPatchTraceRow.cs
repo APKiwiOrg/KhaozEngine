@@ -3,7 +3,9 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
+using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
 
@@ -11,11 +13,19 @@ internal static class MapPatchTraceRow
 {
     internal static readonly MapPatchKey Key = new("ground", 0, 0);
 
-    internal static string Evaluate(byte[] bytes, bool requireRoundTrip)
+    internal static string Evaluate(byte[] bytes, bool requireRoundTrip, bool expectPrismOverflow = false)
     {
         MapSurfacePatch patch;
         try { patch = MapSurfacePatchCodec.Decode(bytes, Key); }
         catch (MapDocumentException error) { return Refused(error); }
+
+        if (expectPrismOverflow)
+        {
+            var prism = Assert.IsType<MapPrismDomain>(patch.Records[0]);
+            Assert.Equal(float.PositiveInfinity, prism.LowerY);
+            Assert.Throws<ArgumentException>(() => MapSurfacePatchCodec.Encode(patch));
+            return "encode|refused|" + (int)MapDocumentRefusal.ValueNonfinite;
+        }
 
         try
         {
@@ -34,8 +44,6 @@ internal static class MapPatchTraceRow
         {
             return "encode|" + System.Text.RegularExpressions.Regex.Replace(Refused(error), @"\|actual_byte_count=\d+", "");
         }
-        // C# refuses a number that is not finite with an untyped exception. C++ names the reason.
-        catch (ArgumentException) { return "encode|refused|" + (int)MapDocumentRefusal.ValueNonfinite; }
     }
 
     private static string Refused(MapDocumentException error)

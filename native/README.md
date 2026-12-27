@@ -3348,8 +3348,9 @@ The allocation tests cap peak live heap at 52 times the input bytes for near-lim
 including the JSON tree, scratch space and arena. The patch and page tests also fail each
 allocation in turn on seeded inputs and check for the out-of-memory reason and leaked allocations.
 The writer checks its size where the managed codec does: after each record, after every 64 entries of
-a list and at the end of each list. The reason is the same. The byte count of a refusal depends on when
-a writer empties its buffer, so the traces compare the reason and leave that number out.
+a record list and at the end of that list. Capacity also wins when the bytes already written exceed
+the limit as a failure leaves the writer. The byte count depends on when the writer
+empties its buffer, so the traces compare the reason and omit that count.
 A prism outside the binary32 range fails during encoding. C++ reports `ValueNonfinite` and
 the managed writer throws an untyped `ArgumentException`.
 

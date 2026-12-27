@@ -54,6 +54,7 @@ struct prism_fault {
     std::string_view id;
     std::string_view storey;
     std::string_view lower;
+    std::string_view instance = "null";
 };
 
 std::string prism_record(prism_fault fault) {
@@ -64,7 +65,9 @@ std::string prism_record(prism_fault fault) {
         .append(owner)
         .append(R"(,"parent":)")
         .append(owner)
-        .append(R"(,"instanceId":null,"storeyId":)")
+        .append(R"(,"instanceId":)")
+        .append(fault.instance)
+        .append(R"(,"storeyId":)")
         .append(fault.storey)
         .append(R"(,"footprint":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},)")
         .append(R"("heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},)")
@@ -170,6 +173,9 @@ std::vector<input_case> directed() {
     encoded("encode-cap-before-blank", past_cap_record("a") + ',' + prism_record({"b", "null", "0"}));
     encoded("encode-cap-before-infinity", past_cap_record("a") + ',' + prism_record({"b", R"("s")", "1e39"}));
     encoded("encode-infinity-before-cap", prism_record({"a", R"("s")", "1e39"}) + ',' + past_cap_record("b"));
+    const auto escaped_instance = '"' + std::string(300'000, '+') + '"';
+    encoded("encode-cap-before-blank-in-prism", prism_record({"a", "null", "0", escaped_instance}));
+    encoded("encode-cap-before-infinity-in-prism", prism_record({"a", R"("s")", "1e39", escaped_instance}));
     return inputs;
 }
 

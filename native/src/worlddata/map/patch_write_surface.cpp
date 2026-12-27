@@ -74,7 +74,15 @@ void write_patch(writer& json, const surface_patch_view& patch) {
 
 patch_bytes_result encode(const surface_patch_view& patch) noexcept {
     try {
-        auto bytes = writer::write({}, [&](writer& json) { write_patch(json, patch); });
+        auto bytes = writer::write({}, [&](writer& json) {
+            try {
+                write_patch(json, patch);
+            } catch (...) {
+                // The managed writer flushes its pending bytes while unwinding a failure.
+                checkpoint(json);
+                throw;
+            }
+        });
         if (const auto limit = check_patch_encoded_size(bytes.size()))
             return *limit;
         return bytes;

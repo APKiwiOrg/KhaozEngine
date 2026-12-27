@@ -55,6 +55,9 @@ internal static class MapPatchTraceInputs
         Encoded("encode-cap-before-blank", PastCapRecord("a") + "," + PrismRecord("b", "null", "0"));
         Encoded("encode-cap-before-infinity", PastCapRecord("a") + "," + PrismRecord("b", "\"s\"", "1e39"));
         Encoded("encode-infinity-before-cap", PrismRecord("a", "\"s\"", "1e39") + "," + PastCapRecord("b"));
+        string escapedInstance = '"' + new string('+', 300_000) + '"';
+        Encoded("encode-cap-before-blank-in-prism", PrismRecord("a", "null", "0", escapedInstance));
+        Encoded("encode-cap-before-infinity-in-prism", PrismRecord("a", "\"s\"", "1e39", escapedInstance));
         return rows;
     }
 
@@ -63,11 +66,11 @@ internal static class MapPatchTraceInputs
         "{\"type\":\"space\",\"id\":\"" + id + "\",\"kind\":0,\"parent\":null,\"aliasOf\":null,\"domainTags\":[\""
         + new string('+', 300_000) + "\"],\"walls\":[],\"portals\":[],\"links\":[]}";
 
-    private static string PrismRecord(string id, string storey, string lower)
+    private static string PrismRecord(string id, string storey, string lower, string instance = "null")
     {
         const string owner = """{"id":"r","anchor":{"surfaceId":"g","slotX":"0","slotZ":"0"}}""";
         return "{\"type\":\"prism\",\"id\":\"" + id + "\",\"payloadVersion\":1,\"space\":" + owner + ",\"parent\":" + owner
-            + ",\"instanceId\":null,\"storeyId\":" + storey
+            + ",\"instanceId\":" + instance + ",\"storeyId\":" + storey
             + ",\"footprint\":{\"frame\":{\"cellUnitMetres\":{\"numerator\":1,\"denominator\":1},"
             + "\"heightUnitMetres\":{\"numerator\":1,\"denominator\":1},\"rowDirection\":\"PositiveZ\",\"datum\":\"WorldY0\"},"
             + "\"rects\":[],\"rings\":[]},\"lowerY\":" + lower + ",\"upperY\":1}";

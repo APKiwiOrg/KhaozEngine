@@ -251,7 +251,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfContainer 6 --test-suite=RenderGltfContainer)
     khaoz_add_doctest(render.Cpu.GltfContent 9 --test-suite=RenderGltfContent)
     khaoz_add_doctest(render.Cpu.GltfDamage 3 --test-suite=RenderGltfDamage)
-    khaoz_add_doctest(render.Cpu.GltfDocument 7 --test-suite=RenderGltfDocument)
+    khaoz_add_doctest(render.Cpu.GltfDocument 8 --test-suite=RenderGltfDocument)
 
     # Its own program, because it replaces operator new to make allocations fail.
     add_executable(khaoz_render_gltf_memory_tests

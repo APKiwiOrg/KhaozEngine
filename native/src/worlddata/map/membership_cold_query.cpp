@@ -403,11 +403,11 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
                     membership_cold_result& out) {
     std::vector<std::size_t> targets;
     const auto append = [&](const membership_part& part) {
-        if (std::ranges::find(targets, part.space) == targets.end())
-            targets.push_back(part.space);
-        const bool identify =
-            adapter.prism_count() != 0 && part.provenance != no_space && !adapter.materialize(part, false).portal;
-        out.column.push_back(adapter.materialize(part, identify));
+        auto facts = adapter.materialize(part, adapter.prism_count() != 0);
+        const auto target = adapter.prism_count() != 0 && !facts.portal ? part.occupied : part.space;
+        if (std::ranges::find(targets, target) == targets.end())
+            targets.push_back(target);
+        out.column.push_back(std::move(facts));
     };
     for (std::size_t i = 0; i < adapter.portal_count(); ++i)
         if (const auto band = adapter.portal(i))

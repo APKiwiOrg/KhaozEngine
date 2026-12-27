@@ -39,8 +39,8 @@ membership_cold_failure count_failure(const map_effective_view& view, membership
 
 using parents = std::array<membership_parent_vertices, max_cell_triangles>;
 
-std::variant<std::size_t, membership_cold_failure>
-make_opening_parents(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot, parents& into) noexcept {
+std::variant<patch_cell, membership_cold_failure> opening_cell(const validated_ground& input,
+                                                               std::int32_t slot) noexcept {
     const auto& patch = input.patch();
     const auto local = patch_coordinates(patch, slot);
     if (slot < 0 || slot >= 4096 || !patch_has_cell(patch, local) || patch_present(patch, local)) {
@@ -58,6 +58,31 @@ make_opening_parents(const fp::FpScope& fp, const validated_ground& input, std::
             error.minimum_integer(0).maximum_integer(4095);
         return with_reason(error);
     }
+    return local;
+}
+
+std::variant<std::size_t, membership_cold_failure> opening_count(const validated_ground& input,
+                                                                 std::int32_t slot) noexcept {
+    const auto location = opening_cell(input, slot);
+    if (const auto* failure = std::get_if<membership_cold_failure>(&location))
+        return *failure;
+    const auto cell = std::get<patch_cell>(location);
+    const auto& patch = input.patch();
+    const auto& value = patch.cells[static_cast<std::size_t>(cell.z * patch.rectangle.width + cell.x)];
+    const auto split = split_sw_ne(heights_of(patch, cell.x, cell.z), {value.cut, value.rotation, value.topology});
+    if (const auto* error = std::get_if<refusal>(&split))
+        return with_reason(*error);
+    cell_triangles triangles;
+    return triangulate(value.overlay == 0 ? std::uint8_t{0} : value.cut, value.rotation, std::get<bool>(split),
+                       triangles);
+}
+
+std::variant<std::size_t, membership_cold_failure>
+make_opening_parents(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot, parents& into) noexcept {
+    const auto location = opening_cell(input, slot);
+    if (const auto* failure = std::get_if<membership_cold_failure>(&location))
+        return *failure;
+    const auto local = std::get<patch_cell>(location);
     const auto anchor = submission_anchor_of(input);
     if (!std::holds_alternative<submission_anchor>(anchor))
         return precision;
@@ -185,8 +210,7 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
                 return same_ref(row.ref, *demand.opening) && row.cell.slot == cell.slot;
             });
             if (new_opening) {
-                parents corners;
-                const auto measured = make_opening_parents(fp, patch, cell.slot, corners);
+                const auto measured = opening_count(patch, cell.slot);
                 if (const auto* failure = std::get_if<membership_cold_failure>(&measured))
                     return *failure;
                 opening_faces = std::get<std::size_t>(measured);
@@ -250,7 +274,6 @@ const membership_prepared_triangles* membership_bound_context::opening(record_re
 std::optional<membership_cold_failure> count_membership_point_faces(const map_effective_view& view,
                                                                     std::span<const membership_bound_request> demands,
                                                                     std::size_t max_faces) {
-    const fp::FpScope fp;
     membership_patch_validation validated(view.reads.size());
     std::vector<cell_mask> masks(view.reads.size());
     std::vector<captured_demand> openings;
@@ -270,8 +293,7 @@ std::optional<membership_cold_failure> count_membership_point_faces(const map_ef
         if (demand.opening && std::ranges::none_of(openings, [&](const auto& request) {
                 return same_ref(request.ref, *demand.opening) && request.cell.slot == cell.slot;
             })) {
-            parents corners;
-            const auto measured = make_opening_parents(fp, patch, cell.slot, corners);
+            const auto measured = opening_count(patch, cell.slot);
             if (const auto* failure = std::get_if<membership_cold_failure>(&measured))
                 return *failure;
             total += std::get<std::size_t>(measured);

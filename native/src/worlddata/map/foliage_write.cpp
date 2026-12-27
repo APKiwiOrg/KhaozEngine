@@ -1,9 +1,11 @@
 #include "foliage.hpp"
 
+#include "root_digest.hpp"
 #include "root_surfaces.hpp"
 
 #include "../common/base64.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string_view>
 #include <utility>
@@ -221,7 +223,25 @@ void writer::write(const block& value) {
 
 } // namespace
 
-void block::write(form_writer& out) const { writer(out, output_form::authored).write(*this); }
+void block::write(form_writer& out) const {
+    // Only the native digest sorts its members, and C# copies the set for it before it writes anything.
+    if (out.order() == member_order::ordinal)
+        require_unique_chunks();
+    writer(out, output_form::authored).write(*this);
+}
+
+// The copy refuses the first chunk key that a layer holds twice.
+void block::require_unique_chunks() const {
+    for (const auto& row : layers) {
+        const auto twice = std::ranges::adjacent_find(row.chunks, std::ranges::equal_to{}, &chunk::key);
+        if (twice != row.chunks.end())
+            throw digest_refusal_error{refusal(refusal_reason::identity_duplicate)
+                                           .layer_id(row.id)
+                                           .foliage_chunk_x(twice->key.x)
+                                           .foliage_chunk_z(twice->key.z)
+                                           .subject_kind("advertised foliage chunk")};
+    }
+}
 
 void block::write_storage(form_writer& out) const {
     writer(out, stored ? output_form::manifest_storage : output_form::inline_storage).write(*this);

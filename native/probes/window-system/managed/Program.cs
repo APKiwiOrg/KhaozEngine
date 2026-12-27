@@ -11,17 +11,22 @@ static class Program
 {
     static int Main(string[] args)
     {
+        if (args is ["cpp", "X11" or "Wayland" or "Win32", var path, "--scene", "managed" or "native"])
+        {
+            ConfigureLog();
+            return SceneSmoke.Run(args[1], path, args[4] == "native" ? RendererKind.Native : RendererKind.Managed);
+        }
+
         bool physical = args is [_, _, _, "--physical"];
         bool presentIdle = args is ["cpp", _, _, "--present-idle"];
         if ((!physical && !presentIdle && args.Length != 3) || args.Length < 3 || args[0] is not ("managed" or "cpp")
             || args[1] is not ("X11" or "Wayland" or "Win32"))
         {
             Console.Error.WriteLine("Usage: VulkanWindowSmoke managed|cpp X11|Wayland|Win32 RECEIPT [--physical|--present-idle]");
+            Console.Error.WriteLine("       VulkanWindowSmoke cpp X11|Wayland|Win32 RECEIPT --scene managed|native");
             return 2;
         }
-        var logger = new LoggerOptions { Synchronous = true, MinimumLevel = LogLevel.Warn };
-        logger.Sinks.Add(new ConsoleSink());
-        Log.Configure(logger);
+        ConfigureLog();
         var receipt = new SmokeReceipt(args[0]);
         bool minimize = args[1] == "Win32";
         receipt.Minimize = minimize ? "pending" : "unavailable-in-session";
@@ -98,5 +103,12 @@ static class Program
             receipt.DeviceLoss = close.DeviceLoss;
             return close.ExitCode;
         }
+    }
+
+    static void ConfigureLog()
+    {
+        var logger = new LoggerOptions { Synchronous = true, MinimumLevel = LogLevel.Warn };
+        logger.Sinks.Add(new ConsoleSink());
+        Log.Configure(logger);
     }
 }

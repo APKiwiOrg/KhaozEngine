@@ -61,7 +61,8 @@ internal sealed class MapAcquiredFacts
     {
         IndoorSpan = surface.IndoorSpan is { } span ? span with { DomainTags = Array.AsReadOnly(span.DomainTags.ToArray()) } : null,
     };
-    internal void AddRead(MapPatchRead read, bool ownsPayload = false)
+    /// <summary>Takes one read in. <paramref name="digest"/> is that of exactly this payload object, from its engine owner.</summary>
+    internal void AddRead(MapPatchRead read, bool ownsPayload = false, string? digest = null)
     {
         ValidateKey(read.Key);
         if (!Enum.IsDefined(read.Status) || read.PagesRead < 0 || _reads.ContainsKey(read.Key))
@@ -81,7 +82,8 @@ internal sealed class MapAcquiredFacts
         MapSceneAdmission.Current?.ReserveBytes(64);
         if (read.Status == MapPatchStatus.Present)
         {
-            if (read.Patch is null || read.Patch.Key != read.Key || MapSurfaceSemantics.PatchDigest(read.Patch) != read.SemanticSha256)
+            if (read.Patch is not null && read.Patch.Key == read.Key) digest ??= MapSurfaceSemantics.PatchDigest(read.Patch);
+            if (read.Patch is null || read.Patch.Key != read.Key || digest != read.SemanticSha256)
                 throw new MapDocumentException(read.Patch is null ? MapDocumentRefusal.SchemaValueRequired
                     : read.Patch.Key != read.Key ? MapDocumentRefusal.AuthoredValueMismatch : MapDocumentRefusal.DigestMismatch,
                     "incoherent acquired patch key or semantic digest")
@@ -91,7 +93,7 @@ internal sealed class MapAcquiredFacts
                     ExpectedPatch = read.Patch is not null && read.Patch.Key != read.Key ? read.Key : null,
                     FieldPath = read.Patch is null ? nameof(read.Patch) : read.Patch.Key != read.Key ? "Patch.Key" : nameof(read.SemanticSha256),
                     ExpectedHash = read.Patch is not null && read.Patch.Key == read.Key ? read.SemanticSha256 : null,
-                    ActualHash = read.Patch is not null && read.Patch.Key == read.Key ? MapSurfaceSemantics.PatchDigest(read.Patch) : null,
+                    ActualHash = read.Patch is not null && read.Patch.Key == read.Key ? digest : null,
                 };
             var payload = read.Patch;
             read = read with { Patch = payload.Clone() };

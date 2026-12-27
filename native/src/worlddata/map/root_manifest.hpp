@@ -20,6 +20,7 @@ struct manifest_index {
 
 [[nodiscard]] manifest_index read_manifest_index(const json_value& root, const fp::FpScope& document_fp);
 /// The refusals of the sculpt header, the surface index and the tile index, which follow the values.
-void check_manifest_index(manifest_index& index, std::span<const root_surface> surfaces);
+void check_manifest_index(manifest_index& index, std::span<const root_surface> surfaces,
+                          std::string_view source_directory);
 
 } // namespace khaoz::worlddata::map

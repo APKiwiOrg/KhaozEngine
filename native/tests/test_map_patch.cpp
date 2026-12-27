@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cstdint>
 #include <memory_resource>
 #include <ostream>
 #include <string>
@@ -55,6 +56,15 @@ class counted_storage final : public std::pmr::memory_resource {
     bool do_is_equal(const memory_resource& other) const noexcept override { return this == &other; }
 };
 
+// The arena frees nothing, so it holds every capacity its record list has had, up to 4.5 times the records with
+// MSVC's growth by half. Its blocks grow ahead of use and are taken to hold three times what is in them.
+constexpr std::size_t arena_budget(std::size_t records) {
+    constexpr std::size_t set_node = sizeof(std::pmr::string) + 4 * sizeof(void*);
+    constexpr std::size_t slot_cell = sizeof(std::uint64_t);
+    constexpr std::size_t first_blocks = 8192;
+    return 3 * (records * 9 / 2 * sizeof(topology_record) + records * (set_node + slot_cell)) + first_blocks;
+}
+
 } // namespace
 
 TEST_SUITE("map_patch") {
@@ -92,6 +102,27 @@ TEST_SUITE("map_patch") {
             CHECK(error->reason == refusal_reason::work_capacity_exceeded);
             REQUIRE(error->has(refusal_field::actual_byte_count));
             CHECK(error->actual_byte_count() == static_cast<std::int64_t>(bytes_at_64));
+        }
+    }
+
+    TEST_CASE("unknown boundary side is refused before a blank reference") {
+        constexpr std::uint8_t invalid_side = 255;
+        const std::array invalid{boundary_ref{record_ref{"", key}, static_cast<boundary_side>(invalid_side)}};
+        const std::span<const boundary_ref> entries(invalid);
+        const std::span<const boundary_ref> empty;
+        for (const bool walls : {true, false}) {
+            CAPTURE(walls);
+            const topology_record record{
+                "room",
+                space_record{space_kind::cave, {}, {}, {}, walls ? entries : empty, walls ? empty : entries, {}}};
+            const auto result = surface_record_digest(key, record);
+            const auto* error = std::get_if<refusal>(&result);
+            REQUIRE(error != nullptr);
+            CHECK(error->reason == refusal_reason::schema_enum_unsupported);
+            CHECK(error->field_path().view() == "side");
+            CHECK(error->enum_type().view() == "MapSide");
+            REQUIRE(error->has(refusal_field::actual_integer));
+            CHECK(error->actual_integer() == invalid_side);
         }
     }
 
@@ -144,7 +175,7 @@ TEST_SUITE("map_patch") {
 
     TEST_CASE("patch arena allocations are released and exhaustion is typed") {
         counted_storage memory;
-        memory.budget = 16 * sample.size();
+        memory.budget = arena_budget(0);
         {
             const auto patch = decode_surface_patch(sample, key, memory);
             REQUIRE(std::holds_alternative<surface_patch>(patch));
@@ -171,7 +202,9 @@ TEST_SUITE("map_patch") {
         records += ']';
         const auto bytes = edit_sample({R"("records":[])", records});
         counted_storage memory;
-        memory.budget = 16 * bytes.size();
+        memory.budget = arena_budget(count);
+        // Under the product's own limit, or the budget would hold nothing back.
+        REQUIRE(memory.budget < 128 * bytes.size());
         {
             const auto result = decode_surface_patch(bytes, key, memory);
             const auto* patch = std::get_if<surface_patch>(&result);

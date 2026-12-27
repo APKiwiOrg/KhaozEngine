@@ -49,7 +49,7 @@ public sealed class WaterCausticLifecycleTests
 
         internal Host()
         {
-            Scene = new Scene3D(Device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+            Scene = new Scene3D(Device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
             Scene.Post.Starfield = false;
             Scene.Post.RenderScale = RenderScale.MatchViewport;
             Scene.Post.Water.SwellAmplitude = 0f;

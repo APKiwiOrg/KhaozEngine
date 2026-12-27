@@ -77,6 +77,7 @@ public sealed partial class RendererPerfCompilerPublicationTests
         public SafeFileHandle Open(SafeFileHandle? parent, string path, bool directory)
             => RendererPerfArtifactIdentity.Platform.Open(parent, path, directory);
         public void ExcludeWriters(SafeFileHandle handle) => RendererPerfArtifactIdentity.Platform.ExcludeWriters(handle);
+        public void AdmitWriters(SafeFileHandle handle) => RendererPerfArtifactIdentity.Platform.AdmitWriters(handle);
         public RendererPerfFileStatus Handle(SafeFileHandle handle) => throw error;
         public RendererPerfFileStatus Entry(SafeFileHandle? parent, string path) => throw new InvalidOperationException("No fallback after identity refusal.");
     }

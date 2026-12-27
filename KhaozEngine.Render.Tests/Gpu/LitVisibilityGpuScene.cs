@@ -58,7 +58,7 @@ public sealed class LitVisibilityGpuScene : IDisposable
         IGpuFramebuffer target = construction.Own(device.Factory.CreateFramebuffer(null, color));
         IGpuCommandList commands = construction.Own(device.Factory.CreateCommandList());
         Scene3D scene = construction.Own(new Scene3D(device, target.Outputs,
-            new ShadowSettings { ShadowMapResolution = 512, ShadowCascadeCount = 3 }, requestLitVisibility: true));
+            new ShadowSettings { ShadowMapResolution = 512, ShadowCascadeCount = 3 }, requestLitVisibility: true, renderer: RendererKind.Managed));
         // Keep the certificate and visibility checks on the Display resolve.
         scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
         GltfMesh plane = MeshPrimitives.Plane(12f, 12f);

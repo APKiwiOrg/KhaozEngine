@@ -1,6 +1,8 @@
 #include "patch_checks.hpp"
 #include "patch_write.hpp"
 
+#include "water_write.hpp"
+
 #include "int128.hpp"
 
 #include <cmath>
@@ -9,9 +11,14 @@
 namespace khaoz::worlddata::map::patch_wire {
 namespace {
 
-void require_text_size(std::string_view input, std::string_view name) {
-    if (const auto length = utf16_length(input); length > max_patch_encoded_bytes)
-        reject(patch_payload_limit().field_path(name).actual_count(static_cast<std::int64_t>(length)));
+struct text_field {
+    std::string_view value;
+    std::string_view name;
+};
+
+void require_text_size(text_field input) {
+    if (const auto length = utf16_length(input.value); length > max_patch_encoded_bytes)
+        reject(patch_payload_limit().field_path(input.name).actual_count(static_cast<std::int64_t>(length)));
 }
 
 void text(writer& json, std::string_view name, std::optional<std::string_view> input) {
@@ -21,7 +28,7 @@ void text(writer& json, std::string_view name, std::optional<std::string_view> i
             error.actual_text(*input);
         reject(error);
     }
-    require_text_size(*input, name);
+    require_text_size({.value = *input, .name = name});
     value(json, name, *input);
 }
 
@@ -101,13 +108,7 @@ void require_address(lattice_address address) {
                    .maximum_integer(64));
 }
 
-void emit_address(writer& json, lattice_address address) {
-    json.begin_object();
-    decimal(json, "x", address.x);
-    decimal(json, "z", address.z);
-    value(json, "d", address.denominator);
-    json.end_object();
-}
+void emit_address(writer& json, lattice_address address) { water_wire::write_address(json, address); }
 
 void vertex(writer& json, const lattice_vertex& input) {
     require_address(input.address);
@@ -154,9 +155,10 @@ void refs(writer& json, std::string_view name, std::span<const record_ref> input
 void boundaries(writer& json, std::string_view name, std::span<const boundary_ref> input) {
     wire_count(input.size(), 40);
     checked_ordered_list(json, name, input, boundary_order, [](writer& w, const boundary_ref& entry) {
+        const auto side = enum_number<boundary_side::back>("side", entry.side, "MapSide");
         w.begin_object();
         ref(w, "record", entry.record);
-        enum_value<boundary_side::back>(w, "side", entry.side, "MapSide");
+        value(w, "side", side);
         w.end_object();
     });
 }
@@ -263,7 +265,7 @@ class record_writer {
             json_, "domainTags", input.domain_tags, ordinal_compare, [](writer& w, std::string_view tag) {
                 if (blank(tag))
                     reject(refusal(refusal_reason::schema_value_required).field_path("domainTags").actual_text(tag));
-                require_text_size(tag, "domainTags");
+                require_text_size({.value = tag, .name = "domainTags"});
                 w.value(tag);
             });
         boundaries(json_, "walls", input.walls);
@@ -317,7 +319,7 @@ void write_key(writer& json, patch_key_view key) {
                    .patch(key)
                    .field_path("surfaceId")
                    .actual_text(key.surface_id));
-    require_text_size(key.surface_id, "surfaceId");
+    require_text_size({.value = key.surface_id, .name = "surfaceId"});
     json.begin_object();
     value(json, "surfaceId", key.surface_id);
     decimal(json, "slotX", key.slot_x);

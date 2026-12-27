@@ -102,21 +102,16 @@ root_surface surface_of(const json_value& value) {
     return surface;
 }
 
-// The conditions on which MapSurfaceSemantics.SurfaceDigest returns a value.
+constexpr std::int64_t paint_override = 2;
+
+// What C# fails on with an error that carries no reason. The schema refuses the file before most of it.
 bool digestible(const root_surface& surface) {
-    constexpr std::int64_t paint_override = 2;
     const auto unit = [](root_rational value) { return value.numerator > 0 && value.denominator > 0; };
-    if (!surface.id || blank(*surface.id) || !surface.frame)
-        return false;
-    if (surface.role < 0 || surface.role > paint_override || surface.presence_policy < 0 || surface.presence_policy > 1)
-        return false;
-    if (surface.role != paint_override && surface.paint_priority != 0)
+    if (!surface.id || !surface.frame)
         return false;
     const auto& frame = *surface.frame;
-    if (!unit(frame.cell_unit) || !unit(frame.height_unit) || frame.row_direction < 0 || frame.row_direction > 1 ||
-        frame.datum != 0)
-        return false;
-    return !surface.indoor_span || surface.indoor_span->parent_space;
+    return unit(frame.cell_unit) && unit(frame.height_unit) &&
+           (!surface.indoor_span || surface.indoor_span->parent_space);
 }
 
 } // namespace
@@ -132,6 +127,40 @@ std::vector<surface_row> read_surfaces(const std::optional<json_value>& surfaces
             rows.push_back({});
     });
     return rows;
+}
+
+std::optional<refusal> surface_digest_refusal(const root_surface& surface) {
+    const bool nameless = !surface.id || blank(*surface.id) || !surface.frame;
+    const bool role_known = surface.role >= 0 && surface.role <= paint_override;
+    const bool policy_known = surface.presence_policy >= 0 && surface.presence_policy <= 1;
+    const auto named = [&](refusal result) {
+        if (surface.id)
+            result.surface_id(std::string_view(*surface.id));
+        return result;
+    };
+    if (nameless)
+        return named(refusal(refusal_reason::schema_value_required)
+                         .field_path(!surface.id || blank(*surface.id) ? "Id" : "Frame"));
+    if (!role_known || !policy_known)
+        return named(refusal(refusal_reason::schema_enum_unsupported)
+                         .field_path(role_known ? "PresencePolicy" : "Role")
+                         .enum_type(role_known ? "MapPresencePolicy" : "MapSurfaceRole")
+                         .actual_integer(role_known ? surface.presence_policy : surface.role));
+    if (surface.role != paint_override && surface.paint_priority != 0)
+        return named(refusal(refusal_reason::surface_paint_priority_misplaced)
+                         .field_path("PaintPriority")
+                         .actual_integer(surface.paint_priority));
+    const auto& frame = *surface.frame;
+    const bool row_known = frame.row_direction >= 0 && frame.row_direction <= 1;
+    if (!row_known || frame.datum != 0) {
+        constexpr std::uint8_t invalid_status = 2;
+        return refusal(refusal_reason::schema_enum_unsupported)
+            .resolution_status(invalid_status)
+            .field_path(row_known ? "Datum" : "RowDirection")
+            .enum_type(row_known ? "MapHeightDatum" : "MapRowDirection")
+            .actual_integer(row_known ? frame.datum : frame.row_direction);
+    }
+    return std::nullopt;
 }
 
 std::string hex_text(const digest256& digest) {
@@ -152,7 +181,7 @@ sha256_stream digest_stream(std::string_view prefix) {
 
 std::optional<std::string> surface_digest(const root_surface& surface, std::vector<patch_digest> patches,
                                           const fp::FpScope& document_fp) {
-    if (!digestible(surface) || !surface.id || !surface.frame)
+    if (surface_digest_refusal(surface) || !digestible(surface) || !surface.id || !surface.frame)
         return std::nullopt;
     // MapPatchKey orders by slot Z before slot X.
     std::ranges::sort(patches, {},

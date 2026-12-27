@@ -213,23 +213,21 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
                 Assert.False(frame.At(x, y).SequenceEqual(SurvivorPixel), $"The old colour is left at {x}, {y}.");
     }
 
-    const int PreviewSize = 48;
-
-    static Rect PreviewPlace(int width) => new(width - PreviewSize - 4, 4, PreviewSize, PreviewSize);
+    static Rect PreviewPlace(int width) => new(width - WindowSceneContent.PreviewSize - 4, 4, WindowSceneContent.PreviewSize, WindowSceneContent.PreviewSize);
 
     static void AssertPreview(WindowPixels frame, byte[] preview)
     {
         var place = PreviewPlace(frame.Width);
         AssertScene(frame, (x, y) => Inside(place, x, y));
-        for (int y = 0; y < PreviewSize; y++)
-            Assert.Equal(preview.AsSpan(y * PreviewSize * 4, PreviewSize * 4).ToArray(),
-                frame.Rgba.AsSpan(((y + (int)place.Y) * frame.Width + (int)place.X) * 4, PreviewSize * 4).ToArray());
+        for (int y = 0; y < WindowSceneContent.PreviewSize; y++)
+            Assert.Equal(preview.AsSpan(y * WindowSceneContent.PreviewSize * 4, WindowSceneContent.PreviewSize * 4).ToArray(),
+                frame.Rgba.AsSpan(((y + (int)place.Y) * frame.Width + (int)place.X) * 4, WindowSceneContent.PreviewSize * 4).ToArray());
     }
 
     [SupportedOSPlatform("macos")]
     static byte[] DrawWithPreview(WindowSceneRun run, AppWindow window, RendererKind renderer)
     {
-        using var preview = OpenPreview(window, renderer);
+        using var preview = WindowSceneContent.OpenPreview(window, renderer);
         var box = preview.Scene.LoadMesh(MeshPrimitives.Box(1.6f));
         void Capture(int frame) => preview.Capture(scene =>
             scene.Draw(box, Matrix4x4.CreateRotationY(frame * .3f), new Color(.9f, .6f, .1f)));
@@ -244,24 +242,12 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
         return preview.ReadbackRgba();
     }
 
-    internal static Render3DPreview OpenPreview(AppWindow window, RendererKind renderer)
-    {
-        // A preview takes its renderer from the environment only.
-        Environment.SetEnvironmentVariable("KE_RENDERER", renderer == RendererKind.Native ? "native" : "managed");
-        var preview = new Render3DPreview(window, PreviewSize, PreviewSize);
-        preview.Scene.Post.TransparentBackground = false;
-        preview.Scene.Post.Background = BackgroundMode.Solid;
-        preview.Scene.Post.BackgroundColor = new Color(.5f, .1f, .3f);
-        preview.Scene.Camera.Frame(Vector3.Zero, new Vector3(1.2f));
-        return preview;
-    }
-
     [SupportedOSPlatform("macos")]
     static WindowPixels DrawAcrossSceneLifetimes(MetalWindowFrameFixture fixture, WindowSceneRun run, AppWindow window,
         RendererKind renderer, string host)
     {
         run.Draw(0, Hud(run.White));
-        WindowSceneRun.Close(new Render3DSurface(window, WindowSceneRun.Shadows(), renderer), renderer);
+        WindowSceneRun.Close(new Render3DSurface(window, WindowSceneContent.Shadows(), renderer), renderer);
         run.Draw(1, Hud(run.White));
 
         var device = (CppMetalDevice)window.GpuDevice;

@@ -154,7 +154,9 @@ surface_page_key embedded_key(const json_value& patch) {
     // In MapSurfaceEmbedding.Read this converter runs outside the typed JSON refusal wrapper.
     try {
         return patch_key_of(*found);
-    } catch (const refusal_error&) {
+    } catch (const refusal_error& error) {
+        if (error.detail.reason == reason::out_of_memory)
+            throw;
         refuse_unreadable();
     }
 }

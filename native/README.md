@@ -55,8 +55,144 @@ mkdir -p local-feed
 ```
 
 The library lands in `native/out/build/$preset`. Pass that folder as `KhaozNativeLibPath` to `dotnet build` or
-`dotnet run`, which copies the library into the output. Without the property a clean checkout has no native
-library, so it opens neither a window nor a GPU device. Configuring the same folder with fewer domains later replaces the library.
+`dotnet run`, which copies the library into the output. Staging skips native libraries and test fixtures whose size and
+modification time match the destination so that MSBuild can confirm a finished build without copying them again.
+Without the property a clean checkout has no native library, so it opens neither a window nor a GPU device.
+Configuring the same folder with fewer domains later replaces the library.
+
+### Local development build
+
+`macos-arm64-dev` is `macos-arm64` with precompiled headers, for repeated builds on a Mac. Configure it once per
+worktree and build the same folder, `native/out/build/macos-arm64-dev`, again after each change:
+
+```sh
+cd native
+cmake --preset macos-arm64-dev -DKHAOZ_NATIVE_DOMAINS="gpu;image;render;worlddata"
+cmake --build --preset macos-arm64-dev
+ctest --preset macos-arm64-dev --no-tests=error -LE gpu-driver
+python3 -B scripts/check-native-dev-sources.py
+```
+
+The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LOADER` to name a Vulkan loader.
+
+| Preset | Use |
+| --- | --- |
+| `macos-arm64-dev` | Repeated local builds and tests. Never evidence for a gate |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate |
+| `linux-x64-asan` | The sanitizer and lint job |
+
+A build with precompiled headers is never evidence for a gate. The precompiled header gives a source file includes
+that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
+`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
+refuses the variable, and its receipt names the preset it used.
+
+[`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
+more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
+volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build without
+one.
+
+The header is parsed with the options, flags and definitions its users share, and a source with others builds
+without it. Clang marks a function for strict floating point when it parses it. With a header parsed without
+`-frounding-math`, `std::isnan` compiles to other instructions in the world data sources and fewer library calls are
+inlined. Contraction options are read at each use, so a source that only adds `-ffp-contract=off` keeps the header.
+[`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) refuses that option on the generated header, so give it
+the lint database below.
+
+[`check-native-dev-sources.py`](scripts/check-native-dev-sources.py) finds a missing include before a shipping build
+does. Run it after a dev build that succeeded, because it refuses a build folder in which Ninja still has an object to
+build. It takes every path under `native/` that changed since the merge base with `origin/main`, and every other
+changed file that the build reads. An ignored input outside this build folder is `UNCHECKED` because a clean checkout
+lacks it. A path passes only when the script can show that everything that reads it was parsed
+or compiled without the precompiled header:
+
+- Ninja's dependency log names the units that read a file, whatever kind of file it is.
+- A file that decided the configuration, such as a `CMakeLists.txt`, a template or an export list, counts as read by
+  every unit.
+- The includes and the build files of the whole folder name the readers that this build does not compile, such as the
+  sources of another platform or of a domain that is not configured.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | Every changed path passed |
+| 1 | A `FAILED` line names a source that does not parse, or an `UNCHECKED` line names a path and why it was not shown |
+| 3 | Nothing failed, but a `TOO MANY` line names a path whose units were left out |
+
+The check parses 40 units at most, to stay within two minutes on a busy Mac. At load 70 a run took 127 s with 51 units
+and 156 s with 92. It leaves out the paths with the most readers first, such as a build file or `khaoz_core.h`, which
+more than 400 units read.
+`--most-units` changes that number. The ordinary build decides about every `UNCHECKED` and `TOO MANY` path. Markdown,
+C# and the tests of the scripts are left out, because no native build reads them.
+
+The check also writes `lint/compile_commands.json` in the build folder. LLVM's clang-tidy cannot read the precompiled
+headers of Apple's compiler, so this database leaves them out. It lists each first-party file once and names the macOS
+SDK. `--database-only` skips the parse:
+
+```sh
+python3 -B scripts/check-native-dev-sources.py --database-only
+clang-tidy -quiet -p out/build/macos-arm64-dev/lint --config-file=.clang-tidy src/gpu/vulkan/device.cpp
+```
+
+`cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
+warning has no object, and the next build compiles it again.
+
+### Deliberate faults
+
+Use [the break runner](../docs/CONTRIBUTOR-RULES.md#writing-tests) to check a deliberate fault. It tries the
+named tests in order, one CTest name or xUnit v2 entry per command. A catch needs one entry to give
+`pass, fail, pass, fail` in clean, fault, clean, fault order. Other entries can show `did not fail` or `[not run]`.
+C++ stops after a catch. C# checks the remaining entries too, so a missing case or failed clean test still matters.
+Both failures must match. The runner prints and compares the failing cases when doctest reports their names.
+For a command without case information it compares exit statuses. An expected hang needs two timeouts and both
+clean runs must finish within a third of the limit. Four passes mean the fault survived if the
+test reached it. A failed clean test or inconsistent result is `unclear`. A dash marks a step left out once it can
+no longer prove a catch.
+
+Tests run serially at a fixed path. Before each command the runner checks inode, change time and size, restores
+modified or missing files, removes additions and installs the selected outputs. Home, cache and temporary directories
+are private. The time limit covers the command even if a child keeps its output open. Each finished verdict prints
+immediately. A change to the source tree or original build during testing invalidates the run and names a changed file.
+The checkout comparison excludes its top-level `.worktrees/` folder. Check any reported change before rebuilding,
+since the runner cannot safely undo it. The xUnit host uses the test project's dependency manifest to load native
+packages and exits after writing the results, even if a foreground thread is still running.
+
+Limits on the evidence include the following.
+
+- A guard shows entry into a function. Separate C++ builds show that the changed object loaded. C# shows which
+  test cases ran. None of these guarantees that a particular line executed.
+- Fixed ports, external services, absolute paths and processes that escape the test can still share state.
+- Tests that search parent directories of the output for the repository can fail on the clean run and give
+  `unclear` because the working folder is outside the checkout.
+- A flaky test can reproduce the four expected outcomes by chance.
+
+#### C# example
+
+From the repository root, save this as `bounds.toml` to check the radius test against a full diagonal.
+
+```toml
+project = "KhaozEngine.Render.Tests"
+
+[[fault]]
+name = "full-diagonal"
+file = "KhaozEngine.Render3D/Culling/MeshBounds.cs"
+old = "Radius = (max - min).Length() * 0.5f;"
+new = "Radius = (max - min).Length();"
+tests = ["KhaozEngine.Tests.Render3D.MeshBoundsTests.FromVertices_computes_aabb_center_and_radius"]
+```
+
+Use a finished native build with the domains the test project needs. This project reaches world data, so the
+library needs `worlddata` even for this CPU test. The [local development build](#local-development-build)
+above includes it. Keep both variables set for the Release build and the runner.
+
+```sh
+export KhaozNativeLibPath="$PWD/native/out/build/macos-arm64-dev"
+export KhaozNativeLibraryOnly=true
+sh scripts/build-release-tests.sh KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+python3 -B scripts/native-break.py bounds.toml
+```
+
+The runner reuses the finished build's embedded resources, including its shader bundles. It refuses a missing
+resource or a fault in a source that is also embedded. A failed clean test reports its exception type, message
+and first stack frame when available.
 
 ### Test runners and sanitizers
 
@@ -496,8 +632,10 @@ timestamp is display evidence only. An acquired drawable with no scheduled prese
 after its writers complete. Close uses a bounded GPU wait and returns `WINDOW_CLOSE_INCONCLUSIVE`
 while retirement or mandatory cleanup remains pending. The refusal identifies the device, Cocoa
 kind and outstanding operation, with any previously latched Metal error in `driver_result`.
-Retry on AppKit main with the host alive. Successful cleanup restores only an engine-installed
-layer still owned by the device. A layer the host has removed or replaced stays under host control.
+Retry on AppKit main with the host alive. A window that stops presenting and stays on screen can keep its last
+drawables for good, so order it out before the retry. They then come back within milliseconds. Successful cleanup
+restores only an engine-installed layer still owned by the device. A layer the host has removed or replaced stays
+under host control.
 The attachment and lease are released on main. If there was a device
 fault, definitive teardown revokes the token before returning the original fault.
 
@@ -559,7 +697,12 @@ Bounded waits report incomplete while the queue is reserved. The sized Metal pre
 counts each present buffer committed for scheduling in `present_attempts`. Its synchronous `present_result`
 stays zero, and the Vulkan queue families and mode stay unavailable. A render receipt,
 present-buffer completion and the drawable's presented callback are distinct observations. A callback
-reports its actual drawable ID and time. A recorded frame sequence stops being submit-eligible
+reports its actual drawable ID and time.
+Earlier presents refuse the boundary with `WINDOW_QUEUE_BUSY` only while 64 of them have unfinished GPU work. A
+finished present stops counting even while its drawable is still alive, because `CAMetalLayer` decides when a
+presented drawable goes. A new window can hold every drawable of its first two seconds at any frame rate, a later one
+holds a few. Only close waits for them.
+A recorded frame sequence stops being submit-eligible
 at the boundary, including when the boundary discards an acquired image with no accepted writer.
 
 The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
@@ -591,15 +734,15 @@ device, so it can prove the manifest, loaded driver DLL and active validation la
 discovery refuses. The same session then runs the [matched AppWindow comparison](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification)
 on the Silk host and on the engine's SDL host. Both C++ probes link the provisioned SDL3. The engine's SDL host is the
 vendored SDL3 linked statically in `khaoz_native`, so it needs a library with the platform domain. The verified stage
-has it, and a job without a stage builds one with the GPU and platform domains for diagnostics.
+has it, and a job without a stage builds one with the GPU, platform and render domains for diagnostics.
 Each Linux session also runs one C++ AppWindow pass through `khaoz_gpu_wait_fixture` with
 `KE_GPU_FIXTURE_NO_PRESENT_FENCES=1`. The fixture forwards to the pinned driver and hides the surface and swapchain
 maintenance extensions and their feature. The pass resizes, enters borderless fullscreen, returns and closes under
 synchronization validation, and `present_idle.py` requires its receipt to name the present queue idle route. It proves
 that route alone and never counts towards a profile. Windows has no such pass, because the fixture is POSIX only.
-Profile qualification requires both native probes and the application comparison against the verified Product CI RID
-part. The Windows profiles also require the loader witness under the same registration, and the log of each AppWindow
-process must name the pinned manifest. Every pinned profile must qualify.
+Profile qualification requires both native probes, the application comparison and on lavapipe the scene comparison
+against the verified Product CI RID part. The Windows profiles also require the loader witness under the same registration, and the
+log of each AppWindow process must name the pinned manifest. Every pinned profile must qualify.
 The artifacts include both provider receipts of each host and the expected run record. Replay with `compare_receipts.py`
 and pass the profile, window kind, managed receipt, candidate receipt and expected run record in that order, then
 `--host silk` or `--host sdl` for the host they ran on. The receipts of the
@@ -1082,7 +1225,9 @@ for zero validation errors. The pump's lines would otherwise be discarded, so an
 process prints warnings and errors to the console and a failed zero-error check lists the latest ones.
 The screen effects fault tests list them the same way. The render jobs upload their TRX files to
 keep the failure messages. The timeout fixture holds work behind a real timeline semaphore
-so the first wait is inconclusive regardless of driver speed.
+so the first wait is inconclusive regardless of driver speed. It also raises the validation error
+`KE-fixture-early-release` when the library destroys a buffer or image before it has seen the last
+submission that uses it complete.
 
 The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion
 in separate processes with `KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate` or `control`.
@@ -1135,6 +1280,12 @@ Their producer revisions advance when the corresponding payload bytes change.
 The native packet registry defines accepted kinds and their shapes. The managed writer registry emits
 the version 1 blocks in wire order.
 The fixed-width feature set uses bit `n - 1` for feature id `n`.
+
+Pass `KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS` to opt in to CPU timings on `khaoz_render_record`.
+`pass_timings` returns nanoseconds for the shadow depth, model, transparents and post groups.
+Each group includes the preparation and recording of its active passes. The results exclude record
+admission, frame target allocation and publication. With the flag clear the recorder reads no clock
+and these fields are zero. The flag sits outside the prepared packet and its digest.
 
 Frames with point lights supply the submission-ordered 104-byte light rows (kind 12) and the
 184-byte cluster view (kind 13). An explicit PointLights (16) requirement needs a nonempty light
@@ -1387,7 +1538,7 @@ that the device can record. Such a view records in this order after the opaque p
 1. Blob shadows, the two ambient occlusion draws, then the background. A view that does not resolve draws
    its background after the depth and normal resolve instead.
 2. The opaque copy of scene color, which holds the occluded scene and the background but no ground decal.
-3. Ground decals and the distortion field.
+3. Textured billboards, beams, trails, overlay meshes and silhouettes, followed by ground decals, water, depth-tested debug lines and the distortion field.
 4. With an outline, the outlined scene color and the outlined opaque copy, into the two scene pings.
 5. The resolve. The split entry prepares at the internal size into four images and the next previous
    depth, then accumulates at display size. The fused entry resolves in one pass and then stores depth.
@@ -1418,6 +1569,86 @@ with `counts_requested`, out of 9216, and the frame index they belong to. The st
 record, so later records without a request leave the counts readable. Reading them waits for the GPU.
 Submit the list that sampled them first, and read them before the next record with a request, which
 overwrites the image.
+
+Display fills (block 40, feature 29) and depth-tested lines (block 41, feature 30) carry
+28-byte render-relative vertices in submission order. Fills require complete triangles and
+depth lines require complete pairs. Prepared images 60 and 61 return those vertex bytes.
+The effects ranges are blocks 40 to 59, prepared images 60 to 87, recorded diagnostics
+40 to 63 and render or asset refusal reasons 80 to 97.
+Empty queues omit their blocks and draws. Depth lines use the jittered matrix and the
+internal colour and depth targets after water, before the colour resolve. They test depth
+with less-or-equal and leave it intact. Fills draw on the host with the unjittered matrix
+before the display lines. Both use the alpha-blended `effects.line` shader.
+
+Display and textured billboards, beams, trails and overlay meshes require the 160-byte effect settings in block 42. Supply the
+raw camera forward of the current view. Supply the saved display billboard right and up with
+the valid flag once the first additive submission or the first recorded billboard view sets
+that basis. The caller keeps it across views until the next Begin. Set reserved lanes to zero.
+
+Display billboards (feature 22) use 48-byte rows in block 43. Rows carry absolute centres, half-size in world units, tint and blend (0 alpha, 1 additive). Additive sprites
+draw in submission order, then alpha sprites draw far to near using absolute camera depth.
+Equal depths keep submission order. NaN depths sort first. The camera basis stays fixed across
+views after its first use in a Begin, including when an additive submission captures it early.
+Native expands the sorted rows after rebasing. Prepared image 62 contains the resulting 36-byte
+vertices in draw order. The draws use the host target and the unjittered display matrix after
+display lines, with fog evaluated per blend.
+
+Textured billboards (feature 23) use 64-byte rows in block 48. The absolute centre, half-size,
+UV rectangle, tint and keyed texture describe one sprite. Native sorts both blends by depth,
+then groups consecutive equal texture and blend pairs. Prepared images 66 and 67 hold the
+36-byte vertices and the runs. Each live run samples its texture with the linear sampler and
+uses the current view's fog and billboard basis. The draws use the model target after the
+opaque copy with the same depth and attachment rules as beams. A stale key skips its run.
+A cached set that names an unloaded texture leaves at the next successful record, including
+a view with no billboards, or when the asset retires. Refusal 83 puts the zero-based billboard
+row in `descriptor_value`, the minimum texture key in `expected` and the supplied key in `actual`.
+
+Beams (feature 24) use 96-byte rows in block 44 for their two absolute endpoints, full width
+in world units, colours, shape and animation. The shape lanes carry core fraction of the
+half-width, glow falloff exponent, end taper fraction of length and zero. The animation lanes
+carry pulse speed in radians per second, pulse amplitude fraction, scroll speed in cycles per
+second and zero. Native rebases the ends and skips rows that become
+degenerate. Image 63 contains the resulting 84-byte vertices. The additive beam pass draws to
+the model colour after the temporal opaque copy, testing depth and preserving every other
+attachment. The pipeline uses the motion shader when the model target has motion.
+
+Trails (feature 25) use 32-byte style rows in block 45 and 32-byte samples in block 46. Each style
+names a contiguous range of at least two samples and a blend (0 alpha, 1 additive). Each sample
+carries its absolute position, half-width in world units, facing and alpha. Native rebases before building corners from neighbouring samples
+and emits additive strips before alpha strips. Image 64 returns the 40-byte vertices in draw order.
+The passes share the beam depth and attachment rules, and use each blend's fog uniform.
+Refusal 82 puts the zero-based style row in `descriptor_value`. For too few samples,
+`expected` is the minimum and `actual` is the supplied sample count. When all styles would
+exceed capacity, they are the remaining capacity and the number of segments requested by that row.
+
+Overlay meshes (feature 26) use 72-byte rows in block 47 for the mesh key and absolute
+world transform. They sort by absolute view depth, far to near, with submission order for
+ties. Prepared image 65 contains a 256-byte slot per sorted row. Its first 128 bytes carry the
+clip-corrected raster matrix and the world matrix with render-relative translation. A stale
+mesh keeps its slot and is skipped. Each live mesh records one indexed alpha draw after trails
+with the same depth and attachment rules, including the motion variant.
+
+Particles (feature 20) use 112-byte rows in block 49 and the effect settings in block 42.
+The settings carry a fresh right and up, the inverse of the jittered raster matrix before clip
+correction, soft fade distance and the full-quality flag. The particle pass runs after water
+and before depth lines. It tests hardware depth without writing it and samples the resolved
+linear depth for soft fades, including at 4x MSAA. Prepared images 68, 69 and 70 contain the
+96-byte instances, the 192-byte frame uniform and the draw runs. Native sorts by absolute
+view depth, with equal depths in submission order, then rebases the positions. The facade
+adds the recorded sprite count to the frame instance count. Runs combine only adjacent
+instances with the same atlas and motion-sheet keys. Zero selects a neutral texture. An
+unloaded key also selects the neutral texture and leaves the instance's flipbook playback
+intact. Sets name both keys and the resolved depth target. A successful record drops sets
+naming unpublished textures or replaced depth targets even while the queue is empty. An
+asset release also drops the sets that still name its image.
+
+The particle row carries the absolute centre, size, velocity, rotation, tint, shape and
+fade lanes. An active flipbook specifies positive row and column counts, two texture caller
+keys, frame, motion strength and the loop and UV flip flags. Native wraps or clamps the frame
+and packs the motion strength to 1/64 steps with ties to even. Without a motion key, strength is
+zero. Refusals 84 and 85 identify the zero-based particle row in `descriptor_value`. Reason 84
+reports the violated grid bound and supplied dimension in `expected` and `actual`. Reason 85
+reports the largest allowed key and supplied key.
 
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera
@@ -2093,9 +2324,11 @@ Each ground material owns set 1 of its programs. That set names the cascade map,
 which are rows 7 to 10 of the shared `model.rigid` set. It is replaced in the same step as the material sets above, and
 only when one of those four rows changed. When a new shadow map cannot give every ground material its set, the map is not taken.
 
-RGBA8 textures
-accept either the full mip chain or level zero alone. A full chain with multiple levels is generated
-on a setup list and drained before creation returns. Rigid meshes hold the 64-byte model vertex
+RGBA8 textures take a nonzero caller key and an exact mip level count from one to the full chain.
+For multiple levels, the create call generates the requested levels on a setup list and drains it
+before returning. Staged textures become usable by key when the last upload or mip submission
+completes. Unpublishing removes the key immediately. The token can still serve material references
+until the owner releases it. Rigid meshes hold the 64-byte model vertex
 stream, the 12-byte outline-normal stream, the original GPU index width and their material token.
 Skinned meshes hold the 96-byte rest vertex stream, the original GPU index width, a bone count, a
 rest-pose sphere and their material token. A view names a loaded skinned mesh as its source. It draws
@@ -3198,7 +3431,7 @@ direct and the captured build of the renderer.
 | --- | --- | --- |
 | 2 `build-cover` | The counted worlds, then the queries that each of them answers. A world is one of steps 24001 to 24020, then for each layer the seed, spacing, scale range, root offset and counted models as key and weight, then a flag that is one when the captured build of the managed side has other rows. A query is region x and z, a flag for smooth normals and a quality | 1 to 3, then 10 to 21 for each instance, 30 to 33 for each layer and 40 for each model |
 | 3 `lay-lattice` | Counted rows of region x and z, tile size and spacing | 50 to 54 for each |
-| 4 `transform-cover` | Counted rows of position, normal, scale and yaw, then the 16 elements that .NET 10 made of them on macOS with ARM64 | 60 to 75 for each |
+| 4 `transform-cover` | Counted rows of position, normal, scale and yaw, then the 16 elements that the managed evaluator made of them | 60 to 75 for each |
 
 | Fields | Value |
 | --- | --- |
@@ -3295,22 +3528,28 @@ no tree of the file, and no exception leaves it. It refuses in C#'s order:
 
 1. Text that is no JSON, comments and trailing commas allowed, depth 64.
 2. A root that is no object.
-3. Two member names of one object that differ only in case, outer objects first.
+3. Two member names of one object that differ only in case, outer objects first. The ordinal
+   comparison folds names only up to the first differing scalar.
 4. The format version. An older map is refused as a missing migration, since the migrations are C#'s.
 5. The schema, for unknown, missing and null members.
 6. In a whole map the embedded patches, within 256 patches and 8,388,608 bytes.
-7. Values of the wrong type or range, in the order of the file.
+7. Text that no `string` can hold, anywhere in what is left to read, without a path. C#'s serializer writes the
+   rest of the root before its first converter runs. The members that a manifest keeps apart and the embedded
+   patches are no part of that rest.
+8. Values of the wrong type or range, in the order of the file.
 
 It does not make C#'s check of the whole document. A root that only that check refuses is read.
 
 The result holds the id, version, bounds, tile size, sculpt cell size, surfaces and embedded patches.
 A manifest also holds directory pages ordered by ordinal surface ID, minimum Z and minimum X, and
-tiles ordered by (z, x). `member` gives the place of any other root member.
+tiles ordered by (z, x). The refusal of a tile that a manifest lists twice names
+`root_options::source_directory`, which the caller passes normalized as C# does. `member` gives the place of any other root member.
 
 Two digests come with it, C#'s `OfManifest` and the native root digest `kemap/native-root/2`, both
-byte for byte. Instead of a digest there is a reason when a block has no reader yet (`water`,
-`prefabs`, `buildingIntent`, `nativeResourceTransforms`, `foliage`) or a value is one that C# cannot
-write. An empty text never stands for a missing digest.
+byte for byte. An unread block such as `foliage` or a value C# cannot write leaves a
+reason in place of the digest. If preparing the canonical input refuses, the digest
+carries that typed refusal, as C# refuses a surface that it cannot hash, such as a paint priority
+on a support floor.
 
 `root_options::feature_types` names the terrain features the game registers, the engine's four when it
 is empty. A feature of the game's own is copied as the file has it and `unknown_feature` says so. Its
@@ -3366,6 +3605,150 @@ The root retains the decoded blocks after computing both digests.
 
 `supportRecipe` has a reader and is the example. A block without one leaves the root without a digest.
 
+**Map tile files**
+
+The internal tile codec reads placements, NPC and player spawns, and sculpt tiles into typed
+lists in file order. Record strings occupy one UTF-8 buffer. The byte order mark selects the
+input encoding, and ill-formed byte sequences become U+FFFD, as with `File.ReadAllText`.
+The reader checks JSON syntax, duplicate members, the closed schema, DTO values, and sculpt
+delta counts in that order. It keeps binary32 values as read, including negative zero and
+subnormals. Invalid JSON has the authored line and byte position. A wrong value
+has no position because C# counts it in its normalized DTO copy. C# fails on `"sculpt": null` and
+`"sculpt": [null]` with a bare exception and no refusal
+([#2379](https://github.com/APKiwiOrg/KhaozEngine/issues/2379)), and the C++ reader refuses both.
+
+In a whole-map file the same record codec reads the members retained by `map_root`.
+The terrain override converter recognizes exact member names and keeps the last sculpt
+tile at a repeated coordinate. The list exposes those tiles in ascending (Z, X) order.
+
+The tile validator gives findings in managed order. It checks each row's IDs and values before
+ownership, then moves to the next row. Ownership uses binary32 division and floor, and the origin
+corner owns a sculpt tile even if its other cells cross the document tile edge.
+
+The tile hash streams the compact managed tile body into SHA-256. Entity rows sort by
+UTF-16 ordinal ID, sculpt rows sort by (Z, X), and tags retain their authored order.
+The hash omits the schema annotation and null optional record members.
+
+The tile loader accepts exactly 64 lowercase hex digits before constructing a path.
+Tiles use signed decimal coordinates under `tiles/s_<x >> 4>_<z >> 4>/`. The loader opens
+a file once and checks the size on that handle against the 64 MiB budget. Like .NET, it resolves
+the dot segments of the directory by text before it opens the file, and a refusal keeps the
+path as given.
+A checked read validates the tile and can opt into canonical digest verification.
+A pinned read always verifies the canonical digest before the identity checks.
+Pinned content and identity retain the ordered tile findings. Only the outer
+refusal adds the expected hash and corrupt status.
+
+The world hash composes the manifest digest and one coordinate-and-hash row per occupied
+tile, strictly ascending by (Z, X). A tiled world uses the pinned index without opening
+files. The whole-map path buckets authored records by tile and hashes the same tile bodies.
+
+The authored content digest keeps IDs and per-record digests while processing one pinned tile
+at a time. It covers the four content lists independently of the tile size, with placement
+display names omitted, and refuses the first duplicate within each record kind.
+
+The authored identity combines the native root digest, authored content digest, patch digests
+in key order, a caller-supplied asset closure hash, and resolver and builder options. Pinned
+reads take verified patch facts from their caller. Whole authored identity refuses an
+unloaded tile index before evaluating resolver or builder options. A manifest without
+tile entries is complete. The world hash uses the index when tiles are unloaded.
+
+For F encoded bytes, the tile parser's requested heap is bounded by 8,192 F + 128 KiB
+on the supported Release libraries. The decoder's temporary strings and retained text
+are linear in F. Duplicate checks hold only one object's names at a time, with bounded
+JSON depth. Each row, tag and scalar consumes at least one input byte, and vector growth
+holds at most an old and a new allocation at once. The row size limits used in this
+bound are checked in [the allocation suite](tests/test_map_tile_memory.cpp).
+Validation stores up to four findings in one byte per invalid row, with shared
+identifiers and a copy of the ID capped at 193 bytes. The first finding is the tile
+refusal, and the others materialize on request in managed order. The requested
+validation heap is bounded by a further 96 F + 4 KiB, including the duplicate sets,
+owned ID bytes and both buffers during growth. The allocation suite
+checks full invalid tiles and injects failure in tile parsing, validation and digesting, in the
+tile storage, the split of a world into tiles, the content digest and both identities.
+
+The seeded trace compares authored-order fields, tile and world hashes, the content
+digest and the authored identity projection. For each file form it covers 1,000 valid
+inputs, seven member-edit kinds over 2,000 inputs, and two byte-edit kinds over 1,000
+inputs, including 500 that decode with replacement. The wide trace compares 12 maps
+with one to 12 occupied tiles, a cross-tile duplicate, and 50 member-edit kinds across
+150 inputs. It compares every finding's authored identifiers and each accepted
+record snapshot, tile and world hash, content digest and identity. The 12-tile map
+runs through whole, fully loaded and pinned storage at the same grid size. The
+directed tests cover signed shard names, binary32 ownership and wrong hashes.
+
+**Water**
+
+The root retains the water media, bodies, domains and cover anchors in authored order.
+The root codec and patch prism codec share the domain reader and writer. The water writer sorts media
+by key and bodies by id in UTF-16 ordinal order, preserving the order of equal keys. Rectangles,
+rings, vertices and covers keep their authored order. Ring addresses reduce before the denominator
+limit is checked. Body levels and medium speed scales write either sign of zero as zero, and a
+missing display name stays absent.
+
+The water trace compares the compact block digest and both root digests against C#. For each root
+form it covers 1,000 valid roots, 2,000 roots with one to three member edits, and 1,000 roots with
+one to three byte edits. The directed fixture covers 50 kinds in each form. The allocation suite
+checks the retained block's live heap against a linear input bound and injects failure at every
+allocation of a whole-root read with water.
+
+**Standalone resource transforms**
+
+The root retains authored pose order and binary64 components, including signed zero. The codec
+writes poses by kind name and owner ID in UTF-16 ordinal order. Equal keys keep their authored
+order. The prefab capacity pass counts the compact submitted JSON and visits collections before
+the serializer checks values.
+
+**Building intent**
+
+The root retains roof links, groups, lights, markers, roofs and storeys in authored order. The writer
+sorts each collection by ID, except references, which sort by scope, kind and ID. Equal keys retain
+authored order. Tags retain authored order, empty optional roof and storey collections are omitted,
+and marker bindings write the members of their submitted kind.
+
+**Prefabs**
+
+The root retains authored instances, bindings, overrides and transfers. The writer orders instances
+by ID, bindings and overrides by child kind and key, binding transfers by instance and bound child,
+and attachments by placement, kind and resource ID. Attached children sort by local child key.
+Overrides retain their authored payloads. Children supply identity local transforms and empty
+reference lists when omitted. The shared patch codec reads and writes embedded patches and the
+one-cell envelope used for standalone topology records.
+
+The native digest checks the managed clone's written-byte ceiling. A canonical scalar uses at
+most 32 bytes in place of at least one submitted byte, or retains its compact escaped string.
+The writer adds at most 96 bytes of defaults per child, which has at least eight distinct submitted
+syntax bytes. A 64-fold bound therefore skips counting for small sets. Larger sets are counted as
+written, including embedded raw patches and escaped strings in bounded chunks. A clone refusal leaves the root and its
+blocks available with a typed refusal in place of the native digest. The manifest digest is written without a clone and
+keeps its value. Nested overrides are bounded by the JSON reader depth. A set
+can be read at that limit even when the serializer cannot write it inside the root digest.
+
+The prefab block trace compares all three compact block digests and both root digests with the
+managed document and manifest readers. Each form covers 1,000 valid inputs, 2,000 with one to three
+member edits, and 1,000 with one to three byte edits. The 81 directed kinds cover all three blocks, nine topology
+record types and both embedded patch codec routes. Seventeen paired capacity cases exercise admission
+at the limit and the first count over it. The allocation suite injects failure at each allocation
+of a root read and checks short invalid rows against the block heap bound.
+
+Prefab read storage grows with admitted rows. A valid vector row uses its own input token text:
+a 144-byte override has at least 24 bytes of wrapper, a 400-byte boxed child at least 36 bytes,
+an ordinary building, attachment or pose row at least 24 bytes for at most 224 bytes, and a
+16-byte string view at least two bytes. Even when a vector's old and doubled storage coexist,
+32 times the compact input covers these disjoint row costs. A child payload is boxed only for
+an Add or Replace, so a Remove or Transform does not carry its storage.
+
+For a block with compact input size `N`, the other local admission costs fit within
+`96N + 128 KiB`. Intern nodes and their text take at most 40 bytes per input byte.
+The depth-bounded walk uses one path, short frames and one escape buffer. Temporary normalized
+object members, sorted pointers and the writer buffer use the rest. A wrapped patch or topology
+record has an additional arena of at most `128P + 8704` bytes for `P` encoded bytes, plus scratch
+of at most `96Pmax` for the largest current decode, from the shared patch bound. Each standalone
+record adds at most 256 bytes to its written envelope. Water children use the separate water bound
+on their wrapped text. A set that takes the digest copy can also hold its written bytes and a
+second admitted set. The allocation tests exercise the early bad row, path growth and the full
+set with nested overrides, attachments, transfers and both patch routes.
+
 **Map foliage**
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk
@@ -3374,7 +3757,7 @@ authored projection with the raw density digest for each chunk. The projection p
 and metadata order and writes chunks by Z then X. Stored packs sort by UTF-16 ordinal layer ID, Z and X.
 Stored references carry each pack's region, digest and byte length for the residency pass.
 Inline records with repeated chunk keys keep their authored order within the key. C#'s clone refuses them
-when computing the native root digest, so that digest is unavailable.
+when computing the native root digest, so that digest carries the refusal.
 
 The foliage codec measures the compact section before it materializes records. It preflights list counts
 across the layers and checks the decoded density budget before reserving any layer data.
@@ -3397,7 +3780,8 @@ hash little-endian signed 64-bit result words. `numbers-edges.tsv` shows individ
 with input parts, status, exact-path flag and result words. Floating-point results are stored as bits.
 
 `refusals.tsv` records the managed document refusal names and numeric values.
-The private native map readers use those values and keep one presence bit per identifier.
+The private native map readers use those values and allocate storage only for identifiers that are set.
+A failed allocation reports out of memory, and copying a refusal makes an independent record.
 Each diagnostic string retains up to 192 UTF-8 bytes on a code point boundary and marks truncation.
 Refresh the table with `KE_MAP_REFUSALS_UPDATE` set to the fixture directory when the managed enum changes,
 then run `worlddata.MapRefusals` and the managed `MapRefusalTests`.
@@ -4660,13 +5044,15 @@ indented modes share .NET shortest round-trip numbers and default JavaScript str
 Indented output defaults to LF on every host. The caller supplies key spelling and order
 and chooses which properties to emit.
 
-A document has one writer. Its first draft of a key copies the published block, and
-subsequent drafts before publication use the same copy. A draft after a pending removal
-starts with a default block. A draft reference is valid until the key is removed, the writer discards its drafts,
-or the next publication succeeds. When edits and residency changes touch the same key
-before a publication, the edit cause wins.
+### The block store
 
-Publication assigns a new generation and shares unchanged blocks with older versions.
+A document has one writer. Its first draft of a key copies the block of the newest version, prepared or published, and
+subsequent drafts before the next version use the same copy. A draft after a pending removal
+starts with a default block. A draft reference is valid until the key is removed, the writer discards or abandons its
+drafts, or the next version is prepared. When edits and residency changes touch the same key
+before the next version is shown, the edit cause wins, also over versions that were only prepared.
+
+A new version gets a new generation and shares unchanged blocks with older versions.
 Readers acquire immutable versions using leases, including across document destruction.
 Acquiring a lease and swapping the current version share a mutex. Building a version
 and releasing retired blocks take place outside that mutex. The internal
@@ -4693,12 +5079,53 @@ including when it was older than the other inputs. Reuse requires matching depen
 and their change stamp. A caller can give the generation itself instead of a list. Then the generation alone decides, so it
 has to change whenever the product does, and such a product never answers a request with a list. For each product key and
 type, the cache retains the result used by the
-latest requested snapshot within the document, even when that snapshot reuses an older product.
+latest requested snapshot that has been published within the document, even when that snapshot reuses an older product.
 A matching historical product stays reusable while a caller holds it and can be rebuilt on the
 next request after release.
 Builders and dependency scans run outside the cache lock. Concurrent misses can each build,
 and publication reuses an existing matching product if another caller publishes first. A failed
 build leaves no new history. Builders borrow the snapshot and can return products that outlive it.
+
+#### Versions that nobody else sees yet
+
+A writer of the internal C++ store can build a version, check it and only then show it, or throw it away. The exports
+have no such calls.
+
+| Call of the writer | Effect |
+| --- | --- |
+| `prepare` | Makes a version of the drafts that `lease_current` does not give out. The next drafts start from it |
+| `publish(checked)` | Shows that version to everybody, without a copy. Returns false and changes nothing unless it is the newest version of this document and no draft waits |
+| `publish()` | Prepares the drafts and shows the result. Without drafts it shows the newest prepared version. With nothing prepared it shows a new version with the same blocks, which terrain relies on |
+| `discard_drafts` | Drops the drafts. A prepared version stays |
+| `abandon` | Forgets the drafts and every version that was prepared since the last publication |
+| `next_generation` | Gives the generation of the next prepared version, for a block that has to name it |
+
+`draft`, `remove` and these calls belong to the one writer. Any thread may call `lease_current`. The lease of a prepared
+version is an ordinary one, which the writer hands to whoever checks it. Any thread may read it, and it may outlive the
+document. There is one newest prepared version, and an older one lives only as long as somebody leases it.
+
+`publish(checked)` refuses after another `prepare`, a waiting draft, an `abandon` or a newer publication, so nobody shows
+by accident a version that was not checked. For the published version that is still the newest it returns true and does
+nothing.
+
+Generations come from a counter that only goes up, so they can have gaps. The number of an abandoned version is never
+given again, because the product cache and the shared builds recognise contents by document and generation. A generation
+that a caller gives to the cache itself has to keep the same promise. `diff` works between any two versions of one
+document, abandoned ones too.
+
+`abandon` lets go at once. Blocks that only the abandoned versions had are freed when their last lease ends, on the
+thread that ends it. When `prepare` runs out of memory, the drafts and both versions stay as they were.
+
+The product cache holds a product strongly only for a published version. Otherwise the product of a version under check
+would push out the one of the visible version, and a reader of that would build it again on every read, after an
+`abandon` until the next edit. A reader of a prepared version holds its product itself, and a second reader finds it as
+long as the first does. Without a holder every read builds again. Once the version is published, its products count like
+those of any other. To keep a product of the check, read it once more after the publish before letting go of it.
+
+The tile and terrain writers start from the visible version and publish at once, so none of them may run while a prepared
+version waits.
+
+#### The exports of the store
 
 Create a document with a sized descriptor carrying the library ABI version.
 Keep its token with the single writer. Only that token can publish, acquire the current
@@ -4712,6 +5139,8 @@ prevents accidental writes through a reader within the process.
 `khaoz_worldstore_read_changes` takes two live leases from the same document.
 On a short read, the required count is reported in rows and the destination is left
 untouched. Release each lease with `khaoz_worldstore_release_lease`.
+
+### Terrain reads
 
 Terrain uses an ordinary worldstore document. Area 1 holds the config at kind 0,
 sculpt cell size at kind 1 when tiles exist, and individual Z-major delta tiles at
@@ -4776,7 +5205,7 @@ path. Calling either cache from a replacement allocation function or a new-handl
 unsupported and can deadlock, because publication allocates while it holds the product lock.
 Calls for different keys or snapshot generations can build independently.
 
-The product cache keeps the newest snapshot's grid strong and keeps older grids while readers
+The product cache keeps the newest published snapshot's grid strong and keeps older grids while readers
 hold them. An older snapshot may rebuild after its last reader releases the grid. Unchanged
 inputs produce identical sample bits. Retiring a key drops the cache's retention. Reads
 already in flight can finish for their callers, and held grids stay valid.
@@ -4816,6 +5245,174 @@ zero-density decisions read no channels. Density rejection reads density only.
 Acceptance reads all five remaining channels and returns the normalized normal,
 root position, model index, scale, yaw and rank. The caller clips to its area,
 samples the surface, notifies observers and builds instance matrices.
+
+### Public map oracles
+
+`tests/fixtures/map/maps/` holds five generated scenes. Each scene has a monolithic
+`whole.json`, a paged `tiled/` directory and the shared asset root at the scene
+directory. The managed builder also supplies the original in-memory document.
+WorldData.Tests checks the bytes regenerated by that builder, reads the same
+logical products from all three forms and checks the answers against `answers.tsv`.
+The tiled read measures the pinned source directly for root, authored content,
+patches and whole identity. The world hash comes from the fully loaded document.
+The builder inputs for whole identity are `public-map-scenes`, version 1,
+`map-scenes/1` and resolver version 2.
+
+The tests specify their windows and probes in
+[MapScenesWindow.cs](../KhaozEngine.WorldData.Tests/Map/MapScenesWindow.cs) and
+[MapScenesQueries.cs](../KhaozEngine.WorldData.Tests/Map/MapScenesQueries.cs).
+The full window spans world XZ (-8, -8) to (16, 12) and draw Y -64 to 32.
+The point queries run in world frame zero. Ground selection allows a 60 m drop
+and zero step up. The grid visits X first, then Z, then elevation. Exact border
+probes follow the grid. The scenes cover a portal, shaft and room in a cave
+column, a river spanning four patches, rotated two-storey prefab copies with a
+roof group, shore plants on two supports and a flooded cave below a river.
+
+Each answer row starts with map, product and part. Both tables sort all rows
+by that key using ordinal comparison at each level, including refusals.
+The remaining fields are the value. Lines beginning with `#` are comments.
+Digest rows quote the C# digest directly. Other successful rows contain the
+lowercase SHA-256 of a UTF-8 stream without a BOM. In the tables and hash
+streams, fields use single tabs with no trailing tab and every row ends in
+LF, including the last.
+
+In a hash stream, integers and enum values are decimal and booleans are
+`0` or `1`. Binary32 and binary64 are eight and sixteen lowercase hex
+digits respectively, with sign and payload bits intact. A rational is
+numerator then denominator. A vector is binary32 X, Y, Z. An exact point is
+three rationals in X, Y, Z order. A bounds value is binary64 min X, Y, Z
+then max X, Y, Z.
+
+A string starts with a presence byte. `-` stands alone for null and `+`
+precedes the bytes of a present string. Bytes 32 through 126 are literal
+except for percent. Percent and all other bytes use percent followed by
+two lowercase hex digits. A nullable number or structure starts with a
+separate boolean field. `0` has no payload fields and `1` is followed by
+the fields of the value.
+
+Each compound value occupies fields in a single row.
+
+- A patch key contains surface ID, slot X and slot Z.
+- A face key contains owner ID, optional patch key, primitive index, parent
+  triangle, child index, side.
+- An occupied fragment starts with a presence boolean, then ID, space ID,
+  lower owner, lower role, lower semantic digest, upper owner, upper role,
+  upper semantic digest when present.
+- A compatibility tag starts with a presence boolean, then patch key, slot
+  cell and policy string when present.
+- A placement contains placement ID, asset ID, kind, optional numeric ID,
+  position vector, binary32 yaw in radians, binary32 scale, tag count and
+  that many tag strings in list order.
+
+#### World-data hash streams
+
+Every variable-length list begins with its decimal count, in the header or
+record named below. A zero count adds no list entries. Lists follow the
+order published by the measured C# operation unless specified otherwise.
+A product with no keyed items emits no item rows, such as `plants` for a
+map with no layers. Summary parts such as `water/status` still emit their
+header and zero counts.
+
+- **Acquisition.** The parts are `border` and `full`. The header is status,
+  scope digest, complete-for-scope flag, whole-world-complete flag and four
+  counts in required, present, known-empty, unavailable order. Each list
+  writes one row per key with its group name as a string, resource kind,
+  resource ID and optional metadata digest. The group strings are `required`,
+  `present`, `known-empty` and `unavailable`.
+- **Patch faces.** The part is `surface/slot-x/slot-z`. The header is patch
+  key, role, integer anchor X, Y, Z and counts for vertices, faces and paint.
+  Each vertex row is surface ID, lattice X, Z and denominator, exact world
+  point and submission offset vector. Each face row is face key, role, vertex
+  indices A, B, C and normal vector. Each paint row is face key, underlay,
+  overlay, overlay covers and feather.
+- **Wall faces.** The part is `wall/strip-id`. The header is integer anchor
+  X, Y, Z and counts for vertices and faces. Vertex rows are exact world
+  point and submission offset vector. Face rows have the same layout as patch
+  face rows.
+- **Points.** The parts are `space`, `ground` and `water`. Each stream begins
+  with a row containing the probe count. Every probe row begins with the
+  position vector and the status of the corresponding query. Space then
+  writes space ID, optional occupied fragment, parent count and parent IDs,
+  domain-key count and domain keys, and the lower compatibility tag. Ground
+  writes binary32 world Y, space ID, optional face key, optional normal
+  vector, optional Via record, and the compatibility tag. A present Via
+  record is the referenced ID and its anchor patch key after the presence
+  boolean. Water writes body ID, space ID, medium, binary32 lower Y, upper Y
+  and nominal surface Y, the upper-is-free-surface flag, lower and upper
+  boundary IDs and the optional occupied fragment.
+- **Placements and roofs.** The part is `roofs`. The first row is the
+  placement count, followed by one placement per row. The next row is the
+  count of roof queries, one per observer and mode, with observers in fixture
+  order and mode in numeric enum order. Each query row writes the observer
+  vector, mode, status, space ID and roof count. Each roof row writes
+  placement ID and the colour-visible, cast-shadows, camera-boom-blocks and
+  sky-picking-blocks flags, in that order. With no placements or roof queries
+  the stream is two rows, each containing only `0`.
+- **Plants.** The part is `layer-id/chunk-x/chunk-z`. The header is layer ID,
+  chunk X, chunk Z, status, dependency digest, decision count and sample
+  count. All decision rows precede the sample rows. Both row types start with
+  candidate address (layer ID, support owner ID, X, Z). A decision continues
+  with occupied space ID, reason and distribution kind. A sample continues
+  with distribution version, policy ID, policy version, binary32 policy
+  normal-boundary height, occupied space ID, asset ID, optional face key,
+  visible material, material-resource count and material resource IDs,
+  position vector, binary32 rotation X, Y, Z, W, scale and thinning rank,
+  then the sixteen binary32 transform components in row-major order.
+- **Water cells.** The `status` part has one row with compile status and cell
+  count. Each cell part is the lowercase digest of the canonical water cell
+  key as defined by
+  [MapWaterScopedCompiler.CellId](../KhaozEngine.MapDoc/Water/MapWaterScopedCompiler.cs).
+  Its stream begins with body ID, space ID, fragment ID, storage-owner tile
+  X, Z, cell X, Z, geometry policy, binary32 surface Y, medium key, medium
+  kind, binary32 wade-speed scale, render material, payload digest and region
+  count. Each region starts with a row of space ID, kind, optional occupied
+  fragment and triangle count. Each triangle row contains exact points A, B,
+  C.
+
+Refusal values are readable `name=value` fields. Their order is `reason`, `source`, `path`, `field`, `line`, `byte-in-line`, `patch`,
+`status`, `subject`, `expected`, `actual`, `expected-bytes`,
+`actual-bytes`, `version`, `supported`. Reasons, statuses and subject
+kinds are enum names. The patch is surface ID, slot X and slot Z joined
+by slashes. Supported versions are comma-separated decimals. Source and
+storage paths use forward slashes and are relative to the test copy when
+absolute. Exception prose is excluded. The three malformed monolithic
+files are under `refusals/`. To test a tiled refusal, copy the river
+directory and replace the payload of floor slot (-1, -1) with
+`refusals/wrong-hash.json`, or remove that payload for `missing-payload`.
+
+#### CPU render hash streams
+
+Render.Tests owns `render-answers.tsv` because its existing references and
+friend access reach the optional MapDoc.Render3D adapter. The world-data
+test project remains GPU-free. The render oracle uses CPU placement-cell
+inventory, terrain preparation and water preparation.
+
+- **Placement cells.** The `count` part is a row with the cell count. A cell
+  part is `layer-id/x/z/plane/cohort` and starts with layer ID, cell X, cell
+  Z, plane, cohort, coverage bounds and member count. Each member row
+  contains a placement, its roof flag and its effective pose as binary64 X,
+  Y, Z, yaw in radians and scale.
+- **Meshes.** The part is `owner-id/part-id/lod`. The header is owner ID,
+  part ID, LOD, resource bounds, payload digest, vertex count and index
+  count. Each vertex row contains binary32 position XYZ, normal XYZ, colour
+  RGBA, UV and tangent XYZW. Each index row has one unsigned decimal 32-bit
+  index. A terrain mesh then emits one face-key row per triangle (index count
+  divided by three) and one row per material layer through end of stream. A
+  material row is material ID, resource ID, binary32 tint RGBA and binary32
+  tiles per metre. A water mesh ends with one string of lowercase hex for its
+  clip bytes, two digits per byte in byte order.
+
+The render motion padding is 1 m and its water look has zero swell and
+procedural waves. The render window allows 4,096 candidate patches because
+a roof placement-cell read spans a full placement region.
+
+Set `KE_MAP_SCENES_RENEW` to an empty directory when running `MapScenesTests`
+to write the fixtures and answers there. Set `KE_MAP_SCENES_PRINT` to
+`map|product|part` with detailed console test logging to print the unhashed
+rows of that result, or its value when it has none. Set `KE_MAP_SCENES_RENDER_RENEW` to an output
+file when running `MapScenesRenderTests` to emit the render answers, or set
+`KE_MAP_SCENES_RENDER_PRINT` to `map|product|part` with detailed console test
+logging to print a specific underlying render stream.
 
 ### Tile region read interface v1
 
@@ -4960,7 +5557,8 @@ Anything else that chooses a list would need a new proof.
 #### The product cache
 
 One `tile_product_cache` serves one document. The first read that passes the check binds it, and a refused one does not. It
-holds the newest product of each channel for each region and plane that was read, under the key exactly as it was asked. So
+holds the newest product of each channel for each region and plane that was read from a published version, under the key
+exactly as it was asked. So
 a region key whose origin wraps has products of its own. Cover and CoverFlat have one product for all planes of a region.
 Materials, Archetypes, the world description and the interiors have one product each for the whole cache. Nothing else
 limits it, and a region that unloads keeps its products until `retire`. For one region and plane Height takes about
@@ -5304,20 +5902,8 @@ sample allocates nothing.
 
 `cover_transform` scales, turns about Y, tilts the Y axis onto the normal and moves to the position, for row vectors.
 It has to equal `SurfaceTransform` of the [managed evaluator](../KhaozEngine.Terrain/GroundCoverCandidateEvaluator.cs)
-in every bit.
-
-Portable arithmetic cannot do that, because the managed matrix differs between platforms. `Matrix4x4.CreateRotationY`
-takes sine and cosine from the C library of the platform, and .NET fuses the sums of a matrix product where the
-processor can. The native function takes the portable sine and cosine, so that all platforms draw the same matrix, and
-fuses the same sums. The cross products and the normalisation of the two side axes stay plain, as in .NET. Where .NET
-fuses too, few matrices then differ. On a processor without fused sums about a third do. Both differ only in the last
-bits, within this bound:
-
-- M11, M12, M13, M31, M32 and M33 differ by at most four times the distance from `scale` to the next larger float.
-- Every other element has equal bits.
-
-The distance belongs to the scale and not to the element, because the two products of an element can cancel and leave
-a value whose own last place is far smaller.
+in every bit. Both take the portable sine and cosine and add the terms of each product with exact fused steps on every
+processor. The cross products and the normalisation of the two side axes stay plain, as in .NET.
 
 ##### What refuses a batch
 
@@ -5579,6 +6165,16 @@ replay and `Direct3D11_follows_an_SDL_window_through_its_life` use SDL's real dr
 Direct3D 11 backend on the staged shipping library. The job pins no adapter, so the engine takes the one DXGI ranks
 first for performance. `run-managed-tests.py` prints that adapter's name when the case passes, and a failure
 includes it.
+The host state replay and the Direct3D 11 case stay in the serial `NativeDeviceLifecycle` collection. The other window
+replays start a child on a driver that opens no window and change nothing in the test host, so `AppWindowReplayTests` runs
+beside other test classes.
+
+A child that needs a given native library, or none, starts from a read-only copy of the test output. Cases that run at
+the same time share one copy per library, and the last one to finish removes them. Give a class with several such cases
+`IClassFixture<NativeTestStage>`, which keeps its copies until the class ends. Without it each case makes its own. A test
+host holds a lock on an `.owner` file beside each copy. A copy whose lock is free was left by a crashed or cancelled run,
+and the next host that makes a copy removes it. On macOS and Linux a child that writes beside its assemblies fails. Windows
+only protects the files already there. Have a child write to a temporary directory of its own.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each RID's native build runs the listed projects against its staged shipping
@@ -5678,10 +6274,53 @@ validates the stage before packing. A host-only stage supports development build
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
 jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
-CTest JUnit results must include each required case, with no skipped or failed results.
-On Windows the native tests run with the standard page heap, which checks each heap block when it is freed.
-A crashed test leaves its dump and a `cdb` report in the `native-crash-dumps-win-x64` artifact and the job log.
-[The page heap script](../scripts/windows-page-heap.ps1) arms and reads both.
+CTest JUnit results must include each required case, with no skipped or failed results. The six
+`gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
+Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with
+CTest's `SKIP_RETURN_CODE`, so CTest reports a skip and the check accepts it for these names only. A failed case and
+a missing executable have other results and stay red. A physical Mac runs all six.
+On Windows `khaoz_native_tests.exe` runs with page heap. Windows Server 2025 gives each heap block its own pages with
+the standard setting too, so both settings act alike:
+
+- A write into a released block, or past the last page of a block, stops at once with `0xc0000005`.
+- A write past the end of a block inside its last page stops with `0xc0000421` and stop code `f` when the block is
+  released, also when that is at process exit. Without page heap it goes unnoticed.
+- A second release stops with `0xc0000421` and stop code `7`.
+
+Its 294 tests take 11.5 seconds with page heap and 9.4 without
+([#2260](https://github.com/APKiwiOrg/KhaozEngine/issues/2260)).
+
+A crash of this program leaves a crash report in the job log and in the `native-crash-report-win-x64` artifact. The other
+native test programs leave none. They run without page heap, and a crash in one of them is red and prints the name of its
+case. The dump never leaves the runner, because a dump holds the memory and the environment of the process and both the
+log and the artifacts are public. The report holds the exception, the heap block it is about, the stack of the stopped
+thread, the stacks of every thread and the modules. It names a block in use with the stack that allocated it and a released block with the stack that
+released it. Page heap drops the stack of the allocation when a block is released, so the report cannot have it. When no
+block can be named, the report says why. Registers, stack words and other contents stay out. After heap damage a pointer
+can hold bytes of data. An address where the process had memory is a real address and no content, so the report shows it,
+and also one near null. For every other address it says `outside every library`. When the debugger fails or stops early,
+the report says that it is incomplete.
+
+[The page heap script](../scripts/windows-page-heap.ps1) arms page heap and writes the report. It takes the block from
+page heap's own records in the dump ([`windows_page_heap.py`](../scripts/windows_page_heap.py)), because `!heap -p -a` of
+Microsoft's debugger [prints nothing since version 10.0.22621](https://github.com/microsoft/WinDbg-Feedback/issues/99).
+Before the tests start, each run damages a block on purpose (`crash-report` in
+[`test_crash_report.cpp`](tests/test_crash_report.cpp)) and fails unless the report names it. No native test has run at that
+point, so the fault then lies in the crash report and not in the product. A new Windows can change the layout of page heap's
+records, which the reader takes from the public symbols of `ntdll`, and a new debugger can change its output.
+
+When that happens, every landing is red until the report is repaired. One small pull request gets landings moving again. It
+takes the call with `-Check` out of the step `Build and test Windows` in
+[`product-ci.yml`](../.github/workflows/product-ci.yml) and names an issue for the repair. Its own run is green, because
+a pull request runs its own version of the workflow. Page heap stays on without the call and a crash is still red, but its
+report can be wrong or missing until the repair puts the call back.
+
+The script also sets `KHAOZ_TEST_CRASH_DUMPS` to the name of the program, and [`doctest_main.cpp`](tests/doctest_main.cpp)
+lets Windows write a dump only in the program with this name. doctest itself ends a crashed process with `exit(1)`, which
+leaves nothing to read, so its handler is off on Windows. The runner prints the name of the crashed case instead, and the process keeps its real exit code. Windows
+ends a process over a damaged heap, a refused CRT parameter or a failed `/GS` check without asking it, so then only the
+CTest name and the stack name the case. No crash or failed assertion opens a dialog.
+
 Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
 Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.
 The platform window lease rows need `gpu` and `platform` together, because the lease builds only when both

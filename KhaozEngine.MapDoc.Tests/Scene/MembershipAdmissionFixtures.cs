@@ -9,33 +9,41 @@ namespace KhaozEngine.Tests.MapDoc.Scene;
 internal static class MembershipAdmissionFixtures
 {
     internal const int Cells = 4096;
-    internal static NativeSceneFixture Create()
+    internal static NativeSceneFixture Create(bool farFootprint = false)
     {
         var fixture = NativeSceneFixtures.Create("empty");
         fixture.Document.TileSize = 1;
-        var patch = new MapSurfacePatch
-        {
-            Key = new("floor", 0, 0),
-            Width = 64,
-            Depth = 64,
-            Heights = new int[65 * 65],
-            Cells = new MapSurfaceCell[Cells],
-            Presence = Enumerable.Repeat(ulong.MaxValue, 64).ToArray()
-        };
-        for (int i = 0; i < patch.Cells.Length; i++)
-            patch.Cells[i] = patch.Cells[i] with { Topology = MapCellTopology.ForceSwNe, Underlay = 1 };
-        patch.Records.Add(new MapSpaceDoc("world", MapSpaceKind.Exterior, null, null, [], [], [], []));
-        patch.Records.Add(new MapSpaceFootprint("cells", new("world", patch.Key), patch.Key,
-            Enumerable.Range(0, Cells).ToArray(), new(MapBoundKind.SupportFloor, "floor", null), new(MapBoundKind.OpenTop, null, null)));
+        var patches = new List<MapSurfacePatch> { Block(0, "world", "cells") };
+        // Three blocks along X, with its own space and footprint, so an area over it shares nothing with the first.
+        if (farFootprint) patches.Add(Block(3, "far-world", "far-cells"));
         var surface = new MapSurfaceRef("floor", MapLatticeFrame.ImportedMetreCentimetre,
             MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, new string('a', 64));
-        fixture.Document.Surfaces.Patches.Add(patch.Key, patch);
+        foreach (var patch in patches) fixture.Document.Surfaces.Patches.Add(patch.Key, patch);
         fixture.Document.Surfaces.Refs.Add(surface with
         {
             SemanticSha256 = MapSurfaceSemantics.SurfaceDigest(surface,
-                [KeyValuePair.Create(patch.Key, MapSurfaceSemantics.PatchDigest(patch))])
+                patches.Select(patch => KeyValuePair.Create(patch.Key, MapSurfaceSemantics.PatchDigest(patch))).ToArray())
         });
         return fixture;
+
+        static MapSurfacePatch Block(int x, string space, string footprint)
+        {
+            var patch = new MapSurfacePatch
+            {
+                Key = new("floor", x, 0),
+                Width = 64,
+                Depth = 64,
+                Heights = new int[65 * 65],
+                Cells = new MapSurfaceCell[Cells],
+                Presence = Enumerable.Repeat(ulong.MaxValue, 64).ToArray()
+            };
+            for (int i = 0; i < patch.Cells.Length; i++)
+                patch.Cells[i] = patch.Cells[i] with { Topology = MapCellTopology.ForceSwNe, Underlay = 1 };
+            patch.Records.Add(new MapSpaceDoc(space, MapSpaceKind.Exterior, null, null, [], [], [], []));
+            patch.Records.Add(new MapSpaceFootprint(footprint, new(space, patch.Key), patch.Key,
+                Enumerable.Range(0, Cells).ToArray(), new(MapBoundKind.SupportFloor, "floor", null), new(MapBoundKind.OpenTop, null, null)));
+            return patch;
+        }
     }
 
     static long Pages(int rows, int stride, int capacity)

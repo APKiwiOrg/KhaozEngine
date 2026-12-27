@@ -2,21 +2,20 @@
 
 #include "../json/json_writer.hpp"
 #include "map_text.hpp"
+#include "map_write.hpp"
 #include "patch_limits.hpp"
 #include "refusal_error.hpp"
 #include "surface_patch.hpp"
-
-#include <charconv>
 
 namespace khaoz::worlddata::map::patch_wire {
 
 using json::writer;
 
 inline void decimal(writer& json, std::string_view name, std::int64_t value) {
-    char text[20];
-    const auto end = std::to_chars(text, text + sizeof(text), value).ptr;
-    json.name(name);
-    json.value(std::string_view(text, static_cast<std::size_t>(end - text)));
+    with_signed_decimal(value, [&](std::string_view text) {
+        json.name(name);
+        json.value(text);
+    });
 }
 
 template <typename T> void value(writer& json, std::string_view name, T value) {
@@ -56,14 +55,7 @@ void checked_list(writer& json, std::string_view name, std::span<const T> items,
 
 template <typename T, typename Compare, typename Emit>
 void ordered_list(writer& json, std::string_view name, std::span<const T> items, Compare compare, Emit emit) {
-    std::vector<const T*> ordered;
-    ordered.reserve(items.size());
-    for (const auto& item : items)
-        ordered.push_back(&item);
-    std::sort(ordered.begin(), ordered.end(), [&](const T* a, const T* b) {
-        const auto order = compare(*a, *b);
-        return order == 0 ? a < b : order < 0;
-    });
+    const auto ordered = stable_row_order(items, compare);
     json.name(name);
     json.begin_array();
     for (const auto* item : ordered)

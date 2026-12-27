@@ -1,5 +1,6 @@
 #include "typed_value.hpp"
 
+#include "map_root.hpp"
 #include "map_text.hpp"
 #include "member_name.hpp"
 #include "surface_pages.hpp"
@@ -99,6 +100,11 @@ surface_page_key patch_key_of(const json_value& from) {
     if (unnamed || !x || !z)
         reject(keyed(reason::schema_value_required, unnamed ? "$.surfaceId" : !x ? "$.slotX" : "$.slotZ"));
     return {*std::move(surface), *x, *z};
+}
+
+root_rational rational_of(const json_value& from) {
+    const auto value = read_rational(from);
+    return {value.numerator, value.denominator};
 }
 
 void check_rational(const json_value& from) { (void)read_rational(from); }

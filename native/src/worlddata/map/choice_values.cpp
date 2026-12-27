@@ -3,6 +3,8 @@
 #include "root_table.hpp"
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <utility>
 
 namespace khaoz::worlddata::map {
@@ -26,6 +28,12 @@ std::string checked_type(const json_value& from) {
     if (!type)
         refuse_unreadable();
     return readable_text(type->string());
+}
+
+bool int32_number(const json_value& from) {
+    const auto number = whole_of(from);
+    return number && *number >= std::numeric_limits<std::int32_t>::min() &&
+           *number <= std::numeric_limits<std::int32_t>::max();
 }
 
 const table_choice* choice_named(std::span<const table_choice> choices, std::string_view name) noexcept {
@@ -97,12 +105,14 @@ void check_shape(const json_value& from, value_reading& reading) {
     const auto type = discriminator(from);
     if (!type)
         refuse_unreadable();
-    if (type->kind() == json_kind::null) {
+    if (type->kind() != json_kind::string) {
+        // C#'s serializer reads a number as an int32 discriminator, which no shape has. It refuses any other
+        // value at the member itself.
+        if (type->kind() == json_kind::number && int32_number(*type))
+            refuse_value(reading.path);
         const path_step step(reading, "type");
         refuse_value(reading.path);
     }
-    if (type->kind() != json_kind::string)
-        refuse_value(reading.path);
     const auto* const choice = choice_named(shape_choices(), readable_text(type->string()));
     if (choice == nullptr)
         refuse_value(reading.path);

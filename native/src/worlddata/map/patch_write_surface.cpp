@@ -1,5 +1,7 @@
 #include "patch_write.hpp"
 
+#include "water_write.hpp"
+
 #include <bit>
 #include <new>
 
@@ -7,14 +9,6 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using namespace patch_wire;
-
-void write_unit(writer& json, std::string_view name, lattice_unit unit) {
-    json.name(name);
-    json.begin_object();
-    value(json, "numerator", unit.numerator);
-    value(json, "denominator", unit.denominator);
-    json.end_object();
-}
 
 void write_patch(writer& json, const surface_patch_view& patch) {
     static_assert(std::endian::native == std::endian::little, "Map patches use little-endian packed arrays");
@@ -77,9 +71,10 @@ patch_bytes_result encode(const surface_patch_view& patch) noexcept {
         auto bytes = writer::write({}, [&](writer& json) {
             try {
                 write_patch(json, patch);
-            } catch (const refusal_error&) {
+            } catch (const refusal_error& refused) {
                 // The managed writer flushes its pending bytes while unwinding a refusal.
-                checkpoint(json);
+                if (refused.detail.reason != refusal_reason::out_of_memory)
+                    checkpoint(json);
                 throw;
             }
         });
@@ -113,29 +108,7 @@ patch_digest_result digest(patch_bytes_result bytes) noexcept {
 } // namespace
 
 void patch_wire::write_water_domain(writer& json, const water_domain& domain) {
-    json.begin_object();
-    json.name("frame");
-    json.begin_object();
-    write_unit(json, "cellUnitMetres", domain.frame.cell_unit_metres);
-    write_unit(json, "heightUnitMetres", domain.frame.height_unit_metres);
-    value(json, "rowDirection", domain.frame.rows == row_direction::positive_z ? "PositiveZ" : "NegativeZ");
-    value(json, "datum", "WorldY0");
-    json.end_object();
-
-    list(json, "rects", domain.rects, [](writer& w, const water_rect& rect) {
-        w.begin_object();
-        decimal(w, "minX", rect.min_x);
-        decimal(w, "minZ", rect.min_z);
-        decimal(w, "maxX", rect.max_x);
-        decimal(w, "maxZ", rect.max_z);
-        w.end_object();
-    });
-    list(json, "rings", domain.rings, [](writer& w, water_ring ring) {
-        w.begin_object();
-        list(w, "vertices", ring, write_address);
-        w.end_object();
-    });
-    json.end_object();
+    water_wire::write_domain(json, domain, write_address);
 }
 
 patch_bytes_result encode_surface_patch(const surface_patch& patch) noexcept { return encode(patch.data()); }

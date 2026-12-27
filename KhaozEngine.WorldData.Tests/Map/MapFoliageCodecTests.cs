@@ -187,13 +187,9 @@ public sealed class MapFoliageCodecTests
             }
             else document = MapDocumentFile.ReadTextContents(MapRootReference.Text(bytes), LoadOptions, "fixture", RootSerializer);
 
-            string prefix = "D|" + BlockHashes(document.Foliage, index) + "|" + MapRootReference.ManifestDigest(document) + "|";
-            try { return prefix + MapRootReference.NativeDigest(document); }
-            catch (MapDocumentException error) when (error.Reason == MapDocumentRefusal.IdentityDuplicate &&
-                error.SubjectKind == "advertised foliage chunk")
-            {
-                return prefix + "-";
-            }
+            return "D|" + BlockHashes(document.Foliage, index) + "|" +
+                MapRootReference.Digest(() => MapRootReference.ManifestDigest(document)) + "|" +
+                MapRootReference.Digest(() => MapRootReference.NativeDigest(document));
         }
         catch (MapDocumentException error) { return Refused(error); }
         catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException or FormatException)
@@ -234,7 +230,7 @@ public sealed class MapFoliageCodecTests
     static string Refused(Exception source, MapDocumentException? answer = null)
     {
         MapRootReference.Count(source, Places);
-        return MapRootReference.Refused(answer ?? (MapDocumentException)source, foliage: true);
+        return MapRootReference.Refused(answer ?? (MapDocumentException)source);
     }
 
     static string Storage(MapFoliageSet set, MapFoliageStorageIndex? index) => index is null

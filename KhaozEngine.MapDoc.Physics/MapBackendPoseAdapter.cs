@@ -15,7 +15,7 @@ public static class MapBackendPoseAdapter
     {
         MapEffectiveTransform.Valid(transform);
         Vector3 p = new((float)(transform.X - frame.Anchor.X), (float)transform.Y, (float)(transform.Z - frame.Anchor.Z));
-        var (s, c) = Math.SinCos(transform.YawRadians * 0.5);
+        var (s, c) = MapYawMath.SinCos(transform.YawRadians * 0.5);
         Quaternion q = new(0, (float)s, 0, (float)c);
         if (!float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z) || !float.IsFinite((float)transform.Scale) || (float)transform.Scale <= 0)
             throw new MapDocumentException(MapDocumentRefusal.GeometryNotRepresentable, "Backend pose is not representable.")
@@ -42,7 +42,7 @@ public static class MapBackendPoseAdapter
         double normError = Math.Abs((double)q.Y * q.Y + (double)q.W * q.W - 1);
         double radius = sourceRadius * scale;
         double origin = Norm(HalfUlp(pose.Position.X), HalfUlp(pose.Position.Y), HalfUlp(pose.Position.Z));
-        double rotation = radius * (2 * Math.Sin(Math.Abs(angle) * 0.5) + 2 * normError);
+        double rotation = radius * (2 * MapYawMath.Sin(Math.Abs(angle) * 0.5) + 2 * normError);
         double local = Math.Sqrt(3) * 8 * HalfUlp(radius) + Norm(
             HalfUlp(Math.Abs(pose.Position.X) + radius), HalfUlp(Math.Abs(pose.Position.Y) + radius),
             HalfUlp(Math.Abs(pose.Position.Z) + radius));

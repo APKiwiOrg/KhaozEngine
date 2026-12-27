@@ -60,13 +60,8 @@ std::string root_answer(std::string_view text, bool stored) {
     if (const auto* error = std::get_if<refusal>(&result))
         return map_root_trace::refusal_row(*error);
     const auto& root = *std::get<std::shared_ptr<const map_root>>(result);
-    std::string row = "D|" + block_hashes(root.foliage()) + "|" + std::get<std::string>(root.manifest_digest()) + "|";
-    const auto& native = root.native_digest();
-    if (const auto* digest = std::get_if<std::string>(&native))
-        row += *digest;
-    else
-        row += std::get<no_digest>(native) == no_digest::value_unwritable ? "-" : "?";
-    return row;
+    return "D|" + block_hashes(root.foliage()) + "|" + map_root_trace::digest_text(root.manifest_digest()) + "|" +
+           map_root_trace::digest_text(root.native_digest());
 }
 
 std::string direct_answer(std::string_view text, bool stored, std::size_t section_ceiling) {

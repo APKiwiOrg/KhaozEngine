@@ -11,9 +11,10 @@ struct model_programs {
     std::span<const dynamic_uniform> dynamic{};
 };
 
-// Alpha blends the scene color, keeps every other attachment and tests the depth without writing it.
-[[nodiscard]] const frame_pipeline& transparent_model_pipeline(pass_context& context, const model_programs& programs,
-                                                               gfx::pipeline_desc description);
+// Blends the scene color, keeps every other attachment and tests the depth without writing it.
+[[nodiscard]] const frame_pipeline&
+transparent_model_pipeline(pass_context& context, const model_programs& programs, gfx::pipeline_desc description,
+                           gfx::blend_factor destination = gfx::blend_factor::inverse_source_alpha);
 [[nodiscard]] gfx::framebuffer_handle model_framebuffer(pass_context& context);
 [[nodiscard]] pass_access transparent_model_access(const pass_context& context, bool active);
 

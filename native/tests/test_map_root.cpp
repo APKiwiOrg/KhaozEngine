@@ -1,5 +1,6 @@
 #include "map_root_grammar.hpp"
 #include "map_root_trace.hpp"
+#include "map_trace_environment.hpp"
 #include "worlddata/common/sha256.hpp"
 #include "worlddata/map/map_root.hpp"
 #include "worlddata/map/root_block.hpp"
@@ -12,7 +13,6 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -105,12 +105,12 @@ struct trace_group {
 class trace_differences {
   public:
     trace_differences() {
-        const auto* expected = std::getenv("KE_MAP_ROOT_FULL_TRACE");
-        const auto* differences = std::getenv("KE_MAP_ROOT_DIFFERENCES");
-        if (expected == nullptr || differences == nullptr)
+        const auto expected = map_trace::environment("KE_MAP_ROOT_FULL_TRACE");
+        const auto differences = map_trace::environment("KE_MAP_ROOT_DIFFERENCES");
+        if (!expected || !differences)
             return;
-        expected_.open(expected, std::ios::binary);
-        differences_.open(differences, std::ios::binary);
+        expected_.open(*expected, std::ios::binary);
+        differences_.open(*differences, std::ios::binary);
         REQUIRE(expected_.is_open());
         REQUIRE(differences_.is_open());
     }
@@ -168,8 +168,9 @@ TEST_CASE("the normal form is compact and keeps the written order or sorts it") 
 
 TEST_CASE("members sort by UTF-16 units") {
     // U+1F600 is a surrogate pair, so it sorts before U+E000 although its UTF-8 bytes sort after.
-    CHECK(copied("{\"\xee\x80\x80\":1,\"\xf0\x9f\x98\x80\":2}", member_order::ordinal) ==
-          R"({"\uD83D\uDE00":2,"\uE000":1})");
+    // MSVC refuses a surrogate escape in a macro argument (C3850), so the expected text stands outside CHECK.
+    constexpr std::string_view sorted = R"({"\uD83D\uDE00":2,"\uE000":1})";
+    CHECK(copied("{\"\xee\x80\x80\":1,\"\xf0\x9f\x98\x80\":2}", member_order::ordinal) == sorted);
 }
 
 TEST_CASE("the support recipe block reads an enum as C# does") {
@@ -293,6 +294,19 @@ TEST_CASE("generated roots answer as C# does") {
             .append(digest);
     }
     CHECK(joined(summary) == joined(lines_of("root-groups.tsv")));
+}
+
+TEST_CASE("a tile that stands twice is named with the folder of its manifest") {
+    constexpr std::string_view text =
+        R"({"formatVersion":9,"id":"m","terrain":{},"tiles":[{"x":1,"z":2,"hash":"a"},{"x":1,"z":2,"hash":"b"}]})";
+    const auto named = read_map_root(text, {root_form::manifest, {}, "/maps/one"});
+    const auto* const refused = std::get_if<refusal>(&named);
+    REQUIRE(refused != nullptr);
+    CHECK(refused->reason == refusal_reason::identity_duplicate);
+    CHECK(refused->source_name().view() == "/maps/one");
+    const auto unnamed = read_map_root(text, {root_form::manifest, {}, {}});
+    REQUIRE(std::holds_alternative<refusal>(unnamed));
+    CHECK_FALSE(std::get<refusal>(unnamed).has(refusal_field::source_name));
 }
 
 TEST_SUITE_END();

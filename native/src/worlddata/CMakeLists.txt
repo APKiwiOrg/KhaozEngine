@@ -43,6 +43,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/exact_geometry.cpp
     map/exact_interval.cpp
     map/exact_value.cpp
+    map/building_codec.cpp
+    map/building_intent.cpp
     map/choice_values.cpp
     map/decoded_file.cpp
     map/embedded_patches.cpp
@@ -55,6 +57,19 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/json_value.cpp
     map/lattice_values.cpp
     map/map_root.cpp
+    map/map_tile_document.cpp
+    map/map_tile_file.cpp
+    map/map_json_syntax.cpp
+    map/map_tile_read.cpp
+    map/map_tile_validation.cpp
+    map/map_tile_findings.cpp
+    map/map_tile_hash.cpp
+    map/map_tile_write.cpp
+    map/map_tile_storage.cpp
+    map/world_hash.cpp
+    map/content_digest.cpp
+    map/content_digest_file.cpp
+    map/authored_identity.cpp
     map/member_check.cpp
     map/member_name.cpp
     map/normal_form.cpp
@@ -66,6 +81,12 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/patch_read_water.cpp
     map/patch_write_records.cpp
     map/patch_write_surface.cpp
+    map/prefab_child_codec.cpp
+    map/prefab_input.cpp
+    map/prefab_override_codec.cpp
+    map/prefab_set.cpp
+    map/prefab_value_codec.cpp
+    map/resource_transforms.cpp
     map/root_block.cpp
     map/root_digest.cpp
     map/root_manifest.cpp
@@ -73,6 +94,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/root_table.cpp
     map/string_enum.cpp
     map/support_recipe_block.cpp
+    map/water_block.cpp
+    map/water_block_write.cpp
     map/surface_manifest_overlap.cpp
     map/surface_page_json.cpp
     map/surface_page_lookup.cpp
@@ -195,6 +218,13 @@ target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_opt
 set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
     map/wide_rational_float.cpp
     map/map_root.cpp map/foliage_read.cpp
+    map/map_tile_document.cpp
+    map/map_tile_file.cpp
+    map/map_tile_validation.cpp
+    map/map_tile_hash.cpp
+    map/content_digest.cpp
+    map/authored_identity.cpp
+    map/water_block.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"
@@ -314,6 +344,9 @@ set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_manifest.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
     "${PROJECT_SOURCE_DIR}/tests/measure_tiles_channels.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_root.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_blocks.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_water.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_tile_trace.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_foliage.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
@@ -367,6 +400,22 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_patch_trace_row.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_patch_rich.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_json_damage.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_water_cases.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_prefab_cases.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_blocks.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_capacity.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_water.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_tile.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_tile_hash.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_tile_content_digest.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_tile_authored_identity.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_tile_trace.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_tile_cases.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_tile_wide_cases.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_tile_wide_trace.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_tile_storage.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_tile_world_hash.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_tile_validation.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_wide_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_wide_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_wide_evaluate.cpp"
@@ -450,20 +499,25 @@ if(BUILD_TESTING)
         target_compile_options(khaoz_native_worlddata_tests PRIVATE /EHsc)
     endif()
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
-    khaoz_add_doctest(worlddata.Store 18 --test-suite=worldstore)
+    khaoz_add_doctest(worlddata.Store 26 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
-    khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
-    khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
+    khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)
+    khaoz_add_doctest(worlddata.MapRefusals 5 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
-    khaoz_add_doctest(worlddata.MapRoot 5 --test-suite=map_root)
+    khaoz_add_doctest(worlddata.MapRoot 6 --test-suite=map_root)
+    khaoz_add_doctest(worlddata.MapPrefabBlocks 10 --test-suite=map_prefab_blocks)
+    khaoz_add_doctest(worlddata.MapWater 3 --test-suite=map_water)
     khaoz_add_doctest(worlddata.MapFoliage 4 --test-suite=map_foliage)
+    khaoz_add_doctest(worlddata.MapTiles 20 --test-suite=map_tiles)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
-        worlddata.MapFoliage worlddata.MapNumbers worlddata.MapWideNumbers PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
-            root-cases.tsv root-answers.tsv foliage-recipes.tsv foliage-rows.tsv foliage-groups.tsv
-            foliage-rich-rows.tsv foliage-rich-groups.tsv
+        worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapPrefabBlocks
+        worlddata.MapFoliage PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture map-tile-trace.tsv map-tile-wide.tsv map-tile-member-edits.tsv refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
+            root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
+            prefab-roots.tsv prefab-directed.tsv prefab-capacity.tsv prefab-production-limits.tsv prefab-copy-size.tsv prefab-answers.tsv prefab-groups.tsv prefab-rows.tsv
+            foliage-recipes.tsv foliage-rows.tsv foliage-groups.tsv foliage-rich-rows.tsv foliage-rich-groups.tsv
             root-grammar.txt root-groups.tsv root-rows.tsv root-skips.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
@@ -507,7 +561,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesLineage 4 --test-suite=tiles_lineage)
     khaoz_add_doctest(worlddata.TilesContract 6 --test-suite=tiles_contract)
     khaoz_add_doctest(worlddata.TilesIdentity 5 --test-suite=tiles_identity)
-    khaoz_add_doctest(worlddata.TilesPatch 8 --test-suite=tiles_patch)
+    khaoz_add_doctest(worlddata.TilesPatch 9 --test-suite=tiles_patch)
     khaoz_add_doctest(worlddata.TilesKeptRegions 2 --test-suite=tiles_kept_regions)
     khaoz_add_doctest(worlddata.TilesFormat 6 --test-suite=tiles_format)
     khaoz_add_doctest(worlddata.TilesWrite 12 --test-suite=tiles_write)
@@ -618,6 +672,9 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_shared_patch.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_reader_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_root_memory.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_tile_memory.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_memory.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_water_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_water_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_foliage_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_foliage_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_patch_rich.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_json_damage.cpp" "${PROJECT_SOURCE_DIR}/tests/map_page_rich.cpp")
@@ -628,7 +685,7 @@ if(BUILD_TESTING)
     if(MSVC)
         target_compile_options(khaoz_native_tiles_allocation_tests PRIVATE /EHsc)
     endif()
-    khaoz_add_doctest(worlddata.TilesAllocations 6 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.TilesAllocations 7 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_allocations)
     khaoz_add_doctest(worlddata.TilesFlights 15 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_flights)
@@ -640,8 +697,14 @@ if(BUILD_TESTING)
         --test-suite=tiles_shared_patch)
     khaoz_add_doctest(worlddata.JsonAllocations 5 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=json_allocations)
-    khaoz_add_doctest(worlddata.MapRootAllocations 6 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapRootAllocations 7 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_root_allocations)
+    khaoz_add_doctest(worlddata.MapTileAllocations 3 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_tile_allocations)
+    khaoz_add_doctest(worlddata.MapPrefabAllocations 5 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_prefab_allocations)
+    khaoz_add_doctest(worlddata.MapWaterAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
 

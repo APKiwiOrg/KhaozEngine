@@ -228,6 +228,25 @@ manifest with_unloaded_b() {
     return m;
 }
 
+TEST_CASE("ACanonicalRowAfterAnAbandonedVersionNamesTheGenerationOfItsBody" * doctest::test_suite("tiles_patch")) {
+    patch_fixture fixture;
+    REQUIRE(fixture.apply(KHAOZ_TILES_UPSERT) == KHAOZ_OK);
+    (void)fixture.owner->prepare();
+    fixture.owner->abandon();
+    fixture.body<1>(9);
+    REQUIRE(fixture.apply(KHAOZ_TILES_KEEP) == KHAOZ_OK);
+    REQUIRE_FALSE(fixture.error.admission_reason.has_value());
+
+    const auto head = fixture.owner->lease_current();
+    const auto* body = find_region(*head, {1, 0});
+    REQUIRE(body != nullptr);
+    const auto* canonical =
+        dynamic_cast<const tile_block<canonical_content>*>(head->find(tile_key(canonical_kind, {1, 0})));
+    REQUIRE(canonical != nullptr);
+    CHECK(body->generation() == head->generation());
+    CHECK(canonical->value.revision == body->generation());
+}
+
 TEST_CASE("ContradictoryLiveMembershipRefusesTheCoordinateWithoutPublication" * doctest::test_suite("tiles_patch")) {
     khaoz::test::OwnedWorldDocument doc;
     patch_fixture f;

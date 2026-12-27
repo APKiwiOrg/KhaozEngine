@@ -13,6 +13,18 @@
     <None Include="../native/src/worlddata/map/root_*.inc" Link="Fixtures/map/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/terrain/*" Link="Fixtures/terrain/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/tiles/**/*" Link="Fixtures/tiles/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/map/maps/**/*" Link="Fixtures/map/maps/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/NativeAssetFixtures.cs" Link="Map/Shared/NativeAssetFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Spaces/CaveFixtures.cs" Link="Map/Shared/CaveFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Spaces/MixedResolutionFixtures.cs" Link="Map/Shared/MixedResolutionFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Storage/ScopeFixtures.cs" Link="Map/Shared/ScopeFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Editing/ConversionFixtures.cs" Link="Map/Shared/ConversionFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Spaces/FilteredSurfaceSourceFixtures.cs" Link="Map/Shared/FilteredSurfaceSourceFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterCaveFixtures.cs" Link="Map/Shared/WaterCaveFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterCompilerFixtures.cs" Link="Map/Shared/WaterCompilerFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterContainmentFixtures.cs" Link="Map/Shared/WaterContainmentFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterFixtures.cs" Link="Map/Shared/WaterFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterQueryFixtures.cs" Link="Map/Shared/WaterQueryFixtures.cs" />
     <None Update="Goldens/math.trace.sha256" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

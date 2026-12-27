@@ -95,15 +95,18 @@ class values {
     template <typename Enum>
     [[nodiscard]] static Enum name(const json_value& value, const location& at, std::span<const std::string_view> names,
                                    std::string_view type) {
+        // The refusal is built only when it is given, because a refusal holds a failed allocation without a throw.
         std::string decoded;
-        auto detail = at.error(reason::schema_enum_unsupported).enum_type(type);
+        std::optional<std::string_view> text;
         if (value.kind() == json_kind::string) {
-            const auto text = text_view(value.string(), decoded);
-            const auto found = std::ranges::find(names, text);
+            text = text_view(value.string(), decoded);
+            const auto found = std::ranges::find(names, *text);
             if (found != names.end())
                 return static_cast<Enum>(found - names.begin());
-            detail.actual_text(text);
         }
+        auto detail = at.error(reason::schema_enum_unsupported).enum_type(type);
+        if (text)
+            detail.actual_text(*text);
         khaoz::worlddata::map::reject(detail);
     }
 

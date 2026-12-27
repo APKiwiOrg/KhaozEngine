@@ -37,15 +37,16 @@ Subclass it and override `OnLoad` / `OnUpdate(dt)` / `OnDraw2D(batch)` / `OnResi
 
 Call `GameApp.Dispose()` on the window's UI owner thread after `Run()` ends. The window validates the
 call and asks a backend that supports a bounded close drain to finish submitted GPU commands before
-`OnDispose()` or facade cleanup. If the drain is inconclusive, the window attempts to hide, keeps all
-resources, and throws the backend's close exception directly. See
+`OnDispose()` or facade cleanup. The window repeats an inconclusive drain or GPU close for up to two seconds, so
+quitting does not throw because the GPU is a moment late. If the drain is still inconclusive then, the window
+stays hidden, keeps all resources, and throws the backend's close exception directly. See
 [retrying window disposal](../KhaozEngine.Windowing/README.md#retrying-window-disposal).
 
 If a separate call is actively disposing the window, `GameApp.Dispose()` throws
 `InvalidOperationException` before releasing game resources. An already closed window allows game
 cleanup to proceed. `OnDispose()` and each facade cleanup step run once, even if a step throws.
 The first saved error surfaces after the window is destroyed, with a terminal drain failure taking
-precedence over later cleanup errors. An inconclusive GPU close or failed window destruction surfaces
+precedence over later cleanup errors. A GPU close that stays inconclusive or a failed window destruction surfaces
 immediately. Retry `Dispose()` on the same thread to finish closing the window and release the
 single-instance lock.
 

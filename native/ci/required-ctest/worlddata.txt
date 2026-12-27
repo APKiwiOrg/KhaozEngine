@@ -9,6 +9,12 @@ worlddata.MapRoot
 worlddata.MapFoliage
 worlddata.MapFoliageAllocations
 worlddata.MapRootAllocations
+worlddata.MapWater
+worlddata.MapPrefabBlocks
+worlddata.MapPrefabAllocations
+worlddata.MapWaterAllocations
+worlddata.MapTiles
+worlddata.MapTileAllocations
 worlddata.MapNumbers
 worlddata.MapWideNumbers
 worlddata.Json

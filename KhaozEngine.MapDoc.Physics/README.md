@@ -364,12 +364,10 @@ Its ray route delegates to `Physics.ShapeRayQueries`, while movement distances r
 `MapInteractionEnvelope` delegates its upward sweep to `Physics.PropQueryGeometry.RaiseEnvelope` after admission.
 The MapDoc wrappers preserve their exception categories and the 1 m interaction minimum.
 
-Heads agree except for one residual dependency on the platform's double sine and cosine. A placement's world pose
-takes the sine and cosine of half its yaw in double and rounds each to float once, so no float trigonometry enters
-bounds, residency, navigation tile contents or pick. A last-bit difference in the double result shows only when it
-rounds across a float boundary. A box turned about world Y alone is measured through `ReachGeometry`, which also
-takes its yaw's sine and cosine in double, so a difference there shows only exactly at a range boundary. Heads that
-must agree pass a `tolerance` to `Within`.
+A placement's world pose takes the correctly rounded sine and cosine of half its yaw in double and rounds each to
+float once. The box query recovers yaw with the platform's double `Atan2` and delegates to `ReachGeometry`, which uses
+double trigonometry. A difference there can affect a result at the range boundary. Heads that must agree pass a
+`tolerance` to `Within`.
 
 `MapStanceCandidates.Find` walks each envelope member's XZ outline, outset by the capsule radius, at `Spacing` and
 proposes walk-up positions: at the envelope's base for a native world, at the legacy support height for resolver 1.

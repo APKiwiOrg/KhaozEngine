@@ -58,7 +58,7 @@ public sealed class CascadeWorkingDepthIntentTests
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using var target = device.Factory.CreateFramebuffer(null, texture);
         using var scene = new Scene3D(device, target.Outputs,
-            new ShadowSettings { ShadowMapResolution = 128, ShadowCascadeCount = 2 });
+            new ShadowSettings { ShadowMapResolution = 128, ShadowCascadeCount = 2 }, renderer: RendererKind.Managed);
         scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
         scene.Post.Starfield = false;
         scene.UseGpuSkinning = true;

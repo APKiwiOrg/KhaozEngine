@@ -194,7 +194,6 @@ class block final : public root_block {
 
     void write(form_writer& out) const override;
     void write_storage(form_writer& out) const;
-    [[nodiscard]] bool has_repeated_chunks() const noexcept;
     [[nodiscard]] std::string_view intern(std::string_view value);
 
     const bool stored;
@@ -202,6 +201,8 @@ class block final : public root_block {
     std::vector<pack> packs;
 
   private:
+    void require_unique_chunks() const;
+
     std::set<std::string, std::less<>> text_;
 };
 

@@ -247,10 +247,8 @@ internal static class MapRootReference
         }
         else row.Text(null);
         row.Text(doc.Id);
-        bool blocks = doc.Water is not null || doc.Prefabs is not null || doc.BuildingIntent is not null ||
-            doc.NativeResourceTransforms is not null;
-        row.Text(blocks ? "?" : Digest(() => library ? MapDocumentHash.OfManifest(doc, registry) : ManifestDigest(doc)));
-        row.Text(blocks ? "?" : Digest(() => library ? MapSurfaceSemantics.RootDigest(doc) : NativeDigest(doc)));
+        row.Text(Digest(() => library ? MapDocumentHash.OfManifest(doc, registry) : ManifestDigest(doc)));
+        row.Text(Digest(() => library ? MapSurfaceSemantics.RootDigest(doc) : NativeDigest(doc)));
         row.Number(doc.Surfaces.Patches.Count);
         foreach (MapPatchKey key in doc.Surfaces.Patches.Keys.Order())
         {
@@ -285,15 +283,16 @@ internal static class MapRootReference
 
     static long Bits(float value) => BitConverter.SingleToUInt32Bits(value);
 
-    // A digest that C# cannot compute belongs to a document that its validator refuses.
-    static string Digest(Func<string> compute)
+    // A refusal is kept with its reason. The other errors belong to a document that C#'s validator refuses.
+    internal static string Digest(Func<string> compute)
     {
         try { return compute(); }
-        catch (Exception) { return "-"; }
+        catch (MapDocumentException ex) { return "refused:" + Refused(ex); }
+        catch (Exception ex) when (ex is ArgumentException or NullReferenceException) { return "-"; }
     }
 
     // The fields by their native names, in the order of the names.
-    internal static string Refused(MapDocumentException ex, bool foliage = false)
+    internal static string Refused(MapDocumentException ex)
     {
         var fields = new SortedDictionary<string, string>(StringComparer.Ordinal);
         void Text(string name, string? value)
@@ -314,6 +313,7 @@ internal static class MapRootReference
         Text("field_path", ex.FieldPath);
         Text("actual_text", ex.ActualText);
         Text("budget", ex.Budget);
+        if (ex.Operation == "MapPrefabCapacity") Text("operation", ex.Operation);
         Text("record_id", ex.RecordId);
         Text("record_type", ex.RecordType?.Name);
         Text("enum_type", ex.EnumType?.Name);
@@ -321,6 +321,9 @@ internal static class MapRootReference
         Text("actual_hash", ex.ActualHash);
         Text("expected_hash", ex.ExpectedHash);
         Text("subject_kind", ex.SubjectKind);
+        Text("child_kind", ex.ChildKind?.ToString());
+        Text("child_key", ex.Child?.Key);
+        Text("child_key_kind", ex.Child?.Kind.ToString());
         Integer("actual_byte_count", ex.ActualByteCount);
         Integer("expected_byte_count", ex.ExpectedByteCount);
         Integer("actual_count", ex.ActualCount);
@@ -347,23 +350,19 @@ internal static class MapRootReference
         Integer("tile_x", ex.Tile?.X);
         Integer("tile_z", ex.Tile?.Z);
         Integer("actual_number", ex.ActualNumber is { } value ? BitConverter.DoubleToInt64Bits(value) : null);
-        if (foliage)
-        {
-            Text("layer_id", ex.LayerId);
-            Text("asset_id", ex.AssetId);
-            Text("entity_id", ex.EntityId);
-            Text("resource_id", ex.ResourceId);
-            Text("space_id", ex.SpaceId);
-            Text("policy_id", ex.PolicyId);
-            Text("expected_policy_id", ex.ExpectedPolicyId);
-            Integer("foliage_chunk_x", ex.FoliageChunk?.X);
-            Integer("foliage_chunk_z", ex.FoliageChunk?.Z);
-            Integer("minimum_number", ex.MinimumNumber is { } minimum ? BitConverter.DoubleToInt64Bits(minimum) : null);
-            Integer("maximum_number", ex.MaximumNumber is { } maximum ? BitConverter.DoubleToInt64Bits(maximum) : null);
-            Integer("child_kind", (int?)ex.ChildKind);
-            Integer("reference_scope", (int?)ex.ReferenceScope);
-            Integer("expected_reference_scope", (int?)ex.ExpectedReferenceScope);
-        }
+        Text("layer_id", ex.LayerId);
+        Text("asset_id", ex.AssetId);
+        Text("entity_id", ex.EntityId);
+        Text("resource_id", ex.ResourceId);
+        Text("space_id", ex.SpaceId);
+        Text("policy_id", ex.PolicyId);
+        Text("expected_policy_id", ex.ExpectedPolicyId);
+        Integer("foliage_chunk_x", ex.FoliageChunk?.X);
+        Integer("foliage_chunk_z", ex.FoliageChunk?.Z);
+        Integer("minimum_number", ex.MinimumNumber is { } minimum ? BitConverter.DoubleToInt64Bits(minimum) : null);
+        Integer("maximum_number", ex.MaximumNumber is { } maximum ? BitConverter.DoubleToInt64Bits(maximum) : null);
+        Integer("reference_scope", (int?)ex.ReferenceScope);
+        Integer("expected_reference_scope", (int?)ex.ExpectedReferenceScope);
         // Only text that is no JSON has a place that means something in the file.
         if (ex.InnerException?.GetType().Name == "JsonReaderException")
         {

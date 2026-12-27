@@ -22,7 +22,7 @@ public sealed class TileGroundReliefLoadTests
         IGpuTexture tex = factory.CreateTexture(GpuTextureDescription.Texture2D(
             16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         IGpuFramebuffer fb = factory.CreateFramebuffer(null, tex);
-        return (factory, new Scene3D(fake, fb.Outputs));
+        return (factory, new Scene3D(fake, fb.Outputs, renderer: RendererKind.Managed));
     }
 
     static TileGroundLayerImage Mapped(int surfaceTexels) => new()

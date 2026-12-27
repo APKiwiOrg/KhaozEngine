@@ -4,6 +4,7 @@
 #include "embedded_patches.hpp"
 #include "foliage.hpp"
 #include "map_json.hpp"
+#include "map_json_syntax.hpp"
 #include "member_check.hpp"
 #include "member_name.hpp"
 #include "root_digest.hpp"
@@ -24,22 +25,6 @@ namespace {
 using reason = refusal_reason;
 
 constexpr std::int32_t current_version = 9;
-
-// The whole text is parsed before anything is judged, as JsonNode.Parse does. For text that is no JSON, C# gives
-// the line and the byte in it, both counted from nothing.
-void check_syntax(std::string_view text) {
-    json::token_reader reader(text);
-    try {
-        while (reader.read() != json::token::end) {
-        }
-    } catch (const json::read_error&) {
-        const auto before = text.substr(0, reader.position());
-        const auto line_start = before.rfind('\n') + 1;
-        reject(refusal(reason::schema_malformed)
-                   .line_number(std::ranges::count(before, '\n'))
-                   .byte_position_in_line(static_cast<std::int64_t>(before.size() - line_start)));
-    }
-}
 
 std::int32_t read_version(const json_value& root) {
     const auto value = member_named(root, "formatVersion");
@@ -71,6 +56,18 @@ bool manifest_only(std::string_view name) {
     constexpr std::array<std::string_view, 6> removed{"schemeVersion",  "sculptCellSize", "tiles",
                                                       "surfaceStorage", "foliage",        "$schema"};
     return std::ranges::any_of(removed, [&](std::string_view entry) { return same_member_name(entry, name); });
+}
+
+// C#'s serializer writes what is left of the root before its first converter reads a value, and it refuses text
+// that no string can hold. A manifest's foliage leaves the root too, but C# writes it out on its own first.
+void require_readable_rest(const json_value& root, bool manifest) {
+    root.for_each_member([&](const raw_text& raw, const json_value& value) {
+        const auto name = readable_text(raw);
+        const bool unwritten = manifest ? manifest_only(name) && !same_member_name(name, "foliage")
+                                        : same_member_name(name, "surfacePatches");
+        if (!unwritten && !value.has_readable_text())
+            refuse_unreadable();
+    });
 }
 
 void read_block(const root_block_slot& slot, const json_value& value, std::string_view name, digest_source& source) {
@@ -120,7 +117,7 @@ struct root_reader {
     static map_root_result read(std::string_view file, const root_options& options) {
         const auto result = std::make_shared<map_root>();
         result->text_ = decoded_file(file);
-        check_syntax(result->text_);
+        check_map_json_syntax(result->text_);
         const auto root = json_value::document(result->text_);
         if (root.kind() != json_kind::object)
             reject(refusal(reason::schema_object_required).field_path("$"));
@@ -135,15 +132,18 @@ struct root_reader {
         manifest_index index;
         if (manifest) {
             index = read_manifest_index(root, document_fp);
+        } else {
+            result->patches_ = read_embedded_patches(member_named(root, "surfacePatches"));
+            source.patches = result->patches_;
+        }
+        require_readable_rest(root, manifest);
+        if (manifest) {
             // C# reads the stored form of the foliage here, before the values of the document.
             root.for_each_member([&](const raw_text& raw, const json_value& value) {
                 const auto name = readable_text(raw);
                 if (same_member_name(name, "foliage"))
                     source.blocks.emplace("foliage", read_stored_foliage(value, member_path("$", name)));
             });
-        } else {
-            result->patches_ = read_embedded_patches(member_named(root, "surfacePatches"));
-            source.patches = result->patches_;
         }
         read_values(root, manifest, reading, source);
 
@@ -157,7 +157,7 @@ struct root_reader {
                 result->surfaces_.push_back(*row.surface);
 
         if (manifest) {
-            check_manifest_index(index, result->surfaces_);
+            check_manifest_index(index, result->surfaces_, options.source_directory);
             source.sculpt_cell_size = index.sculpt_cell_size;
             for (const auto& page : index.directory)
                 source.stored_surfaces.emplace_back(page.surface_id);
@@ -175,12 +175,7 @@ struct root_reader {
         result->sculpt_cell_size_ = source.sculpt_cell_size;
         result->unknown_feature_ = reading.unknown_feature;
         result->manifest_digest_ = manifest_digest_of(source, reading);
-        const auto foliage = source.blocks.find("foliage");
-        const bool repeated_chunks = foliage != source.blocks.end() &&
-                                     static_cast<const foliage::block&>(*foliage->second).has_repeated_chunks();
-        // MapTiledFile.GlobalsOnly clones the set for the native digest and refuses duplicate advertised chunks.
-        result->native_digest_ = repeated_chunks && !source.missing_block ? root_digest(no_digest::value_unwritable)
-                                                                          : native_digest_of(source, reading);
+        result->native_digest_ = native_digest_of(source, reading);
         result->blocks_ = std::move(source.blocks);
         result->scheme_version_ = index.scheme_version;
         result->tiles_ = std::move(index.tiles);

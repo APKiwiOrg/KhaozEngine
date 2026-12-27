@@ -29,6 +29,8 @@ struct patch_digest {
     digest256 sha256;
 };
 
+/// The refusal that C#'s SurfaceDigest gives a surface before it hashes anything, if it gives one.
+[[nodiscard]] std::optional<refusal> surface_digest_refusal(const root_surface& surface);
 /// C#'s SurfaceDigest, nothing where C# fails on the surface. The patches are those of this surface, in any order.
 [[nodiscard]] std::optional<std::string> surface_digest(const root_surface& surface, std::vector<patch_digest> patches,
                                                         const fp::FpScope& document_fp);

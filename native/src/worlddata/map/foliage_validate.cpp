@@ -220,7 +220,7 @@ void layer_validation::check_owner(const owner_ref& owner, std::string_view list
     const auto detail = [&](reason code) {
         return item(code, list, index, "Owner")
             .entity_id(owner.id)
-            .child_kind(static_cast<std::uint8_t>(owner.kind))
+            .child_kind(child_names[static_cast<std::size_t>(owner.kind)])
             .reference_scope(static_cast<std::uint8_t>(owner.scope))
             .expected_reference_scope(static_cast<std::uint8_t>(reference_scope::world))
             .subject_kind("foliage owner");
@@ -288,7 +288,7 @@ void layer_validation::check_clearance() const {
         if (!owners.insert(value.owner).second)
             reject(item(reason::identity_duplicate, "OwnerSupports", index, "Owner")
                        .entity_id(value.owner.id)
-                       .child_kind(static_cast<std::uint8_t>(value.owner.kind))
+                       .child_kind(child_names[static_cast<std::size_t>(value.owner.kind)])
                        .reference_scope(static_cast<std::uint8_t>(value.owner.scope))
                        .subject_kind("owner support"));
         check_binding(value.support, item_path("OwnerSupports", index, "Support"), index, value.owner.id);

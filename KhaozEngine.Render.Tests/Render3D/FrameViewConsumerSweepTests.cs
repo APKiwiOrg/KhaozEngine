@@ -139,6 +139,8 @@ public sealed class FrameViewConsumerSweepTests
             CpuForbidden, "the native resolve block measures travel between the two recorded first views"),
         new("Scene3D.NativeGroundDecals.cs", "return new(", 1, Snapshot + @"\.JitteredViewProjection\b", RasterForbidden,
             "native blob and ground decals unproject with the jittered raster matrix they are drawn with"),
+        new("Scene3D.NativeEffects.cs", "Matrix4x4.Invert(", 1, Snapshot + @"\.JitteredViewProjection\b", RasterForbidden,
+            "native particles fade against depth unprojected with the jittered raster matrix they are drawn with"),
         new("Scene3D.NativeAmbientOcclusion.cs", "Matrix4x4.Invert(", 1, Snapshot + @"\.JitteredProjection\b", RasterForbidden,
             "native ambient occlusion rebuilds view positions with the jittered projection the depth was drawn with"),
         new(ManagedRecorder, "_model.SetFrameUniforms(", 1, @"\bvp\b", RasterForbidden,

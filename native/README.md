@@ -3347,6 +3347,24 @@ The float results follow the managed order of operations. Normals use the tile v
 `Vector3` does, and the old tile ground keeps its float offsets beside the exact place. The files with float work
 build with the world data FP options.
 
+`ground-cases.tsv` holds single cases with their surface, payload, queries and reply: one for each check and border of
+the shape, the queries, the frame functions and the old tile height, and the first cases of the seeded themes.
+`ground-groups.tsv` pins for each group the case count, the number of faces or points, the kinds and the SHA-256. The
+shape groups are 9 themes with 21,204 patches, and their kinds are refusal numbers. The point groups are 5 themes times
+9 places with 530,457 points: 0 outside, 1 inside a face, 2 inside a fan, 3 a cell corner, 4 a side that two cells
+share, 5 a side on the outline, 6 a line inside a cell, 7 a vertex on a cell side and 8 a vertex inside a cell. Kind 9
+marks the points put 2^-40 beside a place, which also count under one of the 9. The frame, old tile height and table
+groups have 20,000 cases each.
+
+Both drivers make the seeded surfaces, payloads and points from the same integer generator. To refresh the two files,
+run the managed test with the update setting, rebuild the managed project so that it copies them, reconfigure the
+native build and run both sides without the setting.
+
+```sh
+KE_MAP_GROUND_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~MapGroundTraceTests'
+ctest --test-dir "$build" -R '^worlddata\.MapGround$'
+```
+
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded

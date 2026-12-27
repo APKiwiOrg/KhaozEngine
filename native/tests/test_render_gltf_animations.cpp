@@ -138,6 +138,23 @@ TEST_SUITE("RenderGltfAnimations") {
         CHECK(clip.tracks.front().channels == static_cast<std::uint32_t>(clip_channels::scale));
     }
 
+    TEST_CASE("PresentCubicChannelCanHaveNoCompleteKey") {
+        clip_fixture source;
+        accessor_row incomplete;
+        incomplete.count = 1;
+        const auto output = source.add(incomplete);
+        const auto sampler = source.sampler(source.times, output, interpolation::cubic_spline);
+        source.channel(sampler, 2, animated_property::translation);
+
+        work_count work;
+        const auto clip = read_animations(source.load(), work).at(0);
+        REQUIRE(clip.tracks.size() == 1);
+        CHECK(clip.tracks[0].channels == static_cast<std::uint32_t>(clip_channels::translation));
+        CHECK(clip.tracks[0].translation.count == 0);
+        CHECK(clip.times.empty());
+        CHECK(clip.vectors.empty());
+    }
+
     TEST_CASE("SparseQuaternionRefusalIdentifiesItsSamplerAndAccessor") {
         clip_fixture source;
         accessor_row rotations;

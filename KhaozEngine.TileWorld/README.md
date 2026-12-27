@@ -367,6 +367,14 @@ loaded regions. Loaded regions follow arrival order. The handover holds each cap
 until its caller returns from native code. If row allocation fails, earlier regions keep their marks.
 In the affected region, completed lists keep their marks and its layers acquire no new marks.
 
+An internal native question opens the native document before capturing the world. A question reuses
+the newest version when its world time and catalog selection agree. It checks the catalog object and
+process-wide write count first, then compares catalog values if needed. The unchanged path calls no
+native code and allocates nothing. A changed question hands over whole changed regions and parts to
+prepare a hidden version. Versions keep the captured document time, native lineage and catalog binding.
+An explicit hold keeps a version readable after another question or after the document owner ends.
+Ending the owner releases its current version and makes the next question start from the whole document.
+
 - Regions: `GetRegion`, `GetOrCreateRegion`, `RegionAt`, `RequireRegion`, `RemoveRegion`, `DeleteRegion`,
   `RegionsTouching`.
   `RequireRegion` refuses a region that does not exist with `TileWorldRefusal.RegionMissing`. Both it and

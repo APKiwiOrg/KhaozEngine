@@ -20,6 +20,8 @@ public sealed partial class TileWorldDocument
     /// <summary>The time of this world, which goes up at each change that counts.</summary>
     internal ulong Now { get; private set; }
 
+    internal TileNativeWorld? Native { get; set; }
+
     /// <summary>Counts a change and gives its time.</summary>
     internal ulong Tick() => ++Now;
 

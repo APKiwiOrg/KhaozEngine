@@ -43,6 +43,8 @@ public sealed class TileWorldSource
         return (new(_known), markers);
     }
 
+    internal Dictionary<string, TileMarker>.ValueCollection MarkerEntries => _markers.Values;
+
     internal bool MatchesIndex(List<TileWorldManifestMarker> rows)
     {
         if (_markers.Count != rows.Count) return false;

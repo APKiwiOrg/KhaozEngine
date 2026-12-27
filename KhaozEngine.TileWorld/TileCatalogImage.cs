@@ -21,9 +21,11 @@ internal sealed class TileCatalogImage
     internal bool SameSelection(TileCatalogImage? previous) =>
         previous is not null && _selection == previous._selection && Rows.SequenceEqual(previous.Rows);
 
-    internal bool Matches(TileWorldCatalogs? catalog)
+    internal bool Matches(TileWorldCatalogs? catalog) => catalog == _selection && MatchesValues(_selection);
+
+    internal bool MatchesValues(TileWorldCatalogs catalog)
     {
-        if (catalog != _selection || catalog.MaterialCount != _frozen.Materials.Length ||
+        if (catalog.MaterialCount != _frozen.Materials.Length ||
             catalog.ArchetypeCount != _frozen.Archetypes.Length) return false;
         var materials = catalog.MaterialEntries();
         foreach (var row in _frozen.Materials)

@@ -555,12 +555,37 @@ public sealed class TileLayerTests
         Assert.Empty(streamed.Document.Regions);
         Assert.Equal((true, false), (streamed.IsKnown(default), streamed.IsLoaded(default)));
         CheckEditsWithoutLibrary();
+        CheckQuestionsWithoutLibrary();
         CheckRowsWithoutLibrary(empty);
 
         // A creation that failed has nothing to end, and its finalizer must not end the process either.
         GC.Collect();
         GC.WaitForPendingFinalizers();
         Assert.Equal(0, TileNativeBlock.RefusedReleasesForTests);
+    }
+
+    private static void CheckQuestionsWithoutLibrary()
+    {
+        var empty = new TileWorldDocument();
+        var world = TileNativeWorld.Of(empty);
+        world.End();
+        ulong at = empty.Now;
+        Assert.Equal(NativeProbeStatus.LoadFailed, Assert.Throws<NativeLibraryUnavailableException>(() => world.Ask()).Reason);
+        Assert.Equal(at, empty.Now);
+        foreach (bool hasObject in new[] { false, true })
+        {
+            var doc = new TileWorldDocument();
+            var region = doc.GetOrCreateRegion(default);
+            doc.SetMarker("spawn", 2, 3, 0);
+            if (hasObject) doc.AddObject("tree", 4, 5, 0, 0);
+            at = doc.Now;
+            var native = TileNativeWorld.Of(doc);
+            Assert.Equal(NativeProbeStatus.LoadFailed, Assert.Throws<NativeLibraryUnavailableException>(() => native.Ask()).Reason);
+            Assert.Equal(at, doc.Now);
+            Assert.False(region.ObjectRows.IsMarked);
+            Assert.False(region.MarkerRows.IsMarked);
+            Assert.Null(native.Shown);
+        }
     }
 
     private static void CheckRowsWithoutLibrary(string output)

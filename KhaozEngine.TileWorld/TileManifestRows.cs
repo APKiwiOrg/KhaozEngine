@@ -51,6 +51,31 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
 
     internal byte[] Encode() => Encode(Foliage, Manifest.FoliageLayers);
 
+    /// <summary>Encodes one replaceable handover part without copying the rest of the world.</summary>
+    internal static byte[] EncodeHandoverPart(TileWorldDocument doc, TileWorldPart part)
+    {
+        var manifest = new TileWorldManifest { FormatVersion = TileWorldFile.CurrentFormatVersion };
+        switch (part)
+        {
+            case TileWorldPart.Foliage:
+                if (doc.FoliageLayers.Count == 0) return [];
+                manifest.FoliageLayers = new(doc.FoliageLayers.Count);
+                foreach (var layer in doc.FoliageLayers) manifest.FoliageLayers.Add(TileWorldFile.FoliageToDto(layer));
+                break;
+            case TileWorldPart.Clearance:
+                if (doc.Clearance is not { } clearance) return [];
+                manifest.Clearance = TileWorldFile.ClearanceToDto(clearance);
+                break;
+            case TileWorldPart.Index:
+                if (doc.Source is not { } source || source.Markers.Count == 0) return [];
+                foreach (var marker in source.MarkerEntries)
+                    manifest.Markers.Add(new() { Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane, Tags = marker.Tags is { } tags ? [.. tags] : null });
+                break;
+            default: throw new ArgumentOutOfRangeException(nameof(part));
+        }
+        return Stage(manifest, "").Encode();
+    }
+
     /// <summary>The rows with these foliage layers in place of those of the manifest.</summary>
     internal byte[] Encode(TileBlockAction foliage, List<TileFoliageLayerDto>? layers)
     {

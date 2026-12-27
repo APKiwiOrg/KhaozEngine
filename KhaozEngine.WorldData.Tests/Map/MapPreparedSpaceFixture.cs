@@ -12,7 +12,7 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 
 internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnlyList<MapExactXz> PortalPoints)
 {
-    internal static MapPreparedSpaceFixture Make(int index, string fault = "")
+    internal static MapPreparedSpaceFixture Make(int index, string fault = "", MapQueryLimits? limits = null)
     {
         var dice = new MapGroundRandom(0x6d656d626572UL, index);
         long x = dice.Below(129) - 64, z = dice.Below(129) - 64;
@@ -25,6 +25,8 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         var floorKey = new MapPatchKey("floor", x, z);
         var ceilingKey = new MapPatchKey("ceiling", x, z);
         var floor = Patch(floorKey, column, row, 30 + drift, legacy, false);
+        if (fault == "floor-hole") floor.Presence = [62];
+        if (fault == "equal-floor") Array.Fill(floor.Heights, 100);
         var ceiling = Patch(ceilingKey, column, row, 320 + drift, false, opening && fault != "present-opening");
         var surfaces = new MapSurfaceSet();
         MapRecordRef FloorRef(string id) => new(id, floorKey);
@@ -33,6 +35,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         var outside = FloorRef("c-outside");
         var roomRef = FloorRef("d-room");
         var alias = FloorRef("b-alias");
+        var fartherAlias = FloorRef("b-second");
         surfaces.Refs.Add(new("floor", frame, MapSurfaceRole.SupportFloor,
             legacy ? MapPresencePolicy.LegacyTileWorld : MapPresencePolicy.Native, null,
             index % 3 == 1 && !legacy ? new MapIndoorSpan("span", cave, 3, 9, ["span-tag"]) : null, ""));
@@ -50,14 +53,19 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             new MapSpaceDoc(alias.Id, MapSpaceKind.Cave, null, cave, [], [], [], []),
             new MapBoundaryChain("bottom", index % 2 == 0 ? MapChainKind.SurfaceEdge : MapChainKind.Authored,
                 index % 2 == 0 ? floorKey : null,
+                fault == "short-band" ? [new(Vertex(0), 25), new(Vertex(1), 38)] :
                 [new(Vertex(0), index % 2 == 0 ? null : 25), new(Vertex(1), index % 2 == 0 ? null : 38),
                  new(Vertex(2), index % 2 == 0 ? null : 25)]),
             new MapBoundaryChain("top", MapChainKind.Authored, null, [new(Vertex(0), 210), new(Vertex(2), 220)]),
-            new MapSpaceFootprint("footprint", fault == "missing-space" ? FloorRef("missing") : legacy ? cave : alias, floorKey, [slot, slot + 1],
+            new MapSpaceFootprint("footprint", fault == "missing-space" ? FloorRef("missing") : fault == "alias-chain" ? fartherAlias : legacy ? cave : alias, floorKey, [slot, slot + 1],
                 new(legacy ? MapBoundKind.LegacyExteriorV1 : MapBoundKind.SupportFloor, "floor", null),
                 legacy ? new(MapBoundKind.OpenTop, null, null) :
                 opening ? new(MapBoundKind.HorizontalOpening, null, CeilingRef("opening")) : new(MapBoundKind.Ceiling, "ceiling", null)),
         ]);
+        if (fault == "competing")
+            floor.Records.Add(((MapSpaceFootprint)floor.Records.Single(r => r.Id == "footprint")) with { Id = "peer", Space = outside });
+        if (fault == "alias-chain")
+            floor.Records.Add(new MapSpaceDoc(fartherAlias.Id, MapSpaceKind.Cave, null, alias, [], [], [], []));
         if (opening)
             ceiling.Records.Add(new MapHorizontalOpening("opening", ceilingKey, [slot + 1]));
         if (room)
@@ -71,9 +79,9 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         }
         if (index % 2 == 0)
             floor.Records.Reverse();
-        var view = room
+        var view = room || limits is not null
             ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(surfaces, new Dictionary<string, MapEffectiveTransform>(),
-                new string('0', 64), [new MapStoreyDoc(1, "storey", "Storey", null)]))
+                new string('0', 64), [new MapStoreyDoc(1, "storey", "Storey", null)]), limits)
             : MapScopedSurfaces.CompleteView(surfaces);
         var points = new MapExactXz[5];
         for (int i = 0; i < points.Length; ++i)

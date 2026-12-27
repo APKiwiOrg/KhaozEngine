@@ -1,6 +1,7 @@
 #include "membership_prepared_view.hpp"
 
 #include "map_text.hpp"
+#include "membership_point_kernel.hpp"
 
 #include <algorithm>
 #include <new>
@@ -69,6 +70,10 @@ membership_prepared_view::build(const map_effective_view& view, membership_prepa
     if (const auto* failure = std::get_if<membership_prepare_failure>(&measured))
         return *failure;
     const auto& inventory = std::get<membership_inventory>(measured);
+    if (inventory.prisms > limits.bytes ||
+        inventory.parts > (limits.bytes - inventory.prisms) / membership_point_work::bytes_per_part())
+        return capacity;
+    limits.bytes -= inventory.prisms + inventory.parts * membership_point_work::bytes_per_part();
     if (const auto failure = preflight_membership(scope, indexed_view, record_index.witness_order(), spaces, inventory))
         return *failure;
     auto planned = plan_membership_demands(indexed_view, record_index.witness_order(), limits.bytes);

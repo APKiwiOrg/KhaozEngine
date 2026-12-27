@@ -35,7 +35,7 @@ std::unique_ptr<map::patch_storage> patch_of(map::patch_key_view key, int column
 
 } // namespace
 
-prepared_fixture::prepared_fixture(int index, std::string_view fault) {
+prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optional<map::space_query_limits> limits) {
     map_ground_tests::random_source dice(0x6d656d626572ULL, index);
     const auto x = static_cast<std::int64_t>(dice.below(129) - 64);
     const auto z = static_cast<std::int64_t>(dice.below(129) - 64);
@@ -48,6 +48,10 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault) {
                                     index % 2 == 0 ? map::row_direction::positive_z : map::row_direction::negative_z}};
     const map::patch_key_view floor_key{"floor", x, z}, ceiling_key{"ceiling", x, z};
     auto floor = patch_of(floor_key, column, row, 30 + drift, legacy, false);
+    if (fault == "floor-hole")
+        *const_cast<std::uint64_t*>(floor->view.presence.data()) = 62;
+    if (fault == "equal-floor")
+        std::fill_n(const_cast<std::int32_t*>(floor->view.heights.data()), 12, 100);
     auto ceiling = patch_of(ceiling_key, column, row, 320 + drift, false, opening && fault != "present-opening");
     const auto floor_ref = [floor_key](std::string_view id) { return map::record_ref{id, floor_key}; };
     const auto ceiling_ref = [ceiling_key](std::string_view id) { return map::record_ref{id, ceiling_key}; };
@@ -77,8 +81,10 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault) {
          map::space_record{legacy ? map::space_kind::exterior : map::space_kind::cave, {}, {}, cave_tags_, {}, {}, {}}},
         {outside.id, map::space_record{map::space_kind::exterior, {}, {}, outside_tags_, {}, {}, {}}},
         {alias.id, map::space_record{map::space_kind::cave, {}, cave, {}, {}, {}, {}}},
-        {"bottom", map::boundary_chain{linked_floor ? map::chain_kind::surface_edge : map::chain_kind::authored,
-                                       linked_floor ? std::optional{floor_key} : std::nullopt, bottom_}},
+        {"bottom",
+         map::boundary_chain{linked_floor ? map::chain_kind::surface_edge : map::chain_kind::authored,
+                             linked_floor ? std::optional{floor_key} : std::nullopt,
+                             std::span<const map::chain_vertex>{bottom_}.first(fault == "short-band" ? 2 : 3)}},
         {"top", map::boundary_chain{map::chain_kind::authored, {}, top_}},
         {"footprint",
          map::space_footprint{
@@ -92,6 +98,14 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault) {
              : opening ? map::bound_ref{map::bound_kind::horizontal_opening, {}, ceiling_ref("opening")}
                        : map::bound_ref{map::bound_kind::ceiling, "ceiling", {}}}},
     };
+    if (fault == "competing") {
+        auto peer = floor->records.back();
+        peer.id = "peer";
+        std::get<map::space_footprint>(peer.value).space = outside;
+        floor->records.push_back(peer);
+    }
+    if (fault == "alias-chain")
+        floor->records.push_back({"b-second", map::space_record{map::space_kind::cave, {}, alias, {}, {}, {}, {}}});
     if (opening)
         ceiling->records.push_back({"opening", map::horizontal_opening{ceiling_key, opening_slots_}});
     if (room) {
@@ -126,10 +140,15 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault) {
     view.reads = reads_;
     view.records = records_;
     view.witness.complete = true;
-    view.has_effective_context = room;
+    view.has_effective_context = room || limits.has_value();
+    if (limits)
+        view.scope.limits = *limits;
     view.lists_every_surface = true;
-    if (room)
+    if (room || limits)
         view.building.storeys = storeys_;
+    for (std::size_t i = 0; i < centres.size(); ++i)
+        REQUIRE(map::frame_world(frame, {2 * (lx + static_cast<std::int64_t>(i)) + 1, 2 * lz + 1, 2}, centres[i]) ==
+                map::exact_status::ok);
     for (std::size_t i = 0; i < portal_points.size(); ++i)
         REQUIRE(map::frame_world(frame, {2 * lx + static_cast<std::int64_t>(i), 2 * lz, 2}, portal_points[i]) ==
                 map::exact_status::ok);

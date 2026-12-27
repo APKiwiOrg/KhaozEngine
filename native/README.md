@@ -3552,6 +3552,16 @@ references, opening presence, storey ownership, prism precision and the domain p
 `MapPreparedSpaceTraceTests` and `MapSpacePreparationRefusalTests` write these fixtures with the same
 update setting.
 
+The prepared observer answers points or batches with caller-owned scratch. It queues footprint, portal and
+indoor demands before selecting an interval. Per-query stamps charge each patch, physical cell and opening
+once. The shared point kernel selects portals first, then clips and carves prisms and applies effective
+ancestor pruning. Observation keeps the acquired witness and exact observer point even on a refusal.
+
+`space-observation-groups.tsv` compares 6,789 observations across 73 scenes and all seven membership statuses.
+The first two seeded scenes and the nine directed scenes have readable rows. The scope fixture supplies
+the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` refreshes these files.
+
+
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded

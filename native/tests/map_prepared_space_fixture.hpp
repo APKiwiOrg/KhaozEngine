@@ -12,11 +12,13 @@ namespace map = khaoz::worlddata::map;
 
 class prepared_fixture {
   public:
-    explicit prepared_fixture(int index, std::string_view fault = {});
+    explicit prepared_fixture(int index, std::string_view fault = {},
+                              std::optional<map::space_query_limits> limits = {});
     prepared_fixture(const prepared_fixture&) = delete;
 
     map::map_effective_view view;
     std::array<map::exact_xz, 5> portal_points{};
+    std::array<map::exact_xz, 2> centres{};
 
   private:
     std::array<map::effective_surface, 2> surfaces_;

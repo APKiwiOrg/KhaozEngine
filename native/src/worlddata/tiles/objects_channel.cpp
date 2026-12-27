@@ -29,20 +29,21 @@ struct object_rows {
 void add_objects(const fp::FpScope& scope, const product_view& view, const region_block& body, std::int32_t plane,
                  object_rows& into, product_outcome& outcome) {
     key_texts keys(into.text);
-    for (std::size_t slot = 0; slot < body.objects.size(); ++slot) {
-        const auto* object = object_at(body, slot, outcome);
-        if (!object)
+    for (std::size_t slot = 0; slot < object_count(body); ++slot) {
+        const auto held = object_at(body, slot, outcome);
+        if (!held)
             return;
-        if (object->plane != plane)
+        const auto object = borrowed(held);
+        if (object.plane != plane)
             continue;
         object_row row{};
         row.object_slot = narrow_count(slot);
-        row.object_id = object->id;
-        row.archetype_key = keys.range_of(object->archetype_id);
-        row.anchor_tile = {object->x, object->z, object->plane};
-        row.raw_rotation = object->rotation;
-        if (const auto* archetype = find_archetype(*view.catalog, object->archetype_id))
-            row.placement = resolved_placement(scope, view, {*archetype, *object}, into.channel.origin, outcome);
+        row.object_id = object.id;
+        row.archetype_key = keys.range_of(object.archetype_id);
+        row.anchor_tile = {object.x, object.z, object.plane};
+        row.raw_rotation = object.rotation;
+        if (const auto* archetype = find_archetype(*view.catalog, object.archetype_id))
+            row.placement = resolved_placement(scope, view, {*archetype, object}, into.channel.origin, outcome);
         if (outcome.failed())
             return;
         into.rows.push_back(row);

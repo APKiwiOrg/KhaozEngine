@@ -42,12 +42,8 @@ class patch_text {
             return quoted(readable_text(from.string()), packed);
         case json_kind::number:
             return put(from.number());
-        case json_kind::boolean: {
-            const auto read = from.boolean();
-            if (!read)
-                refuse_unreadable();
-            return put(*read ? "true" : "false");
-        }
+        case json_kind::boolean:
+            return put(from.boolean() ? "true" : "false");
         case json_kind::null:
             return put("null");
         }

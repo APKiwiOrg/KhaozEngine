@@ -128,13 +128,9 @@ void form_writer::copy(const json_value& value) {
     case json_kind::number:
         number_text(value.number());
         return;
-    case json_kind::boolean: {
-        const auto read = value.boolean();
-        if (!read)
-            surface_detail::reject_surface(refusal(refusal_reason::schema_malformed));
-        boolean(*read);
+    case json_kind::boolean:
+        boolean(value.boolean());
         return;
-    }
     case json_kind::null:
         null();
         return;

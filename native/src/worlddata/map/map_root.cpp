@@ -23,10 +23,20 @@ using reason = refusal_reason;
 
 constexpr std::int32_t current_version = 9;
 
-// The whole text is parsed before anything is judged, as JsonNode.Parse does.
+// The whole text is parsed before anything is judged, as JsonNode.Parse does. For text that is no JSON, C# gives
+// the line and the byte in it, both counted from nothing.
 void check_syntax(std::string_view text) {
     json::token_reader reader(text);
-    while (reader.read() != json::token::end) {
+    try {
+        while (reader.read() != json::token::end) {
+        }
+    } catch (const json::read_error&) {
+        const auto before = text.substr(0, reader.position());
+        const auto line_start = before.rfind('\n') + 1;
+        surface_detail::reject_surface(
+            refusal(reason::schema_malformed)
+                .line_number(std::ranges::count(before, '\n'))
+                .byte_position_in_line(static_cast<std::int64_t>(before.size() - line_start)));
     }
 }
 

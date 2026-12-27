@@ -225,6 +225,12 @@ internal static class MapRootReference
         Integer("tile_x", ex.Tile?.X);
         Integer("tile_z", ex.Tile?.Z);
         Integer("actual_number", ex.ActualNumber is { } value ? BitConverter.DoubleToInt64Bits(value) : null);
+        // Only text that is no JSON has a place that means something in the file.
+        if (ex.InnerException?.GetType().Name == "JsonReaderException")
+        {
+            Integer("line_number", ex.LineNumber);
+            Integer("byte_position_in_line", ex.BytePositionInLine);
+        }
         if (ex.SupportedVersions is { Count: > 0 } versions) fields["supported_versions"] = string.Join(",", versions);
         return string.Concat(fields.Select(f => $"|{f.Key}={f.Value}").Prepend($"E|{(int)ex.Reason!.Value}"));
     }

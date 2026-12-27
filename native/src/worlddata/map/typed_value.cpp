@@ -99,7 +99,7 @@ void check_value(std::size_t value, const json_value& from, value_reading& readi
     case value_form::int64:
         return check_whole<std::int64_t>(from, reading.path);
     case value_form::boolean:
-        if (from.kind() != json_kind::boolean || !from.boolean())
+        if (from.kind() != json_kind::boolean)
             refuse_value(reading.path);
         return;
     case value_form::text:
@@ -212,7 +212,7 @@ void write_value(std::size_t value, const json_value& from, form_writer& out, va
     case value_form::int64:
         return out.integer(whole_of(from).value_or(0));
     case value_form::boolean:
-        return out.boolean(from.boolean().value_or(false));
+        return out.boolean(from.boolean());
     case value_form::text:
         if (from.kind() == json_kind::null)
             return out.null();

@@ -34,8 +34,8 @@ class json_value {
     [[nodiscard]] raw_text string() const;
     /// Only for a number, its text as the file has it.
     [[nodiscard]] std::string_view number() const;
-    /// Only for a boolean, nothing when the reader does not say which one it is.
-    [[nodiscard]] std::optional<bool> boolean() const;
+    /// Only for a boolean.
+    [[nodiscard]] bool boolean() const;
 
     /// Calls visit(name, value) for each member of an object, in the order of the file.
     template <typename Visit> void for_each_member(Visit&& visit) const {

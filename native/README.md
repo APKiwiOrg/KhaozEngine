@@ -3304,8 +3304,8 @@ is empty. A feature of the game's own is copied as the file has it and `unknown_
 digests equal C#'s for a file that C# saved, because the reader cannot know the members that the
 game's class would add or reorder.
 
-Refusals carry C#'s reason and identifiers, but no line or byte position. Text that is no JSON has
-none either, since the shared reader does not tell where it stopped.
+Refusals carry C#'s reason and identifiers. Text that is no JSON also has C#'s line and byte position.
+A wrong value has no position, since C# counts it in a copy of its own.
 
 The type table `root_types.inc` and the schema table `root_schema.inc` are generated from the C#
 serializer and schema. `MapTypeTableTests` fails when they differ, and writes them again with
@@ -3332,9 +3332,6 @@ views into it.
   into a string gives that length.
 
 `supportRecipe` has a reader and is the example. A block without one leaves the root without a digest.
-
-The shared reader does not yet say whether a literal is `true` or `false`, so `json_value::boolean`
-gives nothing and a value that needs one is refused.
 
 **Map number traces**
 

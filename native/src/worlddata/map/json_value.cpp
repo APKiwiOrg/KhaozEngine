@@ -42,15 +42,10 @@ std::string_view json_value::number() const {
     return reader.text();
 }
 
-std::optional<bool> json_value::boolean() const {
+bool json_value::boolean() const {
     auto reader = before_;
-    const auto* earlier = reader.text().data();
     reader.read();
-    // The shared reader leaves the text of an earlier token in place for a literal.
-    const auto word = reader.text();
-    if (word.data() == earlier || (word != "true" && word != "false"))
-        return std::nullopt;
-    return word == "true";
+    return reader.text() == "true";
 }
 
 void json_value::skip(json::token_reader& reader) {

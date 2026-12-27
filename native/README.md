@@ -3252,6 +3252,28 @@ KETT_ROWS=/tmp/rows dotnet test KhaozEngine.WorldData.Tests -c Release --no-buil
 python3 native/scripts/compare-tile-rows.py /tmp/rows
 ```
 
+**Map number traces**
+
+The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.
+`numbers.tsv` records the case count, overflow count, predicate fallback count and SHA-256 for
+each operation and operand class. Both drivers recreate the operands from the group seed and
+hash little-endian signed 64-bit result words. `numbers-edges.tsv` shows individual border cases
+with input parts, status, exact-path flag and result words. Floating-point results are stored as bits.
+
+To refresh the fixtures after an intentional reference change, run the managed test in Release
+with `KE_MAP_NUMBERS_UPDATE` set to the absolute fixture directory. Rebuild the managed test to copy
+the new fixtures, reconfigure the native build to pick them up, then run both checks without the
+update variable.
+
+```sh
+KE_MAP_NUMBERS_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~MapNumberTests'
+ctest --test-dir "$build" -R '^worlddata\.MapNumbers$'
+```
+
+For a mismatched group, set `KE_MAP_NUMBERS_DUMP` to its operation and class, such as
+`sign/full`. Set `KE_MAP_NUMBERS_OUTPUT` to a different output file for each driver. Both write
+the individual result rows in the same order for a text diff.
+
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
 managed world. It removes the reader's input copy before reconstructing a streaming source. Forced

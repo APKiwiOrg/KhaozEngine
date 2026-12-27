@@ -90,7 +90,7 @@ internal static class MapSupportSelection
             var cells = new List<MapCellDemand>();
             foreach (MapSurfaceRef surface in prepared.SupportFloors)
             {
-                foreach (var (x, z) in MapEffectiveGeometry.CellCandidates(view, surface.Id, xz))
+                foreach (var (x, z) in MapEffectiveGeometry.CellCandidates(view, surface.Id, xz, skipUnread: true))
                 {
                     MapPatchKey key = MapPatchKey.ForCell(surface.Id, x, z);
                     if (!view.TryAcquiredPatch(key, out MapSurfacePatch? patch, out MapPatchStatus status))

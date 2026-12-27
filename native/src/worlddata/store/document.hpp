@@ -16,7 +16,7 @@ class document {
 
     template <std::derived_from<block> T> T& draft(block_key key, change_cause cause) {
         const auto pending = drafts_.find(key);
-        const block* source = pending == drafts_.end() ? current_->find(key) : pending->second.value.get();
+        const block* source = pending == drafts_.end() ? newest()->find(key) : pending->second.value.get();
         if (source && typeid(*source) != typeid(T))
             throw std::invalid_argument("World data block type does not match its key");
         if (pending != drafts_.end() && source) {
@@ -31,8 +31,20 @@ class document {
     }
 
     void remove(block_key key, change_cause cause);
+    /// Drops the drafts and nothing else. A prepared version stays.
     void discard_drafts() noexcept { drafts_.clear(); }
+
+    /// The generation that the next prepared version gets.
+    uint64_t next_generation() const;
+    /// Makes a version of the drafts that lease_current does not give out. The next drafts start from it.
+    version_lease prepare();
+    /// Shows this prepared version to everybody. False without effect unless it is the newest one and no draft waits.
+    [[nodiscard]] bool publish(const version& prepared);
+    /// Prepares the drafts and shows the result. Without drafts it shows the newest prepared version.
     version_lease publish();
+    /// Forgets the drafts and every version that was prepared since the last publish.
+    void abandon() noexcept;
+
     version_lease lease_current() const;
 
   private:
@@ -47,10 +59,17 @@ class document {
 
     static change_cause combined_cause(change_cause first, change_cause second) noexcept;
     void set_draft(block_key key, draft_owner value, change_cause cause);
+    const std::shared_ptr<const version>& newest() const noexcept { return prepared_ ? prepared_ : current_; }
+    void show_prepared();
 
+    // Guards current_ against lease_current. Only the writer touches the other members.
     mutable std::mutex head_mutex_;
     std::shared_ptr<const version> current_;
+    // The newest prepared version while it is not shown.
+    std::shared_ptr<const version> prepared_;
     std::map<block_key, draft_entry> drafts_;
+    // The highest generation that a version ever got. An abandoned number stays taken.
+    uint64_t last_generation_ = 0;
 };
 
 } // namespace khaoz::worlddata

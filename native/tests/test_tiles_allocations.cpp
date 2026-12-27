@@ -5,6 +5,7 @@
 #include "tiles_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
 #include "tiles_walk_fixture.hpp"
+#include "worlddata/store/document.hpp"
 #include "worlddata/tiles/cover_objects.hpp"
 #include "worlddata/tiles/cover_surface.hpp"
 #include "worlddata/tiles/version_facts.hpp"
@@ -13,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -267,6 +269,58 @@ TEST_CASE("AFailedReadKeepsWhatItBuiltBefore" * doctest::test_suite("tiles_alloc
         CHECK(read.status == KHAOZ_OK);
         CHECK(read.allocations != 0);
     }
+}
+
+TEST_CASE("AFailedPrepareKeepsTheDraftsAndBothVersions" * doctest::test_suite("tiles_allocations")) {
+    struct number_block final : block {
+        int value = 0;
+    };
+    constexpr block_key first{1, 0, 0, 0, 0}, second{1, 1, 0, 0, 0};
+    const auto value_at = [](const version& snapshot, block_key key) {
+        const auto* found = dynamic_cast<const number_block*>(snapshot.find(key));
+        return found ? found->value : 0;
+    };
+    document doc;
+    doc.draft<number_block>(first, change_cause::edit).value = 1;
+    const auto visible = doc.publish();
+    doc.draft<number_block>(first, change_cause::edit).value = 2;
+    const auto hidden = doc.prepare();
+    doc.draft<number_block>(first, change_cause::edit).value = 3;
+    doc.draft<number_block>(second, change_cause::edit).value = 3;
+    const auto number = doc.next_generation();
+
+    bool at_once = false;
+    SUBCASE("prepare") {}
+    SUBCASE("publish") { at_once = true; }
+    version_lease made;
+    std::size_t failures = 0;
+    for (; !made.get(); ++failures) {
+        CAPTURE(failures);
+        const auto held = test::live_allocations();
+        test::fail_allocation_after(failures);
+        // Outside a doctest macro, which would swallow the exception.
+        try {
+            made = at_once ? doc.publish() : doc.prepare();
+        } catch (const std::bad_alloc&) {
+            CHECK(test::live_allocations() == held);
+            CHECK(doc.next_generation() == number);
+            CHECK(doc.lease_current().get() == visible.get());
+            CHECK_FALSE(doc.publish(*hidden));
+            CHECK((value_at(*visible, first) == 1 && value_at(*hidden, first) == 2));
+        }
+    }
+    // No allocation met the last failure, so another prepare has to.
+    bool failed = false;
+    try {
+        doc.prepare();
+    } catch (const std::bad_alloc&) {
+        failed = true;
+    }
+    CHECK(failed);
+    CHECK(failures > 1);
+    CHECK(made->generation() == number);
+    CHECK((value_at(*made, first) == 3 && value_at(*made, second) == 3));
+    CHECK(made->find(second)->generation() == number);
 }
 
 TEST_CASE("ASampleOfALayerAllocatesNothing" * doctest::test_suite("tiles_allocations")) {

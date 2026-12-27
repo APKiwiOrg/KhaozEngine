@@ -1,0 +1,253 @@
+{
+  "$schema": "mapdoc.manifest.schema.json",
+  "formatVersion": 9,
+  "id": "cave",
+  "schemeVersion": 1,
+  "bounds": {
+    "minX": -32128,
+    "minZ": -32128,
+    "maxX": 32128,
+    "maxZ": 32128
+  },
+  "tileSize": 16,
+  "sculptCellSize": 0.5,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "regions": [],
+  "buildingIntent": {
+    "payloadVersion": 1,
+    "roofLinks": [
+      {
+        "id": "loft-roof",
+        "roof": {
+          "scope": "World",
+          "kind": "Placement",
+          "id": "roof"
+        },
+        "rooms": [
+          {
+            "scope": "World",
+            "kind": "Record",
+            "id": "loft"
+          }
+        ],
+        "groups": [],
+        "aboveY": 13
+      }
+    ],
+    "roofGroups": [],
+    "lights": [],
+    "markers": [],
+    "roofs": [
+      {
+        "scope": "World",
+        "kind": "Placement",
+        "id": "roof"
+      }
+    ],
+    "storeys": [
+      {
+        "payloadVersion": 1,
+        "id": "loft-floor",
+        "name": "Loft",
+        "instanceId": null
+      }
+    ]
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "cave-ceiling",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "PositiveZ",
+        "datum": "WorldY0"
+      },
+      "role": "Ceiling",
+      "presencePolicy": "Native",
+      "semanticSha256": "c1ec6be948f49e4a4699aa788b5d83f802a0c98a0648302ef81529cd6845b598"
+    },
+    {
+      "id": "cave-floor",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "PositiveZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "676fd2071c8407b23cfba2387cad3f50cd874c00f8f1514f08064f84cfa36b1c"
+    },
+    {
+      "id": "deep-ceiling",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "PositiveZ",
+        "datum": "WorldY0"
+      },
+      "role": "Ceiling",
+      "presencePolicy": "Native",
+      "semanticSha256": "ae55505eb36725e21498d941c921b6e27f5e712bf060d1d72a2ff0f377b11a0d"
+    },
+    {
+      "id": "deep-floor",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "PositiveZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "5e8641f536f52e62a54a46351bc385a0063160b381adbd19063dc3c1bc5a98eb"
+    },
+    {
+      "id": "outer",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "PositiveZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "90b26c7285f074f5f2c849d02bf9d989f820f09db8252447cf13730dbdac7d21"
+    }
+  ],
+  "playableBounds": {
+    "minX": -32128,
+    "minZ": -32128,
+    "maxX": 32128,
+    "maxZ": 32128
+  },
+  "nativeAssets": [
+    {
+      "id": "root-a",
+      "path": "assets/root-a",
+      "sha256": "0f68a3035a464cb8b1d0026201efb141205ab31f58099adca92d70e2c1e6d35b",
+      "payloadVersion": 1
+    },
+    {
+      "id": "root-b",
+      "path": "assets/root-b",
+      "sha256": "560aa5f234e4c7c6dc07f42c63f1c04c6c5b9add811a1d9411c1bcd334586e34",
+      "payloadVersion": 1
+    },
+    {
+      "id": "root-scene",
+      "path": "assets/root-scene",
+      "sha256": "64e51dbe1272fbff067d5c6c9d33bc7667bb0548154a0b1f766dd9dbacdc270c",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "1",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  },
+  "surfaceStorage": [
+    {
+      "surfaceId": "cave-ceiling",
+      "covers": {
+        "minX": 0,
+        "minZ": 0,
+        "maxXExclusive": 256,
+        "maxZExclusive": 256
+      },
+      "sha256": "4fd9d7e8ac795bff9a4203941b867be3fffa18f1534ded7a8b7636eb2ed9f4fd"
+    },
+    {
+      "surfaceId": "cave-floor",
+      "covers": {
+        "minX": 0,
+        "minZ": 0,
+        "maxXExclusive": 256,
+        "maxZExclusive": 256
+      },
+      "sha256": "2171c5b60dee00fcfb491e23733a8106e1f010c6506ffba51ad367553f2a66fd"
+    },
+    {
+      "surfaceId": "deep-ceiling",
+      "covers": {
+        "minX": 0,
+        "minZ": 0,
+        "maxXExclusive": 256,
+        "maxZExclusive": 256
+      },
+      "sha256": "7222330ff6f0e279da1d191c626122effbed43e38c6af1f99dbac0838b1cb39d"
+    },
+    {
+      "surfaceId": "deep-floor",
+      "covers": {
+        "minX": 0,
+        "minZ": 0,
+        "maxXExclusive": 256,
+        "maxZExclusive": 256
+      },
+      "sha256": "456bbec207fb4b1e23d90bd2208817db38d7b2b354717b876d716a4856db2443"
+    },
+    {
+      "surfaceId": "outer",
+      "covers": {
+        "minX": 0,
+        "minZ": 0,
+        "maxXExclusive": 256,
+        "maxZExclusive": 256
+      },
+      "sha256": "73117067800fc4508a9310f164c406a291bc259ba50436ee72c497951ec8213c"
+    }
+  ],
+  "tiles": [
+    {
+      "x": 0,
+      "z": 0,
+      "hash": "641d4b3fb7fbcaeb01a087a48c205aa7b4f378b67490cee484abcf1849a481a1"
+    }
+  ]
+}

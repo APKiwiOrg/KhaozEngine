@@ -112,7 +112,7 @@ namespace KhaozEngine.Tests.Render3D
             var gd = new FakeGpuDevice();
             var factory = (FakeGpuResourceFactory)gd.Factory;
             using IGpuFramebuffer fb = NewTarget(gd.Factory);
-            using var scene = new Scene3D(gd, fb.Outputs);
+            using var scene = new Scene3D(gd, fb.Outputs, renderer: RendererKind.Managed);
 
             var cutout = factory.GraphicsPipelines
                 .Where(r => r.Program?.Id is "shadow.cascade-cutout" or "shadow.cascade-cutout-inverted").ToList();
@@ -135,7 +135,7 @@ namespace KhaozEngine.Tests.Render3D
                 : dissolving ? ShadowDepthVariant.SkinnedDissolve : ShadowDepthVariant.Skinned;
             var gd = new FakeGpuDevice();
             using IGpuFramebuffer fb = NewTarget(gd.Factory);
-            using var scene = new Scene3D(gd, fb.Outputs);
+            using var scene = new Scene3D(gd, fb.Outputs, renderer: RendererKind.Managed);
             using IGpuCommandList cl = gd.Factory.CreateCommandList();
             Assert.Throws<ArgumentOutOfRangeException>(() => scene.BeginRigidDepthVariant(cl, 0, variant));
         }
@@ -191,7 +191,7 @@ namespace KhaozEngine.Tests.Render3D
 
         static Scene3D NewScene(IGpuDevice gd, IGpuFramebuffer fb)
         {
-            var scene = new Scene3D(gd, fb.Outputs);
+            var scene = new Scene3D(gd, fb.Outputs, renderer: RendererKind.Managed);
             scene.Post.Starfield = false;
             scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
             scene.Post.LightDirection = new Vector3(-0.55f, -0.8f, -0.25f);

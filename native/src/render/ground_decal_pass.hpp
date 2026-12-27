@@ -6,7 +6,7 @@ namespace khaoz::render {
 
 class ground_decal_upload final : public recording_pass {
   public:
-    ground_decal_upload() : recording_pass(recording_slot::frame_begin) {}
+    ground_decal_upload() : recording_pass(recording_slot::frame_begin, timing_group::transparents) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -32,7 +32,8 @@ class ground_decal_upload final : public recording_pass {
 class ground_decal_pass final : public recording_pass {
   public:
     ground_decal_pass(decal_stage stage, const ground_decal_upload& uploads)
-        : recording_pass(stage == decal_stage::blob_shadows ? recording_slot::opaque : recording_slot::after_opaque),
+        : recording_pass(stage == decal_stage::blob_shadows ? recording_slot::opaque : recording_slot::after_opaque,
+                         stage == decal_stage::blob_shadows ? timing_group::model : timing_group::transparents),
           stage_(stage), uploads_(uploads) {}
 
     pass_access access(const pass_context& context) const override;

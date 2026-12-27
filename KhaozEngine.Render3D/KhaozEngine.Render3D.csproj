@@ -33,6 +33,8 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
+    <InternalsVisibleTo Include="VulkanWindowSmoke" />
+    <InternalsVisibleTo Include="KhaozEngine.Game.Render3D" />
     <InternalsVisibleTo Include="Coverage.Verify.Tests" />
     <InternalsVisibleTo Include="Coverage.Verify" />
     <InternalsVisibleTo Include="KhaozEngine.MapDoc.Render3D" />

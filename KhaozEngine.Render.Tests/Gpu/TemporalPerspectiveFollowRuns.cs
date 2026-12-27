@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.Tests.Gpu
@@ -75,7 +76,7 @@ namespace KhaozEngine.Tests.Gpu
             int last = hold + WalkFrames;
             var (ground, floors) = Bare(walk, preset, hold, phase);
             byte[] frame;
-            using (var fx = new TemporalFixture(W, H, s => { walk.Setup(s, preset); Detail(s); }))
+            using (var fx = new TemporalFixture(W, H, s => { walk.Setup(s, preset); Detail(s); }, renderer: RendererKind.Managed))
             {
                 fx.SkipPhases(phase);
                 fx.Frames(last, (s, n) => walk.Draw(s, n, Key));
@@ -132,7 +133,7 @@ namespace KhaozEngine.Tests.Gpu
             Action<Scene3D> setup = s => { walk.Setup(s, preset); Detail(s); };
             int last = hold + WalkFrames;
             byte[] ground;
-            using (var fx = new TemporalFixture(W, H, setup))
+            using (var fx = new TemporalFixture(W, H, setup, renderer: RendererKind.Managed))
             {
                 fx.SkipPhases(phase);
                 fx.Frames(last, walk.Background);
@@ -141,7 +142,7 @@ namespace KhaozEngine.Tests.Gpu
             var floors = new byte[TemporalGhostingRuns.TrailFrames][];
             for (int age = TemporalGhostingRuns.FirstAge; age < floors.Length; age++)
             {
-                using var fx = new TemporalFixture(W, H, setup);
+                using var fx = new TemporalFixture(W, H, setup, renderer: RendererKind.Managed);
                 fx.SkipPhases(phase);
                 fx.SkipFrames(last - age + 1);
                 fx.Frames(age - 1, walk.Background);

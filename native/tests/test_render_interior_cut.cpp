@@ -184,7 +184,7 @@ TEST_SUITE("RenderAssets") {
 
             ok(khaoz_assets_release(scene.renderer, field, nullptr));
             khaoz_render_record_results recorded{};
-            CHECK(khaoz_render_record(scene.renderer, 0, 0, &recorded, nullptr) != KHAOZ_OK);
+            CHECK(khaoz_render_record(scene.renderer, 0, 0, 0, &recorded, nullptr) != KHAOZ_OK);
             CHECK(window(KHAOZ_RENDER_IMAGE_MODEL_FRAME, 336) == frame_vec4{});
             CHECK(window(KHAOZ_RENDER_IMAGE_SILHOUETTES, 40) == frame_vec4{});
         }

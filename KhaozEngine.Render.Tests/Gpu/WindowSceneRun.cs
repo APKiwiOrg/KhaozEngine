@@ -17,7 +17,7 @@ namespace KhaozEngine.Tests.Gpu;
 [SupportedOSPlatform("macos")]
 internal sealed class WindowSceneRun : IDisposable
 {
-    internal static readonly Color Survivor = new(1, 0, 1);
+    internal static readonly Color Survivor = WindowSceneContent.Survivor;
 
     readonly MetalWindowFrameFixture _fixture;
     readonly AppWindow _window;
@@ -39,9 +39,9 @@ internal sealed class WindowSceneRun : IDisposable
         _commands = _device.Factory.CreateCommandList();
         _canvas = new Render2DSurface(window);
         White = _canvas.CreateTexture([255, 255, 255, 255], 1, 1);
-        Surface = new Render3DSurface(window, Shadows(), renderer);
+        Surface = new Render3DSurface(window, WindowSceneContent.Shadows(), renderer);
         if (renderer == RendererKind.Managed) Surface.Scene.EnableManagedFrameDigestCapture();
-        _draw = Setup(Surface.Scene);
+        _draw = WindowSceneContent.Setup(Surface.Scene);
     }
 
     internal Render3DSurface Surface { get; }
@@ -49,23 +49,6 @@ internal sealed class WindowSceneRun : IDisposable
 
     /// <summary>The drawable textures the captured frames were drawn into, which only the fixture's layer reports.</summary>
     internal HashSet<nuint> Drawables { get; } = [];
-
-    internal static ShadowSettings Shadows() => new()
-    {
-        Mode = ShadowMode.ShadowMap, ShadowMapResolution = 256, ShadowCascadeCount = 2, ShadowMaxDistance = 40f,
-    };
-
-    /// <summary>A lit scene with a moving caster, resolved over its earlier frames.</summary>
-    internal static Action<int> Setup(Scene3D scene)
-    {
-        NativeRendererResolveTests.Resolving(scene, TemporalUpscale.Native);
-        scene.Post.Bloom.Enabled = true;
-        scene.Post.Bloom.Threshold = .5f;
-        scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
-        // From the side, where the camera sees the shadows.
-        scene.Post.LightDirection = new(.6f, -.5f, -.3f);
-        return NativeRendererResolveTests.Stage(scene);
-    }
 
     /// <summary>Runs one frame through the window's own phases. A suppressed one is prepared and never recorded.</summary>
     internal void Draw(int index, Action<SpriteBatch, Frame>? hud = null, Action<int>? beforeScene = null,

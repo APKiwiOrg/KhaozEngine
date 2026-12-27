@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Render3D;
@@ -55,6 +56,7 @@ public enum NativeRendererRefusal
     SkinBoneIndex,
     AssetIncomplete,
     AssetSubmitted,
+    SplatAlbedoReadbackRequiresManaged,
 }
 
 /// <summary>The host framebuffer field that differs from the native renderer's declaration.</summary>
@@ -150,6 +152,28 @@ public sealed class NativeRendererException : InvalidOperationException
 {
     internal NativeRendererException(NativeRendererRefusal reason, string message, Exception? inner = null)
         : base(message, inner) => Reason = reason;
+
+    public override string Message
+    {
+        get
+        {
+            var message = new StringBuilder(base.Message);
+            message.Append($" [{nameof(Reason)}={Reason}");
+            Append(nameof(Feature), Feature);
+            Append(nameof(AssetKind), AssetKind);
+            Append(nameof(AssetField), AssetField);
+            Append(nameof(ProgramIndex), ProgramIndex);
+            Append(nameof(ProgramId), ProgramId);
+            Append(nameof(ProgramVariant), ProgramVariant);
+            Append(nameof(NativeReasonCode), NativeReasonCode);
+            return message.Append(']').ToString();
+
+            void Append(string name, object? value)
+            {
+                if (value is not null) message.Append($" {name}={value}");
+            }
+        }
+    }
 
     public NativeRendererRefusal Reason { get; }
     public GpuBackendKind? Backend { get; internal init; }

@@ -29,7 +29,7 @@ struct water_caustic_atlases {
 // Larger atlases wait beside the recorded ones until the record publishes, as its buffers do.
 class water_caustic_pass final : public recording_pass {
   public:
-    water_caustic_pass() : recording_pass(recording_slot::before_opaque) {}
+    water_caustic_pass() : recording_pass(recording_slot::before_opaque, timing_group::model) {}
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

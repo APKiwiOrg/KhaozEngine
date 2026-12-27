@@ -54,6 +54,16 @@ struct frame_packet {
     std::span<const std::byte> previous_bones;
     std::span<const std::byte> rigid;
     std::span<const std::byte> lines;
+    std::span<const std::byte> fills;
+    std::span<const std::byte> depth_lines;
+    khaoz_render_effect_settings effect_settings{};
+    std::span<const std::byte> particles;
+    std::span<const std::byte> display_billboards;
+    std::span<const std::byte> beams;
+    std::span<const std::byte> trail_styles;
+    std::span<const std::byte> trail_samples;
+    std::span<const std::byte> overlay_meshes;
+    std::span<const std::byte> textured_billboards;
     std::span<const std::byte> palette;
     std::span<const std::byte> point_lights;
     std::span<const std::byte> distortion_sprites;

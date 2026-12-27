@@ -34,7 +34,8 @@ namespace KhaozEngine.Tests.Gpu
         public void FlippingTheEntryAndThePresetKeepsDeviceMemoryFlat()
         {
             var stage = new FrontStage(W, H, 4.5f);
-            using var fx = new TemporalFixture(W, H, s => stage.Setup(s, AntiAliasing.Temporal));
+            using var fx = new TemporalFixture(W, H, s => stage.Setup(s, AntiAliasing.Temporal),
+                renderer: RendererKind.Managed);
             Scene3D scene = fx.Scene;
             var memory = fx.Device as IGpuResourceMemoryDiagnostics;
             output.WriteLine($"{fx.Device.Backend} on {fx.Device.Capabilities.DeviceName}, {W}x{H}, {Cycles} cycles of "

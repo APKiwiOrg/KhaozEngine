@@ -72,7 +72,7 @@ public sealed class MotionTargetCapabilityTests
             _colour = _device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
                 Width, Height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             _target = _device.Factory.CreateFramebuffer(null, _colour);
-            Scene = new Scene3D(_device, _target.Outputs);
+            Scene = new Scene3D(_device, _target.Outputs, renderer: RendererKind.Managed);
             Scene.Post.UseSmoothPreset();
             Scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
             Scene.Camera.Frame(Vector3.Zero, new Vector3(4f, 3f, 4f));

@@ -103,12 +103,17 @@ internal sealed partial class NativeSceneAssets
 {
     readonly List<SceneUploadLease> _unsettledLeases = new();
 
-    internal SceneUploadTarget BeginTexture(int slot, int width, int height)
+    internal SceneUploadTarget BeginTexture(int slot, int width, int height, uint levels)
     {
         _textures.EnsureCapacity(_textures.Count + 1);
-        ulong token = renderer.BeginTexture(width, height);
-        _textures.Add(slot, new TextureAsset(token));
-        return new NativeStreamTarget(renderer, token, KHAOZ_ASSETS_STREAM_TEXELS);
+        ulong token = renderer.BeginTexture(TextureKey(slot), width, height, levels);
+        try
+        {
+            var target = new NativeStreamTarget(renderer, token, KHAOZ_ASSETS_STREAM_TEXELS);
+            _textures.Add(slot, new TextureAsset(token));
+            return target;
+        }
+        catch { renderer.ReleaseAsset(token); throw; }
     }
 
     internal NativeStagedMesh StageMesh(in NativeMeshShape shape) => new(renderer, shape);

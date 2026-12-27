@@ -43,6 +43,7 @@ public sealed class AtmosphereGoldenScene : IDisposable
 
     internal Scene3D Scene { get { Device(); return _scene!; } }
     internal IGpuDevice GpuDevice => Device();
+    internal RendererKind? Renderer { get; init; }
     internal Func<int, int, Action<Scene3D>, Action<Scene3D>, int, byte[]>? CaptureOverride { get; init; }
     public byte[] CaptureFog(Vector3 origin = default)
     {
@@ -396,7 +397,7 @@ public sealed class AtmosphereGoldenScene : IDisposable
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         _framebuffer = factory.CreateFramebuffer(null, _target);
         _commands = factory.CreateCommandList();
-        _scene = new Scene3D(gd, _framebuffer.Outputs, null);
+        _scene = new Scene3D(gd, _framebuffer.Outputs, renderer: Renderer);
         _floor = _scene.LoadMesh(MeshPrimitives.Tile(8));
         _box = _scene.LoadMesh(MeshPrimitives.Box());
         return gd;

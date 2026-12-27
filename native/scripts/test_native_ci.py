@@ -1900,6 +1900,9 @@ class NativeHandoffTests(unittest.TestCase):
     def test_pr_stage_skips_a_missing_upload_digest(self):
         self.check_hosted_pr_stage("missing-digest")
 
+    def test_pr_stage_skips_a_log_with_an_upload_that_no_step_made(self):
+        self.check_hosted_pr_stage("unlisted-upload")
+
     def test_pr_stage_uses_each_exact_producer_archive(self):
         self.check_hosted_pr_stage()
 
@@ -1979,12 +1982,15 @@ class NativeHandoffTests(unittest.TestCase):
             job["steps"].append({"number": 10, "name": upload, "status": "completed", "conclusion": "success"})
             rows = []
             if name == "khaoz-native-stage-linux-x64":
-                extra = "native-gpu-fixtures-linux-x64"
-                job["steps"].insert(0, {"number": 8, "name": upload, "status": "completed", "conclusion": "success"})
-                rows.extend(("##[group]" + upload, "with:", f"  name: {extra}", "##[endgroup]",
-                             "SHA256 digest of uploaded artifact is " + "a" * 64,
-                             f"Artifact {extra} has been successfully uploaded! Final size is 12 bytes. Artifact ID is 198",
-                             "##[group]Run native managed tests", "##[endgroup]"))
+                kept = "native-results-linux-x64"
+                # The listing shows a named step by its name, and the log shows every upload by its action.
+                for number, extra, step in ((8, "native-gpu-fixtures-linux-x64", upload), (9, kept, "Keep test results: " + kept)):
+                    if fault != "unlisted-upload" or extra != kept:
+                        job["steps"].append({"number": number, "name": step, "status": "completed", "conclusion": "success"})
+                    rows.extend(("##[group]" + upload, "with:", f"  name: {extra}", "##[endgroup]",
+                                 "SHA256 digest of uploaded artifact is " + "a" * 64,
+                                 f"Artifact {extra} has been successfully uploaded! Final size is 12 bytes. Artifact ID is 19{number}",
+                                 "##[group]Run native managed tests", "##[endgroup]"))
             rows.extend(("##[group]" + upload, "with:", f"  name: {name}", "##[endgroup]"))
             if fault != "missing-digest" or name != "khaoz-native-stage-linux-arm64":
                 rows.append(f"SHA256 digest of uploaded artifact is {digest}")

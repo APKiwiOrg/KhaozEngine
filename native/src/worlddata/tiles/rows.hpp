@@ -62,8 +62,7 @@ template <row_slot Slot> class row_list {
   public:
     /// No row and no block.
     row_list() = default;
-    /// Throws std::invalid_argument for a block of another kind. The block has checked everything else when it was
-    /// made.
+    /// Throws std::invalid_argument for a block of another kind. The block has checked its rows already.
     explicit row_list(const native_block& block);
 
     [[nodiscard]] std::size_t size() const noexcept { return count_; }

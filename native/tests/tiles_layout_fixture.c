@@ -784,8 +784,7 @@ _Static_assert(KHAOZ_TILES_WRITE_NUMBER_NOT_FINITE == 1 && KHAOZ_TILES_WRITE_MAR
                "write reason tags");
 _Static_assert(KHAOZ_TILES_HAS_REGION == 1 && KHAOZ_TILES_HAS_PLANE == 2 && KHAOZ_TILES_HAS_OBJECT_ID == 4,
                "scalar presence bits");
-_Static_assert(KHAOZ_TILES_REASON_REGION_MISSING == 0 &&
-                   KHAOZ_TILES_REASON_LAYER_ALREADY_PLACED == 149,
+_Static_assert(KHAOZ_TILES_REASON_REGION_MISSING == 0 && KHAOZ_TILES_REASON_LAYER_ALREADY_PLACED == 149,
                "reason range");
 _Static_assert(KHAOZ_TILES_FIELD_SOURCE == 1 && KHAOZ_TILES_FIELD_FIELD == 2 && KHAOZ_TILES_FIELD_EXPECTED_HASH == 3 &&
                    KHAOZ_TILES_FIELD_ACTUAL_HASH == 4 && KHAOZ_TILES_FIELD_FIRST_SOURCE == 5 &&

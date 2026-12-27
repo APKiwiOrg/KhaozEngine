@@ -4398,9 +4398,9 @@ hold them as bytes. In a `KHAOZ_TILES_SHARED_LIVE` patch every upserted region h
 instead: six tokens in the bit order of the coverage, the coverage, the presence and reserved zeros. The rows leave the
 fields 6 to 11 out and count their fields without them. Their plane count and the coverage of each plane match the table.
 A present layer lies inside the coverage and names a living block of its kind of values, so a token of rows is invalid.
-Every other token is zero. A
-layer can have any length, as in rows. With its layers written out, a region has to fit the 32 bits that count rows. No
-other row of a patch has a table. The managed writer of a live document always sends the second kind.
+Every other token is zero. A layer can have any length, as in rows. With its layers written out, a region has to fit the
+32 bits that count rows. No other row of a patch has a table. The managed writer of a live document always sends the
+second kind.
 
 A patch takes its own share of each block while it reads the records, before it stages anything. A release beside a
 running patch is safe, but one that comes before that moment makes the patch `KHAOZ_ERROR_STALE_HANDLE`. So keep every

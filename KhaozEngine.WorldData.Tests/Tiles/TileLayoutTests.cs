@@ -136,25 +136,6 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_layer_counts.buffers), 0),
             (nameof(khaoz_tiles_layer_counts.bytes), 8),
             (nameof(khaoz_tiles_layer_counts.holders), 16));
-        CheckVocabulary<khaoz_tiles_block_kind>(4, "3c12f6bf6bf1e8cf0abbe95b5b411403196ceabdb0c3bc1b5859f0c0e31055be");
-        Assert.Equal(uint.MaxValue, KHAOZ_TILES_NO_TEXT);
-        CheckLayout<khaoz_tiles_text_place>(8, 4,
-            (nameof(khaoz_tiles_text_place.offset), 0),
-            (nameof(khaoz_tiles_text_place.length), 4));
-        CheckLayout<khaoz_tiles_object_slot>(40, 8,
-            (nameof(khaoz_tiles_object_slot.id), 0),
-            (nameof(khaoz_tiles_object_slot.x), 8),
-            (nameof(khaoz_tiles_object_slot.z), 12),
-            (nameof(khaoz_tiles_object_slot.plane), 16),
-            (nameof(khaoz_tiles_object_slot.rotation), 20),
-            (nameof(khaoz_tiles_object_slot.archetype), 24),
-            (nameof(khaoz_tiles_object_slot.tags), 32));
-        CheckLayout<khaoz_tiles_marker_slot>(28, 4,
-            (nameof(khaoz_tiles_marker_slot.x), 0),
-            (nameof(khaoz_tiles_marker_slot.z), 4),
-            (nameof(khaoz_tiles_marker_slot.plane), 8),
-            (nameof(khaoz_tiles_marker_slot.name), 12),
-            (nameof(khaoz_tiles_marker_slot.tags), 20));
         CheckLayout<khaoz_tiles_patch_region>(56, 8,
             (nameof(khaoz_tiles_patch_region.rx), 0),
             (nameof(khaoz_tiles_patch_region.rz), 4),
@@ -776,7 +757,7 @@ public sealed unsafe class TileLayoutTests
             khaoz_worldstore_read_changes(info.lease, info.lease, null, 0, &counts));
     }
 
-    private static void CheckLayout<T>(int size, int alignment, params (string Field, int Offset)[] fields)
+    internal static void CheckLayout<T>(int size, int alignment, params (string Field, int Offset)[] fields)
         where T : unmanaged
     {
         Assert.Equal(size, sizeof(T));
@@ -787,7 +768,7 @@ public sealed unsafe class TileLayoutTests
             Assert.Equal(offset, Marshal.OffsetOf<T>(field));
     }
 
-    private static void CheckVocabulary<T>(int count, string hash) where T : struct, Enum
+    internal static void CheckVocabulary<T>(int count, string hash) where T : struct, Enum
     {
         var values = Enum.GetValues<T>();
         Assert.Equal(count, values.Length);

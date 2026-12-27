@@ -387,10 +387,13 @@ TEST_SUITE("tiles_layer") {
         CHECK((measure_blocks() == block_usage{start.blocks + 2, start.bytes + 16, start.holders + 2}));
     }
 
-    TEST_CASE("ABlockOfValuesRefusesAKindOfRows") {
+    TEST_CASE("ABlockOfValuesRefusesAKindOfRowsAndASizePast32Bits") {
         const auto start = measure_blocks();
         for (const auto kind : {KHAOZ_TILES_BLOCK_OBJECTS, KHAOZ_TILES_BLOCK_MARKERS})
             CHECK_THROWS_AS(static_cast<void>(native_block(kind, 1U)), std::invalid_argument);
+        constexpr auto most = std::numeric_limits<std::uint32_t>::max();
+        CHECK_THROWS_AS(static_cast<void>(native_block(KHAOZ_TILES_BLOCK_SHORTS, most)), std::length_error);
+        CHECK_THROWS_AS(static_cast<void>(block_count(std::size_t{most} + 1)), std::length_error);
         CHECK((measure_blocks() == start));
     }
 
@@ -413,7 +416,7 @@ TEST_SUITE("tiles_layer") {
             CHECK(required_row(before.settings).data() == required_row(after.settings).data());
             CHECK(required_row(ground_of(*first, east).heights).at(7) == 25);
             CHECK(required_row(ground_of(*second, east).heights).at(7) == 99);
-            // A patch of bytes brings every layer of a changed region again, in new buffers.
+            // A patch of bytes brings every layer of a changed region again, in new blocks.
             CHECK(measure_blocks().bytes == held.bytes + ground_bytes);
 
             // The layers that only the first version had go with it.

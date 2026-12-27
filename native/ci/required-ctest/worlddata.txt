@@ -39,6 +39,7 @@ worlddata.TilesFlights
 worlddata.TilesLayer
 worlddata.TilesLayerAbi
 worlddata.TilesSharedPatch
+worlddata.TilesRowsBlock
 worlddata.TilesRead
 worlddata.TilesLattice
 worlddata.TilesLowest

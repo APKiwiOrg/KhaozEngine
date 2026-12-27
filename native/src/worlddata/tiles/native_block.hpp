@@ -61,10 +61,10 @@ struct sent_rows {
 /// Memory for one layer or one list of rows, aligned to 16.
 class native_block {
   public:
-    /// A layer of zeros. Nothing may write it once a layer<T> holds it. Throws std::invalid_argument for another kind.
+    // Both throw std::invalid_argument for what they refuse and std::length_error for a size that 32 bits cannot count.
+    /// A layer of zeros. Nothing may write it once a layer<T> holds it.
     native_block(khaoz_tiles_block_kind kind, std::uint32_t count);
-    /// Copies the rows with their texts behind them and checks the copy, or throws std::invalid_argument, and
-    /// std::length_error for a size that 32 bits cannot count.
+    /// Copies the rows with their texts behind them and checks the copy.
     explicit native_block(const sent_rows& sent);
     native_block(const native_block&) = delete;
     native_block& operator=(const native_block&) = delete;

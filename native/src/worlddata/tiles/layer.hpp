@@ -37,7 +37,7 @@ template <layer_element T> [[nodiscard]] std::span<T> layer_values(native_block&
     return {static_cast<T*>(made.data()), made.count()};
 }
 
-/// The values of one layer, which it cannot write. A copy holds the same buffer.
+/// The values of one layer, which it cannot write. A copy holds the same block.
 template <layer_element T> class layer {
   public:
     using value_type = T;

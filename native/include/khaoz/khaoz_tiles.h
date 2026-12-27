@@ -408,8 +408,8 @@ enum khaoz_tiles_block_kind {
     KHAOZ_TILES_BLOCK_MARKERS = 4
 };
 
-/* A run of UTF-16 units in the block of its row, counted in units from the start of its texts. No unit is changed or checked, */
-/* so half a surrogate pair stays what it is. A null text has the length KHAOZ_TILES_NO_TEXT and the offset 0. */
+/* A run of UTF-16 units in the block of its row, counted in units from the start of its texts. No unit is changed or */
+/* checked, so half a surrogate pair stays what it is. A null text has the length KHAOZ_TILES_NO_TEXT and offset 0. */
 typedef struct khaoz_tiles_text_place {
     uint32_t offset;
     uint32_t length;
@@ -417,8 +417,8 @@ typedef struct khaoz_tiles_text_place {
 
 #define KHAOZ_TILES_NO_TEXT 0xFFFFFFFFu
 
-/* Tags are one run of units: their count in two units, low half first, then for each its length in two units and its own units. */
-/* A null tag has the length KHAOZ_TILES_NO_TEXT. A null list has no run, an empty one has the count 0. */
+/* Tags are one run of units: their count in two units, low half first, then for each its length in two units and its */
+/* own units. A null tag has the length KHAOZ_TILES_NO_TEXT. A null list has no run, an empty one has the count 0. */
 typedef struct khaoz_tiles_object_slot {
     int64_t id;
     int32_t x;
@@ -1528,16 +1528,16 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_prefab(const khaoz_tiles_byt
 /* An element has one or two bytes. Write only before the first patch that names the token, and only while it lives. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_create(uint32_t element_size, uint32_t count, const void* values,
                                                            khaoz_worldstore_token* layer, void** data);
-/* Release each token once, on any thread. The publications that share the buffer keep it. */
+/* Release each token once, on any thread. The publications that share the block keep it. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_release(khaoz_worldstore_token layer);
 /* Counts the living blocks of the process, their bytes and their holders, rows included. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_usage(khaoz_tiles_layer_counts* counts);
 
-/* Makes a block with a copy of what it is given, and one share of it. A layer has values, or null for zeros, and no texts. */
-/* Rows have at least one row, and their texts follow the last row at once. Rows are checked here and never again: a place */
-/* outside the texts, a run of tags that ends elsewhere or a size past 32 bits is KHAOZ_ERROR_INVALID_ARGUMENT. So nobody */
-/* writes rows through data. A layer may be written there until a patch or a version names its token. Layers and rows share */
-/* one table of tokens, so the release calls of both work for either. */
+/* Makes a block with a copy of what it is given, and one share of it. A layer has values, or null for zeros, and no */
+/* texts. Rows have at least one row, and their texts follow the last row at once. Rows are checked here and never */
+/* again: a place outside the texts, a run of tags that ends elsewhere or a size past 32 bits is */
+/* KHAOZ_ERROR_INVALID_ARGUMENT. So nobody writes rows through data. A layer may be written there until a patch or a */
+/* version names its token. Layers and rows share one table of tokens, so the release calls of both work for either. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_block_create(uint32_t kind, uint32_t count, const void* values,
                                                            const uint16_t* texts, uint32_t text_units,
                                                            khaoz_worldstore_token* block, void** data);

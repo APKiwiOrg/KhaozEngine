@@ -41,7 +41,10 @@ void* counted_memory(std::size_t bytes) {
 std::size_t layer_bytes(khaoz_tiles_block_kind kind, std::uint32_t count) {
     if (kind != KHAOZ_TILES_BLOCK_BYTES && kind != KHAOZ_TILES_BLOCK_SHORTS)
         throw std::invalid_argument("A block of values holds bytes or shorts");
-    return std::size_t{count} * (kind == KHAOZ_TILES_BLOCK_BYTES ? 1U : 2U);
+    const auto bytes = block_bytes(kind, count, 0);
+    if (!bytes)
+        throw std::length_error("A layer has too many bytes");
+    return *bytes;
 }
 
 std::size_t row_bytes(const sent_rows& sent) {

@@ -39,10 +39,11 @@ inline test::product_input read_bake_world(row_reader& input) {
     }
     for (auto& body : world.residents)
         for (auto left = input.count(4); left > 0; --left) {
-            auto& slot = body.objects.emplace_back();
-            if (input.word() == 0)
+            auto& object = body.objects.emplace_back();
+            if (input.word() == 0) {
+                object = test::unresolved_object();
                 continue;
-            auto& object = slot.emplace();
+            }
             object.archetype_id = read_key(input);
             object.x = integer(input);
             object.z = integer(input);
@@ -104,7 +105,7 @@ inline tiles::region_object oak(tiles::tile_coord anchor, std::int32_t rotation 
     return object;
 }
 
-inline region_draft with_objects(region_draft body, std::vector<std::optional<tiles::region_object>> objects) {
+inline region_draft with_objects(region_draft body, std::vector<tiles::region_object> objects) {
     body.objects = std::move(objects);
     return body;
 }

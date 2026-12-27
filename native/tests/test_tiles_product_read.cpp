@@ -385,9 +385,13 @@ TEST_SUITE("tiles_product_read") {
         CHECK(outcome == second_height);
     }
 
-    TEST_CASE("ANullObjectFailsOnlyWhereItsSlotIsRead") {
+    TEST_CASE("AnObjectIndexFailsOnlyWhenRead") {
         test::product_document world;
-        const auto publication = world.publish(test::null_slot_world());
+        auto input = test::empty_world();
+        auto& draft = input.residents.emplace_back(test::empty_region(origin));
+        draft.planes.front().heights.emplace(4096, std::int16_t{12});
+        draft.objects.push_back(test::unresolved_object());
+        const auto publication = world.publish(input);
         check_admitted(publication, product_need::world);
         const auto view = product_view_of(*publication.snapshot, product_need::world);
         const auto* body = view.resident(origin);
@@ -395,10 +399,6 @@ TEST_SUITE("tiles_product_read") {
         product_outcome outcome;
         CHECK(stored_height(*body, 0, 4095, outcome) == std::int16_t{12});
         CHECK_FALSE(outcome.failed());
-        CHECK(object_at(*body, 0, outcome) == nullptr);
-        CHECK(outcome == product_outcome{KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_PARAMETER_NONE,
-                                         KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, origin, std::nullopt, 0});
-        outcome = {};
         CHECK(object_at(*body, 1, outcome) == nullptr);
         CHECK(outcome.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
         CHECK(outcome.index == 1);

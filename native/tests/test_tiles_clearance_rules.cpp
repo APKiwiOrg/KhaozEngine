@@ -199,7 +199,7 @@ using khaoz::fp::FpScope;
 namespace trace = khaoz::worlddata::tiles::trace;
 
 /// The plan of one rule, s over o, on two planes with all objects on one tile.
-clearance_plan plan_of(std::vector<std::optional<region_object>> objects, std::vector<catalog_archetype> archetypes,
+clearance_plan plan_of(std::vector<region_object> objects, std::vector<catalog_archetype> archetypes,
                        float cell_size = 1.0F) {
     auto input = ruled({listing({0, 0}, std::move(objects))}, std::move(archetypes),
                        {rule_between("near", {utf8("s")}, {utf8("o")})});

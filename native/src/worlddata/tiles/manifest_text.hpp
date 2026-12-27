@@ -1,6 +1,9 @@
 #pragma once
 
+#include "tag_run.hpp"
+
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -29,6 +32,10 @@ class text_ref {
         if (text)
             *this = text_ref(*text);
     }
+    explicit text_ref(std::optional<std::u16string_view> text) noexcept {
+        if (text)
+            held_ = *text;
+    }
 
     /// False for null only, so an empty text is true.
     [[nodiscard]] explicit operator bool() const noexcept { return !std::holds_alternative<std::monostate>(held_); }
@@ -44,21 +51,69 @@ class text_ref {
 /// The tags of a row, borrowed from their owner. A null list and an empty one stay two things.
 class tags_ref {
   public:
+    class iterator {
+      public:
+        using value_type = text_ref;
+        using difference_type = std::ptrdiff_t;
+
+        iterator() = default;
+        explicit iterator(const nullable_manifest_text* text) noexcept : current_(text) {}
+        explicit iterator(tag_run::iterator tag) noexcept : current_(tag) {}
+
+        [[nodiscard]] value_type operator*() const noexcept {
+            if (const auto* text = std::get_if<const nullable_manifest_text*>(&current_))
+                return text_ref(**text);
+            const auto* tag = std::get_if<tag_run::iterator>(&current_);
+            return tag ? text_ref(**tag) : text_ref{};
+        }
+
+        iterator& operator++() noexcept {
+            if (auto* text = std::get_if<const nullable_manifest_text*>(&current_))
+                ++*text;
+            else if (auto* tag = std::get_if<tag_run::iterator>(&current_))
+                ++*tag;
+            return *this;
+        }
+        void operator++(int) noexcept { ++*this; }
+        [[nodiscard]] bool operator==(const iterator&) const = default;
+
+      private:
+        std::variant<const nullable_manifest_text*, tag_run::iterator> current_;
+    };
+
     tags_ref() = default;
-    explicit tags_ref(const std::optional<manifest_text_rows>& tags) noexcept : rows_(tags ? &*tags : nullptr) {}
+    explicit tags_ref(const std::optional<manifest_text_rows>& tags) noexcept : held_(tags ? &*tags : nullptr) {}
+    explicit tags_ref(std::optional<tag_run> tags) noexcept {
+        if (tags)
+            held_ = *tags;
+    }
 
     /// False for a null list only.
-    [[nodiscard]] explicit operator bool() const noexcept { return rows_ != nullptr; }
-    [[nodiscard]] std::size_t size() const noexcept { return rows_ ? rows_->size() : 0; }
+    [[nodiscard]] explicit operator bool() const noexcept {
+        return std::holds_alternative<tag_run>(held_) || legacy_rows();
+    }
+    [[nodiscard]] std::size_t size() const noexcept {
+        if (const auto* run = std::get_if<tag_run>(&held_))
+            return run->size();
+        const auto* rows = legacy_rows();
+        return rows ? rows->size() : 0;
+    }
     /// The tags in their order. A null list has none.
-    [[nodiscard]] auto texts() const {
-        const auto held =
-            rows_ ? std::span<const nullable_manifest_text>(*rows_) : std::span<const nullable_manifest_text>{};
-        return held | std::views::transform([](const nullable_manifest_text& tag) { return text_ref(tag); });
+    [[nodiscard]] auto texts() const noexcept {
+        if (const auto* run = std::get_if<tag_run>(&held_))
+            return std::ranges::subrange(iterator(run->begin()), iterator(run->end()));
+        const auto* rows = legacy_rows();
+        const auto values = rows ? std::span(*rows) : std::span<const nullable_manifest_text>{};
+        return std::ranges::subrange(iterator(values.data()), iterator(values.data() + values.size()));
     }
 
   private:
-    const manifest_text_rows* rows_ = nullptr;
+    [[nodiscard]] const manifest_text_rows* legacy_rows() const noexcept {
+        const auto* rows = std::get_if<const manifest_text_rows*>(&held_);
+        return rows ? *rows : nullptr;
+    }
+
+    std::variant<const manifest_text_rows*, tag_run> held_;
 };
 
 [[nodiscard]] std::string_view trim_file_text(std::string_view text);

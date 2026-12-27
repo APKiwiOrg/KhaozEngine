@@ -315,7 +315,7 @@ exported_world crowded_world(std::int32_t longest_side) {
             body.planes.resize(1);
             body.planes.front().underlay.emplace(interior_fill::max_tiles, std::uint16_t{9});
             for (std::int32_t slot = 0; slot < objects_each; ++slot) {
-                auto& object = body.objects.emplace_back().emplace();
+                auto& object = body.objects.emplace_back();
                 object.id = (std::int64_t{rz} * across + rx) * objects_each + slot + 1;
                 object.archetype_id = "prop-" + std::to_string(1 + next(39));
                 object.x = rx * region_edge + next(64);

@@ -40,7 +40,7 @@ inline tiles::region_object object_on(std::string_view key, std::int64_t id, std
     return object;
 }
 
-inline region_draft listing(tiles::region_coord coord, std::vector<std::optional<tiles::region_object>> objects) {
+inline region_draft listing(tiles::region_coord coord, std::vector<tiles::region_object> objects) {
     auto body = empty_region(coord);
     body.objects = std::move(objects);
     return body;

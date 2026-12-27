@@ -396,10 +396,6 @@ region_plane& plane_of(test::product_input& world, region_coord region, std::siz
     return std::ranges::find(world.residents, region, &test::region_draft::coord)->planes.at(plane);
 }
 
-void add_null_object(test::product_input& world, region_coord region) {
-    std::ranges::find(world.residents, region, &test::region_draft::coord)->objects.emplace_back();
-}
-
 void widen(test::product_input& world) { cover::layer_of(world).door_clearance = 100.0F; }
 
 struct built_batch {
@@ -548,15 +544,12 @@ TEST_SUITE("tiles_cover_channel") {
                 second(world);
             };
         };
-        const auto null_in = [](region_coord region) {
-            return [=](test::product_input& world) { add_null_object(world, region); };
-        };
         const auto only_above = [](test::product_input& world) {
             world.header.foliage_layers->erase(world.header.foliage_layers->begin());
         };
         const auto no_layers = [](test::product_input& world) { world.header.foliage_layers->clear(); };
-        const auto broken_everywhere = both(both(null_in(home), cut(home, &region_plane::heights)),
-                                            [](test::product_input& world) { world.header.tile_size = 0.0F; });
+        const auto broken_everywhere =
+            both(cut(home, &region_plane::heights), [](test::product_input& world) { world.header.tile_size = 0.0F; });
         const std::vector<unreadable_case> cases{
             {"nothing", [](test::product_input&) {}},
             {"heights", cut(home, &region_plane::heights), home},
@@ -572,10 +565,8 @@ TEST_SUITE("tiles_cover_channel") {
             {"a neighbour", cut(northeast, &region_plane::overlay), northeast},
             {"a region outside the ring", cut(distant, &region_plane::overlay)},
             {"the same while every region counts", both(cut(distant, &region_plane::overlay), widen), distant},
-            {"a null object outside the ring", null_in(distant), distant},
-            {"a null object before short ground", both(null_in(far_west), cut(west, &region_plane::overlay)), far_west},
-            {"short ground before a null object", both(null_in(distant), cut(west, &region_plane::overlay)), west},
-            {"two regions of one column", both(null_in(north), cut(home, &region_plane::overlay)), home},
+            {"two regions of one column", both(cut(north, &region_plane::overlay), cut(home, &region_plane::overlay)),
+             home},
             {"no layers", both(broken_everywhere, no_layers)},
         };
         for (const auto& [name, change, expected] : cases) {
@@ -636,8 +627,6 @@ TEST_SUITE("tiles_cover_channel") {
               KHAOZ_TILES_OUTCOME_INVALID_OPERATION);
         CHECK(failure_of([](world_input& world) { world.header.tile_size = 0.0F; }).kind ==
               KHAOZ_TILES_OUTCOME_INVALID_OPERATION);
-        CHECK(failure_of([](world_input& world) { add_null_object(world, east); }).kind ==
-              KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
         const auto cut =
             failure_of([](world_input& world) { plane_of(world, home, 1).underlay.emplace(1, cover::soil_key); });
         CHECK(cut.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
@@ -664,23 +653,27 @@ TEST_SUITE("tiles_cover_channel") {
         auto world = wide_open_world();
         tile_product_cache cache;
         // Null for a refused read.
-        const auto read = [&] {
+        const auto read = [&](bool wrong_binding = false) {
             const auto publication = document.publish(world);
             world.same_catalog = true;
+            auto context = publication.context;
+            if (wrong_binding)
+                ++context.expected_binding;
             tile_region_products products;
             region_read_refusal refusal{};
-            const auto status = read_region_products(
-                cache, version_lease(publication.snapshot),
-                test::channels::request_of(publication.context, home, 0, tile_channel::Cover), products, refusal);
+            const auto status = read_region_products(cache, version_lease(publication.snapshot),
+                                                     test::channels::request_of(context, home, 0, tile_channel::Cover),
+                                                     products, refusal);
             CHECK((status == KHAOZ_OK) == (refusal.reason == refused::None));
+            if (wrong_binding)
+                CHECK(refusal.reason == refused::WrongCatalog);
             return products.cover;
         };
         const auto first = read();
         REQUIRE((first != nullptr));
 
-        add_null_object(world, distant);
-        CHECK((read() == nullptr));
-        std::ranges::find(world.residents, distant, &test::region_draft::coord)->objects.clear();
+        plane_of(world, distant).overlay.emplace(1);
+        CHECK((read(true) == nullptr));
         CHECK((read() == first));
 
         auto& last = cover::layer_of(world, 1);

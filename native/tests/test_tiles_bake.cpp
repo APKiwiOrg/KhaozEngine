@@ -183,11 +183,6 @@ TEST_SUITE("tiles_bake") {
             body.planes.front().settings.emplace(7, std::uint8_t{0});
             return body;
         };
-        const auto null_slot = [](region_coord coord, std::uint32_t slot) {
-            auto outcome = outcome_at(KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, coord);
-            outcome.index = slot;
-            return outcome;
-        };
         const auto edge = [](khaoz_tiles_outcome_field axis, region_coord coord) {
             return outcome_at(KHAOZ_TILES_OUTCOME_INVALID_OPERATION, axis, coord);
         };
@@ -213,11 +208,9 @@ TEST_SUITE("tiles_bake") {
             {"last row before the last column", world_of({soil(home), soil(far_corner)}), edge(z_edge, far_corner)},
             {"plane the region lacks", world_of({soil(home)}, 2), missing_plane},
             {"ground of a later region before an object",
-             world_of({with_objects(soil(home), {std::nullopt}), short_ground(west)}), short_settings},
-            {"null slot", world_of({soil(home), with_objects(soil(west), {oak({-60, 4, 0}), std::nullopt})}),
-             null_slot(west, 1)},
-            {"footprint past the last column before a null slot",
-             world_of({with_objects(soil(home), {oak({limit, 4, 0}), std::nullopt})}), edge(x_edge, home)},
+             world_of({with_objects(soil(home), {oak({limit, 4, 0})}), short_ground(west)}), short_settings},
+            {"footprint past the last column", world_of({with_objects(soil(home), {oak({limit, 4, 0})})}),
+             edge(x_edge, home)},
             {"footprint past the last row", world_of({with_objects(soil(home), {oak({4, limit, 0}, 1)})}),
              edge(z_edge, home)},
         };
@@ -289,7 +282,7 @@ TEST_SUITE("tiles_bake") {
             auto catalog = oak_catalog(size);
             catalog.archetype_index.emplace(u"oak", 0);
             product_outcome outcome;
-            apply_object(catalog, oak({x, z, 1}), home, canvas, outcome);
+            apply_object(catalog, test::object_view_of(oak({x, z, 1})), home, canvas, outcome);
             CHECK((outcome == (overflow == fits ? product_outcome{}
                                                 : outcome_at(KHAOZ_TILES_OUTCOME_INVALID_OPERATION, overflow, home))));
 
@@ -311,18 +304,18 @@ TEST_SUITE("tiles_bake") {
     TEST_CASE("BakeExportKeepsRequestRefusalAndTransportErrorsApart") {
         test::product_document document, other;
         test::exported_map map;
-        const auto input = world_of({with_objects(soil(home), {std::nullopt})});
+        const auto input = world_of({with_objects(soil(home), {oak({limit, 4, 0})})});
         auto world = document.publish(input);
         const auto foreign = other.publish(input);
         map.publish(test::two_plane_map());
         const auto flags = map.current();
-        // The world fails at its null slot, so an answer without an outcome never reached the bake.
+        // The world fails at its footprint edge, so an answer without an outcome never reached the bake.
         const auto check_clear = [](const bake_answer& answer, khaoz_status status) {
             CHECK(answer.status == status);
             CHECK(answer.result == 0);
             CHECK(all_zero(answer.outcome));
         };
-        CHECK(bake(world.lease.token, world.context).outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
+        CHECK(bake(world.lease.token, world.context).outcome.field == KHAOZ_TILES_OUTCOME_FIELD_X_FAR_EDGE);
 
         using request = khaoz_tiles_collision_request;
         const std::vector<void (*)(request&)> malformed{
@@ -566,7 +559,8 @@ TEST_SUITE("tiles_bake") {
         const auto check = [&](std::int32_t rotation, tile_dimensions size) {
             CAPTURE(rotation);
             CHECK((rotated_dimensions(archetype, rotation) == size));
-            CHECK((footprint(archetype, oak({-7, 9, 0}, rotation)) == tile_rect{-7, 9, size.x, size.z}));
+            CHECK((footprint(archetype, test::object_view_of(oak({-7, 9, 0}, rotation))) ==
+                   tile_rect{-7, 9, size.x, size.z}));
         };
         for (const std::int32_t rotation : {0, 2, 6, -2, limit - 1, -limit - 1})
             check(rotation, {2, 5});

@@ -4,6 +4,7 @@
 #include "layer.hpp"
 #include "manifest.hpp"
 #include "read_types.hpp"
+#include "row_list.hpp"
 
 #include <bit>
 #include <cstddef>
@@ -22,22 +23,13 @@ struct region_plane {
     std::optional<layer<std::uint8_t>> overlay_shape, overlay_rotation, settings;
 };
 
-struct region_object {
-    std::int64_t id = 0;
-    nullable_manifest_text archetype_id = std::string{};
-    std::int32_t x = 0, z = 0, plane = 0, rotation = 0;
-    std::optional<manifest_text_rows> tags;
-
-    bool operator==(const region_object&) const = default;
-};
-
 struct region_block final : block {
     region_coord coord;
     std::vector<region_plane> planes;
     bool objects_covered = true;
     bool markers_covered = true;
-    std::vector<std::optional<region_object>> objects;
-    std::vector<std::optional<manifest_marker>> markers;
+    object_rows objects;
+    marker_rows markers;
 };
 
 template <layer_element T> layer<T> decode_layer(std::span<const std::byte> bytes) {

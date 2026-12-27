@@ -381,11 +381,10 @@ live_rows two_objects() {
         auto& archetype = rows.archetypes.emplace_back();
         archetype.id = u"piece of " + name;
         archetype.mesh_ref = u"mesh of " + name;
-        auto& object =
-            rows.body.objects.emplace_back().emplace(object_on("", static_cast<std::int64_t>(name.size()), 3));
+        auto& object = rows.body.objects.emplace_back(object_on("", static_cast<std::int64_t>(name.size()), 3));
         object.archetype_id = u"key of " + name;
     }
-    writable(rows.body.objects.back()).x = 65;
+    rows.body.objects.back().x = 65;
     return rows;
 }
 
@@ -418,8 +417,7 @@ TEST_SUITE("tiles_clearance") {
             overwrite(archetype.id);
             overwrite(archetype.mesh_ref);
         }
-        for (auto& slot : source.body.objects) {
-            auto& object = writable(slot);
+        for (auto& object : source.body.objects) {
             overwrite(object.archetype_id);
             object.id = object.x = object.z = object.plane = 0;
         }
@@ -507,7 +505,7 @@ TEST_SUITE("tiles_clearance") {
     TEST_CASE("AResultPast32BitsIsRefusedBeforeItIsCopied") {
         constexpr std::int64_t side = 256;
         constexpr std::uint64_t name_bytes = 65536, most = std::numeric_limits<std::uint32_t>::max();
-        std::vector<std::optional<region_object>> objects;
+        std::vector<region_object> objects;
         for (std::int64_t id = 0; id < side; ++id) {
             objects.emplace_back(object_on("s", id));
             objects.emplace_back(object_on("o", side + id));

@@ -3398,6 +3398,11 @@ no field, a covered null layer has an absent field and an authored empty array h
 field with zero bytes. An absent resident has a key without a body. Metadata and catalog
 actions distinguish omitted, cleared and replaced values.
 
+Each resident region holds immutable object and marker row blocks. Their text is stored as
+UTF-16 units, and repeated texts share a place within their block. The legacy patch decoder
+rejects a null object or marker row before publishing. Region rows use strict UTF-8 on the
+wire when the units form valid text, and raw UTF-16 when a surrogate has no partner.
+
 Canonical bytes belong to the same captured body as the raw rows. The managed writer runs
 only on a detached complete copy with no null object or marker slots. The native decoder
 owns the supplied bytes and rejects a canonical payload on an incomplete body. An omitted

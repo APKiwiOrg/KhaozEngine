@@ -73,11 +73,9 @@ test::region_draft odd_region(region_coord region) {
     auto tree = test::stored_object("oak", {region.rx * 64 + 1, 2, 1}, -9);
     tree.tags = manifest_text_rows{std::string("tree"), std::nullopt};
     body.objects.emplace_back(tree);
-    body.objects.emplace_back();
-    auto& gate = body.markers.emplace_back().emplace();
+    auto& gate = body.markers.emplace_back();
     gate.name = std::u16string(1, u'\xd800');
     gate.x = 3;
-    body.markers.emplace_back();
     return body;
 }
 
@@ -274,7 +272,6 @@ TEST_SUITE("tiles_shared_patch") {
             const auto input = test::short_layer_world();
             check_steps({{"short", input, {}}, {"again", input, "short"}});
         }
-        SUBCASE("null slots") { check_steps({{"null", test::null_slot_world(), {}}}); }
         SUBCASE("every layer with a length of its own") {
             auto input = test::empty_world(2);
             input.residents = {odd_region(east), odd_region(home)};
@@ -306,6 +303,49 @@ TEST_SUITE("tiles_shared_patch") {
             CHECK(patch.world.current()->generation() == 0);
             CHECK((measure_blocks() == held));
         }
+        for (const std::uint32_t presence : {14U, 25U})
+            for (std::size_t slot = 0; slot < 3; ++slot) {
+                CAPTURE(presence);
+                CAPTURE(slot);
+                patched_world world(KHAOZ_TILES_TRUSTED_LIVE);
+                auto draft = ground(home);
+                for (std::int32_t x : {1, 2, 3}) {
+                    draft.objects.push_back(test::stored_object("oak", {x, 0, 0}));
+                    draft.markers.push_back({std::string("gate"), x, 0, 0, std::nullopt});
+                }
+                world.add(test::resident(draft));
+                const auto published = world.publish();
+                test::RetainedLease retained;
+                khaoz_worldstore_lease_info info{};
+                REQUIRE(khaoz_worldstore_lease_current(world.owner.token, &info) == KHAOZ_OK);
+                retained.token = info.lease;
+                world.clear();
+                auto& row = world.add(test::resident(draft));
+                const void* original = row.rows;
+                std::string damaged(static_cast<const char*>(original), row.row_bytes);
+                test::edit_rows(damaged, [&](auto& fields) {
+                    auto item = fields.begin();
+                    for (std::size_t index = 0; index <= slot; ++index) {
+                        item =
+                            std::find_if(item, fields.end(), [&](const auto& field) { return field.id == presence; });
+                        REQUIRE(item != fields.end());
+                        if (index != slot)
+                            ++item;
+                    }
+                    item->bytes.back() = '\0';
+                    const auto after = std::find_if(item + 1, fields.end(), [&](const auto& field) {
+                        return field.id == presence || (presence == 14U && field.id == 23U);
+                    });
+                    fields.erase(item + 1, after);
+                });
+                patched_world::set_rows(row, damaged);
+                const auto held = measure_blocks();
+                CHECK(world.send() == KHAOZ_ERROR_INVALID_ARGUMENT);
+                CHECK((world.refusal.present == 0 && world.current() == published));
+                std::shared_ptr<const version> snapshot;
+                REQUIRE(acquire_leased_version(retained.token, snapshot) == KHAOZ_OK);
+                CHECK((snapshot == published && measure_blocks() == held));
+            }
         for (const int tag : {0, 1, KHAOZ_TILES_SHARED_LIVE + 1}) {
             CAPTURE(tag);
             patched_world world(KHAOZ_TILES_TRUSTED_LIVE);

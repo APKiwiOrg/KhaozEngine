@@ -28,7 +28,7 @@ std::string residency(const tile_command& step, std::string_view operations) {
     const auto moved = step.canonical.edited;
     REQUIRE(decode_region_body(step.scope, {canonical, "gate", {}}, 1, original, error) == KHAOZ_OK);
     REQUIRE(decode_region_body(step.scope, {moved, "gate", {}}, 1, edited, error) == KHAOZ_OK);
-    header.markers = test::copy_region_markers(original);
+    header.markers = test::copy_region_markers<std::optional<manifest_marker>>(original);
 
     khaoz_tiles_publication_info info{};
     const auto publish = [&](std::string_view live, std::string_view unloaded, uint8_t cause) {
@@ -82,7 +82,8 @@ std::string residency(const tile_command& step, std::string_view operations) {
             break;
         case 'U':
             if (live == saved) {
-                header.markers = test::copy_region_markers(live == moved ? edited : original);
+                header.markers =
+                    test::copy_region_markers<std::optional<manifest_marker>>(live == moved ? edited : original);
                 publish({}, saved, KHAOZ_WORLDSTORE_RESIDENCY);
             }
             break;

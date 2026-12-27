@@ -62,7 +62,7 @@ std::vector<marker_ref> index_markers(const version& snapshot,
             name_region(error, home);
             refuse_write(error, KHAOZ_TILES_WRITE_SLOT_EMPTY, "markers[" + std::to_string(i) + "].name");
         }
-        index.add(home, marker_ref(*marker));
+        index.add(home, borrowed(*marker));
     }
 
     std::vector<const region_block*> residents;
@@ -82,14 +82,8 @@ std::vector<marker_ref> index_markers(const version& snapshot,
     std::ranges::sort(residents, {},
                       [](const region_block* body) { return std::pair(body->coord.rz, body->coord.rx); });
     for (const auto* body : residents)
-        for (std::size_t i = 0; i < marker_count(*body); ++i) {
-            const auto held = marker_in(*body, i);
-            if (!held) {
-                name_region(error, body->coord);
-                refuse_write(error, KHAOZ_TILES_WRITE_SLOT_EMPTY, "markers[" + std::to_string(i) + ']');
-            }
-            index.add(body->coord, borrowed(held));
-        }
+        for (std::size_t i = 0; i < marker_count(*body); ++i)
+            index.add(body->coord, borrowed(marker_in(*body, i)));
     return index.rows();
 }
 

@@ -2,8 +2,10 @@
 
 #include "common/fp_scope.hpp"
 #include "manifest_rows.hpp"
+#include "region_draft.hpp"
 #include "region_read.hpp"
 #include "region_rows.hpp"
+#include "region_things.hpp"
 #include "shared_planes.hpp"
 #include "version_facts.hpp"
 #include "wire.hpp"
@@ -352,7 +354,7 @@ bool stage_rows(transaction& tx, const version& previous, const khaoz_tiles_patc
     return true;
 }
 
-void normalize_original(region_block& body) {
+void normalize_original(region_draft& body) {
     auto trim = [](auto& values) {
         if (values && std::ranges::all_of(*values, [](auto v) { return v == 0; }))
             values.reset();
@@ -367,13 +369,13 @@ void normalize_original(region_block& body) {
     }
     auto position = [](const auto& item) { return std::tie(item.plane, item.z, item.x); };
     std::stable_sort(body.objects.begin(), body.objects.end(), [&](const auto& lhs, const auto& rhs) {
-        const auto& a = required_row(lhs);
-        const auto& b = required_row(rhs);
+        const auto& a = lhs;
+        const auto& b = rhs;
         return std::pair(position(a), a.id) < std::pair(position(b), b.id);
     });
     std::stable_sort(body.markers.begin(), body.markers.end(), [&](const auto& lhs, const auto& rhs) {
-        const auto& a = required_row(lhs);
-        const auto& b = required_row(rhs);
+        const auto& a = lhs;
+        const auto& b = rhs;
         if (position(a) != position(b))
             return position(a) < position(b);
         if (!a.name || !b.name)
@@ -387,19 +389,46 @@ void normalize_original(region_block& body) {
         if (tags && tags->empty())
             tags.reset();
     };
-    for (auto& slot : body.objects) {
-        if (!slot)
-            throw invalid_manifest_row{};
-        auto& item = *slot;
+    for (auto& item : body.objects) {
         item.rotation = static_cast<int32_t>(static_cast<uint32_t>(item.rotation) & 3U);
         properties(item.archetype_id, item.tags);
     }
-    for (auto& slot : body.markers) {
-        if (!slot)
-            throw invalid_manifest_row{};
-        auto& item = *slot;
+    for (auto& item : body.markers) {
         properties(item.name, item.tags);
     }
+}
+nullable_manifest_text owned_units(text_ref text) {
+    if (const auto* units = text.units())
+        return std::u16string(*units);
+    return std::nullopt;
+}
+
+std::optional<manifest_text_rows> owned_tags(tags_ref tags) {
+    if (!tags)
+        return std::nullopt;
+    manifest_text_rows values;
+    values.reserve(tags.size());
+    for (const auto tag : tags.texts())
+        values.push_back(owned_units(tag));
+    return values;
+}
+
+region_draft original_draft(const region_block& body) {
+    region_draft draft;
+    draft.coord = body.coord;
+    draft.planes = body.planes;
+    draft.objects.reserve(object_count(body));
+    for (std::size_t slot = 0; slot < object_count(body); ++slot) {
+        const auto item = borrowed(object_in(body, slot));
+        draft.objects.push_back({item.id, owned_units(item.archetype_id), item.x, item.z, item.plane, item.rotation,
+                                 owned_tags(item.tags)});
+    }
+    draft.markers.reserve(marker_count(body));
+    for (std::size_t slot = 0; slot < marker_count(body); ++slot) {
+        const auto item = borrowed(marker_in(body, slot));
+        draft.markers.push_back({owned_units(item.name), item.x, item.z, item.plane, owned_tags(item.tags)});
+    }
+    return draft;
 }
 } // namespace
 
@@ -441,9 +470,9 @@ khaoz_status set_canonical(document& owner, const fp::FpScope& scope, uint64_t r
         return status;
     if (status != KHAOZ_OK)
         return reject(KHAOZ_TILES_CANONICAL_MISMATCH);
-    region_block expected(*body);
+    auto expected = original_draft(*body);
     normalize_original(expected);
-    if (encode_region_rows(decoded) != encode_region_rows(expected))
+    if (!same_region_rows(decoded, store_region(std::move(expected))))
         return reject(KHAOZ_TILES_CANONICAL_MISMATCH);
     transaction tx(*current);
     tx.set(tile_key(canonical_kind, coord), canonical_content{desc.revision, sha256(std::as_bytes(std::span(text)))});

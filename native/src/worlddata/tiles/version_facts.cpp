@@ -59,10 +59,9 @@ bool is_whole(const region_plane& plane) noexcept {
            is_whole(plane.overlay_shape) && is_whole(plane.overlay_rotation) && is_whole(plane.settings);
 }
 
-/// Whether the body holds every plane of the world, each with whole layers, and no empty object slot.
+/// Whether the body holds every plane of the world, each with whole layers.
 template <class Whole> bool holds_planes(const region_block& body, std::size_t planes, Whole whole) noexcept {
-    return body.planes.size() >= planes && std::ranges::all_of(body.planes | std::views::take(planes), whole) &&
-           holds_every_object(body);
+    return body.planes.size() >= planes && std::ranges::all_of(body.planes | std::views::take(planes), whole);
 }
 
 /// The managed collector walks the whole settings layer, so surplus values would become tiles of another region.

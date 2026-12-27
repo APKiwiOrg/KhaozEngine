@@ -57,10 +57,7 @@ template <class Held> auto in_file_order(std::size_t count, Held held_in) {
     std::vector<decltype(borrowed(held_in(std::size_t{0})))> order;
     order.reserve(count);
     for (std::size_t slot = 0; slot < count; ++slot) {
-        const auto held = held_in(slot);
-        if (!held)
-            throw invalid_manifest_row{};
-        order.push_back(borrowed(held));
+        order.push_back(borrowed(held_in(slot)));
     }
     std::ranges::stable_sort(order, [](const auto& lhs, const auto& rhs) { return goes_before(lhs, rhs); });
     return order;
@@ -85,9 +82,9 @@ struct region_rules {
         refuse_write(error, reason);
     }
 
-    [[noreturn]] void refuse(khaoz_tiles_write_reason reason, std::optional<std::string> field = std::nullopt) const {
+    [[noreturn]] void refuse(khaoz_tiles_write_reason reason) const {
         name_region(error, body.coord);
-        refuse_write(error, reason, std::move(field));
+        refuse_write(error, reason);
     }
 
     void check() const {
@@ -96,23 +93,20 @@ struct region_rules {
             error.expected_plane_count = planes;
             refuse(KHAOZ_TILES_REASON_REGION_PLANE_COUNT_MISMATCH);
         }
-        check_items(object_count(body), "objects", object_slots(body));
-        check_items(marker_count(body), "markers", marker_slots(body));
+        check_items(object_count(body), object_slots(body));
+        check_items(marker_count(body), marker_slots(body));
     }
 
   private:
-    template <class Held> void check_items(std::size_t count, std::string_view list, Held held_in) const {
+    template <class Held> void check_items(std::size_t count, Held held_in) const {
         constexpr bool object = std::is_same_v<decltype(held_in(std::size_t{0})), object_handle>;
         const auto x = wrap_multiply(body.coord.rx, region_edge), z = wrap_multiply(body.coord.rz, region_edge);
         const auto east = far_edge(x, region_edge), north = far_edge(z, region_edge);
         for (std::size_t i = 0; i < count; ++i) {
-            const auto held = held_in(i);
-            if (!held)
-                refuse(KHAOZ_TILES_WRITE_SLOT_EMPTY, std::string(list) + '[' + std::to_string(i) + ']');
             // The last region of the tile coordinates ends past them, so no item can be in it.
             if (!east || !north)
                 refuse(KHAOZ_TILES_WRITE_REGION_PAST_LAST_TILE);
-            const auto item = borrowed(held);
+            const auto item = borrowed(held_in(i));
             const bool outside = item.x < x || item.x >= *east || item.z < z || item.z >= *north;
             if (!outside && item.plane >= 0 && item.plane < planes)
                 continue;

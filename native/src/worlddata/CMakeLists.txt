@@ -42,6 +42,13 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/exact_geometry.cpp
     map/exact_interval.cpp
     map/exact_value.cpp
+    map/patch_local_findings.cpp
+    map/patch_read_records.cpp
+    map/patch_read_support.cpp
+    map/patch_read_surface.cpp
+    map/patch_read_water.cpp
+    map/patch_write_records.cpp
+    map/patch_write_surface.cpp
     map/wide_integer.cpp
     map/wide_magnitude.cpp
     map/wide_rational.cpp
@@ -310,6 +317,7 @@ if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_refusal.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_patch.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_wide_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_wide_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_wide_evaluate.cpp"
@@ -395,6 +403,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 18 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
+    khaoz_add_doctest(worlddata.MapPatch 6 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)

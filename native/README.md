@@ -3266,7 +3266,6 @@ Each diagnostic string retains up to 192 UTF-8 bytes on a code point boundary an
 Refresh the table with `KE_MAP_REFUSALS_UPDATE` set to the fixture directory when the managed enum changes,
 then run `worlddata.MapRefusals` and the managed `MapRefusalTests`.
 
-
 To refresh the fixtures after an intentional reference change, run the managed test in Release
 with `KE_MAP_NUMBERS_UPDATE` set to the absolute fixture directory. Rebuild the managed test to copy
 the new fixtures, reconfigure the native build to pick them up, then run both checks without the
@@ -3304,6 +3303,19 @@ the files, and use the same dump variables to diagnose a differing operation and
 KE_WIDE_RATIONALS_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~WideRationalTests'
 ctest --test-dir "$build" -R '^worlddata\.MapWideNumbers$'
 ```
+
+**Surface patch payloads**
+
+The private map patch codec reads one bounded JSON payload against an expected patch key.
+It checks the 1 MiB input cap and the 16-container depth limit before building a JSON tree.
+The decoded patch owns packed heights, cells and presence words and shares one copy of each metadata string.
+The patch writer preserves the managed field order, stable UTF-16 ordinal record ordering and little-endian arrays.
+Both the patch digest and one-record envelope digest use the managed `kemap/surface-patch/1` domain.
+
+Decoder arena allocations have a limit of 128 times the input bytes plus 8 KiB. The JSON tree
+and Base64 scratch are temporary. Managed malformed-JSON coordinates are absent from native refusals
+because the shared JSON reader reports a parse result without coordinates.
+
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded

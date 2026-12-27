@@ -145,8 +145,7 @@ digest256 region_digest(const version& snapshot, region_coord coord) {
 
 const catalog_block* catalog(const version& snapshot) {
     const auto* state = admission_of(snapshot);
-    if (!state || state->family != family::tiles ||
-        (state->from_files && state->selection != KHAOZ_TILES_COMPLETE))
+    if (!state || state->family != family::tiles || (state->from_files && state->selection != KHAOZ_TILES_COMPLETE))
         return nullptr;
     return dynamic_cast<const catalog_block*>(snapshot.find(tile_key(catalog_kind)));
 }

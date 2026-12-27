@@ -1367,8 +1367,9 @@ jobs:
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-faults.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-faults.trx" \
             --suite managed-gpu-render-faults --fault-part "$FAULT_PART"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - name: 'Keep test results: vulkan-render-faults-${{ matrix.part }}'
         if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: vulkan-render-faults-${{ matrix.part }}
           path: ${{ runner.temp }}/gpu-results/render-faults.trx

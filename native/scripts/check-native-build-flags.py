@@ -32,7 +32,8 @@ DOMAINS = {
         }),
     ),
     "worlddata": DomainTargets(
-        frozenset({"khaoz_native_worlddata_objects.dir", CORE_MATH, "khaoz_yyjson.dir"}),
+        frozenset({"khaoz_native_worlddata_objects.dir", CORE_MATH, "khaoz_yyjson.dir",
+                   "khaoz_native_json_objects.dir"}),
         frozenset({
             "khaoz_native_worlddata_tests.dir",
             TERRAIN_CHUNK_TESTS,

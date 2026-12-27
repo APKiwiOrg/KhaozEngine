@@ -41,7 +41,8 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
                 "arguments": ["clang++", "-ffp-contract=off", "-c", "worlddata.cpp"],
             }
             for target in ("khaoz_native_worlddata_objects", "khaoz_core_math",
-                           "khaoz_yyjson", "khaoz_native_worlddata_tests", "khaoz_native_tiles_allocation_tests",
+                           "khaoz_yyjson", "khaoz_native_json_objects", "khaoz_native_worlddata_tests",
+                           "khaoz_native_tiles_allocation_tests",
                            "khaoz_native_tiles_catalog_failure_tests")
         ]
         audit = AUDIT["audit_release_fp"]
@@ -92,14 +93,19 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
             "output": "CMakeFiles/khaoz_yyjson.dir/yyjson.c.obj",
             "command": "cl.exe /MT /fp:precise /c yyjson.c",
         }
+        reader = {
+            "file": "json_reader.cpp",
+            "output": "CMakeFiles/khaoz_native_json_objects.dir/json_reader.cpp.obj",
+            "command": "cl.exe /MT /fp:precise /c json_reader.cpp",
+        }
         audit = AUDIT["audit_release_fp"]
-        audit("win-x64", [store, yyjson, core_math], ("worlddata",))
+        audit("win-x64", [store, yyjson, reader, core_math], ("worlddata",))
         with self.assertRaises(ValueError):
-            audit("win-x64", [store, yyjson], ("worlddata",))
+            audit("win-x64", [store, yyjson, reader], ("worlddata",))
         for option in ("/clang:-ffp-contract=fast", "/clang:-ffast-math"):
             with self.subTest(option=option), self.assertRaises(ValueError):
                 changed = dict(core_math, command=f"{core_math['command']} {option}")
-                audit("win-x64", [store, yyjson, changed], ("worlddata",))
+                audit("win-x64", [store, yyjson, reader, changed], ("worlddata",))
 
     def test_accepts_precise_and_strict_modes_and_excludes_fixture_from_jolt_define(self):
         AUDIT["audit_release_fp"]("win-x64", windows_entries(("/fp:strict",)))

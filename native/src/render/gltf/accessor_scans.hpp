@@ -21,7 +21,7 @@ struct accessor_facts {
     std::optional<std::uint32_t> bad_sign;         // a fourth component that is neither 1 nor -1
     std::optional<std::uint32_t> negative;         // a component below zero
     std::optional<std::uint32_t> bad_weights;      // a VEC4 of the base data, which is what the loader of today sums
-    std::optional<std::uint32_t> bad_matrix;       // a MAT4 that is not affine and invertible
+    std::optional<std::uint32_t> bad_matrix;       // a MAT4 of the base data that is not affine and invertible
     std::optional<std::uint32_t> restart;          // an integer scalar equal to the largest value of its type
     std::optional<std::uint32_t> outside_declared; // of the base data, against min and max
     float largest = 0;                             // over every component

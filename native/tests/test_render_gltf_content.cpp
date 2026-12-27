@@ -1,5 +1,7 @@
+#include "common/matrix_inverse.hpp"
 #include "gltf_test_tables.hpp"
 #include "render/gltf/geometry_budget.hpp"
+#include "render/gltf/skinned_geometry.hpp"
 
 #include <doctest/doctest.h>
 
@@ -44,6 +46,11 @@ constexpr refusal of_node(std::uint32_t index, refusal_reason reason, std::uint6
 
 void add_second_weights(skinned_triangle& d, const std::vector<float>& weights) {
     d.primitive().attributes.push_back({attribute_semantic::weights_1, d.floats(element_type::vec4, weights)});
+}
+
+// A sparse part on the two bind matrices, one matrix of sixteen values for each key.
+void lay_over_binds(skinned_triangle& d, const std::vector<std::uint16_t>& keys, const std::vector<float>& values) {
+    d.row(d.binds).sparse = sparse_row{keys.size(), d.values(keys), 0, component_type::u16, d.values(values), 0};
 }
 
 void index_in(skinned_triangle& d, view_target target, std::uint64_t stride = 0) {
@@ -277,6 +284,36 @@ TEST_SUITE("RenderGltfContent") {
     TEST_CASE("EveryNodeSkinAndSamplerRuleRefusesWithItsOwnReason") {
         expect(node_rules);
         expect(rig_rules);
+    }
+
+    TEST_CASE("InverseBindsAreJudgedOnTheDataThatIsHandedOut") {
+        constexpr refusal first_matrix{refusal_reason::inverse_bind_matrix, gltf_table::skins, 0, 0, 0};
+        {
+            INFO("a sparse part without base data");
+            skinned_triangle document;
+            lay_over_binds(document, {0, 1}, skinned_triangle::two_identities());
+            document.row(document.binds).view.reset();
+            CHECK_REFUSAL(document.refused(), first_matrix);
+        }
+        {
+            INFO("a sparse part over base data that is not a number");
+            skinned_triangle document;
+            document.put(document.binds, 0, not_a_number);
+            lay_over_binds(document, {0, 1}, skinned_triangle::two_identities());
+            CHECK_REFUSAL(document.refused(), first_matrix);
+        }
+        {
+            INFO("a zero matrix laid over good base data");
+            skinned_triangle document;
+            lay_over_binds(document, {1}, std::vector<float>(16));
+            const auto refused = document.refused();
+            CHECK_FALSE(refused);
+            if (!refused) {
+                work_count work;
+                const auto rig = load_skinned(document.load(), {true, false}, work).rig;
+                CHECK(rig.inverse_binds == std::vector<matrix_values>{identity, identity});
+            }
+        }
     }
 
     TEST_CASE("ValuesInsideEveryToleranceAreAccepted") {

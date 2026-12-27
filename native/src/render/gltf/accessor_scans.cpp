@@ -84,10 +84,17 @@ void judge_element(const checked_accessor& accessor, const raw_element& raw, std
         note(facts.not_unit, !unit_length(value), element);
     if (accessor.element == element_type::vec4)
         note(facts.bad_sign, value[3] != 1 && value[3] != -1, element);
-    if (accessor.element == element_type::mat4)
-        note(facts.bad_matrix, !affine(value) || !invertible(value), element);
     if (accessor.element == element_type::scalar && accessor.component != component_type::f32)
         note(facts.restart, raw[0] == static_cast<double>(restart_value(accessor.component)), element);
+}
+
+// The matrix that is handed out is the base data alone, zeros without a view, so the rule judges that one.
+void judge_matrix(const checked_accessor& accessor, const raw_element& raw, std::uint32_t element,
+                  accessor_facts& facts) {
+    std::array<float, 16> value{};
+    for (std::uint32_t c = 0; c < value.size(); ++c)
+        value[c] = decode(raw[c], accessor.component, accessor.normalized);
+    note(facts.bad_matrix, !affine(value) || !invertible(value), element);
 }
 
 // min and max, and the weights, look at the base data alone, as the loader of today does.
@@ -128,6 +135,8 @@ const accessor_facts& accessor_scans::facts(accessor_index accessor) {
             load_element(shape.base, std::uint64_t{element} * shape.stride, shape, raw);
             judge_base(shape, rows_[accessor.get()], raw, element, facts);
         }
+        if (shape.element == element_type::mat4)
+            judge_matrix(shape, raw, element, facts);
         if (shape.sparse && changed[element] != not_replaced)
             load_element(shape.sparse->values, std::uint64_t{changed[element]} * shape.element_bytes, shape, raw);
         judge_element(shape, raw, element, facts);

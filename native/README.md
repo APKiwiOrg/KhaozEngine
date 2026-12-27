@@ -2341,12 +2341,13 @@ Skinned vertices retain their local positions and authored normals. Missing norm
 weights are divided by their sum unless it is below 1e-8, when all four are zero. Tangents accumulate in triangle
 order. An authored tangent takes precedence, and tangent calculation never changes the stored normal.
 
-All skinned parts share one skeleton and one pair of inverse-bind and rest-world matrix arrays in joint order.
-Missing inverse binds use identity. Supplied matrices keep their stored fourth column. Only the joint nodes ask
-for a world matrix. `load_attachment_skeleton` builds the first skin's skeleton without decoding geometry or
-applying the draw joint cap. The joint set includes every ancestor and follows the managed depth sort, including
-its ordering of ties. Rest poses decompose the local matrix. A decomposition failure retains the translation and
-uses identity rotation and unit scale.
+All skinned parts share one skeleton and one pair of inverse-bind and rest-world matrix arrays in joint order. Missing
+inverse binds use identity. Supplied matrices keep their stored fourth column. They are read, checked and handed out
+from their base data alone, as SharpGLTF does: a sparse part is ignored, and an accessor without a view is zeros,
+which the matrix rule refuses. Only the joint nodes ask for a world matrix. `load_attachment_skeleton` builds the
+first skin's skeleton without decoding geometry or applying the draw joint cap. The joint set includes every ancestor
+and follows the managed depth sort, including its ordering of ties. Rest poses decompose the local matrix. A
+decomposition failure retains the translation and uses identity rotation and unit scale.
 
 `read_animations` returns one clip per animation. Tracks use the file's logical node indices in first channel order.
 A later channel for the same node and property replaces the earlier one, while both contribute to the duration.

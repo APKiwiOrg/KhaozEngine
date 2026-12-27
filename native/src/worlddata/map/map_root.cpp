@@ -3,6 +3,7 @@
 #include "decoded_file.hpp"
 #include "embedded_patches.hpp"
 #include "foliage.hpp"
+#include "map_json.hpp"
 #include "member_check.hpp"
 #include "member_name.hpp"
 #include "root_digest.hpp"
@@ -72,11 +73,11 @@ bool manifest_only(std::string_view name) {
     return std::ranges::any_of(removed, [&](std::string_view entry) { return same_member_name(entry, name); });
 }
 
-void read_block(const root_block_slot& slot, const json_value& value, digest_source& source) {
+void read_block(const root_block_slot& slot, const json_value& value, std::string_view name, digest_source& source) {
     if (slot.read == nullptr)
         source.missing_block = true;
     else
-        source.blocks.emplace(slot.member, slot.read(value));
+        source.blocks.emplace(slot.member, slot.read(value, member_path("$", name)));
 }
 
 // Every value in the order of the file, which is the order in which C#'s serializer meets them.
@@ -87,7 +88,7 @@ void read_values(const json_value& root, bool manifest, value_reading& reading, 
         if (same_member_name(name, "surfacePatches") || (manifest && manifest_only(name)))
             return;
         if (const auto* const slot = slot_named(name)) {
-            read_block(*slot, value, source);
+            read_block(*slot, value, name, source);
             return;
         }
         for (const auto& member : members) {
@@ -135,8 +136,11 @@ struct root_reader {
         if (manifest) {
             index = read_manifest_index(root, document_fp);
             // C# reads the stored form of the foliage here, before the values of the document.
-            if (const auto foliage = member_named(root, "foliage"))
-                source.blocks.emplace("foliage", read_stored_foliage(*foliage));
+            root.for_each_member([&](const raw_text& raw, const json_value& value) {
+                const auto name = readable_text(raw);
+                if (same_member_name(name, "foliage"))
+                    source.blocks.emplace("foliage", read_stored_foliage(value, member_path("$", name)));
+            });
         } else {
             result->patches_ = read_embedded_patches(member_named(root, "surfacePatches"));
             source.patches = result->patches_;
@@ -146,7 +150,7 @@ struct root_reader {
         source.found = table_members(type_named("MapDocument"), root);
         for (const auto& slot : root_block_slots())
             if (!slot.absent.empty() && !source.blocks.contains(slot.member) && !member_named(root, slot.member))
-                read_block(slot, json_value::document(slot.absent), source);
+                read_block(slot, json_value::document(slot.absent), slot.member, source);
         source.surfaces = read_surfaces(root_value(source, "surfaces"));
         for (const auto& row : source.surfaces)
             if (row.surface)
@@ -177,8 +181,7 @@ struct root_reader {
         // MapTiledFile.GlobalsOnly clones the set for the native digest and refuses duplicate advertised chunks.
         result->native_digest_ = repeated_chunks && !source.missing_block ? root_digest(no_digest::value_unwritable)
                                                                           : native_digest_of(source, reading);
-        if (foliage != source.blocks.end())
-            result->foliage_ = std::move(foliage->second);
+        result->blocks_ = std::move(source.blocks);
         result->scheme_version_ = index.scheme_version;
         result->tiles_ = std::move(index.tiles);
         result->directory_ = std::move(index.directory);
@@ -186,7 +189,10 @@ struct root_reader {
     }
 };
 
-const foliage::block* map_root::foliage() const noexcept { return static_cast<const foliage::block*>(foliage_.get()); }
+const foliage::block* map_root::foliage() const noexcept {
+    const auto found = blocks_.find("foliage");
+    return found == blocks_.end() ? nullptr : static_cast<const foliage::block*>(found->second.get());
+}
 
 std::optional<json_value> map_root::member(std::string_view name) const {
     return member_named(json_value::document(text_), name);

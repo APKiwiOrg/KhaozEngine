@@ -4,6 +4,7 @@
 #include "normal_form.hpp"
 #include "refusal_error.hpp"
 
+#include <map>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -22,8 +23,10 @@ class root_block {
     virtual void write(form_writer& out) const = 0;
 };
 
-/// Reads one block, or refuses it through reject with C#'s reason and identifiers.
-using root_block_reader = std::unique_ptr<const root_block> (*)(const json_value& value);
+/// Reads one block with its submitted path in the root, or refuses it with C#'s reason and identifiers.
+using root_block_reader = std::unique_ptr<const root_block> (*)(const json_value& value, std::string_view path);
+
+using root_blocks = std::map<std::string_view, std::unique_ptr<const root_block>>;
 
 struct root_block_slot {
     std::string_view member;
@@ -35,6 +38,6 @@ struct root_block_slot {
 
 [[nodiscard]] std::span<const root_block_slot> root_block_slots() noexcept;
 
-[[nodiscard]] std::unique_ptr<const root_block> read_support_recipe(const json_value& value);
+[[nodiscard]] std::unique_ptr<const root_block> read_support_recipe(const json_value& value, std::string_view path);
 
 } // namespace khaoz::worlddata::map

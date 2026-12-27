@@ -106,6 +106,7 @@ class map_root {
     [[nodiscard]] std::int32_t scheme_version() const noexcept { return scheme_version_; }
     [[nodiscard]] bool unknown_feature() const noexcept { return unknown_feature_; }
     [[nodiscard]] const foliage::block* foliage() const noexcept;
+    [[nodiscard]] std::optional<std::int64_t> support_recipe() const noexcept;
     /// The place of a root member in the text, found as C# finds a property.
     [[nodiscard]] std::optional<json_value> member(std::string_view name) const;
     /// C#'s OfManifest.
@@ -117,6 +118,7 @@ class map_root {
     friend struct root_reader;
 
     std::string text_;
+    root_blocks blocks_;
     std::int32_t version_ = 0;
     std::optional<std::string> id_;
     std::optional<root_bounds> bounds_;
@@ -126,7 +128,6 @@ class map_root {
     std::vector<surface_patch> patches_;
     std::vector<directory_page_ref> directory_;
     std::vector<root_tile> tiles_;
-    std::unique_ptr<const root_block> foliage_;
     std::int32_t scheme_version_ = 0;
     bool unknown_feature_ = false;
     root_digest manifest_digest_ = no_digest::block_not_read;

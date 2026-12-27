@@ -42,13 +42,13 @@ std::string support_recipe(std::string_view value) {
     const khaoz::fp::FpScope document_fp;
     std::string output;
     form_writer writer(document_fp, output, member_order::written);
-    read_support_recipe(json_value::document(value))->write(writer);
+    read_support_recipe(json_value::document(value), "$.SupportRecipe")->write(writer);
     return output;
 }
 
 std::optional<refusal> support_recipe_refusal(std::string_view value) {
     try {
-        (void)read_support_recipe(json_value::document(value));
+        (void)read_support_recipe(json_value::document(value), "$.SupportRecipe");
     } catch (const refusal_error& error) {
         return error.detail;
     }
@@ -195,8 +195,13 @@ TEST_CASE("the support recipe block reads an enum as C# does") {
             continue;
         }
         CHECK(refused->reason == refusal_reason::schema_malformed);
-        CHECK(refused->field_path().view() == "$.supportRecipe");
+        CHECK(refused->field_path().view() == "$.SupportRecipe");
     }
+    constexpr auto text =
+        R"({"formatVersion":9,"id":"m","bounds":{"minX":0,"minZ":0,"maxX":64,"maxZ":64},"terrain":{},"SupportRecipe":2})";
+    const auto root = read_map_root(text);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(root));
+    CHECK(std::get<std::shared_ptr<const map_root>>(root)->support_recipe() == 2);
 }
 
 TEST_CASE("every hand-written root has C#'s answer") {

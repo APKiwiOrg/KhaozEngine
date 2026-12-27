@@ -210,7 +210,7 @@ class block final : public root_block {
 
 } // namespace foliage
 
-[[nodiscard]] std::unique_ptr<const root_block> read_foliage(const json_value& value);
-[[nodiscard]] std::unique_ptr<const root_block> read_stored_foliage(const json_value& value);
+[[nodiscard]] std::unique_ptr<const root_block> read_foliage(const json_value& value, std::string_view);
+[[nodiscard]] std::unique_ptr<const root_block> read_stored_foliage(const json_value& value, std::string_view);
 
 } // namespace khaoz::worlddata::map

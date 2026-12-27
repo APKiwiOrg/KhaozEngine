@@ -3352,10 +3352,11 @@ A block of `map.json` with a C# converter of its own is read through
 [json_value](src/worlddata/map/json_value.hpp), which is the shared token reader just before the
 value, so no tree of the file is built. The text behind it is already checked for syntax, depth,
 UTF-8 and member names that differ only in case, and it outlives the block, so a block may keep
-views into it.
+views into it. The reader also gets the path of the value using the submitted member name.
+The root retains the decoded blocks after computing both digests.
 
-- A reader refuses through `reject` with C#'s reason and identifiers. When
-  C# reports no field path of its own, the path is `$.` and the member's name.
+- A reader refuses through `reject` with C#'s reason and identifiers, including a field path
+  only where the C# document reader reports one.
 - C# converters compare member names exactly, after their escapes are read.
 - A JSON null reaches a reader only where the schema allows it, which is `foliage`.
 - `write` gives the members to [form_writer](src/worlddata/map/normal_form.hpp) in C#'s written

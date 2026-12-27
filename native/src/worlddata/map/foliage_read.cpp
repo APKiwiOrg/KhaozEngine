@@ -143,8 +143,8 @@ std::unique_ptr<const block> read(const json_value& value, bool stored, std::siz
 
 namespace khaoz::worlddata::map {
 
-std::unique_ptr<const root_block> read_foliage(const json_value& value) { return foliage::read(value, false); }
+std::unique_ptr<const root_block> read_foliage(const json_value& value, std::string_view) { return foliage::read(value, false); }
 
-std::unique_ptr<const root_block> read_stored_foliage(const json_value& value) { return foliage::read(value, true); }
+std::unique_ptr<const root_block> read_stored_foliage(const json_value& value, std::string_view) { return foliage::read(value, true); }
 
 } // namespace khaoz::worlddata::map

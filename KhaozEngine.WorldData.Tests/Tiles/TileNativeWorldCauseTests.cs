@@ -16,6 +16,63 @@ public sealed class TileNativeWorldCauseTests
     private static readonly RegionCoord Home = default, Other = new(1, 0), Last = new(2, 0);
 
     [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAbandonedPrepareRetriesTheCurrentCatalogAndKnownRegionEdits(bool deleteKnown)
+    {
+        using var files = new TileFormatParityTests.ManifestFile([]);
+        var source = Open(files.Directory);
+        var doc = source.Document;
+        Assert.NotNull(source.EnsureLoaded(Home));
+        Assert.NotNull(source.EnsureLoaded(Last));
+        var firstCatalogs = TileProductFixture.Catalogs();
+        var nextCatalogs = TileProductFixture.Catalogs();
+        nextCatalogs.Material(9)!.Name = "changed soil";
+        var world = TileNativeWorld.Of(doc);
+        try
+        {
+            var shown = world.Publish(firstCatalogs);
+            using var original = shown.Hold();
+            doc.SetUnderlay(0, 0, 0, 4);
+            if (deleteKnown) Assert.True(doc.DeleteRegion(Other));
+            world.FailAfterPrepareForTests();
+            Assert.Throws<InvalidOperationException>(() => world.Ask(firstCatalogs));
+            Assert.Same(shown, world.Shown);
+
+            doc.SetUnderlay(0, 0, 0, 5);
+            var version = world.Ask(deleteKnown ? firstCatalogs : nextCatalogs);
+            using var after = version.Hold();
+            Assert.Equal(shown.Lineage, version.Lineage);
+            Assert.Equal(deleteKnown, shown.Binding == version.Binding);
+            Assert.Equal("soil", Catalog(in original).Materials.Single(row => row.Key == 9).Value.Name);
+            Assert.Equal(deleteKnown ? "soil" : "changed soil", Catalog(in after).Materials.Single(row => row.Key == 9).Value.Name);
+            Assert.Null(Region(in original, Home).Region.Plane(0).Underlay);
+            Assert.Equal(5, Region(in after, Home).Region.Plane(0).Underlay![0]);
+
+            var changes = Changes(in original, in after);
+            Assert.DoesNotContain(changes, row => row.key.kind == Order);
+            var (manifest, flags) = Manifest(in after);
+            Assert.Equal(new[] { Home, Last }, manifest.Regions.Where((_, i) => flags[i] == 1).Select(row => new RegionCoord(row.Rx, row.Rz)));
+            var (earlier, earlierFlags) = Manifest(in original);
+            Assert.Equal(0, earlierFlags[0]);
+            string hash = Assert.IsType<string>(earlier.Regions[0].Hash);
+            Assert.Contains(earlier.Markers, row => row.Name == "dock");
+            if (deleteKnown)
+            {
+                AssertChange(changes, Source, Other, KHAOZ_WORLDSTORE_REMOVED, KHAOZ_WORLDSTORE_EDIT);
+                Assert.DoesNotContain(manifest.Regions, row => row.Rx == Other.Rx && row.Rz == Other.Rz);
+                Assert.DoesNotContain(manifest.Markers, row => row.Name == "dock");
+            }
+            else
+            {
+                Assert.Equal(hash, Assert.Single(manifest.Regions, row => row.Rx == Other.Rx && row.Rz == Other.Rz).Hash);
+                Assert.Contains(manifest.Markers, row => row.Name == "dock");
+            }
+        }
+        finally { world.End(); }
+    }
+
+    [NativeTheory]
     [InlineData("unread")]
     [InlineData("hidden")]
     [InlineData("shown")]

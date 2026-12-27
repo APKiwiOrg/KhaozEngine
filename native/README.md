@@ -3399,7 +3399,9 @@ region count.
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
-commas allowed and a maximum depth of 64. Only whitespace can separate a property name from its
+commas allowed and a maximum depth of 64. A caller can change this with the options `strict`, which
+refuses comments and trailing commas and is off by default, and `max_depth`, which is 64 by default
+and cannot go higher. Only whitespace can separate a property name from its
 colon. A raw U+2028 or U+2029 in a single-line comment is invalid. Both are allowed in strings
 and block comments. Nodes and their text views borrow the document during the read callback.
 Number nodes preserve their original tokens. Within that callback, fast_float rounds complete

@@ -195,8 +195,7 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
-        /// <summary>A probe that copied the same grid again would report the same counts, so only the managed
-        /// renderer's own counter shows that one request costs one readback.</summary>
+        /// <summary>Checks the managed readback count because duplicate copies leave the published counts unchanged.</summary>
         [GpuTheory]
         [InlineData(TemporalHistoryDetail.Display)]
         [InlineData(TemporalHistoryDetail.Fine)]
@@ -212,6 +211,10 @@ namespace KhaozEngine.Tests.Gpu
 
             fx.Frames(9, jump.Draw);
             Assert.Equal(1, fx.Scene.TemporalCountReadbacksForTests);
+
+            fx.Scene.RequestTemporalCounts();
+            fx.Frames(2, jump.Draw);
+            Assert.Equal(2, fx.Scene.TemporalCountReadbacksForTests);
         }
 
         /// <summary>The display pixels the probe program samples: 4 by 4 per cell of the 32 by 18 grid, each at

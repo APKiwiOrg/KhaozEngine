@@ -30,6 +30,7 @@ class membership_prepared_view {
   public:
     [[nodiscard]] static std::variant<membership_prepared_view, membership_prepare_failure>
     build(const map_effective_view& view, membership_prepare_limits limits = {}, bool scene_complete = true);
+    static void build(const map_effective_view&&, membership_prepare_limits = {}, bool = true) = delete;
 
     [[nodiscard]] const map_effective_view& source() const noexcept { return *source_; }
     [[nodiscard]] map_effective_view indexed_view() const noexcept { return records_.bind(*source_); }

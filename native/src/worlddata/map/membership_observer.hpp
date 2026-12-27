@@ -23,6 +23,7 @@ struct membership_observation {
 class membership_observer {
   public:
     explicit membership_observer(const membership_prepared_view& scene);
+    explicit membership_observer(const membership_prepared_view&&) = delete;
 
     [[nodiscard]] membership_observation query(const map_effective_view& view, membership_frame_point point);
     void query(const map_effective_view& view, std::span<const membership_frame_point> points,

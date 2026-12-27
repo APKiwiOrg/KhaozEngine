@@ -4,6 +4,8 @@
 
 #include "map_ground_trace.hpp"
 #include "worlddata/map/ground_query.hpp"
+#include "worlddata/map/membership_cold_input.hpp"
+#include "worlddata/map/membership_observer.hpp"
 
 #include <doctest/doctest.h>
 
@@ -14,6 +16,7 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -133,6 +136,18 @@ void record_trace(int seed, std::string_view fault, const auto& emit) {
                  std::string(scene.spaces()[prism.parent].record->id) + ":" + format(prism.lower) + ":" +
                  format(prism.upper) + ":" + bit(prism.contains(scope, point)));
 }
+
+// What keeps a view takes none that ends with the call.
+template <typename View>
+concept prepares_from = requires { map::membership_prepared_view::build(std::declval<View>()); };
+static_assert(prepares_from<const map::map_effective_view&> && !prepares_from<map::map_effective_view>);
+static_assert(!std::is_constructible_v<map::membership_cold_view, map::map_effective_view>);
+static_assert(!std::is_constructible_v<map::membership_observer, map::membership_prepared_view>);
+template <typename View>
+concept context_from = requires(std::span<const map::membership_bound_request> requests) {
+    map::membership_bound_context::prepare(std::declval<View>(), requests, map::membership_context_limits{});
+};
+static_assert(context_from<const map::map_effective_view&> && !context_from<map::map_effective_view>);
 
 } // namespace
 

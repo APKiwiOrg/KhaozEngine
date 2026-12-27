@@ -15,6 +15,7 @@ namespace khaoz::worlddata::map {
 class membership_cold_view {
   public:
     explicit membership_cold_view(const map_effective_view& view);
+    explicit membership_cold_view(const map_effective_view&&) = delete;
     membership_cold_view(const membership_cold_view&) = delete;
     membership_cold_view& operator=(const membership_cold_view&) = delete;
 

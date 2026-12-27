@@ -38,6 +38,8 @@ class membership_bound_context {
     [[nodiscard]] static std::variant<membership_bound_context, membership_cold_failure>
     prepare(const map_effective_view& view, std::span<const membership_bound_request> requests,
             membership_context_limits limits, membership_patch_validation validated = {});
+    static void prepare(const map_effective_view&&, std::span<const membership_bound_request>, membership_context_limits,
+                        membership_patch_validation = {}) = delete;
 
     [[nodiscard]] const map_effective_view& view() const noexcept { return *view_; }
     [[nodiscard]] const validated_ground* validated(std::size_t read) const noexcept;

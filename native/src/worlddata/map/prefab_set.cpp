@@ -215,9 +215,9 @@ void prefab_set_block::check_copy_size(std::int64_t limit) const {
 void prefab_set_block::write(form_writer& out) const {
     try {
         if (out.order() == member_order::ordinal) {
+            check_copy_size(prefab_wire::max_prefab_payload_bytes);
             if (prefab_wire::needs_clone(data()))
                 return prefab_wire::write_clone(out, data());
-            check_copy_size(prefab_wire::max_prefab_payload_bytes);
         }
         prefab_wire::write_dto(out, data());
     } catch (const refusal_error& error) {

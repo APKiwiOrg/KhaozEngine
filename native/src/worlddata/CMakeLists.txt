@@ -652,7 +652,7 @@ if(BUILD_TESTING)
         --test-suite=json_allocations)
     khaoz_add_doctest(worlddata.MapRootAllocations 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_root_allocations)
-    khaoz_add_doctest(worlddata.MapPrefabAllocations 4 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapPrefabAllocations 5 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_prefab_allocations)
     khaoz_add_doctest(worlddata.MapWaterAllocations 1 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_water_allocations)

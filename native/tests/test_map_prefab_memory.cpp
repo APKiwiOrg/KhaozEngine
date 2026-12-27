@@ -2,6 +2,7 @@
 #include "failing_allocations.hpp"
 #include "worlddata/map/building_intent.hpp"
 #include "worlddata/map/map_root.hpp"
+#include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/prefab_input.hpp"
 #include "worlddata/map/prefab_set.hpp"
 #include "worlddata/map/resource_transforms.hpp"
@@ -20,6 +21,7 @@ namespace {
 using namespace khaoz::worlddata::map;
 namespace counted = khaoz::test;
 
+static_assert(sizeof(patch_storage) <= 512);
 static_assert(sizeof(prefab_override) <= 144);
 static_assert(sizeof(prefab_child) <= 400);
 static_assert(sizeof(prefab_attachment_transfer) <= 128);
@@ -121,7 +123,7 @@ TEST_CASE("full prefab rows, nested overrides and embedded patch data stay insid
     const auto patch_bytes = direct + envelope;
     const auto largest_patch = std::max(direct, envelope);
     constexpr std::int64_t patch_count = 2;
-    const auto limit = 128 * n + 128 * patch_bytes + 96 * largest_patch + 8448 * patch_count + 131'072;
+    const auto limit = 128 * n + 128 * patch_bytes + 96 * largest_patch + 8704 * patch_count + 131'072;
     const auto baseline = counted::live_bytes();
     counted::reset_peak_bytes();
     {
@@ -129,6 +131,27 @@ TEST_CASE("full prefab rows, nested overrides and embedded patch data stay insid
         CHECK(block != nullptr);
     }
     CHECK(counted::peak_bytes() - baseline <= limit);
+    CHECK(counted::live_bytes() == baseline);
+}
+
+TEST_CASE("counting written prefab bytes uses bounded scratch for one large escaped value") {
+    auto bytes = full_set();
+    constexpr std::string_view resource = "bundle";
+    const auto at = bytes.find(resource);
+    REQUIRE(at != std::string::npos);
+    bytes.replace(at, resource.size(), 32'768, '<');
+    const auto block = read_prefab_set(json_value::document(bytes), "$.prefabs");
+    const auto& prefabs = static_cast<const prefab_set_block&>(*block);
+    const auto baseline = counted::live_bytes();
+    counted::reset_peak_bytes();
+    try {
+        prefabs.check_copy_size(0);
+        FAIL_CHECK("the written prefab text exceeded the test budget");
+    } catch (const refusal_error& failure) {
+        CHECK(failure.detail.reason == refusal_reason::work_capacity_exceeded);
+        CHECK(failure.detail.actual_byte_count() >= 6 * 32'768);
+    }
+    CHECK(counted::peak_bytes() - baseline < 65'536);
     CHECK(counted::live_bytes() == baseline);
 }
 

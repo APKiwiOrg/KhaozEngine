@@ -46,6 +46,12 @@ void form_writer::begin_value() {
 }
 
 void form_writer::quoted(std::string_view utf8) {
+    if (byte_count_ != nullptr) {
+        flush();
+        *byte_count_ += 2 + escaped_text_size(utf8, output_);
+        output_.clear();
+        return;
+    }
     output_.push_back('"');
     json::append_escaped(output_, utf8);
     output_.push_back('"');

@@ -64,14 +64,8 @@ bool json_value::has_readable_text() const {
     return true;
 }
 
-namespace {
-
-std::int64_t quoted_size(const json::token_reader& reader, std::string& scratch) {
-    if (reader.fault() != json::text_fault::none)
-        reject(refusal(refusal_reason::schema_malformed));
-    const auto decoded = reader.escaped() ? json::unescaped(reader.text()) : std::string{};
-    auto text = reader.escaped() ? std::string_view(decoded) : reader.text();
-    std::int64_t size = 2;
+std::size_t escaped_text_size(std::string_view text, std::string& scratch) {
+    std::size_t size = 0;
     while (!text.empty()) {
         constexpr std::size_t chunk_size = 1024;
         auto count = std::min(text.size(), chunk_size);
@@ -79,10 +73,20 @@ std::int64_t quoted_size(const json::token_reader& reader, std::string& scratch)
             ++count;
         scratch.clear();
         json::append_escaped(scratch, text.substr(0, count));
-        size += static_cast<std::int64_t>(scratch.size());
+        size += scratch.size();
         text.remove_prefix(count);
     }
     return size;
+}
+
+namespace {
+
+std::int64_t quoted_size(const json::token_reader& reader, std::string& scratch) {
+    if (reader.fault() != json::text_fault::none)
+        reject(refusal(refusal_reason::schema_malformed));
+    const auto decoded = reader.escaped() ? json::unescaped(reader.text()) : std::string{};
+    const auto text = reader.escaped() ? std::string_view(decoded) : reader.text();
+    return 2 + static_cast<std::int64_t>(escaped_text_size(text, scratch));
 }
 
 } // namespace

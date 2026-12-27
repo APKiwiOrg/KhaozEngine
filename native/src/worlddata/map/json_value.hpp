@@ -22,6 +22,9 @@ struct raw_text {
     [[nodiscard]] std::optional<std::string> decoded() const;
 };
 
+/// Counts default encoder bytes using one bounded scratch buffer.
+[[nodiscard]] std::size_t escaped_text_size(std::string_view text, std::string& scratch);
+
 class json_children;
 
 /// One value of a text that is already checked, held as the shared reader just before it.

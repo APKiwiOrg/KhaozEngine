@@ -15,7 +15,7 @@
 #define KHAOZ_TEST_ADDRESS_SANITIZER
 #endif
 #endif
-#ifdef KHAOZ_TEST_ADDRESS_SANITIZER
+#if defined(KHAOZ_TEST_ADDRESS_SANITIZER) && __has_include(<sanitizer/asan_interface.h>)
 #include <sanitizer/asan_interface.h>
 #else
 #define ASAN_POISON_MEMORY_REGION(address, size) static_cast<void>(0)

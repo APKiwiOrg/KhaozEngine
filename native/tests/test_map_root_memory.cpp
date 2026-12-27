@@ -25,7 +25,11 @@
 #endif
 #endif
 #ifdef KHAOZ_TEST_ADDRESS_SANITIZER
+#if __has_include(<sanitizer/asan_interface.h>)
 #include <sanitizer/asan_interface.h>
+#else
+extern "C" int __asan_address_is_poisoned(const volatile void* address);
+#endif
 #endif
 
 // Clang's Linux standard library headers omit the sized overload unless the compiler uses it for delete expressions.
@@ -172,8 +176,6 @@ TEST_CASE("counted bytes are those asked for") {
     const auto held = test::live_bytes() - live;
 #ifdef KHAOZ_TEST_ADDRESS_SANITIZER
     const bool guarded = __asan_address_is_poisoned(static_cast<const std::byte*>(block) - 1) != 0;
-#else
-    constexpr bool guarded = true;
 #endif
     ::operator delete(block);
     const auto after = test::live_bytes() - live;
@@ -181,7 +183,9 @@ TEST_CASE("counted bytes are those asked for") {
     CHECK(held == asked);
     CHECK(after == 0);
     CHECK(peak == asked);
+#ifdef KHAOZ_TEST_ADDRESS_SANITIZER
     CHECK(guarded);
+#endif
 
     // The forms with nothrow and with a size share the header. An aligned block has its own pair and never meets it.
     void* const quiet = ::operator new(asked, std::nothrow);

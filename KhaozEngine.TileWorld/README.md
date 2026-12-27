@@ -378,8 +378,9 @@ their versions readable through an abandon, a later publication or an owner clos
   (creating it blind would let the next save overwrite authored terrain), so load that one through
   `TileWorldSource` first. Both carry `TileWorldException.Region`, and `RequireRegion` also carries the
   requested planar `TileX` and `TileZ`.
-  `Regions` enumerates loaded regions in arrival order. A restored or reloaded region arrives last. Removing
-  a region during a walk skips no remaining region. Adding one ends that walk with `InvalidOperationException`.
+  `Regions` is a read-only view in arrival order. Use the document's methods to change membership.
+  A restored or reloaded region arrives last. Removing a region during a walk preserves the relative order
+  of the remaining regions and skips none. Adding one ends that walk with `InvalidOperationException`.
 - Tiles: `Get`/`Set` pairs for `Underlay`, `Overlay`, `OverlayShape`, `OverlayRotation` and `Settings`, where
   `TileSettings` is `Blocked`, `Indoors`, `Bridge`, `NoDraw`, `FeatherOverlay` and `TileOverlayShape` is `Full`, `DiagonalHalf`,
   `CornerQuarter`, `CornerThreeQuarter`. Reads outside a loaded region answer the default, writes require it.
@@ -415,9 +416,12 @@ a null height layer derives heights from plane 0, so a trim keeps authored all-z
 `TileRegion.Objects` and `TileRegion.Markers` are ordered `TileList<T>` collections. Each object or marker occupies
 one slot at a time. Remove it before moving it to a different list, or use `Copy()` for a free instance with the
 same values and independent tags. Copies keep the object id or marker name. Give them distinct identifiers
-when using document APIs that require uniqueness. Lists reject null entries. They also refuse to be changed by the
-code that `RemoveAll`, `Sort` and `AddRange` run, while `Find`, `FindIndex` and `Exists` allow it. Updating an
-item's fields during a walk leaves that walk open.
+when using document APIs that require uniqueness. The region's object and marker lists reject null entries.
+Editing a `TileList<T>` from its own `RemoveAll` predicate, `Sort` comparer or `AddRange` source throws
+`InvalidOperationException`. Make those edits outside the callback. `AddRange` reads all items before inserting
+any, so a range source that throws adds nothing. Replace `RemoveRange` with indexed removals and `ForEach`
+with `foreach`. LINQ's `ToList()` copies the container and retains the same items. Updating an item's fields
+during a walk leaves that walk open. `Find`, `FindIndex` and `Exists` allow callback mutations.
 
 The `Tags` property takes a free `TileList<string>` as its own. Assigning an already placed list, a `List<string>`
 or an array copies its items. Mutate the property to edit the placed tags. A replaced tag list stays readable and
@@ -564,6 +568,9 @@ at the door. `OfWorld` is unchanged, so moving a gate to the composed digest is 
 `TileWorldException` retains its exact type and both message-only constructors. Use `Reason` and the
 identifiers below to distinguish region residency, content, world-file, manifest-region, object, marker, dense-layer,
 embedded-schema, validation, prefab, catalog, steep-companion, clearance and foliage refusals.
+Placing a plane, layer, object or marker that already has a place throws `TileWorldException`, with
+the corresponding `AlreadyPlaced` reason below. Internally attaching a region that already belongs to a world
+throws `InvalidOperationException`.
 Messages remain developer prose. `Reason` is nullable only for a message-only instance built outside the
 engine. Its reason-taking constructors also accept an original cause through `InnerException`.
 `TileWorldRefusalConstructorFenceTests` guards engine callers against both message-only constructors.
@@ -752,7 +759,8 @@ AntiTiling, Kind, TilesPerMetre, Steep }` (`Ground` or `Water`, id 0 reserved fo
 `TileCollisionKind` one of `None`, `Solid`, `Wall`, `WallCorner`, `Diagonal`. `TileFootprint.Rotated` and
 `TileFootprint.Of` give the rotated footprint size and the world rect an instance covers.
 
-`Materials` and `Archetypes` are read-only views of catalog membership. Their entries remain editable.
+`Materials` and `Archetypes` are read-only views of catalog membership. Use catalog loaders or `Merge` to
+populate membership, and edit an entry through its properties.
 Each catalog entry setter and each change to an archetype list advances the process-wide catalog write count
 after storing the new value. Readers can check the count before comparing a catalog with a captured image.
 `Tags`, `WalkSurfaces` and `CollisionBoxes` are nullable `TileList<T>` values. Assigning a `List<T>`, an array

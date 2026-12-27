@@ -36,9 +36,10 @@ class form_writer {
     void boolean(bool value) { literal(value ? "true" : "false"); }
     void null() { literal("null"); }
     void integer(std::int64_t value);
-    /// Only a finite number, C# cannot write another.
     void number(float value);
     void number(double value);
+    /// False once a number was written that C# cannot write, so the text has no digest.
+    [[nodiscard]] bool finite() const noexcept { return finite_; }
     /// A number as the file has it.
     void number_text(std::string_view text) { literal(text); }
     /// A checked value as JsonElement.WriteTo copies it.
@@ -46,6 +47,7 @@ class form_writer {
 
   private:
     void begin_value();
+    void mark_unwritable();
     void quoted(std::string_view utf8);
     void literal(std::string_view text) {
         begin_value();
@@ -58,6 +60,7 @@ class form_writer {
     std::string& output_;
     member_order order_;
     std::vector<place> places_;
+    bool finite_ = true;
 };
 
 } // namespace khaoz::worlddata::map

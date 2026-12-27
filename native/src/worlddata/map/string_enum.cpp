@@ -1,5 +1,6 @@
 #include "string_enum.hpp"
 
+#include "member_name.hpp"
 #include "surface_pages.hpp"
 
 #include <algorithm>
@@ -36,13 +37,6 @@ std::string_view trim_end(std::string_view text) {
     return text;
 }
 
-bool same_name(std::string_view left, std::string_view right) noexcept {
-    const auto lower = [](char value) {
-        return value >= 'A' && value <= 'Z' ? static_cast<char>(value + ('a' - 'A')) : value;
-    };
-    return std::ranges::equal(left, right, {}, lower, lower);
-}
-
 std::optional<std::int64_t> whole_number(std::string_view text) noexcept {
     if (text.starts_with('+')) {
         text.remove_prefix(1);
@@ -69,8 +63,8 @@ std::optional<std::int64_t> read_names(std::string_view rest, const enum_type& t
         const auto comma = rest.find(',');
         const auto next = comma == std::string_view::npos ? rest : trim_end(rest.substr(0, comma));
         rest = comma == std::string_view::npos ? std::string_view() : trim_start(rest.substr(comma + 1));
-        const auto found =
-            std::ranges::find_if(type.names, [&](const enum_name& entry) { return same_name(entry.name, next); });
+        const auto found = std::ranges::find_if(
+            type.names, [&](const enum_name& entry) { return same_member_name(entry.name, next); });
         if (found == type.names.end())
             return std::nullopt;
         combined |= static_cast<std::uint64_t>(found->value);

@@ -42,11 +42,25 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/exact_geometry.cpp
     map/exact_interval.cpp
     map/exact_value.cpp
+    map/choice_values.cpp
+    map/decoded_file.cpp
+    map/embedded_patches.cpp
     map/json_value.cpp
+    map/lattice_values.cpp
+    map/map_root.cpp
+    map/member_check.cpp
+    map/member_name.cpp
     map/normal_form.cpp
+    map/numeric_id_value.cpp
     map/root_block.cpp
+    map/root_digest.cpp
+    map/root_manifest.cpp
+    map/root_surfaces.cpp
+    map/root_table.cpp
     map/string_enum.cpp
     map/support_recipe_block.cpp
+    map/terrain_overrides_value.cpp
+    map/typed_value.cpp
     map/surface_manifest_overlap.cpp
     map/surface_page_json.cpp
     map/surface_page_lookup.cpp
@@ -166,6 +180,7 @@ endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
     map/wide_rational_float.cpp
+    map/map_root.cpp map/root_manifest.cpp map/typed_value.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"

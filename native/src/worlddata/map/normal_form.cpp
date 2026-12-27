@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <utility>
 
 namespace khaoz::worlddata::map {
@@ -76,13 +77,22 @@ void form_writer::integer(std::int64_t value) {
 }
 
 void form_writer::number(float value) {
+    if (!std::isfinite(value))
+        return mark_unwritable();
     begin_value();
     json::append_number(document_fp_, output_, value);
 }
 
 void form_writer::number(double value) {
+    if (!std::isfinite(value))
+        return mark_unwritable();
     begin_value();
     json::append_number(document_fp_, output_, value);
+}
+
+void form_writer::mark_unwritable() {
+    finite_ = false;
+    null();
 }
 
 // The reader bounds the depth of a checked text, so this recursion is bounded too.

@@ -1,0 +1,38 @@
+#pragma once
+
+#include "map_root.hpp"
+#include "root_surfaces.hpp"
+#include "typed_value.hpp"
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace khaoz::worlddata::map {
+
+/// The blocks a root has, by member name.
+using root_blocks = std::map<std::string_view, std::unique_ptr<const root_block>>;
+
+/// What both digests are written from, after every value of the root is checked.
+struct digest_source {
+    /// The members of MapDocument by their place in the type table.
+    std::vector<std::optional<json_value>> found;
+    root_blocks blocks;
+    std::vector<surface_row> surfaces;
+    /// The surfaces whose patches are only known to a directory page that is not read.
+    std::vector<std::string_view> stored_surfaces;
+    float sculpt_cell_size = 0.5F;
+    bool missing_block = false;
+    bool patches_unread = false;
+};
+
+/// The MapDocument member of the type table with this name, and its value in the file.
+[[nodiscard]] std::optional<json_value> root_value(const digest_source& source, std::string_view name);
+
+[[nodiscard]] root_digest manifest_digest_of(const digest_source& source, value_reading& reading);
+[[nodiscard]] root_digest native_digest_of(const digest_source& source, value_reading& reading);
+
+} // namespace khaoz::worlddata::map

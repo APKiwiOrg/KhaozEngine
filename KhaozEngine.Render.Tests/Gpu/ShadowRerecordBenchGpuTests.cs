@@ -424,6 +424,7 @@ namespace KhaozEngine.Tests.Gpu
             IGpuDevice gd = ctx.GpuDevice;
             using var preview = new Render3DPreview(gd, W, H, shadows);
             Scene3D scene = preview.Scene;
+            _out.WriteLine($"{scene.SelectedRenderer} renderer");
             scene.EnableTiming = true;
             scene.UseGpuSkinning = true;            // the field build's skinning path, so the shadow slot packing counts
             scene.Post.TransparentBackground = false;

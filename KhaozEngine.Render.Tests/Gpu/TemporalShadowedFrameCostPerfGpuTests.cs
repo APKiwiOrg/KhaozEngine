@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -109,7 +110,7 @@ namespace KhaozEngine.Tests.Gpu
         void Run(int w, int h, TemporalUpscale preset)
         {
             var yard = new Yard(w, h);
-            using var fx = new TemporalFixture(w, h, s => yard.Setup(s, preset));
+            using var fx = new TemporalFixture(w, h, s => yard.Setup(s, preset), renderer: RendererKind.Managed);
             string device = fx.Device.Capabilities.DeviceName;
             output.WriteLine($"{fx.Device.Backend} on {device}");
             if (TemporalResolveCostPerfGpuTests.IsSoftwareDevice(device))

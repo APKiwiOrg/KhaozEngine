@@ -40,6 +40,7 @@ public static class MapSurfaceSemantics
     }
     public static string PatchDigest(MapSurfacePatch patch)
     {
+        if (MapPatchDigestWork.Current is { } observed) observed.Digests++;
         byte[] bytes = MapSurfacePatchCodec.Encode(patch, out var ownership);
         using var retained = ownership;
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

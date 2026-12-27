@@ -11,14 +11,14 @@ namespace KhaozEngine.Tests.Render3D;
 public sealed class SceneRendererSelectionTests
 {
     [Theory]
-    [InlineData(null, null, RendererKind.Managed)]
-    [InlineData(null, null, RendererKind.Native)]
-    [InlineData("unknown", null, RendererKind.Native)]
-    [InlineData("MaNaGeD", null, RendererKind.Native)]
-    [InlineData("native", RendererKind.Managed, RendererKind.Native)]
-    public void ManagedSelectionRecordsAManagedFrame(string? environment, RendererKind? option, RendererKind defaultRenderer)
+    [InlineData(null, null)]
+    [InlineData("unknown", null)]
+    [InlineData("MaNaGeD", null)]
+    [InlineData("native", RendererKind.Managed)]
+    [InlineData(null, RendererKind.Managed)]
+    public void ADeviceWithoutANativeTokenRecordsAManagedFrame(string? environment, RendererKind? option)
     {
-        WithRenderer(environment, defaultRenderer, () =>
+        WithRenderer(environment, () =>
         {
             using var device = new FakeGpuDevice();
             using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
@@ -30,7 +30,7 @@ public sealed class SceneRendererSelectionTests
 
             scene.Begin();
             scene.PrepareFrame(64, 48);
-            using (GpuRecording.Open(device, commands, nameof(ManagedSelectionRecordsAManagedFrame)))
+            using (GpuRecording.Open(device, commands, nameof(ADeviceWithoutANativeTokenRecordsAManagedFrame)))
                 scene.RenderInternal(commands, 64, 48, target);
 
             Assert.Equal(RendererKind.Managed, scene.LastFrameRenderer);
@@ -42,7 +42,7 @@ public sealed class SceneRendererSelectionTests
     [InlineData("NaTiVe", null)]
     public void NativeSelectionRefusesAManagedProvider(string environment, RendererKind? option)
     {
-        WithRenderer(environment, RendererKind.Managed, () =>
+        WithRenderer(environment, () =>
         {
             using var device = new FakeGpuDevice();
             var refusal = Assert.Throws<NativeRendererException>(() =>
@@ -55,7 +55,7 @@ public sealed class SceneRendererSelectionTests
     [Fact]
     public void NativeSelectionRefusesAGoldenWrite()
     {
-        WithRenderer("native", RendererKind.Managed, () =>
+        WithRenderer("native", () =>
         {
             string? prior = Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS");
             try
@@ -73,15 +73,18 @@ public sealed class SceneRendererSelectionTests
     }
 
     [Theory]
-    [InlineData(null, RendererKind.Native)]
-    [InlineData("unknown", RendererKind.Native)]
-    [InlineData("MaNaGeD", RendererKind.Managed)]
-    public void NativeDeviceUsesTheDefaultUnlessEnvironmentOverridesIt(string? environment, RendererKind expected)
+    [InlineData(null, null, RendererKind.Native)]
+    [InlineData("unknown", null, RendererKind.Native)]
+    [InlineData("MaNaGeD", null, RendererKind.Managed)]
+    [InlineData(null, RendererKind.Managed, RendererKind.Managed)]
+    [InlineData("native", RendererKind.Managed, RendererKind.Managed)]
+    public void ADeviceWithANativeTokenTakesTheNativeRendererUnlessAskedForManaged(
+        string? environment, RendererKind? option, RendererKind expected)
     {
-        WithRenderer(environment, RendererKind.Native, () =>
+        WithRenderer(environment, () =>
         {
             using var device = new TokenDevice();
-            Assert.Equal(expected, RendererSelection.Resolve(device, null));
+            Assert.Equal(expected, RendererSelection.Resolve(device, option));
         });
     }
 
@@ -90,19 +93,16 @@ public sealed class SceneRendererSelectionTests
         public ulong NativeToken => 1;
     }
 
-    static void WithRenderer(string? value, RendererKind defaultRenderer, Action test)
+    static void WithRenderer(string? value, Action test)
     {
         string? prior = Environment.GetEnvironmentVariable("KE_RENDERER");
-        RendererKind? priorDefault = RendererSelection.DefaultForTests;
         try
         {
             Environment.SetEnvironmentVariable("KE_RENDERER", value);
-            RendererSelection.DefaultForTests = defaultRenderer;
             test();
         }
         finally
         {
-            RendererSelection.DefaultForTests = priorDefault;
             Environment.SetEnvironmentVariable("KE_RENDERER", prior);
         }
     }

@@ -160,13 +160,12 @@ TEST_SUITE("worldstore") {
 
     TEST_CASE("ReaderLeasesDuringPublishSeeCompleteVersions") {
         document doc;
-        auto publish = [&doc](int value) {
+        const auto write = [&doc](int value) {
             doc.draft<sample_block>(neighbour, change_cause::edit).value = value;
             doc.draft<sample_block>(center, change_cause::edit).value = value;
-            doc.publish();
         };
-        constexpr int last = 2'000;
-        publish(1);
+        write(1);
+        doc.publish();
         const auto held = doc.lease_current();
         REQUIRE(is_complete(*held));
         std::latch start(2);
@@ -179,7 +178,7 @@ TEST_SUITE("worldstore") {
                 do {
                     const auto lease = doc.lease_current();
                     const auto generation = lease->generation();
-                    if (generation < previous || generation > last || !is_complete(*lease) || held->generation() != 1 ||
+                    if (generation < previous || !is_complete(*lease) || held->generation() != 1 ||
                         !is_complete(*held)) {
                         complete = false;
                         break;
@@ -192,17 +191,259 @@ TEST_SUITE("worldstore") {
         });
 
         start.arrive_and_wait();
-        for (int value = 2; value <= last; ++value)
-            publish(value);
+        uint64_t shown = 1;
+        bool published = true;
+        for (int round = 0; round < 2'000; ++round) {
+            // No version with this value is ever complete, so a reader that gets one fails.
+            write(-1);
+            const auto hidden = doc.prepare();
+            if (round % 2)
+                doc.abandon();
+            shown = doc.next_generation();
+            write(static_cast<int>(shown));
+            const auto checked = doc.prepare();
+            published = doc.publish(*checked) && published;
+        }
         reader.request_stop();
         reader.join();
         if (reader_error)
             std::rethrow_exception(reader_error);
 
         CHECK(complete);
+        CHECK(published);
         const auto final = doc.lease_current();
-        CHECK(final->generation() == last);
+        CHECK(final->generation() == shown);
         CHECK(is_complete(*final));
+    }
+
+    TEST_CASE("APreparedVersionStaysHiddenUntilItIsPublished") {
+        document doc;
+        doc.draft<sample_block>(center, change_cause::edit).value = 1;
+        const auto base = doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit).value = 2;
+        const auto number = doc.next_generation();
+        const auto prepared = doc.prepare();
+
+        CHECK(prepared->generation() == number);
+        CHECK(sample_at(*prepared, center).value == 2);
+        CHECK(doc.lease_current().get() == base.get());
+        CHECK(diff(*base, *doc.lease_current()).empty());
+        CHECK(diff(*base, *prepared).size() == 1);
+
+        REQUIRE(doc.publish(*prepared));
+        CHECK(doc.lease_current().get() == prepared.get());
+        CHECK(doc.publish(*prepared));
+        CHECK(doc.lease_current().get() == prepared.get());
+    }
+
+    TEST_CASE("DraftsAfterAPrepareStartFromThePreparedVersion") {
+        document doc;
+        doc.draft<sample_block>(center, change_cause::edit).value = 1;
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 1;
+        const auto base = doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit).value = 2;
+        doc.draft<sample_block>(unrelated, change_cause::edit).value = 2;
+        doc.remove(neighbour, change_cause::edit);
+        const auto first = doc.prepare();
+
+        CHECK(doc.draft<sample_block>(center, change_cause::edit).value == 2);
+        CHECK(doc.draft<sample_block>(neighbour, change_cause::edit).value == 0);
+        doc.discard_drafts();
+        // The block to remove is only in the prepared version.
+        doc.remove(unrelated, change_cause::edit);
+        const auto second = doc.prepare();
+
+        CHECK(second->find(center) == first->find(center));
+        CHECK(second->find(neighbour) == nullptr);
+        CHECK(second->find(unrelated) == nullptr);
+        CHECK(doc.lease_current().get() == base.get());
+        CHECK(doc.publish().get() == second.get());
+        CHECK(doc.lease_current().get() == second.get());
+    }
+
+    TEST_CASE("AnEditKeepsItsCauseUntilAVersionIsShown") {
+        document doc;
+        doc.draft<sample_block>(center, change_cause::edit).value = 1;
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 1;
+        const auto base = doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit).value = 2;
+        doc.prepare();
+        doc.draft<sample_block>(center, change_cause::residency).value = 3;
+        doc.draft<sample_block>(neighbour, change_cause::residency).value = 3;
+        doc.prepare();
+        doc.remove(center, change_cause::residency);
+        const auto shown = doc.publish();
+
+        const auto rows = diff(*base, *shown);
+        REQUIRE(rows.size() == 2);
+        CHECK(rows[0].key == center);
+        CHECK(rows[0].kind == change_kind::removed);
+        CHECK(rows[0].cause == change_cause::edit);
+        CHECK(rows[1].key == neighbour);
+        CHECK(rows[1].cause == change_cause::residency);
+
+        doc.draft<sample_block>(center, change_cause::residency).value = 4;
+        const auto after = diff(*shown, *doc.publish());
+        REQUIRE(after.size() == 1);
+        CHECK(after[0].cause == change_cause::residency);
+    }
+
+    TEST_CASE("PublishCheckedAfterAnotherPrepareIsRefused") {
+        document doc;
+        doc.draft<sample_block>(center, change_cause::edit).value = 1;
+        const auto base = doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit).value = 2;
+        const auto checked = doc.prepare();
+        doc.draft<sample_block>(center, change_cause::edit).value = 3;
+        const auto newer = doc.prepare();
+
+        CHECK_FALSE(doc.publish(*checked));
+        CHECK(doc.lease_current().get() == base.get());
+        CHECK(sample_at(*checked, center).value == 2);
+        REQUIRE(doc.publish(*newer));
+        CHECK(doc.lease_current().get() == newer.get());
+    }
+
+    TEST_CASE("PublishCheckedIsRefusedAfterAnythingThatCameAfterTheCheck") {
+        document doc;
+        doc.draft<sample_block>(center, change_cause::edit).value = 1;
+        const auto base = doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit).value = 2;
+        const auto checked = doc.prepare();
+        const auto refused_and_still_hidden = [&](const version& offered) {
+            const auto visible = doc.lease_current();
+            return !doc.publish(offered) && doc.lease_current().get() == visible.get();
+        };
+
+        SUBCASE("A draft waits") {
+            doc.draft<sample_block>(center, change_cause::edit).value = 3;
+            CHECK(refused_and_still_hidden(*checked));
+            CHECK(sample_at(*doc.publish(), center).value == 3);
+        }
+        SUBCASE("A removal waits") {
+            doc.remove(center, change_cause::edit);
+            CHECK(refused_and_still_hidden(*checked));
+            CHECK(doc.publish()->find(center) == nullptr);
+        }
+        SUBCASE("Abandoned") {
+            doc.abandon();
+            CHECK(refused_and_still_hidden(*checked));
+            CHECK(doc.lease_current().get() == base.get());
+        }
+        SUBCASE("Something newer is published") {
+            doc.draft<sample_block>(center, change_cause::edit).value = 3;
+            const auto newer = doc.publish();
+            CHECK(refused_and_still_hidden(*checked));
+            CHECK(doc.lease_current().get() == newer.get());
+        }
+        SUBCASE("A version of another document") {
+            document other;
+            other.draft<sample_block>(center, change_cause::edit).value = 1;
+            other.publish();
+            other.draft<sample_block>(center, change_cause::edit).value = 2;
+            const auto foreign = other.prepare();
+            REQUIRE(foreign->generation() == checked->generation());
+            CHECK(refused_and_still_hidden(*foreign));
+            REQUIRE(doc.publish(*checked));
+        }
+    }
+
+    TEST_CASE("AbandonFreesWhatOnlyTheThrownAwayVersionsHad") {
+        struct counted_block final : block {
+            std::shared_ptr<const int> value;
+        };
+        document doc;
+        const auto write = [&doc](block_key key, int value) {
+            auto& draft = doc.draft<counted_block>(key, change_cause::edit);
+            draft.value = std::make_shared<const int>(value);
+            return std::weak_ptr<const int>(draft.value);
+        };
+        const auto shared = write(neighbour, 1);
+        const auto visible = write(center, 2);
+        doc.publish();
+
+        const auto older = write(center, 3);
+        doc.prepare();
+        const auto leased = write(center, 4);
+        auto lease = doc.prepare();
+        CHECK(older.expired());
+        const auto waiting = write(unrelated, 5);
+        doc.abandon();
+
+        CHECK(waiting.expired());
+        CHECK_FALSE(leased.expired());
+        lease = {};
+        CHECK(leased.expired());
+
+        const auto unleased = write(center, 6);
+        doc.prepare();
+        doc.abandon();
+        CHECK(unleased.expired());
+        CHECK_FALSE(shared.expired());
+        CHECK_FALSE(visible.expired());
+        CHECK(doc.draft<counted_block>(center, change_cause::edit).value == visible.lock());
+    }
+
+    TEST_CASE("AProductOfAThrownAwayVersionIsNeverHandedOutAgain") {
+        document doc;
+        product_cache cache;
+        constexpr std::array inputs{center};
+        constexpr product_key given_product{1, 2, 0, 0, 0};
+        const auto build = [](const version& source) {
+            return std::make_shared<const int>(sample_at(source, center).value);
+        };
+        const auto read_given = [&](const version& source) {
+            return cache.get_or_build<int>(given_product, given_generation{product_generation(inputs, source)}, source,
+                                           [&](const version& snapshot, uint64_t) { return build(snapshot); });
+        };
+        doc.draft<sample_block>(center, change_cause::edit).value = 1;
+        doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit).value = 2;
+        const auto thrown = doc.prepare();
+        // Held, so the cache can still find both.
+        const auto listed = cache.get_or_build<int>(test_product, inputs, *thrown, build);
+        const auto given = read_given(*thrown);
+        REQUIRE(*listed == 2);
+        REQUIRE(*given == 2);
+        doc.abandon();
+
+        CHECK(doc.next_generation() > thrown->generation());
+        doc.draft<sample_block>(center, change_cause::edit).value = 3;
+        const auto next = doc.publish();
+        CHECK(next->generation() > thrown->generation());
+        CHECK(*cache.get_or_build<int>(test_product, inputs, *next, build) == 3);
+        CHECK(*read_given(*next) == 3);
+    }
+
+    TEST_CASE("OnlyAShownVersionKeepsItsProductInTheCache") {
+        document doc;
+        product_cache cache;
+        constexpr std::array inputs{center};
+        const auto build = [](const version& source) {
+            return std::make_shared<const int>(sample_at(source, center).value);
+        };
+        const auto read = [&](const version& source) {
+            return cache.get_or_build<int>(test_product, inputs, source, build);
+        };
+        doc.draft<sample_block>(center, change_cause::edit).value = 1;
+        const auto base = doc.publish();
+        const std::weak_ptr<const int> visible = read(*base);
+        doc.draft<sample_block>(center, change_cause::edit).value = 2;
+        const auto prepared = doc.prepare();
+
+        auto unshown = read(*prepared);
+        CHECK(read(*prepared) == unshown);
+        CHECK_FALSE(visible.expired());
+        const std::weak_ptr<const int> dropped = unshown;
+        unshown.reset();
+        CHECK(dropped.expired());
+
+        unshown = read(*prepared);
+        REQUIRE(doc.publish(*prepared));
+        const std::weak_ptr<const int> shown = read(*prepared);
+        unshown.reset();
+        CHECK_FALSE(shown.expired());
+        CHECK(visible.expired());
     }
 
     TEST_CASE("ProductGenerationTracksNeighbourInputs") {

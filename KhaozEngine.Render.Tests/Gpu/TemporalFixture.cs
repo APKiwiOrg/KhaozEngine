@@ -108,7 +108,7 @@ public sealed class TemporalFixture : IDisposable
         Scene.EffectTimeSeconds = n / 60f;
         draw(Scene, n);
         Scene.PrepareFrame(DisplayWidth, DisplayHeight);
-        if (Scene.TemporalResolveRendererForTests is null
+        if (Scene.SelectedRenderer != RendererKind.Native && Scene.TemporalResolveRendererForTests is null
             && (Scene.TemporalHistory.CaptureDetailPathForTests || TemporalDetailGateVariants.Selected != TemporalDetailGate.Production))
             Scene.InstallTemporalResolveForTests(TemporalDetailFixturePrograms.ForGate(TemporalDetailGate.Production));
         submission?.Begin();

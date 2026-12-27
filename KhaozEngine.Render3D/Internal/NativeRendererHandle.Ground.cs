@@ -87,7 +87,7 @@ internal sealed unsafe partial class NativeRendererHandle
     {
         RequireAssetOwner();
         khaoz_render_refusal refusal;
-        CheckAssetCall(KhaozNative.khaoz_assets_ground_material_unpublish(Token, material, &refusal), refusal);
+        CheckReleaseCall(KhaozNative.khaoz_assets_ground_material_unpublish(Token, material, &refusal), refusal);
     }
 
     /// <summary>Reads back one level of one layer of an array.</summary>

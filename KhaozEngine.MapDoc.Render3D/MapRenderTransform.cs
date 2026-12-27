@@ -22,7 +22,7 @@ public static class MapRenderTransform
         pose = MapEffectiveTransform.Valid(pose);
         float scale = Single(pose.Scale);
         if (scale == 0) throw new MapDocumentException(MapDocumentRefusal.GeometryNotRepresentable, "Render scale is not representable.") { FieldPath = "Scale", ActualNumber = pose.Scale, Operation = "RenderTransform.ToLocal" };
-        var (s, c) = Math.SinCos(pose.YawRadians);
+        var (s, c) = MapYawMath.SinCos(pose.YawRadians);
         return new(Single(c * pose.Scale), 0, Single(-s * pose.Scale), 0,
             0, scale, 0, 0, Single(s * pose.Scale), 0, Single(c * pose.Scale), 0,
             Single(pose.X - anchor.X), Single(pose.Y - anchor.Y), Single(pose.Z - anchor.Z), 1);

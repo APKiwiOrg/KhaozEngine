@@ -30,6 +30,7 @@ public sealed partial class Scene3D
 
     internal int PointShadowTransientSlotForLight(int lightIndex)
     {
+        ManagedOnly();
         for (int i = 0; i < _pointRequests.Count; i++)
             if (_pointRequests[i].LightIndex == lightIndex)
                 return i < _pointTransientRowsByRequest.Length ? _pointTransientRowsByRequest[i] : -1;
@@ -37,7 +38,7 @@ public sealed partial class Scene3D
     }
 
     internal int PointShadowBaseSlotForLight(int lightIndex) =>
-        (uint)lightIndex < (uint)_lights.Count && (uint)lightIndex < (uint)_pointSlotUniform.Length
+        (uint)lightIndex < (uint)ManagedOnly()._lights.Count && (uint)lightIndex < (uint)_pointSlotUniform.Length
             ? _pointSlotUniform[lightIndex] : -1;
 
     bool PointRequestTouchesSkinned(in PointShadowRequest request)
@@ -96,7 +97,7 @@ public sealed partial class Scene3D
         }
 
         _pointTransientDemandThisFrame = _pointTransientCandidates.Count;
-        Internal.PointShadowTransientRows.Assign(_pointTransientCandidates, PointShadowTransientRows,
+        Internal.PointShadowTransientRows.Assign(_pointTransientCandidates, ManagedTransientRows,
             _pointTransientRowsByRequest.AsSpan(0, _pointRequests.Count), _selectedPointTransientRequests);
         _pointTransientRowsRenderedThisFrame = _selectedPointTransientRequests.Count;
     }

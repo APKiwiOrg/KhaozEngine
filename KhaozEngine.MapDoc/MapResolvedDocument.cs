@@ -13,7 +13,7 @@ public readonly record struct MapTransform(Vector3 Position, float YawRadians, f
 {
     public Vector3 TransformPoint(Vector3 local)
     {
-        float c = MathF.Cos(YawRadians), s = MathF.Sin(YawRadians);
+        var (s, c) = MapYawMath.SinCos(YawRadians);
         return Position + new Vector3(c * local.X + s * local.Z, local.Y, -s * local.X + c * local.Z) * Scale;
     }
 

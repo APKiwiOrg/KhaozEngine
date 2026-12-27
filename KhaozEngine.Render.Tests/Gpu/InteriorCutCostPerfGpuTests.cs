@@ -47,7 +47,7 @@ public sealed class InteriorCutCostPerfGpuTests(ITestOutputHelper output)
             _ => fixture.Device.Backend.ToString(),
         };
         string device = fixture.Device.Capabilities.DeviceName;
-        output.WriteLine($"{backend} on {device}");
+        output.WriteLine($"{fixture.Scene.SelectedRenderer} renderer, {backend} on {device}");
         if (!IsCaptureDevice(backend, device))
         {
             output.WriteLine("not measured: interior cut timing is reserved for hosted NVIDIA T4 adapters");

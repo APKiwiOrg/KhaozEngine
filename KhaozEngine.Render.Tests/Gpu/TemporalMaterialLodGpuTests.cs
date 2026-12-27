@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using Xunit;
 
@@ -18,7 +19,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             s.Post.Quality.AntiAliasing = aa;
             s.Post.Temporal.Upscale = preset;
-        });
+        }, RendererKind.Managed);
 
         [GpuFact]
         public void PerformanceBiasesByMinusOneAndAHalf()

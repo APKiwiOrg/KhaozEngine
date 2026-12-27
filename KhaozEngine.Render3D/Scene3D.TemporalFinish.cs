@@ -19,19 +19,19 @@ namespace KhaozEngine.Render3D
     {
         /// <summary>Whether the post chain has built the temporal sharpen. Internal, for the tests that pin that a
         /// frame without temporal sharpening builds nothing.</summary>
-        internal bool TemporalSharpenBuiltForTests => _post.SharpenBuilt;
+        internal bool TemporalSharpenBuiltForTests => ManagedOnly()._post.SharpenBuilt;
 
         /// <summary>Whether the later renders' post chain has built the temporal sharpen, which it never should.
         /// Internal, for the tests.</summary>
-        internal bool LaterRenderSharpenBuiltForTests => _laterRenderPost?.SharpenBuilt == true;
+        internal bool LaterRenderSharpenBuiltForTests => ManagedOnly()._laterRenderPost?.SharpenBuilt == true;
 
         /// <summary>The post chain's temporal sharpen, null until it is built. Internal, for the tests that pin that it
         /// follows the display targets whenever they are rebuilt.</summary>
-        internal TemporalSharpenPass? TemporalSharpenForTests => _post.SharpenForTests;
+        internal TemporalSharpenPass? TemporalSharpenForTests => ManagedOnly()._post.SharpenForTests;
 
         /// <summary>Whether the post chain has built the outline pass that runs ahead of the temporal resolve.
         /// Internal, for the tests that pin that no other mode builds it.</summary>
-        internal bool TemporalOutlineBuiltForTests => _post.TemporalOutlineBuilt;
+        internal bool TemporalOutlineBuiltForTests => ManagedOnly()._post.TemporalOutlineBuilt;
 
         // The internal and display sizes of the frame's first render, latched by MaterialLod, which every
         // render calls before it uploads the frame block. The diagnostics report them. A later render inside the frame
@@ -131,13 +131,13 @@ namespace KhaozEngine.Render3D
         }
 
         /// <summary>The PrepareFrame harvest, for tests that drained the device already.</summary>
-        internal void CollectTemporalCountsForTests() => HarvestTemporalCounts();
+        internal void CollectTemporalCountsForTests() => ManagedOnly().HarvestTemporalCounts();
 
         /// <summary>Whether the resolve has built its count probe. Internal, for the tests.</summary>
-        internal bool TemporalCountProbeBuiltForTests => _temporalResolve?.CountProbeBuilt ?? false;
+        internal bool TemporalCountProbeBuiltForTests => ManagedOnly()._temporalResolve?.CountProbeBuilt ?? false;
 
         /// <summary>How many times the count probe's grid has been read back. Internal, for the tests.</summary>
-        internal int TemporalCountReadbacksForTests => _temporalResolve?.CountReadbacks ?? 0;
+        internal int TemporalCountReadbacksForTests => ManagedOnly()._temporalResolve?.CountReadbacks ?? 0;
 
         /// <summary>The diagnostics <see cref="AdvanceTemporalHistory"/> published, with the frame's sizes, preset and
         /// ratio and the latest counts composed in. The ratio is the internal to display width ratio of a frame the
@@ -152,7 +152,7 @@ namespace KhaozEngine.Render3D
                 _countsFrame, _countsDisoccluded, _countsReactive, _countsClipped);
 
         /// <summary>The model pass's packed frame block as last uploaded. Internal, for the tests.</summary>
-        internal ReadOnlySpan<byte> FrameImageForTests => _model.FrameImage;
+        internal ReadOnlySpan<byte> FrameImageForTests => ManagedOnly()._model.FrameImage;
 
         /// <summary>
         /// Draw the frame's History, Disocclusion or Reactive view over <paramref name="target"/>, re-evaluating the
@@ -169,6 +169,6 @@ namespace KhaozEngine.Render3D
         }
 
         /// <summary>Whether the resolve has built its debug view pass. Internal, for the tests.</summary>
-        internal bool TemporalDebugViewBuiltForTests => _temporalResolve?.DebugViewBuilt ?? false;
+        internal bool TemporalDebugViewBuiltForTests => ManagedOnly()._temporalResolve?.DebugViewBuilt ?? false;
     }
 }

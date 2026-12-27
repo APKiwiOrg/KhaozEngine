@@ -158,11 +158,11 @@ public sealed partial class Scene3D
     internal float SkinnedAlphaCutoffAt(SkinnedMeshHandle handle) =>
         _skinnedMeshes[handle.Index]!.AlphaCutoff;
     internal IGpuResourceSet? SkinnedCpuMaterialSetAt(SkinnedMeshHandle handle) =>
-        _skinnedMeshes[handle.Index]?.MaterialSet;
+        ManagedOnly()._skinnedMeshes[handle.Index]?.MaterialSet;
     internal IGpuResourceSet? SkinnedGpuMaterialSetAt(SkinnedMeshHandle handle) =>
-        _skinnedMeshes[handle.Index]?.SkinnedMaterialSet;
+        ManagedOnly()._skinnedMeshes[handle.Index]?.SkinnedMaterialSet;
     internal IGpuResourceSet? SkinnedOutlineMaterialSetAt(SkinnedMeshHandle handle) =>
-        _skinnedMeshes[handle.Index]?.OutlineMaterialSet;
+        ManagedOnly()._skinnedMeshes[handle.Index]?.OutlineMaterialSet;
 
     sealed class SkinnedMeshEntry
     {

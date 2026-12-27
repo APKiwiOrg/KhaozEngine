@@ -30,12 +30,12 @@ public sealed class CascadeStoreIntentGpuTests(ITestOutputHelper output)
     [GpuTheory]
     [InlineData(0f)]
     [InlineData(0.5f)]
-    public void DiscardingWorkingDepthKeepsGpuSkinsBehindRigidCastersAndInTheAtlas(float dissolve)
+    public void GpuSkinsCastBehindRigidCastersAndInTheOpen(float dissolve)
     {
         using var context = GpuDeviceContext.CreateHeadless();
-        float[] roof = Atlas(context.GpuDevice, Casters.Roof, dissolve, observed: true);
-        float[] sheltered = Atlas(context.GpuDevice, Casters.Sheltered, dissolve, observed: true);
-        float[] exposed = Atlas(context.GpuDevice, Casters.Exposed, dissolve, observed: true);
+        float[] roof = Atlas(context.GpuDevice, Casters.Roof, dissolve);
+        float[] sheltered = Atlas(context.GpuDevice, Casters.Sheltered, dissolve);
+        float[] exposed = Atlas(context.GpuDevice, Casters.Exposed, dissolve);
         foreach (var cascade in Enumerable.Range(0, roof.Length).GroupBy(i => i / Resolution % Cascades))
         {
             int behind = cascade.Count(i => sheltered[i] < 1f && roof[i] < sheltered[i]);
@@ -44,21 +44,30 @@ public sealed class CascadeStoreIntentGpuTests(ITestOutputHelper output)
             Assert.True(behind > 0, "The roof must cover the sheltered skin.");
             Assert.True(alone > 0, "The exposed skin must cast alone.");
         }
+    }
 
+    [GpuTheory]
+    [InlineData(0f)]
+    [InlineData(0.5f)]
+    public void ManagedWorkingDepthDiscardKeepsTheSkinnedAtlasIdentical(float dissolve)
+    {
+        using var context = GpuDeviceContext.CreateHeadless();
+        const RendererKind renderer = RendererKind.Managed;
         const Casters all = Casters.Roof | Casters.Sheltered | Casters.Exposed;
-        float[] stored = Atlas(context.GpuDevice, all, dissolve, observed: true);
-        float[] discarded = Atlas(context.GpuDevice, all, dissolve, observed: false);
+        float[] stored = Atlas(context.GpuDevice, all, dissolve, renderer, observed: true);
+        float[] discarded = Atlas(context.GpuDevice, all, dissolve, renderer);
         output.WriteLine($"{stored.Where((depth, i) => depth != discarded[i]).Count()} of {stored.Length} texels differ");
         Assert.Equal(stored, discarded);
     }
 
-    static float[] Atlas(IGpuDevice device, Casters casters, float dissolve, bool observed)
+    static float[] Atlas(IGpuDevice device, Casters casters, float dissolve, RendererKind? renderer = null,
+        bool observed = false)
     {
         using var display = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Size, Size,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using var target = device.Factory.CreateFramebuffer(null, display);
         using var scene = new Scene3D(device, target.Outputs,
-            new ShadowSettings { ShadowCascadeCount = Cascades, ShadowMapResolution = Resolution });
+            new ShadowSettings { ShadowCascadeCount = Cascades, ShadowMapResolution = Resolution }, renderer: renderer);
         scene.Post.Starfield = false;
         scene.Post.LightDirection = Vector3.Normalize(new Vector3(0.1f, -1f, 0.05f));
         scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;

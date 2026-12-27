@@ -300,8 +300,8 @@ namespace KhaozEngine.Render3D
             }
             _model.SetPointShadowUniforms(_pointSlotUniform.AsSpan(0, _lights.Count),
                 _pointTransientSlotUniform.AsSpan(0, _lights.Count), settings.ResolvedBias,
-                settings.ResolvedSlopeBias, PointShadowFaceResolution, PointShadowRows,
-                PointShadowTransientRows,
+                settings.ResolvedSlopeBias, ManagedFaceResolution, ManagedPointRows,
+                ManagedTransientRows,
                 settings.Filter, settings.ResolvedLightSizeMetres, settings.ResolvedMaxPenumbraTexels);
         }
 

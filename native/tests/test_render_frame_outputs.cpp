@@ -5,6 +5,7 @@
 #include "render_program_fixture.hpp"
 
 #include <algorithm>
+#include <initializer_list>
 #include <ostream>
 #include <span>
 #include <string_view>

@@ -91,9 +91,9 @@ namespace KhaozEngine.Tests.Gpu
             var splitWalk = new PerspectiveFollowLines(W, H, Speed, preset, BladeTexels);
             var submitted = new TemporalSubmittedPrograms();
             using var fused = new TemporalFixture(W, H, s => Setup(s, fusedWalk, preset, outline),
-                device: null, submittedPrograms: submitted);
+                device: null, submittedPrograms: submitted, renderer: RendererKind.Managed);
             using var split = new TemporalFixture(W, H, s => Setup(s, splitWalk, preset, outline),
-                device: null, submittedPrograms: submitted);
+                device: null, submittedPrograms: submitted, renderer: RendererKind.Managed);
             fused.RecordSteps();
             split.RecordSteps();
             fused.Scene.TemporalResolveEntryForTests = TemporalResolveEntry.Fused;
@@ -107,9 +107,9 @@ namespace KhaozEngine.Tests.Gpu
             var dFusedWalk = new PerspectiveFollowLines(W, H, Speed, preset, BladeTexels);
             var dSplitWalk = new PerspectiveFollowLines(W, H, Speed, preset, BladeTexels);
             using var dFused = nvidia ? new TemporalFixture(W, H, s => Setup(s, dFusedWalk, preset, outline),
-                device: null, submittedPrograms: submitted) : null;
+                device: null, submittedPrograms: submitted, renderer: RendererKind.Managed) : null;
             using var dSplit = nvidia ? new TemporalFixture(W, H, s => Setup(s, dSplitWalk, preset, outline),
-                device: null, submittedPrograms: submitted) : null;
+                device: null, submittedPrograms: submitted, renderer: RendererKind.Managed) : null;
             if (dFused is not null && dSplit is not null)
             {
                 TemporalTestResolve.Install(dFused, TemporalTestResolve.FrozenOrdered(dFused.Device));

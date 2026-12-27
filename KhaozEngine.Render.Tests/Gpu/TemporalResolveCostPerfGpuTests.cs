@@ -110,7 +110,8 @@ namespace KhaozEngine.Tests.Gpu
         void Run(int w, int h, string name, TemporalUpscale preset)
         {
             var stage = new FrontStage(w, h, 4.5f);
-            using var fx = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset));
+            using var fx = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset),
+                renderer: RendererKind.Managed);
             string device = fx.Device.Capabilities.DeviceName;
             output.WriteLine($"{fx.Device.Backend} on {device}");
             if (IsSoftwareDevice(device))

@@ -81,7 +81,7 @@ public sealed class NativeRendererOceanFixtureTests(ITestOutputHelper output)
 
         static Action Focus(Action<OceanFocusGpuTests> test) => () =>
         {
-            using var sea = new OceanFocusScene { ObservesMaps = false };
+            using var sea = new OceanFocusScene();
             test(new OceanFocusGpuTests(sea));
         };
     }

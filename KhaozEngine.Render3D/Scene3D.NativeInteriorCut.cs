@@ -28,7 +28,7 @@ public sealed partial class Scene3D
         return packet;
     }
 
-    internal IGpuTexture ManagedInteriorField => _model.InteriorResources.Texture;
+    internal IGpuTexture ManagedInteriorField => ManagedOnly()._model.InteriorResources.Texture;
 
     internal bool ReadNativeInteriorField(Span<byte> destination) =>
         _nativeRenderer?.Assets.ReadInteriorField(destination) ?? false;

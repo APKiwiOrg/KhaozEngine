@@ -4,18 +4,17 @@
 
 #include <cmath>
 #include <utility>
-#include <variant>
 
 namespace khaoz::worlddata::tiles {
 namespace {
 
-void write_text(json::writer& out, const nullable_manifest_text& text) {
-    if (!text)
-        out.value(nullptr);
-    else if (const auto* bytes = std::get_if<std::string>(&*text))
+void write_text(json::writer& out, const text_ref& text) {
+    if (const auto* bytes = text.bytes())
         out.value(*bytes);
+    else if (text)
+        out.value(spelled_text(text));
     else
-        out.value(spelled_text(*text));
+        out.value(nullptr);
 }
 
 } // namespace
@@ -55,30 +54,40 @@ const admission& require_covered(const version& snapshot, khaoz_tiles_operation 
     throw write_refused{};
 }
 
-std::string spelled_text(const manifest_text& text) {
-    const auto* units = std::get_if<std::u16string>(&text);
-    if (!units)
-        return file_text(text);
+std::string spelled_text(const text_ref& text) {
+    if (const auto* bytes = text.bytes())
+        return std::string(*bytes);
     std::string spelled;
-    json::append_utf8(spelled, *units);
+    if (const auto* units = text.units())
+        json::append_utf8(spelled, *units);
     return spelled;
 }
 
-void write_member(json::writer& out, std::string_view name, const nullable_manifest_text& text) {
+std::string spelled_text(const manifest_text& text) { return spelled_text(text_ref(text)); }
+
+void write_member(json::writer& out, std::string_view name, const text_ref& text) {
     if (!text)
         return;
     out.name(name);
     write_text(out, text);
 }
 
-void write_member(json::writer& out, std::string_view name, const std::optional<manifest_text_rows>& rows) {
-    if (!rows)
+void write_member(json::writer& out, std::string_view name, const tags_ref& tags) {
+    if (!tags)
         return;
     out.name(name);
     out.begin_array();
-    for (const auto& row : *rows)
-        write_text(out, row);
+    for (const auto tag : tags.texts())
+        write_text(out, tag);
     out.end_array();
+}
+
+void write_member(json::writer& out, std::string_view name, const nullable_manifest_text& text) {
+    write_member(out, name, text_ref(text));
+}
+
+void write_member(json::writer& out, std::string_view name, const std::optional<manifest_text_rows>& rows) {
+    write_member(out, name, tags_ref(rows));
 }
 
 void write_number(json::writer& out, number_place place, float value, refusal_detail& error) {

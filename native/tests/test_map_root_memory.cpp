@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <memory>
@@ -64,31 +65,42 @@ const std::string head = R"("formatVersion":9,"id":"a map with a name too long t
 // A vector that grows holds three times its elements at worst. Other encodings of the file cost up to six times it.
 struct memory_terms {
     std::size_t file_bytes = 0;
-    std::size_t longest_text = 0;
+    std::size_t longest_token_bytes = 0;
+    std::size_t field_path_bytes = 0;
     std::size_t names_of_largest_object = 0;
+    std::size_t escaped_name_bytes = 0;
     std::size_t tiles = 0;
     std::size_t tile_hash_bytes = 0;
     std::size_t surfaces = 0;
+    std::size_t domain_tags = 0;
     std::size_t assets = 0;
+    std::size_t retained_text_bytes = 0;
     std::size_t patches = 0;
     std::size_t patch_bytes = 0;
     std::size_t pages = 0;
     // Members of the objects that a digest copies as they are, such as those of a feature of the game's own.
     std::size_t copied_members = 0;
+    std::size_t copied_name_bytes = 0;
 
     [[nodiscard]] std::size_t bound() const {
         constexpr std::size_t growth = 3;
-        // The digest text is hashed in pieces. One value can add six bytes for each of its own before a piece leaves.
+        // The root and one surface can hash at the same time. A value and the next name can precede a flush.
+        constexpr std::size_t hash_buffers = 2;
         constexpr std::size_t hash_piece = 65'536;
-        constexpr std::size_t escaped = 6;
-        // The result, the table's member lists and field paths, which do not grow with the file.
+        constexpr std::size_t escaped_pair = 2 * 6;
+        constexpr std::size_t delimiters = 64 + 8;
+        // The result and the table's member lists are bounded by the schema and the depth limit.
         constexpr std::size_t fixed = 65'536;
+        // Folding can grow both names being compared, and pre-normalized tokens can be held during a write.
+        constexpr std::size_t scratch_text = 2 * growth * 2;
         // The duplicate check holds a view of each name, and the text of one that has escapes.
         constexpr std::size_t name = growth * sizeof(std::string_view) + 2 * sizeof(std::string);
         // The index of a manifest.
         constexpr std::size_t tile = growth * sizeof(root_tile);
         // The checked rows, the result's copy and the sorted list of a digest.
         constexpr std::size_t surface = growth * (sizeof(surface_row) + sizeof(root_surface) + sizeof(void*));
+        // The parsed domain tags, the result's copy and the digest's sorted copy.
+        constexpr std::size_t tag = 2 * growth * sizeof(std::optional<std::string>);
         // The sorted list of a digest holds each asset's id, place in the file and value.
         constexpr std::size_t asset =
             growth * (sizeof(std::optional<std::string>) + sizeof(json_value) + sizeof(std::size_t));
@@ -100,9 +112,13 @@ struct memory_terms {
         constexpr std::size_t page = 8 * sizeof(directory_page_ref) + 4 * 2 * 65;
         constexpr std::size_t copied = growth * sizeof(std::pair<std::string, json_value>) +
                                        2 * sizeof(form_writer::member) + 2 * sizeof(std::string);
-        return file_bytes + 1 + growth * (hash_piece + escaped * longest_text) + fixed +
-               names_of_largest_object * name + tiles * tile + tile_hash_bytes + surfaces * surface + assets * asset +
-               patches * patch + patch_bytes * patch_byte + pages * page + copied_members * copied;
+        constexpr std::size_t text_copies = 4;
+        return file_bytes + 1 + fixed +
+               hash_buffers * growth * (hash_piece + escaped_pair * longest_token_bytes + delimiters) +
+               scratch_text * longest_token_bytes + growth * field_path_bytes + names_of_largest_object * name +
+               growth * escaped_name_bytes + tiles * tile + tile_hash_bytes + surfaces * surface + domain_tags * tag +
+               assets * asset + text_copies * retained_text_bytes + patches * patch + patch_bytes * patch_byte +
+               pages * page + copied_members * copied + growth * copied_name_bytes;
     }
 };
 
@@ -116,9 +132,12 @@ void check_bound(const std::string& text, root_options options, memory_terms ter
     {
         const auto result = read_map_root(text, options);
         const auto held = test::peak_bytes() - live;
+        const auto ceiling = terms.bound();
+        CAPTURE(held);
+        CAPTURE(ceiling);
         // A read that stops early proves nothing about what a whole one holds.
         CHECK(std::holds_alternative<refusal>(result) == refused);
-        CHECK(static_cast<std::size_t>(held) <= terms.bound());
+        CHECK(static_cast<std::size_t>(held) <= ceiling);
     }
     CHECK(test::live_bytes() == live);
 }
@@ -173,7 +192,7 @@ TEST_CASE("counted bytes are those asked for") {
 }
 
 TEST_CASE("a read holds no more beside the file than the stated bound") {
-    // A large comment leaves only the text itself to grow, so a second copy of the file would pass the bound.
+    // A large comment leaves only the text itself to grow, so a second copy of the file would exceed the bound.
     check_bound("{" + head + R"("terrain":{}} /*)" + std::string(4U << 20U, 'x') + "*/", {root_form::document, {}}, {});
 
     constexpr int tiles = 20'000;
@@ -188,7 +207,7 @@ TEST_CASE("a read holds no more beside the file than the stated bound") {
     memory_terms indexed;
     indexed.pages = pages;
     indexed.surfaces = 1;
-    indexed.longest_text = 64;
+    indexed.longest_token_bytes = 64;
     indexed.names_of_largest_object = 8;
     indexed.tiles = tiles;
     indexed.tile_hash_bytes = static_cast<std::size_t>(tiles) * 2 * 65;
@@ -207,7 +226,7 @@ TEST_CASE("a read holds no more beside the file than the stated bound") {
         map += patch + ",";
     }
     memory_terms surfaced;
-    surfaced.longest_text = 64;
+    surfaced.longest_token_bytes = 64;
     surfaced.names_of_largest_object = 16;
     surfaced.surfaces = surfaces;
     surfaced.patches = patches;
@@ -227,7 +246,7 @@ TEST_CASE("a read holds no more beside the file than the stated bound") {
     for (int i = 0; i < assets; ++i)
         listed += R"({"id":")" + std::to_string(i) + R"(","path":"p","sha256":"s","payloadVersion":1},)";
     memory_terms stored;
-    stored.longest_text = 64;
+    stored.longest_token_bytes = 64;
     stored.names_of_largest_object = 8;
     stored.assets = assets;
     check_bound(listed + "]}", {root_form::document, {}}, stored);
@@ -236,11 +255,30 @@ TEST_CASE("a read holds no more beside the file than the stated bound") {
     for (int i = 0; i < names; ++i)
         own += R"(,"n)" + std::to_string(i) + R"(":0)";
     memory_terms copying;
-    copying.longest_text = 8;
+    copying.longest_token_bytes = 8;
     copying.names_of_largest_object = names + 8;
     copying.copied_members = names;
     constexpr std::array<std::string_view, 1> registered{"custom"};
     check_bound(own + "}]}}", {root_form::document, registered}, copying);
+}
+
+TEST_CASE("the memory bound covers long member names in an open feature") {
+    constexpr int count = 256;
+    const std::string prefix = "\\u006e" + std::string(8'192, 'a');
+    std::string text = "{" + head + R"("terrain":{"features":[{"type":"custom")";
+    memory_terms copying;
+    copying.names_of_largest_object = count + 1;
+    copying.copied_members = count + 1;
+    for (int i = 0; i < count; ++i) {
+        const auto name = prefix + std::to_string(i);
+        copying.longest_token_bytes = std::max(copying.longest_token_bytes, name.size());
+        copying.escaped_name_bytes += name.size() + 1;
+        copying.copied_name_bytes += name.size() + 1;
+        text += ",\"" + name + "\":0";
+    }
+    copying.field_path_bytes = copying.longest_token_bytes + std::string_view("$.terrain.features[0].").size();
+    constexpr std::array<std::string_view, 1> registered{"custom"};
+    check_bound(text + "}]}}", {root_form::document, registered}, copying);
 }
 
 TEST_CASE("a whole map reports every failed allocation") {

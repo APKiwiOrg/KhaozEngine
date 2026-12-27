@@ -3307,18 +3307,23 @@ game's class would add or reorder.
 Refusals carry C#'s reason and identifiers. Text that is no JSON also has C#'s line and byte position.
 A wrong value has no position, since C# counts it in a copy of its own.
 
-Beside the file a read holds a copy of its text, a digest buffer of 64 KiB and a few bytes for each
-thing that grows with the file. No tree of the file is built. For a file of F bytes of valid UTF-8 the
-peak stays within
+The reader keeps a copy of the file and streams each root and surface digest in 64 KiB pieces.
+For a file of F bytes of valid UTF-8 the requested heap is bounded by
 
-    F + 1 + 3 (65,536 + 6 L) + 65,536
-      + N name + T tile + H + S surface + A asset + P patch + B patch_byte + D page + M member
+    F + 1 + 65,536 + 6 (65,536 + 12 L + 72) + 12 L + 3 J
+      + N name + 3 E + T tile + H + S surface + U tag + A asset + 4 R
+      + P patch + B patch_byte + D page + M member + 3 K
 
-L is the longest text value, N the members of the largest object, T the tiles of a manifest, H the
-bytes of their hashes, S the surfaces, A the native assets, P and B the embedded patches and their
-payload bytes, D the directory pages and M the members of a game's own feature. The per-item costs come
-from the sizes of the types that hold them and are written out in `test_map_root_memory.cpp`, which
-checks the peak. A file in another encoding, or with ill-formed UTF-8, can cost up to 6 F.
+L is the longest token and J the longest field path, both in bytes. N is the most members in one
+object and E the most bytes of escaped names in one object. T counts manifest tiles and H covers
+their heap-allocated hash strings. S, U, A and D count surfaces, domain tags, native assets and
+directory pages. R covers retained text such as surface identifiers, tags and asset identifiers.
+P and B count embedded patches and their payload bytes. M and K count the members and name bytes
+held along a path while writing open objects such as a game's terrain feature.
+
+The per-item costs and peak allocation checks are in
+[`test_map_root_memory.cpp`](tests/test_map_root_memory.cpp). A file in another encoding or with
+ill-formed UTF-8 can take up to 6 F bytes to decode.
 
 The type table `root_types.inc` and the schema table `root_schema.inc` are generated from the C#
 serializer and schema. `MapTypeTableTests` fails when they differ, and writes them again with

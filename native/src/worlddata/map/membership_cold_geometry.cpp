@@ -13,7 +13,21 @@ namespace {
 
 using enum membership_status;
 constexpr membership_cold_failure precision{not_representable, {}};
-constexpr membership_cold_failure invalid_chain{invalid, {}};
+
+// A chain of the wrong kind is Invalid. A vertex that does not resolve leaves the ground missing.
+[[noreturn]] void unresolved(const membership_cold_chain& plan, bool wrong_kind = false) {
+    space_refusal reason{refusal_reason::space_chain_unresolved};
+    reason.detail.record_id(plan.reference.id).patch(plan.reference.anchor);
+    if (wrong_kind)
+        reason.detail.resolution_status(invalid_resolution);
+    throw membership_cold_failure{wrong_kind ? invalid : missing_geometry, reason};
+}
+
+[[noreturn]] void broken_sequence(const membership_cold_chain& plan) {
+    space_refusal reason{refusal_reason::geometry_vertex_sequence_invalid};
+    reason.detail.record_id(plan.reference.id).patch(plan.reference.anchor).field_path("Vertices");
+    throw membership_cold_failure{invalid, reason};
+}
 
 std::optional<exact_value> first_physical_height(const membership_bound_context& context, membership_cell_demand cell,
                                                  exact_xz point) {
@@ -37,9 +51,10 @@ std::span<const membership_triangle> opening_triangles(const membership_bound_co
     return plane->faces;
 }
 
-exact_point authored_point(const map_effective_view& view, const chain_vertex& vertex) {
-    if (!vertex.height_units)
-        throw invalid_chain;
+exact_point authored_point(const map_effective_view& view, const membership_cold_chain& plan,
+                           const chain_vertex& vertex) {
+    if (!vertex.height_units || view.surface(vertex.vertex.surface_id) == nullptr)
+        unresolved(plan);
     const auto point = cold_value(cold_vertex(view, vertex.vertex));
     const auto* surface = view.surface(vertex.vertex.surface_id);
     exact_value units, y;
@@ -54,7 +69,7 @@ exact_point surface_chain_point(const fp::FpScope& fp, const membership_bound_co
     const auto& chain = std::get<boundary_chain>(plan.source->value);
     const auto key = *chain.source_patch;
     if (vertex.height_units || vertex.vertex.surface_id != key.surface_id)
-        throw invalid_chain;
+        unresolved(plan);
     const auto* read = context.view().read(key);
     if (read == nullptr)
         throw membership_cold_failure{missing_geometry, {}};
@@ -74,7 +89,7 @@ exact_point surface_chain_point(const fp::FpScope& fp, const membership_bound_co
         if (v.address != vertex.vertex.address)
             return;
         if (found && *found != v.exact)
-            throw invalid_chain;
+            broken_sequence(plan);
         found = v.exact;
     };
     for (const auto cell : plan.cells) {
@@ -99,7 +114,7 @@ exact_point surface_chain_point(const fp::FpScope& fp, const membership_bound_co
         }
     }
     if (!found)
-        throw invalid_chain;
+        unresolved(plan);
     return *found;
 }
 
@@ -208,13 +223,15 @@ exact_value cold_chain_height(const fp::FpScope& fp, const membership_bound_cont
         if (context.physical(cell) == nullptr)
             throw unprepared_membership(context.view(), cell, "Faces");
     const auto& chain = std::get<boundary_chain>(plan.source->value);
+    if ((chain.kind == chain_kind::surface_edge) != chain.source_patch.has_value())
+        unresolved(plan, true);
     const auto height = [&](const auto& vertex) {
         return chain.source_patch ? surface_chain_point(fp, context, plan, vertex)
-                                  : authored_point(context.view(), vertex);
+                                  : authored_point(context.view(), plan, vertex);
     };
     const auto a = height(plan.ends.front()), b = height(plan.ends.back());
     if (!on_segment(fp, point, horizontal(a), horizontal(b)))
-        throw invalid_chain;
+        broken_sequence(plan);
     return interpolate(a, b, point);
 }
 

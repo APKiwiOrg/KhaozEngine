@@ -47,8 +47,11 @@ pinned_map_content_result pinned_content(const map_root& root, std::string_view 
         if (auto* error = std::get_if<refusal>(&valid))
             return map_tile_failure{pinned_content_error(std::move(*error), entry)};
         auto& findings = std::get<map_tile_findings>(valid);
-        if (!findings.empty())
-            return map_tile_failure{pinned_content_error(findings.front(), entry), std::move(findings)};
+        if (!findings.empty()) {
+            // MSVC may move the second argument before it reads the first, even in braces.
+            auto first = pinned_content_error(findings.front(), entry);
+            return map_tile_failure{std::move(first), std::move(findings)};
+        }
         if (auto error = digest.add(tile.lists))
             return map_tile_failure{pinned_content_error(std::move(*error), entry)};
     }

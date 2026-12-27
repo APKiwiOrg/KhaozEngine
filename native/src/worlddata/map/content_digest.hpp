@@ -28,10 +28,15 @@ class map_content_digest {
     void add_entities(const map_tile_lists& lists, const map_tile_rows<Row>& rows, std::string_view kind,
                       std::string_view subject, entries& into);
 
-    entries placements_;
-    entries spawns_;
-    entries players_;
-    std::map<map_tile_coord, digest256> sculpt_;
+    struct tables {
+        entries placements;
+        entries spawns;
+        entries players;
+        std::map<map_tile_coord, digest256> sculpt;
+    };
+
+    // Made on the first use, because an empty std::map of MSVC takes memory and may fail.
+    std::optional<tables> tables_;
     std::optional<refusal> failed_;
 };
 

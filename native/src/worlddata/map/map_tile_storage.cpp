@@ -108,8 +108,10 @@ map_tile_storage_result read_tile(std::string_view directory, map_tile_coord coo
         if (const auto* error = std::get_if<refusal>(&checked))
             return map_tile_failure{*error, {}};
         auto& findings = std::get<map_tile_findings>(checked);
-        if (!findings.empty())
-            return map_tile_failure{findings.front(), std::move(findings)};
+        if (!findings.empty()) {
+            auto first = findings.front();
+            return map_tile_failure{std::move(first), std::move(findings)};
+        }
         if (mode == map_tile_read_mode::checked_with_hash) {
             if (auto error = verify_map_tile_hash(content, digest, directory, path_name))
                 return map_tile_failure{*error, {}};

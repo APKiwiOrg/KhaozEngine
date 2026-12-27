@@ -73,6 +73,8 @@ The shapes differ by backend:
     detail, which stay together here. The other seven slices take 86 to 98 minutes. Hosted runners differ, the
     follow lines sweep took 43 minutes in one run and 60 in the other, so a slice can pass two hours. The
     non-Render projects take 39 minutes together and stay on rest.
+  * managed-vulkan-native runs the same tests the same way as vulkan-native and uses that table. The times
+    above were measured while the managed 3D renderer was the default, so they are its own.
   * vulkan-headless-windows runs both providers of a shard one after the other under strict validation. Its table
     uses the times of runs 51286986030, 50893124345, 50680516594 and 51495694469, each divided by the speed of its
     host as above, which lay between 0.62 and 1.52. Render.Tests takes about 1690 minutes for both providers. The
@@ -137,6 +139,8 @@ NATIVE_RESOURCE_UPLOAD = [("~", "KhaozEngine.Tests.MapDoc.NativeResourceUploadGp
 
 LINUX_VULKAN = "vulkan-native"
 WINDOWS_VULKAN = "windows-vulkan-native"
+# The managed 3D renderer's weekly full suite. It runs what the Linux leg runs, so it shares that leg's tables.
+MANAGED_VULKAN = "managed-vulkan-native"
 # Not a leg of the matrix. The headless Windows route runs both providers per shard, so it has a plan of its own.
 HEADLESS_WINDOWS = "vulkan-headless-windows"
 
@@ -210,6 +214,8 @@ PROJECT_SLICES = {
     ],
 }
 PROJECT_SLICES[HEADLESS_WINDOWS] = PROJECT_SLICES[LINUX_VULKAN]
+RENDER_SLICES[MANAGED_VULKAN] = RENDER_SLICES[LINUX_VULKAN]
+PROJECT_SLICES[MANAGED_VULKAN] = PROJECT_SLICES[LINUX_VULKAN]
 HEADLESS_LEGS = {"linux-arm64": LINUX_VULKAN, "win-x64": HEADLESS_WINDOWS}
 NEGATE = {"=": "!=", "~": "!~"}
 
@@ -453,14 +459,19 @@ def cmd_expand(_args):
     rids = []
     for leg in legs:
         leg = dict(leg, leg=leg.get("leg", leg["backend"]))
-        # Its goldens come from the Linux leg, so a bake leaves the Windows one out.
-        if not runs_on(leg, event) or bake and leg["leg"] == WINDOWS_VULKAN:
+        # Goldens come from the Linux leg, so a bake leaves out the legs that only verify them.
+        if not runs_on(leg, event) or bake and leg["leg"] in (WINDOWS_VULKAN, MANAGED_VULKAN):
             continue
         if renderer != "native" and leg.get("rid") and leg["rid"] not in rids:
             rids.append(leg["rid"])
         vulkan = leg["leg"] == LINUX_VULKAN
         windows_vulkan = leg["leg"] == WINDOWS_VULKAN
         metal = leg["backend"] == "metal-native" and leg.get("runner") == "macos-26"
+        # A leg that pins the 3D renderer shares its backend with another leg, so its jobs carry the pin's name.
+        pinned = f"-{leg['renderer']}-renderer" if leg.get("renderer") else ""
+        # It runs the stock provider, so a dispatch that compares providers has nothing to compare there.
+        if pinned and {selection, metal_selection} != {"stock"}:
+            continue
         full = full_suite_trigger(leg, event)
         leg = dict(leg, full=full, testFilter=render_filter or (FULL_FILTER if full else GOLDEN_FILTER))
         if renderer != "managed" and (vulkan or metal):
@@ -469,7 +480,7 @@ def cmd_expand(_args):
                                          primary="", nativeContracts=False))
         if renderer == "native":
             continue
-        mode = selection if vulkan or windows_vulkan else metal_selection if metal else ""
+        mode = selection if vulkan or windows_vulkan else metal_selection if metal else "stock" if pinned else ""
         # A full comparison pairs the providers on Linux. Windows runs its ten long shards once, on the candidate.
         if windows_vulkan and mode == "both" and os.environ.get("WANT") != WINDOWS_VULKAN:
             mode = "candidate"
@@ -482,7 +493,7 @@ def cmd_expand(_args):
             metal_candidate = metal_evidence and provider == "candidate"
             named = provider in ("control", "candidate") and not (windows_vulkan and mode == "candidate")
             row = dict(leg, provider=provider, vulkanEvidence=evidence, metalEvidence=metal_evidence,
-                       providerSuffix=f"-{provider}" if named else "")
+                       providerSuffix=f"-{provider}" if named else pinned)
             if vulkan and event in SCHEDULED_EVENTS and not bake:
                 sync.append(row)
             sharded = (leg["leg"] in RENDER_SLICES and full

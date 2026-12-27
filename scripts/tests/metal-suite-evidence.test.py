@@ -99,7 +99,7 @@ class NativeLibraryTests(unittest.TestCase):
     def test_a_run_without_a_choice_sets_no_provider_variable(self):
         for inputs, expected in (({}, {("", "")}), (dict(bake=True), {("", "")}), (dict(planFor="pull_request"), {("", "")}),
                                  (dict(vulkanImplementation="both", metalImplementation="control"),
-                                  {("control", ""), ("candidate", ""), ("", "control"), ("", "")})):
+                                  {("control", ""), ("candidate", ""), ("", "control")})):
             call = self.call("cross-platform-gpu.yml", **inputs)
             suite = next(step for step in call.jobs["gpu-golden"]["steps"] if step.get("id") == "suite")
             seen = set()

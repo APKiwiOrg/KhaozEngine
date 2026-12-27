@@ -1,8 +1,10 @@
 # cross-platform-gpu: desktop GPU test matrix over the two engine-owned native backends (macOS Metal /
-# Linux and Windows Vulkan), plus one Vulkan synchronisation-validation job.
+# Linux and Windows Vulkan), a weekly Linux Vulkan row for the managed 3D renderer and one Vulkan
+# synchronisation-validation job.
 #
 # LEGS. metal-native and vulkan-native each own the golden family named after them. windows-vulkan-native runs
-# Vulkan on Windows against the family of the Linux leg.
+# Vulkan on Windows against the family of the Linux leg. managed-vulkan-native is the Linux leg with
+# KE_RENDERER=managed, on the schedule and by dispatch alone.
 #
 # THE STOCK PROVIDER. A run without a provider choice sets no provider variable, so it tests and bakes what
 # Register() seats, the C++ backends on Vulkan and Metal. Those jobs need a verified Product CI library with the gpu
@@ -18,6 +20,7 @@
 #   metal-native        rest + MapEditor.Tests + 2 render slices = 4 jobs
 #   vulkan-native       rest + projects-1 + 11 render slices = 13 jobs
 #   windows-vulkan-native   rest + 9 render slices = 10 jobs
+#   managed-vulkan-native   rest + projects-1 + 11 render slices = 13 jobs
 # Each leg has its own slice table, balanced from that leg's measured per-test times. The split lives
 # in scripts/gpu-test-shards.py, which is also the coverage guard: every render shard checks that its
 # leg's slices partition the listed Render.Tests methods exactly once before it runs, and the per-leg
@@ -29,8 +32,8 @@
 # paths still build KhaozEngine.slnx. Reduced solutions explicitly preserve Release on project references
 # and reject Debug output. The build selection does not change test selection or coverage guards.
 #
-# A default dispatch starts 27 backend jobs (4 Metal, 13 Linux Vulkan, 10 Windows Vulkan) plus sync. One summary
-# per leg verifies shard coverage. planFor plans the jobs of a pull request or a merge group instead.
+# A default dispatch starts 40 backend jobs (4 Metal, 13 Linux Vulkan, 10 Windows Vulkan, 13 managed renderer)
+# plus sync. One summary per leg verifies shard coverage. planFor plans the jobs of a pull request or a merge group instead.
 #
 # Backend coverage:
 #   * Metal runs on hosted macos-26, pinned so runner-image promotions cannot move the golden gate.
@@ -110,6 +113,11 @@
 #     suite proves the provider, driver and library of every test host. It arms no validation layer, see
 #     docs/CROSS-PLATFORM.md. It verifies the vulkan-native goldens and never writes them, so a bake dispatch
 #     leaves it out.
+#   * The MANAGED RENDERER row (managed-vulkan-native, jobs `ubuntu-latest / vulkan-native-managed-renderer / ...`)
+#     is the full suite of the managed 3D renderer: the Linux leg's runner, rasterizer, strict validation and
+#     shards, on the stock provider with KE_RENDERER=managed. It runs on the schedule and by dispatch, never on
+#     a pull request, and stays while the managed 3D renderer does. It verifies the vulkan-native goldens and
+#     never writes them, so a bake dispatch leaves it out, and so does a dispatch that picks a provider.
 #   * The Vulkan SYNC-VALIDATION job (1x, gpu-vulkan-sync below) is the second validation tier, and it
 #     is a separate job rather than a matrix leg because it runs a different suite for a different
 #     reason: the golden subset plus the compute suite under KE_VULKAN_VALIDATION=sync, on the
@@ -215,7 +223,7 @@ on:
         description: 'Pick a backend, "all" for the full matrix, or a dedicated GPU qualification route.'
         type: choice
         default: all
-        options: [all, metal-native, vulkan-native, windows-vulkan-native, vulkan-window-system-probe, metal-window-system-probe, vulkan-headless-linux-arm64, vulkan-headless-windows, metal-packed-macos-15, desktop-packed]
+        options: [all, metal-native, vulkan-native, windows-vulkan-native, managed-vulkan-native, vulkan-window-system-probe, metal-window-system-probe, vulkan-headless-linux-arm64, vulkan-headless-windows, metal-packed-macos-15, desktop-packed]
       productCiRunId:
         description: 'Successful Product CI dispatch run ID for the dedicated headless Vulkan and desktop packed routes.'
         type: string
@@ -490,7 +498,8 @@ jobs:
           all='[
             {"leg":"metal-native",         "os":"macos-26",      "backend":"metal-native",      "runner":"macos-26",       "rid":"osx-arm64", "fullSuite":"landing",   "vulkanDevice":"",         "vulkanValidation":""},
             {"leg":"vulkan-native",        "os":"ubuntu-latest", "backend":"vulkan-native",     "runner":"ubuntu-24.04",   "rid":"linux-x64", "fullSuite":"scheduled", "vulkanDevice":"llvmpipe", "vulkanValidation":"strict"},
-            {"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native",     "runner":"windows-latest", "rid":"win-x64",   "fullSuite":"scheduled", "vulkanDevice":"llvmpipe", "vulkanValidation":""}
+            {"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native",     "runner":"windows-latest", "rid":"win-x64",   "fullSuite":"scheduled", "vulkanDevice":"llvmpipe", "vulkanValidation":""},
+            {"leg":"managed-vulkan-native","os":"ubuntu-latest","backend":"vulkan-native",     "runner":"ubuntu-24.04",   "rid":"linux-x64", "fullSuite":"weekly",    "vulkanDevice":"llvmpipe", "vulkanValidation":"strict", "renderer":"managed"}
           ]'
 
           if [ "$WANT" = all ]; then
@@ -1439,6 +1448,8 @@ jobs:
           # itself checked against, which is what owning a family means. The refusal itself is unchanged and
           # still guards the rule for the next backend that shares rather than owns.
           KE_UPDATE_GOLDENS: ${{ (github.event_name == 'workflow_dispatch' && inputs.bake) && '1' || '' }}
+          # Set by the managed renderer row alone. Every other row takes the engine's default renderer.
+          KE_RENDERER: ${{ matrix.renderer }}
           KE_RENDER_TEST_FILTER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderTestFilter || '' }}
           KE_TEST_FILTER: ${{ matrix.testFilter }}
           # BOTH Vulkan legs' full-suite runs: serialize MSBuild projects, target frameworks, test hosts

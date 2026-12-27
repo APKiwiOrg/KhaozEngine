@@ -3383,6 +3383,10 @@ The tile validator gives findings in managed order. It checks each row's IDs and
 ownership, then moves to the next row. Ownership uses binary32 division and floor, and the origin
 corner owns a sculpt tile even if its other cells cross the document tile edge.
 
+The tile hash streams the compact managed tile body into SHA-256. Entity rows sort by
+UTF-16 ordinal ID, sculpt rows sort by (Z, X), and tags retain their authored order.
+The hash omits the schema annotation and null optional record members.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.

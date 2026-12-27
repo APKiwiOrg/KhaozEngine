@@ -438,6 +438,7 @@ Three objects keep that safe:
 
 - `Lend` and `Copy()` mark the block on the writing thread. The first write to a marked block takes a new block and
   records the change on the layer's region. An unmarked block has already been accounted for by placement or an earlier write.
+- A region loaded from a file starts with marked layers so the first edit counts even before a native capture.
 - A snapshot gets layers of its own over the same buffers. So no thread reads a layer that another one can move.
 - A bulk read holds the buffer and not the layer, so it goes on over the old values when the layer moves. It lasts for no
   call into a game, because the next read after such a call has to see what the game wrote.

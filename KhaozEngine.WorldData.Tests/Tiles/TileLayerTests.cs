@@ -227,7 +227,8 @@ public sealed class TileLayerTests
         var views = Enumerable.Range(0, 5).Select(_ => plane.Heights!.Copy()).ToArray();
         plane.Heights![0] = 4;
         views[2][0] = 5;
-        plane.OverlayShape = [];
+        _ = new TileLayer<byte>(0);
+        plane.OverlayShape = new(Count);
         plane.Trim(0);
         _ = TileRegionFile.Parse(TileRegionFile.WriteCanonical(document.GetRegion(default)!), default, 2, "layers");
         return TileNativeBlock.UsageForTests().Buffers;
@@ -296,6 +297,56 @@ public sealed class TileLayerTests
     }
 
     [NativeFact]
+    public async Task AnIndexedReaderSeesOneValueDuringWritesAndHandouts()
+    {
+        const int rounds = 16;
+        const short first = 17, second = 91;
+        TileLayer<short> layer = [first];
+        using var barrier = new Barrier(2);
+        using var stop = new CancellationTokenSource();
+        var reader = Task.Factory.StartNew(Read, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        try
+        {
+            for (int i = 0; i < rounds; i++)
+            {
+                barrier.SignalAndWait(stop.Token);
+                _ = layer.Lend();
+                layer[0] = i % 2 == 0 ? second : first;
+                barrier.SignalAndWait(stop.Token);
+            }
+        }
+        catch
+        {
+            stop.Cancel();
+            await reader;
+            throw;
+        }
+        Assert.True(await reader);
+
+        bool Read()
+        {
+            try
+            {
+                bool valid = true;
+                for (int i = 0; i < rounds; i++)
+                {
+                    barrier.SignalAndWait(stop.Token);
+                    for (int read = 0; read < rounds; read++)
+                        valid &= layer[0] is first or second;
+                    barrier.SignalAndWait(stop.Token);
+                }
+                return valid;
+            }
+            catch
+            {
+                stop.Cancel();
+                throw;
+            }
+        }
+    }
+
+    [NativeFact]
     public void ASecondNameOfALayerWritesTheWorldAndNotItsSnapshot()
     {
         using var files = new TileFormatParityTests.ManifestFile([]);
@@ -322,6 +373,43 @@ public sealed class TileLayerTests
         Assert.Null(loaded.GetRegion(default)!.Planes[1].Heights);
         Assert.Equal(new short[Count], loaded.GetRegion(default)!.Planes[2].Heights);
         Assert.Equal((777 + 300, 0), (loaded.CornerHeightCm(1, 0, 1), loaded.CornerHeightCm(1, 0, 2)));
+    }
+
+    [NativeFact]
+    public void EachLoadedLayerRegistersItsFirstEditBeforeAnyHandout()
+    {
+        using var files = new TileFormatParityTests.ManifestFile([]);
+        string world = Path.Combine(files.Directory, "world");
+        var document = new TileWorldDocument { Id = "loaded", PlaneCount = 2 };
+        document.GetOrCreateRegion(default);
+        document.SetCornerHeightCm(0, 0, 1, 3);
+        document.SetUnderlay(0, 0, 1, 3);
+        document.SetOverlay(0, 0, 1, 3);
+        document.SetOverlayShape(0, 0, 1, TileOverlayShape.DiagonalHalf);
+        document.SetOverlayRotation(0, 0, 1, 3);
+        document.SetSettings(0, 0, 1, TileSettings.Indoors);
+        TileWorldFile.Save(document, world);
+
+        var source = TileWorldSource.Open(world);
+        var region = source.EnsureLoaded(default(RegionCoord))!;
+        var plane = region.Plane(1);
+        Assert.Equal((source.Document.Now, 0UL), (region.ChangedAt, region.EditedAt));
+
+        Edit(plane.Heights!, (short)6);
+        Edit(plane.Underlay!, (ushort)6);
+        Edit(plane.Overlay!, (ushort)6);
+        Edit(plane.OverlayShape!, (byte)TileOverlayShape.CornerQuarter);
+        Edit(plane.OverlayRotation!, (byte)0);
+        Edit(plane.Settings!, (byte)TileSettings.Blocked);
+        Assert.False(region.Dirty);
+
+        void Edit<T>(TileLayer<T> layer, T value) where T : unmanaged, IEquatable<T>
+        {
+            ulong expected = source.Document.Now + 1;
+            layer[0] = value;
+            Assert.Equal(value, layer[0]);
+            Assert.Equal((expected, expected, expected), (source.Document.Now, region.ChangedAt, region.EditedAt));
+        }
     }
 
     [NativeFact]
@@ -430,7 +518,7 @@ public sealed class TileLayerTests
         Action[] first =
         [
             () => _ = new TileLayer<short>(Count), () => _ = new TileLayer<byte>(0), () => _ = new TileLayer<ushort>(new ushort[3]),
-            () => region.Planes[0].Settings = [1, 2, 3],
+            () => region.Planes[0].Settings = [.. new byte[Count]],
             () => document.SetUnderlay(1, 1, 0, 3), () => document.SetOverlay(1, 1, 1, 3),
             () => document.SetOverlayShape(1, 1, 0, TileOverlayShape.CornerQuarter), () => document.SetOverlayRotation(1, 1, 0, 2),
             () => document.SetSettings(1, 1, 0, TileSettings.Blocked), () => document.SetCornerHeightCm(1, 1, 0, 5),

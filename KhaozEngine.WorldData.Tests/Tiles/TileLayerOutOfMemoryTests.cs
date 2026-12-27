@@ -84,14 +84,18 @@ public sealed class TileLayerOutOfMemoryTests
             region.Dirty = false;
             if (setter == "derived heights") document.PlaneHeight = value;
             object[] old = Values(document);
+            var clock = (document.Now, region.ChangedAt, region.EditedAt);
             WithoutMemory(() => Set(document, setter, value));
             Assert.False(region.Dirty);
+            Assert.Equal(clock, (document.Now, region.ChangedAt, region.EditedAt));
             Assert.Equal(empty, region.Planes.All(plane => plane.IsEmpty));
             Assert.Equal(old, Values(document));
 
             Set(document, setter, value);
             Assert.True(region.Dirty);
             Assert.False(region.Planes.All(plane => plane.IsEmpty));
+            Assert.Equal(clock.Now + 1, document.Now);
+            Assert.Equal((document.Now, document.Now), (region.ChangedAt, region.EditedAt));
         }
     }
 

@@ -83,11 +83,19 @@ public class TileWorldDocumentTests
         var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
         TileRegion r = doc.GetOrCreateRegion(new RegionCoord(0, 0));
         r.Plane(1).HeightsOrAlloc();
-        r.Plane(1).Trim(1);
+        ulong before = doc.Now;
+        r.Trim();
         Assert.NotNull(r.Plane(1).Heights);
-        r.Plane(0).HeightsOrAlloc();
-        r.Plane(0).Trim(0);
+        Assert.Equal(before, doc.Now);
+
+        var zeros = r.Plane(0).HeightsOrAlloc();
+        ulong edited = r.EditedAt;
+        before = doc.Now;
+        r.Trim();
         Assert.Null(r.Plane(0).Heights);
+        Assert.Equal((before + 1, before + 1, edited), (doc.Now, r.ChangedAt, r.EditedAt));
+        r.Plane(1).Heights = zeros;
+        Assert.Same(zeros, r.Plane(1).Heights);
     }
 
     [Fact]

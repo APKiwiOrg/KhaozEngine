@@ -22,7 +22,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("GraphicsBackendGlobalState")]
-public sealed class MetalCandidateRefusalTests
+public sealed partial class MetalCandidateRefusalTests
 {
     [MetalCandidateFact]
     [SupportedOSPlatform("macos")]
@@ -148,6 +148,10 @@ public sealed class MetalCandidateRefusalTests
         commands.End();
         var refused = Assert.Throws<GpuTimestampArgumentException>(() => pool.TryResolve(fence, new ulong[1], out _));
         Assert.Equal((GpuTimestampRefusal.OutputTooSmall, 1, 2u), (refused.Reason, refused.SuppliedCount, refused.RequiredCount));
+        using var foreignFence = new ForeignFence();
+        var foreign = Assert.Throws<GpuResourceOwnershipArgumentException>(
+            () => pool.TryResolve(foreignFence, new ulong[2], out _));
+        Assert.Equal((GpuResourceOwnershipRefusal.ForeignBackend, "completion"), (foreign.Reason, foreign.ParamName));
         device.Submit(commands, fence);
         device.WaitForIdle();
         Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(fence, new ulong[2], out _));

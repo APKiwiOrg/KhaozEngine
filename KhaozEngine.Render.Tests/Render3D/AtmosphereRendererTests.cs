@@ -457,7 +457,7 @@ public sealed class AtmosphereRendererTests
     public void Constructor_CreatesAllThreeProducerPipelinesOnHeadlessMetal()
     {
         if (!KhaozEngineMetal.IsPlatformSupported) return;
-        using var device = new MetalBackendProvider().CreateHeadless().Device;
+        using var device = MetalTestProvider.CreateHeadless();
         using var renderer = new AtmosphereRenderer(device);
         Assert.Equal(AtmosphereRenderer.UboBytes, renderer.Bindings.Uniforms.SizeInBytes);
         Assert.Null(renderer.TransmittanceTexture);

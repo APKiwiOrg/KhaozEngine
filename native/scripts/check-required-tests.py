@@ -980,6 +980,9 @@ NATIVE_WINDOW_CASES = {
 REQUIRED = {
     "managed-metal-window-qualification": NATIVE_WINDOW_CASES | {
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PresentingASteadyTemporalFrameAllocatesNothing",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PresentingASteadyTemporalFrameWithBloomAllocatesNothing",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.TheFrameRecorderKeepsTheClipAndTheScreenshot",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowResizeForwardsTheFramebufferExtent",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes",

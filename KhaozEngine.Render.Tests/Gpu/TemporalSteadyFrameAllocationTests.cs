@@ -21,7 +21,7 @@ namespace KhaozEngine.Tests.Gpu
     [Collection("AllocSensitive")]   // a zero-allocation reading measures its neighbours too (#264)
     public sealed class TemporalSteadyFrameAllocationTests(ITestOutputHelper output)
     {
-        const int Warm = 6, Measured = 20;
+        internal const int Warm = 6, Measured = 20;
 
         [Theory]
         [InlineData(SceneDebugView.None, false, 0)]
@@ -164,7 +164,7 @@ namespace KhaozEngine.Tests.Gpu
                 new MetalSwapchainHost(layer, new MetalDrawableSize(W, H)), syncToVerticalBlank: false).Device;
             try
             {
-                PresentFrames(gd, bloom, output);
+                PresentFrames(gd, bloom, output.WriteLine);
                 long skipped = ((MetalGpuDevice)gd).PresentBoundary!.SkippedPresents;
                 Assert.True(skipped == 0, $"the swapchain skipped {skipped} presents, so not every frame was shown");
             }
@@ -175,7 +175,7 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
-        static void PresentFrames(IGpuDevice gd, bool bloom, ITestOutputHelper output)
+        internal static void PresentFrames(IGpuDevice gd, bool bloom, Action<string> log)
         {
             IGpuFramebuffer swapchain = gd.SwapchainFramebuffer!;
             int w = (int)swapchain.Width, h = (int)swapchain.Height;
@@ -211,7 +211,7 @@ namespace KhaozEngine.Tests.Gpu
                 () => Frames(Measured));
             gd.WaitForIdle();
             long presented = gd.Counters.FramesBegun - begun;
-            output.WriteLine($"{Measured} steady temporal frames presented through a {w}x{h} swapchain on "
+            log($"{Measured} steady temporal frames presented through a {w}x{h} swapchain on "
                 + $"{gd.Backend}, bloom {bloom}: {allocated} bytes, {presented} frames begun");
             Assert.True(presented >= Measured,
                 $"the present boundary opened {presented} frames for {Measured} presents");

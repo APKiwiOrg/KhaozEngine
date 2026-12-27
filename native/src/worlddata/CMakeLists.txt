@@ -43,6 +43,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/exact_geometry.cpp
     map/exact_interval.cpp
     map/exact_value.cpp
+    map/building_codec.cpp
+    map/building_intent.cpp
     map/choice_values.cpp
     map/decoded_file.cpp
     map/embedded_patches.cpp
@@ -192,6 +194,8 @@ endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
     map/wide_rational_float.cpp
+    map/building_codec.cpp
+    map/building_intent.cpp
     map/map_root.cpp
     map/resource_transforms.cpp
     map/water_block.cpp
@@ -457,7 +461,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapRoot 5 --test-suite=map_root)
-    khaoz_add_doctest(worlddata.MapPrefabBlocks 2 --test-suite=map_prefab_blocks)
+    khaoz_add_doctest(worlddata.MapPrefabBlocks 4 --test-suite=map_prefab_blocks)
     khaoz_add_doctest(worlddata.MapWater 2 --test-suite=map_water)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)

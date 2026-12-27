@@ -3388,6 +3388,13 @@ writes poses by kind name and owner ID in UTF-16 ordinal order. Equal keys keep 
 order. The prefab capacity pass counts the compact submitted JSON and visits collections before
 the serializer checks values.
 
+**Building intent**
+
+The root retains roof links, groups, lights, markers, roofs and storeys in authored order. The writer
+sorts each collection by ID, except references, which sort by scope, kind and ID. Equal keys retain
+authored order. Tags retain authored order, empty optional roof and storey collections are omitted,
+and marker bindings write the members of their submitted kind.
+
 **Map number traces**
 
 The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.

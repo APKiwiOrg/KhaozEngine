@@ -112,7 +112,7 @@ class Campaign:
         samples.product(self.root / "product")
         self.job("product", "Test: native-gpu-linux-x64", ["Test: native GPU CTest", "Test: managed GPU candidate",
                  "Test: native GPU scene preflight", "Test: managed native render packet",
-                 "Test: native Vulkan renderer programs", "Test: textured Vulkan golden on the control and candidate"],
+                 "Test: native Vulkan renderer programs", "Test: textured Vulkan golden"],
                  ["vulkan-textured-results"])
         for part in (1, 2, 3):
             self.job("product", f"Test: native-gpu-faults-linux-x64 ({part})",

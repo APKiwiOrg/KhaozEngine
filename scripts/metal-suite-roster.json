@@ -70,6 +70,7 @@
     "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalResourceSetGpuTests.DisposingASet_ReleasesNothingItNamed",
     "KhaozEngine.Tests.Gpu.RecordTimeUniformRewriteGpuTests.",
+    "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.",
     "KhaozEngine.Tests.TileEdit.RenderServiceTests."
   ],
   "control_only_cases": {
@@ -699,11 +700,19 @@
   "candidate_positive": [
     [
       "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityFollowsItsDescription"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityHashesItsProgram"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity"
     ],
     [
       "KhaozEngine.Render.Tests",
-      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners"
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipRefusalsNameTheirContextAndOwners"
     ],
     [
       "KhaozEngine.Render.Tests",
@@ -732,6 +741,10 @@
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_second_scene_on_the_same_Metal_device_compiles_no_library"
     ]
   ],
   "control_required": {
@@ -935,6 +948,48 @@
       "(programId: \"coverage.outline-full\", expectedVariant: \"outline\")",
       "(programId: \"coverage.point\", expectedVariant: \"point\")",
       "(programId: \"coverage.point-dissolve\", expectedVariant: \"point-dissolve\")"
+    ],
+    "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityFollowsItsDescription": [
+      "(changed: VertexCode)",
+      "(changed: FragmentCode)",
+      "(changed: PreciseVertex)",
+      "(changed: LayoutName)",
+      "(changed: LayoutKind)",
+      "(changed: LayoutStages)",
+      "(changed: LayoutDynamic)",
+      "(changed: SecondLayoutElement)",
+      "(changed: SecondLayoutSet)",
+      "(changed: Topology)",
+      "(changed: Cull)",
+      "(changed: Fill)",
+      "(changed: FrontFace)",
+      "(changed: DepthClip)",
+      "(changed: Scissor)",
+      "(changed: DepthTest)",
+      "(changed: DepthWrite)",
+      "(changed: DepthComparison)",
+      "(changed: BlendEnabled)",
+      "(changed: BlendSourceColor)",
+      "(changed: BlendDestinationColor)",
+      "(changed: BlendColorFunction)",
+      "(changed: BlendSourceAlpha)",
+      "(changed: BlendDestinationAlpha)",
+      "(changed: BlendAlphaFunction)",
+      "(changed: SecondBlend)",
+      "(changed: BlendConstantRed)",
+      "(changed: BlendConstantGreen)",
+      "(changed: BlendConstantBlue)",
+      "(changed: BlendConstantAlpha)",
+      "(changed: VertexStride)",
+      "(changed: VertexStep)",
+      "(changed: VertexStepRate)",
+      "(changed: VertexFormat)",
+      "(changed: SecondVertexElement)",
+      "(changed: SecondVertexStream)",
+      "(changed: ColorFormat)",
+      "(changed: SecondColorFormat)",
+      "(changed: DepthFormat)",
+      "(changed: SampleCount)"
     ],
     "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity": [
       "(oversized: False)",

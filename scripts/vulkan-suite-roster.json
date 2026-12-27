@@ -443,21 +443,15 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ScissorIndexRefusalCarriesTheIndex",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted",
-        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipRefusalsNameTheirContextAndOwners",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ValidationRequestIsCheckedAgainstTheLaunchEnvironment",
-        "KhaozEngine.Tests.Gpu.MetalMemoryReportGpuTests.MemoryTotalsFollowEachResourceLikeTheControl",
+        "KhaozEngine.Tests.Gpu.MetalMemoryReportGpuTests.MemoryTotalsFollowEachResource",
         "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.AManagedBindReplacesThePipelineThatNativeCodeBound",
-        "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.ManagedDrawUsesItsOwnScissorAfterFramebufferRebind"
-      ]
-    },
-    {
-      "assembly": "KhaozEngine.Render.Tests",
-      "reason": "Scene shader reuse checks require the control provider's shader cache evidence.",
-      "provider": "candidate",
-      "methods": [
-        "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_fresh_device_reuses_bundled_programs_with_its_own_pipelines",
-        "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_second_scene_on_the_same_device_reuses_compiled_shader_inputs"
+        "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.ManagedDrawUsesItsOwnScissorAfterFramebufferRebind",
+        "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityFollowsItsDescription",
+        "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityHashesItsProgram",
+        "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_second_scene_on_the_same_Metal_device_compiles_no_library"
       ]
     },
     {
@@ -1082,7 +1076,7 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowRetainsTheHostUntilNativeCloseFinishes",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CandidateConfiguresBothDrawablePoolDepthsAndVsyncModes",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CloseDrainCanRetryAWindowedDevice",
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CountersMatchTheControlOverTheSameFrames",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CountersFollowTheFramesAndTheDeferredWrites",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.DeviceLossIsQuietAndSaysWhyOnce",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.FirstWriteAcquiresAndPresentKeepsTheBorrowedFramebuffer",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.HeadlessCloseDrainCanRetry",
@@ -1106,7 +1100,6 @@
         "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceIncludesTheSplitRecordingBegunDuringPresent",
         "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceRejectsAMalformedArmBeforePresent",
         "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateTraceStartsAndStopsAfterPresent",
-        "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.ControlCopiesThePresentedFrame",
         "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow"
       ]
     }

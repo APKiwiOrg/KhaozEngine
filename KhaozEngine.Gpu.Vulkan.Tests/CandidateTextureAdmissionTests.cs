@@ -14,21 +14,14 @@ public sealed partial class CandidateTests
 {
     [NativeTheory]
     [Trait("VulkanFixture", "Required")]
-    [InlineData("texture-probe-cube-control")]
-    [InlineData("texture-probe-cube-candidate")]
-    [InlineData("texture-probe-usage-control")]
-    [InlineData("texture-probe-usage-candidate")]
-    [InlineData("texture-probe-mips-control")]
-    [InlineData("texture-probe-mips-candidate")]
-    [InlineData("texture-probe-mips-cube-control")]
-    [InlineData("texture-probe-mips-cube-candidate")]
-    [InlineData("texture-probe-msaa-copy-control")]
-    [InlineData("texture-probe-msaa-copy-candidate")]
-    [InlineData("texture-probe-matrix-control")]
-    [InlineData("texture-probe-matrix-candidate")]
-    [InlineData("texture-probe-transfer-control")]
-    [InlineData("texture-probe-transfer-candidate")]
-    public async Task TextureAdmissionRefusalsMatchControl(string scenario)
+    [InlineData("texture-probe-cube")]
+    [InlineData("texture-probe-usage")]
+    [InlineData("texture-probe-mips")]
+    [InlineData("texture-probe-mips-cube")]
+    [InlineData("texture-probe-msaa-copy")]
+    [InlineData("texture-probe-matrix")]
+    [InlineData("texture-probe-transfer")]
+    public async Task TextureAdmissionRefusalsCarryTheirReason(string scenario)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
@@ -43,34 +36,29 @@ public sealed partial class CandidateTests
 
     static int VerifyTextureAdmission(string scenario)
     {
-        PointSilkAt(FixturePath("KHAOZ_NATIVE_VULKAN_LOADER"));
         using var fixture = new CandidateFixture();
-        bool cube = scenario.StartsWith("texture-probe-cube-", StringComparison.Ordinal);
-        bool mipExtent = scenario.StartsWith("texture-probe-mips-", StringComparison.Ordinal);
-        bool managed = scenario.EndsWith("-control", StringComparison.Ordinal);
-        if (managed)
-            fixture.Invoke(CandidateFixture.Command.AllowNullDeviceLookups);
-        bool matrix = scenario.StartsWith("texture-probe-matrix-", StringComparison.Ordinal);
-        bool transfer = scenario.StartsWith("texture-probe-transfer-", StringComparison.Ordinal);
+        bool cube = scenario == "texture-probe-cube";
+        bool mipExtent = scenario.StartsWith("texture-probe-mips", StringComparison.Ordinal);
+        bool matrix = scenario == "texture-probe-matrix";
+        bool transfer = scenario == "texture-probe-transfer";
         if (matrix)
         {
             fixture.Invoke(CandidateFixture.Command.DenySampledStorageCombination);
             fixture.Invoke(CandidateFixture.Command.DenyCubeArrays);
             fixture.Invoke(CandidateFixture.Command.AdvertiseFourSamples);
         }
-        else if (!transfer && !mipExtent && !scenario.StartsWith("texture-probe-msaa-copy-", StringComparison.Ordinal))
+        else if (!transfer && !mipExtent && scenario != "texture-probe-msaa-copy")
             fixture.Invoke(cube ? CandidateFixture.Command.DenyCubeArrays : CandidateFixture.Command.DenySampledStorageCombination);
-        IGpuHeadlessDiagnosticProvider provider = managed ? new VulkanBackendProvider()
-            : new CppVulkanProvider();
+        IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
         var settings = provider.ResolveHeadlessSettings(new(false, false));
         if (transfer) fixture.Invoke(CandidateFixture.Command.AdvertiseFourSamples);
         using var device = provider.CreateHeadless(settings).Device;
         if (transfer)
         {
-            VerifyTransferMatrix(device, fixture, managed ? TransferProvider.Control : TransferProvider.Candidate);
+            VerifyTransferMatrix(device, fixture);
             return 0;
         }
-        if (scenario.StartsWith("texture-probe-msaa-copy-", StringComparison.Ordinal))
+        if (scenario == "texture-probe-msaa-copy")
         {
             VerifyMultisampledStagingCopies(device);
             return 0;
@@ -78,12 +66,12 @@ public sealed partial class CandidateTests
         if (matrix)
         {
             fixture.Invoke(CandidateFixture.Command.PermitSampledStorageQueries);
-            VerifyTextureMatrix(device, fixture, managed);
+            VerifyTextureMatrix(device, fixture);
             return 0;
         }
         if (mipExtent)
         {
-            if (scenario.StartsWith("texture-probe-mips-cube-", StringComparison.Ordinal))
+            if (scenario == "texture-probe-mips-cube")
                 VerifyCubeShapeAdmission(device, fixture);
             else
                 VerifyMipExtentAdmission(device, fixture);
@@ -107,7 +95,7 @@ public sealed partial class CandidateTests
         Assert.Equal(VulkanFeatureRefusal.TextureFormatUsageUnsupported, refusal.Reason);
         Assert.Equal(MipFormat, refusal.Format);
         Assert.Equal(usage, refusal.Usage);
-        AssertTextureParityValidated(device);
+        AssertValidated(device);
         return 0;
     }
 
@@ -121,7 +109,7 @@ public sealed partial class CandidateTests
             device.Factory.CreateTexture(new(1, 1, MipFormat, usage, mipLevels: 2)));
         Assert.Equal("d", refusal.ParamName);
         Assert.Throws<VulkanResultException>(() => device.Factory.CreateTexture(new(1, 1, MipFormat, usage)));
-        AssertTextureParityValidated(device);
+        AssertValidated(device);
     }
 
     static void VerifyCubeShapeAdmission(IGpuDevice device, CandidateFixture fixture)
@@ -133,6 +121,6 @@ public sealed partial class CandidateTests
         AssertTextureFeatureRefusal(() =>
             device.Factory.CreateTexture(new(2, 1, MipFormat, usage, mipLevels: 3)), MipFormat, usage);
         Assert.Throws<VulkanResultException>(() => device.Factory.CreateTexture(square));
-        AssertTextureParityValidated(device);
+        AssertValidated(device);
     }
 }

@@ -69,6 +69,6 @@ public sealed partial class CandidateTests
                 device.Unmap(texture);
             }
         });
-        AssertTextureParityValidated(device);
+        AssertValidated(device);
     }
 }

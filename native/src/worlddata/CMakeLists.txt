@@ -120,6 +120,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/native_block.cpp
     tiles/rows.cpp
     tiles/region.cpp
+    tiles/region_draft.cpp
     tiles/region_read.cpp
     tiles/region_rows.cpp
     tiles/region_scan.cpp

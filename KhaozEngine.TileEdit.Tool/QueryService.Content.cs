@@ -146,6 +146,6 @@ public sealed partial class QueryService
                 .Select(b => new CollisionBoxInfo(b.MinX, b.MaxX, b.MinY, b.MaxY, b.MinZ, b.MaxZ, b.YawDegrees))
                 .ToArray();
 
-    static IReadOnlyList<string> Tags(List<string>? tags) =>
+    static IReadOnlyList<string> Tags(TileList<string>? tags) =>
         tags is null ? Array.Empty<string>() : tags.ToArray();
 }

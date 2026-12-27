@@ -236,7 +236,7 @@ internal static partial class ShippedMarkerComparison
         {
             var target = result.GetOrCreateRegion(region.Coord);
             for (int plane = 0; plane < source.PlaneCount; plane++) target.Planes[plane] = region.Planes[plane].Copy();
-            target.Objects.AddRange(region.Objects.Where(o => o.Id == objectId));
+            target.Objects.AddRange(region.Objects.Where(o => o.Id == objectId).Select(o => o.Copy()));
         }
         return result;
     }

@@ -524,7 +524,7 @@ public sealed partial class TileFormatParityTests
             Assert.NotSame(marker, copy);
             if (marker.Tags is not null) Assert.NotSame(marker.Tags, copy.Tags);
             return new TileWorldManifestMarker
-                { Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane, Tags = marker.Tags };
+                { Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane, Tags = marker.Tags?.ToList() };
         }).ToList();
         if (manifest.FoliageLayers is not null)
             manifest.FoliageLayers = doc.FoliageLayers.Select(TileWorldFile.FoliageToDto).ToList();

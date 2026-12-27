@@ -33,21 +33,10 @@ public sealed class TileWorldSource
         document.Source = this;
     }
 
-    // A detached copy, so a caller that nudges what it was handed changes nothing in the index and nothing in
-    // the region once that region is loaded.
-    static TileMarker Copy(TileMarker m) => new()
-    {
-        Name = m.Name,
-        X = m.X,
-        Z = m.Z,
-        Plane = m.Plane,
-        Tags = m.Tags is null ? null : new List<string>(m.Tags),
-    };
-
     internal (Dictionary<RegionCoord, string> Known, Dictionary<string, TileMarker> Markers) CopyIndex()
     {
         var markers = new Dictionary<string, TileMarker>(_markers.Count, StringComparer.Ordinal);
-        foreach (var (name, marker) in _markers) markers.Add(name, Copy(marker));
+        foreach (var (name, marker) in _markers) markers.Add(name, marker.Copy());
         return (new(_known), markers);
     }
 
@@ -77,7 +66,7 @@ public sealed class TileWorldSource
     /// </summary>
     /// <param name="name">The marker's document-unique name.</param>
     public TileMarker? FindMarker(string name) =>
-        name is not null && _markers.TryGetValue(name, out TileMarker? m) ? Copy(m) : null;
+        name is not null && _markers.TryGetValue(name, out TileMarker? m) ? m.Copy() : null;
 
     /// <summary>Reads the manifest (migrating it when needed) and returns a source with no region loaded yet.</summary>
     public static TileWorldSource Open(string directory, TileWorldLoadOptions? options = null)
@@ -144,7 +133,7 @@ public sealed class TileWorldSource
                 X = mk.X,
                 Z = mk.Z,
                 Plane = mk.Plane,
-                Tags = mk.Tags is null ? null : new List<string>(mk.Tags),
+                Tags = mk.Tags,
             };
         return markers;
     }
@@ -209,7 +198,7 @@ public sealed class TileWorldSource
         // everywhere it is read, so a row only has to be true while its region is NOT in memory, and this is
         // the one transition into that state.
         RemoveIndexedMarkers(c);
-        foreach (TileMarker m in r.Markers) _markers[m.Name] = Copy(m);
+        foreach (TileMarker m in r.Markers) _markers[m.Name] = m.Copy();
 
         Document.DetachRegion(c);
         Document.UnloadedRegionHashes[c] = hash;

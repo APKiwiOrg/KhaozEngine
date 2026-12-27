@@ -9,8 +9,7 @@ internal sealed record TileRegionRows(TileRegion Region, ulong Revision, byte[] 
     internal const byte AllLayers = 63;
 
     internal bool CanonicalWritable => ObjectsCovered && MarkersCovered &&
-        Array.TrueForAll(LayerCoverage, static mask => mask == AllLayers) &&
-        !Region.Objects.Contains(null!) && !Region.Markers.Contains(null!);
+        Array.TrueForAll(LayerCoverage, static mask => mask == AllLayers);
 
     internal static TileRegionRows Stage(TileRegion region, ulong revision = 0)
     {
@@ -48,8 +47,7 @@ internal sealed record TileRegionRows(TileRegion Region, ulong Revision, byte[] 
             w.Count(13, Region.Objects.Count);
             foreach (var obj in Region.Objects)
             {
-                w.Bool(14, obj is not null);
-                if (obj is null) continue;
+                w.Bool(14, true);
                 w.Long(15, obj.Id); w.Text(16, obj.ArchetypeId);
                 w.Int(17, obj.X); w.Int(18, obj.Z); w.Int(19, obj.Plane); w.Int(20, obj.Rotation);
                 w.Tags(21, obj.Tags);
@@ -61,8 +59,7 @@ internal sealed record TileRegionRows(TileRegion Region, ulong Revision, byte[] 
             w.Count(24, Region.Markers.Count);
             foreach (var marker in Region.Markers)
             {
-                w.Bool(25, marker is not null);
-                if (marker is null) continue;
+                w.Bool(25, true);
                 w.Text(26, marker.Name); w.Int(27, marker.X); w.Int(28, marker.Z); w.Int(29, marker.Plane);
                 w.Tags(30, marker.Tags);
             }
@@ -98,20 +95,26 @@ internal sealed record TileRegionRows(TileRegion Region, ulong Revision, byte[] 
         if (objects)
         {
             for (int n = r.Count(13); n > 0; n--)
-                region.Objects.Add(!r.Bool(14) ? null! : new TileObject
+            {
+                if (!r.Bool(14)) throw new InvalidDataException();
+                region.Objects.Add(new TileObject
                 {
                     Id = r.Long(15), ArchetypeId = r.Text(16)!, X = r.Int(17), Z = r.Int(18), Plane = r.Int(19),
                     Rotation = r.Int(20), Tags = r.Tags(21),
                 });
+            }
         }
         bool markers = r.Bool(23);
         if (markers)
         {
             for (int n = r.Count(24); n > 0; n--)
-                region.Markers.Add(!r.Bool(25) ? null! : new TileMarker
+            {
+                if (!r.Bool(25)) throw new InvalidDataException();
+                region.Markers.Add(new TileMarker
                 {
                     Name = r.Text(26)!, X = r.Int(27), Z = r.Int(28), Plane = r.Int(29), Tags = r.Tags(30),
                 });
+            }
         }
         r.End();
         return new(region, revision, coverage, objects, markers);

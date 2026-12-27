@@ -46,6 +46,8 @@ class document {
     void abandon() noexcept;
 
     version_lease lease_current() const;
+    /// Gives the version the next draft starts from. Only the writer calls this.
+    version_lease lease_newest() const;
 
   private:
     struct release_block {

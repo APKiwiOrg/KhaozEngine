@@ -101,4 +101,6 @@ version_lease document::lease_current() const {
     return version_lease(current_);
 }
 
+version_lease document::lease_newest() const { return version_lease(newest()); }
+
 } // namespace khaoz::worlddata

@@ -123,6 +123,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/region_draft.cpp
     tiles/region_read.cpp
     tiles/region_rows.cpp
+    tiles/region_strays.cpp
     tiles/region_scan.cpp
     tiles/file_write.cpp
     tiles/region_write.cpp

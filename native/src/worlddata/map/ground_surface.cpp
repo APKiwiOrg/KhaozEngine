@@ -1,22 +1,9 @@
 #include "ground_surface.hpp"
 
-#include <array>
-#include <charconv>
-
 namespace khaoz::worlddata::map {
 namespace {
 
 using enum refusal_reason;
-constexpr std::uint8_t invalid_resolution = 2;
-
-refusal_text cell_flags_path(std::size_t index) noexcept {
-    constexpr std::string_view head = "Cells[", tail = "].Flags";
-    std::array<char, 32> text{};
-    auto* cursor = std::copy(head.begin(), head.end(), text.data());
-    cursor = std::to_chars(cursor, text.data() + text.size(), index).ptr;
-    cursor = std::copy(tail.begin(), tail.end(), cursor);
-    return std::string_view(text.data(), static_cast<std::size_t>(cursor - text.data()));
-}
 
 std::optional<refusal> check_surface(const ground_surface& surface, patch_key_view key) noexcept {
     constexpr auto paint = static_cast<std::uint8_t>(surface_role::paint_override);
@@ -57,7 +44,7 @@ std::optional<refusal> check_cells(const ground_surface& surface, const surface_
                     .surface_id(surface.id)
                     .patch(patch.key)
                     .slot_cell(slot_cell(min_x + x, min_z + z))
-                    .field_path(cell_flags_path(index));
+                    .field_path(indexed_path("Cells", static_cast<std::int32_t>(index), ".Flags"));
             const auto split = split_sw_ne(heights_of(patch, x, z), {cell.cut, cell.rotation, cell.topology});
             if (const auto* error = std::get_if<refusal>(&split))
                 return *error;

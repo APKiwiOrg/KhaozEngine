@@ -100,4 +100,11 @@ struct refusal {
 #undef KHAOZ_MAP_FIELD
 };
 
+/// The resolution status of an input that is invalid.
+inline constexpr std::uint8_t invalid_resolution = 2;
+
+/// "name[index]suffix", as the managed field paths read.
+[[nodiscard]] refusal_text indexed_path(std::string_view name, std::int32_t index,
+                                        std::string_view suffix = {}) noexcept;
+
 } // namespace khaoz::worlddata::map

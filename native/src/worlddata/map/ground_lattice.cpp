@@ -1,5 +1,6 @@
 #include "ground_lattice.hpp"
 
+#include "common/fp_scope.hpp"
 #include "patch_text.hpp"
 
 #include <limits>
@@ -8,7 +9,6 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using enum refusal_reason;
-constexpr std::uint8_t invalid_resolution = 2;
 constexpr std::int32_t max_address_denominator = 64;
 
 exact_value unit(lattice_unit value) noexcept {
@@ -26,14 +26,6 @@ std::optional<refusal> check_unit(lattice_unit value) noexcept {
         .actual_integer(numerator ? value.numerator : value.denominator)
         .minimum_integer(1);
 }
-
-bool fits(int128 value) noexcept {
-    constexpr auto lowest = std::numeric_limits<std::int64_t>::min();
-    constexpr auto highest = std::numeric_limits<std::int64_t>::max();
-    return value >= int128{lowest} && value <= int128{highest};
-}
-
-std::int64_t narrow(int128 value) noexcept { return std::bit_cast<std::int64_t>(value.bits.low); }
 
 exact_status corner(const ground_frame& frame, std::int64_t x, std::int64_t z, exact_xz& out) noexcept {
     return frame_world(frame, {x, z, 1}, out);
@@ -69,7 +61,6 @@ std::optional<refusal> check_frame(const ground_frame& frame) noexcept {
 
 exact_status frame_world(const ground_frame& frame, lattice_address address, exact_xz& out) noexcept {
     exact_xz point;
-    // The compiler's order negates the finished value, so a z of 2^63 overflows before the sign changes.
     auto status = world(unit(frame.lattice.cell_unit_metres), false, address, point);
     if (status == exact_status::ok && frame.lattice.rows == row_direction::negative_z)
         status = point.z.negate(point.z);
@@ -126,10 +117,10 @@ lattice_result<lattice_address> address_of(const ground_frame& frame, exact_xz p
     const auto d = static_cast<std::int64_t>(denominator.low);
     const auto nx = signed_product(x.numerator(), d / x.denominator());
     const auto nz = signed_product(z.numerator(), d / z.denominator());
-    if (!fits(nx) || !fits(nz))
+    if (!fits_int64(nx) || !fits_int64(nz))
         return exact_status::overflow;
     // Each part is reduced against its own denominator, so nothing is common to all three.
-    return lattice_address{narrow(nx), narrow(nz), static_cast<std::int32_t>(d)};
+    return lattice_address{low_int64(nx), low_int64(nz), static_cast<std::int32_t>(d)};
 }
 
 lattice_result<std::array<exact_xz, 2>> cell_rect(const ground_frame& frame, patch_key_view lattice,
@@ -146,17 +137,17 @@ lattice_result<std::array<exact_xz, 2>> cell_rect(const ground_frame& frame, pat
     }
     const auto x = signed_product(lattice.slot_x, slot_cells_per_side) + int128{cell % 64};
     const auto z = signed_product(lattice.slot_z, slot_cells_per_side) + int128{cell / 64};
-    if (!fits(signed_product(lattice.slot_x, slot_cells_per_side)) ||
-        !fits(signed_product(lattice.slot_z, slot_cells_per_side)) || !fits(x) || !fits(z))
+    if (!fits_int64(signed_product(lattice.slot_x, slot_cells_per_side)) ||
+        !fits_int64(signed_product(lattice.slot_z, slot_cells_per_side)) || !fits_int64(x) || !fits_int64(z))
         return exact_status::overflow;
     if (const auto error = check_frame(frame))
         return *error;
     exact_xz first, second;
-    if (const auto status = corner(frame, narrow(x), narrow(z), first); status != exact_status::ok)
+    if (const auto status = corner(frame, low_int64(x), low_int64(z), first); status != exact_status::ok)
         return status;
-    if (!fits(x + int128{1}) || !fits(z + int128{1}))
+    if (!fits_int64(x + int128{1}) || !fits_int64(z + int128{1}))
         return exact_status::overflow;
-    if (const auto status = corner(frame, narrow(x) + 1, narrow(z) + 1, second); status != exact_status::ok)
+    if (const auto status = corner(frame, low_int64(x) + 1, low_int64(z) + 1, second); status != exact_status::ok)
         return status;
     if (first.z <= second.z)
         return std::array{first, second};

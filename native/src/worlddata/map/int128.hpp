@@ -3,6 +3,7 @@
 #include <bit>
 #include <compare>
 #include <cstdint>
+#include <limits>
 
 namespace khaoz::worlddata::map {
 
@@ -150,5 +151,13 @@ inline int128 signed_product(std::int64_t a, std::int64_t b) noexcept {
     const auto value = product(magnitude(a), magnitude(b));
     return int128{(a < 0) != (b < 0) ? -value : value};
 }
+
+constexpr bool fits_int64(int128 value) noexcept {
+    return value >= int128{std::numeric_limits<std::int64_t>::min()} &&
+           value <= int128{std::numeric_limits<std::int64_t>::max()};
+}
+
+/// The value of one that fits_int64.
+constexpr std::int64_t low_int64(int128 value) noexcept { return std::bit_cast<std::int64_t>(value.bits.low); }
 
 } // namespace khaoz::worlddata::map

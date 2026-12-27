@@ -35,6 +35,7 @@ struct lattice_rect {
 [[nodiscard]] std::optional<refusal> check_frame(const ground_frame& frame) noexcept;
 
 /// The calls below take a frame that check_frame accepted.
+// MapLatticeFrame.WorldXz negates the finished z. Every consumer but the membership preflight needs this order.
 exact_status frame_world(const ground_frame& frame, lattice_address address, exact_xz& out) noexcept;
 exact_status frame_metres(const ground_frame& frame, exact_value height_units, exact_value& out) noexcept;
 /// MapSpaceGeometry.Cell: the lattice cell under a world point of a surface without a transform.

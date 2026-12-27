@@ -1,19 +1,10 @@
 #include "ground_vertices.hpp"
 #include "common/fp_scope.hpp"
 
-#include <limits>
-
 namespace khaoz::worlddata::map {
 namespace {
 
 bool ok(exact_status status) noexcept { return status == exact_status::ok; }
-
-bool fits(int128 value) noexcept {
-    return value >= int128{std::numeric_limits<std::int64_t>::min()} &&
-           value <= int128{std::numeric_limits<std::int64_t>::max()};
-}
-
-std::int64_t narrow(int128 value) noexcept { return std::bit_cast<std::int64_t>(value.bits.low); }
 
 exact_value whole(std::int64_t value) noexcept {
     exact_value result;
@@ -60,9 +51,9 @@ bool vertex_builder::corner_address(patch_cell at, lattice_address& out) const n
     const auto& patch = ground_.patch();
     const auto across = lattice_of(patch.key.slot_x, patch.rectangle.min_x + at.x);
     const auto along = lattice_of(patch.key.slot_z, patch.rectangle.min_z + at.z);
-    if (!fits(across) || !fits(along))
+    if (!fits_int64(across) || !fits_int64(along))
         return false;
-    out = {narrow(across), narrow(along), 1};
+    out = {low_int64(across), low_int64(along), 1};
     return true;
 }
 
@@ -80,9 +71,9 @@ bool vertex_builder::address(patch_cell cell, half_cell step, std::int32_t denom
     };
     x = reduce(x);
     z = reduce(z);
-    if (!fits(x) || !fits(z))
+    if (!fits_int64(x) || !fits_int64(z))
         return false;
-    out = {narrow(x), narrow(z), denominator / static_cast<std::int32_t>(common.low)};
+    out = {low_int64(x), low_int64(z), denominator / static_cast<std::int32_t>(common.low)};
     return true;
 }
 
@@ -109,10 +100,10 @@ bool vertex_builder::corner(patch_cell cell, ground_vertex& out) const noexcept 
     const auto origin_z = -int128{anchor_.z};
     const auto across = int128{at.x} - int128{anchor_.x};
     const auto along = int128{at.z} - origin_z;
-    if (!fits(origin_z) || !fits(across) || !fits(along) || !place(at, {metres, metres}, out))
+    if (!fits_int64(origin_z) || !fits_int64(across) || !fits_int64(along) || !place(at, {metres, metres}, out))
         return false;
-    out.offset = {static_cast<float>(narrow(across)), static_cast<float>(height) * 0.01F,
-                  -static_cast<float>(narrow(along))};
+    out.offset = {static_cast<float>(low_int64(across)), static_cast<float>(height) * 0.01F,
+                  -static_cast<float>(low_int64(along))};
     return true;
 }
 
@@ -185,9 +176,9 @@ std::variant<submission_anchor, refusal, exact_status> submission_anchor_of(cons
     if (ground.legacy()) {
         const auto x = signed_product(patch.key.slot_x, slot_cells_per_side);
         const auto z = -signed_product(patch.key.slot_z, slot_cells_per_side);
-        if (!fits(x) || !fits(z))
+        if (!fits_int64(x) || !fits_int64(z))
             return exact_status::overflow;
-        return submission_anchor{narrow(x), 0, narrow(z)};
+        return submission_anchor{low_int64(x), 0, low_int64(z)};
     }
     const auto& frame = ground.surface().frame;
     exact_xz first, last;
@@ -195,11 +186,11 @@ std::variant<submission_anchor, refusal, exact_status> submission_anchor_of(cons
     for (std::size_t i = 0; i < ends_of_patch.size(); ++i) {
         const auto across = lattice_of(patch.key.slot_x, min_x + ends_of_patch[i][0]);
         const auto along = lattice_of(patch.key.slot_z, min_z + ends_of_patch[i][1]);
-        if (!fits(across) || !fits(along))
+        if (!fits_int64(across) || !fits_int64(along))
             return exact_status::overflow;
         if (const auto error = check_frame(frame))
             return *error;
-        if (const auto status = frame_world(frame, {narrow(across), narrow(along), 1}, i == 0 ? first : last);
+        if (const auto status = frame_world(frame, {low_int64(across), low_int64(along), 1}, i == 0 ? first : last);
             status != exact_status::ok)
             return status;
     }

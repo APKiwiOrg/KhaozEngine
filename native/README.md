@@ -3333,8 +3333,10 @@ Then copy the refreshed fixtures with a managed build, reconfigure the CMake bui
 `map/ground_surface.hpp` checks a surface against its decoded patch and `map/ground_shape.hpp` compiles it, as
 `MapSurfaceCompiler` does. A shape is one block of memory that nothing changes afterwards: the vertices with their
 lattice address, exact place and float offset, the faces in face key order with normal and paint, the fallback cells
-and the anchor. The counting pass sizes that block, so the face budget refuses before anything is allocated. A shared
-corner or cell middle is found by its place in the patch, and a reused vertex must still have the same exact height.
+and the anchor. The counting pass sizes that block, so the face budget refuses before anything is allocated. The same
+memory resource also serves about 70 KB of scratch during a compile. A shared corner or side middle is found by its
+place in the patch. A reused corner is copied from the stored vertex, so only the shared middles of cell sides compare
+heights. Neither can differ for a decoded patch, in C# either, which is why a directed row calls the check itself.
 `map/ground_lattice.hpp` holds the frame math, among it the cell under a world point.
 
 `map/ground_query.hpp` answers points against one shape. It looks in the cells whose closed square holds the point,

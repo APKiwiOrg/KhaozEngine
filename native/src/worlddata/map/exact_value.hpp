@@ -60,6 +60,7 @@ struct exact_xz {
     bool operator==(const exact_xz&) const noexcept = default;
 };
 
+// MapMembershipCoordinates.World negates inside the product, which only MapMembershipPreflight needs.
 exact_status world(exact_value cell_unit, bool negative_z, lattice_address address, exact_xz& out) noexcept;
 
 } // namespace khaoz::worlddata::map

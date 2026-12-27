@@ -7,7 +7,6 @@ namespace {
 
 using enum refusal_reason;
 
-constexpr std::uint8_t invalid_resolution = 2;
 constexpr std::uint8_t diagonal_half = 1;
 constexpr std::uint8_t corner_quarter = 2;
 constexpr std::uint8_t corner_three_quarter = 3;

@@ -21,12 +21,19 @@ struct cell_mask {
         result.rows.fill(~std::uint64_t{0});
         return result;
     }
-    constexpr void add(std::int32_t cell) noexcept { row(cell) |= bit(cell); }
+    /// False, with nothing added, for a cell outside 0 to 4095. The managed mask throws there.
+    [[nodiscard]] constexpr bool add(std::int32_t cell) noexcept {
+        if (!inside(cell))
+            return false;
+        row(cell) |= bit(cell);
+        return true;
+    }
     [[nodiscard]] constexpr bool contains(std::int32_t cell) const noexcept {
-        return (rows[static_cast<std::size_t>(cell) / 64] & bit(cell)) != 0;
+        return inside(cell) && (rows[static_cast<std::size_t>(cell) / 64] & bit(cell)) != 0;
     }
 
   private:
+    static constexpr bool inside(std::int32_t cell) noexcept { return cell >= 0 && cell < 4096; }
     static constexpr std::uint64_t bit(std::int32_t cell) noexcept {
         return std::uint64_t{1} << (static_cast<unsigned>(cell) % 64U);
     }
@@ -106,7 +113,7 @@ struct ground_compile {
 
 using ground_shape_result = std::variant<ground_shape, refusal>;
 
-/// MapSurfaceCompiler.Compile. The optional memory resource must outlive the shape.
+/// MapSurfaceCompiler.Compile. The resource outlives the shape and also serves about 70 KB of scratch.
 [[nodiscard]] ground_shape_result
 compile_ground(const validated_ground& ground, const ground_compile& request = {},
                std::pmr::memory_resource& memory = *std::pmr::get_default_resource()) noexcept;

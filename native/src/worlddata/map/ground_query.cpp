@@ -1,5 +1,6 @@
 #include "ground_query.hpp"
 
+#include "common/fp_scope.hpp"
 #include "exact_affine.hpp"
 #include "wide_rational.hpp"
 

@@ -166,6 +166,17 @@ class handover_document {
     [[nodiscard]] khaoz_worldstore_token token() const noexcept { return owner_.token; }
     [[nodiscard]] const khaoz_tiles_publication_info& newest() const noexcept { return info_; }
 
+    void publish(const product_publication& prepared) {
+        khaoz_tiles_refusal refusal{};
+        REQUIRE(khaoz_tiles_publish_version(token(), prepared.lease.token, &refusal) == KHAOZ_OK);
+        REQUIRE(refusal.present == 0);
+    }
+
+    [[nodiscard]] khaoz_tiles_publication_info abandon() {
+        REQUIRE(khaoz_tiles_abandon_versions(token(), &info_) == KHAOZ_OK);
+        return info_;
+    }
+
     [[nodiscard]] product_publication prepare(const handover_rows& input, std::uint32_t loaded) {
         const auto desc = input.records(info_, loaded);
         khaoz_worldstore_lease_info prepared{};

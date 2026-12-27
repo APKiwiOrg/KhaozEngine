@@ -229,8 +229,12 @@ TEST_SUITE("worldstore") {
         CHECK(doc.lease_current().get() == base.get());
         CHECK(diff(*base, *doc.lease_current()).empty());
         CHECK(diff(*base, *prepared).size() == 1);
+        CHECK(doc.hidden_version_waits());
+        CHECK_THROWS_AS(doc.publish(), std::logic_error);
+        CHECK(doc.lease_current().get() == base.get());
 
         REQUIRE(doc.publish(*prepared));
+        CHECK_FALSE(doc.hidden_version_waits());
         CHECK(doc.lease_current().get() == prepared.get());
         CHECK(doc.publish(*prepared));
         CHECK(doc.lease_current().get() == prepared.get());
@@ -257,7 +261,7 @@ TEST_SUITE("worldstore") {
         CHECK(second->find(neighbour) == nullptr);
         CHECK(second->find(unrelated) == nullptr);
         CHECK(doc.lease_current().get() == base.get());
-        CHECK(doc.publish().get() == second.get());
+        CHECK(doc.publish(*second));
         CHECK(doc.lease_current().get() == second.get());
     }
 
@@ -272,7 +276,8 @@ TEST_SUITE("worldstore") {
         doc.draft<sample_block>(neighbour, change_cause::residency).value = 3;
         doc.prepare();
         doc.remove(center, change_cause::residency);
-        const auto shown = doc.publish();
+        const auto shown = doc.prepare();
+        REQUIRE(doc.publish(*shown));
 
         const auto rows = diff(*base, *shown);
         REQUIRE(rows.size() == 2);
@@ -318,12 +323,17 @@ TEST_SUITE("worldstore") {
         SUBCASE("A draft waits") {
             doc.draft<sample_block>(center, change_cause::edit).value = 3;
             CHECK(refused_and_still_hidden(*checked));
-            CHECK(sample_at(*doc.publish(), center).value == 3);
+            CHECK_THROWS_AS(doc.publish(), std::logic_error);
+            const auto newer = doc.prepare();
+            REQUIRE(doc.publish(*newer));
+            CHECK(sample_at(*newer, center).value == 3);
         }
         SUBCASE("A removal waits") {
             doc.remove(center, change_cause::edit);
             CHECK(refused_and_still_hidden(*checked));
-            CHECK(doc.publish()->find(center) == nullptr);
+            const auto newer = doc.prepare();
+            REQUIRE(doc.publish(*newer));
+            CHECK(newer->find(center) == nullptr);
         }
         SUBCASE("Abandoned") {
             doc.abandon();
@@ -332,7 +342,8 @@ TEST_SUITE("worldstore") {
         }
         SUBCASE("Something newer is published") {
             doc.draft<sample_block>(center, change_cause::edit).value = 3;
-            const auto newer = doc.publish();
+            const auto newer = doc.prepare();
+            REQUIRE(doc.publish(*newer));
             CHECK(refused_and_still_hidden(*checked));
             CHECK(doc.lease_current().get() == newer.get());
         }

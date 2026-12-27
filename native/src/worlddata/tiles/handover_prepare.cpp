@@ -12,15 +12,6 @@
 #include <utility>
 
 namespace khaoz::worlddata::tiles {
-namespace {
-
-constexpr auto edit = change_cause::edit;
-using resident_order = std::vector<region_coord>;
-
-khaoz_status refuse(refusal_detail& out, khaoz_tiles_admission_reason reason) {
-    out.admission_reason = reason;
-    return KHAOZ_ERROR_INVALID_ARGUMENT;
-}
 
 khaoz_tiles_publication_info publication_of(const version& snapshot, std::uint64_t lineage) {
     const auto binding = binding_of(snapshot);
@@ -29,6 +20,16 @@ khaoz_tiles_publication_info publication_of(const version& snapshot, std::uint64
                                ? state->selection
                                : static_cast<std::uint32_t>(binding ? KHAOZ_TILES_COMPLETE : KHAOZ_TILES_NONE);
     return {lineage, snapshot.generation(), binding, selection, 0};
+}
+
+namespace {
+
+constexpr auto edit = change_cause::edit;
+using resident_order = std::vector<region_coord>;
+
+khaoz_status refuse(refusal_detail& out, khaoz_tiles_admission_reason reason) {
+    out.admission_reason = reason;
+    return KHAOZ_ERROR_INVALID_ARGUMENT;
 }
 
 template <layer_element T>

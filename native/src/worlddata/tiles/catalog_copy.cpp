@@ -39,6 +39,10 @@ khaoz_status deny(refusal_detail& error, khaoz_tiles_admission_reason reason) {
 }
 
 const admission* inspect(const catalog_request& request, const version& current, bool starting = false) {
+    if (request.owner.hidden_version_waits()) {
+        request.error.admission_reason = KHAOZ_TILES_STALE_BASE;
+        return nullptr;
+    }
     const auto* state = admission_of(current);
     if (!state || state->family != family::tiles)
         request.error.admission_reason = KHAOZ_TILES_WRONG_FAMILY;

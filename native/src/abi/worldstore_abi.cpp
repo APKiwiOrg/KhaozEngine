@@ -49,9 +49,16 @@ khaoz_status khaoz::worlddata::acquire_document(khaoz_worldstore_token token, st
 
 khaoz_status khaoz::worlddata::acquire_leased_version(khaoz_worldstore_token token,
                                                       std::shared_ptr<const version>& value) {
+    std::uint64_t lineage;
+    return acquire_leased_version(token, value, lineage);
+}
+
+khaoz_status khaoz::worlddata::acquire_leased_version(khaoz_worldstore_token token,
+                                                      std::shared_ptr<const version>& value, std::uint64_t& lineage) {
     std::shared_ptr<const leased_version> lease;
     if (const auto status = leases().acquire(token, lease); status != KHAOZ_OK)
         return status;
+    lineage = lease->lineage;
     value = std::shared_ptr<const version>(lease, lease->snapshot.get());
     return KHAOZ_OK;
 }

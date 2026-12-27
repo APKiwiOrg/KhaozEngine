@@ -1,3 +1,4 @@
+khaoz_tiles_abandon_versions
 khaoz_tiles_apply_patch
 khaoz_tiles_bake_collision
 khaoz_tiles_begin_catalog
@@ -27,6 +28,7 @@ khaoz_tiles_place_box
 khaoz_tiles_place_object
 khaoz_tiles_prepare_clearance
 khaoz_tiles_prepare_version
+khaoz_tiles_publish_version
 khaoz_tiles_raycast_ground
 khaoz_tiles_raycast_walk_surface
 khaoz_tiles_read_clearance_inputs

@@ -43,4 +43,6 @@ struct world_changes {
                                          khaoz_tiles_publication_info& info, khaoz_worldstore_lease_info& lease,
                                          refusal_detail& refusal);
 
+[[nodiscard]] khaoz_tiles_publication_info publication_of(const version& snapshot, std::uint64_t lineage);
+
 } // namespace khaoz::worlddata::tiles

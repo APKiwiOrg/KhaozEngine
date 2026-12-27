@@ -559,10 +559,21 @@ TEST_SUITE("tiles_version_view") {
         auto strays = sample_world();
         strays.residents.back().objects.front().x = -1;
         for (const auto& input : {sample_world(), strays, bare, test::empty_world()}) {
-            for (const bool split : {false, true}) {
+            enum class form : std::uint8_t { single, split, retry };
+            for (const auto mode : {form::single, form::split, form::retry}) {
+                const bool split = mode == form::split;
                 CAPTURE(split);
+                CAPTURE(mode == form::retry);
                 test::product_document document;
                 test::handover_document other;
+                if (mode == form::retry) {
+                    const auto shown = other.prepare_world(input);
+                    other.publish(shown);
+                    const auto abandoned = other.prepare_world(input);
+                    CHECK(other.abandon().generation == shown.snapshot->generation());
+                    CHECK(other.writer().lease_newest().get() == shown.snapshot.get());
+                    CHECK(abandoned.snapshot->generation() > shown.snapshot->generation());
+                }
                 const auto patch = document.publish(input), twin = other.prepare_world(input, split);
                 CHECK(binding_of(*twin.snapshot) == twin.context.expected_binding);
                 if (input.catalog) {
@@ -687,6 +698,7 @@ TEST_SUITE("tiles_version_view") {
             test::handover_document document;
             const auto valid = document.prepare_world(sample_world());
             REQUIRE_FALSE(first_mismatch(*valid.snapshot));
+            document.publish(valid);
             damage(document.writer());
             const auto snapshot = document.writer().publish();
             CHECK(first_mismatch(*snapshot) == key);

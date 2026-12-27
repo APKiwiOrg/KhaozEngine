@@ -81,6 +81,8 @@ khaoz_status send(output rows, output extra) {
 
 khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t lineage, manifest_input input,
                             khaoz_tiles_publication_info& info, refusal_detail& error) {
+    if (owner.hidden_version_waits())
+        return denied(error, KHAOZ_TILES_STALE_BASE);
     const auto current = owner.lease_current();
     if (current->generation() != 0)
         return denied(error, admission_of(*current) ? KHAOZ_TILES_STALE_BASE : KHAOZ_TILES_WRONG_FAMILY);
@@ -123,6 +125,8 @@ khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t 
 
 khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t lineage, region_input input,
                           khaoz_tiles_publication_info& info, refusal_detail& error) {
+    if (owner.hidden_version_waits())
+        return denied(error, KHAOZ_TILES_STALE_BASE);
     const auto current = owner.lease_current();
     if (!uses_legacy_admission(*current))
         return denied(error, KHAOZ_TILES_STALE_BASE);

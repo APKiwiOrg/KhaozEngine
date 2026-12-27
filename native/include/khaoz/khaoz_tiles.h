@@ -463,7 +463,10 @@ typedef struct khaoz_tiles_plane_blocks {
     khaoz_worldstore_token layers[6];
 } khaoz_tiles_plane_blocks;
 
-/* Loaded regions bring every block. Zero is an empty list. Known regions bring the hash of their file. */
+/* Loaded regions bring every block. Zero is an empty list. A known region may have a null hash, which identity and file
+ * writes refuse. */
+/* The loaded order takes the Edit cause if any arrival or departure is an edit. Otherwise it takes Residency, including
+ * an empty first order. */
 typedef struct khaoz_tiles_region_blocks {
     int32_t rx;
     int32_t rz;
@@ -1617,6 +1620,16 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_prepare_version(khaoz_worldstore_t
                                                               khaoz_tiles_publication_info* info,
                                                               khaoz_worldstore_lease_info* lease,
                                                               khaoz_tiles_refusal* refusal);
+/* Shows the newest hand-over version from a live lease of this document. Already shown succeeds without changing it. */
+/* KHAOZ_OK carries a refusal for an older or abandoned version (STALE_BASE), foreign lease (WRONG_LINEAGE) or legacy
+ * version (WRONG_FAMILY). */
+/* If the prepared lease was released before publishing, abandon the hidden versions. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_publish_version(khaoz_worldstore_token document,
+                                                              khaoz_worldstore_token lease,
+                                                              khaoz_tiles_refusal* refusal);
+/* Forgets hidden versions and describes the shown one. Held leases stay valid. A fresh document reports zeros. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_abandon_versions(khaoz_worldstore_token document,
+                                                               khaoz_tiles_publication_info* shown);
 
 /* Region rows carry layer and list coverage. Ordinals count upserted and retained residents in enumeration order. */
 /* Source upserts resolve against the indexed header. Causes are khaoz_worldstore_change_cause values. */

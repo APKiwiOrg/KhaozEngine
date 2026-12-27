@@ -429,6 +429,8 @@ khaoz_status set_canonical(document& owner, const fp::FpScope& scope, uint64_t r
         error.rz = coord.rz;
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     };
+    if (owner.hidden_version_waits())
+        return reject(KHAOZ_TILES_STALE_BASE);
     const auto current = owner.lease_current();
     const auto* now = admission_of(*current);
     const auto* from = admission_of(producing);
@@ -487,6 +489,8 @@ khaoz_status apply_patch(document& owner, const fp::FpScope& scope, const patch_
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     if (d.abi_version != KHAOZ_NATIVE_ABI_VERSION)
         return KHAOZ_ERROR_UNSUPPORTED;
+    if (owner.hidden_version_waits())
+        return refuse(KHAOZ_TILES_STALE_BASE);
     if ((old && old->family != family::tiles) || (!old && snapshot->generation() != 0))
         return refuse(KHAOZ_TILES_WRONG_FAMILY);
     if (!uses_legacy_admission(*snapshot))

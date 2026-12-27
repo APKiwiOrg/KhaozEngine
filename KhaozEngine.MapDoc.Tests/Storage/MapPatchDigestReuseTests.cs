@@ -6,6 +6,7 @@ using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
+using KhaozEngine.Tests.MapDoc.Prefabs;
 using KhaozEngine.Tests.MapDoc.Scene;
 using KhaozEngine.Tests.MapDoc.Water;
 using Xunit;
@@ -112,6 +113,24 @@ public sealed class MapPatchDigestReuseTests
             Assert.Equal(tiled ? 1 : 0, work.Digests);
         }
         finally { if (directory is not null) Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public void The_witness_digests_match_native_and_prefab_patch_payloads()
+    {
+        var prefab = PrefabFixtures.Create();
+        using var fixture = new NativeSceneFixture(prefab.Document, prefab.Assets);
+        var result = NativeSceneFixtures.Open(fixture, false).Acquire(MapSceneScopeTests.Window(-64, 64));
+        Assert.True(result.Witness.CompleteForScope);
+        var view = result.Scene!.SurfaceView;
+
+        Assert.Contains(view.Witness.Present, entry => entry.Key.SurfaceId == "exterior");
+        Assert.Contains(view.Witness.Present, entry => entry.Key.SurfaceId == "a/floor");
+        foreach (var (key, digest) in view.Witness.Present)
+        {
+            MapSurfacePatch patch = Assert.IsType<MapSurfacePatch>(view.Patch(key).Patch);
+            Assert.Equal(MapSurfaceSemantics.PatchDigest(patch), digest);
+        }
     }
 
     [Fact]

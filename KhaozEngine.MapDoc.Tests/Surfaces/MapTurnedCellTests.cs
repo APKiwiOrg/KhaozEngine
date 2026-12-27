@@ -101,6 +101,37 @@ public sealed class MapTurnedCellTests
         }
     }
 
+    [Theory]
+    [InlineData(999_000)]
+    [InlineData(500_000)]
+    public void A_shallow_turn_preserves_refusal_at_the_reach_limit(int originX)
+    {
+        MapLatticeFrame frame = Frame(new(1, 1), MapRowDirection.PositiveZ);
+        var kernel = new MapResourceTransform(new(originX, 0, 0, 1.0 / 1024, 1));
+        long metresToLimit = 1_000_000 - originX;
+        MapExactXz inside = kernel.Xz(new(new(2 * metresToLimit - 11, 2), new(1, 2)));
+        MapExactXz outside = kernel.Xz(new(new(2 * metresToLimit - 1, 2), new(1, 2)));
+
+        Assert.True(Same(frame, kernel, inside, null));
+        Assert.False(Same(frame, kernel, outside, null));
+        Assert.True(Proven(frame, kernel, inside));
+        Assert.False(Proven(frame, kernel, outside));
+    }
+
+    [Theory]
+    [InlineData(64, 3, false)]
+    [InlineData(64, 5, true)]
+    [InlineData(128, 5, false)]
+    public void The_smallest_cell_requires_clearance_from_the_edge(int cellsPerMetre, int edgeStep, bool proven)
+    {
+        MapLatticeFrame frame = Frame(new(1, cellsPerMetre), MapRowDirection.PositiveZ);
+        var kernel = new MapResourceTransform(new(0, 0, 0, 1.0 / 1024, 1));
+        MapExactXz point = kernel.Xz(new(new(edgeStep, 4096L * cellsPerMetre), new(1, 2L * cellsPerMetre)));
+
+        Assert.True(Same(frame, kernel, point, null));
+        Assert.Equal(proven, Proven(frame, kernel, point));
+    }
+
     [Fact]
     public void Cells_and_poses_outside_the_proof_answer_or_refuse_as_asking_all_nine_cells_does()
     {

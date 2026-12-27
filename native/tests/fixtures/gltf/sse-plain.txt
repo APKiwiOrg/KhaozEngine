@@ -59,6 +59,16 @@ groups 1
 parts 1
 - 3 3 ac04aed853e5e53d 756241e1be8c9396
 nodes 1 76ff7f470aa25f48
+built models/geometry-vec3-tangents.glb
+scene 1
+7 9 d83db06c972c31f7 7fdfd63da518a5f4
+groups 3
+3 3 759ff6971d28216d 756241e1be8c9396
+3 3 ff3011235c028b7b 756241e1be8c9396
+3 3 36db28b6a131de10 756241e1be8c9396
+parts 1
+- 7 9 d83db06c972c31f7 7fdfd63da518a5f4
+nodes 2 81f634a7980efc75
 built models/indices-u32.glb
 scene 1
 3 3 ac04aed853e5e53d 756241e1be8c9396

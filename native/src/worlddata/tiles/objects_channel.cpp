@@ -15,19 +15,19 @@
 namespace khaoz::worlddata::tiles {
 namespace {
 
-struct object_rows {
+struct channel_rows {
     std::vector<object_row> rows;
     std::vector<std::uint8_t> text;
     objects_channel channel;
 
-    object_rows(std::uint64_t generation, tile_origin origin) noexcept : channel{generation, origin, {}, {}} {}
-    object_rows(const object_rows&) = delete;
-    object_rows& operator=(const object_rows&) = delete;
+    channel_rows(std::uint64_t generation, tile_origin origin) noexcept : channel{generation, origin, {}, {}} {}
+    channel_rows(const channel_rows&) = delete;
+    channel_rows& operator=(const channel_rows&) = delete;
 };
 
 /// Stops at the first failure.
 void add_objects(const fp::FpScope& scope, const product_view& view, const region_block& body, std::int32_t plane,
-                 object_rows& into, product_outcome& outcome) {
+                 channel_rows& into, product_outcome& outcome) {
     key_texts keys(into.text);
     for (std::size_t slot = 0; slot < object_count(body); ++slot) {
         const auto held = object_at(body, slot, outcome);
@@ -55,7 +55,7 @@ void add_objects(const fp::FpScope& scope, const product_view& view, const regio
 std::shared_ptr<const objects_channel> build_objects_channel(const fp::FpScope& scope, const product_view& view,
                                                              std::uint64_t generation, region_coord region,
                                                              std::int32_t plane, product_outcome& outcome) {
-    const auto built = std::make_shared<object_rows>(generation, region_origin(view, region));
+    const auto built = std::make_shared<channel_rows>(generation, region_origin(view, region));
     if (const auto* body = view.resident(region))
         add_objects(scope, view, *body, plane, *built, outcome);
     if (outcome.failed())

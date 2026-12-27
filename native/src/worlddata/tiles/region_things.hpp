@@ -10,10 +10,23 @@
 // The one place where a reader learns how a region stores its objects and markers.
 namespace khaoz::worlddata::tiles {
 
-/// The row of one object, or null. It stays good as long as the region.
-using object_handle = const region_object*;
-/// The row of one marker, or null. It stays good as long as the region.
-using marker_handle = const manifest_marker*;
+template <class Row> class region_handle {
+  public:
+    region_handle() = default;
+    region_handle(std::nullptr_t) noexcept {}
+    explicit region_handle(const Row* row) noexcept : row_(row) {}
+
+    [[nodiscard]] explicit operator bool() const noexcept { return row_ != nullptr; }
+    [[nodiscard]] bool operator==(const region_handle&) const = default;
+
+    [[nodiscard]] const Row& row() const noexcept { return *row_; }
+
+  private:
+    const Row* row_ = nullptr;
+};
+
+using object_handle = region_handle<region_object>;
+using marker_handle = region_handle<manifest_marker>;
 
 /// The values of one object with its texts borrowed, passed by value.
 struct object_ref {
@@ -48,18 +61,18 @@ struct marker_ref {
     if (slot >= body.objects.size())
         return nullptr;
     const auto& row = body.objects[slot];
-    return row ? &*row : nullptr;
+    return object_handle(row ? &*row : nullptr);
 }
 [[nodiscard]] inline marker_handle marker_in(const region_block& body, std::size_t slot) noexcept {
     if (slot >= body.markers.size())
         return nullptr;
     const auto& row = body.markers[slot];
-    return row ? &*row : nullptr;
+    return marker_handle(row ? &*row : nullptr);
 }
 
 /// The row behind a handle that is not null.
-[[nodiscard]] inline object_ref borrowed(object_handle held) noexcept { return object_ref(*held); }
-[[nodiscard]] inline marker_ref borrowed(marker_handle held) noexcept { return marker_ref(*held); }
+[[nodiscard]] inline object_ref borrowed(object_handle held) noexcept { return object_ref(held.row()); }
+[[nodiscard]] inline marker_ref borrowed(marker_handle held) noexcept { return marker_ref(held.row()); }
 
 [[nodiscard]] inline bool holds_every_object(const region_block& body) noexcept {
     for (std::size_t slot = 0; slot < object_count(body); ++slot)

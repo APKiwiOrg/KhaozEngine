@@ -38,7 +38,7 @@ public sealed class RendererPerfWaterOpticsWorkflowTests
         var result = workspace.Select();
         bool matrixWritten = File.Exists(workspace.Output)
             && File.ReadAllText(workspace.Output).Contains("matrix=", StringComparison.Ordinal);
-        Assert.Equal((Refused: true, MatrixWritten: false), (result.Code != 0, matrixWritten));
+        Assert.Equal((true, false), (result.Code != 0, matrixWritten));
     }
 
     [Theory]

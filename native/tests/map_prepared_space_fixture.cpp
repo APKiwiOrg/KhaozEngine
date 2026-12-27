@@ -37,6 +37,24 @@ std::unique_ptr<map::patch_storage> patch_of(map::patch_key_view key, int column
 
 } // namespace
 
+std::string refusal_row(const map::space_refusal& error) {
+    auto row = map_ground_tests::refused(error.detail);
+    const auto text = [&](std::string_view field, std::optional<std::string_view> value) {
+        if (value)
+            row.append("|").append(field).append("=").append(map_ground_tests::hex(*value));
+    };
+    text("space_id", error.space_id);
+    text("related_record_id", error.related_record_id);
+    text("expected_record_type", error.expected_record_type);
+    if (error.patch_status)
+        row.append("|patch_status=").append(std::to_string(static_cast<int>(*error.patch_status)));
+    if (error.refinement_status)
+        row.append("|refinement_status=").append(std::to_string(static_cast<int>(*error.refinement_status)));
+    if (error.arithmetic_cause)
+        row.append("|arithmetic");
+    return row;
+}
+
 prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optional<map::space_query_limits> limits) {
     map_ground_tests::random_source dice(0x6d656d626572ULL, index);
     const auto x = static_cast<std::int64_t>(dice.below(129) - 64);
@@ -243,7 +261,8 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         far_names_.reserve(far_footprints);
         for (std::size_t i = 0; i < far_footprints; ++i) {
             far_names_.push_back("far-" + std::to_string(i));
-            auto footprint = *std::ranges::find(floor->records, std::string_view{"footprint"}, &map::topology_record::id);
+            auto footprint =
+                *std::ranges::find(floor->records, std::string_view{"footprint"}, &map::topology_record::id);
             footprint.id = far_names_.back();
             std::get<map::space_footprint>(footprint.value).slot_cells = far_slots_;
             floor->records.push_back(footprint);

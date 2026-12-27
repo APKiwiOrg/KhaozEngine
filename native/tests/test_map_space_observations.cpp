@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <sstream>
@@ -254,6 +255,52 @@ std::string support_text(const map::support_outcome& outcome) {
     return result;
 }
 
+// Everything a caller can read from an answer.
+std::string result_text(const map::membership_cold_result& a) {
+    const auto& seen = a.observation;
+    auto text = cold_text(seen, true) + ";at:" + std::to_string(seen.presentation.frame.x) + "," +
+                std::to_string(seen.presentation.frame.z) + "," + float_bits(seen.presentation.x) + "," +
+                float_bits(seen.presentation.y) + "," + float_bits(seen.presentation.z) +
+                ";refusal:" + (seen.refusal ? map_space_tests::refusal_row(*seen.refusal) : std::string("-")) +
+                ";context:" + (a.context_available ? "1" : "0") + (a.prepared ? "1" : "0") + ";column:";
+    for (const auto& part : a.column)
+        text += part_text(part) + "," + reference_text(part.authored_parent) + "|";
+    if (seen.selected)
+        text += ";authored:" + reference_text(seen.selected->authored_parent);
+    return text;
+}
+
+struct kept_scene {
+    kept_scene(int seed, std::string_view fault) : fixture(seed, fault) {}
+
+    map_space_tests::prepared_fixture fixture;
+    std::array<std::string, 11> fields;
+    std::vector<map::space_patch_read> reads;
+    std::optional<map::membership_cold_view> cold;
+};
+
+// Asks a question again with one worker's memory and result, which live across every scene.
+class warm_worker {
+  public:
+    void repeat(const map::membership_cold_view& view, const map::membership_cold_result& fresh,
+                map::membership_frame_point at, std::optional<map::exact_point> exact,
+                const map::membership_bound_context* shared, bool column, bool point_budget = false) {
+        map::query_cold_membership(view, at, exact, {}, shared, column, point_budget, scratch_, result_);
+        CHECK(result_text(result_) == result_text(fresh));
+    }
+
+    // The same question over the context that the worker's own last answer prepared.
+    void follow(const map::membership_cold_view& view, const map::membership_cold_result& fresh,
+                map::membership_frame_point at, std::optional<map::exact_point> exact) {
+        if (result_.prepared)
+            repeat(view, fresh, at, exact, &*result_.prepared, false);
+    }
+
+  private:
+    map::membership_cold_scratch scratch_;
+    map::membership_cold_result result_;
+};
+
 } // namespace
 
 TEST_SUITE("map_support") {
@@ -304,16 +351,21 @@ TEST_SUITE("map_support") {
                                           "null-instance",
                                           "outside-scope"};
         const khaoz::fp::FpScope fp;
+        warm_worker worker;
+        std::vector<std::unique_ptr<kept_scene>> scenes;
         for (int scenario = 0; scenario < cold_seeds + static_cast<int>(extra_faults.size()); ++scenario) {
             const auto seed =
                 scenario < cold_seeds ? scenario : extra_seeds[static_cast<std::size_t>(scenario - cold_seeds)];
             const std::string_view fault =
                 scenario < cold_seeds ? "" : extra_faults[static_cast<std::size_t>(scenario - cold_seeds)];
-            map_space_tests::prepared_fixture fixture(seed, fault);
-            const auto fields = load_scope(scopes);
+            auto& scene = *scenes.emplace_back(std::make_unique<kept_scene>(seed, fault));
+            auto& fixture = scene.fixture;
+            auto& fields = scene.fields;
+            fields = load_scope(scopes);
             REQUIRE(number<int>(fields[0]) == scenario);
             take_scope(fixture.view, fields);
-            std::vector<map::space_patch_read> acquired_reads(fixture.view.reads.begin(), fixture.view.reads.end());
+            auto& acquired_reads = scene.reads;
+            acquired_reads.assign(fixture.view.reads.begin(), fixture.view.reads.end());
             if (scenario >= 40 && scenario <= 45) {
                 constexpr std::array states{map::surface_patch_status::known_empty, map::surface_patch_status::unloaded,
                                             map::surface_patch_status::missing};
@@ -329,7 +381,7 @@ TEST_SUITE("map_support") {
                 fixture.view.scope.limits.record_depth = 0;
             if (fault == "outside-scope")
                 fixture.view.scope.min_y = 1e-25F;
-            const map::membership_cold_view cold(fixture.view);
+            const auto& cold = scene.cold.emplace(fixture.view);
             std::size_t place = 0;
             const auto emit = [&](const std::string& answer) {
                 auto row = std::to_string(scenario) + "\t" + std::to_string(place++) + "\t" + answer;
@@ -350,6 +402,9 @@ TEST_SUITE("map_support") {
                 const auto member = map::query_cold_membership(cold, frame, world);
                 emit(cold_text(member.observation, true));
                 const auto column = map::query_cold_membership(cold, frame, {}, {}, nullptr, true);
+                worker.repeat(cold, member, frame, world, nullptr, false);
+                worker.follow(cold, member, frame, world);
+                worker.repeat(cold, column, frame, {}, nullptr, true);
                 std::string canonical = "column:" + std::to_string(static_cast<int>(column.observation.status)) + ":";
                 bool first = true;
                 for (const auto& part : column.column) {
@@ -362,6 +417,10 @@ TEST_SUITE("map_support") {
                 if (member.prepared) {
                     const auto replay = map::query_cold_membership(cold, frame, world, {}, &*member.prepared);
                     emit("shared:" + cold_text(replay.observation, false));
+                    worker.repeat(cold, replay, frame, world, &*member.prepared, false);
+                    const auto counted =
+                        map::query_cold_membership(cold, frame, world, {}, &*member.prepared, false, true);
+                    worker.repeat(cold, counted, frame, world, &*member.prepared, false, true);
                 } else {
                     emit("shared-refused:" + std::to_string(static_cast<int>(member.observation.status)));
                 }
@@ -391,9 +450,28 @@ TEST_SUITE("map_support") {
             } else {
                 const auto other = map::query_cold_membership(
                     cold, map::cold_presentation(fp, fixture.view.scope, at(1)), at(1), {}, &*first.prepared);
+                worker.repeat(cold, other, map::cold_presentation(fp, fixture.view.scope, at(1)), at(1),
+                              &*first.prepared, false);
                 emit(other.observation.status == map::membership_status::context_unprepared
                          ? std::string("crossed:unprepared")
                          : "crossed:" + cold_text(other.observation, false));
+            }
+        }
+        // Scenes from both ends, single and column, inside and far outside.
+        map::exact_value height, away;
+        REQUIRE(map::exact_value::make(3, 2, height) == map::exact_status::ok);
+        REQUIRE(map::exact_value::make(4096, 1, away) == map::exact_status::ok);
+        for (std::size_t i = 0; i < 2 * scenes.size(); ++i) {
+            const auto& scene = *scenes[i % 2 == 0 ? i / 2 : scenes.size() - 1 - i / 2];
+            const auto centre = scene.fixture.centres[0];
+            for (const auto x : {centre.x, away, centre.x}) {
+                const map::exact_point world{x, height, centre.z};
+                const auto frame = map::cold_presentation(fp, scene.fixture.view.scope, world);
+                for (const bool column : {false, true}) {
+                    const std::optional<map::exact_point> exact = column ? std::nullopt : std::optional{world};
+                    const auto fresh = map::query_cold_membership(*scene.cold, frame, exact, {}, nullptr, column);
+                    worker.repeat(*scene.cold, fresh, frame, exact, nullptr, column);
+                }
             }
         }
         groups.push_back(group.row("cold-support", cold_seeds + static_cast<int>(extra_faults.size())));

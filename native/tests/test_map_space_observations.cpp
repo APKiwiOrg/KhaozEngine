@@ -1,4 +1,5 @@
 #include "map_prepared_space_fixture.hpp"
+#include "map_trace_environment.hpp"
 
 #include "map_ground_trace.hpp"
 #include "worlddata/map/membership_observer.hpp"
@@ -9,7 +10,6 @@
 #include <bit>
 #include <charconv>
 #include <cmath>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -119,10 +119,10 @@ TEST_SUITE("map_spaces") {
         std::vector<std::string> groups{"group\tcount\titems\tkinds\tsha256"};
         map_ground_tests::group group;
         map_ground_tests::words words;
-        const auto* dump = std::getenv("KE_MAP_SPACES_DUMP");
+        const auto dump = map_trace::environment("KE_MAP_SPACES_DUMP");
         std::ofstream details;
-        if (dump != nullptr)
-            details.open(std::filesystem::path(dump) / "observation.native.tsv");
+        if (dump)
+            details.open(std::filesystem::path(*dump) / "observation.native.tsv");
         constexpr std::array extra_seeds{2, 6, 1, 1, 1, 6, 6, 2, 1};
         constexpr std::array extra_faults{"alias-chain", "equal-floor", "floor-hole", "floor-hole", "", "", "",
                                           "competing",   "short-band"};

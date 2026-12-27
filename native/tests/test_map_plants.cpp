@@ -1,5 +1,6 @@
 #include "map_plant_ground_case.hpp"
 #include "map_plant_scan_case.hpp"
+#include "map_trace_environment.hpp"
 
 #include "map_ground_trace.hpp"
 
@@ -8,7 +9,6 @@
 #include <array>
 #include <bit>
 #include <charconv>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <ostream>
@@ -89,8 +89,8 @@ void compare(std::string_view name, const std::vector<std::string>& rows) {
 /// Every differing row can be found by comparing this file with the one of the managed driver.
 std::ofstream details(std::string_view name) {
     std::ofstream file;
-    if (const auto* dump = std::getenv("KE_MAP_PLANTS_DUMP"))
-        file.open(std::filesystem::path(dump) / name, std::ios::binary);
+    if (const auto dump = map_trace::environment("KE_MAP_PLANTS_DUMP"))
+        file.open(std::filesystem::path(*dump) / name, std::ios::binary);
     return file;
 }
 

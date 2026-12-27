@@ -37,7 +37,7 @@ public sealed partial class RendererPerfDiagnosticConfigurationTests
         {
             created++; Assert.Equal(created == 2, settings.Diagnostics.CompilerMetadata);
             Assert.False(settings.Diagnostics.RuntimeInvocations);
-            return new(native, null, null);
+            return new(native);
         });
         using var scope = new BackendProviderScope(GpuBackendKind.VulkanNative, provider);
         var production = GpuDeviceContext.ResolveHeadlessDiagnosticSettings(GpuBackendKind.VulkanNative, new(false, false));

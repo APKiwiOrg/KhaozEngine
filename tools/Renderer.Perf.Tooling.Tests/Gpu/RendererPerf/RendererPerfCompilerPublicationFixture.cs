@@ -98,7 +98,7 @@ internal sealed class RendererPerfCompilerPublicationFixture : IDisposable
     sealed class Provider(IGpuDevice device) : IGpuBackendProvider
     {
         public bool IsSupported() => true;
-        public GpuProviderDevice CreateHeadless() => new(device, null, null);
+        public GpuProviderDevice CreateHeadless() => new(device);
         public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request) => throw new NotSupportedException();
     }
     public void Dispose()

@@ -29,6 +29,7 @@
     <Compile Include="$(RendererPerfRepositoryRoot)/test-shared/IlCallGraph.cs" Link="Shared/IlCallGraph.cs" />
     <Compile Include="$(RendererPerfRepositoryRoot)/KhaozEngine.Render.Tests/Gpu/MetalBindFixtures.cs" Link="Shared/Gpu/MetalBindFixtures.cs" />
     <Compile Include="$(RendererPerfRepositoryRoot)/KhaozEngine.Render.Tests/Gpu/MetalRingHarness.cs" Link="Shared/Gpu/MetalRingHarness.cs" />
+    <Compile Include="$(RendererPerfRepositoryRoot)/KhaozEngine.Render.Tests/Gpu/RecordingLogger.cs" Link="Shared/Gpu/RecordingLogger.cs" />
     <Compile Include="$(RendererPerfRepositoryRoot)/KhaozEngine.Render.Tests/Gpu/MetalSwapchainFakes.cs" Link="Shared/Gpu/MetalSwapchainFakes.cs" />
     <Compile Include="$(RendererPerfRepositoryRoot)/KhaozEngine.Render.Tests/Gpu/MetalTimestampTestNative.cs" Link="Shared/Gpu/MetalTimestampTestNative.cs" />
     <Compile Include="$(RendererPerfRepositoryRoot)/KhaozEngine.Render.Tests/Gpu/OpenListTrackingGpuDevice.cs" Link="Shared/Gpu/OpenListTrackingGpuDevice.cs" />

@@ -375,7 +375,7 @@ if(BUILD_TESTING)
         target_compile_options(khaoz_native_worlddata_tests PRIVATE /EHsc)
     endif()
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
-    khaoz_add_doctest(worlddata.Store 25 --test-suite=worldstore)
+    khaoz_add_doctest(worlddata.Store 26 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.TilesCodecs 10 --test-suite=tiles_codecs)
     khaoz_add_doctest(worlddata.TilesRows 2 --test-suite=tiles_rows)
@@ -532,7 +532,7 @@ if(BUILD_TESTING)
     if(MSVC)
         target_compile_options(khaoz_native_tiles_allocation_tests PRIVATE /EHsc)
     endif()
-    khaoz_add_doctest(worlddata.TilesAllocations 6 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.TilesAllocations 7 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_allocations)
     khaoz_add_doctest(worlddata.TilesFlights 15 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_flights)

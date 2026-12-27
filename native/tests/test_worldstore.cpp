@@ -261,6 +261,33 @@ TEST_SUITE("worldstore") {
         CHECK(doc.lease_current().get() == second.get());
     }
 
+    TEST_CASE("AnEditKeepsItsCauseUntilAVersionIsShown") {
+        document doc;
+        doc.draft<sample_block>(center, change_cause::edit).value = 1;
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 1;
+        const auto base = doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit).value = 2;
+        doc.prepare();
+        doc.draft<sample_block>(center, change_cause::residency).value = 3;
+        doc.draft<sample_block>(neighbour, change_cause::residency).value = 3;
+        doc.prepare();
+        doc.remove(center, change_cause::residency);
+        const auto shown = doc.publish();
+
+        const auto rows = diff(*base, *shown);
+        REQUIRE(rows.size() == 2);
+        CHECK(rows[0].key == center);
+        CHECK(rows[0].kind == change_kind::removed);
+        CHECK(rows[0].cause == change_cause::edit);
+        CHECK(rows[1].key == neighbour);
+        CHECK(rows[1].cause == change_cause::residency);
+
+        doc.draft<sample_block>(center, change_cause::residency).value = 4;
+        const auto after = diff(*shown, *doc.publish());
+        REQUIRE(after.size() == 1);
+        CHECK(after[0].cause == change_cause::residency);
+    }
+
     TEST_CASE("PublishCheckedAfterAnotherPrepareIsRefused") {
         document doc;
         doc.draft<sample_block>(center, change_cause::edit).value = 1;

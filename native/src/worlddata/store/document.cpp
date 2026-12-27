@@ -43,8 +43,11 @@ version_lease document::prepare() {
 
         const auto& [key, draft] = *pending++;
         const bool known = old != previous.end() && old->entry.key == key;
+        // Readers compare shown versions, so a change that only a prepared version has still counts.
+        const bool unseen = known && old->entry.generation > current_->generation();
+        const auto cause = unseen ? combined_cause(old->cause, draft.cause) : draft.cause;
         if (draft.value || (known && old->entry.value))
-            states.push_back({{key, draft.value.get(), generation}, draft.cause});
+            states.push_back({{key, draft.value.get(), generation}, cause});
         else if (known)
             states.push_back(*old);
         if (known)

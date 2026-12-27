@@ -4422,7 +4422,7 @@ A document has one writer. Its first draft of a key copies the block of the newe
 subsequent drafts before the next version use the same copy. A draft after a pending removal
 starts with a default block. A draft reference is valid until the key is removed, the writer discards or abandons its
 drafts, or the next version is prepared. When edits and residency changes touch the same key
-before the next version, the edit cause wins.
+before the next version is shown, the edit cause wins, also over versions that were only prepared.
 
 A new version gets a new generation and shares unchanged blocks with older versions.
 Readers acquire immutable versions using leases, including across document destruction.
@@ -4491,7 +4491,13 @@ thread that ends it. When `prepare` runs out of memory, the drafts and both vers
 The product cache holds a product strongly only for a published version. Otherwise the product of a version under check
 would push out the one of the visible version, and a reader of that would build it again on every read, after an
 `abandon` until the next edit. A reader of a prepared version holds its product itself, and a second reader finds it as
-long as the first does. Once the version is published, its products count like those of any other.
+long as the first does. Without a holder every read builds again. Once the version is published, its products count like
+those of any other. To keep a product of the check, read it once more after the publish before letting go of it.
+
+The tile and terrain writers start from the visible version and publish at once, so none of them may run while a prepared
+version waits.
+
+#### The exports of the store
 
 Create a document with a sized descriptor carrying the library ABI version.
 Keep its token with the single writer. Only that token can publish, acquire the current

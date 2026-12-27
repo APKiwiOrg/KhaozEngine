@@ -1,24 +1,29 @@
 #include "evaluate.hpp"
+#include "pose_kernels.hpp"
 
 #include <algorithm>
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <span>
 
 namespace khaoz::render::animation {
 namespace {
 
-// The keys of one channel around time: the clamped ends, or a segment and how far into it.
+using std::size_t;
+
 struct key_position {
-    uint32_t left{};
-    uint32_t right{};
-    float fraction{};
+    uint32_t left;
+    uint32_t right;
+    float fraction;
 };
 
-key_position locate(std::span<const float> times, float time, bool step) noexcept {
-    const auto count = static_cast<uint32_t>(times.size());
+KHAOZ_ANIMATION_INLINE key_position locate(const float* times, uint32_t count, float time, bool step) noexcept {
     if (count == 1 || time <= times[0])
         return {0, 0, 0.0F};
     if (time >= times[count - 1])
         return {count - 1, count - 1, 0.0F};
-    // A linear scan like KeyframeMath, so unsorted times land on the same segment.
+    // KeyframeMath's linear scan preserves its segment choice for unsorted times.
     uint32_t left = 0;
     while (left + 2 < count && times[left + 1] <= time)
         ++left;
@@ -29,87 +34,125 @@ key_position locate(std::span<const float> times, float time, bool step) noexcep
 }
 
 template <form Form>
-frame_vec3 sample_vector(const clip_data& clip, const khaoz_animation_channel& channel, float time) noexcept {
+KHAOZ_ANIMATION_INLINE lanes::four sample_vector(const float* times, const frame_vec3* keys,
+                                                 const khaoz_animation_channel& channel, float time) noexcept {
     if (channel.count == 0)
-        return {};
-    const auto at = locate({clip.times.data() + channel.first_time, channel.count}, time, channel.step != 0);
-    const frame_vec3& left = clip.vectors[channel.first_value + at.left];
+        return lanes::splat(0.0F);
+    const auto at = locate(times + channel.first_time, channel.count, time, channel.step != 0);
+    const frame_vec3* values = keys + channel.first_value;
+    const auto left = lanes::load3(values[at.left].data());
     if (at.left == at.right)
         return left;
-    return lerp<Form>(left, clip.vectors[channel.first_value + at.right], at.fraction);
+    return lanes::lerp<Form>(left, lanes::load3(values[at.right].data()), at.fraction);
 }
 
-quaternion sample_rotation(const clip_data& clip, const khaoz_animation_channel& channel, float time) noexcept {
+KHAOZ_ANIMATION_INLINE lanes::four sample_rotation(const float* times, const quaternion* keys,
+                                                   const khaoz_animation_channel& channel, float time) noexcept {
     if (channel.count == 0)
-        return {0.0F, 0.0F, 0.0F, 1.0F};
-    const auto at = locate({clip.times.data() + channel.first_time, channel.count}, time, channel.step != 0);
-    const quaternion& left = clip.quaternions[channel.first_value + at.left];
+        return lanes::set(0.0F, 0.0F, 0.0F, 1.0F);
+    const auto at = locate(times + channel.first_time, channel.count, time, channel.step != 0);
+    const quaternion* values = keys + channel.first_value;
+    const auto left = lanes::load(values[at.left].data());
     if (at.left == at.right)
         return left;
-    return normalize(slerp(left, clip.quaternions[channel.first_value + at.right], at.fraction));
+    return kernels::normalize(kernels::slerp(left, lanes::load(values[at.right].data()), at.fraction));
 }
 
-template <form Form>
-void sample_as(const skeleton_data& skeleton, const clip_data& clip, float time, std::span<pose> out) noexcept {
-    std::ranges::copy(skeleton.rest, out.begin());
-    for (const khaoz_animation_track& track : clip.tracks) {
-        if (track.node < 0)
-            continue;
-        const auto node = static_cast<size_t>(track.node);
-        const pose& rest = skeleton.rest[node];
-        pose result = rest;
-        if ((track.channels & KHAOZ_ANIMATION_CHANNEL_TRANSLATION) != 0)
-            result.translation = sample_vector<Form>(clip, track.translation, time);
-        if ((track.channels & KHAOZ_ANIMATION_CHANNEL_ROTATION) != 0)
-            result.rotation = sample_rotation(clip, track.rotation, time);
-        if ((track.channels & KHAOZ_ANIMATION_CHANNEL_SCALE) != 0)
-            result.scale = sample_vector<Form>(clip, track.scale, time);
-        out[node] = result;
-    }
-}
-
-template <form Form> void composite_as(const layer_input& layer, std::span<pose> composited) noexcept {
-    const bool additive = !layer.reference.empty();
-    for (size_t node = 0; node < composited.size(); ++node) {
-        const float weight = layer.mask == nullptr ? layer.weight : layer.weight * layer.mask->weights[node];
-        if (weight <= 0.0F)
-            continue;
-        if (additive)
-            composited[node] = add(composited[node], layer.sampled[node], layer.reference[node], weight);
-        else if (weight >= 1.0F)
-            composited[node] = layer.sampled[node];
-        else
-            composited[node] = blend<Form>(composited[node], layer.sampled[node], weight);
-    }
-}
-
-template <form Form>
-void compose_as(const skeleton_data& skeleton, std::span<const pose> locals, std::span<matrix> world,
-                std::span<matrix> joints) noexcept {
-    for (size_t node = 0; node < locals.size(); ++node) {
-        const matrix local = to_matrix(locals[node], Form != form::two_step);
-        const int32_t parent = skeleton.parents[node];
-        if (parent < 0) {
-            world[node] = local;
-            continue;
+struct sample_pass {
+    template <form Form>
+    static KHAOZ_ANIMATION_INLINE void run(const skeleton_data* skeleton, const clip_data* clip, float time, pose* out,
+                                           size_t nodes) noexcept {
+        const pose* rest = skeleton->rest.data();
+        std::copy_n(rest, nodes, out);
+        const auto* tracks = clip->tracks.data();
+        const auto* times = clip->times.data();
+        const auto* vectors = clip->vectors.data();
+        const auto* rotations = clip->quaternions.data();
+        for (size_t index = 0; index < clip->tracks.size(); ++index) {
+            const khaoz_animation_track& track = tracks[index];
+            if (track.node < 0)
+                continue;
+            const auto node = static_cast<size_t>(track.node);
+            const pose& base = rest[node];
+            const auto translation = (track.channels & KHAOZ_ANIMATION_CHANNEL_TRANSLATION) != 0
+                                         ? sample_vector<Form>(times, vectors, track.translation, time)
+                                         : lanes::load3(base.translation.data());
+            const auto rotation = (track.channels & KHAOZ_ANIMATION_CHANNEL_ROTATION) != 0
+                                      ? sample_rotation(times, rotations, track.rotation, time)
+                                      : lanes::load(base.rotation.data());
+            const auto scale = (track.channels & KHAOZ_ANIMATION_CHANNEL_SCALE) != 0
+                                   ? sample_vector<Form>(times, vectors, track.scale, time)
+                                   : lanes::load3(base.scale.data());
+            kernels::store_pose(out[node], {translation, rotation, scale});
         }
-        world[node] = product<Form>(local, world[static_cast<size_t>(parent)]);
     }
-    for (size_t joint = 0; joint < joints.size(); ++joint)
-        joints[joint] = world[static_cast<size_t>(skeleton.joints[joint])];
+};
+
+struct composite_pass {
+    template <form Form>
+    static KHAOZ_ANIMATION_INLINE void run(const pose* sampled, const pose* reference, const float* mask, float weight,
+                                           pose* composited, size_t nodes) noexcept {
+        for (size_t node = 0; node < nodes; ++node) {
+            const float effective = mask == nullptr ? weight : weight * mask[node];
+            if (effective <= 0.0F)
+                continue;
+            if (reference != nullptr)
+                kernels::store_pose(composited[node],
+                                    kernels::additive(kernels::load_pose(composited[node]),
+                                                      kernels::load_pose(sampled[node]),
+                                                      kernels::load_pose(reference[node]), effective));
+            else if (effective >= 1.0F)
+                composited[node] = sampled[node];
+            else
+                kernels::store_pose(composited[node],
+                                    kernels::blend<Form>(kernels::load_pose(composited[node]),
+                                                         kernels::load_pose(sampled[node]), effective));
+        }
+    }
+};
+
+struct blend_pass {
+    template <form Form>
+    static KHAOZ_ANIMATION_INLINE void run(const pose* from, float amount, pose* composited, size_t nodes) noexcept {
+        for (size_t node = 0; node < nodes; ++node)
+            kernels::store_pose(composited[node], kernels::blend<Form>(kernels::load_pose(from[node]),
+                                                                       kernels::load_pose(composited[node]), amount));
+    }
+};
+
+struct compose_pass {
+    template <form Form>
+    static KHAOZ_ANIMATION_INLINE void run(const skeleton_data* skeleton, const pose* locals, matrix* world,
+                                           matrix* joints, size_t nodes, size_t joint_count) noexcept {
+        const int32_t* parents = skeleton->parents.data();
+        for (size_t node = 0; node < nodes; ++node) {
+            auto local = kernels::local_matrix(locals[node], Form != form::two_step);
+            const int32_t parent = parents[node];
+            if (parent >= 0)
+                local =
+                    lanes::multiply_matrix<Form>(local, lanes::load_matrix(world[static_cast<size_t>(parent)].data()));
+            lanes::store_matrix(world[node].data(), local);
+        }
+        const int32_t* joint_nodes = skeleton->joints.data();
+        for (size_t joint = 0; joint < joint_count; ++joint)
+            joints[joint] = world[static_cast<size_t>(joint_nodes[joint])];
+    }
+};
+
+template <class Pass, class... Args> KHAOZ_ANIMATION_FMA_TARGET void run_fused(Args... args) noexcept {
+    Pass::template run<form::fused_fast>(args...);
 }
 
-// Runs action with the form as a constant, so that one pass over a pose decides it once.
-template <class Action> void in_form(form math, const Action& action) noexcept {
+template <class Pass, class... Args> void in_form(form math, Args... args) noexcept {
     switch (math) {
     case form::two_step:
-        action.template operator()<form::two_step>();
+        Pass::template run<form::two_step>(args...);
         return;
     case form::fused_fast:
-        action.template operator()<form::fused_fast>();
+        run_fused<Pass>(args...);
         return;
     case form::fused_slow:
-        action.template operator()<form::fused_slow>();
+        Pass::template run<form::fused_slow>(args...);
         return;
     }
 }
@@ -117,23 +160,30 @@ template <class Action> void in_form(form math, const Action& action) noexcept {
 } // namespace
 
 void sample(const skeleton_data& skeleton, const clip_data& clip, float time, form math, std::span<pose> out) noexcept {
-    in_form(math, [&]<form Form>() { sample_as<Form>(skeleton, clip, time, out); });
+    assert(out.size() == skeleton.rest.size() && clip.node_limit <= out.size());
+    in_form<sample_pass>(math, &skeleton, &clip, time, out.data(), out.size());
 }
 
 void composite(const layer_input& layer, form math, std::span<pose> composited) noexcept {
-    in_form(math, [&]<form Form>() { composite_as<Form>(layer, composited); });
+    assert(layer.sampled.size() == composited.size());
+    assert(layer.reference.empty() || layer.reference.size() == composited.size());
+    assert(layer.mask == nullptr || layer.mask->weights.size() >= composited.size());
+    const float* mask = layer.mask == nullptr ? nullptr : layer.mask->weights.data();
+    const pose* reference = layer.reference.empty() ? nullptr : layer.reference.data();
+    in_form<composite_pass>(math, layer.sampled.data(), reference, mask, layer.weight, composited.data(),
+                            composited.size());
 }
 
 void blend_from(std::span<const pose> from, float amount, form math, std::span<pose> composited) noexcept {
-    in_form(math, [&]<form Form>() {
-        for (size_t node = 0; node < composited.size(); ++node)
-            composited[node] = blend<Form>(from[node], composited[node], amount);
-    });
+    assert(from.size() == composited.size());
+    in_form<blend_pass>(math, from.data(), amount, composited.data(), composited.size());
 }
 
 void compose(const skeleton_data& skeleton, std::span<const pose> locals, form math, std::span<matrix> world,
              std::span<matrix> joints) noexcept {
-    in_form(math, [&]<form Form>() { compose_as<Form>(skeleton, locals, world, joints); });
+    assert(locals.size() == skeleton.parents.size() && world.size() == locals.size());
+    assert(joints.size() == skeleton.joints.size());
+    in_form<compose_pass>(math, &skeleton, locals.data(), world.data(), joints.data(), locals.size(), joints.size());
 }
 
 } // namespace khaoz::render::animation

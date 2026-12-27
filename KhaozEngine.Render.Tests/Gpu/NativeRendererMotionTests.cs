@@ -123,7 +123,6 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
     [InlineData("disabled")]
     [InlineData("refused")]
     [InlineData("late")]
-    [InlineData("skinned")]
     public void PreviousMotionFollowsSubmissionAcrossASkippedView(string middle)
     {
         using var gpu = OpenCandidate();
@@ -145,27 +144,23 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                 scene.Camera.OrthoSize = 8;
                 scene.DebugView = SceneDebugView.MotionVectors;
                 var mesh = scene.LoadMesh(MeshPrimitives.Box());
-                var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
-                var skinned = scene.LoadSkinnedMesh(tube);
                 return frame =>
                 {
                     if (frame == 1)
                     {
                         Draw(5, 1);
-                        if (middle == "skinned")
-                            scene.DrawSkinned(new SkinnedInstanceDraw(skinned, Matrix4x4.Identity) { Motion = MotionKey.From(9) }, tube.RestPose);
                         if (middle is "disabled" or "refused")
                         {
                             scene.DebugView = SceneDebugView.None;
                             Draw(7, -1);
-                            if (middle == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
                         }
                         if (prepare)
                         {
+                            if (middle == "refused" && scene.LastFrameRenderer == RendererKind.Native)
+                                RefusedNativeView.Request(scene);
                             scene.PrepareFrame(width, height);
-                            if (middle is "refused" or "skinned" && scene.LastFrameRenderer == RendererKind.Native)
-                                Refuse(device, scene, width, height,
-                                    middle == "refused" ? NativeRendererFeature.DisplayBillboards : NativeRendererFeature.Skinning);
+                            if (middle == "refused" && scene.LastFrameRenderer == RendererKind.Native)
+                                RefusedNativeView.Refuse(device, scene, RendererKind.Native, width, height);
                         }
                         if (middle == "late")
                         {
@@ -253,10 +248,10 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                     Draw(1);
                     if (dropped == "hdr-off") scene.Post.Hdr.Enabled = false;
                     else scene.Post.ColorGrade.Look = other;
-                    if (dropped == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                    if (dropped == "refused" && scene.LastFrameRenderer == RendererKind.Native) RefusedNativeView.Request(scene);
                     scene.PrepareFrame(width, height);
                     if (dropped == "refused" && scene.LastFrameRenderer == RendererKind.Native)
-                        Refuse(device, scene, width, height, NativeRendererFeature.DisplayBillboards);
+                        RefusedNativeView.Refuse(device, scene, RendererKind.Native, width, height);
                     scene.Post.Hdr.Enabled = true;
                     scene.Post.ColorGrade.Look = dropped == "replaced" ? next : recorded;
                     scene.Begin();
@@ -282,12 +277,16 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
     }
 
     [NativeRendererCandidateTheory]
-    [InlineData(96, 64)]
-    public void AFailedFirstPreparationLeavesTheCutForItsRetry(int width, int height)
+    [InlineData("failed preparation")]
+    [InlineData("handed back")]
+    public void ACutCountsForTheFirstViewThatCarriesIt(string request)
     {
+        const int width = 96, height = 64;
         using var gpu = OpenCandidate();
-        PairedRendererParity.Run(gpu.GpuDevice, "motion_failed_preparation", width, height, scene =>
+        bool handedBack = request == "handed back";
+        PairedRendererParity.Run(gpu.GpuDevice, "motion_cut_" + request.Replace(' ', '_'), width, height, scene =>
         {
+            if (handedBack) scene.RenderOrigin = new Vector3(4, 0, 0);
             scene.Post.UseSmoothPreset();
             scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
             scene.Post.RenderScale = RenderScale.MatchViewport;
@@ -299,20 +298,36 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
             return frame =>
             {
                 scene.Draw(new RigidInstanceDraw(mesh, Matrix4x4.CreateTranslation(frame, 0, 0)) { Motion = MotionKey.From(5) });
+                bool native = scene.LastFrameRenderer == RendererKind.Native;
+                if (handedBack)
+                {
+                    // The camera asks for the cut after native wrote the packet, so the next frame carries it.
+                    if (frame == 2 && !native) scene.CameraCut();
+                    var camera = frame == 1 ? new HandedBackCamera(scene.Camera) : null;
+                    if (camera is not null && native)
+                        camera.HandedBack = () =>
+                        {
+                            camera.HandedBack = null;
+                            scene.CameraCut();
+                        };
+                    scene.CameraOverride = camera;
+                    return;
+                }
                 if (frame != 1) return;
                 scene.CameraCut();
-                if (scene.LastFrameRenderer != RendererKind.Native) return;
+                if (!native) return;
                 scene.ScreenTransition = new FailingTransition();
                 Assert.Throws<InvalidOperationException>(() => scene.PrepareFrame(width, height));
                 scene.ScreenTransition = null;
             };
-        }, output, compareGolden: false, frames: 3, compareEveryFrame: true,
+        }, output, compareGolden: false, frames: 4, compareEveryFrame: true,
             compareUploads: (managed, native, trace) =>
             {
                 Compare(managed, native, trace);
                 var state = native.LastTemporalDiagnostics;
-                Assert.Equal(state.FrameIndex == 3, state.HistoryValid);
-                if (state.FrameIndex == 2) Assert.Equal(TemporalResetReason.CameraCutRequested, state.LastReset);
+                int cut = handedBack ? 3 : 2;
+                Assert.Equal(state.FrameIndex > 1 && state.FrameIndex != cut, state.HistoryValid);
+                if (state.FrameIndex == cut) Assert.Equal(TemporalResetReason.CameraCutRequested, state.LastReset);
             });
         CheckValidation(gpu.GpuDevice);
     }
@@ -361,7 +376,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                     }
                     else
                     {
-                        if (outcome == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                        if (outcome == "refused" && scene.LastFrameRenderer == RendererKind.Native) RefusedNativeView.Request(scene);
                         if (outcome == "throwing")
                         {
                             if (scene.LastFrameRenderer == RendererKind.Native)
@@ -376,7 +391,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                         {
                             scene.PrepareFrame(wide, height);
                             if (outcome == "refused" && scene.LastFrameRenderer == RendererKind.Native)
-                                Refuse(device, scene, wide, height, NativeRendererFeature.DisplayBillboards);
+                                RefusedNativeView.Refuse(device, scene, RendererKind.Native, wide, height);
                         }
                         Assert.Equal(1f, scene.Camera.AspectRatio);
                         Assert.Equal(viewBefore, scene.CurrentFrameView);
@@ -444,7 +459,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                 if (frame == 1)
                 {
                     scene.CameraOverride = alternate;
-                    if (outcome == "refused") scene.DrawBillboard(origin, 1f, Color.White);
+                    if (outcome == "refused" && scene.LastFrameRenderer == RendererKind.Native) RefusedNativeView.Request(scene);
                     if (outcome == "throwing")
                     {
                         if (scene.LastFrameRenderer == RendererKind.Native)
@@ -459,7 +474,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                     {
                         scene.PrepareFrame(width, height / 2);
                         if (outcome == "refused" && scene.LastFrameRenderer == RendererKind.Native)
-                            Refuse(device, scene, width, height / 2, NativeRendererFeature.DisplayBillboards);
+                            RefusedNativeView.Refuse(device, scene, RendererKind.Native, width, height / 2);
                     }
                     Assert.Equal(Vector3.Zero, alternate.RenderOrigin);
                     if (outcome == "recorded")

@@ -10,7 +10,8 @@ import sys
 import uuid
 
 from app_process import application_env, run_app
-from compare_receipts import qualify
+from compare_receipts import HOSTS, qualify
+from scene_receipts import RENDERERS, compare as compare_scenes
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "scripts"))
@@ -37,6 +38,7 @@ def main():
     parser.add_argument("profile")
     parser.add_argument("root", type=Path)
     parser.add_argument("--smoke", type=Path)
+    parser.add_argument("--scene", action="store_true")
     args = parser.parse_args()
     root = args.root.resolve()
     binary = (args.smoke or root / "wsi-managed/VulkanWindowSmoke.dll").resolve(strict=True)
@@ -76,7 +78,23 @@ def main():
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"stage unavailable for qualification: {error}", flush=True)
     expected = dict(provenance, abi=abi_version(), stage=qualification)
-    (root / f"profile-{args.profile}-expected.json").write_text(json.dumps(expected, indent=2) + "\n", encoding="utf-8")
+    prefix = f"profile-{'scene-' if args.scene else ''}{args.profile}"
+    (root / f"{prefix}-expected.json").write_text(json.dumps(expected, indent=2) + "\n", encoding="utf-8")
+
+    if args.scene:
+        for host in HOSTS:
+            for renderer in RENDERERS:
+                run_app(binary, root / f"{prefix}-{host}-{renderer}.json",
+                        ["cpp", args.kind, "--scene", renderer], application_env(WINDOW_HOSTS[host]),
+                        provenance, timeout=90)
+        result = compare_scenes(root, args.profile, args.kind, expected)
+        (root / f"{prefix}-comparison.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        for entry in result["comparisons"]:
+            print(f"profile={args.profile} {entry['pair']} frame={entry['index']} "
+                  f"max={entry['maxChannelDifference']}/255 pixels-above-one={entry['pixelsAboveOne']}", flush=True)
+        for failure in result["failures"]:
+            print(f"profile={args.profile} scene={failure}", flush=True)
+        return int(bool(result["failures"]))
 
     def run(host, provider):
         return run_provider(binary, root, args.profile, args.kind, host, provider, provenance)

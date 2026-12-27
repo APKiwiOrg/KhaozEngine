@@ -13,7 +13,7 @@ using KhaozEngine.MapDoc.Interiors;
 namespace KhaozEngine.MapDoc.Render3D;
 
 /// <summary>A complete immutable window inventory. Successful preparation takes the caller's selected input lease.</summary>
-public sealed class MapRenderPlan : IDisposable
+public sealed partial class MapRenderPlan : IDisposable
 {
     MapPreparedResource[] _resources;
     readonly MapDrawRecord[] _lights;
@@ -31,8 +31,9 @@ public sealed class MapRenderPlan : IDisposable
     internal MapPreparationReservation? PreparationOwnership { get; private set; }
     public long PreparationBytes { get; private set; }
     internal MapWindowFoliageContext FoliageContext { get; }
-    internal MapRenderContextLease? RetainContext() => _contextOwner?.Retain();
-    internal IReadOnlyList<MapPreparedResource> Resources => _resources;
+    internal MapRenderContextLease? RetainContext() => (_payload ?? this)._contextOwner?.Retain();
+    internal IReadOnlyList<MapPreparedResource> Resources =>
+        _binding is not null && _resources.Length == 0 ? _binding : _resources;
     MapRenderPlan(MapResourceStamp key, MapScopedScene scene, MapPreparedInputLease input, MapPlacementRouting routing,
         MapRenderInventory inventory, MapWindowFoliageContext context, long bytes, MapPreparedResource[] resources, MapDrawRecord[] lights, MapPresentationGeometry geometry, MapRoofEvaluationBuffer roofs, IReadOnlyDictionary<string, int> roofIndices)
     { Key = key; Scene = scene; Input = input; Routing = routing; Inventory = inventory; FoliageContext = context; PreparationBytes = bytes; _resources = resources; _lights = lights; PresentationGeometry = geometry; RoofEvaluation = roofs; RoofIndices = roofIndices; PresentationPicker = new(this); }
@@ -68,6 +69,7 @@ public sealed class MapRenderPlan : IDisposable
             placements = NativeMapPlacements.Prepare(scene, input, policy.Placements, routing, cells);
             using (var compiledWater = MapWaterScopedCompiler.Compile(scene, limits: source.Data.Limits.Preparation?.Water))
                 water = NativeMapWater.Prepare(compiledWater, policy.Water.ToWaterLook(), new WaterSettings());
+            long foliageRevision = MapFoliageRenderCache.For(context).Revision;
             foliage = NativeMapFoliage.Prepare(scene, context, input, policy.Foliage, routing, retainSamples);
             var geometry = MapPresentationGeometry.Prepare(scene, input.Assets.Closure, terrain.CanonicalFaces);
             var roofResult = MapRoofEvaluationBuffer.Prepare(scene, admission);
@@ -91,7 +93,8 @@ public sealed class MapRenderPlan : IDisposable
             }
             var inventory = new MapRenderInventory(scene.Witness, terrain, placements, MapEffectiveAnnotations.Lights(scene), water,
                 foliage, MapEffectiveAnnotations.Markers(scene));
-            var result = new MapRenderPlan(stamp, scene, input, routing, inventory, context, 0, resources, lights, geometry, roofs, roofIndices) { _contextOwner = contextOwner };
+            var result = new MapRenderPlan(stamp, scene, input, routing, inventory, context, 0, resources, lights, geometry, roofs, roofIndices)
+            { _contextOwner = contextOwner, FoliageCacheRevision = foliageRevision };
             long retained = checked(1024L + terrain.RetainedBytes + placements.RetainedBytes + water.RetainedBytes + foliage.RetainedBytes +
                 geometry.RetainedBytes + roofs.RetainedBytes + 128L * roofIndices.Count + 128L * resources.Length + MapRecordingAdmission.DrawBytes * result._lights.Length +
                 (captured is null ? context.InventoryBytes : 0));
@@ -134,22 +137,43 @@ public sealed class MapRenderPlan : IDisposable
     public void Register(IMapDrawSink sink)
     {
         ObjectDisposedException.ThrowIf(_disposed, this); ArgumentNullException.ThrowIfNull(sink);
-        foreach (var resource in _resources) sink.Register(resource.Payload is MapFoliageResource foliage
+        foreach (var resource in Resources) sink.Register(resource.Payload is MapFoliageResource foliage
             ? resource with { Payload = foliage.Detached() } : resource);
     }
-    internal void RegisterResident(IMapDrawSink sink)
-    { ObjectDisposedException.ThrowIf(_disposed, this); ArgumentNullException.ThrowIfNull(sink); foreach (var resource in _resources) sink.Register(resource); }
     public void Update(MapFrameState frame)
     { ObjectDisposedException.ThrowIf(_disposed, this); RoofEvaluation.Evaluate(frame.Observer, frame.RoofMode); Inventory.Placements.UpdateRoofs(frame); }
     public void Record(MapFrameState frame, IMapDrawSink sink)
     {
         ObjectDisposedException.ThrowIf(_disposed, this); ArgumentNullException.ThrowIfNull(sink);
         Update(frame);
+        if (_binding is not { } binding) { RecordDraws(frame, sink); return; }
+        var previous = binding.Target;
+        binding.Target = sink;
+        try { RecordDraws(frame, binding); }
+        finally { binding.Target = previous; }
+    }
+    void RecordDraws(MapFrameState frame, IMapDrawSink sink)
+    {
         Inventory.Terrain.Record(frame, sink); Inventory.Placements.Record(frame, sink); Inventory.Water.Record(frame, sink);
         Inventory.Foliage.Record(frame, sink);
         NativeMapRoofs.RecordEvaluated(this, frame, sink);
         foreach (var light in _lights) sink.Write(light with { LocalFocus = MapRenderTransform.FocusLocal(frame.Focus, light.Anchor) });
     }
     public void Dispose()
-    { if (_disposed) return; _disposed = true; Inventory.Foliage.Dispose(); _resources = []; Inventory.Placements.Dispose(); Inventory.Terrain.Dispose(); Input.Dispose(); _contextOwner?.Dispose(); if (_contextOwner is null) MapFoliageRenderCache.For(FoliageContext).Clear(); Inventory.Water.Dispose(); PreparationOwnership?.Dispose(); Scene.PreparationOwnership?.Dispose(); }
+    {
+        if (_disposed) return;
+        _disposed = true;
+        if (_arena is not { } arena) { DisposePayload(); return; }
+        var payload = _payload ?? this;
+        if (_payload is not null)
+        {
+            ReleaseBindingRows();
+            _binding = null; _payload = null;
+            _bindingCharge?.Dispose(); _bindingCharge = null;
+        }
+        _arena = null;
+        arena.Release(payload);
+    }
+    internal void DisposePayload()
+    { Inventory.Foliage.Dispose(); _resources = []; Inventory.Placements.Dispose(); Inventory.Terrain.Dispose(); Input.Dispose(); _contextOwner?.Dispose(); if (_contextOwner is null) MapFoliageRenderCache.For(FoliageContext).Clear(); Inventory.Water.Dispose(); PreparationOwnership?.Dispose(); Scene.PreparationOwnership?.Dispose(); }
 }

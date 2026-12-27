@@ -38,6 +38,7 @@ public enum NativeRendererFeature : uint
     InteriorCut = (uint)KHAOZ_RENDER_FEATURE_INTERIOR_CUT,
     DebugView = (uint)KHAOZ_RENDER_FEATURE_DEBUG_VIEW,
     Skinning = (uint)KHAOZ_RENDER_FEATURE_SKINNING,
+    /// <summary>Reserved for a native equipment coverage implementation.</summary>
     Coverage = (uint)KHAOZ_RENDER_FEATURE_COVERAGE,
     Foliage = (uint)KHAOZ_RENDER_FEATURE_FOLIAGE,
     Splat = (uint)KHAOZ_RENDER_FEATURE_SPLAT,
@@ -49,6 +50,7 @@ public enum NativeRendererFeature : uint
     MipDownsample = (uint)KHAOZ_RENDER_FEATURE_MIP_DOWNSAMPLE,
     LitVisibility = (uint)KHAOZ_RENDER_FEATURE_LIT_VISIBILITY,
     Texture = (uint)KHAOZ_RENDER_FEATURE_TEXTURE,
+    /// <summary>Kept for its number. No frame of a scene is refused for a prop.</summary>
     Prop = (uint)KHAOZ_RENDER_FEATURE_PROP,
     ProgressiveUpload = (uint)KHAOZ_RENDER_FEATURE_PROGRESSIVE_UPLOAD,
 }

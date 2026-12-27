@@ -36,7 +36,7 @@ public sealed partial class NativeMapReadinessTests
         long uploadBytes = 0, created = 0; MapRenderPlan[] plans = []; byte[]? first = null;
         try
         {
-            Render3DSnapshot.CaptureSequence(160, 120, scene =>
+            SkinnedFixturePreview.Sequence(160, 120, scene =>
             {
                 saved = scene; scene.Post.Starfield = false;
                 scene.Camera.Azimuth = 0; scene.Camera.Elevation = 0; scene.Camera.Distance = 10;
@@ -64,7 +64,7 @@ public sealed partial class NativeMapReadinessTests
                         if (Math.Abs(first![i] - capture.Rgba[i]) >= 8 || Math.Abs(first[i + 1] - capture.Rgba[i + 1]) >= 8) changed++;
                     Assert.True(changed >= 64, "Moving only the submitted focus must change at least 64 foliage pixels.");
                 }
-            });
+            }, warmupFrames: 0);
         }
         finally { view?.Dispose(); }
     }
@@ -77,7 +77,7 @@ public sealed partial class NativeMapReadinessTests
         int roofCount = 0, queuedCount = 0; Scene3D? savedScene = null;
         try
         {
-            Render3DSnapshot.CaptureSequence(160, 120, scene =>
+            SkinnedFixturePreview.Sequence(160, 120, scene =>
             {
                 savedScene = scene; scene.FrustumCulling = false;
                 scene.Camera.Frame(new(4, 1, 3), new Vector3(16));
@@ -104,7 +104,7 @@ public sealed partial class NativeMapReadinessTests
                 Assert.Equal(roofCount, scene.ShadowOnlyInstances);
                 Assert.Equal(queuedCount - roofCount, scene.DrawnInstances);
                 Assert.True(scene.LastShadowPassDiagnostics.RigidDrawCalls > 0);
-            }, shadows: new() { Mode = ShadowMode.ShadowMap, ShadowMapResolution = 1024, ShadowCascadeCount = 2 });
+            }, warmupFrames: 0, shadows: new() { Mode = ShadowMode.ShadowMap, ShadowMapResolution = 1024, ShadowCascadeCount = 2 });
         }
         finally { view?.Dispose(); }
         Scene3D GetScene() => savedScene ?? throw new InvalidOperationException();

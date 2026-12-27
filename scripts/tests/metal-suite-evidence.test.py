@@ -155,7 +155,7 @@ class StageTests(unittest.TestCase):
         for roster, suite in (("window_qualification", "managed-metal-window-qualification"),
                               ("window_capture", "managed-metal-window-capture")):
             self.assertIn(f"run_contracts {roster} {suite} ", run)
-            self.assertEqual(required[suite], set(ROSTER[roster]))
+            self.assertEqual({case.split("(")[0] for case in required[suite]}, set(ROSTER[roster]))
 
     def test_verified_candidate_builds_when_the_independent_host_stage_is_missing(self):
         repo = Path(__file__).resolve().parents[2]

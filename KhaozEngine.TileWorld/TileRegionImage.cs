@@ -3,6 +3,7 @@ using System.Collections.Generic;
 
 namespace KhaozEngine.TileWorld;
 
+/// <summary>One region as a capture found it. It shares the covered layers with the document and copies everything else.</summary>
 internal sealed class TileRegionImage
 {
     internal sealed class Observation(TileRegion original, TileRegionRows rows)
@@ -14,25 +15,20 @@ internal sealed class TileRegionImage
 
         internal static Observation Freeze(TileRegion body)
         {
-            var staged = TileRegionRows.Stage(body);
-            for (int i = 0; i < body.Planes.Length; i++)
-                if (body.Planes[i] is null) staged.LayerCoverage[i] = 0;
-            return new(body, TileRegionRows.Decode(staged.Encode()));
+            var layers = new byte[body.Planes.Length];
+            for (int i = 0; i < layers.Length; i++) layers[i] = body.Planes[i] is null ? (byte)0 : TileRegionRows.AllLayers;
+            return new(body, Share(body, layers, objects: true, markers: true));
         }
     }
 
-    private readonly TileRegionRows? _frozen;
-    private readonly byte[]? _rows;
-    private readonly byte[]? _canonical;
-
     internal RegionCoord Coord { get; }
+    /// <summary>Null for a region that is not resident. Nobody writes to it.</summary>
+    internal TileRegionRows? Frozen { get; }
+    /// <summary>Null for a region that was not captured whole.</summary>
     internal Observation? Baseline { get; }
-    internal bool Present => _frozen is not null;
-    internal ReadOnlySpan<byte> Rows => _rows;
-    internal bool Complete => _frozen is { ObjectsCovered: true, MarkersCovered: true } &&
-        Array.TrueForAll(_frozen.LayerCoverage, static mask => mask == TileRegionRows.AllLayers);
-    internal bool CanonicalValid => _canonical is not null;
-    internal ReadOnlySpan<byte> Canonical => _canonical;
+    internal bool Present => Frozen is not null;
+    internal bool Complete => Frozen is { ObjectsCovered: true, MarkersCovered: true } &&
+        Array.TrueForAll(Frozen.LayerCoverage, static mask => mask == TileRegionRows.AllLayers);
 
     internal TileRegionImage(RegionCoord coord, TileRegion? region, in TileReadScope scope)
     {
@@ -40,17 +36,71 @@ internal sealed class TileRegionImage
         if (region is null) return;
         var layers = new byte[region.Planes.Length];
         for (int i = 0; i < layers.Length; i++) layers[i] = scope.LayerMask(i);
-        _rows = new TileRegionRows(region, 0, layers, scope.Objects, scope.Markers).Encode();
-        _frozen = TileRegionRows.Decode(_rows);
-        if (Complete) Baseline = new(region, _frozen);
-        if (_frozen.CanonicalWritable)
-            _canonical = TileRegionFile.WriteCanonical(TileRegionRows.Decode(_rows).Region);
+        Frozen = Share(region, layers, scope.Objects, scope.Markers);
+        if (Complete) Baseline = new(region, Frozen);
+    }
+
+    /// <summary>The canonical text, or nothing when the region cannot be written. It is made from planes of its own, because writing trims them.</summary>
+    internal byte[] WriteCanonical()
+    {
+        if (Frozen is not { CanonicalWritable: true, Region: var frozen }) return [];
+        var shell = new TileRegion(frozen.Coord, frozen.Planes.Length);
+        for (int i = 0; i < shell.Planes.Length; i++)
+        {
+            var plane = frozen.Planes[i];
+            shell.Planes[i] = new()
+            {
+                Heights = plane.Heights, Underlay = plane.Underlay, Overlay = plane.Overlay,
+                OverlayShape = plane.OverlayShape, OverlayRotation = plane.OverlayRotation, Settings = plane.Settings,
+            };
+        }
+        shell.Objects.AddRange(frozen.Objects);
+        shell.Markers.AddRange(frozen.Markers);
+        return TileRegionFile.WriteCanonical(shell);
+    }
+
+    private static TileRegionRows Share(TileRegion region, byte[] layers, bool objects, bool markers)
+    {
+        var copy = new TileRegion(region.Coord, region.Planes.Length);
+        for (int i = 0; i < layers.Length; i++)
+        {
+            byte mask = layers[i];
+            if (mask == 0) continue;
+            var plane = region.Planes[i];
+            copy.Planes[i] = new()
+            {
+                Heights = (mask & 1) != 0 ? plane.Heights?.Share() : null,
+                Underlay = (mask & 2) != 0 ? plane.Underlay?.Share() : null,
+                Overlay = (mask & 4) != 0 ? plane.Overlay?.Share() : null,
+                OverlayShape = (mask & 8) != 0 ? plane.OverlayShape?.Share() : null,
+                OverlayRotation = (mask & 16) != 0 ? plane.OverlayRotation?.Share() : null,
+                Settings = (mask & 32) != 0 ? plane.Settings?.Share() : null,
+            };
+        }
+        if (objects)
+        {
+            copy.Objects.Capacity = region.Objects.Count;
+            foreach (var placed in region.Objects)
+                copy.Objects.Add(placed is null ? null! : new()
+                {
+                    Id = placed.Id, ArchetypeId = placed.ArchetypeId, X = placed.X, Z = placed.Z, Plane = placed.Plane,
+                    Rotation = placed.Rotation, Tags = placed.Tags is { } tags ? [.. tags] : null,
+                });
+        }
+        if (markers)
+            foreach (var marker in region.Markers)
+                copy.Markers.Add(marker is null ? null! : new()
+                {
+                    Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane,
+                    Tags = marker.Tags is { } tags ? [.. tags] : null,
+                });
+        return new(copy, 0, layers, objects, markers);
     }
 
     internal bool Matches(TileRegion? region, in TileReadScope scope)
     {
-        if (_frozen is null || region is null) return _frozen is null && region is null;
-        return Matches(_frozen, region, scope);
+        if (Frozen is null || region is null) return Frozen is null && region is null;
+        return Matches(Frozen, region, scope);
     }
 
     internal static bool Matches(TileRegionRows frozen, TileRegion region, in TileReadScope scope)
@@ -99,8 +149,14 @@ internal sealed class TileRegionImage
         ((mask & 16) == 0 || Same(a.OverlayRotation, b.OverlayRotation)) &&
         ((mask & 32) == 0 || Same(a.Settings, b.Settings));
 
-    private static bool Same<T>(T[]? a, T[]? b) where T : unmanaged, IEquatable<T> =>
-        a is null || b is null ? a == b : a.AsSpan().SequenceEqual(b);
+    private static bool Same<T>(TileLayer<T>? a, TileLayer<T>? b) where T : unmanaged, IEquatable<T>
+    {
+        if (a is null || b is null) return a == b;
+        using var left = a.Read();
+        using var right = b.Read();
+        // The buffer of the frozen side carries the mark, so nobody has written it since.
+        return left.SameBuffer(right) || left.Values.SequenceEqual(right.Values);
+    }
 
     internal static bool SameTags(IReadOnlyList<string>? a, IReadOnlyList<string>? b)
     {

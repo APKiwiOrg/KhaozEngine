@@ -237,6 +237,64 @@ which routes every fatal to your game's `game.log` regardless of console. `Khaoz
 desktop head and ships as `WinExe`, and it runs the `SessionLog.Configure` bootstrap at its entry point before
 the window opens, so the richer path is wired in the reference head too.
 
+### When the window or the graphics can't start
+
+A player who starts a `WinExe` has no console, so the exception text reaches nobody. When the window or its graphics
+device can't be created and the process ends because of it, `GameApp` shows one error box of the operating system.
+Its title is `GameAppOptions.Title`. Its text says what is wrong, what helps and where the
+[crash file](#the-crash-file-when-there-is-no-log-to-read-crashreport-17360) is.
+
+| Key in `StartupFailureStrings` | The player reads it when |
+|---|---|
+| `startup.failure.driverMissing` | The computer has no graphics driver with Vulkan. |
+| `startup.failure.driverTooOld` | The graphics driver offers only a Vulkan before 1.3. |
+| `startup.failure.driverLacksFeature` | A graphics driver is there and lacks something else the engine needs, or its Vulkan loader is broken. |
+| `startup.failure.driverMissingOnLinux`, `startup.failure.driverTooOldOnLinux`, `startup.failure.driverLacksFeatureOnLinux` | The same three on Linux, where the help comes from the packages of the distribution and not from the maker of the card. |
+| `startup.failure.gameFilesIncomplete` | `khaoz_native` is missing, doesn't load or belongs to another build. |
+| `startup.failure.general` | Anything else, a window that can't be created included. |
+| `startup.failure.crashFile` | A crash file was written. The line stands above its path. |
+
+**Translate it** like the boot screen, with the keys in your catalog. Set `LocalizationContext.Catalog` and the UI culture
+before you construct the `GameApp`. Its constructor opens the window, so a catalog wired in the body of your own
+constructor or in `OnLoad` comes too late. A key the catalog lacks shows in English, from
+`StartupFailureStrings.EnglishDefaults`. That includes the three Linux keys, which never fall back to the translation of
+their Windows counterparts. The text follows from the refusal's public reason and never contains the exception text.
+
+**It opens last.** The crash file and the `AppDomain.UnhandledException` handlers your game registered before the
+failure come first, so your log is complete while the box waits for the player. The exception and the exit code are the
+same as without a box. A game that catches the exception and goes on shows nothing. One that catches it, logs it and
+throws it again, or throws its own exception around it, shows one box. A failure after the window and the device exist,
+such as one in `OnLoad` or in a frame, shows none.
+
+With `GameAppOptions.SingleInstance` the box does not keep the
+[instance lock](#single-instance-guard-khaozengineappsingleinstanceguard-101100). A player who overlooks the box and starts
+the game again gets a second box and not a silent exit.
+
+**It stays silent** where no player would see it:
+
+- `CI` is set.
+- `KE_MAX_FRAMES` is a positive number or `KE_AUTOMATION` is `1`, so nobody sits in front of the run.
+- There is no desktop. That is a Windows service, a Mac session without graphics access such as SSH, Linux without
+  `DISPLAY` and `WAYLAND_DISPLAY`, or `SDL_VIDEO_DRIVER` set to `offscreen` or `dummy`.
+- Standard output or standard error goes to a file, a pipe or a socket. Node, for example, captures a program through
+  sockets. A start from Explorer, Finder, a desktop menu or a terminal does not count, also where a Linux desktop sends the
+  output to the systemd journal. An X11 session that keeps it in a file such as `~/.xsession-errors` does.
+- `GameAppOptions.SuppressStartupFailureMessage` is `true`. Set it if your game tells the player itself.
+
+A script that starts your game on a desktop and throws its output away looks like a player, because a start from Finder has
+the null device too. Set `CI` there, or the script waits for somebody to close the box.
+
+**What Linux and a missing library change.** The box comes from SDL inside `khaoz_native`, whichever window host the game
+uses. On Linux SDL draws it through X11, which a Wayland desktop provides as XWayland. A Wayland desktop without it, or a
+run with `SDL_VIDEO_DRIVER=wayland`, has only the crash file, because the bundled SDL can't start `zenity`. If
+`khaoz_native` is missing, doesn't load or belongs to another build, Windows shows its own box and macOS and Linux have
+only the crash file. A box that can't be shown leaves one error line in the log, if the log is still open by then.
+
+SDL's own box on X11 is as wide as the longest line, so on Linux `GameApp` breaks the texts into lines of at most 80
+characters. A Chinese, Japanese or Korean character counts as two. The breaks go to spaces and beside Chinese or Japanese
+characters, and a `\n` in a translation stays. Thai, Lao and Khmer break only at spaces, so put a `\n` into a long phrase.
+A word that is longer than a line and the path of the crash file stay whole.
+
 ### Publishing (self-contained, single-file)
 
 Publish each game **self-contained** for its RID (`dotnet publish -c Release -r <rid> --self-contained`): the
@@ -357,8 +415,9 @@ game.Run();
 `ResumeGapThresholdSeconds` (see the resume hook below), `PresentMode` + `FrameCapHz` + `WindowMode` (see below), and optional
 `WindowFactory` / `ViewportFactory` (e.g. `AppWindow.Scaled` for a display-fitted window, or an `AdaptiveViewport`
 for responsive layout), `AppUserModelId` (Windows taskbar identity), `SuppressParentConsoleAttach` (opt out of
-the WinExe parent-console attach - see [Game head build settings](#game-head-build-settings-cetcompat)), and
-`SuppressCrashReportFile` (opt out of the last-chance crash file). Use
+the WinExe parent-console attach - see [Game head build settings](#game-head-build-settings-cetcompat)),
+`SuppressCrashReportFile` (opt out of the last-chance crash file) and `SuppressStartupFailureMessage` (opt out of the
+[message a player gets](#when-the-window-or-the-graphics-cant-start) when the window or the graphics can't start). Use
 `GameAppOptions.For(title, w, h)` for the common case.
 
 **Present mode + frame cap.** `GameAppOptions.PresentMode` (`Vsync` default / `Immediate`) selects the swapchain's
@@ -649,8 +708,8 @@ window.Run(
 Name the arguments. Both are `Action<Frame>`, so swapping them compiles and silently moves every draw outside
 the frame's command list.
 
-**Why it exists.** Existing producers can submit work through their own command lists. The FFT ocean retains
-that schedule. Opening a producer list while the host list is recording is the nested recording the seam
+**Why it exists.** Existing producers can submit work through their own command lists. The FFT ocean of the managed
+renderer retains that schedule. Opening a producer list while the host list is recording is the nested recording the seam
 refuses on every backend. Prepare before the host opens its list. Dependent storage-buffer dispatches can now
 share one list without a drain, but that guarantee does not change existing producer submission patterns.
 
@@ -673,11 +732,26 @@ in `OnPrepareWorld`, leaving
 frame already prepared and no-ops, which is exactly what its documented idempotency is for. Override
 `OnPrepareWorld` yourself only if you have per-frame GPU work of your own that needs its own command list.
 
-**3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
-`Render3DSurface` constructor. The
-[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
-native provider requirements, supported features and refusal details. Of the water features below,
-the native renderer draws `WaterPlane` surfaces with procedural waves on either grid and refuses the rest. See the
+**3D renderer selection.** `GameAppOptions.Renderer` or a `RendererKind` passed to `Render3DSurface`
+takes precedence over `KE_RENDERER=managed|native`. The environment values are case-insensitive and
+unrecognized values are logged once and ignored. The engine defaults to `Managed` today. A device without
+a native GPU token refuses an explicit `Native` request. If the engine default changes to `Native`, such
+devices will use `Managed` and log the reason once. `GameApp3D.CreatePreview` uses the app's renderer.
+Standalone previews without an explicit renderer and snapshots use the environment and engine default.
+See the [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
+
+A custom host queues draws and calls `PrepareFrame(width, height)` before opening the frame command list.
+After native 3D recording, bind the window framebuffer again before recording subsequent passes on the list.
+`GameApp3D` and `Render3DSurface` handle those steps in their normal frame flow.
+
+A native scene uploads GPU assets to
+the native renderer through both the direct loads and `PrepareResourceUpload`. The native renderer draws splat terrain, tile ground
+with and without relief, every water feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`, and every
+`FoliageBatch` with the shadows it casts. It also draws display and textured billboards, beams, trails, overlays,
+procedural and flipbook particles, ground telegraphs and distortion. A frame is still refused for lit
+visibility and for a live mesh or skin whose material maps name a texture the scene does not hold.
+A mesh from an admitted upload (`PrepareResourceUpload`) draws as a loaded one
+does, and so does one with ground of its own and foliage that was published with a resource. See the
 [native packet contract](../native/README.md#render-domain) for raw frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
@@ -4394,7 +4468,7 @@ cl.Begin();
 // ... record the scene, submit cl
 ```
 
-  Some existing producers use a command list of their own. The FFT ocean's priming pass retains that
+  Some existing producers use a command list of their own. The priming pass of the managed FFT ocean retains that
   schedule, even though dependent buffer dispatches can now share one list without a drain. Opening one while the frame's list is recording is not harmless: with Direct3D11 in
   immediate-context mode a command list IS the device's immediate context, so opening one resets the state the
   frame's list believes is still bound and the device faults a few draws later (issue #423). With the no-argument
@@ -4410,6 +4484,10 @@ cl.Begin();
   the loop's pre-record phase instead (`AppWindow.Run`'s `onPrepare`, or `GameApp.OnPrepareWorld` - see "The
   frame's pre-record phase" above), and the surface's own call then finds the frame prepared and no-ops. `GameApp3D`
   already does this, so a game on it needs no change.
+
+  **`Render3DSurface.Render` leaves the window bound.** The native renderer records into the frame's list on its own
+  and the list then no longer knows its target, so the surface binds the window's framebuffer again. The first 2D draw
+  of a host needs no bind of its own.
 
   **A `Scene3D` records ONCE per `Begin`.** Recording consumes the prepared frame, so a host that wants the same
   scene recorded twice (two viewports, a split screen, a preview beside the world) calls `Begin` again and re-queues
@@ -4538,7 +4616,8 @@ scene.Draw(gun, sockets["socket_nose"] * shipWorld, Color.White);
   written finishes it first. The chain counts once a submission carrying it is accepted, so an upload or convenience
   load whose recording or submission fails leaves it to the texture's next owner, and one whose drain fails
   afterwards has still generated it. A texture an admitted upload created keeps that upload's reservation charged
-  until the texture is destroyed, even after another owner outlives the upload. The retained copies of
+  until the texture is destroyed, even after another owner outlives the upload. Under the native renderer a texture
+  that an admitted upload created exists there alone, and it stays while a loaded mesh still names it. The retained copies of
   `SceneUploadData.Maps`, `MapRigidResource.Maps` and `MapRenderLod.Parts` keep every map, the emissive and each
   image's identity: an image that owns its pixel array is copied and keeps its identity, a shared loader image is
   kept as it is, and a caller-built image is copied without one. Read the residency with
@@ -4588,7 +4667,8 @@ scene.Draw(gun, sockets["socket_nose"] * shipWorld, Color.White);
   props occlude the buried parts (and it flows through the post chain like the meshes). `DebugDepthMode.AlwaysOnTop`
   draws it crisp over the finished frame with no depth test, for a fully buried volume you still need to see. All
   four clear each `Begin()` (immediate mode) and carry no player-facing text. The game owns which volumes to draw
-  and when (a hotkey, colours per volume type). A consumer-shaped NPC combat-volume overlay behind an F-key toggle:
+  and when (a hotkey, colours per volume type). Both rendering paths support filled overlays and
+  depth-tested debug lines. A consumer-shaped NPC combat-volume overlay behind an F-key toggle:
 
   ```csharp
   // Colours per volume type, owned by the game.
@@ -4878,7 +4958,21 @@ Reference the package explicitly. `NativeMapView` and `NativeMapSnapshot` share 
 `MapScene3DSink` and typed registration/frame inputs. One owner spans all intersecting memberships,
 all LODs, light radius and motion padding. `RequestReplacement` and `Invalidate` preserve accepted draws
 until the entire pending generation is publishable. Retirement retains its upload charge until release.
+Overlapping windows keep their accepted plans and GPU handles across `SetWindows` when scope and limits match and
+source, closure, proofs and policy are the same objects. A new policy object prepares every window again, and so does a
+map opened with `MapDocumentSource.OpenTiled`. Publication gives kept resources the new epoch. Only new or changed plans consume preparation
+allowances, including `MaxSelectedResources`, `MaxPatchScopes`, `MaxPreparedFaces` and foliage context limits.
+The accepted payload stays resident and the lower preparation demand reduces peak CPU bytes.
+Repeated placements share their decoded CPU mesh and material maps within each batch. Their lower
+byte demand can fit `MaxPlanBytes`, `MaxPreparedBytes`, the build's `MaxQueuedBytes` ceiling or
+`MaxResidentCpuBytes` where a map previously refused, exposing a later limit if one binds.
+Preparation charges `MaxResidentCpuBytes` before allocating, and returns unused credit between windows.
+`MaxQueuedBytes` still bounds queued allowances and preparation alongside `MaxPreparedBytes` and
+`MaxPlanBytes`. A replacement can fit the resident ceiling and continue to publication or a later refusal.
 Canonical water cells keep identical payloads across windows and separate requested/acquired witnesses.
+Neighbouring cells of one water compile share native reads and resolved inputs while `MaxPreparedBytes` has room.
+Shared work adds nothing to `MaxPatchScopes`, `MaxPreparedFaces` or `MapFoliageContextLimits.MaxSourceUtf8Bytes`.
+A compile that stays within them goes on to completion or to a later refusal, which can name another limit.
 Hidden roofs keep shadows and sky blocking while colour and camera blocking are disabled.
 
 A host supplies `IMapNativeRenderHost`, closure/source/proofs, policy and lighting. Native JSON transports
@@ -5234,12 +5328,15 @@ that references `KhaozEngine.Render3D` directly and uses any of the three types 
 
 ### Transparency ordering
 
-Overlapping alpha-blended billboards and overlay meshes composite correctly regardless of submission order:
-since 10.18.2 the renderer sorts each batch back-to-front by view-space depth before upload, so a near sprite
-queued before a far one behind it no longer blends wrong. Additive effects (beams, additive billboards, additive
-trails) are unaffected and order-independent, so they skip the sort. There is nothing to configure. Alpha trails
-self-composite correctly within one strip (its samples are tail -> head ordered), but separate overlapping alpha
-trails are not depth-sorted against each other - keep alpha trails for cases where that rarely matters.
+Both renderers sort overlay meshes and alpha-blended display billboards back-to-front by view-space
+depth. They sort both textured billboard blends together, then batch consecutive sprites with the
+same texture and blend. Equal depths keep submission order. Beams, additive display billboards and
+trails keep their existing submission order within each draw batch. An alpha trail composites its own
+samples from tail to head. Separate alpha trails retain their submission order.
+
+Native supports all three `TextureMipPolicy` options for textures used by a mesh or a billboard.
+A native textured billboard skips a texture unloaded before recording. The managed draw throws
+if it reaches that unloaded texture.
 
 - Transparent compositing: set `Post.TransparentBackground = true` (default on for `Render3DPreview`) to emit the
   background as alpha 0 so a captured `Texture2D` overlays a 2D scene; the stylized post chain preserves the
@@ -6493,12 +6590,17 @@ the native renderer, which allocates while it records. GPU allocation failures a
       rather than off the scene's own default - the producer bakes when any queued plane's effective wave source is
       `FftOcean` (a plane may override its own source via `WaterLook`, above) and stays idle when none do, so a
       scene defaulting to `Procedural` with one ocean plane still gets a real ocean and a scene defaulting to
-      `FftOcean` with every plane overridden away from it pays for none. When it runs it costs exactly one GPU
-      stall whatever the cascade count and resolution, measured at about 0.3 ms on Metal at the defaults and under
-      1 ms at resolution 256. Changing any sea-state field rebuilds the initial spectrum once, on the CPU; the
+      `FftOcean` with every plane overridden away from it pays for none. On the managed renderer the first frame of a
+      sea, a changed sea and a frame more than 0.1 s from the predicted time cost one GPU stall whatever the cascade
+      count and resolution, measured at about 0.3 ms on Metal at the defaults and under 1 ms at resolution 256. The
+      native renderer never stalls for it. Changing any sea-state field rebuilds the initial spectrum once, on the CPU; the
       per-frame cost does not depend on it.
     - **Deterministic.** The same seed at the same elapsed time produces bitwise-identical maps, so a frozen-time
       frame is reproducible and testable.
+    - **The wave clock is `EffectTimeSeconds`.** The native renderer draws the waves of exactly that time. The managed one
+      prepares them a frame ahead and assumes the last step repeats, but at most 0.1 s. So in the second frame of a run, after
+      an uneven step and at steps above 0.1 s it can show them up to 0.1 s off. Foam grows over the drawn frames on both
+      and by at most 0.1 s per frame.
     - **The sampling frame** (since 16.5.0) is a second group on the same `WaterSeaState`, all opt-in and all
       defaulting to the exact identity, so a scene that sets none of it renders byte-identically to 16.4.0. It
       changes only WHERE each world position reads the cascade maps, never the spectrum or the maps themselves, so
@@ -6805,10 +6907,9 @@ per-frame vertex deform), and only the per-draw palette + matrices upload each f
 `ModelRenderer` uses for instanced meshes. The two are **pixel-parity** (the shader mirrors
 `SkinningMath.SkinVertex` exactly), respect the same frustum culling and shadow pass, and the flag is flippable
 per frame. The CPU path stays supported, but the GPU one is the faster choice from a handful of characters up,
-because the CPU skin loop costs O(vertices x characters) per frame. The native renderer draws both paths. It
-refuses skins in frames with temporal anti-aliasing or the MotionVectors view, and in frames where a skin casts
-while the scene has shadow maps or shadowed point lights. The
-[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) lists the cases.
+because the CPU skin loop costs O(vertices x characters) per frame. The native renderer draws both paths with
+their key and point shadows and their motion. See the
+[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
 
 **How big the win is, measured.** `FrameUploadAttributionGpuTests` runs both paths over the same streamed-world
 scene (3,894 rigid instances, 24 characters at 13.6k vertices and 48 bones, four cascades at 2048) on one
@@ -13644,10 +13745,15 @@ Doors remain AuthoredOpen. `MapRoofPolicy.Evaluate(scene, observer, mode)` retur
 Its optional `Capacity` identifies a refused byte or face reservation, its demand and allowance. Auto uses room links/groups
 and leaves unlinked shelters visible. Hidden roofs cast shadows and block sky picking without changing statics.
 Membership preparation follows actual footprint, indoor and portal coverage. Stage workspace is released at last use.
+It counts against `MaxPreparedBytes` and an open preparation window such as `MaxPlanBytes`. Roof discovery needs more of
+it for posed surfaces than for unposed ones. A preparation whose workspace fits goes on to completion or to a later
+refusal, which can name another limit.
 Frozen column pages retain exact geometry, with inline Int64 coefficient tokens and ledger-owned large magnitudes.
 The 1,925-bit coefficient ceiling, normalization, boundary ownership, first-match rank and typed refusals are unchanged.
-Footprint geometry shares only with a complete effective geometry identity, including source generation, versions,
-instance path, exact transform, lattice, ordered slots and compilation policy. Cells and frozen bound rows remain
+Footprint polygons share across acquired scopes when source generation, closure, footprint record and its version,
+lattice patch, frame, effective surface pose and ordered slots agree. `FootprintCacheHits` counts these matches.
+The lower preparation charge can fit `MaxPreparedBytes`, `MaxPlanBytes`, the build's `MaxQueuedBytes` ceiling or
+`MaxResidentCpuBytes` and proceed to publication or a later refusal. Cells and frozen bound rows remain
 private to each view, as do query registers and stamps. Cells outside footprints still prepare eagerly for indoor and
 portal consumers. Queries never grow geometry or request capacity.
 Buffer `RetainedBytes` is reachable inventory, including shared and borrowed obligations. Its sum across buffers can
@@ -14586,8 +14692,11 @@ surface metadata, payload digests, snapshots and per-operation decode deltas mus
 `TryGetIncidentRecords` distinguishes true with an empty list (known no incidents) from false with null
 (unknown incidence, which makes the view incomplete). Remote incident-only anchors remain required.
 Missing or unread data cannot certify emptiness. One visit budget spans all phases, including cache
-hits, with separate metadata and range allowances of `1 + 4 * 256 * MaxPageReads` each. `PagesRead`
-counts newly decoded pages, so zero decodes do not imply zero charged work.
+hits, with separate metadata and range allowances of `1 + 4 * 256 * MaxPageReads` each. The bound
+preflight of an effective acquisition has its own metadata allowance of the same size. It charges one check
+for each space footprint cell it visits and one for each posed support floor. Visiting fewer cells can let
+a map fit that allowance and continue to completion or reach a later refusal. `PagesRead` counts newly
+decoded pages, so zero decodes do not imply zero charged work.
 
 Published views copy payloads, nested lists, scope filters and asset digests, return fresh patch clones,
 and never reread the producer. `MapScopedIdentity` uses `kemap/scoped/1` for those acquired facts and
@@ -14805,7 +14914,10 @@ is used only for comparisons, including streaming reconstruction, ordered catalo
 scheme 2 world, catalog and combined identities, and the
 [derived products](../KhaozEngine.TileWorld/README.md#compared-products) such as heights, meshes, collision, paths,
 water and clearance.
-Games continue to read and edit the managed document, and every public query answers from it.
+Games continue to read and edit the managed document, and every public query answers from it. The
+[layers](../KhaozEngine.TileWorld/README.md#layers) of its regions are memory of that library, so the first tile that is
+written or loaded needs it. [Migrating from arrays](#migrate-tile-layers-from-arrays) is at the end of this section.
+[Native tile world reads](design/TILEWORLD-NATIVE-READS.md) gives the reason and the costs.
 
 ```csharp
 var doc = new TileWorldDocument { Id = "mygame", DisplayName = "MyGame", PlaneCount = 4 };
@@ -15209,6 +15321,42 @@ visible point. The original overload remains inactive. `view.PickObjects` suppli
 the opted-in union and the scene's current frame automatically, so cut branches do not catch a click through a doorway. The camera probe
 applies the same field to opted-in object intervals after inflating their boxes by its sphere radius, including
 a start inside that inflated box, so invisible branches do not shorten the camera boom.
+
+### Migrate tile layers from arrays
+
+The six layers of a `TilePlaneData` (`Heights`, `Underlay`, `Overlay`, `OverlayShape`, `OverlayRotation` and `Settings`)
+are `TileLayer<T>` instead of arrays. Their values live in native memory. Files, hashes, identities and answers stay the
+same, and so does everything about objects and markers. A prefab keeps its arrays. A game that only uses the
+document's getters and setters has nothing to change, apart from the rows on other threads and on the native library.
+
+| Change | What to do |
+| --- | --- |
+| The type | Compile again. Reading and writing by index, `foreach` and LINQ stay. Set a layer from an array with `new TileLayer<short>(values)` and get an array with `ToArray()` or `CopyTo` |
+| A type test through `object` | It still compiles and is false from now on, for example `value is short[]` or `Assert.IsType<short[]>(plane.Heights)`. The compiler does not show these places, so search for them. Test for `TileLayer<short>` |
+| A default for a missing layer | `plane.Heights ?? new short[n]` does not compile. Write `plane.Heights?.ToArray() ?? new short[n]` |
+| Array functions | `Array.Fill`, `Clone`, ranges, spans and `ref` access do not work on a layer. Take `ToArray()`, change it and make a new layer |
+| Loops of every frame | `foreach` over a layer allocates nothing, as over an array. LINQ, and a walk through `IEnumerable<T>` or another interface, allocates a small enumerator |
+| The source array | A layer copies the array it is made from. Writing to the array afterwards no longer changes the world |
+| Saving, as before | A write through a layer does not mark its region as changed. Use the document's setters, or set `Dirty` yourself before a normal save |
+| Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
+| Other threads | A thread that read an array while another one wrote it got the old or the new value. With a layer that is not allowed, because a write can move the layer to other memory. Give the reading thread a copy, for example `ToArray()`. That includes a `TileWorldMapSource` and a `TileGroundSampler`: both read the live document and already asked for no edit meanwhile. Several threads may read one document as long as nobody writes, trims or saves it |
+| Your own serializer | It sees a list of numbers, where a byte layer used to be base64, and it cannot read that back. Use the region file format |
+| The native library | The first layer needs it, whether it comes from code or from a file, as Terrain already does. An empty document works without it. If it is missing, the first layer throws the load refusal, an `InvalidOperationException`, and leaves the document as it was |
+
+```csharp
+// Before: plane.Heights = heights;                 The world and the caller shared one array.
+plane.Heights = heights is null ? null : new TileLayer<short>(heights);
+
+// Compiles with arrays and with layers, for code that has to build against both engines.
+plane.Heights = values is null ? null : [.. values];
+
+// Before: Array.Fill(plane.Settings!, (byte)0);
+plane.Settings = new TileLayer<byte>(TileRegion.TileCount);
+region.Dirty = true;
+```
+
+Keep the null outside of the constructor. A null array makes a layer of length zero, and that is not the same as a layer
+that is not authored. The [TileWorld README](../KhaozEngine.TileWorld/README.md#layers) has the rules of a layer.
 
 ---
 
@@ -21343,6 +21491,10 @@ if (device is IGpuResourceMemoryDiagnostics memory)
 }
 ```
 
+`LiveAllocationCount` is the number of native allocations behind the committed bytes. Drivers cap that number, so it
+can run out while the bytes stay flat. Both Vulkan backends supply it. On Metal and Direct3D 11 it has no value, the
+status `Unsupported` and a reason.
+
 Every `GpuDiagnosticMetric` retains its value, unit, source, support status, reason and provenance.
 Unsupported or invalid values are null with a reason. DXBC temporary slots are intermediate-code
 statistics, not physical registers. Execution width is a limit, not achieved occupancy. Unified memory
@@ -21383,30 +21535,29 @@ for ownership, exclusion and failure semantics. Cold compiler collection and nat
 
 ## Per-pass frame timing (`Scene3D.EnableTiming` / `PassTimings`)
 
-Attributes a rendered frame's CPU cost to `Scene3D`'s passes (shadow depth, model/terrain, transparents/decals,
-post chain), so perf work on a graphics feature is measurable instead of only showing up as a whole-frame FPS
-dip. Off by default (`Scene3D.EnableTiming = false`): the brackets around each pass are then a single `bool`
-check with no `Stopwatch` call and no allocation, so an untimed scene costs nothing extra and every existing
-golden stays byte-stable. Only the managed renderer fills these numbers. On a native scene `PassTimingsMs` stays
-zero with `EnableTiming` on, so `PassTimingsSection` lists no rows.
+Set `Scene3D.EnableTiming` to collect CPU wall time for the shadow depth, model, transparents and post
+groups. The flag defaults to false. Timing adds no clock read or allocation when off. `PassTimingsMs`
+retains its value across untimed or refused views, and a successful timed view in the same frame replaces it.
 
-**What this measures, and what it does NOT measure (read this before trusting the numbers).** Each bracket times
-CPU wall-clock spent *recording* (encoding) that pass's graphics-API calls into the command list - it is NOT
-true GPU execution time. The GPU pipeline runs asynchronously behind the command list the backend records into, so
-a cheap-to-encode pass can still be GPU-expensive (or vice versa) and this meter cannot see that. The
-`KhaozEngine.Gpu` seam now defines optional timestamp pools, encoded with `BeginTimestamps`, `WriteTimestamp`
-and `EndTimestamps` and collected through non-blocking `IGpuTimestampPool.TryResolve`. Gate their use on
-`GpuCapabilities.SupportsTimestamps`, which defaults to false and reports the native backend's counter
-support. These CPU brackets do not use that separate API.
-A whole-frame GPU-time number (Tier 2) based on synchronization was considered and rejected: inserting a
-`WaitForIdle()` every frame to time it would destroy the CPU/GPU pipelining that gives good frame pacing (a
-"Heisenberg timer" that changes the very thing it measures), and the fence-poll alternative only yields a noisy
-lower bound, not an honest whole-frame GPU duration, so it was not shipped either. Present/blit (swapping the
-finished frame to the screen) is not covered by these brackets: that happens in `KhaozEngine.Windowing.AppWindow.Run`,
-outside anything `Scene3D` records into.
+Native timings include the work each pass does to prepare, bind and record its commands. Admission,
+frame target allocation and publication sit outside those groups. Managed timings follow the recorder's
+own brackets. A timed view that draws water reports the stall in `LastWaterStats.OceanStallMs` as
+`WaterSyncMs`. A dry view reports zero. The native renderer does not wait for ocean priming and reports
+zero. The scene's output blit belongs to post. The window's presentation happens later, in
+`KhaozEngine.Windowing.AppWindow.Run`.
 
-`ModelMs` includes underwater caustic planning and recording, opaque light-cluster construction, and the
-model/terrain (splat) instanced draws. Enabling caustics can therefore increase this interval before any
+To measure scene GPU execution in a headless capture, call `Render3DSnapshot.CaptureWithGpuTime`,
+`Render3DSnapshot.CaptureSequenceWithGpuTime` or `TileWorldSnapshot.CapturePerspectiveSequenceWithGpuTime`.
+The capture result's
+`Renderer` comes from `Scene3D.LastFrameRenderer`. Its nullable `GpuTimeMs` comes from a two-entry timestamp
+batch on devices that can mark the end of the list. The snapshot reads the batch after the existing pixel
+readback completes. Warm-up frames run without timing. An unsupported device or an unavailable batch yields
+`null`. For nonblocking measurements in a live loop, use the GPU timestamp-pool API and retained completion
+fences.
+
+`ModelMs` includes underwater caustic planning and recording, opaque light-cluster construction, model and terrain
+instanced draws, and blob shadows with their depth resolve. Later depth and color resolves and ground decals belong to
+`TransparentsMs`. Enabling caustics can therefore increase this interval before any
 model draw is recorded.
 
 `Scene3D` (`KhaozEngine.Render3D`) has no dependency on `KhaozEngine.Diagnostics`, so it exposes the raw
@@ -21430,13 +21581,11 @@ _passTimings.Sample("post", t.PostMs);
 _sections.Add(DiagnosticsOverlay.PassTimingsSection(_passTimings));   // KhaozEngine.Gui, same panel as Performance/Network
 ```
 
-`PassTimingsSection` lists one row per pass name in first-sampled order, each showing that pass's rolling
-avg/min/max milliseconds. `ShadowDepthMs` legitimately stays 0 whenever the shadow tier isn't
-`ShadowMode.ShadowMap` (see `docs/RENDER-PIPELINE.md`) - the pass does not run, so `PassTimings.Sample` (which
-ignores non-positive values) never records it and the row is simply absent. `PassTimings` and
-`DiagnosticsOverlay.PassTimingsSection` are headless-testable (pure, fed synthetic milliseconds); proving
-`Scene3D.PassTimingsMs` actually gets populated needs a live device (`KE_GPU_TESTS=1`), like the other
-Scene3D render-path GPU tests.
+`PassTimingsSection` lists one row per sampled pass group, in first-sampled order. It ignores non-positive
+values, so a frame with no timed shadow work adds no sample for `ShadowDepthMs`. The shadow
+bracket measures the key light. Native includes point shadow setup and recording in the model group.
+`PassTimings` and `DiagnosticsOverlay.PassTimingsSection` can be tested headlessly with synthetic milliseconds.
+Verifying `Scene3D.PassTimingsMs` against a real record uses a live device (`KE_GPU_TESTS=1`).
 
 The window is REAL time: a pass costs a fraction of a frame, so `PassTimings` timestamps each sample and trims
 by wall clock rather than by the milliseconds it is being fed (summing those would hold tens of seconds of
@@ -22544,19 +22693,17 @@ shape it needs (a per-device budget, or an explicit escape naming the backend yo
 not a switch, and there is nowhere to flip it today.
 
 The exception is what you now get for calling one of these mid-frame, on every backend: `Scene3D.LoadTexture`
-with mips, `Scene3D.LoadSplatMaterial`, `Scene3D.LoadTileGroundMaterial`, `Scene3D.DebugReadShadowMap`,
-`Scene3D.DebugReadSplatAlbedoMip`, any
+with mips, `Scene3D.LoadSplatMaterial`, `Scene3D.LoadTileGroundMaterial` with mips, `Scene3D.DebugReadShadowMap`,
+`Scene3D.DebugReadSplatAlbedoMip` on the managed renderer, any
 `GpuReadback` entry point, `Render2DSurface.CaptureToTexture` / `CaptureToRgba`, `Render3DPreview.Capture`,
 `Render3DPreview.ReadbackRgba`, and `Scene3D.Begin` on a device with GPU completion fences (its retire barrier
-submits). Move the call into the pre-record phase. A one-level `LoadTexture` opens no list and is unaffected.
+submits). Move the call into the pre-record phase. A one-level `LoadTexture` or `LoadTileGroundMaterial`
+opens no list and can run inside recording.
 
-Two things about recovering from it. The refusal frees whatever the call had already built (the texture, the two
-splat arrays, the tile-ground albedo array, the offscreen target, the barrier's fence), so catching it and moving
-the call leaks nothing even
-if the same call is retried every frame. And **`Scene3D.Begin`'s refusal is data-dependent while the rest are
-not**: its retire barrier only runs on a `Begin` that follows a retirement, so a host that begins the scene from
-inside the frame's recording boots perfectly clean and throws on the first mesh unload, potentially minutes in.
-Do not read a clean boot as proof the phase is right.
+The caller owns no resources from a refused load. If native ground loading reaches a GPU refusal after
+allocating resources, the scene queues them for retirement. Managed loading releases allocations on failure.
+`Scene3D.Begin` only runs its retire barrier after a retirement. A host that begins the scene inside the
+frame's recording can therefore run until the first mesh unload before it sees a refusal.
 
 Two limits, both deliberate. Calling `IGpuCommandList.Begin` directly is still legal and unwatched, so a
 consumer's own list gets whatever its backend does. And the register is per DEVICE, not per thread, because the
@@ -23337,6 +23484,8 @@ The rigid `DrawMeshOutlineDissolved(group, mesh, world, dissolve, dissolveComple
 cutInsideInteriors)` overload applies the field to both full and visible coverage masks in either occlusion
 mode. Its border follows the cut boundary. Existing overloads forward false, and skinned outlines remain
 uncut. The view forwards the individual layer's flag but explicitly leaves merged HLOD outlines uncut.
+The native renderer draws silhouettes and groups of rigid and skinned parts, those of props among them, and cuts them as
+the managed one does.
 The cut-aware outline and silhouette defaults on `ITileWorldScene` forward to their old methods, keeping
 custom implementations compatible.
 
@@ -23622,6 +23771,8 @@ constructing a window - so a double-click on the game's icon while it is already
 window, it just brings the first one forward. The winning instance listens for that foreground request on a
 background thread and only sets a flag; the actual `AppWindow.RequestForeground()` call happens on the main
 thread inside `GameApp.Run`'s frame callback, since a window takes calls only on the thread that owns it.
+A game that fails to start gives the key back before it
+[tells the player](#when-the-window-or-the-graphics-cant-start), so a second start does not wait for that box.
 
 Two compositions this was built to get right, both load-bearing for a desktop game with an auto-updater:
 

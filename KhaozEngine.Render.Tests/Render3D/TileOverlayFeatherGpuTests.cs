@@ -23,7 +23,7 @@ public sealed class TileOverlayFeatherGpuTests(ITestOutputHelper output)
             new TileGroundMesherOptions { Slots = new Slots(), JitterAmplitude = 0 })!;
         MeshHandle handle = default;
         const int size = 240;
-        byte[] rgba = Render3DSnapshot.Capture(size, size, setup: scene =>
+        byte[] rgba = SkinnedFixturePreview.Snapshot(size, size, setup: scene =>
         {
             var material = scene.LoadTileGroundMaterial(1, 1, new[]
             {
@@ -37,7 +37,7 @@ public sealed class TileOverlayFeatherGpuTests(ITestOutputHelper output)
             scene.Camera.AspectRatio = 1;
             scene.Camera.Zoom = 1;
             scene.Camera.OrthoSize = 1.5f;
-        }, drawFrame: scene => scene.Draw(handle, Matrix4x4.Identity));
+        }, drawFrame: scene => scene.Draw(handle, Matrix4x4.Identity), frames: 1);
         (int r, int g) Pixel(int x) => (rgba[(120 * size + x) * 4], rgba[(120 * size + x) * 4 + 1]);
         (int outerR, int outerG) = Pixel(36);
         (int fadeR, int fadeG) = Pixel(56);

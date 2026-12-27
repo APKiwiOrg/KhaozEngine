@@ -31,7 +31,11 @@ public sealed partial class NativeScreenEffectsFaultTests
     [InlineData(DelayPipelineFailure, 2, "first view")]
     [InlineData(DelayPipelineFailure, 3, "first view")]
     [InlineData(DelayPipelineFailure, 4, "first view")]
-    // Without motion the occlusion asks for the programs of both skinning arms, whether a skin is queued or not.
+    [InlineData(DelayPipelineFailure, 5, "first view")]
+    [InlineData(DelayPipelineFailure, 6, "first view")]
+    [InlineData(DelayPipelineFailure, 7, "first view")]
+    [InlineData(DelayPipelineFailure, 8, "first view")]
+    // The occlusion asks for the programs of both skinning arms, whether a skin is queued or not.
     [InlineData(DelayPipelineFailure, 4, "still view")]
     [InlineData(DelayPipelineFailure, 5, "still view")]
     [InlineData(DelayPipelineFailure, 6, "still view")]
@@ -108,9 +112,9 @@ public sealed partial class NativeScreenEffectsFaultTests
             // A resize and an ended request would each release the hold if this view recorded.
             scene.Post.AmbientOcclusion.Enabled = false;
             scene.Post.RenderWidth = extent * 2;
-            scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+            RefusedNativeView.Request(scene);
             scene.PrepareFrame(extent, extent);
-            if (renderer == RendererKind.Native) rig.RefuseLaterView(NativeRendererFeature.DisplayBillboards);
+            rig.RefuseLaterView(renderer);
             Assert.Equal(ResourceUnavailable, scene.EffectiveAmbientOcclusion);
             Assert.Same(failure, scene.AmbientOcclusionFailure);
             scene.Post.RenderWidth = extent;

@@ -22,33 +22,86 @@ windowed Vulkan fixture supplies native device, command list and framebuffer tok
 tests. `GameApp3D` forwards `GameAppOptions.Renderer` to `Render3DSurface` for use when a windowed C++
 provider is available.
 
-An explicit `KhaozEngine.Gpu.RendererKind` choice takes precedence over `KE_RENDERER=managed|native`.
-The default is `Managed`. This selection is separate from the GPU backend choice. Creating a scene on
-another provider with `Native` selected raises `NativeRendererException` with
-`Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
+An explicit `KhaozEngine.Gpu.RendererKind` wins, followed by `KE_RENDERER=managed|native` (case-insensitive).
+An unrecognized value is ignored and logged once per process. The default today is `Managed`. If the engine
+default is changed to `Native`, devices without a native GPU token use `Managed` and log that choice once
+per process. This selection is separate from the GPU backend choice. An explicit `Native` request on such
+a device raises `NativeRendererException` with `Reason == NativeRendererRefusal.ProviderNotNative` and the
+GPU backend. The scene keeps its renderer for its lifetime.
+`GameApp3D.CreatePreview` uses the app's selected renderer. An independent `Render3DPreview` can take
+an explicit renderer. The original preview constructor and `Render3DSnapshot` use `KE_RENDERER`
+and the engine default.
+
+`GameApp3D` includes its selected renderer in the crash report. Native refusal messages also include
+the feature, asset kind and field, program identifiers and native reason code when available.
+Callers can inspect the typed properties on `NativeRendererException`.
+
+`DebugReadSplatAlbedoMip` raises `NativeRendererException` with
+`SplatAlbedoReadbackRequiresManaged` when the native renderer is selected.
+
+A native scene owns its native renderer, CPU scene state and a host retirement queue. Meshes, skins,
+images, ground materials, water domains and plants use native GPU resources, including assets published
+by admitted uploads. Shared images and ground materials are uploaded once for their dependent meshes.
+The retirement queue acquires a fence and an empty command list when it first seals a standalone batch.
+A preview owns its output texture, framebuffer and command list.
 
 The native path sends the scene inputs through the [native packet contract](../native/README.md#render-domain).
 The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
 Stale meshes also keep their instance rows and skip draws.
-Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
-Native rigid draws support clustered point lights and point shadows through both HDR and LDR.
+Overlays, silhouettes, outlines and foliage require live meshes to contribute feature bits.
+Equipment coverage reports `CoverageFailureCode.UnsupportedAdapter` on native scenes. An attachment binding
+accepts empty equipment and prepares an empty coverage token for the ordinary host draw.
+Rigid and skinned draws take clustered point lights and point shadows natively through both HDR and LDR.
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
+`DrawMeshSilhouette` and target outlines of rigid and skinned parts draw natively in every output the renderer admits.
 Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fog and motion frames.
-`WaterPlane` surfaces with procedural waves draw natively in every output the renderer admits, each with
-its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
+`WaterPlane` surfaces draw natively in every output the renderer admits, with procedural waves or as the FFT ocean, each
+with its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
 clipmap grids the last recorded view with water built, as the managed renderer does, so a preparation that is
-never drawn and a refused draw leave it alone. A frame refuses with `Water` when it uses the FFT ocean, an
-optical field, `Post.Water.Bathymetry`, `WaterColumnLight`, `UnderwaterSunlight`, caustics or a `WaterSurfaceMesh`.
+never drawn and a refused draw leave it alone.
+`WaterSurfaceMesh` surfaces draw natively after every `WaterPlane` and are never culled, as on the managed renderer. A
+queued surface whose mesh was unloaded raises the managed renderer's `InvalidOperationException` when the frame is
+prepared, while a managed scene raises it at the draw. A mesh unloaded between the native preparation and the draw
+leaves its surface out of that frame. A surface on an admitted mesh draws as one from `LoadWaterMesh` does.
+The native FFT ocean is evolved for `EffectTimeSeconds` of the frame that draws it, in that frame's command list. It never
+waits for the GPU, so `LastWaterStats` reports no stall. The managed renderer evolves the waves of a frame one frame
+ahead and assumes that the last step repeats, but at most 0.1 s. At even steps up to that length they draw the same sea,
+except that the second managed frame of a run repeats the waves of the first, because no step is known yet. After an
+uneven step and at longer steps the managed waves can be up to 0.1 s off. The foam grows only with recorded views, so a
+view that is prepared and never drawn leaves it alone. The managed renderer counts such a view as a step.
+Both kinds of `WaterPlane.Optics` draw natively, on every grid. The renderer makes the texture when the field is
+loaded, and a plane whose field was unloaded raises the managed renderer's `ArgumentException` when the frame is
+prepared or recorded. `WaterOpticsStats` counts as on the managed renderer, except that a load the GPU refuses leaves
+no retired bytes. The recording draws the inputs that `PrepareFrame` captured, so a water or output setting changed
+after it waits for the next frame and is not refused. `Post.Water.Bathymetry` is uploaded natively at the preparation
+that first sees it, and again when its `Revision` or the object changes. An edit uploads a new texture and retires the
+old one after the first recorded view that carries the new one, so it never waits for the device. Switching the same
+field off and on again uploads nothing. Procedural waves read no bathymetry, so shoaling and surf show only on the FFT ocean.
+A changed `SeaState` is baked and uploaded under the same rules, except that the values which only shape the drawing,
+such as the choppiness, the foam and the sampling frame, need no new bake.
+`WaterColumnLight` and `UnderwaterSunlight` draw natively, over a bed or without a floor. Rigid and skinned receivers
+inside such a body take the refracted and attenuated key light with its wider shadow edge.
+`UnderwaterCaustics` draws natively for bodies with procedural waves, on up to four layers, and the bands reach the bed
+that column light composites. The native renderer sizes the caustic atlases while it draws and the managed one in
+`PrepareFrame`, so a view that is prepared and never drawn enlarges only the managed ones.
+`WaterColumnLightDiagnostics`, `WaterVolumeClusters` and `WaterCausticDiagnostics` report what the managed renderer
+reports, and a refused draw leaves them at the last recorded view.
 Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames that resolve
 temporally with either history detail. The native renderer creates its GPU resources while it records, so a refusal shows in
 `EffectiveAmbientOcclusion` after the draw and not after `PrepareFrame`. A later view that does not record
 leaves the status, failure and texture bytes alone.
 Rigid draws dissolve natively on every one of these outputs, with their edge colour and complement, and their
 key and point shadows dissolve with them, inverted or not.
-Skinned draws that cast no shadow dissolve natively too, outside motion frames.
-Interior cut, skinned casters and foliage retain their respective feature refusals, dissolving or not.
+Skinned draws and their shadows dissolve natively on these outputs too.
+`Scene3D.InteriorCut` cuts rigid draws natively on these outputs, dissolving or not, in colour, motion, both shadow maps,
+silhouettes and rigid target outlines. A field that the GPU refuses fails `PrepareFrame`, and the last recorded one stays
+loaded with its window.
+A `FoliageBatch` draws and casts natively on these outputs, motion included, and `LastFoliageStats` reports the same
+workload as managed. A batch that the GPU has no room for is logged and left out of the frame, and the next
+`PrepareFrame` tries it again. `DrawPreparedFoliage` does the same with foliage from a published resource, which went up
+with the updates of its upload. An upload that the GPU refuses throws, and the host prepares it again.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
 sets `Camera.AspectRatio`, matching managed sizing. It hands `IRenderOriginAware.RenderOrigin` on
@@ -69,6 +122,10 @@ anything, and the managed renderer throws there too, because its water state adv
 Queue both forms of `DrawWater` before `PrepareFrame`. A native scene refuses a `WaterSurfaceMesh`
 queued after it with the `InvalidOperationException` a late `WaterPlane` raises on either renderer.
 
+A native view asks its camera for the matrices, the eye and the direction once, when it is captured, and draws
+from that answer. A getter must not change the scene, because each renderer asks at its own moments. The setter
+of `RenderOrigin` may, and what it changes after the capture, a `CameraCut` included, counts for the next view.
+
 A draw that throws or that the renderer refuses restores `Camera.AspectRatio`, the camera's
 `RenderOrigin`, the frame view and the latches, and delivers nothing. It cannot undo what a
 camera did when its matrices were read, such as a follow camera's boom response, which a managed
@@ -76,7 +133,7 @@ draw of that view causes too. If the camera's origin setter throws during that r
 still restores its own state, logs the second failure and reports the first. Calling
 `PrepareFrame()` without a size does nothing for a native scene.
 
-`SceneDebugView.MotionVectors` displays rigid motion after the final blit and before display lines.
+`SceneDebugView.MotionVectors` displays the motion of rigid and skinned draws after the final blit and before display lines.
 It activates jitter and a single-sample motion target. An MSAA request then resolves to FXAA. The first
 view fixes the jitter sequence, debug mode and primary dimensions. Each later view uses its own camera
 and internal size with that frame's previous view. `LastTemporalDiagnostics` reports the first view's
@@ -99,13 +156,15 @@ dropped or is still open are undefined. A dropped, refused or throwing view leav
 resolved history, its jitter and `LastTemporalDiagnostics` as the last recorded frame left them. A later
 view of a resolving frame draws unresolved and changes none of them.
 
-Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
-command list, framebuffer and submission. If managed draws follow on the same list, rebind the
-framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
+Create, prepare, record and dispose the native scene on the same thread. A custom host queues draws and
+calls `PrepareFrame(width, height)` before opening the command list. After recording native 3D, rebind the
+window framebuffer before recording later passes. Each pass binds its own pipeline, buffers and resource sets.
+`GameApp3D` passes the frame size to preparation, and `Render3DSurface.Render` rebinds the window framebuffer.
+On the C++ Metal candidate, the first scissored
 draw uses the rectangle set after that bind, or the full target if no rectangle was set.
 
-With the native renderer selected, `LoadTexture` mirrors RGBA8 textures using `TextureMipPolicy.Full`
-or `TextureMipPolicy.None`. Rigid `LoadMesh` accepts a single albedo, `SurfaceMaps` or decoded
+With the native renderer selected, `LoadTexture` uploads RGBA8 textures with the same mip count as
+managed for `Full`, `None` and `AtlasGrid`. Rigid `LoadMesh` accepts a single albedo, `SurfaceMaps` or decoded
 `GltfMaterialMaps`. At `Begin`, real maps adopt `Post.Quality.MaterialAnisotropy` together.
 A replacement allocation failure keeps the previous sets and logs once. Check
 `Scene3D.EffectiveMaterialAnisotropy` and `Scene3D.MaterialAnisotropyFailure` for the active
@@ -115,29 +174,35 @@ or white emissive. A material can glow with just an emissive factor. A positive 
 also masks directional shadows when the mesh has an albedo map. A finite cutoff above one
 discards even fully opaque texels.
 
-`LoadSurfaceMaps` and the decoded material overload share one native texture per resident
-image identity within a scene. If an admitted upload created the resident texture, the first
-convenience borrower reads level zero back once to build the native mirror. This preserves
-the original dimensions and pixels if the file changed while the texture was resident.
+`LoadSurfaceMaps`, the decoded material overload and admitted uploads share one native texture per
+resident image identity within a scene, whichever came first. It keeps its dimensions and pixels
+if the file changes while the texture is resident.
 A mesh loaded from decoded maps owns its references. A mesh
 loaded with `SurfaceMaps` borrows its maps, so unload the mesh before releasing that bundle.
 The last reference retires the native texture through the host-aware queue.
-A mirrored mesh unload removes its packet key on the renderer's owner thread. A native unpublish
+A native mesh unload removes its packet key on the renderer's owner thread. A native unpublish
 refusal leaves the mesh handle and any shared cache key available for retry.
-A texture unloaded ahead of its dependent meshes stays resident until those meshes retire.
+A native scene also refuses `PrepareResourceUpload`, `SceneResourceUpload.Advance` and `Dispose`,
+`ReleaseResource`, `LoadSurfaceMaps`, `UnloadSurfaceMaps`, `UnloadSharedSkinnedMesh`,
+`SkinnedLimb.Dispose` and the unload of a material texture on another thread. Nothing has changed when
+it refuses, so the owner thread repeats the call, with the same reservation where there is one.
+Texture unload removes its packet key immediately. A texture unloaded ahead of its dependent meshes
+stays resident until those meshes retire, and with it
+the reservation of the admitted upload that made it. The managed renderer queues such a texture for retirement at once.
 
-`LoadSkinnedMesh` and both `CreateSkinnedMeshView` overloads mirror a skinned mesh with its maps, and its
-views share its vertices and material as they do in the managed renderer. A load that native refuses
+`LoadSkinnedMesh` uploads a native skin with its maps. Both `CreateSkinnedMeshView` overloads share
+the source material. A plain view shares its vertices too. A load that native refuses
 leaves nothing behind, so it can be tried again.
 Native draws skinned meshes through GPU skinning and, with `UseGpuSkinning` false, through CPU skinning, in HDR,
-LDR, 4x MSAA, supersampling and ambient occlusion, and they receive key and point shadows from rigid casters. The
-flag can change between two frames and between two views of one. `DrawnSkinnedInstances`,
-`CulledSkinnedInstances` and `LastFrameStats` count both as the managed renderer does. Two kinds of frame still
-raise `FeatureUnported` for `Skinning` before anything is recorded, and the next frame without the cause draws:
+LDR, 4x MSAA, supersampling, temporal anti-aliasing at every preset and ambient occlusion. They receive key and point shadows and cast into both, a fading
+one with holes and a shadow-only one unseen. The flag can change between two frames and between two views of one.
+`DrawnSkinnedInstances`, `CulledSkinnedInstances`, `LastFrameStats` and the skinned counts of
+`LastShadowPassDiagnostics` are those of the managed renderer. As there, any skin that casts makes the cascades
+redraw every frame.
 
-- a skin casts (`CastsShadows`, the default) while the scene has shadow maps or a point light that asks for
-  shadows. With shadows off or blob shadows only, a casting skin draws
-- the frame writes motion, for temporal anti-aliasing or the MotionVectors view
+A skin with a `MotionKey` moves from the pose and place of its last submission in the frame before, also when that frame
+was never drawn. Without a key, or when the key was on a mesh with another bone count, only the camera moves it.
+`LastTemporalDiagnostics` counts keyed skins and the keys used twice as the managed renderer does.
 
 The counts and refusals are those of the prepared frame. A skin unloaded before that never refuses it, and one
 unloaded between prepare and record draws nothing and still counts.
@@ -146,19 +211,30 @@ Native deforms on the calling thread while it prepares the frame, and that write
 managed. A weighted vertex whose bone index is below 0 or above 127 cannot pose. Managed throws
 `IndexOutOfRangeException` for it, and native raises `SkinBoneIndex` with the vertex in `DescriptorValue` and the
 bone limit in `Expected`. GPU skinning checks no index in either renderer, so keep them below the mesh's bone count.
+An outline treats a bone between that count and 127 as an identity on native. Managed does so with GPU skinning and
+throws with CPU skinning.
 
 Native keeps a copy of every skinned vertex stream in host memory for this, 96 bytes a vertex, whichever way the
 scene skins. CPU skinning also keeps the deformed vertices of the last two prepared frames, 64 bytes a vertex for
-each skin drawn.
+each skin drawn or outlined. With GPU skinning an outlined skin keeps 8192 bytes in each of them. In frames that
+write motion it also keeps the submitted bones of every keyed skin until the next frame has read them.
 
-Textures with other mip policies, props, splat and tile ground, and progressive
-uploads still load through their existing paths.
-The native asset lookup records their unsupported resource kinds for the frame recording path.
+`LoadProp` and `LoadPropMeshes` upload every part as a rigid mesh with its own maps, its index width and the outline
+normals joined across the parts. The parts draw, cast, dissolve and take silhouettes and target outlines as in the
+managed renderer. When native refuses a part, the parts before it are unloaded and the call throws, so it can be tried again.
 
-The native frame draws rigid meshes with material maps and directional cascaded shadows,
+`LoadTileGroundMaterial` uploads the layers, surface maps and packed params. The GPU generates the smaller levels.
+A mesh draws with the program its slots need, plain, relief or hex-tiled. A mesh whose material was unloaded
+keeps casting and draws nothing on either renderer.
+
+`LoadSplatMaterial` uploads its five albedo and normal layers and packed params with the supplied sampler
+or the shared one.
+
+
+The native frame draws rigid and skinned meshes with material maps and directional cascaded shadows,
 and supports solid, starfield, stylized sky and physical atmosphere backgrounds. Atmosphere refreshes
 the key, ambient and fill colors at the absolute camera altitude and uses the same sky-view LUT for
-the background and rigid fog. Directional indirect lighting uses all nine irradiance coefficients.
+the background and the fog of the meshes. Directional indirect lighting uses all nine irradiance coefficients.
 With atmosphere disabled and no authored irradiance it uses the scene ambient color in every
 direction. Fog samples the directional key-shadow atlas when aerial shadow
 samples are enabled. `Scene3D.LastShadowPassDiagnostics` reports the directional
@@ -207,13 +283,19 @@ the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismat
 recording and identifies the field and host target token.
 
 Record raises `NativeRendererException` with `Reason == FeatureUnported` and the lowest id in the
-frame's set of unported features, including packet settings and gaps reported by live mesh assets.
+frame's set of unported features, including packet settings and gaps reported by live mesh assets, also
+when only an overlay, silhouette or target outline draws the mesh.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
-temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
-frame contains still can be: skinned meshes in a temporal frame or with a caster under shadow maps or shadowed
-point lights, coverage, foliage, splat ground, tile ground and terrain,
-an interior cut, the water parts named above, particles, billboards, beams, trails, overlay meshes,
-silhouettes, target outlines, display fills, depth-tested lines, and the asset gaps above.
+temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused.
+What a frame contains is refused only for lit visibility and for the one asset gap left, a live mesh or
+skin whose material maps name a texture the scene does not hold. A mesh, ground or foliage from an
+admitted upload is no such gap.
+Display fills, depth-tested debug lines, both kinds of billboards, beams, trails, overlay meshes,
+ground telegraphs, particles and screen-space distortion draw natively. Procedural and flipbook particles
+share the same blend and depth rules, including optional motion sheets. A since-unloaded atlas or motion
+sheet binds the corresponding neutral texel and preserves the sprite's flipbook playback.
+A textured billboard whose texture is
+unloaded before recording is skipped by native. Managed throws if its queued draw reaches that texture.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
 golden bake requires the managed renderer.
@@ -447,8 +529,8 @@ golden bake requires the managed renderer.
   it was built for ([#690](https://github.com/APKiwiOrg/KhaozEngine/issues/690)). Existing producers still
   use their own lists, which cannot be opened inside the frame's recording. Dependent buffer dispatches
   themselves can now share one list without a drain. The calls that refuse mid-frame
-  are a mipped `LoadTexture`, `LoadSplatMaterial`, `LoadTileGroundMaterial`, `DebugReadShadowMap`,
-  `DebugReadSplatAlbedoMip`,
+  are a mipped `LoadTexture`, `LoadSplatMaterial`, a mipped `LoadTileGroundMaterial`, `DebugReadShadowMap`,
+  `DebugReadSplatAlbedoMip` on the managed renderer,
   `Render3DPreview.Capture`, `Render3DPreview.ReadbackRgba`, and `Scene3D.Begin` on a device with GPU completion
   fences (its retire barrier submits). Every one of them frees whatever it had already built before it was
   refused, so catching the exception and moving the call costs nothing. **`Scene3D.Begin`'s refusal is
@@ -604,12 +686,11 @@ golden bake requires the managed renderer.
     material, re-uploaded whole every frame, which is what #727 unfolded. Tile ground CASTS shadows, like a model
     mesh and unlike the splat terrain.
   - **Lifetime.** The material is owned by the scene, shared by every mesh drawn with it, and unloading a mesh does
-    not free it. `LoadTileGroundMaterial` builds its mip chain on a command list of its own, so it refuses
-    mid-frame with `GpuNestedRecordingException` (load once per view construction or catalog change). Every
-    argument and relief refusal is raised before anything exists, and the relief rules run on every set, so a
-    layer's refusal never depends on what the other layers carry. When the backend refuses a resource partway (an
-    array, the params buffer or its write, the sampler or either set), the load frees everything it made before
-    that refusal propagates, so the caller owns nothing after a throw and can retry.
+    not free it. A mipmapped `LoadTileGroundMaterial` builds its chain on a command list of its own, so it
+    refuses inside recording with `GpuNestedRecordingException`. A one-level load opens no command list.
+    Every argument and relief refusal is raised before allocation. If the backend refuses a resource partway,
+    the native scene sends the resources it created to its retirement queue. A managed scene frees those
+    resources before the refusal propagates. The caller owns nothing after the throw and can retry.
     `UnloadTileGroundMaterial` retires the whole bundle (the arrays, UBO, resource sets and any owned sampler) as ONE
     resource through the scene's `GpuRetireQueue`, so it never drains the device.
 - `Render3DPreview(AppWindow, width, height)` - live render-to-texture: render a model into a sampleable
@@ -619,8 +700,8 @@ golden bake requires the managed renderer.
   (`PixelPostProcessSettings.TransparentBackground`) so it composites cleanly. `Resize` drains the device
   before disposing the old target/framebuffer, since the previous frame's queued render may still reference
   them.
-- `Render3DSnapshot.Capture` - headless one-shot RGBA8 capture. Existing callers still receive the byte array.
-  `CaptureWithBackend` runs the same render path once and returns `Render3DCapture`, whose `Rgba`, `Width`,
+- `Render3DSnapshot.Capture` returns the final RGBA8 frame. Native one-shot capture runs at least two frames
+  for warm-up. `CaptureWithBackend` returns `Render3DCapture`, whose `Rgba`, `Width`,
   `Height` and `Backend` identify the pixels and the exact device that produced them. A golden caller passes
   `capture.Backend` to `GoldenImage.Check` instead of resolving or guessing a backend separately.
   `CaptureSequence(width, height, setup, drawFrame, frames, onFrame, warmupFrames, shadows)` streams frames
@@ -1018,18 +1099,15 @@ golden bake requires the managed renderer.
   failures through rendering. CPU-only device leaves own scene begin, water geometry setup and bathymetry
   updates without GPU markers. A native scene reports only its scene begin. The complete geometry, shadow,
   water, effect, temporal, post and display registry and occurrence rules are in `docs/USING-KHAOZENGINE.md`.
-- Per-pass timing: `Scene3D.EnableTiming` (default `false`, no cost when off - a single `bool` check, no
-  `Stopwatch` call, no allocation) brackets each render pass with a CPU `Stopwatch` and exposes the result as
-  `Scene3D.PassTimingsMs` (a `Scene3DPassTimingsMs`: `ShadowDepthMs`/`ModelMs`/`TransparentsMs`/`PostMs`). This is
-  CPU time spent RECORDING each pass's commands. The optional `KhaozEngine.Gpu` timestamp-pool seam
-  separately measures GPU execution on supported devices, with completed-frame tails and retained completion
-  fences. `Scene3D.EnableTiming` still reports CPU time. Only the managed renderer fills it: on a native scene
-  `PassTimingsMs` stays zero, whatever `EnableTiming` says. See `docs/USING-KHAOZENGINE.md` for the separate
-  nonblocking GPU measurement contract. `Scene3D` has no
-  dependency on `KhaozEngine.Diagnostics`, so feed these numbers into a `KhaozEngine.Diagnostics.PassTimings`
-  meter yourself (one `Sample(name, ms)` call per pass per frame) to get rolling avg/min/max and a
-  `DiagnosticsOverlay.PassTimingsSection` row set, the same shape `FrameStats`/`PerformanceSection` give you.
-  `ShadowDepthMs` stays 0 whenever the shadow tier is not `ShadowMode.ShadowMap` (that pass does not run).
+- Per-pass timing: `Scene3D.EnableTiming` records CPU wall time for shadows, model and terrain, transparents,
+  and post processing. Native timings cover each pass's preparation and command recording. Managed timings
+  follow the recorder's brackets. Both put blob shadows and their depth resolve in the model group.
+  `PassTimingsMs` describes the last successful timed view. Refused or untimed
+  views retain it. Timing is off by default and adds no clock read or allocation when off.
+  A timed view that draws water reports the ocean stall from `LastWaterStats.OceanStallMs` as `WaterSyncMs`.
+  A dry view reports zero. The native renderer has no ocean sync wait and reports zero.
+  Feed the samples into a `KhaozEngine.Diagnostics.PassTimings` meter for the overlay's rolling averages.
+  For GPU execution time, use `Render3DSnapshot.CaptureWithGpuTime` or `CaptureSequenceWithGpuTime`. The result includes the scene renderer and nullable `GpuTimeMs`.
 - Per-frame draw counters: `Scene3D.LastFrameStats` (a `Primitives.RenderFrameStats`) - always-on draw-call /
   instance / estimated-triangle / buffer-upload-byte totals over the geometry passes (rigid instanced, terrain
   splat, CPU-skinned, shadow-caster depth), plus one draw-call increment per effect/overlay submission. Reset +
@@ -1584,8 +1662,9 @@ golden bake requires the managed renderer.
   PARTITION (never overlap), so the cascades sum additively with no double counting. Foam accumulates and
   dissipates over time rather than being a per-fragment fold test. Wave height follows from the sea state and is
   deliberately not a knob, so `Procedural` remains the right answer for a small body of water. Requires
-  `GpuCapabilities.SupportsCompute` and degrades to `Procedural` silently without it. Priming costs one GPU stall.
-  Steady frames consume the previous frame's row results without a stall. `Internal.OceanSpectrum` bakes the
+  `GpuCapabilities.SupportsCompute` and degrades to `Procedural` silently without it. On the managed renderer priming
+  costs one GPU stall and steady frames consume the previous frame's row results without one. The native renderer
+  evolves each frame's sea in its own list and never stalls. `Internal.OceanSpectrum` bakes the
   spectrum. `Rendering.OceanFftProducer` selects the bundled Slang row and column variants at 32, 64, 128 or
   256 points. The column pass writes the array sampled by the water surface programs. Custom factories serving
   this path forward `CreateComputeShader(GpuComputeProgram)`.
@@ -2679,6 +2758,8 @@ refusals can be reached by finite non-unit rotations and scale, so they carry jo
 Create a `FoliageBatch` once from authored `FoliageInstance` mesh handles, transforms and stable thinning
 ranks in `[0, 1)`. `Scene3D.DrawFoliage` submits it each frame with a focus and `FoliageRenderSettings`.
 Transforms upload on first visibility and remain resident. CPU work selects spatial patch prefixes.
+The native renderer uploads them while it prepares the first view that submits the batch, seen or not, and
+`LastFoliageStats` still counts them in the first frame that shows a patch.
 The vertex shader performs exact fading, wind and nearby actor bending with roots anchored at mesh minimum Y.
 
 Wind strength is a fraction of blade height. Direction, speed and spatial frequency are configurable per
@@ -2783,6 +2864,12 @@ so a demand never depends on what else is resident. A texture an upload created 
 the texture is destroyed (`SceneUploadLease`), and counts in its retained inventory. A glow
 (`GltfMaterialMaps.EmissiveFactor`) owns a parameter block written with the buffers, and the material set binds the
 emissive map and that block, so an admitted prop glows as the convenience upload of the same parts does.
+`SceneUploadGpu` decides once, when the scene is made, what an admitted upload is made of. With the native renderer the
+buffers of a mesh, its glow, its water domain and the maps it creates exist in the native renderer alone. They take the
+same bytes in the same updates, and publication gives them their packet key, bounds and material as a load does. The
+upload creates no managed buffer, texture or set, so the counts of the reservation describe the native objects. Ground
+brings its layers with every level, its params and its sampler the same way, and its slot in the scene stays empty. Foliage
+brings its plants, its patches and its anchor, and the renderer fills the block of the anchor itself.
 `Ready` includes completion of the final GPU fence. Observing completion disposes the transfer-only fence and
 command list, then calls `ISceneUploadReservation.TransferCompleted` to return GPU staging credit. Devices
 without completion fences use the existing idle wait. Publication refuses until ready and succeeds once.
@@ -2800,8 +2887,8 @@ Its earlier position-copy hash workspace fits within the non-overlapping per-ver
 
 `SceneResourceAccess(scene)` resolves published mesh handles through `MeshOf` and submits rigid descriptors
 through `DrawResourceAnchored`. It replaces only the mesh. Water uses the same published mesh and its retained
-original domain. Publishing a native water domain also initializes the renderer's shared neutral colour texture,
-so the first draw and later frames upload no resource data. Frame uniforms remain dynamic.
+original domain, whose data is uploaded before drawing. The native renderer initializes its shared neutral
+colour texture in the first water pass. Frame uniforms remain dynamic.
 `SceneGroundMaterialData` binds terrain through the shared tile-ground material and mesh path.
 An empty light registration owns no mesh bytes and never resolves as a mesh. Unready, released, foreign-scene
 and non-mesh handles refuse. A mesh returned by `MeshOf` is borrowed, so release it through `ReleaseResource`.
@@ -2818,6 +2905,8 @@ Absolute patch ownership, source-row correspondence and literal packed parameter
 `DrawPreparedFoliage` and Terrain.Render3D's `GroundCoverRenderer.DrawPrepared` take local focus and interactors
 unchanged. They select existing patches with frame settings, without expansion, profile lookup or resource upload.
 Native colour, motion and shadow shaders adjust their view-projection matrices by anchor minus render origin.
+The managed renderer writes each prepared batch's anchor uniforms once per render recording. A second view
+can use a different GPU uniform segment even when both views follow the same `Begin`.
 Point shadows reuse the published 96-byte instance stream at rest, with no lazy proxy upload or origin rebuild.
 Frame uniforms remain dynamic. The legacy `DrawFoliage` and `DrawGroundCover` paths retain lazy upload behavior.
 

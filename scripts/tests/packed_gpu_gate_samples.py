@@ -27,9 +27,11 @@ TRX = V["TRX"]
 RENDER = "KhaozEngine.Render.Tests"
 
 
-def native_trx(path, suite):
+def native_trx(path, suite, part=None):
     root = ET.Element("TestRun")
     names = REQUIRED["REQUIRED"][suite]
+    if part:
+        names = [name for name in names if SHARDS["native_renderer_part"](name) == part]
     ET.SubElement(root, "Counters", total=str(len(names)))
     for name in sorted(names):
         result = ET.SubElement(root, "UnitTestResult", testName=name, outcome="Passed")

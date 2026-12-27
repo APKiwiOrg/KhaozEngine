@@ -379,17 +379,22 @@ class LoggerTests(unittest.TestCase):
         plan = next(step["run"] for step in workflow["jobs"]["legs"]["steps"] if "gpu-test-shards.py expand" in step.get("run", ""))
         legs = re.search(r"all='(\[.*?\n *\])'", plan, re.S)[1]
         steps = workflow["jobs"]["gpu-golden"]["steps"]
-        keep, = (step for step in steps if step.get("name", "").startswith(RULE.KEEP))
+        keeps = [step for step in steps if step.get("name", "").startswith(RULE.KEEP)]
         suite, = (step for step in steps if "KE_TEST_LOGGER_ARGS" in step.get("env", {}))
-        for event in ("merge_group", "pull_request"):
+        for event, renderer in (("merge_group", "managed"), ("pull_request", "managed"), ("workflow_dispatch", "both")):
             planned = subprocess.run([sys.executable, "-B", SCRIPTS / "gpu-test-shards.py", "expand"], input=legs, text=True, check=True,
-                                     capture_output=True, env={"PATH": "", "EVENT": event, "WANT": "all"}).stdout
+                                     capture_output=True, env={"PATH": "", "EVENT": event, "WANT": "all", "RENDERER": renderer}).stdout
             rows = json.loads(re.search(r"^matrix=(.*)$", planned, re.M)[1])["include"]
             self.assertGreater(len(rows), 2)
             for matrix in rows:
                 with self.subTest(event=event, leg=matrix["leg"], shard=matrix["shard"]):
                     row = self.Row(workflow, "gpu-golden", matrix, event)
-                    self.assertTrue(row.holds(row.condition(keep["if"])))
+                    keep, = (step for step in keeps if row.holds(row.condition(step["if"])))
+                    files = row.resolve(keep["with"]["path"]).split()
+                    if matrix.get("nativeRenderer"):
+                        self.assertIn(f"TestResults/native-renderer-{matrix['backend']}.trx", files)
+                        continue
+                    self.assertIn("TestResults/*.trx", files)
                     self.assertIn("--logger trx", row.resolve(suite["env"]["KE_TEST_LOGGER_ARGS"]))
 
 

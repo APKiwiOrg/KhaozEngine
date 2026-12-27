@@ -57,6 +57,8 @@ def window_contracts(directory):
     for receipt, suite in (("contracts", "qualification"), ("capture", "capture")):
         trx = ET.parse(directory / f"metal-window-contracts/metal-window-{receipt}.trx")
         REQUIRED["check_results"](trx.getroot(), "managed-metal-window-" + suite)
+        methods = {item.attrib["testName"].split("(")[0] for item in trx.findall(".//{*}UnitTestResult")}
+        require(methods.issuperset(METAL["window_" + suite]), "COCOA_CONTRACTS")
     return sorted({*METAL["window_qualification"], *METAL["window_capture"]})
 
 
@@ -137,8 +139,9 @@ def matrix(row, archives, identity, metal_stage):
         return {}
     directory = archives.get(row.route, row.artifacts[-1])
     if provider == "native-renderer":
-        receipt = f"native-renderer-{api}-native.trx"
-        cases = REQUIRED["check_results"](ET.parse(directory / receipt).getroot(), f"{api}-native-renderer")
+        receipt = f"native-renderer-{api.removeprefix('windows-')}-native.trx"
+        cases = REQUIRED["check_results"](ET.parse(directory / receipt).getroot(), f"{api}-native-renderer",
+                                          native_part=None if scope == "suite" else scope)
         return dict(required_results={receipt: cases})
     if scope != "sync":
         counts = shard_counts(row, archives, api + "-native", scope)

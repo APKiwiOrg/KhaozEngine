@@ -25,7 +25,7 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
     internal ulong Token => unchecked((ulong)handle);
     internal GpuBackendKind Backend => _device.Backend;
 
-    internal static NativeRendererHandle Create(IGpuDevice device, GpuOutputDescription output)
+    internal static NativeRendererHandle Create(IGpuDevice device, GpuOutputDescription output, bool keepUploads = false)
     {
         if (device is not INativeGpuToken gpu)
             throw new NativeRendererException(NativeRendererRefusal.ProviderNotNative,
@@ -39,6 +39,7 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
             version = KhaozNative.KHAOZ_RENDER_DESCRIPTOR_VERSION,
             device = owner._deviceToken,
             backend = (uint)backend,
+            flags = keepUploads ? (uint)khaoz_render_renderer_flags.KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS : 0,
         };
         owner._output.Declare(ref desc);
         try
@@ -151,7 +152,7 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
         return checked((int)size);
     }
 
-    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target)
+    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target, bool measureTiming = false)
     {
         ObjectDisposedException.ThrowIf(IsClosed, this);
         ulong list = BorrowToken(commands, nameof(commands));
@@ -166,7 +167,8 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
             };
         khaoz_render_record_results results;
         khaoz_render_refusal refusal;
-        int status = KhaozNative.khaoz_render_record(Token, list, framebuffer, &results, &refusal);
+        uint flags = measureTiming ? (uint)khaoz_render_record_flags.KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS : 0;
+        int status = KhaozNative.khaoz_render_record(Token, list, framebuffer, flags, &results, &refusal);
         (commands as IGpuCommandListNativeRecording)?.AfterNativeRecording();
         GC.KeepAlive(commands);
         GC.KeepAlive(target);

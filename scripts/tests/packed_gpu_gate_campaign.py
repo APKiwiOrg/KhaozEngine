@@ -113,9 +113,12 @@ class Campaign:
                              rid_artifacts=uploads, package_archive=package, pack_sdk="10.0.405")
         samples.product(self.root / "product")
         self.job("product", "Test: native-gpu-linux-x64", ["Test: native GPU CTest", "Test: managed GPU candidate",
-                 "Test: native GPU scene preflight", "Test: native GPU renderer faults", "Test: managed native render packet",
+                 "Test: native GPU scene preflight", "Test: managed native render packet",
                  "Test: native Vulkan renderer programs", "Test: textured Vulkan golden on the control and candidate"],
                  ["vulkan-textured-results"])
+        for part in (1, 2, 3):
+            self.job("product", f"Test: native-gpu-faults-linux-x64 ({part})",
+                     ["Test: native GPU renderer faults"], [f"vulkan-render-faults-{part}"])
         self.job("product", "Test: native-gpu-sanitized-linux-x64", ["Build native GPU sanitizer binaries",
                  "Test: sanitized native GPU resource lifetimes", "Test: textured Vulkan golden with ASan and UBSan",
                  "Test: paired Vulkan renderer with ASan and UBSan"], ["vulkan-sanitized-results"])
@@ -283,9 +286,7 @@ class Campaign:
                     self.job("all", job, steps, [name, *uploads], runner)
                 self.job("all", f"{os} / {leg} / full suite")
             if backend != "direct3d11-native":
-                name = "native-renderer-tests-" + backend
-                samples.native_trx(folder / name / f"native-renderer-{backend}.trx", backend + "-renderer")
-                self.job("all", f"{os} / {backend}-native-renderer", ["Run test suite"], [name], runner)
+                self.native_renderer(folder, backend, f"{os} / {backend}", runner)
         leg = "windows-vulkan-native"
         for scope in WINDOWS_VULKAN_SCOPES:
             name, report = f"vulkan-suite-{leg}-{scope}", f"shard-report-{leg}-{scope}"
@@ -296,6 +297,17 @@ class Campaign:
                      ["Run test suite", "Validate the Vulkan suite receipt", "Record the shard report"],
                      [report, name], WINDOWS_RUNNER)
         self.job("all", f"{WINDOWS_RUNNER} / vulkan-native / full suite")
+        self.native_renderer(folder, leg, f"{WINDOWS_RUNNER} / vulkan-native", WINDOWS_RUNNER)
+
+    def native_renderer(self, folder, leg, base, runner):
+        parts = [""] if leg == STOCK_METAL else [part for part, _ in samples.SHARDS["NATIVE_RENDERER_PARTS"]]
+        for part in parts:
+            name = f"native-renderer-tests-{leg}" + (part and f"-{part}")
+            receipt = f"native-renderer-{leg.removeprefix('windows-')}.trx"
+            samples.native_trx(folder / name / receipt, f"{leg}-renderer", part)
+            self.job("all", f"{base}-native-renderer" + (part and f" / {part}"), ["Run test suite"], [name], runner)
+        if parts != [""]:
+            self.job("all", f"{base}-native-renderer / receipt")
 
     def stock_metal(self):
         folder = self.root / STOCK_METAL

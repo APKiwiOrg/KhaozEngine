@@ -18,6 +18,11 @@ internal readonly record struct NativeFrameViewInputs(int ViewportX, int Viewpor
     internal NativeInactiveMotionRows InactiveMotion { get; init; }
     internal List<NativeRigidDraw>? PreviousRigid { get; init; }
     internal NativeSkinStream? Skins { get; init; }
+    internal NativeSkinStream? MissedSkins { get; init; }
+    internal NativeHighlights? Highlights { get; init; }
+    internal NativeFoliage? Foliage { get; init; }
+    internal bool CpuSkinning { get; init; }
+    internal bool HasSkins => Skins is not null || Highlights is { HasSkinnedPart: true };
 }
 
 /// <summary>The keyed rows submitted while motion was off: every row before the first active one, then the listed late rows.</summary>
@@ -62,7 +67,7 @@ internal sealed unsafe class NativeFramePacketWriter
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
         in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default,
-        NativeGroundDecals decals = default, NativeWater water = default)
+        NativeGroundDecals decals = default, NativeWater water = default, NativeDebugEffects debugEffects = default)
     {
         _rigid.Clear();
         for (int i = 0; i < instances.Count; i++)
@@ -85,7 +90,7 @@ internal sealed unsafe class NativeFramePacketWriter
                 Motion = instance.Motion,
                 CutInsideInteriors = instance.CutInsideInteriors,
             };
-            ulong meshKey = ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
+            ulong meshKey = NativeSceneAssets.MeshKey(mesh);
             bool earlyCulled = !visibility.Retained.IsEmpty && !visibility.Retained[i];
             bool mainPassCulled = !earlyCulled && !draw.ShadowOnly
                 && !visibility.MainPass.IsEmpty && !visibility.MainPass[i];
@@ -94,7 +99,7 @@ internal sealed unsafe class NativeFramePacketWriter
         }
 
         return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), settings, features, lines,
-            lights, in pointClusterView, effects, decals, water);
+            lights, in pointClusterView, effects, decals, water, debugEffects);
     }
 
     /// <summary>Writes one frame into pinned storage borrowed until the next write.</summary>
@@ -103,10 +108,10 @@ internal sealed unsafe class NativeFramePacketWriter
         NativeFrameFeatures features = default, ReadOnlySpan<LineRenderer.LineVertex> lines = default,
         ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
         in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default,
-        NativeGroundDecals decals = default, NativeWater water = default)
+        NativeGroundDecals decals = default, NativeWater water = default, NativeDebugEffects debugEffects = default)
     {
         var input = new NativeFramePacketBlocks.Inputs(in view, in inputs, draws, in settings, features, lines,
-            lights, in pointClusterView, effects, decals, water);
+            lights, in pointClusterView, effects, decals, water, debugEffects);
         int headerBytes = sizeof(khaoz_render_packet_header);
         Span<int> rows = stackalloc int[NativeFramePacketBlocks.RegistryCount];
         int blockCount = NativeFramePacketBlocks.Select(rows, in input);

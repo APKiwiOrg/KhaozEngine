@@ -23,7 +23,7 @@ public sealed unsafe class TileMeshParityTests
     {
         var far = RegionCoord.Of(int.MaxValue, int.MinValue);
         var document = new TileWorldDocument { TileSize = 1.3f };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         foreach (var key in (RegionCoord[])[default, far])
         {
             var plane = document.GetOrCreateRegion(key).Planes[0];
@@ -45,7 +45,7 @@ public sealed unsafe class TileMeshParityTests
     public void WholeRegionMeshMatchesTheLiveBuildAcrossItsSeams()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         foreach (var key in (RegionCoord[])[new(-3, 2), new(-2, 2), new(-3, 3)])
         {
             var plane = document.GetOrCreateRegion(key).Planes[0];
@@ -58,7 +58,7 @@ public sealed unsafe class TileMeshParityTests
                 plane.OverlayRotationOrAlloc()[i] = (byte)(i / 7);
                 plane.SettingsOrAlloc()[i] = (byte)(i % 13 == 0 ? TileSettings.NoDraw : TileSettings.Blocked);
             }
-            Array.Fill(document.GetRegion(key)!.Planes[1].UnderlayOrAlloc(), (ushort)4);
+            document.GetRegion(key)!.Planes[1].UnderlayOrAlloc().Fill((ushort)4);
         }
 
         using var read = Read(document, null);

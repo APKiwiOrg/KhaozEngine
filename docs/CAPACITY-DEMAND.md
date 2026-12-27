@@ -59,9 +59,17 @@ before the build you measure. The engine's derived allowances are:
 - Remaining preparation bytes report the root ledger's origins and every open window, such as
   `MaxPlanBytes`. A residency build's root reports both `MaxPreparedBytes` and `MaxQueuedBytes`.
   Its share of `MaxPlanBytes` per window never binds first, because the build charges only inside windows
-  and each window reports `MaxPlanBytes` itself.
-- A native decode peak reports the remaining preparation bytes, `MaxResidentCpuBytes` with the residency
-  bytes already held, and a declared `MaxPeakBytes`, at decoder, scratch and bounded image gates.
+  and each window reports `MaxPlanBytes` itself. Root and window demand events count required bytes,
+  while live peak counters include reclaimable workspace for as long as it is held.
+- A residency build reports `MaxResidentCpuBytes` at actual lease growth, including decode allocations.
+  It reports the resident charge already held and the growth, which can include up to 4,095 bytes of padding. A refusal
+  reports the exact need. Required growth can reclaim optional workspace. Source admission and build growth trim idle inputs before reporting a refusal. The build returns
+  surplus credit between windows. A build that fits can continue to publication or report a later limit.
+  A window that keeps its accepted plan does no preparation. Its payload remains resident, and its new
+  epoch binding charges resident CPU separately. Queue demand still reports the queued byte allowances.
+- A native decode peak reports the remaining preparation bytes and a declared `MaxPeakBytes` at decoder,
+  scratch and bounded image gates. Decode with a separate resident allowance also reports that allowance as
+  `MaxResidentCpuBytes` with the residency bytes already held.
 - A selected asset set's later pieces report the admitted parts and bytes against `MaxParts` and
   `MaxDecodedBytes`. Refusals use the selected-set allowance identity.
 - A metadata token window clamped to one array reports `MaxMetadataBytes` and `Int32.MaxValue`.
@@ -77,9 +85,10 @@ Without an observer, checks and operation scopes allocate no extra storage. Obse
 identities, scope frames and collector storage. Collect outside allocation measurements.
 
 For profile sizing, first supply permissive explicit limits, then observe a complete representative
-build. A refusal reports the evaluated attempted amount and stops at the same place as an unobserved
-run. It cannot reveal work beyond that refusal. Queue and per-update limits also expose probes and
-throttles, so an exceeded gate can mean deferred work or eviction rather than a failed scene.
+build. A refusal reports the evaluated attempted amount and stops the run. It cannot reveal work beyond that
+refusal. Observation makes native foliage select support at each point, so a workspace refusal can stop an
+observed run at the same gate as an unobserved one or earlier. Queue and per-update limits also expose probes
+and throttles, so an exceeded gate can mean deferred work or eviction rather than a failed scene.
 
 ## Limit sites
 
@@ -186,7 +195,10 @@ The source contract below also lists helper expressions whose runtime limit name
 composed surface ceiling, also report each check against every origin of the caller's `MaxPageReads` in whole page
 reads, at their `.2` sites. A check that brings the count to `m + 1` needs `ceil(m / 1024)` page reads, which the
 ceiling admits exactly when it fits, so each origin refuses exactly where the ceiling does. A storage budget with no
-query profile reports only the ceiling. This table lists each site under the
+query profile reports only the ceiling. The bound preflight of an effective acquisition counts against a metadata budget
+of its own, one check for each footprint cell it visits and one for each posed support floor. It visits the cells that can
+touch the request, and every cell of a footprint that lies on a posed surface or whose slot is not proven representable.
+This table lists each site under the
 limit it compares directly. The derived allowances above also publish their origin names at those sites. The accessor pre-check before an accessor's role is known compares
 against the larger of `MaxVertices` and `MaxIndices`, a maximum rather than a minimum, so it reports that one field.
 
@@ -211,6 +223,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc.Render3D/MapFoliageGenerationAdmission.cs | `"MapFoliageGenerationAdmission.MaxQueryRetainedBytes.2"` | `"MaxQueryRetainedBytes"` |
 | KhaozEngine.MapDoc.Render3D/MapFoliageRenderCache.cs | `"MapFoliageRenderCache.MaxQueryRetainedBytes.1"` | `"MaxQueryRetainedBytes"` |
 | KhaozEngine.MapDoc.Render3D/MapFoliageRenderCache.cs | `"MapFoliageRenderCache.MaxQueryRetainedBytes.2"` | `"MaxQueryRetainedBytes"` |
+| KhaozEngine.MapDoc.Render3D/MapRenderAdmission.cs | `"MapRenderAdmission.BuildCpu"` | `nameof(MapRenderBudgets.MaxResidentCpuBytes)` |
 | KhaozEngine.MapDoc.Render3D/MapRenderAdmission.cs | `"MapRenderAdmission.MaxInFlightUploadCpuBytes.1"` | `"MaxInFlightUploadCpuBytes"` |
 | KhaozEngine.MapDoc.Render3D/MapRenderAdmission.cs | `"MapRenderAdmission.MaxInFlightUploadStagingGpuBytes.1"` | `"MaxInFlightUploadStagingGpuBytes"` |
 | KhaozEngine.MapDoc.Render3D/MapRenderAdmission.cs | `"MapRenderAdmission.MaxResidentCpuBytes.1"` | `"MaxResidentCpuBytes"` |

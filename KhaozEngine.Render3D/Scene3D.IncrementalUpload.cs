@@ -13,6 +13,7 @@ public sealed partial class Scene3D
     readonly Dictionary<SceneResourceHandle, SceneResourceUpload> _sceneResources = new();
     readonly HashSet<SceneResourceUpload> _sceneUploads = new();
     readonly HashSet<MeshHandle> _publishedResourceMeshes = new();
+    readonly SceneUploadGpu _uploads;
     bool _sceneResourcesDisposed;
 
     /// <summary>Measure complete aligned GPU storage, mip chains and preparation/staging peaks without factories
@@ -144,6 +145,7 @@ public sealed partial class Scene3D
     /// <summary>Claim the measured aggregate lease before expansion, staging or any GPU factory.</summary>
     public SceneResourceUpload PrepareResourceUpload(SceneUploadData data, ISceneUploadReservation reservation)
     {
+        RequireUploadOwnerThread();
         ArgumentNullException.ThrowIfNull(reservation);
         var demand = MeasureResourceUpload(data);
         if (demand != reservation.Demand) throw new ArgumentException("Upload input or measured demand changed.", nameof(reservation));
@@ -155,6 +157,7 @@ public sealed partial class Scene3D
     /// <summary>Validate and claim borrowed inputs before allocating detached payloads or synthesized images.</summary>
     public SceneResourceUpload PrepareResourceUpload(SceneUploadDescription description, ISceneUploadReservation reservation)
     {
+        RequireUploadOwnerThread();
         ArgumentNullException.ThrowIfNull(reservation);
         var demand = MeasureResourceUpload(description);
         if (demand != reservation.Demand) throw new ArgumentException("Upload input or measured demand changed.", nameof(reservation));
@@ -174,7 +177,7 @@ public sealed partial class Scene3D
         SceneResourceUpload? upload = null;
         try
         {
-            upload = new SceneResourceUpload(this, _gd, data, demand, reservation);
+            upload = new SceneResourceUpload(this, _uploads, data, demand, reservation);
             _sceneUploads.Add(upload);
             upload.Prepare();
             return upload;
@@ -210,10 +213,15 @@ public sealed partial class Scene3D
             throw new ArgumentException("Resource does not own a live mesh.", nameof(handle));
         return mesh;
     }
+    internal void RequireUploadOwnerThread() => _nativeRenderer?.RequireOwnerThread();
+    // After disposal every unload is a no-op on any thread.
+    internal void RequireUnloadOwnerThread() { if (!_disposalComplete) RequireUploadOwnerThread(); }
+
     /// <summary>Release a published resource once. Its lease remains charged behind actual GPU retirement.</summary>
     public void ReleaseResource(SceneResourceHandle handle)
     {
         if (handle.Value == 0 || _sceneResourcesDisposed) return;
+        RequireUploadOwnerThread();
         if (!_sceneResources.Remove(handle, out var resource))
             throw new ArgumentException("Resource is released or belongs to another scene.", nameof(handle));
         resource.Retire();

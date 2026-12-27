@@ -30,14 +30,14 @@ public sealed partial class Scene3D
         if (!disposal.Release("pointShadowBorrower", () => _pointShadows?.Dispose())) return;
         _pointShadows = null;
         // External material sets also name model-owned layouts, buffers, maps and samplers.
-        _pointShadowOwnersReleased = shadowReceiversReleased && disposal.Release("model", _model.Dispose);
+        _pointShadowOwnersReleased = shadowReceiversReleased && disposal.Release("model", () => _model?.Dispose());
     }
 
     void PrepareInteriorCut()
     {
         InteriorCutResources resources = _model.InteriorResources;
-        resources.Apply(InteriorCut);
-        InteriorCutUniforms uniforms = InteriorCutUniforms.From(InteriorCut, _currentFrameView.RenderOrigin);
+        resources.Apply(_viewInteriorCut);
+        InteriorCutUniforms uniforms = InteriorCutUniforms.From(_viewInteriorCut, _currentFrameView.RenderOrigin);
         bool textureChanged = _interiorTextureGeneration != resources.TextureGeneration;
         if (textureChanged)
         {
@@ -47,7 +47,7 @@ public sealed partial class Scene3D
         }
         else _model.SetInteriorCut(resources.Texture, uniforms);
         // Empty frames need no cut borrowers. A texture change must still rebind every borrower before retirement.
-        if (textureChanged || InteriorCut is not null || _instances.Items.Count > 0 || _skinnedInstances.Items.Count > 0
+        if (textureChanged || _viewInteriorCut is not null || _instances.Items.Count > 0 || _skinnedInstances.Items.Count > 0
             || _meshOutlinePartCount > 0 || _silhouetteDraws.Count > 0)
         {
             _model.ShadowMap.SetInteriorCut(resources.Texture, uniforms);

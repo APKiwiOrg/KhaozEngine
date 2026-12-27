@@ -48,7 +48,6 @@ namespace KhaozEngine.Tests.Render3D
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
             using var scene = new Scene3D(gd, finalFB.Outputs);
-            using IGpuCommandList cl = f.CreateCommandList();
             scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
             scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
             scene.Post.Hdr.Enabled = true;
@@ -72,18 +71,20 @@ namespace KhaozEngine.Tests.Render3D
             var mesh = new GltfMesh(verts, new ushort[] { 0, 1, 2, 0, 2, 3 });
             var handle = scene.LoadMesh(mesh, mat);
 
-            scene.Begin();
-            scene.Draw(handle, Matrix4x4.Identity, Color.White);
-            scene.PrepareFrame();
-            cl.Begin();
-            scene.RenderInternal(cl, W, H, finalFB);
-            cl.End();
-            gd.Submit(cl);
-            gd.WaitForIdle();
+            SkinnedFixturePreview.Observe(gd, scene, W, H, () =>
+            {
+                scene.Begin();
+                scene.Draw(handle, Matrix4x4.Identity, Color.White);
+                scene.PrepareFrame(W, H);
+                using IGpuCommandList cl = f.CreateCommandList();
+                using (GpuRecording.Open(gd, cl, nameof(SplatRenderGpuTests))) scene.RenderInternal(cl, W, H, finalFB);
+                gd.Submit(cl);
+                return GpuReadback.ToRgba(gd, finalTex, W, H);
+            });
 
-            var colour = scene.ColorTargetsForTests.ColorTex;
-            float[] rgba = TemporalTextureIo.Read(gd, colour);
-            int centre = (int)(4 * (colour.Height / 2 * colour.Width + colour.Width / 2));
+            var view = scene.CurrentFrameView;
+            float[] rgba = SkinnedFixturePreview.ReadSceneColor(gd, scene);
+            int centre = 4 * (view.Height / 2 * view.Width + view.Width / 2);
             byte[] expected = (implicitSnow ? layers[^1] : layers[0]).AlbedoRgba;
             Assert.InRange(rgba[centre], expected[0] / 255f - .002f, expected[0] / 255f + .002f);
             Assert.InRange(rgba[centre + 1], expected[1] / 255f - .002f, expected[1] / 255f + .002f);

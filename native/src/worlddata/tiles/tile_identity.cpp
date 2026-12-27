@@ -1,6 +1,7 @@
 #include "tile_identity.hpp"
 
 #include "../json/dotnet_number_text.hpp"
+#include "../json/utf16_text.hpp"
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
@@ -26,38 +27,6 @@ template <class T, class Key> auto ordered(const std::vector<T>& rows, Key key) 
         result.push_back(&row);
     std::stable_sort(result.begin(), result.end(), [&](auto a, auto b) { return key(*a) < key(*b); });
     return result;
-}
-
-// Encoding.UTF8 replaces each unpaired surrogate with U+FFFD. Text lengths still count the original units.
-void append_utf8(std::string& text, std::u16string_view units) {
-    auto tail = [&](uint32_t bits) { text.push_back(static_cast<char>(0x80U | (bits & 63U))); };
-    while (!units.empty()) {
-        uint32_t cp = units.front();
-        units.remove_prefix(1);
-        if (cp >= 0xd800 && cp <= 0xdfff) {
-            if (cp <= 0xdbff && !units.empty() && units.front() >= 0xdc00 && units.front() <= 0xdfff) {
-                cp = 0x10000U + ((cp - 0xd800U) << 10U) + (units.front() - 0xdc00U);
-                units.remove_prefix(1);
-            } else
-                cp = 0xfffd;
-        }
-        if (cp < 128) {
-            text.push_back(static_cast<char>(cp));
-            continue;
-        }
-        if (cp < 2048)
-            text.push_back(static_cast<char>(0xc0U | (cp >> 6U)));
-        else {
-            if (cp < 65536)
-                text.push_back(static_cast<char>(0xe0U | (cp >> 12U)));
-            else {
-                text.push_back(static_cast<char>(0xf0U | (cp >> 18U)));
-                tail(cp >> 12U);
-            }
-            tail(cp >> 6U);
-        }
-        tail(cp);
-    }
 }
 
 class scheme_text {
@@ -95,13 +64,14 @@ class scheme_text {
             data += "- ";
             return;
         }
+        // The length counts the original units.
         write(units->size(), ':');
-        append_utf8(data, *units);
+        json::append_utf8(data, *units);
         data += ' ';
     }
     void region(int32_t x, int32_t z, std::u16string_view hash) {
         write(x, ' ', z, ' ');
-        append_utf8(data, hash);
+        json::append_utf8(data, hash);
         data += '\n';
     }
     digest256 digest() const { return sha256(std::as_bytes(std::span(data))); }

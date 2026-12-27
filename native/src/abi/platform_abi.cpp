@@ -332,3 +332,14 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_display(khaoz_platform_window* win
         },
         window == nullptr && display_id == 0);
 }
+
+khaoz_status KHAOZ_CALL khaoz_platform_message_box_show(const char* title, const char* text,
+                                                        khaoz_platform_result* result) {
+    return with_owner(result, [&](Runtime&, khaoz_platform_result& detail, auto& lock) -> khaoz_status {
+        if (title == nullptr || text == nullptr)
+            return invalid("A UTF-8 message box title and text are required");
+        // OwnerCall keeps callbacks out of the ABI while SDL runs the box.
+        lock.unlock();
+        return SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, nullptr) ? KHAOZ_OK : sdl_failure(detail);
+    });
+}

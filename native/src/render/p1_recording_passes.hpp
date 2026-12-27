@@ -42,7 +42,7 @@ struct motion_buffers {
 };
 
 struct p1_frame_upload final : recording_pass {
-    p1_frame_upload() : recording_pass(recording_slot::frame_begin) {}
+    p1_frame_upload() : recording_pass(recording_slot::frame_begin, timing_group::model) {}
 
     pass_access access(const pass_context&) const override { return {}; }
     void prepare(pass_context& context) override;
@@ -67,8 +67,16 @@ struct opaque_target {
 };
 
 [[nodiscard]] opaque_target prepare_opaque_target(pass_context& context);
+
+// What a program with the inputs of the rigid ones reads from stream 2 in a frame that writes motion.
+struct motion_input {
+    gfx::vertex_stream stream{sizeof(float), 1};
+    gfx::vertex_format format{gfx::vertex_format::float1};
+};
+
 // A program with the inputs and set 0 of the rigid material programs, over the opaque attachments.
-[[nodiscard]] const frame_pipeline& rigid_pipeline(pass_context& context, std::string_view program);
+[[nodiscard]] const frame_pipeline& rigid_pipeline(pass_context& context, std::string_view program,
+                                                   const motion_input& motion = {});
 [[nodiscard]] std::span<const recording_target> opaque_attachments(const pass_context& context);
 [[nodiscard]] gfx::framebuffer_handle opaque_framebuffer(pass_context& context);
 void enable_depth(gfx::pipeline_desc& pipeline, gfx::compare comparison, bool write);
@@ -77,7 +85,8 @@ class p1_opaque final : public recording_pass {
   public:
     explicit p1_opaque(const p1_frame_upload& buffers, const directional_shadow_pass* shadows = nullptr,
                        const point_shadow_pass* point_shadows = nullptr)
-        : recording_pass(recording_slot::opaque), buffers_(buffers), shadows_(shadows), point_shadows_(point_shadows) {}
+        : recording_pass(recording_slot::opaque, timing_group::model), buffers_(buffers), shadows_(shadows),
+          point_shadows_(point_shadows) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -103,7 +112,8 @@ enum class background_stage : uint8_t { before_opaque_copy, ordinary };
 
 class p1_starfield final : public recording_pass {
   public:
-    explicit p1_starfield(background_stage stage) : recording_pass(recording_slot::after_opaque), stage_(stage) {}
+    explicit p1_starfield(background_stage stage)
+        : recording_pass(recording_slot::after_opaque, timing_group::transparents), stage_(stage) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -120,7 +130,8 @@ class p1_starfield final : public recording_pass {
 
 class p1_blit final : public recording_pass {
   public:
-    explicit p1_blit(const p1_frame_upload& buffers) : recording_pass(recording_slot::final_blit), buffers_(buffers) {}
+    explicit p1_blit(const p1_frame_upload& buffers)
+        : recording_pass(recording_slot::final_blit, timing_group::post), buffers_(buffers) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -135,7 +146,7 @@ class p1_blit final : public recording_pass {
 
 class p1_lines final : public recording_pass {
   public:
-    p1_lines() : recording_pass(recording_slot::display_lines) {}
+    p1_lines() : recording_pass(recording_slot::display_lines, timing_group::transparents) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

@@ -131,7 +131,7 @@ internal sealed class MapFoliageOwners
         var point = new MapResourceTransform(pose).Point(new(default, default, default));
         var scope = SeatScope(point, _queryLimits);
         MapScopedSurfaces view = _acquire(scope);
-        var prepared = MapSupportPreparation.PrepareFoliage(view);
+        var prepared = MapSupportPreparation.PrepareFoliage(view, reuseMembership: false);
         var xz = new MapExactXz(point.X, point.Z);
         MapBoundFaceContext shared;
         long contextFaces = 0;

@@ -99,7 +99,7 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
     }
     public IMapSurfaceAcquisitionSession OpenAcquisition(MapSurfaceScope scope) => new Acquisition(this, scope);
 
-    sealed class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession
+    sealed class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations
     {
         readonly MapEffectiveSurfaceSource _source;
         readonly MapSurfaceScope _scope;
@@ -117,6 +117,7 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
         public string RootSha256 => _source.RootSha256;
         public int PagesRead => 0;
         public IReadOnlyList<MapPatchKey> ReservedPatchKeys => Array.AsReadOnly(_reserved.ToArray());
+        IReadOnlySet<MapPatchKey> IMapAppendOnlyPatchReservations.Reservations => _reserved;
         internal Acquisition(MapEffectiveSurfaceSource source, MapSurfaceScope scope)
         {
             scope.Validate(); _source = source; _scope = scope; _budget = scope.SharedBudget?.Share() ?? new(scope.Limits.MaxPageReads, source: scope.Limits);

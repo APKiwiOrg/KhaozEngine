@@ -66,10 +66,11 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--profile")
     parser.add_argument("--root", type=Path)
+    parser.add_argument("--scene", action="store_true")
     parser.add_argument("--inside-session", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--inside-xvfb", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if bool(args.profile) != bool(args.root):
+    if bool(args.profile) != bool(args.root) or (args.scene and not args.profile):
         parser.error("--profile and --root are required together")
     binaries = [args.binary.resolve(strict=True), args.candidate.resolve(strict=True)]
     if args.inside_session:
@@ -78,13 +79,17 @@ def main():
         if args.profile:
             comparison = Path(__file__).with_name("run-managed.py").resolve()
             kind = {"x11": "X11", "wayland": "Wayland"}[args.window_system]
-            results.append(subprocess.run([sys.executable, "-B", comparison, kind, args.profile,
-                                           args.root], check=False).returncode)
+            app = [sys.executable, "-B", comparison, kind, args.profile, args.root]
+            results.append(subprocess.run(app, check=False).returncode)
+            if args.scene:
+                results.append(subprocess.run([*app, "--scene"], check=False).returncode)
         return int(any(results))
     command = [sys.executable, "-B", str(Path(__file__).resolve()), args.window_system,
                *(str(binary) for binary in binaries), "--inside-session"]
     if args.profile:
         command.extend(["--profile", args.profile, "--root", str(args.root.resolve())])
+    if args.scene:
+        command.append("--scene")
     if args.window_system == "x11":
         return run_x11(command)
     if args.inside_xvfb:

@@ -23,7 +23,7 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class NativeRendererWaterTests(ITestOutputHelper output)
 {
     const int Width = 176, Height = 120;
-    const int SlotBytes = 1280, PayloadBytes = 1136;
+    const int SlotBytes = 1280, PayloadBytes = 1136, SurfaceSlotBytes = 256;
     const int Dry = 2, Unseen = 3, Crowded = 4, Flat = 5;
 
     internal const string SnapshotFixture = nameof(GoldenSnapshotTests.Golden3D_Water);
@@ -32,6 +32,7 @@ public sealed class NativeRendererWaterTests(ITestOutputHelper output)
     [InlineData("scene3d_water")]
     [InlineData("scene3d_sky_two_discs")]
     [InlineData("scene3d_water_grid_focus")]
+    [InlineData("scene3d_fftocean")]
     public void WaterGoldenMatchesManagedAndGolden(string label)
     {
         using var gpu = OpenCandidate();
@@ -65,6 +66,9 @@ public sealed class NativeRendererWaterTests(ITestOutputHelper output)
             case "scene3d_sky_two_discs":
                 new SkyWorldHorizonGoldenTests { CaptureOverride = Capture }
                     .Golden3D_SkyTwoDiscs_BothShowAndBothReflectInWater();
+                break;
+            case "scene3d_fftocean":
+                new OceanFftGoldenTests { CaptureOverride = Capture }.Golden3D_FftOcean();
                 break;
             default:
                 new WaterGridFocusGoldenTests { CaptureOverride = Capture }
@@ -149,10 +153,8 @@ public sealed class NativeRendererWaterTests(ITestOutputHelper output)
             {
                 draw(frame);
                 scene.UseGpuSkinning = frame % 2 == 0;
-                // A frame that writes motion still refuses a skin.
-                if (!temporal)
-                    scene.DrawSkinned(new SkinnedInstanceDraw(wader, Matrix4x4.CreateTranslation(-2.6f, -1.55f, 1.6f)) { CastsShadows = false },
-                        MotionTestScene.Bent(tube, .06f * frame));
+                scene.DrawSkinned(new SkinnedInstanceDraw(wader, Matrix4x4.CreateTranslation(-2.6f, -1.55f, 1.6f)) { CastsShadows = false },
+                    MotionTestScene.Bent(tube, .06f * frame));
                 scene.AddLight(new Vector3(1.2f, 1.1f, 3f), new Color(1f, .6f, .3f), 4f, 1.4f);
                 for (int i = 0; i < 4; i++)
                 {
@@ -312,13 +314,18 @@ public sealed class NativeRendererWaterTests(ITestOutputHelper output)
     internal static void CompareWaterUploads(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         byte[] uploaded = Uploaded(KHAOZ_RENDER_IMAGE_WATER_SLOTS), slots = Image(KHAOZ_RENDER_IMAGE_WATER_SLOTS);
-        Assert.Equal(managed.WaterPlaneCount * SlotBytes, slots.Length);
-        for (int i = 0; i < managed.WaterPlaneCount; i++)
+        int planes = managed.WaterPlaneCount, bodies = planes + managed.BoundedWaterCount;
+        Assert.Equal(bodies * SlotBytes, slots.Length);
+        for (int i = 0; i < bodies; i++)
         {
             var slot = slots.AsSpan(i * SlotBytes, SlotBytes);
-            if (managed.WaterRouteForTests(i) == PlaneRoute.Culled) Assert.False(slot.ContainsAnyExcept((byte)0));
+            if (i < planes && managed.WaterRouteForTests(i) == PlaneRoute.Culled) Assert.False(slot.ContainsAnyExcept((byte)0));
             else Assert.Equal(uploaded.AsSpan(i * SlotBytes, PayloadBytes).ToArray(), slot[..PayloadBytes].ToArray());
         }
+        // Managed uploads what its buffer holds, also behind the last surface.
+        byte[] transforms = Image(KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS);
+        Assert.Equal(managed.BoundedWaterCount * SurfaceSlotBytes, transforms.Length);
+        Assert.Equal(Uploaded(KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS).AsSpan(0, transforms.Length).ToArray(), transforms);
         Assert.Equal(Uploaded(KHAOZ_RENDER_IMAGE_WATER_QUADS), Image(KHAOZ_RENDER_IMAGE_WATER_QUADS));
         Assert.Equal(Uploaded(KHAOZ_RENDER_IMAGE_WATER_GRIDS), Image(KHAOZ_RENDER_IMAGE_WATER_GRIDS));
         var clipmap = managed.ManagedClipmapUploadBuffers;

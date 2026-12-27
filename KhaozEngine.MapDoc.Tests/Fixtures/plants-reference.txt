@@ -1,0 +1,59 @@
+# A changed line is a changed answer. A failing test prints the line as it is now.
+# case | status | reasons, spaces and floors of the candidates inside the area | batch digests by chunk | digest over every decision | digest over every sample
+bound-edge | status=Complete | reasons=Accepted:5 DensityRejected:2 OutsideDomain:15 | spaces=-:15 yard:7 | floors=-:15 low:4 step:3 | batches=0,0:129d6984a61a2c2f | decisions=63:9c70977defa4a1af | samples=5:278e7b7764e3e1a1
+bound-past-the-window | status=Complete | reasons=Accepted:9 DensityRejected:1 | spaces=hall:10 | floors=wide:10 | batches=0,0:0714d59f5d42fcf1 | decisions=35:b87a7cd693fcbb85 | samples=9:1f31f83994c0a38a
+bound-past-the-window-unavailable | status=Unavailable | reasons= | spaces= | floors= | batches= | decisions=9:5f0102317e03f622 | samples=0:e3b0c44298fc1c14
+bound-past-the-window-in-rows | status=Complete | reasons=Accepted:8 | spaces=hall:8 | floors=wide:8 | batches=0,0:b4a678f1713f4107 | decisions=35:1b1feef50395b296 | samples=8:27f690e5746f0834
+two-lattices | status=Complete | reasons=Accepted:15 DensityRejected:2 | spaces=yard:17 | floors=coarse:7 fine:10 | batches=0,0:339a58077ccb4d19 | decisions=49:d0dcc510fc186639 | samples=15:d6b9d41257272ab4
+floor-ends-inside-a-cell | status=Complete | reasons=Accepted:15 DensityRejected:2 | spaces=yard:17 | floors=high:4 low:13 | batches=0,0:25891309334a7cd6 | decisions=49:eec23d59b571c848 | samples=15:1a93e94b5e4651a6
+seam-line | status=Complete | reasons=Accepted:8 DensityRejected:3 | spaces=yard:11 | floors=north:7 south:4 | batches=0,0:dfda274ad8b4c4a0 | decisions=35:b7c6ddb3114819b9 | samples=8:cad834474763215e
+stacked-by-surface | status=Complete | reasons=Accepted:13 DensityRejected:2 | spaces=level-3:15 | floors=floor-3:15 | batches=0,0:f74c6bdf20865b75 | decisions=49:b3255a887624a497 | samples=13:2dea7298eb06c85e
+stacked-by-space | status=Complete | reasons=Accepted:13 DensityRejected:2 | spaces=level-3:15 | floors=floor-3:15 | batches=0,0:df49bbe56f4918d1 | decisions=49:b3255a887624a497 | samples=13:2dea7298eb06c85e
+opening-and-link | status=Complete | reasons=Accepted:29 DensityRejected:7 | spaces=chamber:22 deep:14 | floors=cave-floor:22 deep-floor:14 | batches=0,0:970a22d0abb6e5db | decisions=81:ba541578e2017a9a | samples=29:9d2596bf34faab85
+shaft-between-openings | status=Complete | reasons=Accepted:11 DensityRejected:3 | spaces=deep:14 | floors=deep-floor:14 | batches=0,0:9c5be47092e48bc8 | decisions=49:35b237b6d4debafd | samples=11:00ad1f5b4cbbcbbc
+portal-line | status=Complete | reasons=Accepted:8 DensityRejected:2 | spaces=chamber:1 outside:9 | floors=cave-floor:10 | batches=0,0:a88b641e4f8cdc37 | decisions=48:7ed6765cbc7d2516 | samples=8:1757916a549f9d29
+portal-line-of-a-room | status=Complete | reasons=Accepted:20 DensityRejected:3 OutsideDomain:20 | spaces=-:20 a/room:22 exterior:1 | floors=-:20 a/floor:22 exterior:1 | batches=0,0:8016f14d39b27ec9 | decisions=88:a287e2372ee0f56c | samples=20:9deb2e861217af5d
+slope-leaves-the-band | status=MissingSupport | reasons=Accepted:13 DensityRejected:2 | spaces=chamber:15 | floors=cave-floor:15 | batches= | decisions=35:8f2e0d8a32a548b3 | samples=0:e3b0c44298fc1c14
+indoor-room | status=Complete | reasons=Accepted:18 DensityRejected:6 Indoor:28 | spaces=outside:24 room:28 | floors=yard:52 | batches=0,0:ce5291909965edf9 | decisions=100:9a91c8cda4b5abf5 | samples=18:1f9953da48743c07
+indoor-span | status=Complete | reasons=Accepted:5 DensityRejected:1 Indoor:3 | spaces=world:9 | floors=plane-0:9 | batches=0,0:0228c22cf22e5dd8 | decisions=35:386ed9b045d125ab | samples=5:dec7375b1aac3361
+nested-and-adjoining-rooms | status=Complete | reasons=Accepted:15 DensityRejected:14 OutsideDomain:24 | spaces=-:24 hall:29 | floors=-:24 yard:29 | batches=0,0:16856837051bab95 | decisions=108:3264bb5c9941d25a | samples=15:22334d647da36163
+room-above-a-nested-room | status=MissingSupport | reasons=Accepted:4 DensityRejected:2 | spaces=hall:6 | floors=yard:6 | batches= | decisions=20:f4f39eecc83b7a56 | samples=0:e3b0c44298fc1c14
+room-over-a-chunk-border | status=Complete | reasons=Accepted:18 DensityRejected:5 | spaces=outside:9 room:14 | floors=yard:23 | batches=0,0:9b167b443d5aa209 1,0:8c0d219d88edb6cc | decisions=90:13d003c4943994f2 | samples=18:bd4c8faffcbfa3a4
+room-wall-line | status=Complete | reasons=Accepted:9 DensityRejected:1 | spaces=north:6 south:4 | floors=yard:10 | batches=0,0:20f0eb27405ff6d7 | decisions=48:88e3b45a737ef9bc | samples=9:957423de0e944046
+room-past-its-parent | status=Unavailable | reasons= | spaces= | floors= | batches= | decisions=11:f648c6b6b2f2dc7e | samples=0:e3b0c44298fc1c14
+room-past-its-parent-beside | status=Complete | reasons=Accepted:9 | spaces=room:9 | floors=yard:9 | batches=0,0:51d28dce8fe159fd | decisions=35:b26d834931ed3e12 | samples=9:b3c3062b20d862a9
+ceiling | status=Complete | reasons=Accepted:22 DensityRejected:2 | spaces=pocket:24 | floors=base:24 | batches=0,0:6e560a1b02b06989 | decisions=63:369fd01411049a15 | samples=22:f5b82bdeeacfd36f
+ceiling-hole | status=Unavailable | reasons=Accepted:1 | spaces=pocket:1 | floors=base:1 | batches= | decisions=15:33c94322589dffef | samples=0:e3b0c44298fc1c14
+neighbour-refuses | status=Unavailable | reasons= | spaces= | floors= | batches= | decisions=9:6ac5ec18231b75f2 | samples=0:e3b0c44298fc1c14
+neighbour-not-asked | status=Complete | reasons=Accepted:15 | spaces=pocket:15 | floors=base:15 | batches=0,0:299d760ad6c786e4 | decisions=49:b6e470bef51ecf8e | samples=15:afe1089ace9ef786
+hole | status=Complete | reasons=Accepted:19 DensityRejected:8 OutsideDomain:11 | spaces=-:11 outside:27 | floors=-:11 yard:27 | batches=0,0:5a5da3b84a13f5b4 | decisions=81:38e7ff91d3353c51 | samples=19:46df6ab181aa9f4e
+hole-in-a-footprint | status=Unavailable | reasons=Accepted:2 DensityRejected:1 | spaces=outside:3 | floors=yard:3 | batches= | decisions=16:f9f583bff4ad7865 | samples=0:e3b0c44298fc1c14
+chunk-border | status=Complete | reasons=Accepted:10 DensityRejected:3 MissingUnderlay:3 | spaces=outside:16 | floors=yard:16 | batches=0,0:00b7c8fe041ed9bd 1,0:d63d7407f38aaced 0,1:46e1bdc8de044a26 1,1:22642ffda44bc9fd | decisions=100:c4e21537b0097739 | samples=10:d8ffff876d251622
+negative-coordinates | status=Complete | reasons=Accepted:28 DensityRejected:4 MissingUnderlay:3 | spaces=outside:35 | floors=yard:35 | batches=0,0:1f6b3a843131951a 1,0:d6e32ff85bddf731 0,1:a0b85b60ce65a417 1,1:5682dc44899527f6 | decisions=144:80b7eff118b09a07 | samples=28:921e2ffba732256b
+far-from-origin | status=Complete | reasons=Accepted:8 DensityRejected:8 | spaces=box:15 nook:1 | floors=half:16 | batches=0,0:dd3a4336f7e7ccab | decisions=49:6eccdc2c9b14da7b | samples=8:95d9831d4279694d
+legacy-by-space | status=Complete | reasons=Accepted:5 DensityRejected:4 MissingUnderlay:4 OutsideDomain:4 | spaces=-:4 world:13 | floors=-:4 plane-0:13 | batches=0,0:e5c5c4ac639de0d1 | decisions=60:36dd6ebb6dbaa66b | samples=5:200e34ca54edae8e
+legacy-by-surface | status=Complete | reasons=Accepted:5 DensityRejected:4 MissingUnderlay:4 OutsideDomain:4 | spaces=-:10 world:7 | floors=-:4 plane-0:13 | batches=0,0:d60decce919953fc | decisions=60:fd750e9c78385a03 | samples=5:9d226021ee02c277
+legacy-absent-cell | status=Unavailable | reasons=Accepted:4 DensityRejected:1 MissingUnderlay:1 | spaces=world:6 | floors=plane-0:6 | batches= | decisions=23:0aea112641804060 | samples=0:e3b0c44298fc1c14
+solid-and-roof-owners | status=Complete | reasons=Accepted:8 DensityRejected:5 RoofAbove:2 Solid:3 | spaces=-:18 | floors=surface:18 | batches=0,0:c94f29adbe0fce9a | decisions=49:351493bdfeaefd4d | samples=8:d70ee570a5b640f8
+door-mask-and-room | status=Complete | reasons=Accepted:16 DensityRejected:26 Door:6 Indoor:15 | spaces=deck:48 upper-room:15 | floors=bridge:63 | batches=0,0:deb6ff7fcf8121cf | decisions=121:f0dc6a9eb25975ad | samples=16:360c77f2de93a0b1
+upper-room-by-space | status=Complete | reasons=Accepted:5 DensityRejected:4 OutsideDomain:7 | spaces=-:7 upper-room:9 | floors=-:7 bridge:9 | batches=0,0:80ab70be815718bc | decisions=54:01c47fb9505c7632 | samples=5:2a6b3d676a6270b6
+mask-on-a-cave-floor | status=Complete | reasons=Accepted:2 DensityRejected:4 Solid:3 | spaces=deep-cave:9 | floors=deep-floor:9 | batches=0,0:16cc2a643878354c | decisions=36:cb0ba614fc007986 | samples=2:3ae8562e51252a26
+turned-footprint | status=Complete | reasons=Accepted:16 DensityRejected:10 OutsideDomain:10 | spaces=-:10 a/flooded:26 | floors=-:10 a/flooded-floor:26 | batches=0,0:78492b591c861ed7 | decisions=81:28579695663b13d3 | samples=16:03a33d38bd7fd555
+turned-footprint-by-space | status=Complete | reasons=Accepted:16 DensityRejected:10 OutsideDomain:10 | spaces=-:10 a/flooded:26 | floors=-:10 a/flooded-floor:26 | batches=0,0:5320df70fb85b1f0 | decisions=81:4e7a1aa85493cd9c | samples=16:03a33d38bd7fd555
+turned-room | status=Complete | reasons=Accepted:15 DensityRejected:6 OutsideDomain:3 | spaces=-:3 a/room:21 | floors=-:3 a/floor:21 | batches=0,0:fdbc0d7588204b59 0,1:ff836847b65c8406 | decisions=88:19a915797ef7e9a1 | samples=15:c999c04d59237c8f
+turned-neighbour | status=Complete | reasons=Accepted:6 DensityRejected:1 | spaces=room:7 | floors=coarse:7 | batches=0,0:dc87b545fcb51a6b | decisions=35:dec3c06cd679c6a2 | samples=6:06b003ed7e61d409
+zero-density | status=Complete | reasons=Accepted:2 DensityRejected:1 RasterZero:6 | spaces=outside:9 | floors=yard:9 | batches=0,0:665127d3cc2242e7 | decisions=35:e36e536d73b103c4 | samples=2:ea26ebb2e4430309
+ambiguous-at-zero-density | status=Ambiguous | reasons= | spaces= | floors= | batches= | decisions=7:ed47b76b6cbaa6b9 | samples=0:e3b0c44298fc1c14
+ambiguous | status=Ambiguous | reasons= | spaces= | floors= | batches= | decisions=9:6a2f8bdf7c5368bd | samples=0:e3b0c44298fc1c14
+unavailable-patch | status=Unavailable | reasons= | spaces= | floors= | batches= | decisions=8:910d864dfd63939c | samples=0:e3b0c44298fc1c14
+unavailable-patch-out-of-reach | status=Complete | reasons=Accepted:10 DensityRejected:1 | spaces=-:11 | floors=yard:11 | batches=0,0:7e2f760e8470091b | decisions=35:659e645740fed902 | samples=10:15a7c3f9bb6c52ca
+unavailable-patch-behind-a-record | status=Unavailable | reasons= | spaces= | floors= | batches= | decisions=9:3c3d6db5edbc9ba3 | samples=0:e3b0c44298fc1c14
+tiny-coordinates | status=Complete | reasons=Accepted:4 | spaces=outside:4 | floors=yard:4 | batches=0,0:d2a5de40f2e9e6a3 | decisions=25:b375b59c57e0202a | samples=4:f2a465498ad9c38d
+tiny-coordinates-overflow | status=NotRepresentable | reasons= | spaces= | floors= | batches= | decisions=7:00fd0290e12ca576 | samples=0:e3b0c44298fc1c14
+stacked-limits-met | status=Complete | reasons=Accepted:2 | spaces=level-3:2 | floors=floor-3:2 | batches=0,0:df49bbe56f4918d1 | decisions=25:8f53520aecba80a4 | samples=2:3d88dbe79ca08838
+faces-over | status=CapacityExceeded | reasons= | spaces= | floors= | batches= | decisions=7:48967668981fd57f | samples=0:e3b0c44298fc1c14
+intersections-over | status=CapacityExceeded | reasons= | spaces= | floors= | batches= | decisions=7:48967668981fd57f | samples=0:e3b0c44298fc1c14
+room-limits-met | status=Complete | reasons=Accepted:8 DensityRejected:1 | spaces=closet:5 hall:4 | floors=yard:9 | batches=0,0:9cea38aa299d3116 | decisions=35:11b5aefc7df65e63 | samples=8:abb6ea2f74a39bb3
+room-corners-over | status=CapacityExceeded | reasons= | spaces= | floors= | batches= | decisions=8:9b2c97ab221cd5fb | samples=0:e3b0c44298fc1c14
+record-reads-over | status=CapacityExceeded | reasons= | spaces= | floors= | batches= | decisions=8:9b2c97ab221cd5fb | samples=0:e3b0c44298fc1c14
+record-depth-over | status=CapacityExceeded | reasons= | spaces= | floors= | batches= | decisions=8:9b2c97ab221cd5fb | samples=0:e3b0c44298fc1c14

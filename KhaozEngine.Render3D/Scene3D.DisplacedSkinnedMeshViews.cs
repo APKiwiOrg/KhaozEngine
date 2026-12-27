@@ -51,34 +51,18 @@ public sealed partial class Scene3D
         double displacement = Math.Sqrt(maxDistanceSquared);
         MeshBounds bounds = BoundsWithSkinnedViewDisplacement(in entry.Bounds, displacement);
         var viewMesh = new SkinnedGltfMesh(vertices, indices.ToArray(), mesh.InverseBind, mesh.RestPose, mesh.Skeleton);
-        IGpuBuffer vertexBuffer = UploadDisplacedViewBuffer(vertices, SkinnedVertex.SizeInBytes, GpuBufferUsage.VertexBuffer);
+        if (_nativeRenderer is not null)
+            return StoreSkinnedView(source, entry, viewMesh, null, null, in bounds, displacement);
+        IGpuBuffer vertexBuffer = UploadGeometryBuffer(vertices, SkinnedVertex.SizeInBytes, GpuBufferUsage.VertexBuffer);
         IGpuBuffer? indexBuffer = null;
         try
         {
-            indexBuffer = viewMesh.IndexFormat == GpuIndexFormat.UInt32
-                ? UploadDisplacedViewBuffer(viewMesh.Indices32, sizeof(uint), GpuBufferUsage.IndexBuffer)
-                : UploadDisplacedViewBuffer(MeshIndices.Narrow(viewMesh.Indices32), sizeof(ushort), GpuBufferUsage.IndexBuffer);
+            indexBuffer = CreateIndexBuffer(viewMesh.Indices32, viewMesh.IndexFormat);
             return StoreSkinnedView(source, entry, viewMesh, vertexBuffer, indexBuffer, in bounds, displacement);
         }
         catch
         {
             _retired.Retire(vertexBuffer, indexBuffer, null);
-            throw;
-        }
-    }
-
-    IGpuBuffer UploadDisplacedViewBuffer<T>(T[] data, uint stride, GpuBufferUsage usage) where T : unmanaged
-    {
-        IGpuBuffer buffer = _gd.Factory.CreateBuffer(new GpuBufferDescription(checked((uint)data.Length * stride), usage));
-        try
-        {
-            _gd.UpdateBuffer(buffer, 0, data);
-            return buffer;
-        }
-        catch
-        {
-            // An upload can already be queued on the device, even though the view was never published.
-            _retired.Retire(buffer);
             throw;
         }
     }

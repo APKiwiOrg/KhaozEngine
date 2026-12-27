@@ -118,7 +118,7 @@ public static class ShowcaseQualification
                 environment = _variables,
                 playerSha256, bundle = _bundle, loaded, runtimeModules, windowsVulkan = _vulkan,
                 startup = _startup is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(_startup, StartupJson.Default.StartupReport),
-                menuSeen = _frames?.MenuSeen, roomEntered = _frames?.RoomEntered, worldFrames = _frames?.WorldFrames,
+                menuSeen = _frames?.MenuSeen, roomEntered = _frames?.RoomEntered, worldFrames = _frames?.WorldFrames, renderers = _frames?.Renderers,
                 captures, errors, cleanClose, ownerVerdict = "pending",
             };
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data, Json);
@@ -226,7 +226,7 @@ public static class ShowcaseQualification
     public static bool Update(InputState input, bool menu, bool world, int width, int height) =>
         _frames!.Update(input, menu, world, width, height);
 
-    public static void Rendered() => _frames!.Rendered();
+    public static void Rendered(string? renderer) => _frames!.Rendered(renderer);
 
     public static void Track(bool pending, string? path, Exception? error) => _frames!.Track(pending, path, error);
 

@@ -356,7 +356,7 @@ public sealed class RendererPerfEffectsRecipeTests
                 GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             Target = Device.Factory.CreateFramebuffer(null, _target);
             Spy = new SpyGpuDevice(Device);
-            Scene = new Scene3D(Spy, Target.Outputs);
+            Scene = new Scene3D(Spy, Target.Outputs, renderer: RendererKind.Managed);
             Commands = new CommandTallyGpuCommandList(Device.Factory.CreateCommandList());
             Record = new RecordingGpuCommandList(Commands) { CommandTrace = [] };
             PassTrace = new GeometryTraceCommands(Record);

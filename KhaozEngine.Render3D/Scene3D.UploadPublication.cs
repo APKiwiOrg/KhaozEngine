@@ -36,12 +36,16 @@ public sealed partial class Scene3D
             { cutout = _model.ShadowMap.CreateCutoutMaterialSet(albedo); owned.Add(cutout); }
         }
         var published = PublishMesh(source, vertices, normals, indices, material, outline, alphaCutoff: alphaCutoff,
-            tileGroundMaterial: tileGround, shadowCutout: cutout, meshOrder: meshOrder,
-            nativeUpload: new(default, null, default, default, NativeResourceGap.ProgressiveUpload));
+            tileGroundMaterial: tileGround, shadowCutout: cutout, meshOrder: meshOrder);
+        return KeepPublished(published);
+    }
+
+    MeshHandle KeepPublished(MeshHandle published)
+    {
         try { _publishedResourceMeshes.Add(published); return published; }
         catch { DetachUploadedResource(published, null); throw; }
     }
-    MeshHandle PublishMesh(GltfMesh source, IGpuBuffer vertices, IGpuBuffer normals, IGpuBuffer indices,
+    MeshHandle PublishMesh(GltfMesh source, IGpuBuffer? vertices, IGpuBuffer? normals, IGpuBuffer? indices,
         IGpuResourceSet? material, IGpuResourceSet? outline, int splatMaterial = -1, float alphaCutoff = 0,
         int tileGroundMaterial = -1, IGpuResourceSet? shadowCutout = null, long meshOrder = 0,
         TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
@@ -49,17 +53,23 @@ public sealed partial class Scene3D
         => PublishMesh(SceneUploadPublication.From(source), vertices, normals, indices, material, outline,
             splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout, meshOrder, tileGroundProgram, nativeUpload);
 
-    MeshHandle PublishMesh(SceneUploadPublication source, IGpuBuffer vertices, IGpuBuffer normals, IGpuBuffer indices,
+    MeshHandle PublishMesh(SceneUploadPublication source, IGpuBuffer? vertices, IGpuBuffer? normals, IGpuBuffer? indices,
         IGpuResourceSet? material, IGpuResourceSet? outline, int splatMaterial = -1, float alphaCutoff = 0,
         int tileGroundMaterial = -1, IGpuResourceSet? shadowCutout = null, long meshOrder = 0,
         TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
         NativeSceneAssets.MeshUpload nativeUpload = default)
     {
         ArgumentNullException.ThrowIfNull(source.Coverage);
+        int previousSlotCount = _slots.SlotCount;
         int index = _slots.Alloc(out int generation, meshOrder);
+        bool extended = _nativeRenderer is null
+            ? _model.UsesExtendedMaterial(material)
+            : nativeUpload.Gap == NativeResourceGap.None && nativeUpload.Ground is null &&
+              NativeSceneAssets.UsesExtendedMaterial(nativeUpload.Maps);
         var mesh = new Mesh(vertices, normals, indices, source.IndexCount, source.IndexFormat, source.Bounds,
             material, outline, splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout,
-            source.OpaqueFoliage && material is null && alphaCutoff == 0f, tileGroundProgram);
+            source.OpaqueFoliage && material is null && (_nativeRenderer is null || !nativeUpload.BindsMaterial) && alphaCutoff == 0f,
+            tileGroundProgram, extended);
         try
         {
             _coverageUploads.Add((index, generation), source.Coverage);
@@ -73,7 +83,8 @@ public sealed partial class Scene3D
         {
             _coverageUploads.Remove((index, generation));
             if (index < _meshes.Count) _meshes[index] = null;
-            _slots.Free(index, generation);
+            if (_nativeRenderer is null) _slots.Free(index, generation);
+            else _slots.CancelUnpublished(index, previousSlotCount);
             throw;
         }
     }
@@ -91,6 +102,7 @@ public sealed partial class Scene3D
             ForgetWaterAndInteriorRelevance(mesh); _silhouetteRelevance.Forget(mesh);
             if (value.TileGroundMaterial >= 0)
             {
+                _nativeRenderer?.Assets.RetireGround(new(value.TileGroundMaterial, Splat: false), _retired);
                 _tileGroundMaterials[value.TileGroundMaterial] = null;
                 _freeUploadedGroundMaterials.Push(value.TileGroundMaterial);
             }
@@ -98,6 +110,7 @@ public sealed partial class Scene3D
         }
         if (foliage is not null)
         {
+            _nativeRenderer?.Assets.RetireFoliage(foliage, _retired);
             foliage.IsDisposed = true; foliage.Buffer = null; foliage.Pending = null;
             _foliageBatches.Remove(foliage);
             _foliageDraws.RemoveAll(draw => ReferenceEquals(draw.Batch, foliage));
@@ -130,7 +143,9 @@ public sealed partial class Scene3D
             _tileGroundMaterials[index] = entry;
             return new(index);
         }
+        int slot = _tileGroundMaterials.Count;
+        _tileGroundMaterials.EnsureCapacity(slot + 1);
         _tileGroundMaterials.Add(entry);
-        return new(_tileGroundMaterials.Count - 1);
+        return new(slot);
     }
 }

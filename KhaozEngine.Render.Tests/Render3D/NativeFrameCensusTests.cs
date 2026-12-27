@@ -28,7 +28,6 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
     [InlineData(Feature.DisplayBillboards, nameof(GoldenSnapshotTests.Golden3D_AlphaOverlap))]
     [InlineData(Feature.TexturedBillboards, nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved))]
     [InlineData(Feature.Beams, nameof(GoldenSnapshotTests.Golden3D_Beam_DepthInterleaved))]
-    [InlineData(Feature.DisplayFills, nameof(GoldenSnapshotTests.Golden3D_FilledOverlay))]
     [InlineData(Feature.Skinning, nameof(GoldenSnapshotTests.Golden3D_SkinnedNormalRoughness))]
     [InlineData(Feature.Splat, nameof(GoldenSnapshotTests.Golden3D_SplatShadow))]
     [InlineData(Feature.MaterialMaps, nameof(GoldenSnapshotTests.Golden3D_NormalRoughness))]
@@ -65,6 +64,8 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
     [InlineData(Feature.Supersampling)]
     [InlineData(Feature.PointLights)]
     [InlineData(Feature.PointShadows)]
+    [InlineData(Feature.DisplayBillboards)]
+    [InlineData(Feature.Beams)]
     [InlineData(Feature.Trails)]
     [InlineData(Feature.DepthLines)]
     [InlineData(Feature.Transition)]
@@ -89,6 +90,7 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
         Submit(scene, feature);
         scene.LatchFrameView(480, 320);
         AssertRequired(scene, feature);
+        if (feature == Feature.TileGround) Assert.False(RequiresFeature(scene, Feature.Terrain));
     }
 
     [Fact]
@@ -274,6 +276,12 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
                 scene.Post.Quality.Shadows.PointShadows.Enabled = true;
                 scene.AddLight(Vector3.Zero, Color.White, 3, 1, LightShadow.Dynamic);
                 break;
+            case Feature.DisplayBillboards:
+                scene.DrawBillboard(Vector3.Zero, .3f, Color.White, BillboardBlend.Additive);
+                break;
+            case Feature.Beams:
+                scene.DrawBeam(Vector3.Zero, Vector3.UnitX, .3f, Color.White);
+                break;
             case Feature.Trails:
                 scene.DrawTrail([new(Vector3.Zero, .25f, 1), new(Vector3.UnitX, .25f, 1)], TrailStyle.Default);
                 break;
@@ -295,6 +303,9 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
                 scene.DebugView = SceneDebugView.MotionVectors;
                 break;
             case Feature.Terrain:
+                var splat = scene.LoadSplatMaterial(1, 1, GroundLayerImages.FlatSplatLayers(1));
+                scene.Draw(scene.LoadMesh(GroundLayerImages.FlatTileMesh(), splat), Matrix4x4.Identity);
+                break;
             case Feature.TileGround:
                 var material = scene.LoadTileGroundMaterial(1, 1, GroundLayerImages.FlatGroundLayers(1));
                 scene.Draw(scene.LoadMesh(GroundLayerImages.FlatTileMesh(), material), Matrix4x4.Identity);
@@ -321,7 +332,7 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
     private static void AssertRequired(Scene3D scene, NativeRendererFeature feature) =>
         Assert.True(RequiresFeature(scene, feature), $"Required feature {feature} is missing.");
 
-    private static bool RequiresFeature(Scene3D scene, NativeRendererFeature feature)
+    internal static bool RequiresFeature(Scene3D scene, NativeRendererFeature feature)
     {
         var packet = scene.LastManagedFramePacket;
         var block = NativeFrameSettingsTests.Block(packet, khaoz_render_block_kind.KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES);

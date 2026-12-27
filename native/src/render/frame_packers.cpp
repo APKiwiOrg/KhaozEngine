@@ -7,6 +7,8 @@ namespace khaoz::render {
 
 namespace {
 
+constexpr std::size_t interior_cut_offset = 1344 / sizeof(float);
+
 std::array<float, 16> project_for_backend(const float (&view_projection)[16], khaoz_gpu_backend backend) noexcept {
     std::array<float, 16> result{};
     switch (backend) {
@@ -110,6 +112,18 @@ void packed_frame_images::pack_uniforms(const khaoz_render_frame_view& view, con
                  0.0F};
 }
 
+void packed_frame_images::pack_interior_cut(const khaoz_render_interior_cut& cut,
+                                            interior_field_lookup fields) noexcept {
+    interior.pack(cut, fields);
+    interior.write(std::span{model}.subspan<interior_cut_offset, 8>());
+}
+
+void packed_frame_images::drop_interior_cut() noexcept {
+    pack_interior_cut({}, {});
+    silhouettes.drop_interior_cut();
+    outlines.drop_interior_cut();
+}
+
 bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept {
     bytes = {};
     switch (kind) {
@@ -140,6 +154,40 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
         if (!display_lines.empty())
             bytes = std::as_bytes(std::span{display_view_projection});
         return true;
+    case KHAOZ_RENDER_IMAGE_DISPLAY_FILLS:
+        bytes = display_fills;
+        return true;
+    case KHAOZ_RENDER_IMAGE_DEPTH_LINES:
+        bytes = depth_lines;
+        return true;
+    case KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS:
+        bytes = std::as_bytes(std::span{billboards.vertices});
+        return true;
+    case KHAOZ_RENDER_IMAGE_BEAMS:
+        bytes = std::as_bytes(std::span{beams.vertices});
+        return true;
+    case KHAOZ_RENDER_IMAGE_TRAILS:
+        bytes = std::as_bytes(std::span{trails.vertices});
+        return true;
+    case KHAOZ_RENDER_IMAGE_OVERLAY_MESHES:
+        bytes = std::as_bytes(std::span{overlays.slots});
+        return true;
+    case KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARDS:
+        bytes = std::as_bytes(std::span{textured_billboards.vertices});
+        return true;
+    case KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARD_RUNS:
+        bytes = std::as_bytes(std::span{textured_billboards.runs});
+        return true;
+    case KHAOZ_RENDER_IMAGE_PARTICLE_INSTANCES:
+        bytes = std::as_bytes(std::span{particles.instances});
+        return true;
+    case KHAOZ_RENDER_IMAGE_PARTICLE_FRAME:
+        if (!particles.instances.empty())
+            bytes = std::as_bytes(std::span{particles.frame});
+        return true;
+    case KHAOZ_RENDER_IMAGE_PARTICLE_RUNS:
+        bytes = std::as_bytes(std::span{particles.runs});
+        return true;
     case KHAOZ_RENDER_IMAGE_DISPLAY_LINES:
         bytes = std::as_bytes(std::span{display_lines});
         return true;
@@ -168,10 +216,14 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
     case KHAOZ_RENDER_IMAGE_POINT_CLUSTERS:
         bytes = std::as_bytes(point_lights.clusters.image());
         return true;
+    case KHAOZ_RENDER_IMAGE_WATER_VOLUMES:
+        bytes = std::as_bytes(lighting.volumes.image());
+        return true;
     default:
         return environment.image(kind, bytes) || filters.image(kind, bytes) || distortion.image(kind, bytes) ||
                transition.image(kind, bytes) || decals.image(kind, bytes) || ambient_occlusion.image(kind, bytes) ||
-               temporal_resolve.image(kind, bytes) || water.image(kind, bytes);
+               temporal_resolve.image(kind, bytes) || water.image(kind, bytes) || caustics.image(kind, bytes) ||
+               silhouettes.image(kind, bytes) || outlines.image(kind, bytes) || foliage.image(kind, bytes);
     }
 }
 

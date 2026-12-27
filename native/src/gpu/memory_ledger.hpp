@@ -37,6 +37,7 @@ class memory_ledger {
         result.staging_capacity_bytes = live_.capacity;
         result.peak_payload_bytes = peak_;
         result.resource_count = resources_;
+        result.live_allocation_count = KHAOZ_GPU_ALLOCATION_COUNT_UNKNOWN;
         return result;
     }
 

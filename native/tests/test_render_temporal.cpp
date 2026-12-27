@@ -96,11 +96,13 @@ TEST_SUITE("RenderPackers") {
         packet.settings.aa_mode = 4;
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
         packet.settings.aa_mode = 0;
-        for (const auto id : {KHAOZ_RENDER_FEATURE_SKINNING, KHAOZ_RENDER_FEATURE_FOLIAGE, KHAOZ_RENDER_FEATURE_TERRAIN,
-                              KHAOZ_RENDER_FEATURE_PARTICLES}) {
+        for (const auto id : {KHAOZ_RENDER_FEATURE_SKINNING, KHAOZ_RENDER_FEATURE_RESERVED_1}) {
             packet.required.bits = feature(id);
             CHECK(packet.refusal() == id);
         }
+        packet.required.bits = feature(KHAOZ_RENDER_FEATURE_TILE_GROUND) | feature(KHAOZ_RENDER_FEATURE_SPLAT) |
+                               feature(KHAOZ_RENDER_FEATURE_TERRAIN);
+        CHECK(packet.refusal() == 0);
         --packet.header.block_count;
         packet.required.bits = feature(KHAOZ_RENDER_FEATURE_DEBUG_VIEW);
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_DEBUG_VIEW);
@@ -824,7 +826,7 @@ TEST_SUITE("RenderDeviceLimits") {
                 test::ok(khaoz_render_prepare(scene.renderer, &packet, sizeof(packet), &prepared, nullptr));
                 khaoz_render_record_results recorded{};
                 khaoz_render_refusal details{};
-                CHECK(khaoz_render_record(scene.renderer, no_list, 0, &recorded, &details) != KHAOZ_OK);
+                CHECK(khaoz_render_record(scene.renderer, no_list, 0, 0, &recorded, &details) != KHAOZ_OK);
                 return details;
             };
             const auto split = refusal(KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT);

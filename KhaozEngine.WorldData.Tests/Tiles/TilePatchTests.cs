@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
@@ -8,6 +9,7 @@ using KhaozEngine.TileWorld;
 using Xunit;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
+using static KhaozEngine.Native.Interop.khaoz_tiles_action;
 using static KhaozEngine.Native.Interop.khaoz_tiles_admission_reason;
 using static KhaozEngine.Native.Interop.khaoz_tiles_operation;
 
@@ -212,5 +214,94 @@ public sealed unsafe class TilePatchTests
             TilePatchWriter.Apply(token, image, Standalone(image), 0)).Reason);
         using var held = Lease(token, out var info);
         Assert.Equal(applied.Info.generation, info.generation);
+    }
+
+    [NativeFact]
+    public void ASharedAndARetainedRegionReachThePublication()
+    {
+        RegionCoord kept = new(0, 0), edited = new(1, 0);
+        using var owner = Create(out var token);
+        var doc = new TileWorldDocument { PlaneCount = 1 };
+        foreach (var key in (RegionCoord[])[kept, edited])
+            (doc.GetOrCreateRegion(key).Planes[0].Heights = new(TileRegion.TileCount)).Fill((short)25);
+        var image = TileLiveImage.Capture(doc, null, TileReadScope.Full);
+        var first = TilePatchWriter.Apply(token, image, Standalone(image), 0);
+
+        var values = new short[TileRegion.TileCount];
+        Array.Fill(values, (short)25);
+        ulong layer;
+        void* data;
+        fixed (short* source = values)
+            Assert.Equal((int)KHAOZ_OK, khaoz_tiles_layer_create(sizeof(short), (uint)values.Length, source, &layer, &data));
+        values[7] = -40;
+        ((short*)data)[7] = values[7];
+
+        var plane = new khaoz_tiles_shared_plane { coverage = TileRegionRows.AllLayers, presence = 1 };
+        plane.layers[0] = layer;
+        var info = SendRetainedAndShared(token, first.Info, image.Header, kept, edited, &plane);
+        Assert.Equal(first.Info.lineage, info.lineage);
+        Assert.Equal(first.Info.generation + 1, info.generation);
+
+        Assert.Equal((int)KHAOZ_OK, khaoz_tiles_layer_release(layer));
+        Assert.Equal((int)KHAOZ_ERROR_STALE_HANDLE, khaoz_tiles_layer_release(layer));
+        using var held = Lease(token, out var lease);
+        khaoz_tiles_layer_counts counts;
+        Assert.Equal((int)KHAOZ_OK, khaoz_tiles_layer_usage(&counts));
+        Assert.True(counts.buffers >= 2 && counts.holders >= 2 && counts.bytes >= 2 * TileRegion.TileCount * sizeof(short));
+        var (keptRows, editedRows) = (ReadRows(lease.lease, kept), ReadRows(lease.lease, edited));
+        Assert.Equal((first.Info.generation, info.generation), (keptRows.Revision, editedRows.Revision));
+        Assert.Equal((short)25, keptRows.Region.Planes[0].Heights![7]);
+        Assert.Equal(values, editedRows.Region.Planes[0].Heights);
+        Assert.Null(editedRows.Region.Planes[0].Underlay);
+    }
+
+    /// <summary>Sends a full patch that keeps one region and names the layers of the other by token.</summary>
+    internal static khaoz_tiles_publication_info SendRetainedAndShared(ulong token, khaoz_tiles_publication_info previous,
+        ReadOnlySpan<byte> header, RegionCoord kept, RegionCoord edited, khaoz_tiles_shared_plane* plane)
+    {
+        using var data = new MemoryStream();
+        using var writer = new TileManifestRows.Writer(data);
+        writer.Write(0);
+        writer.Int(1, edited.Rx); writer.Int(2, edited.Rz); writer.U64(3, 0); writer.Count(4, 1); writer.U8(5, plane->coverage);
+        writer.Bool(12, true); writer.Count(13, 0); writer.Bool(23, true); writer.Count(24, 0);
+        data.Position = 0;
+        writer.Write(writer.Fields);
+        fixed (byte* rows = data.ToArray(), headerRows = header)
+        {
+            var regions = stackalloc khaoz_tiles_patch_region[2];
+            regions[0] = new() { rx = kept.Rx, rz = kept.Rz, action = (byte)KHAOZ_TILES_RETAIN };
+            regions[1] = new()
+            {
+                rx = edited.Rx, rz = edited.Rz, action = (byte)KHAOZ_TILES_UPSERT, ordinal = 1,
+                rows = rows, row_bytes = (uint)data.Length, planes = plane, plane_count = 1,
+            };
+            var desc = new khaoz_tiles_patch_desc
+            {
+                byte_size = (uint)sizeof(khaoz_tiles_patch_desc), abi_version = KHAOZ_NATIVE_ABI_VERSION,
+                lineage = previous.lineage, expected_base = previous.generation, prior_binding = previous.binding,
+                tag = (byte)khaoz_tiles_patch_tag.KHAOZ_TILES_SHARED_LIVE, all_residents = 1, has_order_cause = 1,
+                catalog_covered = 1, header = headerRows, header_bytes = (uint)header.Length, regions = regions, region_count = 2,
+            };
+            khaoz_tiles_publication_info info;
+            khaoz_tiles_refusal refusal;
+            TileNativeRefusal.ThrowIfFailed(khaoz_tiles_apply_patch(token, &desc, &info, &refusal), refusal);
+            return info;
+        }
+    }
+
+    internal static TileRegionRows ReadRows(ulong lease, RegionCoord key)
+    {
+        var coord = new khaoz_tiles_region_coord { rx = key.Rx, rz = key.Rz };
+        khaoz_tiles_region_buffers buffers = default;
+        khaoz_tiles_region_counts counts;
+        khaoz_tiles_refusal refusal;
+        Assert.Equal((int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY, khaoz_tiles_read_region(lease, coord, &buffers, &counts, &refusal));
+        var rows = new byte[counts.rows_required];
+        fixed (byte* destination = rows)
+        {
+            buffers = new() { rows = destination, row_capacity = (uint)rows.Length };
+            Assert.Equal((int)KHAOZ_OK, khaoz_tiles_read_region(lease, coord, &buffers, &counts, &refusal));
+        }
+        return TileRegionRows.Decode(rows);
     }
 }

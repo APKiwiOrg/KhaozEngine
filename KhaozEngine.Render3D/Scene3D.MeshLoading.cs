@@ -14,7 +14,7 @@ namespace KhaozEngine.Render3D
             IGpuResourceSet? outlineMaterial = null, int splatMaterial = -1,
             float alphaCutoff = 0f, int tileGroundMaterial = -1, Vector3[]? outlineNormals = null,
             IGpuTexture? cutoutAlbedo = null, TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
-            SurfaceMaps nativeMaps = default, NativeResourceGap nativeGap = NativeResourceGap.None)
+            SurfaceMaps nativeMaps = default)
         {
             var f = _gd.Factory;
             IGpuBuffer? vb = null, outlineNormalVb = null, ib = null;
@@ -27,16 +27,21 @@ namespace KhaozEngine.Render3D
                 GroundUploadStreams upload = tileGroundMaterial >= 0
                     ? ExactGroundMeshReuse.Compact(mesh.Vertices, outlineNormals, mesh.Indices32)
                     : new(mesh.Vertices, outlineNormals, mesh.Indices32);
-                vb = f.CreateBuffer(new GpuBufferDescription(
-                    (uint)(upload.Vertices.Length * ModelVertex.SizeInBytes), GpuBufferUsage.VertexBuffer));
-                _gd.UpdateBuffer(vb, 0, upload.Vertices);
-                outlineNormalVb = f.CreateBuffer(new GpuBufferDescription(
-                    (uint)(upload.OutlineNormals.Length * sizeof(float) * 3), GpuBufferUsage.VertexBuffer));
-                _gd.UpdateBuffer(outlineNormalVb, 0, upload.OutlineNormals);
-                ib = CreateIndexBuffer(upload.Indices, mesh.IndexFormat, out ushort[]? narrowed);
-                if (splatMaterial >= 0) nativeGap = NativeResourceGap.Splat;
-                if (tileGroundMaterial >= 0) nativeGap = NativeResourceGap.TileGround;
-                var nativeUpload = new NativeSceneAssets.MeshUpload(upload, narrowed, mesh.IndexFormat, nativeMaps, nativeGap);
+                var narrowed = NarrowIndices(upload.Indices, mesh.IndexFormat);
+                if (_nativeRenderer is null)
+                {
+                    vb = f.CreateBuffer(new GpuBufferDescription(
+                        (uint)(upload.Vertices.Length * ModelVertex.SizeInBytes), GpuBufferUsage.VertexBuffer));
+                    _gd.UpdateBuffer(vb, 0, upload.Vertices);
+                    outlineNormalVb = f.CreateBuffer(new GpuBufferDescription(
+                        (uint)(upload.OutlineNormals.Length * sizeof(float) * 3), GpuBufferUsage.VertexBuffer));
+                    _gd.UpdateBuffer(outlineNormalVb, 0, upload.OutlineNormals);
+                    ib = CreateIndexBuffer(upload.Indices, narrowed);
+                }
+                GroundSlot? ground = splatMaterial >= 0 ? new(splatMaterial, Splat: true)
+                    : tileGroundMaterial >= 0 ? new(tileGroundMaterial, Splat: false) : null;
+                var nativeUpload = new NativeSceneAssets.MeshUpload(upload, narrowed, mesh.IndexFormat, nativeMaps,
+                    NativeResourceGap.None, ground, tileGroundProgram);
 
                 return PublishMesh(mesh, vb, outlineNormalVb, ib, material, outlineMaterial,
                     splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout, tileGroundProgram: tileGroundProgram,
@@ -54,28 +59,30 @@ namespace KhaozEngine.Render3D
             }
         }
 
-        /// <summary>Create and fill a GPU index buffer at the mesh's chosen index width.</summary>
-        IGpuBuffer CreateIndexBuffer(uint[] indices32, GpuIndexFormat format) =>
-            CreateIndexBuffer(indices32, format, out _);
+        static ushort[]? NarrowIndices(uint[] indices, GpuIndexFormat format) =>
+            format == GpuIndexFormat.UInt32 ? null : MeshIndices.Narrow(indices);
 
-        IGpuBuffer CreateIndexBuffer(uint[] indices32, GpuIndexFormat format, out ushort[]? narrowed)
+        IGpuBuffer CreateIndexBuffer(uint[] indices, GpuIndexFormat format) =>
+            CreateIndexBuffer(indices, NarrowIndices(indices, format));
+
+        IGpuBuffer CreateIndexBuffer(uint[] indices, ushort[]? narrowed) => narrowed is null
+            ? UploadGeometryBuffer(indices, sizeof(uint), GpuBufferUsage.IndexBuffer)
+            : UploadGeometryBuffer(narrowed, sizeof(ushort), GpuBufferUsage.IndexBuffer);
+
+        IGpuBuffer UploadGeometryBuffer<T>(T[] data, uint stride, GpuBufferUsage usage) where T : unmanaged
         {
-            narrowed = null;
-            var f = _gd.Factory;
-            if (format == GpuIndexFormat.UInt32)
+            IGpuBuffer buffer = _gd.Factory.CreateBuffer(new GpuBufferDescription(checked((uint)data.Length * stride), usage));
+            try
             {
-                var ib = f.CreateBuffer(new GpuBufferDescription(
-                    (uint)(indices32.Length * sizeof(uint)), GpuBufferUsage.IndexBuffer));
-                _gd.UpdateBuffer(ib, 0, indices32);
-                return ib;
+                _gd.UpdateBuffer(buffer, 0, data);
+                return buffer;
             }
-            var i16 = new ushort[indices32.Length];
-            for (int i = 0; i < i16.Length; i++) i16[i] = (ushort)indices32[i];
-            var ib16 = f.CreateBuffer(new GpuBufferDescription(
-                (uint)(i16.Length * sizeof(ushort)), GpuBufferUsage.IndexBuffer));
-            _gd.UpdateBuffer(ib16, 0, i16);
-            narrowed = i16;
-            return ib16;
+            catch
+            {
+                // The refused upload can already be queued on the device.
+                _retired.Retire(buffer);
+                throw;
+            }
         }
     }
 }

@@ -120,7 +120,7 @@
 #   * The WINDOWS Vulkan leg (windows-vulkan-native, jobs `windows-latest / vulkan-native / ...`) has the tier of the
 #     Linux one: the golden subset on push, pull request and merge group, the full suite on the schedule and by
 #     dispatch. The lavapipe it runs on is pinned in scripts/windows-vulkan-leg-driver.json. The receipt of a full
-#     suite proves the provider, driver and library of every test host. It arms no validation layer, see
+#     suite proves the provider, driver and library of every test host. Its managed shards arm no validation layer, see
 #     docs/CROSS-PLATFORM.md. It verifies the vulkan-native goldens and never writes them, so a bake dispatch
 #     leaves it out.
 #   * The Vulkan SYNC-VALIDATION job (1x, gpu-vulkan-sync below) is the second validation tier, and it
@@ -436,6 +436,8 @@ jobs:
       # The legs whose full suite this run shards, as [{leg, os, backend}], read by the per-backend `full suite`
       # job. `[]` on every run that shards nothing (push, pull_request, bake, renderTestFilter).
       sharded: ${{ steps.pick.outputs.sharded }}
+      # The legs whose native renderer suite runs in parts, read by the per-leg `receipt` job.
+      native_sharded: ${{ steps.pick.outputs.native-sharded }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -519,8 +521,8 @@ jobs:
           #
           # `vulkanValidation` is the tier this leg's FULL suite gates at, and only the full suite: the
           # push-path golden subset runs with validation off, because that path is the fast signal and
-          # the layer is expensive. Empty means the leg installs no layer at all, which is every leg but
-          # the Linux vulkan-native. `sync`, the second tier, is not a value here: it runs a different SUITE on a
+          # the layer is expensive. Empty means the leg's managed suite installs no layer at all, which is every leg
+          # but the Linux vulkan-native. The planner arms `strict` on the native renderer entries of both Vulkan legs. `sync`, the second tier, is not a value here: it runs a different SUITE on a
           # different trigger, so it is the separate gpu-vulkan-sync job rather than a second Linux leg.
           # `metal-native` is the engine's own native Metal backend (decision M-T6), and the only macOS leg
           # since 18.0.0. It ran beside a Veldrid incumbent Metal leg on the same runner image and the same
@@ -738,10 +740,10 @@ jobs:
         shell: bash
         run: |
           "$CMAKE_EXE" -S native -B "$RUNNER_TEMP/metal-window-fixture" --preset macos-arm64 \
-            -DBUILD_TESTING=ON "-DKHAOZ_NATIVE_DOMAINS=gpu;platform" -DCMAKE_MAKE_PROGRAM="$NINJA_EXE"
+            -DBUILD_TESTING=ON "-DKHAOZ_NATIVE_DOMAINS=gpu;platform;render" -DCMAKE_MAKE_PROGRAM="$NINJA_EXE"
           "$CMAKE_EXE" --build "$RUNNER_TEMP/metal-window-fixture" --target khaoz_native khaoz_gpu_window_fixture --parallel 3
           python3 -B native/scripts/check-native-abi.py --binary osx-arm64 \
-            "$RUNNER_TEMP/metal-window-fixture/libkhaoz_native.dylib" "--domains=gpu;platform"
+            "$RUNNER_TEMP/metal-window-fixture/libkhaoz_native.dylib" "--domains=gpu;platform;render"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: metal-cocoa-test-fixture
@@ -881,8 +883,11 @@ jobs:
       # full suite (#1438) is one combination per shard of the same leg, identical but for those two.
       matrix: ${{ fromJSON(needs.legs.outputs.matrix) }}
     env:
-      # Only the Direct3D 11 leg's Catalog.Tests shard runs without khaoz_native.
-      PHYSICS_STAGE_REQUIRED: ${{ !matrix.nativeRenderer && (matrix.shard != 'projects-1' || matrix.backend != 'direct3d11-native') }}
+      # The Direct3D 11 leg's Catalog.Tests shard runs without khaoz_native, and a native renderer entry with
+      # evidence runs the candidate library its own setup fetches.
+      PHYSICS_STAGE_REQUIRED: >-
+        ${{ !(matrix.nativeRenderer && (matrix.vulkanEvidence || matrix.metalEvidence)) &&
+            (matrix.shard != 'projects-1' || matrix.backend != 'direct3d11-native') }}
       PHYSICS_STAGE_AVAILABLE: >-
         ${{ matrix.rid == 'osx-arm64' && needs.macos-physics-stage.outputs.available == 'true' ||
             matrix.rid == 'win-x64' && needs.windows-physics-stage.outputs.available == 'true' ||
@@ -891,8 +896,8 @@ jobs:
       # unsharded run, which keeps every artifact name that run had before #1438.
       SHARD_SUFFIX: ${{ matrix.shard != '' && format('-{0}', matrix.shard) || '' }}
       # WHETHER THIS RUN ACTUALLY ARMS A VALIDATION TIER, as ONE expression with three readers, for the reason
-      # Two conditions have to hold together and they come from different places: the leg must HAVE a tier (matrix.vulkanValidation, which
-      # is vulkan-native alone) and this trigger must be one that runs the FULL suite, because the push-path
+      # Two conditions have to hold together and they come from different places: the entry must HAVE a tier (matrix.vulkanValidation, which
+      # is the Linux vulkan-native leg and every Vulkan native renderer entry) and this trigger must be one that runs the FULL suite, because the push-path
       # golden subset deliberately runs with validation off.
       #
       # SPLITTING THEM IS THE BUG THIS REPLACES. The layer install used to be gated on the leg column alone, so
@@ -1222,7 +1227,7 @@ jobs:
       # Build the shard's test roots and their references, never another shard's test projects (#1472).
       - name: Build the shard in Release
         run: |
-          if [ -n "$SHARD" ]; then
+          if [ -n "$SHARD" ] && [ "$NATIVE_RENDERER" != true ]; then
             sh scripts/gpu-shard-build.sh "$BUILD_TARGET"
           else
             sh scripts/build-release-tests.sh "$BUILD_TARGET" --no-restore
@@ -1231,10 +1236,13 @@ jobs:
         env:
           BUILD_TARGET: ${{ steps.build-inputs.outputs.target }}
           SHARD: ${{ matrix.shard }}
+          NATIVE_RENDERER: ${{ matrix.nativeRenderer }}
           GH_TOKEN: ${{ github.token }}
 
       - name: 'Test: native physics canary'
-        if: env.PHYSICS_STAGE_REQUIRED == 'true' && !(matrix.backend == 'metal-native' && matrix.shard == 'projects-1')
+        if: >-
+          env.PHYSICS_STAGE_REQUIRED == 'true' && !matrix.nativeRenderer &&
+          !(matrix.backend == 'metal-native' && matrix.shard == 'projects-1')
         shell: bash
         run: sh scripts/test-native-physics-stage.sh
 
@@ -1243,9 +1251,11 @@ jobs:
         shell: pwsh
         env:
           EVIDENCE: ${{ matrix.vulkanEvidence }}
+          VALIDATION: ${{ env.VULKAN_VALIDATION_ARMED }}
         run: |
           scripts/tests/windows-vulkan-drivers.test.ps1
-          scripts/setup-windows-vulkan-leg.ps1 "$env:RUNNER_TEMP/windows-vulkan" -Evidence:($env:EVIDENCE -eq 'true')
+          scripts/setup-windows-vulkan-leg.ps1 "$env:RUNNER_TEMP/windows-vulkan" -Evidence:($env:EVIDENCE -eq 'true') `
+              -Validation:([bool]$env:VALIDATION)
       - name: Prepare Vulkan provider evidence
         if: matrix.vulkanEvidence && runner.os == 'Linux'
         uses: ./.github/actions/vulkan-suite-setup
@@ -1281,6 +1291,8 @@ jobs:
         run: |
           test -f "$KE_METAL_WINDOW_PRODUCT_LIBRARY"
           test -f "$KE_METAL_WINDOW_FIXTURE_LIBRARY"
+          export KE_METAL_VISIBLE_WINDOW_DIR="$PWD/TestResults/metal-window-contracts/visible"
+          mkdir -p "$KE_METAL_VISIBLE_WINDOW_DIR"
           run_contracts() {
             local roster=$1 suite=$2 receipt=$3 filter
             shift 3
@@ -1585,6 +1597,7 @@ jobs:
           # itself checked against, which is what owning a family means. The refusal itself is unchanged and
           # still guards the rule for the next backend that shares rather than owns.
           KE_UPDATE_GOLDENS: ${{ (github.event_name == 'workflow_dispatch' && inputs.bake) && '1' || '' }}
+          KE_RENDERER: ${{ (github.event_name == 'workflow_dispatch' && inputs.bake) && 'managed' || '' }}
           KE_RENDER_TEST_FILTER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderTestFilter || '' }}
           KE_TEST_FILTER: ${{ matrix.testFilter }}
           # WARP saturates the Windows runner's CPUs. Keep Render.Tests out of the other hosts' pass while
@@ -1629,14 +1642,21 @@ jobs:
           if [ "$KE_NATIVE_RENDER_TESTS" = 1 ]; then
             unset KE_METAL_SUITE_EVIDENCE KE_VULKAN_SUITE_EVIDENCE
             export KE_NATIVE_TESTS=1
-            filter=$(python3 scripts/gpu-test-shards.py native-renderer-filter "$KE_GRAPHICS_BACKEND") || exit $?
+            part=()
+            if [ -n "$KE_TEST_SHARD" ]; then part=("$KE_TEST_SHARD"); fi
+            filter=$(python3 scripts/gpu-test-shards.py native-renderer-filter "$KE_GRAPHICS_BACKEND" "${part[@]}") || exit $?
             receipt="native-renderer-$KE_GRAPHICS_BACKEND.trx"
             dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --no-build \
-              --filter "$filter" --logger "trx;LogFileName=$receipt" --logger 'console;verbosity=detailed' \
+              --filter "$filter" --blame --logger "trx;LogFileName=$receipt" --logger 'console;verbosity=detailed' \
               --results-directory TestResults 2>&1 | tee TestResults/suite-output.log || exit $?
+            if [ -n "$KE_TEST_SHARD" ]; then part=(--native-part "$KE_TEST_SHARD"); fi
             python3 -B native/scripts/check-required-tests.py "TestResults/$receipt" \
-              --suite "$KE_GRAPHICS_BACKEND-renderer"
-            exit $?
+              --suite "$KE_TEST_LEG-renderer" "${part[@]}" || exit $?
+            if [ "$KE_TEST_LEG" = windows-vulkan-native ]; then
+              python3 -B scripts/native_renderer_provider.py TestResults/windows-vulkan-provider.json \
+                TestResults/suite-output.log KhaozEngine.Render.Tests/bin/Release/net10.0 || exit $?
+            fi
+            exit 0
           fi
           if [ -n "$KE_VULKAN_SUITE_EVIDENCE" ]; then mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"; fi
           read -r -a build_args <<< "$KE_TEST_BUILD_ARGS"
@@ -1976,7 +1996,7 @@ jobs:
         if: always() && github.event_name == 'workflow_dispatch' && inputs.renderTestFilter != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: filtered-render-measurements-${{ matrix.leg }}${{ matrix.providerSuffix }}
+          name: filtered-render-measurements-${{ matrix.leg }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: TestResults/suite-output.log
           if-no-files-found: ignore
 
@@ -2083,14 +2103,18 @@ jobs:
           path: TestResults/**/Sequence_*.xml
           if-no-files-found: ignore
 
-      - name: Upload native renderer test results
+      - name: 'Keep test results: native-renderer-tests-${{ matrix.leg }}${{ env.SHARD_SUFFIX }}'
         if: always() && matrix.nativeRenderer
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: native-renderer-tests-${{ matrix.backend }}
-          path: TestResults/native-renderer-${{ matrix.backend }}.trx
+          name: native-renderer-tests-${{ matrix.leg }}${{ env.SHARD_SUFFIX }}
+          path: |
+            TestResults/native-renderer-${{ matrix.backend }}.trx
+            TestResults/suite-output.log
+            TestResults/windows-vulkan-provider.json
           retention-days: 7
           if-no-files-found: ignore
+          overwrite: ${{ github.run_attempt > 1 }}
 
       # On a verify FAILURE: upload the got/want/diff evidence PNGs the golden compare wrote, so the visual
       # regression can be eyeballed from the run without re-running. ignore = no spurious failure when a leg
@@ -2150,7 +2174,7 @@ jobs:
       # leaves no report, and the summary job reads a missing report as a failed shard rather than as a smaller
       # suite.
       - name: Record the shard report
-        if: always() && matrix.shard != ''
+        if: always() && matrix.shard != '' && !matrix.nativeRenderer
         shell: bash
         env:
           LEG: ${{ matrix.leg }}
@@ -2161,7 +2185,7 @@ jobs:
           python3 scripts/gpu-test-shards.py report "$LEG" "$SHARD" "${OUTCOME:-skipped}" TestResults "shard-report/$LEG-$SHARD.json"
 
       - name: Upload the shard report
-        if: always() && matrix.shard != ''
+        if: always() && matrix.shard != '' && !matrix.nativeRenderer
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: shard-report-${{ matrix.leg }}${{ matrix.providerSuffix }}-${{ matrix.shard }}
@@ -2224,6 +2248,36 @@ jobs:
           if [ "$METAL_CANDIDATE" = true ]; then args+=(--metal-candidate); fi
           if [ "$PORTABILITY" = true ]; then args+=(--portability); fi
           python3 scripts/gpu-test-shards.py summarize "$LEG" shard-reports KhaozEngine.slnx "${args[@]}"
+
+  # The parts of a leg's native renderer suite answer for one roster together, so a required case in no part, a case
+  # in two parts and a missing receipt all fail here. A part that failed has already failed its own job.
+  gpu-native-renderer-receipt:
+    needs: [legs, gpu-golden]
+    if: always() && needs.legs.result == 'success' && needs.legs.outputs.native_sharded != '[]'
+    name: ${{ matrix.os }} / ${{ matrix.backend }}-native-renderer / receipt
+    runs-on: ubuntu-26.04
+    # Takes seconds. Five minutes is the floor for a job this short.
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.legs.outputs.native_sharded) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download the part receipts
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-renderer-tests-${{ matrix.leg }}-*
+          path: native-renderer
+
+      - name: Check every required case ran in its own part
+        shell: bash
+        env:
+          LEG: ${{ matrix.leg }}
+        run: |
+          python3 -B native/scripts/check-required-tests.py native-renderer --suite "$LEG-renderer" --native-part all
 
   # TIER TWO OF THE VALIDATION GATE (decision V-T4): core validation PLUS synchronisation validation, over the
   # golden subset plus the compute suite, on the native Vulkan backend and lavapipe.

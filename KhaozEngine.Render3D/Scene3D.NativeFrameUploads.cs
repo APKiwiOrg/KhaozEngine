@@ -1,3 +1,5 @@
+using System;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.khaoz_render_image_kind;
@@ -10,10 +12,31 @@ public sealed partial class Scene3D
 
     internal IGpuTexture? ManagedGradeAtlas => _post.GradeAtlas;
 
+    internal ReadOnlySpan<IGpuBuffer> ManagedOutlineCompositeUploadBuffers => _targetOutlines.CompositeUploadBuffers;
+
+    internal IGpuTexture? OutlineVisibleDepthForTests => _targetOutlines.VisibleDepthForTests;
+
     internal IGpuBuffer ManagedCascadeDepthUploadBuffer => _model.ShadowMap.CascadeUniformBuffer;
 
     internal (IGpuBuffer? Vertices, IGpuBuffer? Indices) ManagedClipmapUploadBuffers =>
         (_water.ClipmapVertexBuffer, _water.ClipmapIndexBuffer);
+
+    internal IGpuTexture ManagedBathymetry => _water.BathymetryTexture;
+
+    internal IGpuTexture ManagedOceanMap => _water.OceanMap;
+
+    internal IGpuTexture ManagedWaterOptics(WaterOpticsHandle field) => _water.Optics.Resolve(field).Texture;
+
+    internal ReadOnlySpan<byte> ManagedEffectVertices(khaoz_render_image_kind kind, bool additive) => kind switch
+    {
+        KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS => MemoryMarshal.AsBytes(
+            CollectionsMarshal.AsSpan(additive ? _billboardAdditive : _billboardAlpha)),
+        KHAOZ_RENDER_IMAGE_BEAMS when additive && _beamItems.Count > 0 => MemoryMarshal.AsBytes(
+            CollectionsMarshal.AsSpan(_beamVerts)),
+        KHAOZ_RENDER_IMAGE_TRAILS when _trailItems.Count > 0 => MemoryMarshal.AsBytes(
+            CollectionsMarshal.AsSpan(additive ? _trailVertsAdditive : _trailVertsAlpha)),
+        _ => default,
+    };
 
     internal IGpuBuffer? ManagedFrameUploadBuffer(khaoz_render_image_kind kind) => kind switch
     {
@@ -47,6 +70,13 @@ public sealed partial class Scene3D
         KHAOZ_RENDER_IMAGE_WATER_SLOTS => _water.SlotBuffer,
         KHAOZ_RENDER_IMAGE_WATER_QUADS => _water.QuadVertexBuffer,
         KHAOZ_RENDER_IMAGE_WATER_GRIDS => _water.GridVertexBuffer,
+        KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS => _water.BoundedTransformBuffer,
+        KHAOZ_RENDER_IMAGE_WATER_VOLUMES => _model.WaterVolumeUploadBuffer,
+        KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_SLOTS => _waterCaustics?.SlotUploadBuffer,
+        KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES => _waterCaustics?.InstanceUploadBuffer,
+        KHAOZ_RENDER_IMAGE_SILHOUETTES => _silhouettes.SlotUploadBuffer,
+        KHAOZ_RENDER_IMAGE_OUTLINE_PARTS => _targetOutlines.PartUploadBuffer,
+        KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS => _model.FoliageUniformBuffer,
         _ => null,
     };
 }

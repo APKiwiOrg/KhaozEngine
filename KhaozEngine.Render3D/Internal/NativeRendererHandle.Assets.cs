@@ -8,7 +8,7 @@ namespace KhaozEngine.Render3D.Internal;
 
 internal sealed unsafe partial class NativeRendererHandle
 {
-    internal ulong CreateTexture(ReadOnlySpan<byte> rgba, int width, int height, TextureMipPolicy policy)
+    internal ulong CreateTexture(uint key, ReadOnlySpan<byte> rgba, int width, int height, uint levels)
     {
         RequireAssetOwner();
         fixed (byte* pixels = rgba)
@@ -20,9 +20,8 @@ internal sealed unsafe partial class NativeRendererHandle
                 width = checked((uint)width),
                 height = checked((uint)height),
                 format = (uint)khaoz_gpu_pixel_format.KHAOZ_GPU_FORMAT_RGBA8_UNORM,
-                mip_policy = policy == TextureMipPolicy.None
-                    ? (uint)khaoz_assets_mip_policy.KHAOZ_ASSETS_MIPS_NONE
-                    : (uint)khaoz_assets_mip_policy.KHAOZ_ASSETS_MIPS_FULL,
+                level_count = levels,
+                caller_key = key,
                 pixels = pixels,
                 pixel_bytes = (uint)rgba.Length,
             };
@@ -31,6 +30,13 @@ internal sealed unsafe partial class NativeRendererHandle
             CheckAssetCall(KhaozNative.khaoz_assets_texture_create(Token, &desc, &texture, &refusal), refusal);
             return texture;
         }
+    }
+
+    internal void UnpublishTexture(ulong texture)
+    {
+        RequireAssetOwner();
+        khaoz_render_refusal refusal;
+        CheckAssetCall(KhaozNative.khaoz_assets_texture_unpublish(Token, texture, &refusal), refusal);
     }
 
     internal ulong CreateGradeLook(ulong key, ReadOnlySpan<byte> atlas)
@@ -114,7 +120,8 @@ internal sealed unsafe partial class NativeRendererHandle
     }
 
     internal ulong CreateMesh(ulong key, ulong material, ReadOnlySpan<ModelVertex> vertices, ReadOnlySpan<Vector3> outline,
-        GpuIndexFormat indexFormat, ReadOnlySpan<byte> indices)
+        GpuIndexFormat indexFormat, ReadOnlySpan<byte> indices,
+        khaoz_assets_program program = khaoz_assets_program.KHAOZ_ASSETS_PROGRAM_MODEL)
     {
         RequireAssetOwner();
         fixed (ModelVertex* vertexBytes = vertices)
@@ -138,11 +145,22 @@ internal sealed unsafe partial class NativeRendererHandle
                 index_count = (uint)(indices.Length / (indexFormat == GpuIndexFormat.UInt16 ? sizeof(ushort) : sizeof(uint))),
                 index_bytes = (uint)indices.Length,
                 index_format = (uint)indexFormat,
+                program = (uint)program,
             };
             ulong mesh;
             khaoz_render_refusal refusal;
             CheckAssetCall(KhaozNative.khaoz_assets_mesh_create(Token, &desc, &mesh, &refusal), refusal);
             return mesh;
+        }
+    }
+
+    internal void AttachWaterDomain(ulong mesh, ReadOnlySpan<byte> domain)
+    {
+        RequireAssetOwner();
+        fixed (byte* bytes = domain)
+        {
+            khaoz_render_refusal refusal;
+            CheckAssetCall(KhaozNative.khaoz_assets_mesh_attach_water_domain(Token, mesh, bytes, (uint)domain.Length, &refusal), refusal);
         }
     }
 

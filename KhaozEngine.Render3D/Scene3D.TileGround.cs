@@ -126,6 +126,8 @@ namespace KhaozEngine.Render3D
             // Each layer's program need, so a mesh can draw with the cheapest program its slots need. Only the relief
             // programs some layer can need are built.
             TileGroundProgram[]? needs = relief ? TileGroundPrograms.ForLayers(layers) : null;
+            if (_nativeRenderer is not null)
+                return LoadNativeTileGround(width, height, layers, surfaceWidth, surfaceHeight, sampler, tail, needs);
             if (needs is not null)
             {
                 if (Array.IndexOf(needs, TileGroundProgram.Relief) >= 0) _model.EnsureTileGroundRelief(hex: false);
@@ -142,7 +144,8 @@ namespace KhaozEngine.Render3D
                 // Created, uploaded and mipped in one transient list, and freed if that list is refused mid-frame (#424).
                 IGpuTexture albedo = TextureUploads.CreateAlbedoArray(_gd, w, h, mips, layers, "Scene3D.LoadTileGroundMaterial");
                 unpublished.Add(albedo);
-                IGpuTexture? surface = relief ? CreateTileGroundSurfaceArray(layers, surfaceWidth, surfaceHeight) : null;
+                GroundImages? surfaceImages = relief ? TileGroundSurfaceImages(layers, surfaceWidth, surfaceHeight) : null;
+                IGpuTexture? surface = surfaceImages is { } images ? CreateTileGroundSurfaceArray(in images) : null;
                 if (surface is not null) unpublished.Add(surface);
                 // The material's OWN uniform buffer, holding these params alone and written once, here. The frame
                 // uniforms are not in it: the pipeline reads those from the renderer's shared block at set 0 (#727).
@@ -195,18 +198,17 @@ namespace KhaozEngine.Render3D
         // The relief set's surface array: the layers that carry texels, in slot order, which is the numbering
         // TileGroundRelief.Pack gave them. None at all binds one flat texel, a straight-up normal and roughness 0.5,
         // which no layer reads because none says it has a map.
-        IGpuTexture CreateTileGroundSurfaceArray(IReadOnlyList<TileGroundLayerImage> layers, int surfaceWidth, int surfaceHeight)
+        static GroundImages TileGroundSurfaceImages(IReadOnlyList<TileGroundLayerImage> layers, int surfaceWidth, int surfaceHeight)
         {
             var texels = new List<byte[]>();
             foreach (TileGroundLayerImage layer in layers)
                 if (layer.SurfaceRgba is { } t) texels.Add(t);
-            if (texels.Count == 0)
-                return TextureUploads.CreateLayerArray(_gd, 1, 1, 1, new[] { new byte[] { 128, 128, 255, 128 } },
-                    "Scene3D.LoadTileGroundMaterial");
-            uint w = (uint)surfaceWidth, h = (uint)surfaceHeight;
-            return TextureUploads.CreateLayerArray(_gd, w, h, TileGroundMaterialConfig.MipLevelCount(surfaceWidth, surfaceHeight),
-                texels, "Scene3D.LoadTileGroundMaterial");
+            return texels.Count == 0 ? new(1, 1, [[128, 128, 255, 128]]) : new(surfaceWidth, surfaceHeight, texels);
         }
+
+        IGpuTexture CreateTileGroundSurfaceArray(in GroundImages images) => TextureUploads.CreateLayerArray(_gd,
+            (uint)images.Width, (uint)images.Height, TileGroundMaterialConfig.MipLevelCount(images.Width, images.Height),
+            images.Layers, "Scene3D.LoadTileGroundMaterial");
 
         /// <summary>Upload a mesh and draw it through the tile-ground pipeline with <paramref name="material"/>: its
         /// vertex <c>Color</c> carries the four corner weights, <c>Uv.xy</c> plus <c>Tangent.xy</c> the four corner
@@ -223,16 +225,21 @@ namespace KhaozEngine.Render3D
         public MeshHandle LoadMesh(GltfMesh mesh, TileGroundMaterialHandle material)
         {
             if (!material.IsValid) return LoadMesh(mesh);
-            TileGroundProgram program = material.ListIndex < _tileGroundMaterials.Count
-                && _tileGroundMaterials[material.ListIndex] is { LayerPrograms: { } needs }
-                ? TileGroundPrograms.ForMesh(mesh.Vertices, needs) : TileGroundProgram.Plain;
+            var needs = _nativeRenderer is { } native
+                ? native.Assets.GroundLayerPrograms(new(material.ListIndex, Splat: false))
+                : material.ListIndex < _tileGroundMaterials.Count ? _tileGroundMaterials[material.ListIndex]?.LayerPrograms : null;
+            TileGroundProgram program = needs is null ? TileGroundProgram.Plain : TileGroundPrograms.ForMesh(mesh.Vertices, needs);
             return LoadMeshInternal(mesh, null, tileGroundMaterial: material.ListIndex, tileGroundProgram: program);
         }
 
         /// <summary>Number of tile-ground material slots still holding a live material. For tests.</summary>
         internal int LiveTileGroundMaterialCount
         {
-            get { int n = 0; foreach (var m in _tileGroundMaterials) if (m != null) n++; return n; }
+            get
+            {
+                if (_nativeRenderer is { } native) return native.Assets.GroundCount(splat: false);
+                int n = 0; foreach (var m in _tileGroundMaterials) if (m != null) n++; return n;
+            }
         }
 
         /// <summary>The program a loaded tile-ground mesh draws with. For tests.</summary>

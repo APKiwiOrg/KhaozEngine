@@ -14,4 +14,17 @@ public sealed partial class Scene3D
 
     internal ulong NativeTextureToken(TextureHandle texture) =>
         texture.IsValid ? _nativeRenderer?.Assets.TextureToken(texture.ListIndex) ?? 0 : 0;
+
+    /// <summary>Number of texture slots with a live GPU texture.</summary>
+    internal int LiveTextureCount
+    {
+        get
+        {
+            if (_nativeRenderer is { } native) return native.Assets.LiveTextureCount;
+            int count = 0;
+            foreach (var texture in _textures)
+                if (texture is not null) count++;
+            return count;
+        }
+    }
 }

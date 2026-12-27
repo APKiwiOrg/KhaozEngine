@@ -348,17 +348,20 @@ public sealed class SkinnedPointShadowScene : IDisposable
         IGpuDevice gd = Device();
         Scene3D scene = _scene!;
         scene.UseGpuSkinning = gpuSkinning;
-        scene.Begin();
-        describe(scene);
-        scene.PrepareFrame(Width, Height);
-        using (GpuRecording.Open(gd, _commands!, "SkinnedPointShadowScene.Capture"))
-            scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
-        gd.Submit(_commands!);
-        gd.WaitForIdle();
-        RendererSelection.RequireManagedForGoldenBake(scene.LastFrameRenderer);
-        byte[] rgba = GpuReadback.ToRgba(gd, _target!, Width, Height);
-        return new Shot(rgba, scene.LastShadowPassDiagnostics, scene.ResolvedPointShadows,
-            scene.PointShadowBaseSlotForLight(lightIndex), scene.PointShadowTransientSlotForLight(lightIndex),
+        byte[] rgba = SkinnedFixturePreview.Observe(gd, scene, Width, Height, () =>
+        {
+            scene.Begin();
+            describe(scene);
+            scene.PrepareFrame(Width, Height);
+            using (GpuRecording.Open(gd, _commands!, "SkinnedPointShadowScene.Capture"))
+                scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
+            gd.Submit(_commands!);
+            gd.WaitForIdle();
+            RendererSelection.RequireManagedForGoldenBake(scene.LastFrameRenderer);
+            return GpuReadback.ToRgba(gd, _target!, Width, Height);
+        });
+        var (baseRow, transientRow) = SkinnedFixturePreview.ReadPointShadowRows(scene, lightIndex);
+        return new Shot(rgba, scene.LastShadowPassDiagnostics, scene.ResolvedPointShadows, baseRow, transientRow,
             PatchRed(rgba, scene.Camera, rigidProbe),
             PatchRed(rgba, scene.Camera, skinnedProbe),
             PatchRed(rgba, scene.Camera, litProbe),
@@ -389,7 +392,7 @@ public sealed class SkinnedPointShadowScene : IDisposable
             GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         _framebuffer = factory.CreateFramebuffer(null, _target);
         _commands = factory.CreateCommandList();
-        _scene = new Scene3D(gd, _framebuffer.Outputs);
+        _scene = new Scene3D(gd, _framebuffer.Outputs, keepNativeUploads: true);
         Setup(_scene);
         _floor = _scene.LoadMesh(MeshPrimitives.Plane(40f, 40f));
         _box = _scene.LoadMesh(MeshPrimitives.Box(1f));

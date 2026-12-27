@@ -41,7 +41,7 @@ public sealed class GoldenTileWorldTests
     public void Golden3D_TileWorld_Greybox()
     {
         TileWorldDocument doc = TileRenderTestData.GreyboxWorld();
-        byte[] rgba = TileWorldSnapshot.CapturePerspective(
+        byte[] rgba = SkinnedFixturePreview.Snapshot(PerspectiveWidth, PerspectiveHeight, trace => TileWorldSnapshot.CapturePerspective(
             doc,
             TileRenderTestData.Catalogs,
             new GreyboxMeshResolver(doc.TileSize, doc.PlaneHeight),
@@ -49,7 +49,7 @@ public sealed class GoldenTileWorldTests
             target: new Vector3(12f, 0f, -11f),
             PerspectiveWidth,
             PerspectiveHeight,
-            configureScene: FlatBackground);
+            configureScene: trace + FlatBackground));
 
         GoldenCompare.AssertOrUpdate("tileworld_greybox", rgba, PerspectiveWidth, PerspectiveHeight);
     }
@@ -61,14 +61,14 @@ public sealed class GoldenTileWorldTests
     public void Golden3D_TileWorld_TopDown()
     {
         TileWorldDocument doc = TileRenderTestData.GreyboxWorld();
-        byte[] rgba = TileWorldSnapshot.CaptureTopDown(
+        byte[] rgba = SkinnedFixturePreview.Snapshot(TopDownSize, TopDownSize, trace => TileWorldSnapshot.CaptureTopDown(
             doc,
             TileRenderTestData.Catalogs,
             new GreyboxMeshResolver(doc.TileSize, doc.PlaneHeight),
             new TileRect(0, 0, TopDownTiles, TopDownTiles),
             plane: 0,
             TopDownPxPerTile,
-            configureScene: FlatBackground);
+            configureScene: trace + FlatBackground));
 
         GoldenCompare.AssertOrUpdate("tileworld_topdown", rgba, TopDownSize, TopDownSize);
     }
@@ -93,7 +93,7 @@ public sealed class GoldenTileWorldTests
         TileWorldCatalogs catalogs = TileRenderTestData.Catalogs;
         var options = new TileWorldViewOptions { GroundMaterials = TileRenderTestData.CheckerMaterials(catalogs) };
 
-        byte[] rgba = TileWorldSnapshot.CapturePerspective(
+        byte[] rgba = SkinnedFixturePreview.Snapshot(PerspectiveWidth, PerspectiveHeight, trace => TileWorldSnapshot.CapturePerspective(
             doc,
             catalogs,
             new GreyboxMeshResolver(doc.TileSize, doc.PlaneHeight),
@@ -102,7 +102,7 @@ public sealed class GoldenTileWorldTests
             PerspectiveWidth,
             PerspectiveHeight,
             options: options,
-            configureScene: FlatBackground);
+            configureScene: trace + FlatBackground));
 
         GoldenCompare.AssertOrUpdate("tileworld_textured", rgba, PerspectiveWidth, PerspectiveHeight);
     }
@@ -124,7 +124,7 @@ public sealed class GoldenTileWorldTests
     public void Golden3D_TileWorld_River()
     {
         TileWorldDocument doc = TileRenderTestData.RiverWorld();
-        byte[] rgba = TileWorldSnapshot.CapturePerspective(
+        byte[] rgba = SkinnedFixturePreview.Snapshot(PerspectiveWidth, PerspectiveHeight, trace => TileWorldSnapshot.CapturePerspective(
             doc,
             TileRenderTestData.Catalogs,
             new GreyboxMeshResolver(doc.TileSize, doc.PlaneHeight),
@@ -132,7 +132,7 @@ public sealed class GoldenTileWorldTests
             target: RiverTarget,
             PerspectiveWidth,
             PerspectiveHeight,
-            configureScene: FlatBackground);
+            configureScene: trace + FlatBackground));
 
         GoldenCompare.AssertOrUpdate("tileworld_river", rgba, PerspectiveWidth, PerspectiveHeight);
     }

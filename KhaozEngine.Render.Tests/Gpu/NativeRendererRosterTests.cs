@@ -1,36 +1,18 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
-using KhaozEngine.Tests.MapDoc;
 using Xunit;
-using Xunit.Abstractions;
 using Feature = KhaozEngine.Render3D.NativeRendererFeature;
 
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("GraphicsBackendGlobalState")]
-public sealed class NativeRendererRosterTests(ITestOutputHelper output)
+public sealed class NativeRendererRosterTests
 {
-    static readonly Dictionary<string, NativeRendererFeature> SceneFeatures = new()
-    {
-        [nameof(GoldenSnapshotTests.Golden3D_AlphaOverlap)] = Feature.DisplayBillboards,
-        [nameof(GoldenSnapshotTests.Golden3D_Beam_DepthInterleaved)] = Feature.Beams,
-        [nameof(GoldenSnapshotTests.Golden3D_Bloom)] = Feature.DisplayBillboards,
-        [nameof(GoldenSnapshotTests.Golden3D_FilledOverlay)] = Feature.DisplayFills,
-        [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Particles,
-        [nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook)] = Feature.Particles,
-        [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
-        [nameof(GoldenSnapshotTests.Golden3D_SplatShadow)] = Feature.Splat,
-        [nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved)] = Feature.TexturedBillboards,
-    };
-
-    public static IEnumerable<object[]> UnportedScenes => SceneFeatures.Keys.Select(name => new object[] { name });
-
     [Fact]
     public void EveryGoldenSnapshot3DSceneHasANativeRow()
     {
@@ -39,101 +21,86 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 && !method.Name.StartsWith("Golden2D_", StringComparison.Ordinal))
             .Select(method => method.Name);
         Assert.Equal(golden3d.Order(StringComparer.Ordinal),
-            SceneFeatures.Keys.Concat(NativeRendererFirstFrameTests.P1Scenes)
+            NativeRendererFirstFrameTests.P1Scenes
                 .Concat(NativeRendererOutputTests.GoldenScenes)
                 .Concat(NativeRendererAtmosphereTests.SkySnapshotScenes)
                 .Concat(NativeRendererDecalTests.SnapshotScenes)
+                .Append(NativeRendererDebugEffectsTests.FillFixture)
+                .Concat(NativeRendererVertexEffectsTests.Goldens)
+                .Concat(NativeRendererParticleTests.Goldens)
+                .Append(NativeRendererTextureEffectsTests.TexturedGolden)
                 .Append(NativeRendererScreenEffectsTests.DistortionFixture)
                 .Append(NativeRendererMaterialTests.NormalFixture)
                 .Append(NativeRendererWaterTests.SnapshotFixture)
                 .Append(NativeRendererSkinTests.GoldenFixture)
+                .Append(NativeRendererGroundTests.SplatFixture)
                 .Append(NativeDirectionalShadowTests.ShadowMapFixture).Order(StringComparer.Ordinal));
     }
 
     [Trait("NativeRendererGpu", "Required")]
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
-    [MemberData(nameof(UnportedScenes))]
-    public void UnportedSceneRefusesItsFirstRecord(string name)
-    {
-        var scene = new GoldenSnapshotTests(output)
-        {
-            VerifyFirstRecord = (width, height, setup, draw, shadows) =>
-            {
-                VerifyRefusal(width, height, (fixture, _) => setup(fixture), draw, shadows, SceneFeatures[name]);
-                throw new NativeGoldenCapture.Verified();
-            },
-        };
-        Assert.Throws<NativeGoldenCapture.Verified>(() => NativeGoldenCapture.Run(scene, name, alternate: false));
-    }
-
-    [Trait("NativeRendererGpu", "Required")]
-    [Trait("GpuCandidate", "Required")]
-    [NativeRendererCandidateTheory]
-    [InlineData(Feature.Texture)]
-    [InlineData(Feature.Prop)]
-    [InlineData(Feature.ProgressiveUpload)]
-    public void AssetGapRefusesItsFirstRecord(NativeRendererFeature feature)
+    [InlineData("model")]
+    [InlineData("bounded water")]
+    [InlineData("silhouette")]
+    [InlineData("overlay")]
+    [InlineData("outline")]
+    [InlineData("skinned outline")]
+    public void AssetGapRefusesItsFirstRecord(string drawnAs)
     {
         MeshHandle mesh = default;
-        VerifyRefusal(32, 24, (scene, device) =>
+        SkinnedMeshHandle skin = default;
+        var tube = SkinnedMeshBuilder.BuildTube(.25f, 1.4f, 8, 4, 2, Axis.Y);
+        VerifyRefusal(32, 24, (scene, _) =>
         {
             scene.Post.RenderScale = RenderScale.MatchViewport;
             var box = MeshPrimitives.Box();
-            byte[] white = [255, 255, 255, 255];
-            switch (feature)
-            {
-                case Feature.Texture:
-                    mesh = scene.LoadMesh(box, scene.LoadTexture(white, 1, 1, TextureMipPolicy.AtlasGrid(1, 1)));
-                    break;
-                case Feature.Prop:
-                    var maps = new GltfMaterialMaps(new DecodedImage(white, 1, 1), null, null);
-                    mesh = Assert.Single(scene.LoadPropMeshes([new(box, maps)]));
-                    break;
-                case Feature.ProgressiveUpload:
-                    var data = new SceneUploadData(box, null, null, default);
-                    using (var upload = scene.PrepareResourceUpload(data, new NativeUploadReservation(scene.MeasureResourceUpload(data))))
-                    {
-                        upload.Advance(long.MaxValue);
-                        device.WaitForIdle();
-                        mesh = scene.ResourceMesh(upload.Publish());
-                    }
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(feature));
-            }
-        }, (scene, _) => scene.Draw(mesh, Matrix4x4.Identity), shadows: null, feature);
+            var atlas = scene.LoadTexture([255, 255, 255, 255], 1, 1, TextureMipPolicy.AtlasGrid(1, 1));
+            mesh = scene.LoadMesh(drawnAs == "bounded water" ? MeshPrimitives.Plane(2, 2) : box, atlas);
+            if (drawnAs == "bounded water")
+                scene.LoadWaterDomain(mesh, WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]));
+            skin = scene.LoadSkinnedMesh(tube, atlas);
+            scene.UnloadTexture(atlas);
+        }, (scene, _) =>
+        {
+            if (drawnAs == "model") scene.Draw(mesh, Matrix4x4.Identity);
+            else if (drawnAs == "bounded water") scene.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
+            else if (drawnAs == "silhouette") scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .1f);
+            else if (drawnAs == "overlay") scene.DrawOverlayMesh(mesh, Matrix4x4.Identity);
+            else if (drawnAs == "outline") scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
+            else scene.DrawSkinnedOutline(skin, tube.RestPose, Matrix4x4.Identity, Color.White, 2f);
+        }, shadows: null, Feature.Texture);
     }
 
     [Trait("NativeRendererGpu", "Required")]
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
     [InlineData(LightShadowMode.Dynamic)]
-    public void PointShadowsWithInteriorCutStillRefuse(LightShadowMode mode)
+    public void PointShadowsWithLitVisibilityStillRefuse(LightShadowMode mode)
     {
-        VerifyRefusal(64, 48, (scene, _) => SetInteriorCut(scene), (scene, _) => scene.AddLight(Vector3.UnitY, Color.White, 3f, 1f, new LightShadow(mode, 0)),
-            shadows: null, Feature.InteriorCut);
+        VerifyRefusal(64, 48, (scene, _) => RefusedNativeView.Request(scene), (scene, _) => scene.AddLight(Vector3.UnitY, Color.White, 3f, 1f, new LightShadow(mode, 0)),
+            shadows: null, Feature.LitVisibility);
     }
 
     [Trait("NativeRendererGpu", "Required")]
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
-    [InlineData(Feature.InteriorCut)]
-    public void ADissolveStillRefusesWithACut(NativeRendererFeature feature)
+    [InlineData(Feature.LitVisibility)]
+    public void ADissolveStillRefusesWithLitVisibility(NativeRendererFeature feature)
     {
         MeshHandle box = default;
         VerifyRefusal(64, 48, (scene, _) =>
         {
             box = scene.LoadMesh(MeshPrimitives.Box());
-            SetInteriorCut(scene);
-        }, (scene, _) => scene.Draw(new RigidInstanceDraw(box, Matrix4x4.Identity) { Dissolve = .4f, CutInsideInteriors = true }),
-            shadows: null, feature);
+            RefusedNativeView.Request(scene);
+        }, (scene, _) =>
+        {
+            scene.Draw(new RigidInstanceDraw(box, Matrix4x4.Identity) { Dissolve = .4f, CutInsideInteriors = true });
+            scene.DrawMeshSilhouette(box, Matrix4x4.Identity, Color.White, .1f, cutInsideInteriors: true);
+            scene.DrawMeshOutlineDissolved(scene.BeginMeshOutline(Color.White, 2f), box, Matrix4x4.Identity, .4f,
+                dissolveComplement: false, cutInsideInteriors: true);
+        }, shadows: null, feature);
     }
-
-    static void SetInteriorCut(Scene3D scene) => scene.InteriorCut = InteriorHeightFieldBuilder.Build([new InteriorVolume
-    {
-        Outline = [new(0, 0), new(2, 0), new(2, 2), new(0, 2)], FloorY = -1, CeilingY = 4,
-    }], new InteriorWindow(Vector2.Zero, .25f, 16), InteriorEncoding.For(-1, 4));
 
     internal static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,
         ShadowSettings? shadows, NativeRendererFeature feature, Action<Scene3D>? verifyPrepared = null)

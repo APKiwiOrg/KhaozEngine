@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gui;
 using KhaozEngine.Primitives;
@@ -47,11 +48,13 @@ namespace KhaozEngine.Game
                 }
                 throw;
             }
+            CrashReport.Note("renderer", Scene.SelectedRenderer.ToString());
             _drawWorld = OnDraw3D;
         }
 
         static GameAppOptions ValidateRendererOption(in GameAppOptions options)
         {
+            CrashReport.Note("renderer", null);
             if (options.Renderer is { } renderer && !Enum.IsDefined(renderer))
                 throw new ArgumentOutOfRangeException(nameof(GameAppOptions.Renderer), renderer,
                     "Choose the managed or native renderer.");
@@ -62,6 +65,10 @@ namespace KhaozEngine.Game
         protected Render3DSurface Surface3D => _surface3D;
         /// <summary>The 3D scene (<see cref="Surface3D"/>.Scene).</summary>
         protected Scene3D Scene => _surface3D.Scene;
+
+        /// <summary>Create a preview on the window's device that uses this app's scene renderer.</summary>
+        protected Render3DPreview CreatePreview(int width, int height, ShadowSettings? shadows = null)
+            => new(Window, width, height, shadows, Scene.SelectedRenderer);
 
         /// <summary>Submit 3D instances. The scene has joined the window frame's submission when this runs. Runs in
         /// the frame's PRE-RECORD phase (after <c>OnUpdate</c>, before the frame's command list opens), so it sees this
@@ -132,8 +139,6 @@ namespace KhaozEngine.Game
         {
             DiagnosticsHud? hud = Diagnostics;
             _surface3D.Render(frame);
-            if (_surface3D.Scene.LastFrameRenderer == RendererKind.Native)
-                frame.Commands.SetFramebuffer(Window.GpuDevice.SwapchainFramebuffer!);
 
             if (_surface3D.Scene.EnableTiming && hud?.PassTimings is { } pt)
             {

@@ -45,6 +45,19 @@ public sealed class UnderwaterSunlightScenes : IDisposable
     internal UnderwaterSunlightScenes(int cascadeCount) => _cascadeCount = cascadeCount;
     internal Matrix4x4[] CascadeMatrices => _scene!.CascadeFitAbsoluteForTests.ToArray();
 
+    /// <summary>Puts a case per frame number on a scene that its caller records.</summary>
+    internal static Action<int> Arrange(Scene3D scene, Func<int, UnderwaterSunlightCase> settings)
+    {
+        scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
+        var parts = new UnderwaterSunlightScenes { _plane = scene.LoadMesh(MeshPrimitives.Plane()), _box = scene.LoadMesh(MeshPrimitives.Box()) };
+        Configure(scene, settings(0), Camera(settings(0)));
+        return frame =>
+        {
+            Configure(scene, settings(frame), Camera(settings(frame)));
+            parts.Draw(scene, settings(frame));
+        };
+    }
+
     internal float[] ReadOpaqueHdrColor()
     {
         IGpuTexture texture = _scene!.TemporalPostTargetsForTests!.OpaqueColor;
@@ -295,7 +308,7 @@ public sealed class UnderwaterSunlightScenes : IDisposable
         _target = device.Factory.CreateFramebuffer(null, _color);
         _commands = device.Factory.CreateCommandList();
         _scene = new Scene3D(device, _target.Outputs,
-            new ShadowSettings { ShadowCascadeCount = _cascadeCount, ShadowMapResolution = 2048 }, requestLitVisibility: true);
+            new ShadowSettings { ShadowCascadeCount = _cascadeCount, ShadowMapResolution = 2048 }, requestLitVisibility: true, renderer: RendererKind.Managed);
         // Keep the temporal sunlight captures on the display-grid history.
         _scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
         _plane = _scene.LoadMesh(MeshPrimitives.Plane());

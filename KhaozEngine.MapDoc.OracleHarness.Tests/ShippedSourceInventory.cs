@@ -63,7 +63,7 @@ internal sealed record ShippedSourceInventory(IReadOnlyList<InventoryRegion> Reg
             foreach (TileRegion region in regions)
             {
                 // Authored means stored entries, including explicit zero overrides, not only nonzero heights.
-                if (plane > 0 && region.Planes[plane].Heights is { } heights) authored += heights.LongLength;
+                if (plane > 0 && region.Planes[plane].Heights is { } heights) authored += heights.Length;
                 for (int z = 0; z < TileRegion.Size; z++)
                     for (int x = 0; x < TileRegion.Size; x++)
                     {

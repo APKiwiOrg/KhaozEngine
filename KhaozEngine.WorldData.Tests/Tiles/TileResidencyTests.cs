@@ -75,7 +75,7 @@ public sealed class TileResidencyTests
         var doc = source.Document;
         var journal = doc.StartTileTracking();
         Assert.Same(journal, doc.StartTileTracking());
-        using var mirror = publish ? doc.NativeMirror : null;
+        using var mirror = publish ? doc.StartNativeMirror() : null;
         if (publish)
         {
             using var initial = TileNativeMirror.Read(doc, null, TileReadScope.Full);
@@ -508,12 +508,12 @@ public sealed class TileResidencyTests
         var doc = source.Document;
         var body = source.EnsureLoaded(A)!;
         var other = doc.GetOrCreateRegion(new(2, 0));
-        other.Planes[0].Heights = new short[TileRegion.TileCount];
+        other.Planes[0].Heights = new(TileRegion.TileCount);
         other.Planes[0].Heights![0] = 7;
         TileWorldFile.Save(doc, files.Directory);
         var journal = doc.StartTileTracking();
         Assert.True(journal.RetainedForTests.Observations > 0);
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         using var first = TileNativeMirror.Read(doc, null, TileReadScope.Full);
         Assert.True(first.SharesBaselineForTests(journal));
         Assert.Equal((0, 0), journal.RetainedForTests);

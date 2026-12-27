@@ -112,6 +112,11 @@ CHECK_OFFSET(khaoz_tiles_region_counts, hash_written, 32);
 CHECK_OFFSET(khaoz_tiles_region_counts, hash_required, 36);
 CHECK_OFFSET(khaoz_tiles_region_counts, canonical_valid, 40);
 CHECK_OFFSET(khaoz_tiles_region_counts, verified_original, 44);
+CHECK_LAYOUT(khaoz_tiles_file_info, 48, 8);
+CHECK_OFFSET(khaoz_tiles_file_info, lineage, 0);
+CHECK_OFFSET(khaoz_tiles_file_info, written, 8);
+CHECK_OFFSET(khaoz_tiles_file_info, required, 12);
+CHECK_OFFSET(khaoz_tiles_file_info, sha256, 16);
 
 _Static_assert(KHAOZ_TILES_ORIGINAL == 0 && KHAOZ_TILES_MIGRATED_ORIGINAL == 1, "manifest tags");
 _Static_assert(KHAOZ_TILES_DUPLICATE_ROOT == 1 && KHAOZ_TILES_UNICODE_DECODE == 3 && KHAOZ_TILES_ARGUMENT_NULL == 4 &&
@@ -122,7 +127,16 @@ CHECK_OFFSET(khaoz_tiles_read_context, byte_size, 0);
 CHECK_OFFSET(khaoz_tiles_read_context, abi_version, 4);
 CHECK_OFFSET(khaoz_tiles_read_context, expected_lineage, 8);
 CHECK_OFFSET(khaoz_tiles_read_context, expected_binding, 16);
-CHECK_LAYOUT(khaoz_tiles_patch_region, 40, 8);
+CHECK_LAYOUT(khaoz_tiles_shared_plane, 56, 8);
+CHECK_OFFSET(khaoz_tiles_shared_plane, layers, 0);
+CHECK_OFFSET(khaoz_tiles_shared_plane, coverage, 48);
+CHECK_OFFSET(khaoz_tiles_shared_plane, presence, 49);
+CHECK_OFFSET(khaoz_tiles_shared_plane, reserved, 50);
+CHECK_LAYOUT(khaoz_tiles_layer_counts, 24, 8);
+CHECK_OFFSET(khaoz_tiles_layer_counts, buffers, 0);
+CHECK_OFFSET(khaoz_tiles_layer_counts, bytes, 8);
+CHECK_OFFSET(khaoz_tiles_layer_counts, holders, 16);
+CHECK_LAYOUT(khaoz_tiles_patch_region, 56, 8);
 CHECK_OFFSET(khaoz_tiles_patch_region, rx, 0);
 CHECK_OFFSET(khaoz_tiles_patch_region, rz, 4);
 CHECK_OFFSET(khaoz_tiles_patch_region, rows, 8);
@@ -134,6 +148,9 @@ CHECK_OFFSET(khaoz_tiles_patch_region, action, 36);
 CHECK_OFFSET(khaoz_tiles_patch_region, source_action, 37);
 CHECK_OFFSET(khaoz_tiles_patch_region, cause, 38);
 CHECK_OFFSET(khaoz_tiles_patch_region, reserved, 39);
+CHECK_OFFSET(khaoz_tiles_patch_region, planes, 40);
+CHECK_OFFSET(khaoz_tiles_patch_region, plane_count, 48);
+CHECK_OFFSET(khaoz_tiles_patch_region, reserved2, 52);
 CHECK_LAYOUT(khaoz_tiles_patch_desc, 80, 8);
 CHECK_OFFSET(khaoz_tiles_patch_desc, byte_size, 0);
 CHECK_OFFSET(khaoz_tiles_patch_desc, abi_version, 4);
@@ -716,9 +733,9 @@ _Static_assert(KHAOZ_TILES_WRONG_FAMILY == 1 && KHAOZ_TILES_WRONG_LINEAGE == 2 &
                    KHAOZ_TILES_CATALOG_ORDINAL == 10 && KHAOZ_TILES_CATALOG_INCOMPLETE == 11 &&
                    KHAOZ_TILES_CANONICAL_MISMATCH == 12 && KHAOZ_TILES_HASH_CASE_MISMATCH == 13,
                "admission reason tags");
-_Static_assert(KHAOZ_TILES_KEEP == 0 && KHAOZ_TILES_REMOVE == 1 && KHAOZ_TILES_UPSERT == 2 &&
-                   KHAOZ_TILES_TRUSTED_LIVE == 2 && KHAOZ_TILES_NONE == 0 && KHAOZ_TILES_BUILDING == 1 &&
-                   KHAOZ_TILES_COMPLETE == 2,
+_Static_assert(KHAOZ_TILES_KEEP == 0 && KHAOZ_TILES_REMOVE == 1 && KHAOZ_TILES_UPSERT == 2 && KHAOZ_TILES_RETAIN == 3 &&
+                   KHAOZ_TILES_TRUSTED_LIVE == 2 && KHAOZ_TILES_SHARED_LIVE == 3 && KHAOZ_TILES_NONE == 0 &&
+                   KHAOZ_TILES_BUILDING == 1 && KHAOZ_TILES_COMPLETE == 2,
                "publication tags");
 _Static_assert(KHAOZ_TILES_OUTCOME_NONE == 0 && KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE == 1 &&
                    KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE == 2 && KHAOZ_TILES_OUTCOME_NULL_REFERENCE == 3 &&
@@ -741,8 +758,13 @@ _Static_assert(KHAOZ_TILES_OUTCOME_HAS_KEY == 1 && KHAOZ_TILES_OUTCOME_HAS_PLANE
                "outcome presence bits");
 _Static_assert(KHAOZ_TILES_COLLIDER_OBJECT == 3 && KHAOZ_TILES_COLLIDER_WALK_SURFACE == 4, "collider kinds");
 _Static_assert(KHAOZ_TILES_FAMILY_WORLD == 1 && KHAOZ_TILES_FAMILY_FOLIAGE == 2 && KHAOZ_TILES_FAMILY_CLEARANCE == 3 &&
-                   KHAOZ_TILES_FAMILY_ADMISSION == 4 && KHAOZ_TILES_FAMILY_INPUT_CONTRACT == 5,
+                   KHAOZ_TILES_FAMILY_ADMISSION == 4 && KHAOZ_TILES_FAMILY_INPUT_CONTRACT == 5 &&
+                   KHAOZ_TILES_FAMILY_WRITE == 6,
                "refusal family tags");
+_Static_assert(KHAOZ_TILES_WRITE_NUMBER_NOT_FINITE == 1 && KHAOZ_TILES_WRITE_MARKER_NAME_MISSING == 2 &&
+                   KHAOZ_TILES_WRITE_REGION_HASH_MISSING == 3 && KHAOZ_TILES_WRITE_SLOT_EMPTY == 4 &&
+                   KHAOZ_TILES_WRITE_REGION_PAST_LAST_TILE == 5 && KHAOZ_TILES_WRITE_PREFAB_PLANES_MISSING == 6,
+               "write reason tags");
 _Static_assert(KHAOZ_TILES_HAS_REGION == 1 && KHAOZ_TILES_HAS_PLANE == 2 && KHAOZ_TILES_HAS_OBJECT_ID == 4,
                "scalar presence bits");
 _Static_assert(KHAOZ_TILES_REASON_REGION_MISSING == 0 &&

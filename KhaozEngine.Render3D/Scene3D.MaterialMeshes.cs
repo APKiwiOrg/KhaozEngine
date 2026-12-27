@@ -67,7 +67,7 @@ namespace KhaozEngine.Render3D
         {
             IGpuResourceSet? material = null;
             IGpuResourceSet? outlineMaterial = null;
-            if (texture.IsValid)
+            if (_nativeRenderer is null && texture.IsValid)
             {
                 material = _model.CreateMaterialSet(_textures[texture.ListIndex]!);
                 try
@@ -89,12 +89,11 @@ namespace KhaozEngine.Render3D
         /// MeshAssembler output); primitives have none and are lit by their geometric normal. The mesh borrows the
         /// textures: the caller keeps owning them.</summary>
         public MeshHandle LoadMesh(GltfMesh mesh, SurfaceMaps maps)
-            => LoadMesh(mesh, maps, null, ownedTextures: null, nativeGap: NativeResourceGap.None);
+            => LoadMesh(mesh, maps, null, ownedTextures: null);
 
         // ownedTextures are references this mesh takes over from the residency, released when it unloads. Null
         // borrows, which is every caller-facing SurfaceMaps overload.
-        MeshHandle LoadMesh(GltfMesh mesh, SurfaceMaps maps, Vector3[]? outlineNormals, TextureHandle[]? ownedTextures,
-            NativeResourceGap nativeGap)
+        MeshHandle LoadMesh(GltfMesh mesh, SurfaceMaps maps, Vector3[]? outlineNormals, TextureHandle[]? ownedTextures)
         {
             IGpuTexture? a = TextureOrNull(maps.Albedo);
             IGpuTexture? n = TextureOrNull(maps.Normal);
@@ -120,7 +119,7 @@ namespace KhaozEngine.Render3D
             try
             {
                 handle = LoadMeshInternal(mesh, material, outlineMaterial, alphaCutoff: maps.AlphaCutoff,
-                    outlineNormals: outlineNormals, cutoutAlbedo: a, nativeMaps: maps, nativeGap: nativeGap);
+                    outlineNormals: outlineNormals, cutoutAlbedo: a, nativeMaps: maps);
             }
             catch
             {
@@ -159,15 +158,19 @@ namespace KhaozEngine.Render3D
         /// regions must not average into each other.</param>
         public TextureHandle LoadTexture(byte[] rgba, int width, int height, TextureMipPolicy policy = default)
         {
-            // Create, upload and mip in one place that also owns the failure path: the mid-frame refusal throws
-            // after the texture exists and before the scene has taken it, so TextureUploads frees it rather than
-            // leaking one per attempt (#424).
-            _textures.Add(TextureUploads.CreateMipped(
-                _gd, rgba, (uint)width, (uint)height, policy.LevelsFor(width, height), "Scene3D.LoadTexture"));
-            var handle = new TextureHandle(_textures.Count - 1);
-            try { _nativeRenderer?.Assets.LoadTexture(handle.ListIndex, rgba, width, height, policy); }
-            catch { RetireTexture(handle); throw; }
-            return handle;
+            const string owner = "Scene3D.LoadTexture";
+            uint levels = policy.LevelsFor(width, height);
+            if (levels > 1) RefuseNestedUpload(owner);
+            int slot = _textures.Count;
+            _textures.EnsureCapacity(slot + 1);
+            if (_nativeRenderer is { } native)
+            {
+                native.Assets.LoadTexture(slot, rgba, width, height, levels);
+                _textures.Add(null);
+            }
+            else
+                _textures.Add(TextureUploads.CreateMipped(_gd, rgba, (uint)width, (uint)height, levels, owner));
+            return new TextureHandle(slot);
         }
 
         /// <summary>Opt-in convenience: upload a mesh and bind a glTF material's auto-read
@@ -175,7 +178,7 @@ namespace KhaozEngine.Render3D
         /// the mesh owns the map references: <see cref="UnloadMesh"/> releases them, and an image another mesh also
         /// uses stays resident for it. Absent maps fall back to the renderer defaults; an all-absent
         /// <paramref name="maps"/> with no emissive colour loads the mesh untextured.</summary>
-        public MeshHandle LoadMesh(GltfMesh mesh, GltfMaterialMaps maps) => LoadOwnedMesh(mesh, maps, null, NativeResourceGap.None);
+        public MeshHandle LoadMesh(GltfMesh mesh, GltfMaterialMaps maps) => LoadOwnedMesh(mesh, maps, null);
 
         /// <summary>Opt-in convenience: upload a skinned mesh and bind a glTF material's auto-read
         /// <see cref="GltfMaterialMaps"/> in one call, like <c>LoadSkinnedMesh(mesh, LoadSurfaceMaps(maps))</c>
@@ -195,12 +198,12 @@ namespace KhaozEngine.Render3D
             }
         }
 
-        MeshHandle LoadOwnedMesh(GltfMesh mesh, GltfMaterialMaps maps, Vector3[]? outlineNormals, NativeResourceGap nativeGap)
+        MeshHandle LoadOwnedMesh(GltfMesh mesh, GltfMaterialMaps maps, Vector3[]? outlineNormals)
         {
             SurfaceMaps surface = LoadSurfaceMaps(maps);
             try
             {
-                return LoadMesh(mesh, surface, outlineNormals, OwnedTextures(surface), nativeGap);
+                return LoadMesh(mesh, surface, outlineNormals, OwnedTextures(surface));
             }
             catch
             {
@@ -256,7 +259,7 @@ namespace KhaozEngine.Render3D
             try
             {
                 for (; loaded < parts.Count; loaded++)
-                    handles[loaded] = LoadOwnedMesh(parts[loaded].Mesh, parts[loaded].Maps, outlineNormals[loaded], NativeResourceGap.Prop);
+                    handles[loaded] = LoadOwnedMesh(parts[loaded].Mesh, parts[loaded].Maps, outlineNormals[loaded]);
                 return handles;
             }
             catch
@@ -282,12 +285,12 @@ namespace KhaozEngine.Render3D
             foreach (MeshHandle part in prop.Parts) Draw(new RigidInstanceDraw(part, world) { Tint = tint });
         }
 
-        IGpuTexture? TextureOrNull(TextureHandle handle) => handle.IsValid ? _textures[handle.ListIndex] : null;
+        IGpuTexture? TextureOrNull(TextureHandle handle) => _nativeRenderer is null && handle.IsValid ? _textures[handle.ListIndex] : null;
 
         // A material with no emissive colour binds the renderer's shared zero block, so only a glowing material pays
         // for a buffer of its own.
         IGpuBuffer? CreateEmissiveParams(Vector3 emissive) =>
-            emissive == Vector3.Zero ? null : _model.CreateMaterialParams(emissive);
+            _nativeRenderer is not null || emissive == Vector3.Zero ? null : _model.CreateMaterialParams(emissive);
 
         // The references a bundle acquired, one per valid slot, which a mesh takes over to release on unload.
         static TextureHandle[] OwnedTextures(in SurfaceMaps maps)

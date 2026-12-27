@@ -160,7 +160,8 @@ Each `TileRegion` holds `TilePlaneData[PlaneCount]`, and each plane holds:
   program), `NoDraw` (skip the ground quad but keep the tile walkable, for a plane whose floor is an
   object). Bits 4-7 free.
 
-Layers null out when entirely default so an empty region file is small.
+Layers null out when entirely default so an empty region file is small. In memory each one is a `TileLayer<T>` over native
+memory, see the [TileWorld README](../../KhaozEngine.TileWorld/README.md#layers).
 
 ### 5.3 Per region, sparse
 

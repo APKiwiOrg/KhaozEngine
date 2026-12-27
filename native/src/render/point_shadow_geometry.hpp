@@ -4,6 +4,7 @@
 #include "point_light_images.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace khaoz::render {
@@ -36,6 +37,7 @@ struct point_shadow_request {
     int transient_row{-1};
     uint64_t signature{};
     bool touches_moving{};
+    bool touches_skinned{};
 
     [[nodiscard]] bool is_static() const noexcept {
         return source->light.shadow_mode == KHAOZ_RENDER_POINT_SHADOW_STATIC;
@@ -57,6 +59,7 @@ struct point_face_cell {
 };
 
 using point_face_image = std::array<float, 64>;
+inline constexpr std::size_t point_face_interior_offset = 144 / sizeof(float);
 point_face_image pack_point_shadow_face(const point_shadow_shape& shape, point_face_cell cell, frame_vec3 origin,
                                         float projection_scale, bool fused) noexcept;
 

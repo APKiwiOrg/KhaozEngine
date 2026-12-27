@@ -298,6 +298,10 @@ not held to that value. They compare two code paths that legitimately differ by 
 The [renderer performance reference](RENDERER-PERFORMANCE.md) owns offline decoding, statistics,
 compatibility, reference gaps and compact summaries. Native admission and execution remain here.
 
+Ordinary filtered benches set `KE_RENDERER=managed`, and the renderer performance workload names the managed
+renderer in code, so a change of the engine default does not change what either measures. An ordinary bench
+writes the value it set as the first line of `bench-output.log`.
+
 `gpu-hosted-bench.yml` has a separate renderer mode. Ordinary filtered benches and the existing
 coverage mode retain their jobs, device checks and artifact layout. Renderer mode accepts only
 `renderer-perf-unit`, `renderer-perf-manifest-sha256` and `renderer-perf-workload-sha`, with one named
@@ -676,12 +680,13 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   its peak.
 - **Goldens.** The committed grids come from lavapipe, and another GPU may differ from them without a fault. So the
   managed backend records its pictures on the T4 first, into the evidence folder, and the C++ backend has to match
-  those within the usual 0.01. `GoldenSnapshotShaderTraceTests` draws one of these scenes again and
-  has to match the same picture. A red golden is a difference between the backends on one GPU. A fault of the renderer
-  cancels out there, because both backends draw it. So the verdict also lists how far both lie from the committed
-  grids. It marks a scene as `LOOK` that lies far outside the rest or more than 0.06 away, because a fault in many
-  scenes shifts the rest along. The visible line has the number of scenes beyond 0.01 and the largest distance. None of
-  this fails the run. Both sets of pictures are in the evidence. The run never writes a committed golden.
+  those within the usual 0.01, and both draw with the managed renderer. `GoldenSnapshotShaderTraceTests` draws one of
+  these scenes again and has to match the same picture. A red golden is a difference between the backends on one GPU.
+  A fault of the renderer cancels out there, because both backends draw it. So the verdict also lists how far both lie
+  from the committed grids. It marks a scene as `LOOK` that lies far outside the rest or more than 0.06 away, because
+  a fault in many scenes shifts the rest along. The visible line has the number of scenes beyond 0.01 and the largest
+  distance. None of this fails the run. Both sets of pictures are in the evidence. The run never writes a committed
+  golden.
 - **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too. A native
   case has no managed twin, so a red one is always a finding.
 - **Issue 2270.** The verdict names the result of `ShadowParity_FlagOnVsOff` by itself. Only the C++ providers show
@@ -743,14 +748,55 @@ selected. PRs instantiate only the matrix on the stock providers, which contribu
 
 ### Native 3D renderer checks
 
+The engine selects the app's renderer option first, then the case-insensitive `KE_RENDERER=managed|native`,
+then its default, currently `Managed`. An invalid environment value is ignored and reported once. An
+explicit `Native` request on a device without a native GPU token is a typed refusal. A future Native
+default would choose Managed on such devices. Golden bakes explicitly select Managed.
+
 The workflow's `renderer` input defaults to `managed`, which runs the existing matrix selection.
-`native` runs the focused renderer tests on the selected C++ Vulkan (lavapipe) and C++ Metal legs.
-`both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
-`renderTestFilter` still apply to the managed suite selection. The native renderer jobs use the
+`native` runs the focused renderer tests on the selected Metal, Linux Vulkan and Windows Vulkan legs, all on the
+C++ providers. `both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
+`renderTestFilter` still apply to the managed suite selection.
+
+Metal runs those tests in one job. Each Vulkan leg runs them as eight jobs, `vulkan-1` to `vulkan-8`, the parts
+that `NATIVE_RENDERER_PARTS` in `scripts/gpu-test-shards.py` defines, with the rows no part names in `vulkan-7`.
+Unsharded, the Windows entry would pass the job's 330 minute limit. Its lavapipe runs the render rows about three
+times slower than the one on Linux, and `strict` adds about a third on Windows
+([measured on the driver check](#windows-vulkan-leg)). The longest part took 57 minutes of test time there in its first
+run. Each part checks its own share of the leg's roster.
+On Metal and on both Vulkan legs a case that ran without an entry in the roster fails too, so a new test needs its
+entry in `native/scripts/check-required-tests.py`.
+The `<os> / vulkan-native-native-renderer / receipt` job then checks the eight TRX files together, so a required
+case in no part, in two parts or behind a missing artifact fails. The rosters are `vulkan-native-renderer` and
+`windows-vulkan-native-renderer`, which hold the same cases. A case that Windows cannot run is subtracted from the
+Windows roster by name, with its reason.
+
+Both Vulkan entries run under `strict` validation, which the planner sets, because their rosters assert an armed
+layer on every C++ Vulkan device. A validation error latches in the device and fails the rows that assert none. No
+log scan covers the `strict` tier on either system.
+
+The Linux entry runs the candidate library of the `vulkan-stage` job. The Windows entry takes what the
+[Windows Vulkan leg](#windows-vulkan-leg) takes: the verified `win-x64` library of a Product CI run, the pinned
+lavapipe and the device pin. It also installs the Vulkan SDK that
+`native/probes/window-system/setup-windows.ps1` pins and registers its validation layer in the 64-bit registry,
+because an elevated loader ignores `VK_LAYER_PATH`. A missing layer ends the job before the suite. Where no Product CI run has the committed native
+tree yet, dispatch Product CI on the branch and wait for it first. A failing part uploads
+`native-renderer-tests-<leg>-<part>` with its TRX and console log, `golden-evidence-*` with the managed, native and
+difference images, and `crash-sequence-*` when the test host died.
+
+A Windows part's artifact also has `windows-vulkan-provider.json`: the SHA-256 of the staged library and of the
+driver, the pinned driver version and compiler, and the device names its test hosts printed. A passing suite still
+fails the part when the library beside the test host is not the staged one or a device is not from the pinned
+compiler.
+
+The native renderer jobs use the
 C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
 contracts. Each candidate job requires passing results for the first native frames, their golden
 checks and paired cases, the refusal roster, packed-image parity, shader bundle registration and
-backend-specific frame contracts. The output-route cases compare LDR, HDR MSAA, supersampling and
+backend-specific frame contracts. Effects cases compare packet digests, overlay slot payloads,
+textured billboard runs and pixels. They cover 4x MSAA, temporal motion, a far render origin and
+six frames that combine the effects. The texture lifetime checks include unloading a billboard texture
+between preparation and recording and while the pass is idle. The output-route cases compare LDR, HDR MSAA, supersampling and
 mip-filtered downscale. The directional cases compare shadow diagnostics and upload bytes, and
 one paired scene exercises directional shadows with 4x MSAA. Material cases cover the normal and
 roughness gradient, grazing LDR anisotropy, shared texture lifetime, emissive defaults and
@@ -767,15 +813,29 @@ render origins, and queues of blobs and decals that grow, shrink and empty in HD
 atmosphere fog and MotionVectors frames. Each frame compares the frame blocks and instance bytes
 with the managed uploads. Two more pairs draw other blobs and decals in a second view of another
 size in the same open command list.
+A deterministic pairwise theory compares antialiasing, HDR, occlusion, temporal history detail, render scale,
+directional shadow mode and detail, background, indirect light, point shadows, bloom and debug views at 72 by 48.
+Each row compares two frames against Managed on the same backend. Billboards, beams, trails, overlay meshes
+and particles have pairs of their own outside this matrix. Particle pairs check the instance and uniform
+uploads and the atlas-pair runs on every frame. The direct fixtures also exercise particles in temporal debug
+views and at a far render origin. A frame is still refused for lit visibility and for a live mesh or skin
+whose material maps name a texture the scene does not hold.
+`NativeRendererCombinedSceneTests` draws every effect over water in fog on each output, and a village that
+mixes ground, foliage, water, an interior cut, highlights and effects while its camera moves, its render size
+changes and a view is dropped. It compares the village's ocean maps only at the frames for which the managed
+clock runs the sea at the frame's own time.
+A tile-world row loads a saved world, edits a corner, and draws ground, water and foliage natively.
+`TileWorldDocument.TileTracking` stays null. Drawing through `TileWorldView` uses the document data
+without starting a native tile read or its edit journal.
 The water cases compare the three water plane goldens and one scene of two looks, overlapping planes and
 a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
 4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,
 only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
-eight frames across the presets and both history details, and two combined pairs put the water over lit, shadowed
-and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
-prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Seven
-more refuse each water part the native renderer does not draw before any pass is recorded, two refuse water
-queued after the frame is prepared, and two refuse an invalid look at the preparation on each renderer.
+eight frames across the presets and both history details, and two combined pairs put a skin and the water over lit,
+shadowed and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
+prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Two
+more refuse water queued after the frame is prepared, and two refuse an invalid look at the preparation on each
+renderer.
 The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water,
 because equal draws with steep crests did not always give equal pixels on an Apple M2 Max. With a steep swell
 managed differed from managed by up to 53/255 on Metal and 8/255 on MoltenVK, at one crest
@@ -790,6 +850,74 @@ of planes, draw no water, switch to the focused grid and back, and turn one plan
 the clipmap vertices and indices with the managed uploads and the number of grids built with the managed count.
 Two rows prepare or refuse another view before every frame and check that it builds nothing, and two run the
 swell facet and whitecap checks of the managed renderer on native pixels.
+The column light cases draw clear and murky water beside a plane without column light, over a shallow shelf with
+decals and a deep bed. One caster crosses the waterline, one throws its shadow on open water and one lies below the
+surface. They run in HDR with bloom and ambient occlusion, LDR, 4x MSAA in both, supersampling, an orthographic
+view, 300 km from the origin, atmosphere fog, a temporal frame with default settings and a combined frame with MSAA,
+fog, a light and a skin that stands in the water. The frames also hide the lit plane, drop the opt-in, draw no
+water, turn the shadow map off, put the sun below the horizon, switch to the focused grid and replace the shadow
+atlas. Each compares the plane slots with their noise phase, `WaterColumnLightDiagnostics` and the pixels. Two more
+rows opt in and out, change the internal size and the sample count, and drop or refuse another view before each
+frame. Their bodies reach below the bed, so the bed is dimmed as well.
+The water volume cases put a ramp, a wall, a skin, blocks below, across and above the surface and a dry space under
+a shelf into bodies with underwater sunlight, with column light, with a bound field, side by side and one above
+another. The frames add 40 point lights, turn the shadow map off, set its strength to zero, and widen the shadow
+edge to its limit. They run in HDR with bloom, LDR, HDR 4x MSAA, a temporal frame, an orthographic view, 300 km from the
+origin and in the combined frame above. Two more rows go through frames with bodies, with lights, with both and
+with neither, with a camera whose lights cannot be assigned and one without a grid, and drop or refuse another view
+before each. The skin changes its skinning arm on every frame. Three rows draw the fixtures of the managed underwater sunlight and column tests. They hold the dimmed
+light on the bed, a bed 5 cm deep, an eye 1 mm above the water and, with an infinite shore fade, a frame that equals the
+copied bed. One row bounds the noise of the resolved column over 16 frames. Each frame compares `WaterVolumeClusters` and
+the uploaded cluster image before its pixels. Five rows compare that image alone, word for word with the managed
+builder, for the record sets of its unit tests and for 400 random cameras.
+The caustic cases compare the uniform slots, the patch instances, the window and the records of each frame, then both
+atlases texel for texel and only then the pixels. Seven routes draw the ground of the column cases with a ramp, a wall
+and a skin under one body, under several with looks of their own, one above another, outside the window and without
+strength, and under five that overlap, of which one gets no layer. Their frames add 40 point lights, turn the shadow
+map off, put the sun below the horizon and leave the water out, and the skin changes its skinning arm on every one.
+One row draws the scenes of the managed caustic tests,
+with a flat surface, a body cut in two, a bank, a river that shares a layer of a larger atlas, a far origin, a moved
+render origin, a caster, column light, MSAA and the sun from 1 to 89 degrees. Another follows moving bands through 24
+resolved frames, and one moves an orthographic and a perspective camera until the edge of the window shows. Two rows
+take the atlases from none to four layers and back to one body, with meshes loaded and a shadow layout changed on the
+way, and drop or refuse another view before each frame. Once that view needs more layers than native has, so managed
+alone holds the larger atlas for a frame. Two rows compare the plan alone, word for word with the managed one, for the
+arrangements of its unit tests and for 600 random cameras.
+The field cases lay a sea and a pond over the same ground, each with a bilinear field, a triangle field or none, beside
+a plane that never has one. Their frames bind two fields at once and one field to two planes, on the clipmap and the
+focused grid, with and without column light and a bathymetry. They run in HDR with bloom, LDR, HDR 4x MSAA, a temporal
+frame, an orthographic view, 300 km from the origin and in the combined frame above. Two more rows load a field into the
+slot of the one the last frame reads, edit a bathymetry, replace it with one of the same and of another size and switch
+it off and on, and drop or refuse another view before each frame. All compare `WaterOpticsStats`, the plane slots and
+the texels of every field. Procedural waves read no bathymetry, so its slot values and texels are its only proof here.
+The bounded water cases draw three surfaces of two meshes over the ground of the column cases and a floor that fills the
+view: a triangular domain that cuts its mesh, drawn twice with other transforms, and a mirrored star of five triangles
+whose mesh lies above its own origin. One swell carries vertices over the edge of its domain, one look is shared with a plane and one lights the
+column. The frames put them beside planes of every route, beside one plane behind the camera and alone, and draw no
+water. They run in HDR with bloom, LDR, HDR 4x MSAA, a temporal frame, 300 km out on integer anchors under a moving
+render origin, and in the combined frame above. Each compares the slots and the transforms before its pixels. Three
+more rows go through frames with more surfaces than the buffers held, with none and with a mesh loaded into the place
+of an unloaded one, and drop, refuse or repeat another view before each. Two rows unload the mesh of a surface before
+the draw, the preparation and the record, and two offer domains to meshes that cannot take them, on each renderer.
+The ocean cases draw a sea of small waves over the ground of the column cases, half of the frames beside a procedural
+lake that throws caustics. Four of their frames add a bounded surface, as a lake in the sea, as a sea of its own beside
+the plane and as the only ocean of the view. They compare the uploaded spectrum with the one the managed baker writes, then the plane
+slots, then every level of both maps of each cascade half float for half float and the foam behind them, and only then
+the pixels. Seven routes take the sea through both grids, rotated cascades with an onshore focus and a warped domain,
+column light, a bathymetry and an optics field on the lake. Eight rows run 32, 64, 128 and 256 points with one to three
+cascades over deep and shallow water and check that foam builds up and that the levels of the clipmap start without any.
+Their time steps are 1/64 s, where the managed renderer predicts the wave time of the next frame exactly. Two rows take a short
+step, a long one, none, one back and one of a minute. There each frame equals the first frame of a fresh managed scene,
+and its maps match the direct sum of the managed kernel tests for the frame's own time. Two rows add a bathymetry
+to a standing sea, let the surf break, edit, replace, resize and remove the field, and count the pixels each step changes.
+Three more change the sea and change it back, change its points, cascades and grid, switch it off and on, turn it
+out of view and jump a minute ahead and half of one back, which grows the foam by its longest step and by none. They
+drop or refuse another view before each frame or draw a second one. The managed scene of these rows does
+not see that view, because it would count it as a step of the foam. Three rows let the camera
+set another shore, none, or another wind while its view is captured. The ocean fixtures of the managed suite run on
+each renderer, except those that read managed bindings or run the managed producer alone.
+Three rows run the triangle field fixture of the managed renderer on native pixels, and two refuse a field that is
+unloaded before the draw, the preparation or the record on each renderer.
 The ambient occlusion cases compare a contact scene in perspective and orthographic views, a scene with
 directional shadows, atmosphere fog and directional irradiance, blobs with ground decals, a projection
 without an inverse, and odd internal sizes through resizes. Each frame compares the uniform bytes,
@@ -824,13 +952,148 @@ received cascades, a far render origin, a second view in one frame and most of t
 Each row runs with GPU and with CPU skinning.
 The second frame of the LDR row draws only the dissolving pair, so one skinned program records without the other.
 Two more rows change the arm on every frame and between two views of one frame. The CPU rows also compare the
-deformed vertices and the instances with the managed uploads, byte for byte. Nine more pairs put a frame between
-two drawn ones that is dropped or refused, for a caster in a cascade or under a point light, temporal
-anti-aliasing or a bone index that cannot pose. The fixture pairs run the managed skinning tests on each renderer
-and compare every capture, and the skinned map golden also holds on native with CPU skinning.
-The skinned frame rows check what native prepares for skins it does not draw yet. Every skin in them casts into a
-shadow map or writes motion. They compare the packet digest, the drawn and culled counts and the header slots with
-managed, expect the `Skinning` refusal with nothing recorded, and compare the next frame's pixels.
+deformed vertices and the instances with the managed uploads, byte for byte. Five more pairs put a frame between
+two drawn ones that is dropped or refused. Its skins cast into a shadow map and under lamps, and a refused one queues
+a billboard or has a bone index that cannot pose. The fixture pairs run the managed skinning tests on each
+renderer and compare every capture, and the skinned map golden also holds on native with CPU skinning.
+The skinned frame rows compare one frame of casting skins with managed: the packet digest, the drawn and culled
+counts, the header slots, the shadow work and the pixels, then the pixels of the frame after it. One of them turns
+motion on between its two keyed skins.
+The skin motion pairs draw one cast for seven frames in both skinning arms: an unkeyed skin, a pose that moves on a still
+world and the reverse, a dissolving skin and a complement, one key on two skins, one shared with a moving box, one that
+changes to a mesh with other bones, a skin that leaves the view, one that is missing for a frame and one that only casts
+for two. The rows cover LDR, HDR with ambient occlusion, the MotionVectors view, cascades with shadowed lamps, a render
+origin that steps, a wider second view, all presets with both history details and most of these together. The rows with
+a second view change the skinning arm on every frame, and the combined one between the two views as well. Every frame
+compares the packet, the last palettes or positions, the motion target bit for bit and the pixels. More pairs put between
+two drawn frames one that is skipped, dropped, refused, resized, cut, without motion or switched halfway, skins that are
+queued after a record, and a mesh that is unloaded before its frame is prepared.
+The highlight pairs draw silhouettes and target outlines over eight frames. The silhouettes have two widths, each second
+one lies over the one before, around boxes, a cone, a patch of splat terrain and one of tile ground, of which some
+dissolve, with a post in front of the first two. The outlines have one part and several, widths from 0.5 to 8 pixels, a
+cutout, a dissolving part beside its complement, an anchored one that dissolves, both occlusion modes and groups with
+nothing to draw. The rows cover LDR, HDR with bloom, 4x MSAA, supersampling, a pixelated and a smooth fixed size, a
+frame that writes motion, two temporal presets, a render origin 73 km out, a wider second view, the MotionVectors view
+and one frame with skins, water and decals. That frame and the one with bloom also have ambient occlusion and a shadow
+map. Every frame compares the slots and composites with the managed uploads, the three masks of the last group and the
+motion target bit for bit, and the pixels. Another group is the last one in each frame. More pairs put between two drawn
+frames one without a highlight, dropped, refused, resized or with other samples and one with a skinned part, and queue
+meshes that are unloaded before the frame is prepared, alone and beside live ones. The silhouette, target outline and
+attachment outline fixtures of the managed suite run on each renderer, the silhouette golden among them.
+The prop pairs draw props of four parts whose borders meet: a plinth without maps, walls with an albedo, a normal and a
+metallic roughness map and 32-bit indices, a roof with an emissive map and masked vanes. Each of the six frames draws one
+prop whole, one by its parts with a motion key each, eight as instances, and one that dissolves against its complement,
+over cascades and beside a static and a dynamic shadowed lamp. A silhouette and two outline groups, one of them
+dissolving, take all parts. One prop is unloaded after its draws are queued, and the next frame loads another one into
+its slots. The rows cover HDR with bloom, LDR, 4x MSAA, two temporal presets and a render origin 73 km out, one of the
+presets with ambient occlusion, bloom and decals. Every frame compares the instances, the shadow maps and slots of
+cascades and lamps, the highlight slots and masks, the motion target and the pixels. The silhouette continuity fixture,
+whose tree has a part per triangle, and the emissive fixtures of the managed suite run on each renderer.
+The interior cut pairs draw a house in the sun and beside a static and a dynamic lamp. Its walls, its roof and some
+props opt in and lie across the edge of the cut, across the edge of the window or outside both, among them a block that
+only casts, a masked sheet, a dissolving block and an anchored one. A wall and a table inside the cut do not opt in.
+Three silhouettes and three outline groups lie over models of both kinds. The rows cover HDR with bloom, LDR, 4x MSAA, a
+temporal preset, a render origin 73 km out and an orthographic view, and over six frames the cut moves, ends and comes
+back. Every frame first compares the texels of the field and its window in the frame block, the cascades, the point
+faces, the silhouettes and the outlines, then the instances, shadow decisions, masks and motion, and then the pixels.
+Five more rows hold the scene still and change only the field and the render origin, with a view of another cut dropped,
+refused or drawn before each frame, or with a camera that sets another cut while its view is captured. The colour,
+shadow and highlight fixtures of the cut and the one of a tile world run on each renderer. On MoltenVK a black block
+stands behind the view of the colour and highlight ones, for the reason given under the MSL discards below.
+The ground pairs draw splat terrain and tile ground of the plain, the relief and the hex-tiled program among rigid
+meshes and a prop, queued so that no two runs of one kind follow each other. The tile layers carry normal, roughness and
+height maps, a feather breakup, both kinds of hex tiling and steep companions, and one plain mesh draws from the relief
+set. One splat set samples through the shared sampler on three planes, and the other through its own on one. A rigid
+sheet and a splat chunk repeat the triangles of the tiles above them, and another sheet those of a splat chunk, so the
+order of all three shows. Other ground only casts, dissolves in the shadow maps, stands out of view between two visible
+instances, moves, and loses its material after its draw is queued. Six frames run in HDR with bloom, LDR, 4x MSAA, two
+temporal presets, with ambient occlusion, under a physical atmosphere in an orthographic view and 73 km from the origin,
+with decals, blobs and casting terrain in four of the rows. Each compares the ground runs with their material and
+program, the params, the instances, the shadow maps of cascades and lamps, the motion target and the pixels. One row
+changes the size of the cascade atlas and brings the lamps and takes them away. Four more hold still a scene in which
+terrain may never cast, always casts, or casts in the middle three of nine frames, under the key light, beside a lamp or
+both. The shadow maps are drawn again in the frames that change the rule and in no other. Three compare every level of
+every layer of both arrays, and one what the splat readback answers and refuses. The splat shadow golden, the tile world
+goldens, the steep wall, the slot, relief, feather and hex fixtures, the prop forest over coarse ground, the authored
+water over a saddle and over ten other shapes of ground, and the tile and splat rows of the many lights fixture run on
+each renderer. So do the splat terrain goldens near and at a distance, the colour, grazing view, sampler and layer
+fixtures of splat terrain, and the one in which a ridge casts on request. The fixtures of the splat readback, the chunk
+sink, the blobs of props and the unloads keep no picture and hold the native renderer by their own assertions.
+The foliage pairs draw a meadow of opaque blades and masked sprigs and a thicket of tangent-bearing shrubs and glowing
+sprigs around two boxes, in the sun and beside a static and a dynamic lamp. The meadow is submitted twice in other winds,
+with thinning, fades and walkers, and the view zooms from frame to frame. The rows cover HDR with bloom, LDR, 4x MSAA, two
+temporal presets, ambient occlusion, a physical atmosphere, a render origin 73 km out, an orthographic view and an interior
+cut. Every frame first compares the bytes of each uniform slot and the patch, plants, indices, slot and program of each
+draw, then the instances, statistics and motion, and then the pixels. Eleven more rows show the motion vectors and hold the
+state that rolls from frame to frame: submissions left out and reordered, a view dropped, refused or followed by another
+one of another size, plants released between the preparation and the record, motion switched on between the submission
+and the view, other render sizes, a batch first seen late, a batch disposed and a mesh unloaded after their submission,
+and a camera that changes the culling while the view is captured. The colour, profile and motion fixtures of the
+managed suite run on each renderer. Of those, the splat and tile ground row reads a normal target that native
+does not hand out, so the motion of ground is compared in its own pairs, and the pixel identity of the opaque material
+cut waits for the visibility target. The motion fixture of prepared foliage runs there too.
+The foliage shadow pairs draw that stage with a casting thicket and casting sprigs among blades that cast nothing. The rows
+cover two and three cascades, two still lamps beside a moving one, one of them with a clearance and one with a box it
+spares, a render origin 73 km out that moves while the plants stand, an interior cut, a skin and a prop that cast into the
+same maps in both skinning arms, and a temporal preset with everything the other outputs add. Every frame first compares
+the slot bytes and the draws of each cascade, the bytes of the resting plants, the runs of each lamp row, and every texel
+of both maps, then the statistics and the pixels. Plants behind the camera cast in all of them. More rows hold which
+frames draw the maps again: plants that come, sway and go, that thin out, or that are disposed after their submission,
+with a view dropped, refused or added in between, and with the batch or its mesh gone between the preparation and the
+record. The last two do so with prepared plants, and another lets such plants cast without being seen and then the other
+way round. The shadow fixtures of the managed suite run on each renderer, those of prepared foliage included.
+The skinned outline pairs draw posed bodies on the same stage for eight frames in both skinning arms, under outlines
+of one skin, of a skin and a rigid part in either order, of a body that stands in another pose, of no body at all, of
+a cutout, of a view that shares the vertices of its source and one with its own, and of a dissolving skin beside its
+complement. From the third frame on they outgrow the first buffers. The rows cover LDR, 4x MSAA, a temporal preset
+below display size, a render origin 73 km out, a wider second view and one frame with shadow maps, lamps, water and
+decals, and one row changes the arm on every frame. Every frame compares the slots, the palettes or deformed vertices
+and the composites with the managed uploads, the masks bit for bit and the pixels. More pairs put between two drawn
+frames one without an outlined skin, dropped, refused or with a bone index that cannot pose, and outline a skin that
+is unloaded before its frame, alone and beside a rigid part. The skinned outline and pose fixtures of the managed
+suite and the garment outline run on each renderer, both goldens among them.
+The upload pairs bring a mesh with four maps and a pool to both renderers over many small updates, 73 km from the origin,
+beside a loaded mesh that shares two of the maps and arrives before the upload or in the middle of it. Every frame compares
+the bytes of each update, the reservation, the frame of the publication and the pixels. While the mesh is drawn, with a
+dissolving copy, a silhouette, an outline and the water of the pool, its native streams equal the source and each level of
+its maps equals the managed one. More rows end uploads at every point, the scene included, and count when each reservation
+comes back on either renderer. The fixtures of the admitted uploads, water, foliage and rigid parts, run on each renderer, and
+so do the moved focus and the hidden roof of a native map.
+The map pairs bring ground with four layers of noise, a mesh with four maps, a pool and two fields of prepared plants to
+both renderers the same way. The plants wait for the mesh, each field has an anchor of its own, and a placed batch is drawn
+between them. Each part is published in the frame that finds it ready, under two lamps, and the render origin moves once all
+of them are drawn. One field then casts without being seen, is seen without casting, and takes a time and a seed of its own.
+Every level of every ground layer, the params, the ground runs, the instances, the anchors, the slots and draws of the plants
+and every texel of both shadow maps are compared beside the pixels, and one row adds the ambient and motion outputs of a
+resolved image.
+The capture families of the native map goldens (paint, props, roofs, water, foliage and a far origin) run on each renderer,
+complete, without their feature and in a scene that drew other families before. Two render origins, a lost patch, a water
+notch, two focuses, a closed water domain, a refused replacement of textured paint and the roof proxies follow. Each capture
+is compared after 17 temporal frames, and the goldens hold on both renderers.
+On MoltenVK a black block stands behind the prop of the two focuses, for the reason given under the MSL discards below.
+The attachment pairs run the rigid and the skinned attachment fixtures of the managed suite on each renderer: five
+parts at rest and posed, the pixels each of them changes, a set that casts nothing, the motion of a set across a
+replaced mesh and a replaced caller, and a garment drawn after others in the same scene and in a fresh one. The rows of
+the garment with one skinning arm are among the skinned, the skinned shadow and the skinned outline pairs. Thirteen
+more fixtures needed skins or a dissolve that resolves: a blob under its caster and after the caster left, an emissive
+skin, a skin among 40 lamps in either arm, the cascades of a caster that leaves and of one that stays, the split point
+shadow rows of moving mixed casters with both filters, and a prop held at half dissolve in both history details.
+The character scene draws all of this in one place for 26 frames, 73 km from the origin: keyed skins that walk and bend,
+one that hands over to another through a dissolve, leaves and comes back, one that only casts at first, one under water,
+a masked one, and from the 18th frame a crowd that outgrows every skinning buffer. A box moves beside a shadowed lamp,
+decals and blobs lie under the skins, and a silhouette, a rigid and a skinned outline group are drawn over them. Shadow
+maps change to blobs and back. A view is refused before one frame and another is dropped before a later one, and the
+internal size shrinks and grows again. Two rows resolve with bloom in either skinning arm, and one runs at 4x MSAA. Every
+frame compares what the pairs above compare: shadow slots and atlases, last poses and motion, decals, water, highlight
+slots and masks, and the pixels.
+The skinned shadow pairs draw every kind of casting skin: solid, dissolving, complementary, inverted, masked,
+shadow-only, off camera and beside one that casts nothing. The rows cover the cascades, a static light shared with a
+moving box, a dynamic light, more lights than transient rows, a skin in the shadow of a box and then of another skin,
+a far render origin, a second view in one frame, ambient occlusion, 4x MSAA and most of these together over six
+frames. Every frame compares the caster slots, both point atlases, the cascade atlas texel for texel, the counters
+and the pixels, with GPU and with CPU skinning. Two more pairs walk one skin in and out of the cascades, with views
+between that are dropped or refused, and check which frames draw the atlas. The fixtures of the managed suite that need
+a casting skin run on each renderer, the skinned point shadow golden among them.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
 grade set failed, then check that the next look is graded with no reported failure. Two more rows
 make the log clock throw while each failure is reported. They check that the view still draws, that
@@ -841,18 +1104,69 @@ still ends the capture source, and that refused field replacements preserve the 
 quality. It checks that a refused decal buffer or binding drops the larger instance buffer and leaves
 the recorded one in use. A refused water image, buffer, set or pipeline fails its view, is released and
 draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable and every
-clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written.
+clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written, and
+also the cascade atlas, the static point row and the atmosphere tables it drew over. The next frame draws them again.
 A replaced shadow atlas leaves with the next successful record once no water is drawn, and a refused record keeps it.
+It refuses each buffer, mask image, set and pipeline of the first silhouette and target outline under 4x MSAA, of
+queues that outgrow their slots and of another outline group. It refuses the palette or vertex buffer of the first
+outlined skin and of one that outgrows it, the set and the two pipelines that GPU skinning adds, and then the uniform
+and the set of the group of that skin, when the larger buffer is already made. The poses recorded before draw again
+without a creation.
+It refuses each image, buffer, set and pipeline of the first water that lights the column, of an opt-in and of
+replaced targets, and checks that the frame before it draws again without a creation. One row walks through opt-ins,
+sizes and sample counts on both renderers and finds the column copy alive in the same frames.
+It refuses the image and the buffer of each field upload, and the sets and triangle pipelines of the first fields, of
+other fields and of another bathymetry. The frame before draws again without a creation, and the retry succeeds. One row
+loads, unloads, edits, replaces and switches fields on both renderers and finds the same images alive, apart from the
+old bathymetry, which native keeps until the frame that read it is done. Another finds the set of a field gone with the
+first frame that does not read it.
 A replaced slot buffer leaves with the set of a water program that draws nothing in that frame.
+It refuses each pipeline and set of the first ground that a view draws, in every program, and the set of each ground
+material when the shadow maps are replaced. The maps before stand, and the retry equals the managed renderer.
+It refuses the image and the buffer of a first and of another interior field, and each set of a first cut, of another
+one and of a cut that ends. The cut before draws again without a creation, except that after a refused end the material
+sets are made again, and the retry equals the managed renderer. One row finds the image of each field alive in the same
+frames on both renderers, also when the next frame draws no shadow, silhouette or outline.
+It refuses each buffer, set and pipeline of the first foliage, with and without motion, of more submissions than the slot
+buffer holds and of a slot upload with a buffer of its own. The frame before draws again without a creation, and the retry
+equals the managed renderer with its statistics. It also refuses both buffers of a batch upload, which leaves the batch out
+of one frame. It refuses the slots, each set and each pipeline of the first plants that cast into the cascades, and the
+buffer of the first that a lamp sees. The maps before stand and are not drawn again, and the retry equals the managed one.
+Prepared plants repeat these rows with their own programs, and a later view of their first frame equals that frame.
+It refuses each image, buffer, set and pipeline of the first ocean and of another shape. The map and the foam of the last
+recorded sea stand and it draws again, and the retry equals the managed renderer. It refuses both buffers of a spectrum
+upload, and finds the spectrum of a changed sea alive until the frames that read it are done. A record that is refused after the
+kernels ran costs nothing, or one step of foam when its command list is submitted. Another row counts submissions and
+device drains: a steady native ocean adds no list to its frame, and neither a new spectrum nor a new shape drains.
+It refuses each image, buffer, set and pipeline of the first caustics and of a larger atlas. The counts, both atlases
+and the pixels of the frame before stand, the live images are the same, and the retry draws. A framebuffer asks neither
+backend for anything that could be refused. Two rows submit the list of a record that was refused after it drew the
+atlases: a larger pair leaves at once, and the recorded pair reads back only while no refused record drew over it.
 It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
 record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request
-changes. Both renderers report the same work.
+changes, and so does each pipeline, buffer and set that the skins of point lights need. Both renderers report the same
+work.
 It refuses each buffer and descriptor set of a skinned load, a view and a displaced view once, checks that the
-live objects match those before the load, and loads again. It also refuses each buffer, set and pipeline of the first
+live objects match those before the load, and loads again. It does the same with each image, buffer and set of a prop, so
+a refused part leaves nothing of the parts before it. It also refuses each buffer, set and pipeline of the first
 skinned frame, of the first one under ambient occlusion and of one that outgrows the skin buffers, in both skinning
 arms, and the light list of a frame where that grows alone. It refuses neither the sets of that frame nor the upload
 buffer of a large deformed stream. After each refusal the frame before it draws again without an allocation, and the
-retry matches managed. After a growth no set keeps a replaced buffer alive, also when the other skinning arm draws.
+retry matches managed. The first frame that writes the motion of skins and the first one that outgrows the buffers of
+their last poses go through the same steps. There the frame after a refusal reads the skins of the refused one, and a
+refused packet is recorded once more as it is. After a growth no set keeps a replaced buffer alive, also when the other skinning arm draws.
+The first frame whose skins cast into the cascades or under a lamp, and the first with more casters than slots, go
+through the same steps. A transient atlas refused for a skin is not asked for again until the skins want another number
+of rows.
+It counts the images and buffers of an admitted mesh, with maps, water or ground, and finds as many on the native renderer
+as on the managed one, so no managed copy exists beside them. It refuses each image, buffer, set, sampler and submission of
+an admitted upload once, those of its byte ranges and mip chains included. The live images, sets and samplers match those
+before the upload, and there are no more buffers, because the device can let go of transfer memory that the refused
+submission carried. The reservation comes back once, what stood before draws the same picture, and so does the retry in
+its place. An array of 16 MiB or more asks for memory of its own first, so one refusal sends it into a shared block and
+two refuse the upload.
+The loader lets a submission finish only once something waits for it. With that it holds that the unload of a skin, a
+texture, an admitted mesh or a burst of them waits for no device and keeps what the last frame drew through three more.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both
@@ -864,8 +1178,8 @@ a resize refused at its first image or at its post binding, on a retry at the ne
 return to the old one.
 The MotionVectors pairs check each frame of keyed rigid movement, camera travel, cuts, origin
 rebasing, resize, a repeated render and temporal off and on. The skipped-view cases compare
-unprepared, dropped and refused submissions, including motion changes between draw and prepare,
-a keyed draw made after a dropped view and a refused keyed skinned draw. A further pair makes the
+unprepared, dropped and refused submissions, including motion changes between draw and prepare
+and a keyed draw made after a dropped view. A further pair makes the
 first preparation throw and checks that its retry applies one camera cut. The dropped-grade cases
 drop a second view with HDR off or another look and check that the next view keeps the recorded key
 and atlas.
@@ -912,8 +1226,9 @@ The managed suite includes the CPU comparison tests and excludes the candidate r
 `NativeRendererCostDiagnosticTests` prints what a warm frame costs with each renderer on one C++ device: the
 CPU time of prepare and record, the native packet call repeated on a prepared frame, and the GPU time where the
 device has timestamps. The repeated call finds its storage and caches warm, so it is not the call's share of
-prepare. The test checks no time, and its `Diagnostic` category keeps it out of every hosted selection. Run it
-alone in a heavy build slot, without a validation layer, with `KE_NATIVE_RENDER_TESTS=1`, `KE_GPU_TESTS=1`
+prepare. Its crowd rows draw 200 skins and repeat the native run on a renderer that keeps its uploads for a test.
+The test checks no time, and its `Diagnostic` category keeps it out of every hosted selection. Run it alone in a
+heavy build slot, without a validation layer, with `KE_NATIVE_RENDER_TESTS=1`, `KE_GPU_TESTS=1`
 and `KE_METAL_TEST_PROVIDER=candidate` or `KE_VULKAN_TEST_PROVIDER=candidate`.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The
@@ -929,14 +1244,18 @@ write managed, native and difference PNGs to `KE_GOLDEN_EVIDENCE_DIR` or the def
 folder. Native golden checks read the same committed grids as the managed renderer on that backend.
 
 The first native frames cover textured rigid meshes, the asymmetric scene with display lines,
-perspective edges, both outline modes and the atmosphere-off captures. The output-route cases also check
+perspective edges, both outline modes and the atmosphere-off captures. The display-fill scene uses the
+same `scene3d_fill` grid. Paired debug effect cases also compare depth-tested lines and overlapping fills
+through LDR, HDR, MSAA, supersampling and temporal upscaling. The alpha-overlap, beam and bloom
+scenes use the committed grids with either renderer. Paired billboard, beam and trail cases compare
+the packet digest, expanded vertices and pixels, including fogged and temporal frames. The output-route cases also check
 the LDR and HDR MSAA grids on the native image, and the directional cases check the shadow map grid and
 both cascade grids. A close-up of a 12 cm box 100 km out on X and Z must match the same box at the origin,
-and must differ from it when the render origin is switched off. Unported 3D snapshot scenes remain in
-`NativeRendererRosterTests`. They refuse the first recording attempt with the specific
-`NativeRendererRefusal.FeatureUnported` feature and report zero recorded passes and draws. The
-candidate roster also verifies asset-gap refusals, main-pass culling parity and the final-frame
-snapshot's two-frame minimum. Golden bakes use
+and must differ from it when the render origin is switched off. `NativeRendererRosterTests` holds that
+every golden 3D snapshot scene has a native row. Its refusal rows cover the asset gap and lit visibility,
+which refuse the first recording attempt with the specific `NativeRendererRefusal.FeatureUnported` feature
+and report zero recorded passes and draws. The candidate roster also verifies main-pass culling parity and
+the final-frame snapshot's two-frame minimum. Golden bakes use
 `renderer=managed`. A 3D bake with the native
 renderer selected raises `NativeRendererRefusal.GoldenBakeRequiresManaged`.
 
@@ -1006,8 +1325,8 @@ until the new extent applies. A shared event holds a later writer while the earl
 completes on the same queue. Run
 `MetalCandidateWindowFrameGpuTests` with `KE_GPU_TESTS=1`, `MTL_DEBUG_LAYER=1` and
 `KE_METAL_WINDOW_FIXTURE_LIBRARY` set to the Apple build's `libkhaoz_gpu_window_fixture.dylib`.
-Configure that build with `KHAOZ_NATIVE_DOMAINS=gpu;platform`, because the SDL rows run on the vendored
-SDL3 linked into the fixture.
+Configure that build with `KHAOZ_NATIVE_DOMAINS=gpu;platform;render`, because the SDL rows run on the vendored
+SDL3 and the scene rows on the native renderer, both linked into the fixture.
 A fresh process enters the managed candidate on the
 AppKit main thread. For the fixture-owned layer, a command buffer proxy forwards the Metal present
 call and records the drawable and queue used for scheduling. Independent GPU gates distinguish the last writer's
@@ -1031,6 +1350,40 @@ layer. Two trace tests are on both lists, since without a capture they check tha
 other three say so in a visible skip. A test with the `MetalWindowQualification` category that is on neither
 list runs nowhere, because the shard that has this step leaves the category to it. Both TRX files are under
 `metal-window-contracts/` in the `metal-suite` artifact of a paired run and in `shard-trx` of a stock run.
+
+### Native 3D scenes in a window
+
+Two groups of rows draw the same scene with the managed and the native renderer through the same `AppWindow` and
+compare the frames they read under the paired bar. The rows below run on the C++ Metal device.
+The [Vulkan window-system probe](#vulkan-window-system-qualification) runs the same game on Vulkan.
+`NativeRendererWindowFormatTests` also covers the BGRA8 window format offscreen on both backends.
+
+| Host | System window | Drawables | Rows |
+| --- | --- | --- | --- |
+| `layer` | None. The fixture's own `CAMetalLayer` behind an `AppWindow` | Real ones that rotate, never composited | `ANativeSceneInAWindowMatchesTheManagedOne`, `AGameWithoutASystemWindowDrawsNativeLikeManaged` |
+| `silk`, `native` (SDL), hidden | Yes, never shown | None. A hidden window draws into the device's own texture | `ANativeSceneInAWindowMatchesTheManagedOne` |
+| `silk`, `native` (SDL), visible | Yes, shown | Real ones, handed to the system for display | `AGameInAVisibleWindowDrawsNativeLikeManaged` |
+
+A custom native 3D host calls `Scene3D.PrepareFrame(width, height)` before opening the command list and
+binds the window framebuffer again before drawing subsequent passes. `GameApp3D` handles preparation and
+`Render3DSurface.Render` binds the framebuffer again for its caller.
+
+The first row runs seven scenarios per host: three frames in a row with a clipped 2D pass on top, a window whose host
+does not clear, a resize to larger and to smaller, a frame that is prepared and never recorded and one that is neither,
+a `Render3DPreview` drawn by the 2D pass, scenes disposed unused or with their last frame in flight, and a window closed
+with a live scene. Each frame that is read has to have a drawable on `layer` and none in a hidden window. The game rows
+run `GameApp3D` through `AppWindow.Run` for 120 frames with a HUD, a preview and a resize, and compare three frames that
+a capture tap reads. The first frame after a resize still goes into the old extent on both renderers, because Metal
+applies a new extent with the next present. The resize scenario requires that order of extents. Its HUD stands on eighths
+of the frame and its sizes in points divide by eight, so the HUD fills whole pixels of the old extent too, both on the
+hosted Mac with one pixel per point and on a Retina display with two.
+
+The visible rows show a window for a few seconds and can take the focus, so they need
+`KE_METAL_VISIBLE_WINDOW_DIR`, the absolute path of a folder. They write their captures and a `result.<host>.json`
+there, with the drawables the run got, the frames it handed over and the time at which the system says it showed the last
+one. Only that time proves a frame on the display. The rows do not judge it, because the system reports it late or never.
+The window has to stay uncovered on a display that is awake, or the run stops at the first frame it reads without a
+drawable. The hosted window contract step sets the variable and requires every row above.
 
 ### Metal Cocoa window-system probe
 
@@ -1159,7 +1512,20 @@ and the C++ candidate on each of its two window hosts before it qualifies for ap
 | Win32 | Windows x64 desktop | Mesa lavapipe 26.1.5 | Silk.NET GLFW and engine SDL3, HWND |
 | Win32 | Windows x64 desktop | SwiftShader 5.0.0.1 | Silk.NET GLFW and engine SDL3, HWND |
 
-Each profile runs four `AppWindow` processes under the same session and pinned ICD, one per provider and host.
+Each lavapipe profile also runs the shared 3D game through `GameApp3D` and `AppWindow.Run`, with the managed and native
+3D renderers on the C++ Vulkan device and both window hosts. The `VulkanWindowSmoke --scene` mode records the renderer
+that drew every scene and preview frame. The public capture tap copies three frames before and three after the resize
+from the swapchain and converts the reported BGRA8 or RGBA8 format to RGBA8. Each capture requires an accepted
+Vulkan present for that frame at the expected extent. The checker verifies scene content outside the HUD and preview,
+then matches packet digests before comparing captures across renderers and hosts. It allows up to 2/255 per channel
+and at most 0.1% of pixels above 1/255. Scene qualification requires a verified Product CI stage, all four runs
+on every lavapipe profile and zero synchronization validation errors through close. Without that stage the probe
+builds its own library, draws and compares the scene as well, and fails with `unverified-stage`. SwiftShader is left
+out for its speed alone: with either renderer it needs about 2.4 seconds for a frame of this scene under validation,
+and its pictures were equal in a run of all four processes. The artifact
+contains the per-frame receipts, raw RGBA captures, paired statistics and process logs.
+
+Each profile runs four device comparison `AppWindow` processes under the same session and pinned ICD, one per provider and host.
 `KE_WINDOW_PROVIDER` selects the host. On Silk both providers borrow the native handles. On SDL the managed control
 uses the window's native handles and the C++ candidate leases the platform window. The engine's SDL host is the
 vendored SDL3 linked statically in `khaoz_native`. The two standalone native probes run a separate provisioned
@@ -1688,17 +2054,20 @@ do not match the request.
 Every other field means the same on both hosts, so one set of checks covers both.
 
 The bounded hosted run uses the Win32 cell's pinned lavapipe, validation layer, registry scope
-and loader witness. It starts the player once with `stock` and once on the other window host, each in
-its own process, and both have to pass. Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
+and loader witness. It starts the player once with `stock`, once on the other window host and once more with
+`stock` and `KE_RENDERER=native`, so the C++ renderer draws the room on the C++ Vulkan device. Each start is a
+process of its own with the same checks, and all of them have to pass. `renderers` in the receipt names what
+`Scene3D.LastFrameRenderer` reported for the room frames, and the native start passes only with `Native` alone.
+Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
 requires actual overworld entry and a rendered world pass, drives the same screenshot action as
 F12 and closes after an accepted present and completed save. A room miss, timeout, incorrect
 decoded dimensions, insufficient color variation in the central half of the image, mismatched
 file hash, validation error or incomplete disposal fails the job. The launchable artifact is
 `showcase-packed-win-x64`. The separate `showcase-packed-win-x64-evidence` artifact includes
-`handoff.json`, both hosted receipts, loader logs and build checks. The
+`handoff.json`, the hosted receipts, loader logs and build checks. The
 [stock window host](#gate-3-receipt) writes `showcase.json`, `hosted.json` and `window.log`, and Gate 3
 reads those. The other host adds its name, which today gives `showcase-silk.json`, `hosted-silk.json` and
-`window-silk.log`. Screenshots stay local.
+`window-silk.log`, and the native renderer start adds `-native`. Screenshots stay local.
 
 For the physical check, extract the player into a writable directory on a Windows x64 machine
 with a hardware Vulkan 1.3 driver. Use the same checkout and qualified feed as the Windows
@@ -1809,7 +2178,7 @@ are retained. A new commit needs a fresh set.
 
 | `legs` | Other inputs and evidence |
 | --- | --- |
-| `all` | Set `bake=false`, `renderer=both`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP, Windows Vulkan and native renderer rows. |
+| `all` | Set `bake=false`, `renderer=both`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP, Windows Vulkan and native renderer rows, with every part of both Vulkan legs. |
 | `metal-native` | Leave every other input at its default. This is the full suite on the stock Metal provider. The candidate rows of `all` run only the comparison cases of the Metal roster. |
 | `vulkan-headless-linux-arm64` and `vulkan-headless-windows` | Supply `productCiRunId`. Keep each managed reference, grid inventory, full pair and summary. |
 | `metal-packed-macos-15` | The resolver must select the same Product CI package and stage. |
@@ -1985,7 +2354,8 @@ named after them. The fourth is described next.
 #### Windows Vulkan leg
 
 `legs=windows-vulkan-native` runs the whole Windows suite on the C++ Vulkan provider, in jobs named
-`windows-latest / vulkan-native / <shard>`. It takes the verified `win-x64` library of a Product CI run for
+`windows-latest / vulkan-native / <shard>`. With `renderer=native` or `both` it also runs the
+[native renderer parts](#native-3d-renderer-checks). It takes the verified `win-x64` library of a Product CI run for
 the committed native inputs. Without one the stage job fails, because a library built on the test runner
 would prove a different binary.
 
@@ -1997,7 +2367,8 @@ trigger runs. FXC validation has [its own job](#fxc-shader-validation).
 
 The driver is lavapipe 25.2.5. `scripts/windows-vulkan-leg-driver.json` names its archive, SHA-256, driver
 version and compiler. The setup refuses a runner that already has a driver in any place the Vulkan loader
-reads, and the receipt refuses every device that reports another version or compiler. The window-system
+reads, and the suite receipt of a full-suite shard refuses every device that reports another version or compiler. A
+[native renderer part](#native-3d-renderer-checks) refuses another compiler and records the version. The window-system
 probe, the headless route and the rehearsal of the NVIDIA run use 26.1.5 from the same publisher, which has
 LLVM 22.1.8. On 26.2.4 with that LLVM 58 temporal and precision test cases fail with both providers on
 Windows x64, and 57 of them on Linux arm64 too ([#2268](https://github.com/APKiwiOrg/KhaozEngine/issues/2268)).
@@ -2019,13 +2390,14 @@ discovered case must have run. The roster lists required rows by the Linux shard
 which Windows shard runs each of them. The artifacts are `vulkan-suite-windows-vulkan-native-<shard>`. The golden
 subset and a bake write none. There the setup installs the pinned driver and library without the audit loader.
 
-The leg arms no validation layer. The Linux leg runs the same suite on the same backend under `strict` every
-week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
+The leg's managed shards arm no validation layer and install none. The Linux leg runs the same suite on the same
+backend under `strict` every week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
 against 98 without it (run `51439446144`), and the longest shard already takes about two hours.
 
 The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. It never writes them, so
-a bake dispatch leaves it out. The native candidate contracts and the renderer rows stay on the other legs
-and on the [headless Windows route](#dedicated-hosted-headless-qualification).
+a bake dispatch leaves it out. A default run leaves the native candidate contracts and the renderer rows to the other
+legs and to the [headless Windows route](#dedicated-hosted-headless-qualification). This leg runs the renderer rows
+when a dispatch sets `renderer=native` or `both`, and never the candidate contracts.
 
 #### FXC shader validation
 
@@ -2510,7 +2882,7 @@ INTERMEDIATE target, ask what in the final image would have to move before assum
 | Selected main push without queue coverage | Metal runs the full suite in one job. Both Vulkan legs run the golden subset, beside the FXC job |
 | `schedule` (weekly, Sun 18:00 UTC) | **full sweep**: all four legs run the full suite (both Vulkan legs serialized, the Linux one under `strict` validation, every leg sharded, `metal-native` across four jobs, `direct3d11-native` six, `vulkan-native` thirteen and `windows-vulkan-native` ten, with one `full suite` check per leg), plus the `sync` validation job and the FXC job. The Metal leg keeps its debug layer here, alone for the same #614 reason, and does NOT arm `MTL_SHADER_VALIDATION` ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)) |
 | `workflow_dispatch` `bake=false` | same as `schedule` (all four legs full suite, both Vulkan legs serialized, every leg sharded unless `renderTestFilter` is set, plus the `sync` and FXC jobs), plus the one thing no other trigger can do: `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
-| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`) on the three owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg sits it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
+| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`, `KE_RENDERER=managed`) on the three owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg sits it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
 
 Software rasterizers on the runners (no real GPU):
 
@@ -2582,7 +2954,7 @@ also writes viewable PNGs (via the BCL-only `KhaozEngine.Imaging.PngWriter`) to 
   per-cell heat map: black = no diff, scaling to red toward 2x tolerance, with over-tolerance cells painted
   full-red with a black inner border so they are unmistakable). The three paths are appended to the failure text.
 - **missing golden** writes `.got.png` so a brand-new scene can be eyeballed before its first bake.
-- **bake** (`KE_UPDATE_GOLDENS=1`) writes `.bake.png` (the full-res capture) alongside each baked grid.
+- **bake** (`KE_UPDATE_GOLDENS=1 KE_RENDERER=managed`) writes `.bake.png` (the full-res capture) alongside each baked grid.
 - **a passing compare** writes `.got.png` and its grid as `.got.txt` with `KE_GOLDEN_KEEP_PICTURES=1`.
 
 CI uploads these as artifacts on the `cross-platform-gpu` matrix: `golden-evidence-<backend>` on any failed leg
@@ -2780,8 +3152,10 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   exits its entry at every discard.
   MoltenVK translates SPIR-V itself, and the lit rigid model still leaves that stale memory in its colour targets
   where a discarded fragment is a pixel's only one, with either renderer. Two managed frames of a dissolving box
-  over a bare background differ there, so a paired colour row on MoltenVK needs a surface behind its holes. The
-  raw atlases of dissolving point shadow casters match there without one.
+  over a bare background differ there, so a paired colour row on MoltenVK needs a surface behind its holes. It has
+  to be drawn before them. Tile ground is drawn after the rigid model and does not fill them, so the tile world row of the
+  interior cut fails there with either renderer and needs another Vulkan driver. The raw atlases of dissolving point
+  shadow casters match there without a surface.
 - **Texture sampling order follows the shader.** Metal uses the argument indices stored in the bundle.
   The higher-binding-first conditional pixel-readback case in
   `MetalConditionalTextureOrderGpuTests` verifies both runtime branches. Samples can be conditional

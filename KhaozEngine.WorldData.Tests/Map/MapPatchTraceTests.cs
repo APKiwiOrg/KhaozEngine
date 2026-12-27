@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using Xunit;
@@ -26,21 +25,16 @@ public sealed class MapPatchTraceTests
     [Fact]
     public void SeededPatchGroupsMatchManagedResults()
     {
-        var templates = MapPatchTraceInputs.Directed(FixtureFolder).Where(row => row.Name.StartsWith("record-", StringComparison.Ordinal)
-            && row.Name is "record-seam" or "record-chain" or "record-strip" or "record-portal" or "record-opening"
-                or "record-link" or "record-space" or "record-prism" or "record-footprint")
-            .Select(row => row.Wire[(row.Wire.IndexOf("\"records\":[", StringComparison.Ordinal) + 11)..^2]).ToArray();
-        Assert.Equal(9, templates.Length);
         var rows = new List<string> { "group\tseed\tcount\tsha256" };
         AddGroup("dimensions", 4096, (i, seed) =>
             Encoding.UTF8.GetBytes(MapPatchTraceInputs.Valid(i % 64 + 1, i / 64 + 1, seed, "")), true);
-        AddGroup("records", 16000, (i, seed) =>
-            Encoding.UTF8.GetBytes(MapPatchTraceInputs.Valid(i % 4 + 1, i / 4 % 4 + 1, seed, templates[i % templates.Length])), true);
-        for (int rule = 0; rule < 10; ++rule)
+        AddGroup("rich", 12000, (_, seed) => MapPatchRichInputs.Valid(seed), true);
+        AddGroup("members", 25000, (_, seed) => MapPatchRichInputs.DamagedMembers(seed), false);
+        string[] kinds = ["flip", "remove", "move", "repeat"];
+        for (int kind = 0; kind < kinds.Length; ++kind)
         {
-            int chosen = rule;
-            AddGroup("damaged-" + rule.ToString(CultureInfo.InvariantCulture), 20000,
-                (_, seed) => MapPatchTraceInputs.Damaged(chosen, seed), false);
+            int chosen = kind;
+            AddGroup("bytes-" + kinds[kind], 10000, (_, seed) => MapPatchRichInputs.DamagedBytes(chosen, seed), false);
         }
         CompareOrUpdate("patch-groups.tsv", rows);
 
@@ -50,13 +44,16 @@ public sealed class MapPatchTraceTests
             uint seed = Seed;
             for (int i = 0; i < count; ++i)
             {
-                seed = MapPatchTraceInputs.Next(seed);
+                seed = Dice.Next(seed);
                 string row = MapPatchTraceRow.Evaluate(payload(i, seed), valid);
                 if (valid && !row.StartsWith("ok|", StringComparison.Ordinal))
                     throw new InvalidOperationException($"{name}/{i} was refused ({row}).");
                 output.Append(row).Append('\n');
             }
-            string digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(output.ToString())));
+            string results = output.ToString();
+            if (Environment.GetEnvironmentVariable("KE_MAP_PATCH_OUTPUT") is { Length: > 0 } folder)
+                File.WriteAllText(Path.Combine(folder, name + ".rows"), results);
+            string digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(results)));
             rows.Add(string.Create(CultureInfo.InvariantCulture, $"{name}\t{Seed}\t{count}\t{digest}"));
         }
     }

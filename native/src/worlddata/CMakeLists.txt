@@ -330,6 +330,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_patch_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_patch_trace_inputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_patch_trace_row.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_patch_rich.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_json_damage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_wide_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_wide_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_wide_evaluate.cpp"

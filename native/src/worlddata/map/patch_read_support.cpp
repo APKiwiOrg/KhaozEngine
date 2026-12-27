@@ -5,10 +5,10 @@
 namespace khaoz::worlddata::map::patch_wire {
 
 node property(node value, std::string_view name) {
-    const auto found = member(value, name);
-    if (found.kind() == value_kind::missing)
+    const auto found = find_member(value, name);
+    if (!found)
         throw malformed{};
-    return found;
+    return *found;
 }
 
 void members(node value, std::initializer_list<std::string_view> names, std::string_view path) {

@@ -1,10 +1,12 @@
 #include "map_patch_trace.hpp"
+#include "map_trace_environment.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <functional>
 #include <ostream>
 #include <sstream>
 
@@ -36,25 +38,24 @@ bool line(std::ifstream& file, std::string& row) {
     return true;
 }
 
-std::array<std::string, 9> record_templates() {
-    constexpr std::array<std::string_view, 9> names = {"record-seam",   "record-chain",   "record-strip",
-                                                       "record-portal", "record-opening", "record-link",
-                                                       "record-space",  "record-prism",   "record-footprint"};
-    constexpr std::string_view token = R"("records":[)";
-    std::array<std::string, names.size()> templates;
-    for (const auto& item : directed()) {
-        const auto at = std::find(names.begin(), names.end(), item.name);
-        if (at == names.end())
-            continue;
-        REQUIRE(item.wire.ends_with("]}"));
-        const auto record = item.wire.find(token);
-        REQUIRE(record != std::string::npos);
-        const auto begin = record + token.size();
-        templates[static_cast<std::size_t>(at - names.begin())] = item.wire.substr(begin, item.wire.size() - begin - 2);
+/// The rows of one group. With KE_MAP_PATCH_OUTPUT set they also go to a file there, for a diff with C#'s.
+std::string rows_of(std::string_view group, unsigned count,
+                    const std::function<std::string(unsigned, std::uint32_t)>& input, bool valid_group) {
+    std::string results;
+    auto seed = group_seed;
+    for (unsigned i = 0; i < count; ++i) {
+        seed = next(seed);
+        const auto result = evaluate(input(i, seed), valid_group);
+        if (valid_group)
+            REQUIRE(result.starts_with("ok|"));
+        results.append(result).push_back('\n');
     }
-    for (const auto& record : templates)
-        REQUIRE_FALSE(record.empty());
-    return templates;
+    if (const auto folder = map_trace::environment("KE_MAP_PATCH_OUTPUT")) {
+        std::ofstream output(std::string(*folder).append("/").append(group).append(".rows"), std::ios::binary);
+        output << results;
+        REQUIRE(output.good());
+    }
+    return results;
 }
 
 } // namespace
@@ -76,9 +77,9 @@ TEST_SUITE("map_patch") {
     }
 
     TEST_CASE("seeded valid and damaged patches match managed group digests") {
-        const auto records = record_templates();
         auto file = fixture({"patch-groups.tsv", "group\tseed\tcount\tsha256"});
-        const auto check = [&](std::string_view group, unsigned count, const auto& input, bool valid_group) {
+        const auto check = [&](std::string_view group, unsigned count,
+                               const std::function<std::string(unsigned, std::uint32_t)>& input, bool valid_group) {
             CAPTURE(group);
             std::string line_text;
             REQUIRE(line(file, line_text));
@@ -90,28 +91,19 @@ TEST_SUITE("map_patch") {
             REQUIRE(name == group);
             REQUIRE(cases == count);
             REQUIRE(seed == group_seed);
-            std::string results;
-            for (unsigned i = 0; i < cases; ++i) {
-                seed = next(seed);
-                auto result = evaluate(input(i, seed), valid_group);
-                if (valid_group)
-                    REQUIRE(result.starts_with("ok|"));
-                results.append(result).push_back('\n');
-            }
-            CHECK(hash(results) == expected);
+            CHECK(hash(rows_of(group, count, input, valid_group)) == expected);
         };
         check(
             "dimensions", 4096, [](unsigned i, auto seed) { return valid({i % 64 + 1, i / 64 + 1}, seed, {}); }, true);
-        check(
-            "records", 16000,
-            [&](unsigned i, auto seed) {
-                return valid({i % 4 + 1, i / 4 % 4 + 1}, seed, records[static_cast<std::size_t>(i) % records.size()]);
-            },
-            true);
-        for (unsigned rule = 0; rule < 10; ++rule)
+        check("rich", 12000, [](unsigned, auto seed) { return rich(seed); }, true);
+        check("members", 25000, [](unsigned, auto seed) { return damaged_members(seed); }, false);
+        constexpr std::array<std::string_view, 4> kinds = {"flip", "remove", "move", "repeat"};
+        for (unsigned kind = 0; kind < kinds.size(); ++kind) {
             check(
-                "damaged-" + std::to_string(rule), 20000,
-                [&](unsigned, auto seed) { return damaged(static_cast<mutation_rule>(rule), seed); }, false);
+                std::string("bytes-").append(kinds[kind]), 10000,
+                [&](unsigned, auto seed) { return damaged_bytes(static_cast<map_trace::byte_damage>(kind), seed); },
+                false);
+        }
         CHECK(file.peek() == std::char_traits<char>::eof());
     }
 }

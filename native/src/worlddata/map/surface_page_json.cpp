@@ -111,7 +111,7 @@ void members(node object, std::string_view path, std::initializer_list<std::stri
                    .actual_count(static_cast<std::int64_t>(object.size()))
                    .expected_count(expected));
     for (const auto name : names) {
-        if (member(object, name).kind() == value_kind::missing)
+        if (!find_member(object, name))
             reject(invalid(reason::schema_member_missing, std::string(path) + '.' + std::string(name)));
     }
 }

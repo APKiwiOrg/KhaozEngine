@@ -10,9 +10,39 @@
 
 namespace khaoz::worlddata::map {
 
-/// The last member of that exact name, or a node of the missing kind.
+/// Whether C#'s lookup decodes this name it cannot decode. It does so for an escaped name that is longer than the
+/// searched one and begins like it up to the first backslash, and skips every other bad name.
+[[nodiscard]] inline bool fails_lookup(json::node key, std::string_view name) {
+    if (key.fault() != json::text_fault::surrogate)
+        return false;
+    const auto raw = key.faulty_raw_text();
+    const auto plain = raw.find('\\');
+    return raw.size() > name.size() && plain < name.size() && raw.substr(0, plain) == name.substr(0, plain);
+}
+
+/// The member that C#'s JsonElement.GetProperty finds: the last of that name. It searches from the end, so a
+/// name that fails the lookup counts only after the last match.
+[[nodiscard]] inline std::optional<json::node> find_member(json::node object, std::string_view name) {
+    std::optional<json::node> found;
+    bool fails = false;
+    object.for_each_member_node([&](json::node key, json::node value) {
+        if (key.fault() == json::text_fault::none && key.string() == name) {
+            found = value;
+            fails = false;
+        } else {
+            fails = fails || fails_lookup(key, name);
+        }
+    });
+    if (fails)
+        throw json::invalid_text{};
+    return found;
+}
+
+/// A member that an earlier check has found to be there.
 [[nodiscard]] inline json::node member(json::node object, std::string_view name) {
-    return object.find(name, json::duplicate_policy::last_wins, json::name_matching::exact).value;
+    if (const auto found = find_member(object, name))
+        return *found;
+    throw json::invalid_text{};
 }
 
 [[nodiscard]] inline std::string item_path(std::string_view path, std::size_t index) {

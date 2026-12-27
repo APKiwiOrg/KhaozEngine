@@ -69,12 +69,6 @@ std::string count_at_root(payload_field entry, unsigned count) {
 
 } // namespace
 
-std::uint32_t next(std::uint32_t seed) noexcept {
-    seed ^= seed << 13U;
-    seed ^= seed >> 17U;
-    return seed ^ (seed << 5U);
-}
-
 std::string valid(dimensions size, std::uint32_t seed, std::string_view record) {
     const auto width = static_cast<std::size_t>(size.width);
     const auto depth = static_cast<std::size_t>(size.depth);
@@ -102,61 +96,6 @@ std::string valid(dimensions size, std::uint32_t seed, std::string_view record) 
     append_base64(bytes, presence);
     bytes.append(R"(","cornerDependencies":[],"edgeSubdivisions":[],"records":[)").append(record).append("]}");
     return bytes;
-}
-
-std::string damaged(mutation_rule rule, std::uint32_t seed) {
-    auto source = valid({1, 1}, seed, {});
-    const auto at = next(seed) % source.size();
-    const auto replace = [&](std::string_view target, std::string_view substitute) {
-        const auto index = source.find(target);
-        REQUIRE(index != std::string::npos);
-        source.replace(index, target.size(), substitute);
-    };
-    constexpr std::array<std::string_view, 7> numbers = {"0", "-1", "65", "2147483648", "1.0", "1e2", "-0"};
-    constexpr std::array<std::string_view, 6> texts = {R"("\u2007")", R"("\uD800")", R"("\u0000")",
-                                                       R"("other")",  "null",        "[]"};
-    constexpr std::array<std::string_view, 5> keys = {R"("Width")", R"("widths")", R"("cellWidth")", R"("w")", R"("")"};
-    switch (rule) {
-    case mutation_rule::flip:
-        source[at] = static_cast<char>(static_cast<unsigned char>(source[at]) ^ (seed % 255U + 1U));
-        break;
-    case mutation_rule::cut:
-        source.resize(at);
-        break;
-    case mutation_rule::remove:
-        source.erase(at, seed % 15U + 1U);
-        break;
-    case mutation_rule::repeat:
-        source.insert(1, R"("width":1,)");
-        break;
-    case mutation_rule::move: {
-        const auto ch = source[at];
-        const auto to = seed % source.size();
-        const auto original = source;
-        source.erase(at, 1).insert(to, 1, ch);
-        if (source == original)
-            source.insert(0, 1, ' ');
-        break;
-    }
-    case mutation_rule::rename:
-        replace(R"("width")", keys[seed % keys.size()]);
-        break;
-    case mutation_rule::dimension:
-        replace(R"("width":1)", std::string(R"("width":)").append(numbers[seed % numbers.size()]));
-        break;
-    case mutation_rule::surface_text:
-        replace(R"("ground")", texts[seed % texts.size()]);
-        break;
-    case mutation_rule::trailing:
-        source.append(seed % 2U == 0 ? " []" : "/*x*/");
-        break;
-    case mutation_rule::base64:
-        replace(R"("heights":")", R"("heights":"!)");
-        break;
-    default:
-        FAIL("Unknown patch mutation rule");
-    }
-    return source;
 }
 
 std::vector<input_case> directed() {

@@ -164,15 +164,13 @@ void pose_player(const khaoz_animation_step& step, const bound_step& bound, work
     };
 
     clip_of(player.to_clip, 0);
-    sample(skeleton, *work.clip, player.to_time, animator.fused, animator.next_locals);
+    sample(skeleton, *work.clip, player.to_time, animator.math, animator.next_locals);
     if ((player.flags & KHAOZ_ANIMATION_PLAYER_BLENDING) == 0 || !(player.blend < 1.0F))
         return;
     clip_of(player.from_clip, 1);
     animator.layer_scratch.resize(skeleton.rest.size());
-    sample(skeleton, *work.clip, player.from_time, animator.fused, animator.layer_scratch);
-    for (size_t node = 0; node < animator.next_locals.size(); ++node)
-        animator.next_locals[node] =
-            blend(animator.layer_scratch[node], animator.next_locals[node], player.blend, animator.fused);
+    sample(skeleton, *work.clip, player.from_time, animator.math, animator.layer_scratch);
+    blend_from(animator.layer_scratch, player.blend, animator.math, animator.next_locals);
 }
 
 void pose_stack(const khaoz_animation_batch& batch, const khaoz_animation_step& step, const bound_step& bound,
@@ -216,12 +214,12 @@ void pose_stack(const khaoz_animation_batch& batch, const khaoz_animation_step& 
                        "A mask is shorter than the skeleton");
             input.mask = work.mask.get();
         }
-        sample(skeleton, *work.clip, layer.time, animator.fused, sampled);
+        sample(skeleton, *work.clip, layer.time, animator.math, sampled);
         if (layer.mode == KHAOZ_ANIMATION_LAYER_ADDITIVE) {
             read_poses(layer.first_reference, reference, row);
             input.reference = reference;
         }
-        composite(input, animator.fused, animator.next_locals);
+        composite(input, animator.math, animator.next_locals);
     }
 }
 
@@ -264,7 +262,7 @@ void compute(const khaoz_animation_batch& batch, workspace& work, uint32_t index
     if ((step.outputs & KHAOZ_ANIMATION_OUTPUT_PALETTE) != 0) {
         animator.next_world.resize(nodes);
         animator.next_joints.resize(skeleton.joints.size());
-        compose(skeleton, animator.next_locals, animator.fused, animator.next_world, animator.next_joints);
+        compose(skeleton, animator.next_locals, animator.math, animator.next_world, animator.next_joints);
     } else {
         animator.next_world.clear();
         animator.next_joints.clear();

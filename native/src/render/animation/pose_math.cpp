@@ -26,14 +26,6 @@ constexpr quaternion signs_x{1.0F, -1.0F, 1.0F, -1.0F};
 constexpr quaternion signs_y{1.0F, 1.0F, -1.0F, -1.0F};
 constexpr quaternion signs_z{-1.0F, 1.0F, 1.0F, -1.0F};
 
-template <bool Fused> frame_vec3 lerped(const frame_vec3& from, const frame_vec3& to, float amount) noexcept {
-    const lanes::four scaled = lanes::mul(lanes::load3(to.data()), lanes::splat(amount));
-    frame_vec3 result{};
-    lanes::store3(result.data(),
-                  lanes::multiply_add<Fused>(lanes::load3(from.data()), lanes::splat(1.0F - amount), scaled));
-    return result;
-}
-
 } // namespace
 
 quaternion normalize(quaternion value) noexcept {
@@ -82,15 +74,6 @@ quaternion slerp(quaternion from, quaternion to, float amount) noexcept {
 
     return stored(lanes::add(lanes::mul(lanes::load(from.data()), lanes::splat(first)),
                              lanes::mul(lanes::load(to.data()), lanes::splat(second))));
-}
-
-frame_vec3 lerp(frame_vec3 from, frame_vec3 to, float amount, bool fused) noexcept {
-    return fused ? lerped<true>(from, to, amount) : lerped<false>(from, to, amount);
-}
-
-pose blend(const pose& from, const pose& to, float amount, bool fused) noexcept {
-    return {lerp(from.translation, to.translation, amount, fused), normalize(slerp(from.rotation, to.rotation, amount)),
-            lerp(from.scale, to.scale, amount, fused)};
 }
 
 pose add(const pose& base, const pose& sample, const pose& reference, float weight) noexcept {

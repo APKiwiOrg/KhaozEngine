@@ -32,11 +32,11 @@ struct mask_data {
 
 // The scratch and the kept pose of one player or stack. busy guards every other member.
 struct animator_data {
-    animator_data(khaoz_animation_token skeleton_token, bool fused_math) noexcept
-        : skeleton(skeleton_token), fused(fused_math) {}
+    animator_data(khaoz_animation_token skeleton_token, lanes::form fused_form) noexcept
+        : skeleton(skeleton_token), math(fused_form) {}
 
     const khaoz_animation_token skeleton;
-    const bool fused;
+    const lanes::form math;
     std::atomic_flag busy;
     uint64_t revision{};
 

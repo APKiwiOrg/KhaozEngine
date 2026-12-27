@@ -323,18 +323,24 @@ TEST_SUITE("RenderAnimation") {
                 left[element] = values.pick(choices);
                 right[element] = values.pick(choices);
             }
-            different += same(product<false>(left, right), khaoz::render::frame_multiply(left, right, false)) ? 0 : 1;
-            different += same(product<true>(left, right), khaoz::render::frame_multiply(left, right, true)) ? 0 : 1;
-
             const khaoz::render::frame_vec3 from{left[0], left[1], left[2]};
             const khaoz::render::frame_vec3 to{right[0], right[1], right[2]};
-            for (const bool fused : {false, true}) {
-                const khaoz::render::frame_vec3 got = lerp(from, to, left[3], fused);
+            const float amount = left[3];
+            const auto lerped = [&](bool fused) {
                 khaoz::render::frame_vec3 want{};
                 for (std::size_t lane = 0; lane < want.size(); ++lane)
-                    want[lane] =
-                        khaoz::render::frame_multiply_add(from[lane], 1.0F - left[3], to[lane] * left[3], fused);
-                different += same(got, want) ? 0 : 1;
+                    want[lane] = khaoz::render::frame_multiply_add(from[lane], 1.0F - amount, to[lane] * amount, fused);
+                return want;
+            };
+            const matrix twice = khaoz::render::frame_multiply(left, right, false);
+            const matrix once = khaoz::render::frame_multiply(left, right, true);
+            different += same(product<form::two_step>(left, right), twice) ? 0 : 1;
+            different += same(product<form::fused_slow>(left, right), once) ? 0 : 1;
+            different += same(lerp<form::two_step>(from, to, amount), lerped(false)) ? 0 : 1;
+            different += same(lerp<form::fused_slow>(from, to, amount), lerped(true)) ? 0 : 1;
+            if (lanes::processor_has_fused_multiply_add()) {
+                different += same(product<form::fused_fast>(left, right), once) ? 0 : 1;
+                different += same(lerp<form::fused_fast>(from, to, amount), lerped(true)) ? 0 : 1;
             }
 
             const quaternion a{left[4], left[5], left[6], left[7]};

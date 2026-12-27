@@ -116,8 +116,8 @@ khaoz_status KHAOZ_CALL khaoz_animation_animator_create(const khaoz_animation_an
                    "An animation descriptor has an unknown version");
         // The animator keeps the token, so it names a live skeleton from the start.
         registry::shared().find(values.skeleton, token_kind::skeleton, {KHAOZ_ANIMATION_FIELD_SKELETON});
-        output = registry::shared().insert(token_kind::animator,
-                                           std::make_shared<animator_data>(values.skeleton, values.fused != 0));
+        output = registry::shared().insert(
+            token_kind::animator, std::make_shared<animator_data>(values.skeleton, lanes::form_for(values.fused != 0)));
     });
 }
 
@@ -141,7 +141,7 @@ khaoz_status KHAOZ_CALL khaoz_animation_sample(khaoz_animation_token skeleton, k
                    {nodes, poses == nullptr ? 0 : capacity}, "An animation output is too short",
                    KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
         static_assert(sizeof(pose) == sizeof(khaoz_animation_pose) && alignof(pose) == alignof(khaoz_animation_pose));
-        sample(*bones, *keys, time, fused != 0, {reinterpret_cast<pose*>(poses), nodes});
+        sample(*bones, *keys, time, lanes::form_for(fused != 0), {reinterpret_cast<pose*>(poses), nodes});
     });
 }
 

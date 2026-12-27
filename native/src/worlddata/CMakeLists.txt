@@ -351,6 +351,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_version_view.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_handover.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_handover_abi.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_publication.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_channels.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_cache.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_read.cpp"
@@ -442,6 +443,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesVersionView 4 --test-suite=tiles_version_view)
     khaoz_add_doctest(worlddata.TilesHandover 4 --test-suite=tiles_handover)
     khaoz_add_doctest(worlddata.TilesHandoverAbi 4 --test-suite=tiles_handover_abi)
+    khaoz_add_doctest(worlddata.TilesPublication 9 --test-suite=tiles_publication)
     khaoz_add_doctest(worlddata.TilesChannels 4 --test-suite=tiles_channels)
     khaoz_add_doctest(worlddata.TilesCache 9 --test-suite=tiles_cache)
     khaoz_add_doctest(worlddata.TilesRead 1 --test-suite=tiles_read)
@@ -548,7 +550,7 @@ if(BUILD_TESTING)
     if(MSVC)
         target_compile_options(khaoz_native_tiles_allocation_tests PRIVATE /EHsc)
     endif()
-    khaoz_add_doctest(worlddata.TilesAllocations 9 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.TilesAllocations 10 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_allocations)
     khaoz_add_doctest(worlddata.TilesFlights 15 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_flights)

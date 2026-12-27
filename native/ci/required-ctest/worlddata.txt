@@ -35,6 +35,7 @@ worlddata.TilesFacts
 worlddata.TilesVersionView
 worlddata.TilesHandover
 worlddata.TilesHandoverAbi
+worlddata.TilesPublication
 worlddata.TilesChannels
 worlddata.TilesCache
 worlddata.TilesAllocations

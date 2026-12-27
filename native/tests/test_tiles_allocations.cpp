@@ -156,6 +156,7 @@ TEST_CASE("ARegionDigestFollowsItsBlockAndRetriesAfterAllocationFailure" * docte
     test::handover_document document;
     const auto input = test::complete_world();
     const auto world = document.prepare_world(input);
+    document.publish(world);
     constexpr region_coord origin{0, 0}, west{-1, 0};
     test::fail_allocation_after(0);
     CHECK_THROWS_AS(static_cast<void>(region_digest(*world.snapshot, origin)), std::bad_alloc);
@@ -336,15 +337,18 @@ TEST_CASE("AFailedPrepareKeepsTheDraftsAndBothVersions" * doctest::test_suite("t
     document doc;
     doc.draft<number_block>(first, change_cause::edit).value = 1;
     const auto visible = doc.publish();
-    doc.draft<number_block>(first, change_cause::edit).value = 2;
-    const auto hidden = doc.prepare();
+    bool at_once = false;
+    SUBCASE("prepare") {}
+    SUBCASE("publish") { at_once = true; }
+    version_lease hidden;
+    if (!at_once) {
+        doc.draft<number_block>(first, change_cause::edit).value = 2;
+        hidden = doc.prepare();
+    }
     doc.draft<number_block>(first, change_cause::edit).value = 3;
     doc.draft<number_block>(second, change_cause::edit).value = 3;
     const auto number = doc.next_generation();
 
-    bool at_once = false;
-    SUBCASE("prepare") {}
-    SUBCASE("publish") { at_once = true; }
     version_lease made;
     std::size_t failures = 0;
     for (; !made.get(); ++failures) {
@@ -358,8 +362,11 @@ TEST_CASE("AFailedPrepareKeepsTheDraftsAndBothVersions" * doctest::test_suite("t
             CHECK(test::live_allocations() == held);
             CHECK(doc.next_generation() == number);
             CHECK(doc.lease_current().get() == visible.get());
-            CHECK_FALSE(doc.publish(*hidden));
-            CHECK((value_at(*visible, first) == 1 && value_at(*hidden, first) == 2));
+            CHECK(value_at(*visible, first) == 1);
+            if (hidden.get()) {
+                CHECK_FALSE(doc.publish(*hidden));
+                CHECK(value_at(*hidden, first) == 2);
+            }
         }
     }
     // No allocation met the last failure, so another prepare has to.
@@ -374,6 +381,43 @@ TEST_CASE("AFailedPrepareKeepsTheDraftsAndBothVersions" * doctest::test_suite("t
     CHECK(made->generation() == number);
     CHECK((value_at(*made, first) == 3 && value_at(*made, second) == 3));
     CHECK(made->find(second)->generation() == number);
+}
+
+TEST_CASE("PublishingAndAbandoningAHandOverNeedNoAllocation" * doctest::test_suite("tiles_allocations")) {
+    test::handover_document document;
+    const auto input = test::empty_world();
+    const auto first = document.prepare_world(input);
+    test::handover_rows empty;
+    const auto newest = document.prepare(empty, 0);
+    const auto without_memory = [](const auto& call) {
+        const auto start = test::scalar_allocations();
+        test::fail_allocation_after(0);
+        const auto status = call();
+        const auto allocations = test::scalar_allocations() - start;
+        const bool pending = test::allocation_failure_pending();
+        if (pending) {
+            try {
+                ::operator delete(::operator new(1));
+            } catch (const std::bad_alloc&) {
+            }
+        }
+        CHECK(pending);
+        CHECK(allocations == 0);
+        CHECK(status == KHAOZ_OK);
+    };
+    khaoz_tiles_refusal refusal{};
+    without_memory([&] { return khaoz_tiles_publish_version(document.token(), first.lease.token, &refusal); });
+    CHECK(refusal.present == 1);
+    CHECK(refusal.reason == KHAOZ_TILES_STALE_BASE);
+    CHECK(document.writer().lease_current()->generation() == 0);
+    without_memory([&] { return khaoz_tiles_publish_version(document.token(), newest.lease.token, &refusal); });
+    CHECK(refusal.present == 0);
+    CHECK(document.writer().lease_current().get() == newest.snapshot.get());
+    const auto discarded = document.prepare(empty, 0);
+    khaoz_tiles_publication_info shown{};
+    without_memory([&] { return khaoz_tiles_abandon_versions(document.token(), &shown); });
+    CHECK(shown.generation == newest.snapshot->generation());
+    CHECK(document.writer().lease_newest().get() != discarded.snapshot.get());
 }
 
 TEST_CASE("EveryHandOverAllocationFailureKeepsTheHiddenBaseAndAllowsRetry" * doctest::test_suite("tiles_allocations")) {

@@ -40,7 +40,7 @@ class document {
     version_lease prepare();
     /// Shows this prepared version to everybody. False without effect unless it is the newest one and no draft waits.
     [[nodiscard]] bool publish(const version& prepared);
-    /// Prepares the drafts and shows the result. Without drafts it shows the newest prepared version.
+    /// Prepares and shows a version only when no hidden version waits.
     version_lease publish();
     /// Forgets the drafts and every version that was prepared since the last publish.
     void abandon() noexcept;
@@ -48,6 +48,7 @@ class document {
     version_lease lease_current() const;
     /// Gives the version the next draft starts from. Only the writer calls this.
     version_lease lease_newest() const;
+    [[nodiscard]] bool hidden_version_waits() const noexcept { return prepared_ != nullptr; }
 
   private:
     struct release_block {

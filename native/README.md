@@ -4542,8 +4542,11 @@ would push out the one of the visible version, and a reader of that would build 
 long as the first does. Without a holder every read builds again. Once the version is published, its products count like
 those of any other. To keep a product of the check, read it once more after the publish before letting go of it.
 
-The tile and terrain writers start from the visible version and publish at once, so none of them may run while a prepared
-version waits.
+Prepare builds on the newest version, whether it is hidden or shown. `khaoz_tiles_publish_version` shows the newest
+version through its live lease. `khaoz_tiles_abandon_versions` forgets hidden versions and reports the shown generation,
+lineage and catalog binding. The next prepare then builds on the shown version. An abandoned lease remains readable.
+Legacy tile and terrain writers start from the shown version and refuse while a hidden version waits. Unchecked
+store publication also refuses in that state.
 
 #### The exports of the store
 

@@ -85,8 +85,9 @@ bool document::publish(const version& prepared) {
 }
 
 version_lease document::publish() {
-    if (!prepared_ || !drafts_.empty())
-        prepare();
+    if (hidden_version_waits())
+        throw std::logic_error("Publishing a hidden version requires its version");
+    prepare();
     show_prepared();
     return version_lease(current_);
 }

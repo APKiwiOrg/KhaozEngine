@@ -680,6 +680,9 @@ handle and the expected and actual identifiers. Vulkan call failures carry the f
 Dynamic-offset alignment and range refusals carry the ring base, range offset, caller offset,
 range length and segment stride in `khaoz_gpu_dynamic_offset_refusal`. Alignment bytes ride
 in the refusal limit. The Vulkan draw path also keeps its original unringed fields.
+On Vulkan, an empty pipeline set layout leaves its slot unused on draws and dispatches. Any
+recorded set in that slot remains available when another pipeline uses it. Skipping the slot also
+skips its dynamic offsets and resource accesses.
 A Metal device that cannot create its command queue puts its own name in `device_name`. The library
 owns that text. It lasts until the calling thread ends or has the next such refusal.
 The core thread-local error buffer also carries a human-readable diagnostic.

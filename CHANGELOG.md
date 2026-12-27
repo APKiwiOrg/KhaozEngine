@@ -87,6 +87,18 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   and the room around a tile. The interface is internal, for the native renderer, and only tests use it yet.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
   ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
+- `MapScopedSurfaces.Acquire` and the scene, foliage and water work built on it visit only the space footprint cells near
+  the request, which is faster on large maps with the same answers. A map can also fit a `MaxPageReads` that refused it
+  before, because an effective acquisition charges metadata checks for the footprint cells it visits and for posed
+  support floors. A map that still refuses can now name a later reason.
+- Prepared map foliage reuses cardinal clearance outcomes within each chunk, including at holes and on the chunk rim.
+- Prepared point and column membership reuse room geometry. Native foliage charges its room cache to chunk workspace
+  and releases it when a required allocation needs that allowance.
+- Foliage preparation reuses support selections across proven unit cells and keeps point selection on geometric boundaries.
+- Placement cell and roof preparation compare axis-aligned cell bounds with exact edge tests.
+- MapDoc scoped acquisition checks changes to engine-owned patch reservations without rebuilding their sorted snapshots.
+- Lower workspace demand in roof discovery and native foliage can let a map fit `MaxPreparedBytes` or a preparation window
+  such as `MaxPlanBytes` and continue to completion or reach a later refusal.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded
   trigonometry across all four supported RIDs. Render3D uses the same rounding for steep bands and packs fixed,
   correctly rounded triplanar cosines. `KhaozEngine.TileWorld` now loads `khaoz_native`.
@@ -543,6 +555,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   foliage keeps the reduced material layout. Cascades follow the animated blades, and prepared point
   shadows reuse their instance stream at rest. Each foliage discard exits the fragment entry immediately,
   which prevents stale attachment writes on Metal. [Foliage shaders](docs/SHADERS.md#foliage-colour)
+- Prepared foliage keeps its world position when the managed renderer records a second view after the same
+  `Scene3D.Begin`. Each recording uploads its own batch anchors. [#2329](https://github.com/APKiwiOrg/KhaozEngine/issues/2329)
 - Temporal resolve, Fine history, debug views, count probes and sharpening load compiled Slang shaders.
   The build selects each target's precision and visibility sampling. The renderer selects checked or
   certified programs with their matching layouts. [Temporal shaders](docs/SHADERS.md#temporal-resolve)

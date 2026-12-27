@@ -56,7 +56,7 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
     }
     public IMapSurfaceAcquisitionSession OpenAcquisition(MapSurfaceScope scope) => new Acquisition(this, scope);
 
-    sealed partial class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession
+    sealed partial class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations
     {
         sealed record Part(IMapSurfaceAcquisitionSession Session, IReadOnlySet<string> Ids);
         readonly MapComposedSurfaceSource _source;
@@ -71,6 +71,7 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
         public string RootSha256 => _source.RootSha256;
         public int PagesRead => _parts.Sum(p => p.Session.PagesRead);
         public IReadOnlyList<MapPatchKey> ReservedPatchKeys => Array.AsReadOnly(_reserved.ToArray());
+        IReadOnlySet<MapPatchKey> IMapAppendOnlyPatchReservations.Reservations => _reserved;
 
         internal Acquisition(MapComposedSurfaceSource source, MapSurfaceScope scope)
         {

@@ -132,14 +132,17 @@ public sealed partial class AppWindow
     }
 
     /// <summary>The display a snapshot takes the window to before it goes fullscreen, or null when it stays.</summary>
-    uint? NativeSnapshotDisplay(in DisplaySettings settings, bool asksPlace)
+    uint? NativeSnapshotDisplay(DisplaySettings settings, bool asksPlace)
     {
+        // Against a display that waits, a place given back as it was read counts as none. Only a launch monitor takes over.
+        if (!asksPlace && _waiting.Display.HasValue)
+            settings = settings with { X = DisplaySettings.PositionUnspecified, Y = DisplaySettings.PositionUnspecified };
         var displays = ReadNativeMonitors();
         int index = FullscreenMonitorFor(settings, displays.ConvertAll(entry => entry.Monitor));
         if (index < 0) return null;
         uint id = displays[index].Display;
-        // A place given back as it was read keeps the display that waits, and one on that display keeps its centre.
-        if (_waiting.Display is { } waiting) return !asksPlace || waiting.Id == id ? null : id;
+        // What already waits for that display keeps its centre.
+        if (_waiting.Display is { } waiting) return waiting.Id == id ? null : id;
         // The window's own display is named only when a waiting position would take fullscreen elsewhere.
         bool positionWaits = NativeRequestWaits && _bounds.OwedPosition is not null;
         return id == _nativeMetrics.display_id && !positionWaits ? null : id;

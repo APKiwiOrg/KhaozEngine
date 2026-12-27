@@ -544,8 +544,19 @@ public sealed partial class AppWindowDisposalTests
                     window.WindowMode = WindowMode.Windowed;
                     AssertBounds((x, y, windowed.Width, windowed.Height), window);
                 }
-                // A snapshot of the window's own display wins over an older position that waits for the other one.
                 window.MoveTo(windowed.X, windowed.Y);
+                // One that names the other display goes there, with a windowed place or with that display's bounds.
+                foreach (var place in new[] { windowed, Covering(monitors[0]) })
+                {
+                    Minimized(id, true);
+                    window.WindowMode = WindowMode.BorderlessFullscreen;
+                    window.MoveToMonitor(1);
+                    window.ApplyDisplay(window.CurrentDisplay with { X = place.X, Y = place.Y, Width = place.Width, Height = place.Height });
+                    ReturnsTo(Covering(monitors[0]), window, id);
+                    window.WindowMode = WindowMode.Windowed;
+                    AssertBounds(windowed, window);
+                }
+                // A snapshot of the window's own display wins over an older position that waits for the other one.
                 foreach (var mode in new[] { WindowMode.BorderlessFullscreen, WindowMode.ExclusiveFullscreen })
                 {
                     Minimized(id, true);
@@ -579,6 +590,12 @@ public sealed partial class AppWindowDisposalTests
                 RestoreCompositorBounds(id, monitors[1].X + 60, 40, windowed.Width, windowed.Height);
                 window.ServiceWindow();
                 AssertBounds((200, 150, windowed.Width, windowed.Height), window);
+                // A launch monitor that the loop has not applied yet outranks the monitor that waits.
+                window.InitialMonitor = InitialMonitor.Primary;
+                Minimized(id, true);
+                window.MoveToMonitor(1);
+                window.ApplyDisplay(window.CurrentDisplay with { WindowMode = WindowMode.ExclusiveFullscreen });
+                ReturnsTo(Covering(monitors[0]), window, id);
                 break;
             case "state-minimized-monitor-gone":
                 Minimized(id, true);

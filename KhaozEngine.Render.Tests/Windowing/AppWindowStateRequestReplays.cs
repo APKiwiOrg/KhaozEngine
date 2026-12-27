@@ -404,21 +404,37 @@ public sealed partial class AppWindowDisposalTests
                 AssertBounds((windowed.X, windowed.Y, 500, 350), window);
                 break;
             case "state-minimized-exit-timeout":
-                DeferFullscreenEntry(true);
-                window.WindowMode = WindowMode.ExclusiveFullscreen;
-                Assert.Equal(1, SetDeferredFullscreenEntry(FullscreenReply.TimeoutExit));
-                Minimized(id, true);
-                window.WindowMode = WindowMode.BorderlessFullscreen;
-                Minimized(id, false);
-                window.ServiceWindow();
-                Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
-                Assert.Equal(HostWindowState.Fullscreen, window.HostState.State);
-                Fullscreen(id, false);
-                window.ServiceWindow();
-                Assert.Equal(WindowMode.BorderlessFullscreen, window.WindowMode);
-                AssertCovers(monitors[0], window);
+                ReturnsWithTheExitOpen(() => { });
+                LandsCovering(monitors[0]);
                 window.WindowMode = WindowMode.Windowed;
                 AssertBounds(windowed, window);
+                // The monitor asked for with the mode holds, also after a later position.
+                ReturnsWithTheExitOpen(() =>
+                {
+                    window.MoveToMonitor(1);
+                    window.MoveTo(200, 150);
+                });
+                LandsCovering(monitors[1]);
+                window.WindowMode = WindowMode.Windowed;
+                AssertBounds((200, 150, windowed.Width, windowed.Height), window);
+                // A later monitor replaces it, and borderless asked again keeps that one.
+                window.MoveTo(windowed.X, windowed.Y);
+                ReturnsWithTheExitOpen(() => window.MoveToMonitor(0));
+                window.MoveToMonitor(1);
+                DeferFullscreenEntry(true);
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                AssertCovers(monitors[1], window);
+                window.WindowMode = WindowMode.Windowed;
+                var centred = WindowPlacement.CenterOn(monitors[1], windowed.Width, windowed.Height);
+                AssertBounds((centred.X, centred.Y, windowed.Width, windowed.Height), window);
+                // Another mode drops it, though the exit never landed and the cancellation is not confirmed.
+                window.MoveTo(windowed.X, windowed.Y);
+                ReturnsWithTheExitOpen(() => window.MoveToMonitor(1), FullscreenReply.StallExit);
+                DeferFullscreenEntry(true);
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                window.ServiceWindow();
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                AssertCovers(monitors[0], window);
                 break;
             case "state-minimized-move-refused":
                 Minimized(id, true);
@@ -450,6 +466,14 @@ public sealed partial class AppWindowDisposalTests
                 window.ServiceWindow();
                 Assert.Equal(1, Bordered(id));
                 Assert.Equal(unrestored, window.CurrentDisplay);
+                // A refused snapshot leaves no display behind for the next borderless.
+                Assert.Throws<NativeWindowException>(() => window.ApplyDisplay(new DisplaySettings(PresentMode.Immediate, 0,
+                    WindowMode.BorderlessFullscreen, windowed.Width, windowed.Height, monitors[1].X + 60, 40)));
+                Assert.Equal(WindowMode.Windowed, window.WindowMode);
+                Minimized(id, false);
+                window.ServiceWindow();
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                AssertCovers(monitors[0], window);
                 break;
             case "state-minimized-snapshot":
                 window.WindowMode = WindowMode.BorderlessFullscreen;
@@ -598,6 +622,29 @@ public sealed partial class AppWindowDisposalTests
                 ReturnsThroughBorderless(window, windowed);
                 break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
+        }
+
+        // Minimized in exclusive fullscreen, the window returns for borderless and SDL's wait for the exit times out.
+        void ReturnsWithTheExitOpen(Action asked, FullscreenReply reply = FullscreenReply.TimeoutExit)
+        {
+            DeferFullscreenEntry(true);
+            window.WindowMode = WindowMode.ExclusiveFullscreen;
+            Assert.Equal(1, SetDeferredFullscreenEntry(reply));
+            Minimized(id, true);
+            window.WindowMode = WindowMode.BorderlessFullscreen;
+            asked();
+            Minimized(id, false);
+            window.ServiceWindow();
+            Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
+            Assert.Equal(HostWindowState.Fullscreen, window.HostState.State);
+        }
+
+        void LandsCovering(MonitorInfo monitor)
+        {
+            Fullscreen(id, false);
+            window.ServiceWindow();
+            Assert.Equal(WindowMode.BorderlessFullscreen, window.WindowMode);
+            AssertCovers(monitor, window);
         }
     }
 

@@ -149,7 +149,7 @@ public sealed partial class AppWindow
     {
         // Borderless covers a display from anywhere, and an exclusive window has to be on it first.
         if (mode == WindowMode.BorderlessFullscreen) _coverDisplay = display;
-        else if (FindNativeMonitor(display) is { } monitor) TryNative(() => PlaceNativeOnMonitor(monitor, centres: false));
+        else if (FindNativeMonitor(display) is { } monitor) TryNative(() => PlaceNativeOnMonitor(new(display, Centres: false), monitor));
     }
 
     // On a MacBook with a notch SDL reports a fullscreen window below its display's origin.
@@ -172,15 +172,18 @@ public sealed partial class AppWindow
             _waiting.Display = new(monitors[index].Display, Centres: true);
             EndNativeWait(NativeRequest.Display);
         }
-        else PlaceNativeOnMonitor(monitors[index].Monitor, centres: true, opens ? monitors[index].Display : null);
+        else PlaceNativeOnMonitor(new(monitors[index].Display, Centres: true), monitors[index].Monitor, opens);
     }
 
-    void PlaceNativeOnMonitor(MonitorInfo monitor, bool centres, uint? opensOn = null)
+    void PlaceNativeOnMonitor(TargetDisplay target, MonitorInfo monitor, bool opens = false)
     {
+        var (display, centres) = target;
+        // An exclusive window cannot move, so the monitor is kept for the borderless that follows its exit.
+        if (NativeExitAwaitsBorderless) _coverDisplay = display;
         if (_windowMode == WindowMode.BorderlessFullscreen || (_windowMode == WindowMode.Windowed && NativeWindowCanMove))
             RestoreMaximizedNativeWindow();
         var size = _bounds.Size;
-        var (x, y) = opensOn is { } display
+        var (x, y) = opens
             ? OpeningPlace(ReadNativeDisplay(display), size)
             : WindowPlacement.CenterOn(monitor, size.X, size.Y);
         if (centres && NativeWindowCanMove) _bounds.Ask(null, new(x, y));
@@ -291,11 +294,11 @@ public sealed partial class AppWindow
         NativeWindowException? refusal = null;
         var mode = waiting.Mode;
         MonitorInfo? monitor = null;
-        if (waiting.Display is { } target) TryNative(() => monitor = FindNativeMonitor(target.Id));
-        bool centres = waiting.Display is { Centres: true };
+        var target = waiting.Display.GetValueOrDefault();
+        if (waiting.Display.HasValue) TryNative(() => monitor = FindNativeMonitor(target.Id));
         // An exclusive window cannot move, so it goes to its display before the entry.
         if (mode == WindowMode.ExclusiveFullscreen && monitor is { } first)
-            Take(NativeRequest.Display, () => PlaceNativeOnMonitor(first, centres));
+            Take(NativeRequest.Display, () => PlaceNativeOnMonitor(target, first));
         if (mode is { } wanted) Take(NativeRequest.Mode, () => ChangeNativeMode(wanted));
         else if (_windowMode == WindowMode.Windowed && _bounds.Owes)
             Take(NativeRequest.Bounds, () =>
@@ -304,8 +307,8 @@ public sealed partial class AppWindow
                 ApplyNativePlan(SendNativeBounds, () => HasWindowedBounds);
             });
         if (mode != WindowMode.ExclusiveFullscreen && monitor is { } last &&
-            (centres || _windowMode == WindowMode.BorderlessFullscreen))
-            Take(NativeRequest.Display, () => PlaceNativeOnMonitor(last, centres));
+            (target.Centres || _windowMode == WindowMode.BorderlessFullscreen || NativeExitAwaitsBorderless))
+            Take(NativeRequest.Display, () => PlaceNativeOnMonitor(target, last));
         if (refusal is not null) ExceptionDispatchInfo.Throw(refusal);
 
         // Whoever asked for what waited has gone on, and a refusal thrown from the poll would end the game's loop.

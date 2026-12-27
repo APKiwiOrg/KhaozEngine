@@ -14,13 +14,18 @@ public sealed partial class AppWindow
     // The display the next borderless fullscreen covers instead of the window's own.
     uint? _coverDisplay;
 
+    // SDL's wait for the exit ran out, and borderless follows when the exit lands.
+    bool NativeExitAwaitsBorderless => _windowMode == WindowMode.ExclusiveFullscreen &&
+        _nativeOutstandingFullscreen == false && _nativeDesiredMode == WindowMode.BorderlessFullscreen;
+
     void ApplyNativeMode(WindowMode mode, uint? display = null)
     {
         RequireNativeOwner();
         _nativeMetrics = ReadNativeMetrics();
         _nativeDesiredMode = mode;
         _planAnswer.Stop();
-        _coverDisplay = null;
+        // Borderless asked again keeps the display of an exit that is still open.
+        if (mode != WindowMode.BorderlessFullscreen || _nativeOutstandingFullscreen != false) _coverDisplay = null;
         if (NativeRequestWaits)
         {
             // Set before the mode, which otherwise takes the display of a place asked for earlier.

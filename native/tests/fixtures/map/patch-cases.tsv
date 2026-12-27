@@ -364,3 +364,5 @@ encode-cap-before-infinity	encode|refused|103|budget=537572666163655061746368456
 encode-infinity-before-cap	encode|refused|38
 encode-cap-before-blank-in-prism	encode|refused|103|budget=537572666163655061746368456e636f6465644279746573|limit=1048576
 encode-cap-before-infinity-in-prism	encode|refused|103|budget=537572666163655061746368456e636f6465644279746573|limit=1048576
+encode-infinity-at-cap-in-prism	encode|refused|38
+encode-infinity-one-over-cap-in-prism	encode|refused|103|budget=537572666163655061746368456e636f6465644279746573|limit=1048576

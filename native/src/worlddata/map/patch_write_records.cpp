@@ -3,10 +3,16 @@
 
 #include "int128.hpp"
 
+#include <cmath>
 #include <set>
 
 namespace khaoz::worlddata::map::patch_wire {
 namespace {
+
+void require_text_size(std::string_view input, std::string_view name) {
+    if (const auto length = utf16_length(input); length > max_patch_encoded_bytes)
+        reject(patch_payload_limit().field_path(name).actual_count(static_cast<std::int64_t>(length)));
+}
 
 void text(writer& json, std::string_view name, std::optional<std::string_view> input) {
     if (!input || blank(*input)) {
@@ -15,8 +21,7 @@ void text(writer& json, std::string_view name, std::optional<std::string_view> i
             error.actual_text(*input);
         reject(error);
     }
-    if (const auto length = utf16_length(*input); length > max_patch_encoded_bytes)
-        reject(patch_payload_limit().field_path(name).actual_count(static_cast<std::int64_t>(length)));
+    require_text_size(*input, name);
     value(json, name, *input);
 }
 
@@ -65,21 +70,51 @@ int boundary_order(const boundary_ref& a, const boundary_ref& b) noexcept {
 }
 
 template <auto Largest>
-void enum_value(writer& json, std::string_view field, decltype(Largest) input, std::string_view type_name) {
+std::uint32_t enum_number(std::string_view field, decltype(Largest) input, std::string_view type_name) {
     const auto scalar = static_cast<std::uint8_t>(input);
     if (scalar > static_cast<std::uint8_t>(Largest))
         reject(refusal(refusal_reason::schema_enum_unsupported)
                    .field_path(field)
                    .actual_integer(scalar)
                    .enum_type(type_name));
-    value(json, field, static_cast<std::uint32_t>(scalar));
+    return scalar;
+}
+
+template <auto Largest>
+void enum_value(writer& json, std::string_view field, decltype(Largest) input, std::string_view type_name) {
+    value(json, field, enum_number<Largest>(field, input, type_name));
+}
+
+void finite_value(writer& json, std::string_view field, float number) {
+    if (!std::isfinite(number))
+        reject(refusal(refusal_reason::value_nonfinite));
+    value(json, field, number);
+}
+
+void require_address(lattice_address address) {
+    if (address.denominator < 1 || address.denominator > 64)
+        reject(refusal(refusal_reason::value_outside_range)
+                   .resolution_status(2)
+                   .field_path("denominator")
+                   .actual_integer(address.denominator)
+                   .minimum_integer(1)
+                   .maximum_integer(64));
+}
+
+void emit_address(writer& json, lattice_address address) {
+    json.begin_object();
+    decimal(json, "x", address.x);
+    decimal(json, "z", address.z);
+    value(json, "d", address.denominator);
+    json.end_object();
 }
 
 void vertex(writer& json, const lattice_vertex& input) {
+    require_address(input.address);
     json.begin_object();
     text(json, "surfaceId", input.surface_id);
     json.name("address");
-    write_address(json, input.address);
+    emit_address(json, input.address);
     json.end_object();
 }
 
@@ -128,8 +163,9 @@ void boundaries(writer& json, std::string_view name, std::span<const boundary_re
 
 void bound(writer& json, std::string_view name, const bound_ref& input) {
     json.name(name);
+    const auto kind = enum_number<bound_kind::legacy_exterior_v1>("kind", input.kind, "MapBoundKind");
     json.begin_object();
-    enum_value<bound_kind::legacy_exterior_v1>(json, "kind", input.kind, "MapBoundKind");
+    value(json, "kind", kind);
     if (input.surface_id)
         text(json, "surfaceId", input.surface_id);
     else
@@ -227,6 +263,7 @@ class record_writer {
             json_, "domainTags", input.domain_tags, ordinal_compare, [](writer& w, std::string_view tag) {
                 if (blank(tag))
                     reject(refusal(refusal_reason::schema_value_required).field_path("domainTags").actual_text(tag));
+                require_text_size(tag, "domainTags");
                 w.value(tag);
             });
         boundaries(json_, "walls", input.walls);
@@ -243,8 +280,8 @@ class record_writer {
         text(json_, "storeyId", input.storey_id);
         json_.name("footprint");
         write_water_domain(json_, input.footprint);
-        value(json_, "lowerY", input.lower_y);
-        value(json_, "upperY", input.upper_y);
+        finite_value(json_, "lowerY", input.lower_y);
+        finite_value(json_, "upperY", input.upper_y);
     }
 
     void operator()(const space_footprint& input) const {
@@ -280,26 +317,17 @@ void write_key(writer& json, patch_key_view key) {
                    .patch(key)
                    .field_path("surfaceId")
                    .actual_text(key.surface_id));
+    require_text_size(key.surface_id, "surfaceId");
     json.begin_object();
-    text(json, "surfaceId", key.surface_id);
+    value(json, "surfaceId", key.surface_id);
     decimal(json, "slotX", key.slot_x);
     decimal(json, "slotZ", key.slot_z);
     json.end_object();
 }
 
 void write_address(writer& json, lattice_address address) {
-    if (address.denominator < 1 || address.denominator > 64)
-        reject(refusal(refusal_reason::value_outside_range)
-                   .resolution_status(2)
-                   .field_path("denominator")
-                   .actual_integer(address.denominator)
-                   .minimum_integer(1)
-                   .maximum_integer(64));
-    json.begin_object();
-    decimal(json, "x", address.x);
-    decimal(json, "z", address.z);
-    value(json, "d", address.denominator);
-    json.end_object();
+    require_address(address);
+    emit_address(json, address);
 }
 
 void write_records(writer& json, std::span<const topology_record> records) {

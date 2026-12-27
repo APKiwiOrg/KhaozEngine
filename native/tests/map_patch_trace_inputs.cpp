@@ -180,6 +180,10 @@ std::vector<input_case> directed() {
     const auto escaped_instance = '"' + std::string(300'000, '+') + '"';
     encoded("encode-cap-before-blank-in-prism", prism_record({"a", "null", "0", escaped_instance}));
     encoded("encode-cap-before-infinity-in-prism", prism_record({"a", R"("s")", "1e39", escaped_instance}));
+    auto instance_at_cap = '"' + std::string(174'654, '+') + "aaa\"";
+    encoded("encode-infinity-at-cap-in-prism", prism_record({"a", R"("s")", "1e39", instance_at_cap}));
+    instance_at_cap.insert(instance_at_cap.size() - 1, 1, 'a');
+    encoded("encode-infinity-one-over-cap-in-prism", prism_record({"a", R"("s")", "1e39", instance_at_cap}));
     return inputs;
 }
 

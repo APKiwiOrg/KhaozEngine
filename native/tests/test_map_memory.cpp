@@ -210,6 +210,11 @@ TEST_SUITE("map_memory") {
             for (const auto& record : patch->data().records)
                 survives_each_failure([&] { return refused_for_memory(surface_record_digest(ground, record)); });
         }
+        const auto oversized =
+            decode_surface_patch(one_record_patch(space('"' + std::string(600'000, '+') + '"')), ground);
+        REQUIRE(std::holds_alternative<surface_patch>(oversized));
+        const auto& oversized_patch = std::get<surface_patch>(oversized);
+        survives_each_failure([&] { return refused_for_memory(encode_surface_patch(oversized_patch)); });
         // A cell rotation of 5 is a local finding, the other path out of the reader.
         auto found = one_record_patch({});
         found.replace(found.find("AAAAAAAAAAA="), 12, "AAAAAAAFAAA=");

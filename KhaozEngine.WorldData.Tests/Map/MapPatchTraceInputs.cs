@@ -30,6 +30,7 @@ internal static class MapPatchTraceInputs
     }
 
     internal const string PrismOverflowCase = "encode-infinity-before-cap";
+    internal const string PrismOverflowAtCapacityCase = "encode-infinity-at-cap-in-prism";
 
     internal static List<(string Name, string Wire)> Directed(string fixtureFolder)
     {
@@ -63,6 +64,10 @@ internal static class MapPatchTraceInputs
         string escapedInstance = '"' + new string('+', 300_000) + '"';
         Encoded("encode-cap-before-blank-in-prism", PrismRecord("a", "null", "0", escapedInstance));
         Encoded("encode-cap-before-infinity-in-prism", PrismRecord("a", "\"s\"", "1e39", escapedInstance));
+        string instanceAtCap = '"' + new string('+', 174_654) + "aaa\"";
+        Encoded(PrismOverflowAtCapacityCase, PrismRecord("a", "\"s\"", "1e39", instanceAtCap));
+        Encoded("encode-infinity-one-over-cap-in-prism", PrismRecord("a", "\"s\"", "1e39",
+            instanceAtCap.Insert(instanceAtCap.Length - 1, "a")));
         return rows;
     }
 

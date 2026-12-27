@@ -3357,8 +3357,9 @@ buffers, 22N for saved text faults and 3N for the input copy. The tests hold the
 dense inputs and fail each allocation in turn on valid, damaged and folder-backed reads.
 The writer checks its size where the managed codec does: after each record, after every 64 entries of
 a record list and at the end of that list. Capacity also wins when the bytes already written exceed
-the limit as a failure leaves the writer. The byte count depends on when the writer
-empties its buffer, so the traces compare the reason and omit that count.
+the limit as a writer refusal unwinds. Numeric properties are validated before their names are
+emitted. Allocation failure stays out-of-memory. The byte count depends on when the writer empties
+its buffer, so the traces compare the reason and omit that count.
 A prism outside the binary32 range fails during encoding. C++ reports `ValueNonfinite` and
 the managed writer throws an untyped `ArgumentException`.
 

@@ -22,7 +22,7 @@ public sealed class MapPatchTraceTests
         var rows = new List<string> { "case\tresult" };
         foreach (var (name, wire) in MapPatchTraceInputs.Directed(FixtureFolder))
             rows.Add(name + "\t" + MapPatchTraceRow.Evaluate(MapPatchTraceInputs.Bytes(wire), true,
-                expectPrismOverflow: name == MapPatchTraceInputs.PrismOverflowCase));
+                expectPrismOverflow: name is MapPatchTraceInputs.PrismOverflowCase or MapPatchTraceInputs.PrismOverflowAtCapacityCase));
         CompareOrUpdate("patch-cases.tsv", rows);
     }
 

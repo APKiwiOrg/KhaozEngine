@@ -108,11 +108,20 @@ public sealed partial class AppWindowDisposalTests
                 Assert.Throws<NativeWindowException>(() => window.WindowMode = WindowMode.ExclusiveFullscreen);
                 Assert.Equal(untouched, window.CurrentDisplay);
                 ReturnsThroughBorderless(window, windowed);
+                // A snapshot takes it to the other display before the entry, and the refusal brings it back.
+                Assert.Throws<NativeWindowException>(() => window.ApplyDisplay(new DisplaySettings(PresentMode.Immediate, 0,
+                    WindowMode.ExclusiveFullscreen, monitors[1].Width, monitors[1].Height, monitors[1].X, monitors[1].Y)));
+                Settle(window);
+                AssertBounds(windowed, window);
                 // A request for the bounds it has changes nothing about that.
                 Maximize(id);
                 window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
                 Assert.Throws<NativeWindowException>(() => window.WindowMode = WindowMode.ExclusiveFullscreen);
                 Assert.Equal(WindowMode.Windowed, window.WindowMode);
+                Assert.Equal(HostWindowState.Maximized, window.HostState.State);
+                // Nor does a snapshot of its own display, which has nowhere to take it.
+                Assert.Throws<NativeWindowException>(() => window.ApplyDisplay(new DisplaySettings(PresentMode.Immediate, 0,
+                    WindowMode.ExclusiveFullscreen, monitors[0].Width, monitors[0].Height, monitors[0].X, monitors[0].Y)));
                 Assert.Equal(HostWindowState.Maximized, window.HostState.State);
                 break;
             case "state-exit-first-resized":
@@ -398,21 +407,37 @@ public sealed partial class AppWindowDisposalTests
                 AssertBounds((windowed.X, windowed.Y, 500, 350), window);
                 break;
             case "state-minimized-exit-timeout":
-                DeferFullscreenEntry(true);
-                window.WindowMode = WindowMode.ExclusiveFullscreen;
-                Assert.Equal(1, SetDeferredFullscreenEntry(FullscreenReply.TimeoutExit));
-                Minimized(id, true);
-                window.WindowMode = WindowMode.BorderlessFullscreen;
-                Minimized(id, false);
-                window.ServiceWindow();
-                Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
-                Assert.Equal(HostWindowState.Fullscreen, window.HostState.State);
-                Fullscreen(id, false);
-                window.ServiceWindow();
-                Assert.Equal(WindowMode.BorderlessFullscreen, window.WindowMode);
-                AssertCovers(monitors[0], window);
+                ReturnsWithTheExitOpen(() => { });
+                LandsCovering(monitors[0]);
                 window.WindowMode = WindowMode.Windowed;
                 AssertBounds(windowed, window);
+                // The monitor asked for with the mode holds, also after a later position.
+                ReturnsWithTheExitOpen(() =>
+                {
+                    window.MoveToMonitor(1);
+                    window.MoveTo(200, 150);
+                });
+                LandsCovering(monitors[1]);
+                window.WindowMode = WindowMode.Windowed;
+                AssertBounds((200, 150, windowed.Width, windowed.Height), window);
+                // A later monitor replaces it, and borderless asked again keeps that one.
+                window.MoveTo(windowed.X, windowed.Y);
+                ReturnsWithTheExitOpen(() => window.MoveToMonitor(0));
+                window.MoveToMonitor(1);
+                DeferFullscreenEntry(true);
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                AssertCovers(monitors[1], window);
+                window.WindowMode = WindowMode.Windowed;
+                var centred = WindowPlacement.CenterOn(monitors[1], windowed.Width, windowed.Height);
+                AssertBounds((centred.X, centred.Y, windowed.Width, windowed.Height), window);
+                // Another mode drops it, though the exit never landed and the cancellation is not confirmed.
+                window.MoveTo(windowed.X, windowed.Y);
+                ReturnsWithTheExitOpen(() => window.MoveToMonitor(1), FullscreenReply.StallExit);
+                DeferFullscreenEntry(true);
+                window.WindowMode = WindowMode.ExclusiveFullscreen;
+                window.ServiceWindow();
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                AssertCovers(monitors[0], window);
                 break;
             case "state-minimized-move-refused":
                 Minimized(id, true);
@@ -444,6 +469,14 @@ public sealed partial class AppWindowDisposalTests
                 window.ServiceWindow();
                 Assert.Equal(1, Bordered(id));
                 Assert.Equal(unrestored, window.CurrentDisplay);
+                // A refused snapshot leaves no display behind for the next borderless.
+                Assert.Throws<NativeWindowException>(() => window.ApplyDisplay(new DisplaySettings(PresentMode.Immediate, 0,
+                    WindowMode.BorderlessFullscreen, windowed.Width, windowed.Height, monitors[1].X + 60, 40)));
+                Assert.Equal(WindowMode.Windowed, window.WindowMode);
+                Minimized(id, false);
+                window.ServiceWindow();
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                AssertCovers(monitors[0], window);
                 break;
             case "state-minimized-snapshot":
                 window.WindowMode = WindowMode.BorderlessFullscreen;
@@ -492,15 +525,61 @@ public sealed partial class AppWindowDisposalTests
                 Minimized(id, true);
                 window.MoveToMonitor(0);
                 ReturnsTo(Covering(monitors[1]), window, id);
+                // A snapshot that names the display already waited for keeps the centre that waits with it.
+                window.WindowMode = WindowMode.Windowed;
+                foreach (var changed in new Func<DisplaySettings, DisplaySettings>[]
+                {
+                    saved => saved with { FrameCapHz = 60 },
+                    saved => saved with { WindowMode = WindowMode.ExclusiveFullscreen },
+                    // One saved before 25.0.0 has the bounds of the display instead of a windowed place.
+                    saved => saved with { X = monitors[1].X, Y = monitors[1].Y, Width = monitors[1].Width, Height = monitors[1].Height },
+                })
+                {
+                    window.MoveTo(windowed.X, windowed.Y);
+                    Minimized(id, true);
+                    window.WindowMode = WindowMode.BorderlessFullscreen;
+                    window.MoveToMonitor(1);
+                    window.ApplyDisplay(changed(window.CurrentDisplay));
+                    ReturnsTo(Covering(monitors[1]), window, id);
+                    window.WindowMode = WindowMode.Windowed;
+                    AssertBounds((x, y, windowed.Width, windowed.Height), window);
+                }
+                window.MoveTo(windowed.X, windowed.Y);
+                // One that names the other display goes there, with a windowed place or with that display's bounds.
+                foreach (var place in new[] { windowed, Covering(monitors[0]) })
+                {
+                    Minimized(id, true);
+                    window.WindowMode = WindowMode.BorderlessFullscreen;
+                    window.MoveToMonitor(1);
+                    window.ApplyDisplay(window.CurrentDisplay with { X = place.X, Y = place.Y, Width = place.Width, Height = place.Height });
+                    ReturnsTo(Covering(monitors[0]), window, id);
+                    window.WindowMode = WindowMode.Windowed;
+                    AssertBounds(windowed, window);
+                }
+                // A snapshot of the window's own display wins over an older position that waits for the other one.
+                foreach (var mode in new[] { WindowMode.BorderlessFullscreen, WindowMode.ExclusiveFullscreen })
+                {
+                    Minimized(id, true);
+                    window.MoveTo(monitors[1].X + 60, 40);
+                    window.ApplyDisplay(window.CurrentDisplay with { WindowMode = mode, X = windowed.X, Y = windowed.Y });
+                    ReturnsTo(Covering(monitors[0]), window, id);
+                    window.WindowMode = WindowMode.Windowed;
+                    AssertBounds(windowed, window);
+                }
                 break;
             case "state-minimized-monitor-then-move":
-                Minimized(id, true);
-                window.WindowMode = WindowMode.BorderlessFullscreen;
-                window.MoveToMonitor(1);
-                window.MoveTo(200, 150);
-                ReturnsTo(Covering(monitors[1]), window, id);
-                window.WindowMode = WindowMode.Windowed;
-                AssertBounds((200, 150, windowed.Width, windowed.Height), window);
+                foreach (bool applies in new[] { false, true })
+                {
+                    Minimized(id, true);
+                    window.WindowMode = WindowMode.BorderlessFullscreen;
+                    window.MoveToMonitor(1);
+                    window.MoveTo(200, 150);
+                    // A snapshot that gives the place back as it was read asks for no other display.
+                    if (applies) window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 60 });
+                    ReturnsTo(Covering(monitors[1]), window, id);
+                    window.WindowMode = WindowMode.Windowed;
+                    AssertBounds((200, 150, windowed.Width, windowed.Height), window);
+                }
                 // The place kept for the exit is the one the window has now, but it leaves it for the monitor first.
                 Minimized(id, true);
                 window.WindowMode = WindowMode.ExclusiveFullscreen;
@@ -511,6 +590,12 @@ public sealed partial class AppWindowDisposalTests
                 RestoreCompositorBounds(id, monitors[1].X + 60, 40, windowed.Width, windowed.Height);
                 window.ServiceWindow();
                 AssertBounds((200, 150, windowed.Width, windowed.Height), window);
+                // A launch monitor that the loop has not applied yet outranks the monitor that waits.
+                window.InitialMonitor = InitialMonitor.Primary;
+                Minimized(id, true);
+                window.MoveToMonitor(1);
+                window.ApplyDisplay(window.CurrentDisplay with { WindowMode = WindowMode.ExclusiveFullscreen });
+                ReturnsTo(Covering(monitors[0]), window, id);
                 break;
             case "state-minimized-monitor-gone":
                 Minimized(id, true);
@@ -557,6 +642,29 @@ public sealed partial class AppWindowDisposalTests
                 ReturnsThroughBorderless(window, windowed);
                 break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
+        }
+
+        // Minimized in exclusive fullscreen, the window returns for borderless and SDL's wait for the exit times out.
+        void ReturnsWithTheExitOpen(Action asked, FullscreenReply reply = FullscreenReply.TimeoutExit)
+        {
+            DeferFullscreenEntry(true);
+            window.WindowMode = WindowMode.ExclusiveFullscreen;
+            Assert.Equal(1, SetDeferredFullscreenEntry(reply));
+            Minimized(id, true);
+            window.WindowMode = WindowMode.BorderlessFullscreen;
+            asked();
+            Minimized(id, false);
+            window.ServiceWindow();
+            Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
+            Assert.Equal(HostWindowState.Fullscreen, window.HostState.State);
+        }
+
+        void LandsCovering(MonitorInfo monitor)
+        {
+            Fullscreen(id, false);
+            window.ServiceWindow();
+            Assert.Equal(WindowMode.BorderlessFullscreen, window.WindowMode);
+            AssertCovers(monitor, window);
         }
     }
 

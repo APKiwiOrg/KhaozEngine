@@ -41,12 +41,7 @@ namespace KhaozEngine.Game
         /// <summary>The 3D renderer override for GameApp3D, or null to honour KE_RENDERER and the managed default.</summary>
         public KhaozEngine.Gpu.RendererKind? Renderer;
 
-        /// <summary>
-        /// How the window presents frames (default <see cref="PresentMode.Vsync"/>). <see cref="PresentMode.Immediate"/>
-        /// disables vertical-blank sync for the lowest latency / uncapped fps. Applied at window creation, so it is
-        /// honoured on the default window; a custom <see cref="WindowFactory"/> must forward it itself. See
-        /// <see cref="FrameCapHz"/> to also pin the rate (vsync alone does not reliably cap on Mac/Metal).
-        /// </summary>
+        /// <summary>How the window presents frames, by default with vsync. A custom <see cref="WindowFactory"/> must forward it itself.</summary>
         public PresentMode PresentMode;
 
         /// <summary>
@@ -61,14 +56,7 @@ namespace KhaozEngine.Game
         /// </summary>
         public int FrameCapHz;
 
-        /// <summary>
-        /// The frame-cap intent when <see cref="FrameCapHz"/> is 0 (the default): <see cref="Windowing.FrameCap.Auto"/>
-        /// (the default - backend-aware: a real cap on Metal + vsync where the CPU otherwise free-runs, uncapped on
-        /// D3D11/Vulkan where vsync throttles), <see cref="Windowing.FrameCap.Uncapped"/> (intentional free-run), or a
-        /// fixed <see cref="Windowing.FrameCap.Hz"/>. The zero value of this field is <see cref="Windowing.FrameCap.Auto"/>,
-        /// so a default-constructed options struct opts into the backend-aware cap rather than free-running. A positive
-        /// <see cref="FrameCapHz"/> wins over this.
-        /// </summary>
+        /// <summary>The frame cap while <see cref="FrameCapHz"/> is 0. <see cref="Windowing.FrameCap.Auto"/>, the default, leaves pacing to vsync and adds no software cap.</summary>
         public FrameCap FrameCap;
 
         /// <summary>

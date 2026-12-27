@@ -11,19 +11,33 @@ public sealed partial class AppWindow
     WindowMode _nativeDesiredMode;
     bool? _nativeOutstandingFullscreen;
     ulong _nativeFullscreenInterval;
+    // The display the next borderless fullscreen covers instead of the window's own.
+    uint? _coverDisplay;
 
-    void ApplyNativeMode(WindowMode mode)
+    // SDL's wait for the exit ran out, and borderless follows when the exit lands.
+    bool NativeExitAwaitsBorderless => _windowMode == WindowMode.ExclusiveFullscreen &&
+        _nativeOutstandingFullscreen == false && _nativeDesiredMode == WindowMode.BorderlessFullscreen;
+
+    void ApplyNativeMode(WindowMode mode, uint? display = null)
     {
         RequireNativeOwner();
         _nativeMetrics = ReadNativeMetrics();
         _nativeDesiredMode = mode;
         _planAnswer.Stop();
+        // Borderless asked again keeps the display of an exit that is still open.
+        if (mode != WindowMode.BorderlessFullscreen || _nativeOutstandingFullscreen != false) _coverDisplay = null;
         if (NativeRequestWaits)
         {
+            // Set before the mode, which otherwise takes the display of a place asked for earlier.
+            if (display is { } later) _waiting.Display = new(later, Centres: false);
             WaitForNativeMode(mode);
             EndNativeWait(NativeRequest.Mode);
         }
-        else ChangeNativeMode(mode);
+        else
+        {
+            if (display is { } now) GoToNativeDisplay(now, mode);
+            ChangeNativeMode(mode);
+        }
     }
 
     unsafe void ChangeNativeMode(WindowMode mode)
@@ -133,13 +147,21 @@ public sealed partial class AppWindow
             if (interval != _nativeFullscreenInterval) return;
             _windowMode = mode;
             if (returns && putBack) TakePutBackBounds();
-            RealizeNativeMode(mode, CurrentMonitorBounds());
+            RealizeNativeMode(mode, TakeCoveredBounds());
         }
         catch (NativeWindowException) when (_windowMode != WindowMode.ExclusiveFullscreen)
         {
             _windowMode = _nativeBorder == WindowBorderTarget.Hidden ? WindowMode.BorderlessFullscreen : WindowMode.Windowed;
             throw;
         }
+    }
+
+    (int X, int Y, int W, int H) TakeCoveredBounds()
+    {
+        uint? display = _coverDisplay;
+        _coverDisplay = null;
+        return display is { } id && FindNativeMonitor(id) is { } monitor
+            ? (monitor.X, monitor.Y, monitor.Width, monitor.Height) : CurrentMonitorBounds();
     }
 
     void RefreshNativeFullscreen()

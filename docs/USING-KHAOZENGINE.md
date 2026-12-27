@@ -27419,7 +27419,8 @@ GoldenResult result = GoldenImage.Check(
 ```
 
 Set `KE_UPDATE_GOLDENS=1` to write the canonical golden instead of comparing. Set `KE_RENDERER=managed` as well
-when baking a 3D capture. Only the exact value `1` enables a write. Every other value follows the normal compare or missing-golden path. A read, parse or write failure returns
+when baking a 3D capture. Only the exact value `1` enables a write. Every other value follows the normal compare or
+missing-golden path. A read, parse or write failure returns
 `Pass = false`, leaves `SkipReason` null, and includes the path plus the concrete failure in `Detail`.
 
 ### Localization coverage (`KhaozEngine.Localization.TestKit`)

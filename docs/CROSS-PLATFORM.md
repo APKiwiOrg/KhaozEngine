@@ -754,7 +754,8 @@ then its default, `Native`. A device without a native GPU token takes the manage
 `Managed` by name.
 
 The ordinary jobs on the stock provider leave `KE_RENDERER` unset, so Linux Vulkan, Windows Vulkan and Metal
-draw with the native renderer. Provider comparison jobs select the managed renderer on both sides. A Direct3D 11 device has no native token, so that leg is the one full suite of the managed renderer.
+draw with the native renderer. Provider comparison jobs select the managed renderer on both sides. A Direct3D 11
+device has no native token, so that leg is the one full suite of the managed renderer.
 Removing that backend needs a new home for the suite, or removes managed 3D with it.
 
 A test names the managed renderer only when it reads managed objects, is one arm of a paired row or tests the choice.

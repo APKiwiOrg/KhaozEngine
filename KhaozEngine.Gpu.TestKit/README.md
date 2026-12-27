@@ -73,5 +73,6 @@ when followed by an extension. The documented superscript-digit forms `COM¹` th
 `LPT³` are reserved too.
 
 Set `KE_UPDATE_GOLDENS=1` to create the directory and write the canonical golden instead of comparing. Set
-`KE_RENDERER=managed` as well when baking a 3D capture. Only the exact value `1` enables writes. Unset, empty and every other value keep the normal comparison behavior. A read,
+`KE_RENDERER=managed` as well when baking a 3D capture. Only the exact value `1` enables writes. Unset, empty and
+every other value keep the normal comparison behavior. A read,
 parse, validation or write problem returns `Pass = false` with the path and concrete failure in `Detail`.

@@ -273,6 +273,8 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfRepositoryModels 1 --test-suite=RenderGltfRepositoryModels)
     set_tests_properties(render.Cpu.GltfParity render.Cpu.GltfRepositoryModels
                          PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    # A build without the models skips, which the required tests refuse on a hosted job.
+    set_tests_properties(render.Cpu.GltfRepositoryModels PROPERTIES SKIP_RETURN_CODE 77)
     set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/test_render_gltf_parity.cpp"
         TARGET_DIRECTORY khaoz_native_tests PROPERTIES COMPILE_DEFINITIONS "KHAOZ_REPOSITORY_ROOT=\"${PROJECT_SOURCE_DIR}/..\"")
 

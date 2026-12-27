@@ -609,6 +609,7 @@ jobs:
         run: |
           docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
             -e RID -e PRESET -e DOMAINS -e BUILD_PYTHON -e CMAKE_EXE -e CTEST_EXE -e NINJA_EXE \
+            -e KHAOZ_REPOSITORY_ROOT=/src \
             khaoz-native-manylinux bash -euxo pipefail -s <<'OFFLINE'
           for tool in pkg-config pkgconf; do
             while executable=$(type -P "$tool"); do mv -- "$executable" "$executable.disabled"; done
@@ -651,6 +652,7 @@ jobs:
         shell: bash
         env:
           KE_NATIVE_COCOA_WARP_TESTS: '1'
+          KHAOZ_REPOSITORY_ROOT: ${{ github.workspace }}
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
@@ -686,6 +688,7 @@ jobs:
           MSVC_ARCH: ${{ matrix.msvc_arch }}
           MSVC_COMPONENT: ${{ matrix.msvc_component }}
           MSVC_TOOLSET: ${{ matrix.msvc_toolset }}
+          KHAOZ_REPOSITORY_ROOT: ${{ github.workspace }}
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
           BUILD_TOOL_ARCHIVE_CACHE: ${{ runner.temp }}/native-build-tool-archives

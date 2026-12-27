@@ -154,9 +154,10 @@ void refs(writer& json, std::string_view name, std::span<const record_ref> input
 void boundaries(writer& json, std::string_view name, std::span<const boundary_ref> input) {
     wire_count(input.size(), 40);
     checked_ordered_list(json, name, input, boundary_order, [](writer& w, const boundary_ref& entry) {
+        const auto side = enum_number<boundary_side::back>("side", entry.side, "MapSide");
         w.begin_object();
         ref(w, "record", entry.record);
-        enum_value<boundary_side::back>(w, "side", entry.side, "MapSide");
+        value(w, "side", side);
         w.end_object();
     });
 }

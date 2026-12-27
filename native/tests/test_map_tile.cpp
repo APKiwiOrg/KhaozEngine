@@ -24,6 +24,32 @@ map_tile_result parse(std::string_view text) { return parse_map_tile(text, coord
 
 TEST_SUITE_BEGIN("map_tiles");
 
+TEST_CASE("roots and tiles report managed syntax locations across line endings") {
+    struct example {
+        std::string_view text;
+        std::int64_t line;
+        std::int64_t byte;
+    };
+    constexpr example cases[] = {
+        {"//x\r?", 1, 0},        {"//x\n?", 1, 0},      {"//x\r\n?", 1, 0},           {"/* x\ry */?", 0, 9},
+        {"/* x\r\ny */?", 1, 4}, {"{\"id\":\r?", 0, 7}, {"{\"id\":// x\r  ?}", 1, 2}, {"{\"id\":\"// x\", \r?}", 0, 15},
+    };
+    for (const auto& row : cases) {
+        CAPTURE(row.text);
+        const auto tile = parse(row.text);
+        const auto root = read_map_root(row.text);
+        REQUIRE(std::holds_alternative<refusal>(tile));
+        REQUIRE(std::holds_alternative<refusal>(root));
+        for (const auto* detail : {&std::get<refusal>(tile), &std::get<refusal>(root)}) {
+            CHECK(detail->reason == refusal_reason::schema_malformed);
+            CHECK(detail->has(refusal_field::line_number));
+            CHECK(detail->has(refusal_field::byte_position_in_line));
+            CHECK(detail->line_number() == row.line);
+            CHECK(detail->byte_position_in_line() == row.byte);
+        }
+    }
+}
+
 TEST_CASE("a tile retains typed DTO values in authored order with one text buffer") {
     auto input = std::string(R"({
         "$schema": "example",

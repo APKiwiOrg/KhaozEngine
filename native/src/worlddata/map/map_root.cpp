@@ -3,6 +3,7 @@
 #include "decoded_file.hpp"
 #include "embedded_patches.hpp"
 #include "map_json.hpp"
+#include "map_json_syntax.hpp"
 #include "member_check.hpp"
 #include "member_name.hpp"
 #include "root_digest.hpp"
@@ -23,22 +24,6 @@ namespace {
 using reason = refusal_reason;
 
 constexpr std::int32_t current_version = 9;
-
-// The whole text is parsed before anything is judged, as JsonNode.Parse does. For text that is no JSON, C# gives
-// the line and the byte in it, both counted from nothing.
-void check_syntax(std::string_view text) {
-    json::token_reader reader(text);
-    try {
-        while (reader.read() != json::token::end) {
-        }
-    } catch (const json::read_error&) {
-        const auto before = text.substr(0, reader.position());
-        const auto line_start = before.rfind('\n') + 1;
-        reject(refusal(reason::schema_malformed)
-                   .line_number(std::ranges::count(before, '\n'))
-                   .byte_position_in_line(static_cast<std::int64_t>(before.size() - line_start)));
-    }
-}
 
 std::int32_t read_version(const json_value& root) {
     const auto value = member_named(root, "formatVersion");
@@ -119,7 +104,7 @@ struct root_reader {
     static map_root_result read(std::string_view file, const root_options& options) {
         const auto result = std::make_shared<map_root>();
         result->text_ = decoded_file(file);
-        check_syntax(result->text_);
+        check_map_json_syntax(result->text_);
         const auto root = json_value::document(result->text_);
         if (root.kind() != json_kind::object)
             reject(refusal(reason::schema_object_required).field_path("$"));

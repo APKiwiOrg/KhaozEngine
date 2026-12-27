@@ -3374,7 +3374,8 @@ lists in file order. Record strings occupy one UTF-8 buffer. The byte order mark
 input encoding, and ill-formed byte sequences become U+FFFD, as with `File.ReadAllText`.
 The reader checks JSON syntax, duplicate members, the closed schema, DTO values, and sculpt
 delta counts in that order. It keeps binary32 values as read, including negative zero and
-subnormals.
+subnormals. Invalid JSON has the authored line and byte position. A wrong value
+has no position because C# counts it in its normalized DTO copy.
 
 In a whole-map file the same record codec reads the members retained by `map_root`.
 The terrain override converter recognizes exact member names and keeps the last sculpt

@@ -12,6 +12,27 @@ public sealed partial class MapTileCodecTests
     static readonly MapTileCoord Coord = new(-3, 4);
     static readonly MapDocRegistry Registry = MapDocRegistry.CreateDefault();
 
+    [Theory]
+    [InlineData("//x\r?", 1L, 0L)]
+    [InlineData("//x\n?", 1L, 0L)]
+    [InlineData("//x\r\n?", 1L, 0L)]
+    [InlineData("/* x\ry */?", 0L, 9L)]
+    [InlineData("/* x\r\ny */?", 1L, 4L)]
+    [InlineData("{\"id\":\r?", 0L, 7L)]
+    [InlineData("{\"id\":// x\r  ?}", 1L, 2L)]
+    [InlineData("{\"id\":\"// x\", \r?}", 0L, 15L)]
+    public void Roots_and_tiles_report_authored_syntax_byte_positions(string input, long line, long position)
+    {
+        var tile = Assert.Throws<MapDocumentException>(() => Parse(input));
+        var root = Assert.Throws<MapDocumentException>(() => MapDocumentFile.LoadText(input));
+        foreach (var error in new[] { tile, root })
+        {
+            Assert.Equal(MapDocumentRefusal.SchemaMalformed, error.Reason);
+            Assert.Equal(line, error.LineNumber);
+            Assert.Equal(position, error.BytePositionInLine);
+        }
+    }
+
     [Fact]
     public void Tile_dto_values_keep_authored_order_and_binary32_bits()
     {

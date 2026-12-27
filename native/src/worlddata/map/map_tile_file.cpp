@@ -1,12 +1,12 @@
 #include "map_tile_read.hpp"
 
 #include "decoded_file.hpp"
+#include "map_json_syntax.hpp"
 #include "member_check.hpp"
 #include "member_name.hpp"
 
 #include "common/fp_scope.hpp"
 
-#include <algorithm>
 #include <new>
 #include <stdexcept>
 #include <utility>
@@ -14,23 +14,9 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-void check_tile_syntax(std::string_view text) {
-    json::token_reader reader(text);
-    try {
-        while (reader.read() != json::token::end) {
-        }
-    } catch (const json::read_error&) {
-        const auto before = text.substr(0, reader.position());
-        const auto line_start = before.rfind('\n') + 1;
-        reject(refusal(refusal_reason::schema_malformed)
-                   .line_number(std::ranges::count(before, '\n'))
-                   .byte_position_in_line(static_cast<std::int64_t>(before.size() - line_start)));
-    }
-}
-
 map_tile_lists read_tile_lists(std::string_view bytes) {
     const auto text = decoded_file(bytes);
-    check_tile_syntax(text);
+    check_map_json_syntax(text);
     const auto root = json_value::document(text);
     if (root.kind() != json_kind::object)
         reject(refusal(refusal_reason::schema_object_required).field_path("$"));

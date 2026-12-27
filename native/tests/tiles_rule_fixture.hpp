@@ -40,14 +40,13 @@ inline tiles::region_object object_on(std::string_view key, std::int64_t id, std
     return object;
 }
 
-inline tiles::region_block listing(tiles::region_coord coord,
-                                   std::vector<std::optional<tiles::region_object>> objects) {
+inline region_draft listing(tiles::region_coord coord, std::vector<std::optional<tiles::region_object>> objects) {
     auto body = empty_region(coord);
     body.objects = std::move(objects);
     return body;
 }
 
-inline product_input ruled(std::vector<tiles::region_block> residents, std::vector<tiles::catalog_archetype> archetypes,
+inline product_input ruled(std::vector<region_draft> residents, std::vector<tiles::catalog_archetype> archetypes,
                            std::vector<std::optional<tiles::clearance_rule>> rules,
                            tiles::nullable_manifest_text waiver = {}) {
     auto input = catalog_world(std::move(residents), std::move(archetypes));

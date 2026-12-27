@@ -175,7 +175,7 @@ bool is_turn(const basis& turn, float cosine, float sine) {
 }
 
 /// Ground at zero with raised corners, on two planes of which the second has no heights of its own.
-region_block ground(region_coord coord, const std::vector<std::array<std::int16_t, 3>>& raised) {
+test::region_draft ground(region_coord coord, const std::vector<std::array<std::int16_t, 3>>& raised) {
     auto body = test::empty_region(coord, 2);
     auto& heights = body.planes.front().heights;
     heights.emplace(tiles_per_region);

@@ -74,7 +74,7 @@ constexpr std::size_t tile_count = 4096;
 constexpr region_coord home{1, -1}, broken{3, 0};
 
 /// Water on the listed tiles, void elsewhere and level ground at one metre.
-region_block pools_at(region_coord coord, const std::vector<std::size_t>& tiles) {
+test::region_draft pools_at(region_coord coord, const std::vector<std::size_t>& tiles) {
     auto body = test::empty_region(coord);
     auto& plane = body.planes.front();
     plane.heights.emplace(tile_count, std::int16_t{100});
@@ -84,7 +84,7 @@ region_block pools_at(region_coord coord, const std::vector<std::size_t>& tiles)
     return body;
 }
 
-test::product_input water_world(std::vector<region_block> residents) {
+test::product_input water_world(std::vector<test::region_draft> residents) {
     auto input = test::empty_world();
     input.residents = std::move(residents);
     input.catalog = test::world_catalog();

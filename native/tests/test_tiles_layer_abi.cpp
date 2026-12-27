@@ -94,7 +94,7 @@ created_layer create_object() {
 }
 
 /// A region with one layer of heights, which a patch names by token.
-region_block with_heights(std::int16_t height) {
+test::region_draft with_heights(std::int16_t height) {
     auto body = test::empty_region(home);
     body.planes.front().heights.emplace(tiles_in_region, height);
     return body;

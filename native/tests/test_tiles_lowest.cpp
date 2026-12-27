@@ -90,14 +90,14 @@ constexpr std::int32_t past_the_last = last_region + 1, whole_turn = 67108864;
 constexpr std::int64_t owned = 4096, supplied = 4225;
 constexpr std::size_t tiles_per_region = 4096;
 
-region_block level(region_coord coord, std::int16_t height_cm) {
+test::region_draft level(region_coord coord, std::int16_t height_cm) {
     auto body = test::empty_region(coord);
     body.planes.front().heights.emplace(tiles_per_region, height_cm);
     return body;
 }
 
 /// The same with a second plane that the first one lifts.
-region_block lifted(region_coord coord, std::int16_t height_cm) {
+test::region_draft lifted(region_coord coord, std::int16_t height_cm) {
     auto body = level(coord, height_cm);
     body.planes.emplace_back();
     return body;
@@ -147,7 +147,7 @@ corner_minimum one_by_one(const test::product_publication& world, const corner_r
 }
 
 /// Heights above the base that differ from corner to corner.
-region_block uneven(region_coord coord, std::int32_t seed) {
+test::region_draft uneven(region_coord coord, std::int32_t seed) {
     std::vector<std::int16_t> heights(tiles_per_region);
     for (std::size_t i = 0; i < heights.size(); ++i)
         heights[i] = static_cast<std::int16_t>((static_cast<std::int32_t>(i) * 37 + seed * 211) % 991 + 50);
@@ -299,7 +299,7 @@ TEST_SUITE("tiles_lowest") {
             CHECK((outcome == wanted));
             CHECK((found == corner_minimum{}));
         };
-        const auto listed = [&](std::vector<region_block> residents) {
+        const auto listed = [&](std::vector<test::region_draft> residents) {
             auto input = test::empty_world(2);
             input.residents = std::move(residents);
             return document.publish(input);
@@ -335,7 +335,7 @@ TEST_SUITE("tiles_lowest") {
         const double past = std::nextafter(seam, infinite);
         const khaoz::fp::FpScope scope;
         test::product_document document;
-        const auto bounds_of = [&](std::vector<region_block> residents) {
+        const auto bounds_of = [&](std::vector<test::region_draft> residents) {
             auto input = test::empty_world();
             input.header.tile_size = tile_size;
             input.residents = std::move(residents);

@@ -52,7 +52,7 @@ counted_read read_counted(const test::product_publication& world, region_coord r
 
 /// Four hundred residents with two absent regions between each pair, so no ring holds more than its own.
 test::product_input sparse_world() {
-    std::vector<region_block> residents;
+    std::vector<test::region_draft> residents;
     for (std::int32_t rz = 0; rz < 60; rz += 3)
         for (std::int32_t rx = 0; rx < 60; rx += 3)
             residents.push_back(test::empty_region({rx, rz}));
@@ -193,7 +193,7 @@ TEST_CASE("AWarmReadAllocatesNothing" * doctest::test_suite("tiles_allocations")
 }
 
 TEST_CASE("AFillAllocatesNothing" * doctest::test_suite("tiles_allocations")) {
-    std::vector<region_block> residents;
+    std::vector<test::region_draft> residents;
     for (const std::int32_t rx : {0, 1})
         residents.emplace_back(test::empty_region({rx, 0}))
             .planes.front()

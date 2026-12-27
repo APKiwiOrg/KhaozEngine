@@ -63,7 +63,7 @@ inline constexpr auto geometry_block = tiles::tile_key(tiles::geometry_kind),
 /// Two planes, five residents and one unloaded region. Every footprint is small, so the lists stay local.
 inline product_input asked_world() {
     constexpr std::size_t region_tiles = 4096;
-    std::vector<tiles::region_block> residents;
+    std::vector<region_draft> residents;
     for (const auto region : {home, west, east, south, far_east}) {
         auto& body = residents.emplace_back(empty_region(region, 2));
         body.planes.front().heights.emplace(region_tiles, std::int16_t{25});
@@ -80,7 +80,7 @@ inline product_input asked_world() {
 /// Residents of asked_world by their place in it.
 enum class place : std::uint8_t { home, west, east, south, far_east };
 
-inline tiles::region_block& body_at(product_input& world, place at) {
+inline region_draft& body_at(product_input& world, place at) {
     return world.residents.at(static_cast<std::size_t>(at));
 }
 

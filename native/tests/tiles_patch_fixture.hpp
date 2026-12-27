@@ -38,11 +38,11 @@ struct region_row {
     khaoz_tiles_action action = KHAOZ_TILES_KEEP;
     khaoz_tiles_action source = KHAOZ_TILES_KEEP;
     khaoz_worldstore_change_cause cause = KHAOZ_WORLDSTORE_EDIT;
-    std::optional<tiles::region_block> body = {};
+    std::optional<region_draft> body = {};
     std::string canonical = {};
 };
 
-[[nodiscard]] inline region_row resident(tiles::region_block body, std::string canonical = {}) {
+[[nodiscard]] inline region_row resident(region_draft body, std::string canonical = {}) {
     region_row row{body.coord, KHAOZ_TILES_UPSERT};
     row.body = std::move(body);
     row.canonical = std::move(canonical);
@@ -99,12 +99,12 @@ class patched_world {
         if (!input.body)
             return row;
         if (desc.tag == KHAOZ_TILES_SHARED_LIVE) {
-            auto& region = shared.emplace_back(*input.body);
+            auto& region = shared.emplace_back(store_region(*input.body));
             row.planes = region.planes.data();
             row.plane_count = static_cast<std::uint32_t>(region.planes.size());
             set_rows(row, region.rows);
         } else {
-            set_rows(row, texts_.emplace_back(tiles::encode_region_rows(*input.body)));
+            set_rows(row, texts_.emplace_back(tiles::encode_region_rows(store_region(*input.body))));
         }
         if (!input.canonical.empty()) {
             row.canonical = bytes(texts_.emplace_back(input.canonical));

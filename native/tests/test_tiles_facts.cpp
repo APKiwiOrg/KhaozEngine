@@ -97,7 +97,7 @@ void check_needs(document& writer, const khaoz_tiles_read_context& context, cons
     }
 }
 
-region_block body_with_post(region_coord region, std::int32_t x) {
+test::region_draft body_with_post(region_coord region, std::int32_t x) {
     auto body = test::empty_region(region);
     body.objects.emplace_back(stored_object("post", {x, 10, 0}));
     return body;

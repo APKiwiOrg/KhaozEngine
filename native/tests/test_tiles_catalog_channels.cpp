@@ -199,7 +199,7 @@ struct ground_marks {
 };
 
 /// Level ground of one metre over the materials of world_catalog.
-region_block marked_ground(region_coord coord, const ground_marks& marks = {}) {
+test::region_draft marked_ground(region_coord coord, const ground_marks& marks = {}) {
     constexpr std::size_t tile_count = 4096;
     auto body = test::empty_region(coord);
     auto& plane = body.planes.front();

@@ -69,7 +69,7 @@ constexpr vec3 down{0.0F, -1.0F, 0.0F};
 constexpr float not_a_number = std::numeric_limits<float>::quiet_NaN();
 
 /// A region whose last stored height is its corner (1, 1).
-region_block ending_early(region_coord coord, std::vector<std::optional<region_object>> objects) {
+test::region_draft ending_early(region_coord coord, std::vector<std::optional<region_object>> objects) {
     auto body = level(coord, 100, std::move(objects));
     body.planes.front().heights.emplace(66, std::int16_t{100});
     return body;

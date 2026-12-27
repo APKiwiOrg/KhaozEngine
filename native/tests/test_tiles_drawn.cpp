@@ -68,7 +68,7 @@ using test::tile_index;
 constexpr std::size_t tile_count = 4096;
 
 /// Soil everywhere and a height of 25 cm on the first corners.
-region_block level_soil(std::size_t corners = tile_count) {
+test::region_draft level_soil(std::size_t corners = tile_count) {
     auto body = test::empty_region({0, 0});
     body.planes.front().underlay.emplace(tile_count, std::uint16_t{9});
     body.planes.front().heights.emplace(corners, std::int16_t{25});

@@ -329,7 +329,7 @@ ground_triangle from_centre(ground_triangle triangle, region_coord region) {
 }
 
 /// Every cut and turn, with some void and some undrawn cells, over uneven ground.
-region_block mixed_region(region_coord coord) {
+test::region_draft mixed_region(region_coord coord) {
     auto body = test::empty_region(coord);
     auto& plane = body.planes.front();
     std::vector<std::int16_t> heights(tile_count);

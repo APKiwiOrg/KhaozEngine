@@ -168,8 +168,8 @@ struct raised_corner {
 };
 
 /// Ground at one height on the first plane, but for some corners. The others have no heights of their own.
-region_block level(region_coord coord, std::int16_t height_cm, const std::vector<raised_corner>& corners = {},
-                   std::size_t planes = 1) {
+test::region_draft level(region_coord coord, std::int16_t height_cm, const std::vector<raised_corner>& corners = {},
+                         std::size_t planes = 1) {
     auto body = test::empty_region(coord, planes);
     body.planes.front().heights.emplace(tiles_per_region, height_cm);
     for (const auto& corner : corners)
@@ -178,7 +178,7 @@ region_block level(region_coord coord, std::int16_t height_cm, const std::vector
 }
 
 /// The last height is the northeast corner of tile (0, 0).
-region_block cut(region_coord coord, std::size_t planes = 1) {
+test::region_draft cut(region_coord coord, std::size_t planes = 1) {
     auto body = test::empty_region(coord, planes);
     body.planes.front().heights.emplace(66, std::int16_t{100});
     return body;

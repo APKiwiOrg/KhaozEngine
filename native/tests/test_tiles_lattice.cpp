@@ -126,7 +126,7 @@ using test::all_zero;
 constexpr std::int32_t least = std::numeric_limits<std::int32_t>::min();
 constexpr std::int32_t first_region = least / 64, last_region = std::numeric_limits<std::int32_t>::max() / 64;
 
-region_block flat_region(region_coord coord, std::int16_t height_cm) {
+test::region_draft flat_region(region_coord coord, std::int16_t height_cm) {
     auto body = test::empty_region(coord);
     body.planes.front().heights.emplace(4096, height_cm);
     return body;

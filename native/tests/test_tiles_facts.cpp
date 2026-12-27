@@ -108,8 +108,6 @@ test::region_draft body_with_post(region_coord region, std::int32_t x) {
 test::product_input post_world(std::int32_t x) {
     auto input = test::catalog_world({test::empty_region(home), body_with_post(east, x)},
                                      {walkable("post", {1, 1}, slots{deck(0.5F)})});
-    auto& objects = input.residents.back().objects;
-    objects.insert(objects.begin(), std::nullopt);
     input.header.regions.emplace().emplace_back(manifest_region{unloaded.rx, unloaded.rz, std::string("AbC")});
     return input;
 }
@@ -177,7 +175,6 @@ TEST_SUITE("tiles_facts") {
                 {"complete", test::complete_world(), every_need(admitted)},
                 {"stray object", post_world(10), every_need(admitted)},
                 {"short layer", test::short_layer_world(), no_catalog},
-                {"null slot", test::null_slot_world(), no_catalog},
                 {"some residents", changed([](auto& input) { input.all_residents = false; }),
                  every_need(uncovered_scope("residents"))},
                 {"no header", changed([](auto& input) { input.header_covered = false; }),
@@ -369,9 +366,8 @@ TEST_SUITE("tiles_facts") {
         const auto set_post_x = [&](std::int32_t x) {
             auto& body = writer->draft<region_block>(tile_key(region_kind, east), change_cause::edit);
             auto changed = test::copy_region(body);
-            auto& post = changed.objects.back();
-            REQUIRE(post);
-            post->x = x;
+            REQUIRE(!changed.objects.empty());
+            changed.objects.back().x = x;
             body = test::store_region(std::move(changed));
         };
         const auto regions = [&]() -> auto& {
@@ -520,7 +516,6 @@ TEST_SUITE("tiles_facts") {
         shorten(&region_plane::overlay_shape);
         shorten(&region_plane::overlay_rotation);
         shorten(&region_plane::settings);
-        unreadable([](auto&, auto& body) { body.objects.emplace_back(); });
         unreadable([](auto& input, auto&) { input.header.plane_count = 3; });
         unreadable([](auto& input, auto&) { input.header.plane_count = -1; });
     }
@@ -553,7 +548,6 @@ TEST_SUITE("tiles_facts") {
         check(home, [](auto&, auto& body) { body.planes.back().settings.emplace(tile_count - 1); });
         check(home, [](auto&, auto& body) { body.planes.back().settings.emplace(tile_count + 1); });
         check(home, [](auto&, auto& body) { body.planes.pop_back(); });
-        check(home, [](auto&, auto& body) { body.objects.emplace_back(); });
         check(home, [](auto&, auto& body) { body.objects.emplace_back(stored_object("oak", {5, 5, 2})); });
         check(home, [](auto&, auto& body) { body.objects.emplace_back(stored_object("oak", {5, 5, -1})); });
         // Every region lacks a plane, and the last row of the document comes second by key.

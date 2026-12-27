@@ -62,7 +62,7 @@ std::vector<marker_ref> index_markers(const version& snapshot,
             name_region(error, home);
             refuse_write(error, KHAOZ_TILES_WRITE_SLOT_EMPTY, "markers[" + std::to_string(i) + "].name");
         }
-        index.add(home, marker_ref(*marker));
+        index.add(home, borrowed(*marker));
     }
 
     std::vector<const region_block*> residents;

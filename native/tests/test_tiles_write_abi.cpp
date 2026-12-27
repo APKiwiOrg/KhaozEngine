@@ -360,17 +360,6 @@ TEST_SUITE("tiles_write_abi") {
         CHECK(number.scalar_presence == 0);
         CHECK(field_of(number) == "planeHeight");
 
-        input.header.plane_height = 0.1F;
-        input.residents.front().objects.emplace_back();
-        const auto with_empty_slot = document.publish(input);
-        const auto slot = refuse(region_call(with_empty_slot.lease.token, {2, 3}));
-        CHECK(slot.family == KHAOZ_TILES_FAMILY_WRITE);
-        CHECK(slot.reason == KHAOZ_TILES_WRITE_SLOT_EMPTY);
-        CHECK(slot.scalar_presence == KHAOZ_TILES_HAS_REGION);
-        CHECK(slot.rx == 2);
-        CHECK(slot.rz == 3);
-        CHECK(field_of(slot) == "objects[0]");
-
         test::check_reason(refuse(region_call(world.lease.token, {9, 9})), KHAOZ_TILES_INCOMPLETE_SCOPE);
     }
 

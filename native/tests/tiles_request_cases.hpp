@@ -103,9 +103,7 @@ template <class Change> product_input changed(Change change) {
 
 inline void move_first_object(region_draft& draft, std::int32_t x) {
     auto& first = draft.objects.front();
-    if (!first)
-        throw tiles::invalid_manifest_row{};
-    first->x = x;
+    first.x = x;
 }
 
 /// The worlds without foliage.
@@ -119,7 +117,6 @@ inline void move_first_object(region_draft& draft, std::int32_t x) {
         body = store_region(std::move(changed));
     };
     const auto two_bad = [](product_input& world) {
-        body_at(world, place::west).objects.emplace_back();
         body_at(world, place::east).planes.front().heights.emplace(4095);
         body_at(world, place::far_east).planes.front().heights.emplace(7);
     };
@@ -273,25 +270,15 @@ inline void move_first_object(region_draft& draft, std::int32_t x) {
                        {Reach | catalog_only, refused::None, {}, wrapped},
                        {every}},
                       {{refused::ManagedOnlyInputs, body_of(wrapped)}}});
-    worlds.push_back({"a null slot",
-                      changed([](auto& world) { body_at(world, place::home).objects.emplace_back(); }),
-                      {{Walk, refused::ManagedOnlyInputs, body_of(home)},
-                       {Objects, refused::ManagedOnlyInputs, body_of(home)},
-                       {Reach, refused::ManagedOnlyInputs, body_of(home), home, 1},
-                       {Height | Ground | Water | catalog_only},
-                       {Walk | Objects, refused::None, {}, east},
-                       {Reach, refused::ManagedOnlyInputs, body_of(home), east},
-                       {every, refused::None, {}, far_east}},
-                      {{refused::ManagedOnlyInputs, body_of(home)}}});
     worlds.push_back({"two bad neighbours",
                       changed(two_bad),
                       {{Height, refused::ManagedOnlyInputs, body_of(east)},
-                       {Reach, refused::ManagedOnlyInputs, body_of(west)},
-                       {Height | Reach, refused::ManagedOnlyInputs, body_of(west)},
+                       {Reach},
+                       {Height | Reach, refused::ManagedOnlyInputs, body_of(east)},
                        {Walk, refused::ManagedOnlyInputs, body_of(east)},
                        {Walk, refused::ManagedOnlyInputs, body_of(far_east), far_east},
                        {Reach, refused::None, {}, far_east}},
-                      {{refused::ManagedOnlyInputs, body_of(west)}}});
+                      {{refused::ManagedOnlyInputs, body_of(east)}}});
     worlds.push_back({"two bad neighbours in a wide world",
                       changed([=](auto& world) {
                           two_bad(world);
@@ -302,9 +289,9 @@ inline void move_first_object(region_draft& draft, std::int32_t x) {
                       {{Height, refused::ManagedOnlyInputs, body_of(far_east), far_east},
                        {Walk, refused::ManagedOnlyInputs, body_of(east), far_east},
                        {Objects, refused::ManagedOnlyInputs, body_of(east), far_east},
-                       {Reach, refused::ManagedOnlyInputs, body_of(west), far_east},
-                       {every, refused::ManagedOnlyInputs, body_of(west), far_east}},
-                      {{refused::ManagedOnlyInputs, body_of(west)}}});
+                       {Reach, refused::None, {}, far_east},
+                       {every, refused::ManagedOnlyInputs, body_of(east), far_east}},
+                      {{refused::ManagedOnlyInputs, body_of(east)}}});
     worlds.push_back({"a plane that no region holds",
                       changed([](auto& world) { world.header.plane_count = 3; }),
                       {{every, refused::None, {}, home, 1},
@@ -410,10 +397,6 @@ inline void move_first_object(region_draft& draft, std::int32_t x) {
                       }),
                       {{Cover, refused::ManagedOnlyInputs, body_of(home)}, {others}},
                       {{refused::ManagedOnlyInputs, body_of(home)}}});
-    worlds.push_back({"a null object that only the foliage meets",
-                      planted([](auto& world) { body_at(world, place::far_east).objects.emplace_back(); }),
-                      {{both, refused::ManagedOnlyInputs, body_of(far_east)}, {others}},
-                      {{refused::ManagedOnlyInputs, body_of(far_east)}}});
     worlds.push_back({"a far region that only a wide world meets",
                       planted([=](auto& world) {
                           cover::layer_of(world).door_clearance = 100.0F;

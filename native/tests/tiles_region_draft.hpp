@@ -1,5 +1,6 @@
 #pragma once
 
+#include "worlddata/tiles/region_draft.hpp"
 #include "worlddata/tiles/region_things.hpp"
 
 #include <cstddef>
@@ -10,24 +11,17 @@
 
 namespace khaoz::test {
 
-struct region_draft {
-    worlddata::tiles::region_coord coord;
-    std::vector<worlddata::tiles::region_plane> planes;
-    bool objects_covered = true;
-    bool markers_covered = true;
-    std::vector<std::optional<worlddata::tiles::region_object>> objects;
-    std::vector<std::optional<worlddata::tiles::manifest_marker>> markers;
-};
+using worlddata::tiles::region_draft;
+using worlddata::tiles::store_region;
 
-[[nodiscard]] inline worlddata::tiles::region_block store_region(region_draft draft) {
-    worlddata::tiles::region_block body;
-    body.coord = draft.coord;
-    body.planes = std::move(draft.planes);
-    body.objects_covered = draft.objects_covered;
-    body.markers_covered = draft.markers_covered;
-    body.objects = std::move(draft.objects);
-    body.markers = std::move(draft.markers);
-    return body;
+[[nodiscard]] inline worlddata::tiles::object_ref object_view_of(const worlddata::tiles::region_object& row) noexcept {
+    return {row.id,
+            row.x,
+            row.z,
+            row.plane,
+            row.rotation,
+            worlddata::tiles::text_ref(row.archetype_id),
+            worlddata::tiles::tags_ref(row.tags)};
 }
 
 [[nodiscard]] inline worlddata::tiles::nullable_manifest_text copy_region_text(worlddata::tiles::text_ref text) {
@@ -49,15 +43,15 @@ copy_region_tags(worlddata::tiles::tags_ref tags) {
     return rows;
 }
 
-[[nodiscard]] inline std::vector<std::optional<worlddata::tiles::manifest_marker>>
-copy_region_markers(const worlddata::tiles::region_block& body) {
-    std::vector<std::optional<worlddata::tiles::manifest_marker>> rows(marker_count(body));
-    for (std::size_t slot = 0; slot < rows.size(); ++slot)
-        if (const auto held = marker_in(body, slot)) {
-            const auto marker = borrowed(held);
-            rows[slot] = worlddata::tiles::manifest_marker{copy_region_text(marker.name), marker.x, marker.z,
-                                                           marker.plane, copy_region_tags(marker.tags)};
-        }
+template <class Row = worlddata::tiles::manifest_marker>
+[[nodiscard]] std::vector<Row> copy_region_markers(const worlddata::tiles::region_block& body) {
+    std::vector<Row> rows;
+    rows.reserve(marker_count(body));
+    for (std::size_t slot = 0; slot < marker_count(body); ++slot) {
+        const auto marker = borrowed(marker_in(body, slot));
+        rows.emplace_back(worlddata::tiles::manifest_marker{copy_region_text(marker.name), marker.x, marker.z,
+                                                            marker.plane, copy_region_tags(marker.tags)});
+    }
     return rows;
 }
 
@@ -67,14 +61,12 @@ copy_region_markers(const worlddata::tiles::region_block& body) {
     draft.planes = body.planes;
     draft.objects_covered = body.objects_covered;
     draft.markers_covered = body.markers_covered;
-    draft.objects.resize(object_count(body));
-    for (std::size_t slot = 0; slot < draft.objects.size(); ++slot)
-        if (const auto held = object_in(body, slot)) {
-            const auto object = borrowed(held);
-            draft.objects[slot] = worlddata::tiles::region_object{
-                object.id,       copy_region_text(object.archetype_id), object.x, object.z, object.plane,
-                object.rotation, copy_region_tags(object.tags)};
-        }
+    draft.objects.reserve(object_count(body));
+    for (std::size_t slot = 0; slot < object_count(body); ++slot) {
+        const auto object = borrowed(object_in(body, slot));
+        draft.objects.push_back({object.id, copy_region_text(object.archetype_id), object.x, object.z, object.plane,
+                                 object.rotation, copy_region_tags(object.tags)});
+    }
     draft.markers = copy_region_markers(body);
     return draft;
 }

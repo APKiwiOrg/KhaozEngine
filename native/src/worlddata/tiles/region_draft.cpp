@@ -1,4 +1,5 @@
 #include "region_draft.hpp"
+#include "rows.hpp"
 
 #include <optional>
 #include <stdexcept>
@@ -49,26 +50,17 @@ template <row_slot Slot> class draft_rows {
     std::vector<std::optional<std::u16string_view>> tag_views_;
 };
 
-template <class Region> void store_items(region_draft& draft, Region& body) {
-    if constexpr (std::same_as<decltype(body.objects), object_rows>) {
-        draft_rows<khaoz_tiles_object_slot> objects;
-        for (const auto& object : draft.objects)
-            objects.add({object.id, object.x, object.z, object.plane, object.rotation,
-                         objects.text(object.archetype_id), objects.tags(object.tags)});
-        body.objects = std::move(objects).finish();
+void store_items(const region_draft& draft, region_block& body) {
+    draft_rows<khaoz_tiles_object_slot> objects;
+    for (const auto& object : draft.objects)
+        objects.add({object.id, object.x, object.z, object.plane, object.rotation, objects.text(object.archetype_id),
+                     objects.tags(object.tags)});
+    body.objects = std::move(objects).finish();
 
-        draft_rows<khaoz_tiles_marker_slot> markers;
-        for (const auto& marker : draft.markers)
-            markers.add({marker.x, marker.z, marker.plane, markers.text(marker.name), markers.tags(marker.tags)});
-        body.markers = std::move(markers).finish();
-    } else {
-        body.objects.reserve(draft.objects.size());
-        for (auto& object : draft.objects)
-            body.objects.emplace_back(std::move(object));
-        body.markers.reserve(draft.markers.size());
-        for (auto& marker : draft.markers)
-            body.markers.emplace_back(std::move(marker));
-    }
+    draft_rows<khaoz_tiles_marker_slot> markers;
+    for (const auto& marker : draft.markers)
+        markers.add({marker.x, marker.z, marker.plane, markers.text(marker.name), markers.tags(marker.tags)});
+    body.markers = std::move(markers).finish();
 }
 
 } // namespace

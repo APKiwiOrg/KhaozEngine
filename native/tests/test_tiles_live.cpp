@@ -33,6 +33,10 @@ std::string replay_live(const khaoz::fp::FpScope& scope, std::uint32_t step, std
     }
     refusal_detail refusal;
     patch_image patch;
+    if (step == 7009) {
+        CHECK(decode_live(scope, input, patch, refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        return std::string(bytes);
+    }
     REQUIRE(decode_live(scope, input, patch, refusal) == KHAOZ_OK);
     CHECK_FALSE(refusal.reason.has_value());
     if (input.header) {
@@ -141,11 +145,6 @@ TEST_CASE("LiveCoverageOwnsBytesAndRejectsIncompatibleBodies" * doctest::test_su
     REQUIRE(patch.regions[0].canonical.has_value());
     CHECK(required_row(patch.regions[0].canonical) == expected_canonical);
 
-    body.markers.emplace_back();
-    raw = encode_region_rows(khaoz::test::store_region(body));
-    entries[0] = {{}, raw, "stale"};
-    CHECK(decode_live(scope, input, patch, refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
-    body.markers.clear();
     body.markers_covered = false;
     raw = encode_region_rows(khaoz::test::store_region(body));
     entries[0] = {{}, raw, "stale"};

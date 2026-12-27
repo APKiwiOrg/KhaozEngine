@@ -126,9 +126,9 @@ void placement_rows(const fp::FpScope& scope, const version& world, row_reader& 
     const auto object = read_object(input);
     const auto origin = read_origin(input, product_view_of(world, product_need::world).geometry.tile_size);
     product_outcome outcome;
-    const auto pose = place(scope, world, {archetype, object}, origin, outcome);
+    const auto pose = place(scope, world, {archetype, test::object_view_of(object)}, origin, outcome);
     if (!add_failure(rows, outcome))
-        add_rows(rows, std::nullopt, object, &archetype, pose);
+        add_rows(rows, std::nullopt, test::object_view_of(object), &archetype, pose);
 }
 
 } // namespace
@@ -215,8 +215,8 @@ test::product_input gated_world() {
     input.header.tile_size = 2.0F;
     auto& body =
         input.residents.emplace_back(ground({0, 0}, {{11, 20, 300}, {11, 21, 100}, {12, 21, 700}, {12, 22, 500}}));
-    body.objects = {stored_object("oak", {10, 20, 0}, 5), std::nullopt, stored_object("elm", {10, 20, 0}, 1),
-                    stored_object("oak", {10, 20, 2}, 0)};
+    body.objects = {stored_object("oak", {10, 20, 0}, 5), test::unresolved_object(),
+                    stored_object("elm", {10, 20, 0}, 1), stored_object("oak", {10, 20, 2}, 0)};
     input.catalog = gated_catalog();
     return input;
 }
@@ -321,7 +321,9 @@ TEST_SUITE("tiles_placement") {
         catalog_archetype archetype;
         auto object = stored_object("post", {4, 8, 0}, 0);
         product_outcome outcome;
-        const auto pose = [&] { return place(scope, *world.snapshot, {archetype, object}, {}, outcome); };
+        const auto pose = [&] {
+            return place(scope, *world.snapshot, {archetype, test::object_view_of(object)}, {}, outcome);
+        };
         const auto matrix = [](std::uint32_t cosine, std::uint32_t sine, std::uint32_t minus_sine) {
             return matrix_bits{cosine, 0, minus_sine, 0, 0,          one,        0,           0,
                                sine,   0, cosine,     0, bits(4.5F), bits(1.0F), bits(-8.5F), one};
@@ -338,7 +340,7 @@ TEST_SUITE("tiles_placement") {
             const auto found = pose();
             CHECK((bits(found.local_to_world) == matrix(cosine, sine, minus_sine)));
             CHECK((bits(found.orientation) == turned));
-            CHECK((bits(local_to_world(scope, *world.snapshot, {archetype, object}, outcome)) ==
+            CHECK((bits(local_to_world(scope, *world.snapshot, {archetype, test::object_view_of(object)}, outcome)) ==
                    bits(found.local_to_world)));
         }
         CHECK_FALSE(outcome.failed());
@@ -493,8 +495,6 @@ TEST_SUITE("tiles_placement") {
             CHECK(outcome.kind == kind);
             CHECK((all_zero(row) && all_zero(refusal)));
         };
-        fails(attached_desc({0, 0}, 1), KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
-        CHECK((outcome.field == KHAOZ_TILES_OUTCOME_FIELD_OBJECTS && outcome.index == 1));
         fails(attached_desc({0, 0}, 4), KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
         CHECK((outcome.field == KHAOZ_TILES_OUTCOME_FIELD_OBJECTS && outcome.index == 4));
         for (const std::uint32_t slot : {0x80000000U, 0xffffffffU}) {

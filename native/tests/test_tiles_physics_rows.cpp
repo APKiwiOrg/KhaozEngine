@@ -146,9 +146,11 @@ projection project(const test::product_publication& world, region_coord region, 
     return found;
 }
 
-/// A post with a box and a deck in the home region, and a region whose object slot is empty.
+/// A post with a box and a deck in the home region, and a post over a short layer in another region.
 test::product_input post_world() {
-    return catalog_world({level(home, 100, {numbered(77, "post", {5, 6, 0}, 1)}), level(broken, 100, {std::nullopt})},
+    auto short_body = level(broken, 100, {numbered(78, "post", {broken.rx * 64 + 1, 0, 0})});
+    short_body.planes.front().heights.emplace(66, std::int16_t{100});
+    return catalog_world({level(home, 100, {numbered(77, "post", {5, 6, 0}, 1)}), std::move(short_body)},
                          {boxed(walkable("post", {2, 1}, test::walk::slots{std::nullopt, deck(0.3F)}))});
 }
 
@@ -233,7 +235,7 @@ authored_read read_rows(khaoz_worldstore_token lease, const khaoz_tiles_read_con
 TEST_SUITE("tiles_physics_rows") {
     TEST_CASE("BoxesOfEveryObjectFailBeforeTheFirstDeck") {
         constexpr region_coord remote{4, 0};
-        const auto cut = [](region_coord coord, std::vector<std::optional<region_object>> objects) {
+        const auto cut = [](region_coord coord, std::vector<region_object> objects) {
             auto body = level(coord, 100, std::move(objects), 2);
             body.planes.front().heights.emplace(66, std::int16_t{100});
             return body;
@@ -243,7 +245,7 @@ TEST_SUITE("tiles_physics_rows") {
             {cut(home, {numbered(1, "ramp", {1, 0, 0}), numbered(2, "post", {257, 0, 0}),
                         numbered(3, "ramp", {0, 0, 1}), numbered(4, "ramp", {0, 0, 2})}),
              cut(remote, {numbered(5, "post", {256, 0, 0}), numbered(6, "ramp", {257, 0, 0})}),
-             level(broken, 100, {numbered(7, "post", {130, 5, 0}), std::nullopt}, 2)},
+             level(broken, 100, {numbered(7, "post", {130, 5, 0})}, 2)},
             {boxed(walkable("post", {1, 1}, std::nullopt)), walkable("ramp", {1, 1}, test::walk::slots{std::nullopt})});
         test::product_document document;
         const auto world = document.publish(input);
@@ -268,11 +270,6 @@ TEST_SUITE("tiles_physics_rows") {
         const auto lifted = project(world, home, 1);
         CHECK((!lifted.outcome.failed() && lifted.rows.boxes.empty() && lifted.rows.decks.empty()));
         CHECK(project(world, home, 2).outcome.parameter == KHAOZ_TILES_PARAMETER_PLANE);
-        for (const std::int32_t plane : {0, 1, 2}) {
-            CAPTURE(plane);
-            fails(project(world, broken, plane), {KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_PARAMETER_NONE,
-                                                  KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, broken, std::nullopt, 1});
-        }
     }
 
     TEST_CASE("PhysicsExportFillsBothArraysOrNeither") {
@@ -300,7 +297,8 @@ TEST_SUITE("tiles_physics_rows") {
         CHECK((all_zero(absent_region.counts) && all_zero(absent_region.outcome) && all_zero(absent_region.refusal)));
         const auto failed = read_rows(lease, context, broken, {1, 1});
         CHECK(failed.status == KHAOZ_OK);
-        CHECK((failed.outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE && failed.outcome.rx == broken.rx));
+        CHECK((failed.outcome.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE &&
+               failed.outcome.field == KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS && failed.outcome.rx == broken.rx));
         CHECK((failed.untouched() && all_zero(failed.counts) && all_zero(failed.refusal)));
 
         const auto refused = [&](khaoz_status status) {

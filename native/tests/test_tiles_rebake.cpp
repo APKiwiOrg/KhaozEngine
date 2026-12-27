@@ -110,13 +110,13 @@ void replay_rebake(const tile_command& step, row_sink& sink) {
     std::deque<test::prior_map> maps;
     for (auto left = input.count(8); left > 0; --left)
         maps.emplace_back(read_prior(input));
-    manifest_frame rows;
+    packed_answers rows(step);
     for (const auto& world : worlds)
         for (row_reader queries(input.remaining()); !queries.remaining().empty();)
-            rebake_rows(step.scope, *world, maps, queries, rows);
+            rows.add([&](manifest_frame& answer) { rebake_rows(step.scope, *world, maps, queries, answer); });
     for (const auto& map : maps)
         map.check_unchanged();
-    sink.append(step, rows.encode(step.input.step));
+    sink.append(step, rows.finish());
 }
 
 } // namespace khaoz::worlddata::tiles::trace
@@ -264,9 +264,6 @@ TEST_SUITE("tiles_rebake") {
             test::outcome_at(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_OUTCOME_FIELD_UNDERLAY, home);
         short_ground.plane = 1;
         short_ground.index = 10 * 64 + 61;
-        const auto no_object =
-            test::outcome_at(KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, home);
-
         struct failing_rebake {
             std::string_view name;
             test::product_input world;
@@ -312,24 +309,26 @@ TEST_SUITE("tiles_rebake") {
              {62, 10, 1, 1},
              1,
              short_ground},
-            {"second expansion before a null object",
-             widest(world_of({with_objects(soil(home, 2), {std::nullopt})}, 2)),
+            {"second expansion with full ground",
+             widest(world_of({with_objects(soil(home, 2), {oak({5, 5, 0})})}, 2)),
              {home},
              {5, 5, 1, 1},
              0,
              argument(KHAOZ_TILES_PARAMETER_N)},
-            {"footprint on the plane before a null object",
-             world_of({with_objects(soil(home, 2), {oak({limit, 5, 1}), oak({least, 5, 0}), std::nullopt})}, 2),
+            {"footprint on the requested plane",
+             world_of({with_objects(soil(home, 2), {oak({limit, 5, 1}), oak({least, 5, 0})})}, 2),
              {home},
              {5, 5, 1, 1},
              0,
              slot(argument(KHAOZ_TILES_PARAMETER_N), home, 1)},
-            {"null object of the southern region",
-             world_of({with_objects(soil(home, 2), {std::nullopt}), with_objects(soil(south, 2), {std::nullopt})}, 2),
+            {"the southern footprint is checked first",
+             world_of({with_objects(soil(home, 2), {oak({least, 0, 0})}),
+                       with_objects(soil(south, 2), {oak({least, -1, 0})})},
+                      2),
              {home, south},
              {5, 0, 1, 1},
              0,
-             slot(no_object, south, 0)},
+             slot(argument(KHAOZ_TILES_PARAMETER_N), south, 0)},
         };
         for (const auto& [name, input, stored, dirty, plane, expected] : rebakes) {
             CAPTURE(name);

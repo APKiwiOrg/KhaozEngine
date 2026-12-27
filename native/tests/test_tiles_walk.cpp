@@ -69,7 +69,7 @@ constexpr vec3 down{0.0F, -1.0F, 0.0F};
 constexpr float not_a_number = std::numeric_limits<float>::quiet_NaN();
 
 /// A region whose last stored height is its corner (1, 1).
-test::region_draft ending_early(region_coord coord, std::vector<std::optional<region_object>> objects) {
+test::region_draft ending_early(region_coord coord, std::vector<region_object> objects) {
     auto body = level(coord, 100, std::move(objects));
     body.planes.front().heights.emplace(66, std::int16_t{100});
     return body;
@@ -89,12 +89,12 @@ khaoz_tiles_ray_request ray_from(const vec3& origin, const vec3& direction, std:
             10.0F};
 }
 
-/// The good request has the given result. One needs a height that is not stored, and one is near an empty object slot.
+/// The good request has the given result. One needs a height that is not stored.
 template <class Request, class Result> struct query_cases {
     Request good;
     Result result;
     std::vector<Request> missed;
-    Request short_of_heights, near_empty_slot;
+    Request short_of_heights;
 };
 
 template <class Request, class Result>
@@ -121,11 +121,6 @@ void check_answers(query_export<Request, Result> call, test::product_publication
     CHECK((outcome.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE &&
            outcome.field == KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS && outcome.rx == 2 && outcome.index == 66));
     CHECK((all_zero(result) && all_zero(refusal)));
-    CHECK(ask(cases.near_empty_slot) == KHAOZ_OK);
-    CHECK((outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE && outcome.field == KHAOZ_TILES_OUTCOME_FIELD_OBJECTS &&
-           outcome.rx == 2 && outcome.index == 1));
-    CHECK((all_zero(result) && all_zero(refusal)));
-
     const auto refused = [&](khaoz_tiles_admission_reason reason) {
         CHECK(ask(cases.good) == KHAOZ_OK);
         test::check_reason(refusal, reason);
@@ -142,10 +137,10 @@ void check_answers(query_export<Request, Result> call, test::product_publication
     CHECK((all_zero(result) && all_zero(outcome) && all_zero(refusal)));
 }
 
-/// A deck at 1.5 metres on tile (10, 10), and one on tile (129, 0) over heights that end early, before an empty slot.
+/// A deck at 1.5 metres on tile (10, 10), and one on tile (129, 0) over heights that end early.
 test::product_input export_world() {
     return catalog_world({level(home, 100, {stored_object("deck", {10, 10, 0})}),
-                          ending_early({2, 0}, {stored_object("deck", {129, 0, 0}), std::nullopt})},
+                          ending_early({2, 0}, {stored_object("deck", {129, 0, 0})})},
                          {walkable("deck", {1, 1}, slots{deck(0.5F)})});
 }
 
@@ -166,16 +161,14 @@ TEST_SUITE("tiles_walk") {
                           deck_height,
                           {height_at(20.5F, -10.5F), height_at(10.5F, -10.5F, 1), height_at(10.5F, -10.5F, -1),
                            height_at(not_a_number, -10.5F)},
-                          height_at(129.5F, -0.5F),
-                          height_at(140.5F, -0.5F)});
+                          height_at(129.5F, -0.5F)});
         check_answers(khaoz_tiles_raycast_walk_surface, document.publish(export_world()),
                       query_cases<khaoz_tiles_ray_request, khaoz_tiles_ray_hit>{
                           ray_from(above, down),
                           deck_hit,
                           {ray_from(aside, down), ray_from(above, {0.0F, 1.0F, 0.0F}),
                            ray_from(above, {0.0F, 0.0F, 0.0F}), ray_from(above, down, 1), no_limit},
-                          ray_from({129.5F, 5.0F, -0.5F}, down),
-                          ray_from({140.5F, 5.0F, -0.5F}, down)});
+                          ray_from({129.5F, 5.0F, -0.5F}, down)});
     }
 
     TEST_CASE("WalkExportsLeaveSharedStorageAloneAndClearTheRest") {

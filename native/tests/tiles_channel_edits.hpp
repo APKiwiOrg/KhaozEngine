@@ -390,7 +390,7 @@ inline edit_script stray_returns() {
     using namespace tiles::tile_channel;
     constexpr tiles::region_coord source{3, 0};
     const auto move_to = [=](std::int32_t x) {
-        return [=](product_input& world) { resident(world, source).objects.back()->x = x; };
+        return [=](product_input& world) { resident(world, source).objects.back().x = x; };
     };
     edit_script script{"stray returns", deck_world({home, source}, {1, 1}, walk::deck(0.5F)), {}};
     put_object(source, stored_object("deck", {200, 10, 0}))(script.world);

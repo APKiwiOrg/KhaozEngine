@@ -401,10 +401,10 @@ TEST_SUITE("tiles_flights") {
             CHECK((admitted_interiors(cache, world.before, world.context) == first.interiors));
         }
         SUBCASE("and a failure, after which the next read builds") {
-            // The builder meets an empty slot that the check has let pass.
+            // The builder meets short settings that the check has let pass.
             test::product_document document;
             auto input = channels::keyed_world({home, east, north});
-            input.residents.at(1).objects.emplace_back();
+            input.residents.at(1).planes.front().settings.emplace(1);
             const auto broken = document.publish(input);
             const version_lease snapshot(broken.snapshot);
             snapshot->remember(version_fact::interiors_sound);
@@ -531,16 +531,16 @@ TEST_SUITE("tiles_flights") {
             then = [] { test::fail_allocation_after(0); };
         }
         SUBCASE("A builder meets a value that the check has let pass") {
-            failing = Reach;
+            failing = Ground;
             failure = later = KHAOZ_ERROR_INTERNAL;
-            input.residents.at(1).objects.emplace_back();
+            input.residents.front().planes.front().overlay.emplace(1);
             past_the_check = true;
         }
         SUBCASE("The builder of a batch meets one") {
             failing = Cover;
             one = other = CoverFlat;
             failure = later = KHAOZ_ERROR_INTERNAL;
-            input.residents.at(1).objects.emplace_back();
+            input.residents.front().planes.at(1).underlay.emplace(1, channels::soil_key);
             past_the_check = true;
         }
         test::product_document document;

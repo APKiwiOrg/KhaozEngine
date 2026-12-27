@@ -3,6 +3,7 @@
 #include "common/fp_scope.hpp"
 #include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
+#include "tiles_packed_replay.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_trace_rows.hpp"
 #include "worlddata/store/version.hpp"
@@ -36,11 +37,11 @@ inline void replay_worlds(const tile_command& step, row_reader input, const worl
     std::vector<std::shared_ptr<const version>> worlds(input.count(format.world_bytes));
     for (auto& world : worlds)
         world = document.publish(format.read_world(input)).snapshot;
-    manifest_frame rows;
+    packed_answers rows(step);
     for (const auto& world : worlds)
         for (row_reader queries(input.remaining()); !queries.remaining().empty();)
-            format.answer(step.scope, *world, queries, rows);
-    sink.append(step, rows.encode(step.input.step));
+            rows.add([&](manifest_frame& answer) { format.answer(step.scope, *world, queries, answer); });
+    sink.append(step, rows.finish());
 }
 
 inline constexpr std::size_t ground_world_bytes = 16;

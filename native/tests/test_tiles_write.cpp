@@ -483,14 +483,6 @@ TEST_SUITE("tiles_write") {
         CHECK(planes.actual_plane_count == 3);
         CHECK(planes.expected_plane_count == 2);
 
-        const auto object =
-            refused(origin, [](test::region_draft& body) { body.objects = {object_at(1, {0, 0, 0}), std::nullopt}; });
-        CHECK(object.write_reason == KHAOZ_TILES_WRITE_SLOT_EMPTY);
-        CHECK(object.field == "objects[1]");
-        const auto marker = refused(origin, [](test::region_draft& body) { body.markers.emplace_back(); });
-        CHECK(marker.write_reason == KHAOZ_TILES_WRITE_SLOT_EMPTY);
-        CHECK(marker.field == "markers[0]");
-
         // Its far edge would be 2^31. Only an item asks for it.
         constexpr region_coord last{33554431, 0};
         const auto past = refused(
@@ -519,7 +511,6 @@ TEST_SUITE("tiles_write") {
                   [](test::region_draft& body) {
                       body.markers.emplace_back(marker_at(std::string("spawn"), {0, 0, 7}));
                   }},
-            fault{"null object", [](test::region_draft& body) { body.objects.emplace_back(); }},
         };
         const save_rows rows{{{0, 0, std::string("from an earlier save")}}, {}};
         for (const auto& [name, damage] : faults) {

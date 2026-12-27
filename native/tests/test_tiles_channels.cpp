@@ -251,7 +251,7 @@ TEST_SUITE("tiles_channels") {
             object.z = region.rz * region_edge + local.z;
             for (const std::int32_t turn : {0, 1, 2, 3}) {
                 object.rotation = turn;
-                const auto at = world_anchor(scope, {archetype, object}, view.geometry.tile_size);
+                const auto at = world_anchor(scope, {archetype, test::object_view_of(object)}, view.geometry.tile_size);
                 taps.clear();
                 add_bilinear_regions(scope, view, {at.x, at.z, 0}, taps);
                 for (const auto tap : taps)

@@ -193,16 +193,6 @@ TEST_SUITE("tiles_walk_channels") {
         CHECK_FALSE(low.walk);
         CHECK(low.walk_outcome.field == KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS);
         CHECK(lists(low, {surface_source{home, 0, 0, 0}}));
-
-        input.residents.front().objects.insert(input.residents.front().objects.begin(), std::nullopt);
-        const auto holed = read_channels(*document.publish(input).snapshot, home);
-        CHECK_FALSE(holed.walk);
-        CHECK_FALSE(holed.reach);
-        for (const auto& outcome : {holed.walk_outcome, holed.reach_outcome}) {
-            CHECK(outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
-            CHECK(outcome.field == KHAOZ_TILES_OUTCOME_FIELD_OBJECTS);
-            CHECK(outcome.index == 0U);
-        }
     }
 
     TEST_CASE("AChannelOwnsItsRowsAndItsText") {

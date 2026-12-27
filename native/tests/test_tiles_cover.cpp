@@ -95,7 +95,7 @@ constexpr auto last_tile = std::numeric_limits<std::int32_t>::max(),
 constexpr region_coord home{0, 0}, last_region{last_tile / 64, last_tile / 64},
     first_region{first_tile / 64, first_tile / 64};
 
-test::region_draft holding(region_coord coord, std::vector<std::optional<region_object>> objects) {
+test::region_draft holding(region_coord coord, std::vector<region_object> objects) {
     auto body = test::empty_region(coord);
     body.objects = std::move(objects);
     return body;
@@ -245,7 +245,7 @@ TEST_CASE("OnlyTheObjectsOfTheNamedRegionsCount" * doctest::test_suite("tiles_co
     test::product_document document;
     const auto world = document.publish(test::catalog_world(
         {holding(home, {test::stored_object("block", {3, 4, 0}), door, test::stored_object("gone", {5, 5, 0}), beyond}),
-         holding(east, {test::stored_object("block", {64, 4, 0}), std::nullopt})},
+         holding(east, {test::stored_object("block", {64, 4, 0})})},
         {test::cover::cover_archetype("block", {1, 1}), test::cover::cover_archetype("pair", {2, 1})}));
     product_outcome outcome;
     const auto none = collect(world, home, {}, outcome), found = collect(world, home, {absent, home}, outcome);
@@ -260,12 +260,6 @@ TEST_CASE("OnlyTheObjectsOfTheNamedRegionsCount" * doctest::test_suite("tiles_co
     CHECK(found.on(0).doors.front().x == 6.5F);
     CHECK(found.on(0).doors.front().z == -5.5F);
     CHECK((none.on(0).doors.empty() && found.on(1).doors.empty()));
-
-    const auto failed = collect(world, home, {home, east}, outcome);
-    CHECK(failed.planes.empty());
-    CHECK(outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
-    CHECK((outcome.region == east));
-    CHECK((outcome.index == 1U));
 }
 
 TEST_CASE("AnAnchorCountsUpToTheReachAroundTheWorld" * doctest::test_suite("tiles_cover")) {

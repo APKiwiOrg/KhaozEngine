@@ -1,10 +1,14 @@
 #include "region_rows.hpp"
 
+#include "../json/utf16_text.hpp"
 #include "layer_list.hpp"
+#include "region_draft.hpp"
+#include "region_things.hpp"
 #include "row_codec.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <tuple>
 
 namespace khaoz::worlddata::tiles {
 namespace {
@@ -20,14 +24,42 @@ template <class Visit> void covered_layers(auto& plane, const Visit& visit) {
     });
 }
 
-void require_tags(const std::optional<manifest_text_rows>& tags) {
-    if (!tags)
-        return;
-    static_cast<void>(narrow(tags->size()));
-    std::ranges::for_each(*tags, require_text);
+bool pairs_up(std::u16string_view units) noexcept {
+    constexpr auto high = [](char16_t unit) { return unit >= 0xd800U && unit <= 0xdbffU; };
+    constexpr auto low = [](char16_t unit) { return unit >= 0xdc00U && unit <= 0xdfffU; };
+    for (std::size_t index = 0; index < units.size(); ++index) {
+        if (high(units[index])) {
+            ++index;
+            if (index == units.size() || !low(units[index]))
+                return false;
+        } else if (low(units[index])) {
+            return false;
+        }
+    }
+    return true;
 }
 
-/// Refuses every body that encode_region_rows refuses.
+void write_text(writer& out, u32 id, text_ref text) {
+    const auto* units = text.units();
+    if (!units) {
+        out.string(id, std::nullopt);
+    } else if (pairs_up(*units)) {
+        std::string bytes;
+        bytes.reserve(units->size());
+        json::append_utf8(bytes, *units);
+        out.string(id, manifest_text(std::move(bytes)));
+    } else {
+        out.string(id, manifest_text(std::u16string(*units)));
+    }
+}
+
+void write_tags(writer& out, u32 id, tags_ref tags) {
+    out.tag_count(id, tags ? std::optional(narrow(tags.size())) : std::nullopt);
+    for (const auto tag : tags.texts())
+        write_text(out, id + 1, tag);
+}
+
+/// Refuses invalid plane rows before a comparison can short circuit.
 void require_rows(const region_block& body) {
     if (body.planes.empty())
         throw invalid_manifest_row{};
@@ -37,18 +69,6 @@ void require_rows(const region_block& body) {
             if (values)
                 static_cast<void>(layer_bytes(*values));
         });
-    const auto require_items = [](const auto& items, auto text) {
-        static_cast<void>(narrow(items.size()));
-        for (const auto& item : items)
-            if (item) {
-                require_text((*item).*text);
-                require_tags(item->tags);
-            }
-    };
-    if (body.objects_covered)
-        require_items(body.objects, &region_object::archetype_id);
-    if (body.markers_covered)
-        require_items(body.markers, &manifest_marker::name);
 }
 
 bool same_plane(const region_plane& lhs, const region_plane& rhs) {
@@ -58,12 +78,39 @@ bool same_plane(const region_plane& lhs, const region_plane& rhs) {
     return same;
 }
 
+bool same_tags(tags_ref lhs, tags_ref rhs) {
+    return static_cast<bool>(lhs) == static_cast<bool>(rhs) && std::ranges::equal(lhs.texts(), rhs.texts(), same_text);
+}
+
+bool same_object(const object_ref& lhs, const object_ref& rhs) {
+    return std::tie(lhs.id, lhs.x, lhs.z, lhs.plane, lhs.rotation) ==
+               std::tie(rhs.id, rhs.x, rhs.z, rhs.plane, rhs.rotation) &&
+           same_text(lhs.archetype_id, rhs.archetype_id) && same_tags(lhs.tags, rhs.tags);
+}
+
+bool same_marker(const marker_ref& lhs, const marker_ref& rhs) {
+    return std::tie(lhs.x, lhs.z, lhs.plane) == std::tie(rhs.x, rhs.z, rhs.plane) && same_text(lhs.name, rhs.name) &&
+           same_tags(lhs.tags, rhs.tags);
+}
+
+template <row_slot Slot, class Equal>
+bool same_items(const row_list<Slot>& lhs, const row_list<Slot>& rhs, Equal equal) {
+    if (lhs.is_same(rhs))
+        return true;
+    if (lhs.size() != rhs.size())
+        return false;
+    for (std::size_t slot = 0; slot < lhs.size(); ++slot)
+        if (!equal(borrowed(region_handle(lhs, slot)), borrowed(region_handle(rhs, slot))))
+            return false;
+    return true;
+}
+
 /// Reads the rows of a body. The caller adds the layers of each plane, whose coverage has been read.
 template <class AddLayers>
 bool decode_rows(std::string_view bytes, region_block& value, std::uint64_t& revision, const AddLayers& add_layers) {
     try {
         reader in(bytes);
-        region_block decoded;
+        region_draft decoded;
         decoded.coord = {in.number<i32>(1), in.number<i32>(2)};
         const auto observed = in.number<std::uint64_t>(3);
         const auto planes = in.count(4);
@@ -75,24 +122,24 @@ bool decode_rows(std::string_view bytes, region_block& value, std::uint64_t& rev
         decoded.objects_covered = in.number<bool>(12);
         if (decoded.objects_covered) {
             for (auto n = in.count(13); n != 0; --n) {
-                auto& item = decoded.objects.emplace_back();
-                if (in.number<bool>(14))
-                    item = region_object{in.number<i64>(15), in.string(16),      in.number<i32>(17), in.number<i32>(18),
-                                         in.number<i32>(19), in.number<i32>(20), in.tags(21)};
+                if (!in.number<bool>(14))
+                    return false;
+                decoded.objects.push_back({in.number<i64>(15), in.string(16), in.number<i32>(17), in.number<i32>(18),
+                                           in.number<i32>(19), in.number<i32>(20), in.tags(21)});
             }
         }
         decoded.markers_covered = in.number<bool>(23);
         if (decoded.markers_covered) {
             for (auto n = in.count(24); n != 0; --n) {
-                auto& item = decoded.markers.emplace_back();
-                if (in.number<bool>(25))
-                    item = manifest_marker{in.string(26), in.number<i32>(27), in.number<i32>(28), in.number<i32>(29),
-                                           in.tags(30)};
+                if (!in.number<bool>(25))
+                    return false;
+                decoded.markers.push_back(
+                    {in.string(26), in.number<i32>(27), in.number<i32>(28), in.number<i32>(29), in.tags(30)});
             }
         }
         if (!in.done() || decoded.planes.empty())
             return false;
-        value = std::move(decoded);
+        value = store_region(std::move(decoded));
         revision = observed;
         return true;
     } catch (const invalid_manifest_row&) {
@@ -103,11 +150,9 @@ bool decode_rows(std::string_view bytes, region_block& value, std::uint64_t& rev
 } // namespace
 
 bool canonical_writable(const region_block& value) {
-    constexpr auto present = [](const auto& entry) { return entry.has_value(); };
     return value.objects_covered && value.markers_covered && !value.planes.empty() &&
            std::ranges::all_of(value.planes,
-                               [](const region_plane& plane) { return plane.coverage == region_plane::full; }) &&
-           std::ranges::all_of(value.objects, present) && std::ranges::all_of(value.markers, present);
+                               [](const region_plane& plane) { return plane.coverage == region_plane::full; });
 }
 
 std::string encode_region_rows(const region_block& value) {
@@ -124,32 +169,30 @@ std::string encode_region_rows(const region_block& value) {
     }
     out.number(12, value.objects_covered);
     if (value.objects_covered) {
-        out.number(13, narrow(value.objects.size()));
-        for (const auto& item : value.objects) {
-            out.number(14, item.has_value());
-            if (!item)
-                continue;
-            out.number(15, item->id);
-            out.string(16, item->archetype_id);
-            out.number(17, item->x);
-            out.number(18, item->z);
-            out.number(19, item->plane);
-            out.number(20, item->rotation);
-            out.tags(21, item->tags);
+        out.number(13, narrow(object_count(value)));
+        for (std::size_t slot = 0; slot < object_count(value); ++slot) {
+            const auto item = borrowed(object_in(value, slot));
+            out.number(14, true);
+            out.number(15, item.id);
+            write_text(out, 16, item.archetype_id);
+            out.number(17, item.x);
+            out.number(18, item.z);
+            out.number(19, item.plane);
+            out.number(20, item.rotation);
+            write_tags(out, 21, item.tags);
         }
     }
     out.number(23, value.markers_covered);
     if (value.markers_covered) {
-        out.number(24, narrow(value.markers.size()));
-        for (const auto& item : value.markers) {
-            out.number(25, item.has_value());
-            if (!item)
-                continue;
-            out.string(26, item->name);
-            out.number(27, item->x);
-            out.number(28, item->z);
-            out.number(29, item->plane);
-            out.tags(30, item->tags);
+        out.number(24, narrow(marker_count(value)));
+        for (std::size_t slot = 0; slot < marker_count(value); ++slot) {
+            const auto item = borrowed(marker_in(value, slot));
+            out.number(25, true);
+            write_text(out, 26, item.name);
+            out.number(27, item.x);
+            out.number(28, item.z);
+            out.number(29, item.plane);
+            write_tags(out, 30, item.tags);
         }
     }
     return out.finish();
@@ -159,8 +202,10 @@ bool same_region_rows(const region_block& lhs, const region_block& rhs) {
     require_rows(lhs);
     require_rows(rhs);
     return lhs.coord == rhs.coord && std::ranges::equal(lhs.planes, rhs.planes, same_plane) &&
-           lhs.objects_covered == rhs.objects_covered && (!lhs.objects_covered || lhs.objects == rhs.objects) &&
-           lhs.markers_covered == rhs.markers_covered && (!lhs.markers_covered || lhs.markers == rhs.markers);
+           lhs.objects_covered == rhs.objects_covered &&
+           (!lhs.objects_covered || same_items(lhs.objects, rhs.objects, same_object)) &&
+           lhs.markers_covered == rhs.markers_covered &&
+           (!lhs.markers_covered || same_items(lhs.markers, rhs.markers, same_marker));
 }
 
 bool decode_region_rows(std::string_view bytes, region_block& value, std::uint64_t& revision) {

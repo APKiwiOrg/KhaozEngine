@@ -168,8 +168,8 @@ TEST_CASE("RegionRevisionAndPartialCoverageSurviveReadback" * doctest::test_suit
     plane.coverage = 1;
     plane.overlay.emplace(1, 42);
     draft.markers_covered = false;
-    draft.markers.emplace_back();
-    auto& obj = draft.objects.emplace_back().emplace();
+    draft.markers.emplace_back(manifest_marker{std::string("hidden"), 0, 0, 0, std::nullopt});
+    auto& obj = draft.objects.emplace_back();
     obj.rotation = -9;
     const std::u16string raw_text(1, static_cast<char16_t>(0xd800U));
     obj.archetype_id = raw_text;
@@ -194,7 +194,7 @@ TEST_CASE("RegionRevisionAndPartialCoverageSurviveReadback" * doctest::test_suit
     CHECK(marker_count(decoded) == 0);
     const auto object = object_in(decoded, 0);
     CHECK((object && borrowed(object).rotation == -9));
-    CHECK((object && khaoz::test::copy_region_text(borrowed(object).archetype_id) == nullable_manifest_text(raw_text)));
+    CHECK((object && same_text(borrowed(object).archetype_id, text_ref(manifest_text(raw_text)))));
     decoded.planes[0].coverage = 64;
     CHECK_THROWS_AS(static_cast<void>(encode_region_rows(decoded)), invalid_manifest_row);
 }

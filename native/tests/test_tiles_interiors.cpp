@@ -584,7 +584,6 @@ TEST_SUITE("tiles_interiors") {
             {"surplus settings", [](auto& body) { body.planes[1].settings.emplace(region_tiles + 1); },
              KHAOZ_TILES_OUTCOME_FIELD_SETTINGS},
             {"a plane less", [](auto& body) { body.planes.pop_back(); }, KHAOZ_TILES_OUTCOME_FIELD_NONE},
-            {"a null slot", [](auto& body) { body.objects.emplace_back(); }, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS},
             {"short heights under a room", [](auto& body) { body.planes[0].heights.emplace(1); },
              KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS},
             {"short heights under a roof",
@@ -602,8 +601,7 @@ TEST_SUITE("tiles_interiors") {
             put_room(body, 0, {10, 10, 2, 2});
             row.change(body);
             for (auto& object : body.objects)
-                if (object)
-                    object->x += 64;
+                object.x += 64;
             auto world = test::catalog_world({level(home, 100, {}, 2), body},
                                              {roof("slate", {1, 1}, std::string("slate"), std::nullopt)});
             test::product_document document;

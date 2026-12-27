@@ -6,6 +6,13 @@
 
 namespace khaoz::worlddata::tiles {
 
+struct region_object {
+    std::int64_t id = 0;
+    nullable_manifest_text archetype_id = std::string{};
+    std::int32_t x = 0, z = 0, plane = 0, rotation = 0;
+    std::optional<manifest_text_rows> tags;
+};
+
 struct region_draft {
     region_coord coord;
     std::vector<region_plane> planes;

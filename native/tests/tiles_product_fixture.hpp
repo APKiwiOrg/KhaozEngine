@@ -246,7 +246,7 @@ void set_tile(std::optional<tiles::layer<T>>& layer, std::size_t tile, std::type
         ground.underlay.emplace(tile_count, std::uint16_t{9});
         set_tile(ground.underlay, 65, 4);
         set_tile(ground.settings, 65, 1);
-        auto& tree = body.objects.emplace_back().emplace();
+        auto& tree = body.objects.emplace_back();
         tree.id = 100 + rx;
         tree.archetype_id = std::string("oak");
         tree.x = rx * 64 + 3;
@@ -267,14 +267,12 @@ void set_tile(std::optional<tiles::layer<T>>& layer, std::size_t tile, std::type
     return input;
 }
 
-/// The step 7009 shape, a null object and a null marker, over one valid height layer.
-[[nodiscard]] inline product_input null_slot_world() {
-    auto input = empty_world();
-    auto& body = input.residents.emplace_back(empty_region({0, 0}));
-    body.planes.front().heights.emplace(4096, std::int16_t{12});
-    body.objects.emplace_back();
-    body.markers.emplace_back();
-    return input;
+/// A slot kept for indexing whose archetype no fixture catalog defines.
+[[nodiscard]] inline tiles::region_object unresolved_object(std::int64_t id = 0) {
+    tiles::region_object object;
+    object.id = id;
+    object.archetype_id = std::string("no such archetype");
+    return object;
 }
 
 /// An admission refusal carries its reason alone.

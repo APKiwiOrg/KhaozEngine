@@ -83,7 +83,7 @@ std::vector<world_case> readable_worlds() {
     return {{"small", test::complete_world()},
             {"sparse", sparse_world()},
             {"not near", world_with([](auto& world) { world.catalog->archetypes.front().size_x = 200; })},
-            {"with a stray", world_with([](auto& world) { world.residents.front().objects.front()->x = 500; })},
+            {"with a stray", world_with([](auto& world) { world.residents.front().objects.front().x = 500; })},
             {"planted", planted_world(1)},
             {"planted, where every region counts", planted_world(100)}};
 }
@@ -115,7 +115,8 @@ struct products_read {
 
 TEST_CASE("GenerationsAllocateNothing" * doctest::test_suite("tiles_allocations")) {
     auto worlds = readable_worlds();
-    worlds.push_back({"unreadable", world_with([](auto& world) { world.residents.front().objects.emplace_back(); }),
+    worlds.push_back({"unreadable",
+                      world_with([](auto& world) { world.residents.front().planes.front().settings.emplace(1); }),
                       KHAOZ_ERROR_INVALID_ARGUMENT});
     auto far_ground = planted_world(1);
     far_ground.residents.back().planes.front().overlay.emplace(5, std::uint16_t{0});
@@ -236,19 +237,19 @@ TEST_CASE("AFailedReadKeepsWhatItBuiltBefore" * doctest::test_suite("tiles_alloc
     tile_product_cache cache;
     products_read read;
     SUBCASE("A builder meets a value that the check has let pass") {
-        // Reach comes fourth, and of these four it alone reads the objects of a neighbour.
-        const auto world =
-            document.publish(world_with([](auto& input) { input.residents.at(1).objects.emplace_back(); }));
+        auto input = planted_world(1);
+        input.residents.front().planes.at(1).underlay.emplace(1, test::cover::soil_key);
+        const auto world = document.publish(input);
         const version_lease snapshot(world.snapshot);
         snapshot->remember(version_fact::readable);
-        read.run(cache, snapshot, request_of(world.context, {2, 0}, 0, every_channel));
+        read.run(cache, snapshot, request_of(world.context, {3, 0}, 0, every_channel));
         REQUIRE(read.status == KHAOZ_OK);
         read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, every_channel));
         read.check_failed(KHAOZ_ERROR_INTERNAL);
         read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, Height | Ground | Walk));
         CHECK(read.status == KHAOZ_OK);
         CHECK(read.allocations == 0);
-        read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, Reach));
+        read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, Cover));
         read.check_failed(KHAOZ_ERROR_INTERNAL);
     }
     SUBCASE("The last allocation fails") {

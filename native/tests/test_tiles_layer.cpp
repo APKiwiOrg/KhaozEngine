@@ -164,7 +164,7 @@ struct body_pair {
     bool same = false;
 };
 
-/// Every field of the rows holds something: two planes with six layers, and null slots among the objects and markers.
+/// Every field of the rows holds something: two planes with six layers, objects and markers.
 test::region_draft rich_body() {
     auto body = test::empty_region({2, 3}, 2);
     std::size_t length = 3;
@@ -181,15 +181,13 @@ test::region_draft rich_body() {
         auto object = test::stored_object("oak", {x, 200, 1}, -9);
         object.tags = manifest_text_rows{std::string("tree"), std::nullopt};
         body.objects.emplace_back(object);
-        auto& marker = body.markers.emplace_back().emplace();
+        auto& marker = body.markers.emplace_back();
         marker.name = std::string("gate");
         marker.x = x;
         marker.z = 201;
         marker.plane = 1;
         marker.tags = manifest_text_rows{std::string("door"), std::nullopt};
     }
-    body.objects.emplace_back();
-    body.markers.emplace_back();
     return body;
 }
 
@@ -252,9 +250,7 @@ void add_layer_pairs(pair_list& list) {
 /// The pairs of the objects or the markers, whose text is the key or the name.
 void add_item_pairs(pair_list& list, const std::string& kind, auto items, auto text, auto covered) {
     const auto of = [&](std::string_view what) { return kind + ", " + std::string(what); };
-    const auto first = [=](const auto& edit) {
-        return [=](test::region_draft& body) { edit(writable((body.*items).front())); };
-    };
+    const auto first = [=](const auto& edit) { return [=](test::region_draft& body) { edit((body.*items).front()); }; };
     const auto uncover = [=](test::region_draft& body) { body.*covered = false; };
     const std::u16string_view same_text = kind == "objects" ? u"oak" : u"gate";
     const auto one_less = [=](test::region_draft& body) { (body.*items).pop_back(); };
@@ -265,7 +261,7 @@ void add_item_pairs(pair_list& list, const std::string& kind, auto items, auto t
     const auto no_text = first([=](auto& item) { (item.*text).reset(); });
     list.differ(of("no text"), no_text);
     list.differ(of("an empty text and none"), first([=](auto& item) { item.*text = std::string{}; }), no_text);
-    list.differ(of("the other form of a text"), first([=](auto& item) { item.*text = std::u16string(same_text); }));
+    list.agree(of("the other form of a text"), first([=](auto& item) { item.*text = std::u16string(same_text); }));
     const auto no_tags = first([](auto& item) { item.tags.reset(); });
     list.differ(of("no tags"), no_tags);
     list.differ(of("empty tags and none"), first([](auto& item) { item.tags.emplace(); }), no_tags);
@@ -273,7 +269,6 @@ void add_item_pairs(pair_list& list, const std::string& kind, auto items, auto t
     list.differ(of("a tag"), first([](auto& item) { writable(item.tags).front() = std::string("bush"); }));
     list.differ(of("a null tag"), first([](auto& item) { writable(item.tags).front().reset(); }));
     list.differ(of("the order of the tags"), first([](auto& item) { std::ranges::reverse(writable(item.tags)); }));
-    list.differ(of("a null slot"), [=](test::region_draft& body) { (body.*items).front().reset(); });
     list.differ(of("one slot less"), one_less);
     list.differ(of("the order"), [=](test::region_draft& body) { std::swap((body.*items)[0], (body.*items)[1]); });
     list.differ(of("not covered"), uncover);
@@ -292,9 +287,9 @@ std::vector<body_pair> body_pairs() {
                    &test::region_draft::objects_covered);
     add_item_pairs(list, "markers", &test::region_draft::markers, &manifest_marker::name,
                    &test::region_draft::markers_covered);
-    list.differ("object id", [](test::region_draft& body) { ++writable(body.objects.front()).id; });
+    list.differ("object id", [](test::region_draft& body) { ++body.objects.front().id; });
     // A turn is compared as it is stored, not as the quarter that it means.
-    list.differ("object rotation", [](test::region_draft& body) { writable(body.objects.front()).rotation += 4; });
+    list.differ("object rotation", [](test::region_draft& body) { body.objects.front().rotation += 4; });
     return std::move(list.pairs);
 }
 
@@ -342,20 +337,21 @@ bool same_encoding(const test::region_draft& lhs, const test::region_draft& rhs)
 struct broken_body {
     std::string_view name;
     body_change change;
+    bool text = false;
 };
 
 /// Every body that has no rows and fits in the memory of a test.
 std::vector<broken_body> broken_bodies() {
     const auto bad = [] { return std::string("\xff"); };
-    return {{"no planes", [](test::region_draft& body) { body.planes.clear(); }},
-            {"a seventh layer", [](test::region_draft& body) { body.planes.back().coverage = 0x40; }},
-            {"the key of an object",
-             [=](test::region_draft& body) { writable(body.objects.front()).archetype_id = bad(); }},
-            {"the tag of an object",
-             [=](test::region_draft& body) { writable(body.objects.front()).tags = manifest_text_rows{bad()}; }},
-            {"the name of a marker", [=](test::region_draft& body) { writable(body.markers.front()).name = bad(); }},
-            {"the tag of a marker",
-             [=](test::region_draft& body) { writable(body.markers.front()).tags = manifest_text_rows{bad()}; }}};
+    return {
+        {"no planes", [](test::region_draft& body) { body.planes.clear(); }},
+        {"a seventh layer", [](test::region_draft& body) { body.planes.back().coverage = 0x40; }},
+        {"the key of an object", [=](test::region_draft& body) { body.objects.front().archetype_id = bad(); }, true},
+        {"the tag of an object",
+         [=](test::region_draft& body) { body.objects.front().tags = manifest_text_rows{bad()}; }, true},
+        {"the name of a marker", [=](test::region_draft& body) { body.markers.front().name = bad(); }, true},
+        {"the tag of a marker",
+         [=](test::region_draft& body) { body.markers.front().tags = manifest_text_rows{bad()}; }, true}};
 }
 
 } // namespace
@@ -579,11 +575,15 @@ TEST_SUITE("tiles_layer") {
     }
 
     TEST_CASE("ABodyWithoutRowsIsRefusedAsBefore") {
-        for (const auto& [name, change] : broken_bodies()) {
+        for (const auto& [name, change, text] : broken_bodies()) {
             CAPTURE(name);
             const auto whole = rich_body();
             auto broken = whole;
             change(broken);
+            if (text) {
+                CHECK_THROWS_AS(static_cast<void>(test::store_region(broken)), invalid_manifest_row);
+                continue;
+            }
             // Another region as well, so a comparison that stops at the first difference would miss the fault.
             broken.coord.rx = 9;
             CHECK_THROWS_AS(static_cast<void>(same_encoding(broken, whole)), invalid_manifest_row);
@@ -608,7 +608,7 @@ TEST_SUITE("tiles_layer") {
         }
         // What the rows hide outside the coverage has no say.
         auto quiet = rich_body();
-        writable(quiet.objects.front()).archetype_id = std::string("\xff");
+        quiet.objects.front().archetype_id = std::string("hidden");
         quiet.objects_covered = false;
         const auto hidden = test::store_region(quiet);
         CHECK(same_region_rows(hidden, hidden));

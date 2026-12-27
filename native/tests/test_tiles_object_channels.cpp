@@ -266,14 +266,9 @@ TEST_SUITE("tiles_object_channels") {
         auto input = test::catalog_world({level(home, 100, {stored_object("post", {10, 10, 0})})},
                                          {walkable("post", {1, 1}, {})});
         input.residents.front().planes.front().heights.emplace(1, std::int16_t{0});
-        product_outcome heights, objects;
+        product_outcome heights;
         CHECK_FALSE(read_objects(*document.publish(input).snapshot, heights));
         CHECK(heights.field == KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS);
-
-        input.residents.front().objects.insert(input.residents.front().objects.begin(), std::nullopt);
-        CHECK_FALSE(read_objects(*document.publish(input).snapshot, objects));
-        CHECK(objects.field == KHAOZ_TILES_OUTCOME_FIELD_OBJECTS);
-        CHECK(objects.index == 0U);
     }
 
     TEST_CASE("AResidentThatKeepsItsSourceIsNotUnloaded") {

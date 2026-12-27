@@ -97,22 +97,6 @@ std::string directed() {
     return rows;
 }
 
-std::string private_water(const char* input) {
-    std::ifstream file(input, std::ios::binary);
-    REQUIRE(file.is_open());
-    const std::string bytes(std::istreambuf_iterator<char>(file), {});
-    std::string encoded;
-    json_value::document(bytes).for_each_member([&](const raw_text& name, const json_value& value) {
-        if (name.raw != "water")
-            return;
-        const auto water = read_water(value, "$.water");
-        const khaoz::fp::FpScope scope;
-        form_writer writer(scope, encoded, member_order::written);
-        water->write(writer);
-    });
-    return encoded;
-}
-
 void compare(const char* filename, const std::string& actual) {
     auto file = open_fixture(filename);
     std::istringstream received(actual);
@@ -183,13 +167,6 @@ TEST_CASE("water boundary and first refusal rows match the managed trace") {
         file << rows;
     }
     compare("water-directed-answers.tsv", rows);
-    const char* input = std::getenv("KE_WATER_PRIVATE_INPUT");
-    const char* output = std::getenv("KE_WATER_PRIVATE_OUTPUT");
-    if (input != nullptr && output != nullptr) {
-        std::ofstream saved(output, std::ios::binary);
-        REQUIRE(saved.is_open());
-        saved << private_water(input);
-    }
 }
 
 TEST_SUITE_END();

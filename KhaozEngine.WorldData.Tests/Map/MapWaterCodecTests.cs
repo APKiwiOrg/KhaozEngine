@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,7 +7,6 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Surfaces;
-using KhaozEngine.MapDoc.Water;
 using KhaozEngine.Serialization;
 using Xunit;
 
@@ -49,23 +47,8 @@ public sealed class MapWaterCodecTests
     {
         string folder = Path.Combine(Path.GetTempPath(), "khaoz-map-water-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
-        try
-        {
-            Compare("water-directed-answers.tsv", Directed(folder));
-            if (Environment.GetEnvironmentVariable("KE_WATER_PRIVATE_INPUT") is { } input &&
-                Environment.GetEnvironmentVariable("KE_WATER_PRIVATE_OUTPUT") is { } output)
-                WritePrivateWater(input, output);
-        }
+        try { Compare("water-directed-answers.tsv", Directed(folder)); }
         finally { Directory.Delete(folder, recursive: true); }
-    }
-
-    static void WritePrivateWater(string input, string output)
-    {
-        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(input));
-        using var file = File.Create(output);
-        if (!document.RootElement.TryGetProperty("water", out JsonElement value)) return;
-        using var writer = new Utf8JsonWriter(file, MapJsonTextOptions.IndentedWriter with { Indented = false });
-        MapWaterJson.Write(writer, MapWaterJson.Read(value));
     }
 
     static string Directed(string folder)
@@ -92,7 +75,6 @@ public sealed class MapWaterCodecTests
 
     static void Trace(string folder, bool manifest, string kind, StringBuilder groups, StringBuilder rows)
     {
-        var elapsed = Stopwatch.StartNew();
         bool valid = kind == "valid";
         bool member = kind == "member";
         int count = member ? 2000 : 1000;
@@ -120,10 +102,7 @@ public sealed class MapWaterCodecTests
         groups.Append(group).Append('\t').Append(count).Append('\t').Append(accepted).Append('\t')
             .Append(Hash(all.ToString())).Append('\n');
         if (Environment.GetEnvironmentVariable("KE_WATER_TRACE") is { } dump)
-        {
             File.WriteAllText(Path.Combine(dump, group.Replace('/', '-') + ".managed"), all.ToString());
-            File.AppendAllText(Path.Combine(dump, "managed-times.tsv"), $"{group}\t{elapsed.Elapsed.TotalSeconds:F3}\n");
-        }
     }
 
     static string Answer(byte[] bytes, string folder, bool manifest)

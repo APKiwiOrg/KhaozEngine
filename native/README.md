@@ -3349,7 +3349,8 @@ use the coordinate directly, including a shift and mask for a power-of-two denom
 parent queries share one evaluator. It uses the same integer areas for containment and height when dyadic coordinates and a common height scale pass
 the 126-bit bound before multiplication. Otherwise it uses the interval predicate and wide height arithmetic.
 A height is exact and only its reduced value has to fit 64-bit parts. Affine sides and exact values also use
-bounded arithmetic for inline coefficients when their operand lengths prove the sums fit. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
+bounded arithmetic for inline coefficients when their operand lengths prove the sums fit.
+Split-parent faces whose centres have non-dyadic horizontal coordinates use the wide evaluator. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
 of the foliage support grid. Turned and scaled surfaces are not covered.
 
 The float results follow the managed order of operations. Normals use the tile vector math, which rounds where

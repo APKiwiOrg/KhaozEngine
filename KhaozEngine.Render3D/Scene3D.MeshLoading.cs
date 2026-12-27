@@ -65,20 +65,24 @@ namespace KhaozEngine.Render3D
         IGpuBuffer CreateIndexBuffer(uint[] indices, GpuIndexFormat format) =>
             CreateIndexBuffer(indices, NarrowIndices(indices, format));
 
-        IGpuBuffer CreateIndexBuffer(uint[] indices, ushort[]? narrowed)
+        IGpuBuffer CreateIndexBuffer(uint[] indices, ushort[]? narrowed) => narrowed is null
+            ? UploadGeometryBuffer(indices, sizeof(uint), GpuBufferUsage.IndexBuffer)
+            : UploadGeometryBuffer(narrowed, sizeof(ushort), GpuBufferUsage.IndexBuffer);
+
+        IGpuBuffer UploadGeometryBuffer<T>(T[] data, uint stride, GpuBufferUsage usage) where T : unmanaged
         {
-            var f = _gd.Factory;
-            if (narrowed is not null)
+            IGpuBuffer buffer = _gd.Factory.CreateBuffer(new GpuBufferDescription(checked((uint)data.Length * stride), usage));
+            try
             {
-                var ib = f.CreateBuffer(new GpuBufferDescription(
-                    (uint)(narrowed.Length * sizeof(ushort)), GpuBufferUsage.IndexBuffer));
-                _gd.UpdateBuffer(ib, 0, narrowed);
-                return ib;
+                _gd.UpdateBuffer(buffer, 0, data);
+                return buffer;
             }
-            var wide = f.CreateBuffer(new GpuBufferDescription(
-                (uint)(indices.Length * sizeof(uint)), GpuBufferUsage.IndexBuffer));
-            _gd.UpdateBuffer(wide, 0, indices);
-            return wide;
+            catch
+            {
+                // The refused upload can already be queued on the device.
+                _retired.Retire(buffer);
+                throw;
+            }
         }
     }
 }

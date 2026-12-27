@@ -182,7 +182,7 @@ void pose_stack(const khaoz_animation_batch& batch, const khaoz_animation_step& 
     const auto read_poses = [&](uint32_t first, std::span<pose> out, uint32_t row) {
         require_range(first, nodes, batch.pose_count, {KHAOZ_ANIMATION_FIELD_POSES, row, KHAOZ_ANIMATION_NONE, index});
         if (nodes != 0)
-            std::memcpy(out.data(), batch.poses + first, size_t{nodes} * sizeof(pose));
+            std::memcpy(static_cast<void*>(out.data()), batch.poses + first, size_t{nodes} * sizeof(pose));
     };
 
     if (step.first_base == KHAOZ_ANIMATION_NONE)

@@ -55,7 +55,7 @@ std::shared_ptr<const skeleton_data> read_skeleton(const khaoz_animation_skeleto
             refuse(KHAOZ_ANIMATION_REASON_TOPOLOGY, {KHAOZ_ANIMATION_FIELD_NODES, KHAOZ_ANIMATION_NONE, node},
                    {node, static_cast<uint64_t>(row.parent)}, "A skeleton node does not follow its parent");
         data->parents[node] = row.parent;
-        std::memcpy(&data->rest[node], &row.rest, sizeof(pose));
+        std::memcpy(static_cast<void*>(&data->rest[node]), &row.rest, sizeof(pose));
     }
     data->joints.assign(desc.joints, desc.joints + desc.joint_count);
     for (uint32_t joint = 0; joint < desc.joint_count; ++joint)

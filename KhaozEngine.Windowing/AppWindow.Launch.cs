@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using KhaozEngine.Gpu;
 using Silk.NET.GLFW;
 
 namespace KhaozEngine.Windowing
@@ -57,6 +59,17 @@ namespace KhaozEngine.Windowing
             if (index < 0) return;
             if (UsesNativeWindow) MoveNativeToMonitor(index, opens: true);
             else MoveToMonitor(index);
+        }
+
+        /// <summary>The index of the monitor a snapshot's fullscreen starts on, or -1 for the window's own.</summary>
+        int FullscreenMonitorFor(in DisplaySettings settings, IReadOnlyList<MonitorInfo> monitors)
+        {
+            if (settings.WindowMode == WindowMode.Windowed || _windowMode != WindowMode.Windowed) return -1;
+            // Only the compositor places a Wayland window.
+            if (WindowHandleKind == GpuWindowKind.Wayland) return -1;
+            // The launch placement runs after the boot restore, and an exclusive window cannot move by then.
+            int launch = _launchPlacementApplied ? -1 : InitialMonitor.Resolve(monitors);
+            return launch >= 0 ? launch : SnapshotBounds.MonitorFor(settings, _bounds.Size.X, _bounds.Size.Y, monitors);
         }
 
         /// <summary>Resolve the requested launch focus and monitor before creating the platform window.</summary>

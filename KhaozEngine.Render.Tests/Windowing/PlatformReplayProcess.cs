@@ -94,6 +94,10 @@ internal static class PlatformReplayProcess
             case "game-disposal-drain-retry": AppWindowDisposalTests.ReplayGameDrainRetry(directWindowClose: false); break;
             case "game-disposal-drain-reentry": AppWindowDisposalTests.ReplayGameDrainRetry(directWindowClose: true); break;
             case "game-disposal-drain-failure": AppWindowDisposalTests.ReplayGameDrainFailure(); break;
+            case "disposal-late-window": AppWindowDisposalTests.ReplayLateClose(game: false); break;
+            case "disposal-late-game": AppWindowDisposalTests.ReplayLateClose(game: true); break;
+            case "disposal-late-startup": AppWindowDisposalTests.ReplayLateCloseOfAFailedStart(); break;
+            case "disposal-never": AppWindowDisposalTests.ReplayCloseThatNeverFinishes(); break;
             case "disposal-from-prepare": AppWindowDisposalTests.ReplayNativeFrameDisposal("prepare"); break;
             case "disposal-from-record": AppWindowDisposalTests.ReplayNativeFrameDisposal("record"); break;
             case "disposal-from-filter": AppWindowDisposalTests.ReplayNativeFrameDisposal("filter"); break;

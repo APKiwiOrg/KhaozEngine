@@ -165,6 +165,7 @@ public sealed partial class AppWindowDisposalTests
         frame.Submission.Submit(commands);
         var window = AppWindow.CreateForTests(frame, context, commands, NoopRumble.Instance,
             DisposalProxy.Create<IInputContext>(() => { }), DisposalProxy.Create<IWindow>(() => hostAlive = false));
+        window.CloseRetry = new() { LimitMilliseconds = 0 };
 
         Assert.Same(pending, Record.Exception(window.Dispose));
         Assert.True(hostAlive);

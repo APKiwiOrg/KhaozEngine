@@ -29,7 +29,19 @@ internal sealed unsafe record PinnedVulkanAdapter(GpuCapabilities Capabilities, 
         using var vk = Vk.GetApi();
         var application = new ApplicationInfo { SType = StructureType.ApplicationInfo, ApiVersion = Vk.Version13 };
         var create = new InstanceCreateInfo { SType = StructureType.InstanceCreateInfo, PApplicationInfo = &application };
-        Assert.Equal(Result.Success, vk.CreateInstance(&create, null, out var instance));
+        Instance instance;
+        fixed (byte* portability = "VK_KHR_portability_enumeration"u8)
+        {
+            byte* extension = portability;
+            // The loader hides a portability driver such as MoltenVK from an instance that does not ask for it.
+            if (vk.IsInstanceExtensionPresent("VK_KHR_portability_enumeration"))
+            {
+                create.Flags = InstanceCreateFlags.EnumeratePortabilityBitKhr;
+                create.EnabledExtensionCount = 1;
+                create.PpEnabledExtensionNames = &extension;
+            }
+            Assert.Equal(Result.Success, vk.CreateInstance(&create, null, out instance));
+        }
         try
         {
             return Read(vk, Assert.Single(vk.GetPhysicalDevices(instance), device => AdapterKey(vk, device) == adapterKey));

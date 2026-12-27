@@ -393,11 +393,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The hosted Vulkan window probe compares the managed and C++ providers through the same `AppWindow`
   path. The native presentation observation reports the selected queues and the most recent present call
   separately from any acquire or recreation that follows it.
-- Silk and SDL retain windows when GPU close is inconclusive and retry on the owner thread after `Run()`
-  returns. A backend with a bounded close drain checks submitted commands before window or game
-  teardown and retains all resources if the drain is inconclusive. Closing an exclusive fullscreen Silk
-  window minimizes it when GPU close remains pending.
-  `GameApp` runs each cleanup step once and keeps the single-instance lock until window destruction.
+- Silk and SDL retain windows when GPU close is inconclusive. `AppWindow.Dispose` hides the window, processes the
+  system's events and repeats the close for up to two seconds. `GameApp` and a failed window start get the same
+  through it. Quitting a game on macOS therefore no longer throws because the last picture comes back late. When
+  the time runs out, the close exception is thrown and the next `Dispose` tries again. (Closes #2357, #2231)
+  A backend with a bounded close drain checks submitted commands before window or game teardown and retains all
+  resources if the drain is inconclusive. Closing an exclusive fullscreen Silk window minimizes it when GPU close
+  remains pending. `GameApp` runs each cleanup step once and keeps the single-instance lock until window destruction.
   It refuses cleanup during an active window disposal and reports terminal drain errors ahead of
   later cleanup failures.
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
@@ -557,6 +559,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   the windowed bounds, whatever their values. The screen's bounds in a snapshot saved by an earlier version are
   recognised only while that screen is connected and unchanged, which on the GLFW host includes the taskbar or Dock.
   [Windowing](KhaozEngine.Windowing/README.md)
+- A game closed in fullscreen on a second display starts in fullscreen there, on the GLFW and the SDL host, in
+  borderless and exclusive fullscreen. `ApplyDisplay` takes a windowed window to the connected display of the
+  snapshot's place as it changes to a fullscreen mode. Before, the fullscreen covered the display the window had
+  opened on. `InitialMonitor` and `KE_WINDOW_MONITOR` still outrank the saved place, now also in exclusive fullscreen.
+  Wayland places windows itself. [Windowing](KhaozEngine.Windowing/README.md) (Closes #2265)
+- On the SDL host, borderless fullscreen covers the monitor asked for also when leaving exclusive fullscreen outlasts
+  SDL's wait and lands later. Before, it covered the monitor the window was on.
+  [Windowing](KhaozEngine.Windowing/README.md) (Closes #2245)
 - A `CurrentDisplay` read from a minimized window on Windows no longer moves the window to the corner of the screen
   when `ApplyDisplay` gets it back, in the session or at the next launch. This was only on the GLFW host.
   [Windowing](KhaozEngine.Windowing/README.md)

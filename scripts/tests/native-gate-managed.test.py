@@ -1,12 +1,11 @@
 """Check on a small branch that managed tests run on what the native gate built for them, and that none get lost."""
 
-import shutil
 import unittest
 from unittest import mock
 
-from native_gate_fixture import FAULT, HERE, PLAIN, RENDER_TESTS, GateCase, without
+from native_gate_fixture import FAULT, HERE, PLAIN, RENDER_TESTS, GateCase, cases, without
 from native_gate.managed_steps import ManagedBuild
-from native_gate.receipts import write_json
+from native_gate.receipts import read_json
 
 
 class Managed(GateCase):
@@ -48,15 +47,51 @@ class Managed(GateCase):
 
     def test_a_part_of_a_suite_may_be_empty_but_not_the_whole_suite(self):
         """The classes that a part names may be gone since the suite was divided."""
-        splits = self.fixture.root / "native/out/gate/splits"
-        self.addCleanup(shutil.rmtree, splits)
-        write_json(splits / "Vulkan-renderer.json", [["G.Gone"], ["G.One", "G.Two"], ["G.Three"]])
-        write_json(splits / "Tests-ordinary.json", [["Architecture.Gone"], ["Architecture.One"]])
+        self.cache("splits/Vulkan-renderer.json", [["G.Gone"], ["G.One", "G.Two"], ["G.Three", "G.Four", "G.Five", "G.New"]])
+        self.cache("classes/Vulkan-renderer.json", {f"G.{name}": 1 for name in ("One", "Two", "Three", "Four", "Five", "New")})
+        self.cache("splits/Tests-ordinary.json", [["Architecture.Gone"], ["Architecture.One"]])
         self.fixture.append(RENDER_TESTS, "class More { }\n")
         self.fixture.write("KhaozEngine.Tests/Tests.cs", "class Empty { }\n")
         run = self.fixture.gate(*HERE, *without("managed", "gpu"))
         self.assertEqual(run.states("failed"), {"Tests ordinary parts"}, run.output)
         self.assertIn("Vulkan renderer roster", run.states("passed"))
+
+
+    def test_the_last_part_runs_a_class_with_no_timing(self):
+        test = "G.Unmeasured.A"
+        self.fixture.append(RENDER_TESTS, cases(test, NativeRendererGpu="Required", Category="Diagnostic"))
+        run = self.fixture.gate(*HERE, *without("gpu"))
+        renderer = [name for name in run.steps if name.removeprefix("Vulkan renderer ").isdigit()]
+        renderer.sort(key=lambda name: int(name.rsplit(" ", 1)[1]))
+        self.assertGreater(len(renderer), 1)
+        self.assertEqual([name for name in renderer if [test, "Passed"] in run.steps[name]["data"]["cases"]], [renderer[-1]])
+
+    def test_local_fault_parts_keep_product_filters_and_share_one_roster(self):
+        extra = "F.Extra.A"
+        self.cache("classes/Vulkan-renderer-faults-1.json", {"F.One": 85, "F.Extra": 85})
+        self.fixture.append(RENDER_TESTS, cases(extra, Category="Diagnostic"))
+        run = self.fixture.gate(*HERE, *without("gpu"))
+        divided = {name for name in run.states("passed") if name.startswith("Vulkan renderer faults 1 ")}
+        self.assertGreater(len(divided), 1)
+        self.assertCountEqual([case for name in divided for case in run.steps[name]["data"]["cases"]],
+                              [["F.One.A", "Passed"], [extra, "Passed"]])
+        self.assertIn("Vulkan renderer faults roster", run.states("passed"))
+
+    def test_only_completed_failures_teach_class_times(self):
+        path = self.fixture.times / "classes/Plain.Tests-ordinary.json"
+        for completed in (True, False):
+            with self.subTest(completed=completed):
+                original = {"P.PreviouslyMeasured": 7}
+                self.cache("classes/Plain.Tests-ordinary.json", original)
+                traits = {"outcome": "Failed"} if completed else {"outcome": "Failed", "host": "aborts"}
+                self.fixture.write("KhaozEngine.Plain.Tests/Tests.cs", cases("P.Measured.A", **traits))
+                run = self.fixture.gate(*HERE, *without("managed"))
+                self.assertIn("Plain.Tests ordinary", run.states("failed"))
+                observed = read_json(path)
+                if completed:
+                    self.assertEqual(observed.keys(), original.keys() | {"P.Measured"})
+                else:
+                    self.assertEqual(observed, original)
 
 
 if __name__ == "__main__":

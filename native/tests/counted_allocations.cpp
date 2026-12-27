@@ -22,6 +22,8 @@ void khaoz::test::fail_allocation_after(std::size_t count) noexcept { left_befor
 
 bool khaoz::test::allocation_failure_pending() noexcept { return left_before_failure.has_value(); }
 
+void khaoz::test::cancel_allocation_failure() noexcept { left_before_failure.reset(); }
+
 void* operator new(std::size_t bytes) {
     ++allocations;
     if (left_before_failure && (*left_before_failure)-- == 0) {

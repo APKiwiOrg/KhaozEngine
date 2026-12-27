@@ -3337,8 +3337,7 @@ Both the patch digest and one-record envelope digest use the managed `kemap/surf
 Decoder arena allocations have a limit of 128 times the input bytes plus 8 KiB. The JSON tree
 and Base64 scratch are temporary. Managed malformed-JSON coordinates are absent from native refusals
 because the shared JSON reader reports a parse result without coordinates.
-Arena and other exposed allocation failures return the native out-of-memory reason.
-A failure that yyjson reports through the shared reader's boolean parse result is classified as malformed JSON.
+A failed allocation, in the arena or in the JSON tree, returns the native out-of-memory reason.
 The writer checks its final byte count. The managed codec can report an earlier count from a flush checkpoint.
 
 The patch traces compare encoded bytes, patch and record digests, refusal identifiers and finding order.
@@ -3428,7 +3427,10 @@ commas allowed and a maximum depth of 64. A caller can change this with the opti
 refuses comments and trailing commas and is off by default, and `max_depth`, which is 64 by default
 and cannot go higher. Only whitespace can separate a property name from its
 colon. A raw U+2028 or U+2029 in a single-line comment is invalid. Both are allowed in strings
-and block comments. Nodes and their text views borrow the document during the read callback.
+and block comments. The token reader also gives the text of `true`, `false` and `null`, and `position()`
+is the byte offset where it stands. After a refusal that is the offset at which System.Text.Json reports
+the fault. yyjson takes its memory from `operator new`, so a failed allocation throws `std::bad_alloc`
+and never looks like bad JSON. The writer counts its bytes in `bytes_written()` and has no limit of its own. Nodes and their text views borrow the document during the read callback.
 Number nodes preserve their original tokens. Within that callback, fast_float rounds complete
 JSON numbers directly to the requested IEEE width on every RID, including signed zero,
 subnormals and signed infinity. Malformed tokens and valid numeric prefixes followed by extra
@@ -3454,6 +3456,8 @@ names. When a document has marks, the [JSON reader](src/worlddata/json/json_read
 yyjson a same-length copy with only the marked spans blanked. In-situ parsing preserves each
 string's byte position, so a checked read can identify a mark even when another string has the
 same spelling. This keeps syntax checks independent of when a managed loader decodes text.
+`faulty_raw_text` gives the bytes of a marked string as they stand in the input. Nothing has checked
+them, so they never go to `unescaped`.
 The token reader gives names and strings as their raw text, and `unescaped` in
 [js_escape.cpp](src/worlddata/json/js_escape.cpp) takes the escapes out for every caller that reads with it.
 

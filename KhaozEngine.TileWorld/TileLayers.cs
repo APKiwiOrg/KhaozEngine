@@ -71,10 +71,11 @@ public sealed class TilePlaneData
         Settings = Settings?.Copy(),
     };
 
-    /// <summary>Drops all-zero layers for this plane index, keeping authored heights above plane 0.</summary>
+    /// <summary>Drops all-zero layers but keeps heights above plane 0. The index counts for a free plane only, a placed one knows its own.</summary>
     public void Trim(int planeIndex)
     {
-        bool removed = planeIndex == 0 && DropZero(ref _heights);
+        bool ground = Region is { } region ? ReferenceEquals(region.Planes[0], this) : planeIndex == 0;
+        bool removed = ground && DropZero(ref _heights);
         removed |= DropZero(ref _underlay);
         removed |= DropZero(ref _overlay);
         removed |= DropZero(ref _overlayShape);

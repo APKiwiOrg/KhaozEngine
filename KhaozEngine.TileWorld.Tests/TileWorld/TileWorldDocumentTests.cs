@@ -99,6 +99,26 @@ public class TileWorldDocumentTests
     }
 
     [Fact]
+    public void Trim_goes_by_the_place_of_a_plane_and_not_by_the_index_of_the_caller()
+    {
+        var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
+        TileRegion r = doc.GetOrCreateRegion(new RegionCoord(0, 0));
+        TilePlaneData moved = r.Plane(0);
+        moved.HeightsOrAlloc();
+        r.Planes[0] = new TilePlaneData();
+        r.Planes[1] = moved;
+        var before = (doc.Now, r.ChangedAt, r.EditedAt, doc.CornerHeightCm(1, 0, 1));
+
+        moved.Trim(0);
+        Assert.NotNull(moved.Heights);
+        Assert.Equal(before, (doc.Now, r.ChangedAt, r.EditedAt, doc.CornerHeightCm(1, 0, 1)));
+
+        r.Plane(0).HeightsOrAlloc();
+        r.Plane(0).Trim(1);
+        Assert.Null(r.Plane(0).Heights);
+    }
+
+    [Fact]
     public void A_short_ground_layer_is_refused_before_it_can_change_derived_heights()
     {
         var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };

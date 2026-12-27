@@ -28,11 +28,7 @@ public sealed class TileLayerOutOfMemoryTests
             case "settings": document.SetSettings(X, Z, 0, (TileSettings)value); break;
             case "corner": document.SetCornerHeightCm(X, Z, 0, (short)value); break;
             case "corner above": document.SetCornerHeightCm(X, Z, 1, (short)value); break;
-            // The filled values follow the height of a plane, so another height gives other values.
-            case "derived heights":
-                document.PlaneHeight = value;
-                document.FillDerivedHeights(document.GetRegion(default)!, 1);
-                break;
+            case "derived heights": document.FillDerivedHeights(document.GetRegion(default)!, 1); break;
             default: throw new ArgumentOutOfRangeException(nameof(setter));
         }
     }
@@ -82,6 +78,7 @@ public sealed class TileLayerOutOfMemoryTests
         {
             bool empty = region.Planes.All(plane => plane.IsEmpty);
             region.Dirty = false;
+            // The filled values follow the height of a plane, so another height gives other values.
             if (setter == "derived heights") document.PlaneHeight = value;
             object[] old = Values(document);
             var clock = (document.Now, region.ChangedAt, region.EditedAt);

@@ -300,8 +300,9 @@ public sealed class TileLayerTests
     public async Task AnIndexedReaderSeesOneValueDuringWritesAndHandouts()
     {
         const int rounds = 16;
-        const short first = 17, second = 91;
-        TileLayer<short> layer = [first];
+        // Both bytes differ, so half of a write would show.
+        short[] values = [0x12AB, 0x34CD];
+        TileLayer<short> layer = [values[0]];
         using var barrier = new Barrier(2);
         using var stop = new CancellationTokenSource();
         var reader = Task.Factory.StartNew(Read, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -311,8 +312,9 @@ public sealed class TileLayerTests
             for (int i = 0; i < rounds; i++)
             {
                 barrier.SignalAndWait(stop.Token);
-                _ = layer.Lend();
-                layer[0] = i % 2 == 0 ? second : first;
+                // Every second write goes into a new block, the others into the one in place.
+                if (i % 2 == 0) _ = layer.Lend();
+                layer[0] = values[(i + 1) % 2];
                 barrier.SignalAndWait(stop.Token);
             }
         }
@@ -333,8 +335,9 @@ public sealed class TileLayerTests
                 {
                     barrier.SignalAndWait(stop.Token);
                     for (int read = 0; read < rounds; read++)
-                        valid &= layer[0] is first or second;
+                        valid &= values.Contains(layer[0]);
                     barrier.SignalAndWait(stop.Token);
+                    valid &= layer[0] == values[(i + 1) % 2];
                 }
                 return valid;
             }

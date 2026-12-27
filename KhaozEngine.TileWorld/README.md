@@ -388,7 +388,8 @@ Replace it to free it for another slot, or use `Copy()` to place an independent 
 
 `TilePlaneData` carries six dense layers (`Heights` in centimetre shorts, `Underlay`, `Overlay`, `OverlayShape`,
 `OverlayRotation`, `Settings`), each null until first written. `TileRegion.Trim()` drops all-default layers and
-reports the change without advancing the region's file edit time. It passes each plane its own index. Above plane 0
+reports the change without advancing the region's file edit time. A placed plane goes by its own place, whatever index
+`TilePlaneData.Trim(planeIndex)` gets, so a plane that moved up does not lose heights that its file has. Above plane 0
 a null height layer derives heights from plane 0, so a trim keeps authored all-zero heights there.
 
 ### Layers

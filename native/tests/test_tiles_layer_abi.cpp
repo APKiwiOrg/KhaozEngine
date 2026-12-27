@@ -3,6 +3,7 @@
 #include "khaoz/khaoz_tiles.h"
 #include "khaoz/khaoz_worldstore.h"
 #include "tiles_handover_fixture.hpp"
+#include "tiles_region_rows.hpp"
 #include "worlddata/tiles/admission.hpp"
 #include "worlddata/tiles/layer.hpp"
 #include "worldstore_checks.hpp"

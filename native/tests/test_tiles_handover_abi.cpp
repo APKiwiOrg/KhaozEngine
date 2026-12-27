@@ -1,7 +1,7 @@
 #include "fp_test_environment.hpp"
 #include "tiles_handover_fixture.hpp"
 #include "tiles_product_fixture.hpp"
-#include "worlddata/tiles/region_rows.hpp"
+#include "tiles_region_rows.hpp"
 #include "worldstore_checks.hpp"
 
 #include <array>

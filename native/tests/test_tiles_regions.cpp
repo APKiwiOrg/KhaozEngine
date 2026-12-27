@@ -3,10 +3,10 @@
 #include "tiles_region_draft.hpp"
 
 #include "common/fp_scope.hpp"
+#include "tiles_region_rows.hpp"
 #include "worlddata/json/json_reader.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/tiles/region_read.hpp"
-#include "worlddata/tiles/region_rows.hpp"
 
 #include <cstdint>
 #include <fstream>
@@ -110,8 +110,6 @@ std::string replay_region(const khaoz::fp::FpScope& scope, std::uint32_t step, s
         std::uint64_t revision = 1;
         REQUIRE(decode_region_rows(rows, detached, revision));
         CHECK(revision == 0);
-        rows.pop_back();
-        CHECK_FALSE(decode_region_rows(rows, detached, revision));
         rows.clear();
         CHECK(encode_region_rows(detached) == expected.substr(sizeof(step)));
     } else {

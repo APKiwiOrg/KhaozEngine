@@ -3533,13 +3533,14 @@ empty plan.
 A version never changes, so what a read has proved about it stays true. The version keeps each
 [proved fact](src/worlddata/tiles/version_facts.hpp) as one bit that is only ever set. A failed proof sets none and runs
 again, so every refusal keeps its reason and its place in the order. Two threads that prove a fact at the same time only
-do the work twice. A new publication starts without any bit, even when it shares every block. The geometry, order and resident checks run once per version. Lineage and catalog binding are checked on each call. The remaining facts are for
-the [request check](#region-requests) and the [generations](#generations) of the region reads. The proof of the order
-allocates nothing, so it goes over the order once for each 65,536 regions.
+do the work twice. A new publication starts without any bit, even when it shares every block. The geometry, order and
+resident checks run once per version. Lineage and catalog binding are checked on each call. The region
+[request](#region-requests) and [generation](#generations) checks use the remaining facts. The order check takes one
+pass per 65,536 regions without allocating.
 
 | Fact | Holds when | Otherwise |
 | --- | --- | --- |
-| Complete | The geometry, order and resident checks find no gap. | `check_complete` returns the first gap. A version of another family, or without a state, meets the refusal of step 1. |
+| Complete | The geometry, order and resident checks pass. | `check_complete` returns the first gap, or `WRONG_FAMILY` for a missing or foreign state. |
 | Readable | Every region body holds every plane of the world, each layer is absent or has at least 4,096 values, and no object slot is null. | The caller checks the regions that it needs one by one. |
 | Compact | The tile size is 0.001 to 1,000 metres, no footprint side is longer than 120 tiles, and half the longest side plus the largest deck radius is at most 62 tiles. | The version is wide, which is a fact of its own. Without a selected catalog neither is known. |
 | Consistent | Every region body names its own region and belongs to a resident, the order names no region twice, the unloaded regions are exactly the ones with a source block and no resident, file versions account for each listed source, and the strays block exists exactly when a body holds a stray object. | `first_mismatch` returns the first block key that disagrees, or the key of a missing state block. A complete version has one only when it was drafted by hand. |

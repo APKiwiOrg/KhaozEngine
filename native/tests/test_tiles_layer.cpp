@@ -234,18 +234,10 @@ template <class T> void check_lengths() {
         CHECK((measure_blocks() ==
                block_usage{before.blocks + 1, before.bytes + length * sizeof(T), before.holders + 1}));
 
-        const layer<T> again(wanted), longer(counting<T>(length + 1));
-        CHECK(again.data() != values.data());
-        CHECK((again == values));
-        CHECK_FALSE((longer == values));
         if (length == 0)
             continue;
         CHECK(values.at(length - 1) == wanted.back());
-        auto other = wanted;
-        ++other.back();
-        CHECK_FALSE((layer<T>(other) == values));
     }
-    CHECK_FALSE((std::optional<layer<T>>() == std::optional<layer<T>>(std::in_place)));
 }
 
 /// Whether two bodies had the same rows when each of them was encoded.
@@ -425,20 +417,11 @@ TEST_SUITE("tiles_layer") {
         CHECK((measure_blocks() == start));
     }
 
-    TEST_CASE("BodiesAreComparedByWhatTheirRowsHold") {
+    TEST_CASE("BodiesAreEncodedByWhatTheirRowsHold") {
         for (const auto& [name, lhs, rhs, same] : body_pairs()) {
             CAPTURE(name);
             CHECK(same_encoding(lhs, rhs) == same);
-            const auto left = test::store_region(lhs), right = test::store_region(rhs);
-            CHECK(same_region_rows(left, right) == same);
-            CHECK(same_region_rows(right, left) == same);
         }
-        document owner;
-        owner.draft<region_block>(tile_key(region_kind, home), change_cause::edit) = test::store_region(ground(home));
-        const auto published = owner.publish();
-        const auto* body = find_region(*published, home);
-        REQUIRE((body != nullptr && body->generation() != 0));
-        CHECK(same_region_rows(*body, test::store_region(ground(home))));
     }
 
     TEST_CASE("ABodyWithoutRowsIsRefusedAsBefore") {
@@ -451,32 +434,8 @@ TEST_SUITE("tiles_layer") {
                 CHECK_THROWS_AS(static_cast<void>(test::store_region(broken)), invalid_manifest_row);
                 continue;
             }
-            // Another region as well, so a comparison that stops at the first difference would miss the fault.
-            broken.coord.rx = 9;
-            CHECK_THROWS_AS(static_cast<void>(same_encoding(broken, whole)), invalid_manifest_row);
-            CHECK_THROWS_AS(static_cast<void>(same_region_rows(test::store_region(broken), test::store_region(whole))),
-                            invalid_manifest_row);
-            CHECK_THROWS_AS(static_cast<void>(same_region_rows(test::store_region(whole), test::store_region(broken))),
-                            invalid_manifest_row);
+            CHECK_THROWS_AS(static_cast<void>(encode_region_rows(test::store_region(broken))), invalid_manifest_row);
         }
-    }
-
-    TEST_CASE("RegionRowsRefuseAnInvalidPlaneOrItemField") {
-        const auto rows = encode_region_rows(test::store_region(rich_body()));
-        const auto refuse = [&](std::uint32_t field, char invalid) {
-            auto fields = test::split_rows(rows);
-            auto damaged = std::ranges::find(fields, field, &test::wire_field::id);
-            REQUIRE(damaged != fields.end());
-            damaged->bytes.at(10) = invalid;
-            region_block decoded;
-            std::uint64_t revision{};
-            CHECK_FALSE(decode_region_rows(test::join_rows(fields), decoded, revision));
-        };
-        SUBCASE("no planes") { refuse(4, 0); }
-        SUBCASE("unknown layer bit") { refuse(5, 0x41); }
-        SUBCASE("invalid object text") { refuse(16, '\xff'); }
-        SUBCASE("null object") { refuse(14, 0); }
-        SUBCASE("null marker") { refuse(25, 0); }
     }
 
     TEST_CASE("AChangedCopyOfAFixtureLeavesItsSourceAlone") {

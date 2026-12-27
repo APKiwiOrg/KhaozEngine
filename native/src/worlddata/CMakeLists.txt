@@ -117,7 +117,6 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/manifest_foliage.cpp
     tiles/manifest_clearance.cpp
     tiles/manifest_rows.cpp
-    tiles/layer.cpp
     tiles/native_block.cpp
     tiles/rows.cpp
     tiles/region.cpp
@@ -315,6 +314,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_handles.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_manifest.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_format.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_coordinates.cpp"
@@ -475,7 +475,8 @@ if(BUILD_TESTING)
     set_target_properties(khaoz_native_tiles_ordinal_fixture PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:khaoz_native>")
 
-    add_executable(khaoz_native_tiles_channel_costs "${PROJECT_SOURCE_DIR}/tests/measure_tiles_channels.cpp")
+    add_executable(khaoz_native_tiles_channel_costs
+        "${PROJECT_SOURCE_DIR}/tests/measure_tiles_channels.cpp" "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp")
     target_include_directories(khaoz_native_tiles_channel_costs PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_tiles_channel_costs PRIVATE
         khaoz_native_objects khaoz_native_warnings Threads::Threads)
@@ -529,7 +530,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_allocations.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_flights.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer_abi.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_tiles_rows_block.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_rows_block.cpp" "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp")
     target_include_directories(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_tiles_allocation_tests PRIVATE
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads)
@@ -541,7 +542,7 @@ if(BUILD_TESTING)
         --test-suite=tiles_allocations)
     khaoz_add_doctest(worlddata.TilesFlights 15 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_flights)
-    khaoz_add_doctest(worlddata.TilesLayer 11 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.TilesLayer 10 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_layer)
     khaoz_add_doctest(worlddata.TilesLayerAbi 11 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_layer_abi)

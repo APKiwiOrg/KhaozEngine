@@ -1,8 +1,8 @@
 #include "tiles_cover_fixture.hpp"
 #include "tiles_handover_fixture.hpp"
 #include "tiles_product_reads.hpp"
+#include "tiles_region_rows.hpp"
 #include "worlddata/tiles/format_copy.hpp"
-#include "worlddata/tiles/region_rows.hpp"
 #include "worlddata/tiles/region_source.hpp"
 
 #include <array>

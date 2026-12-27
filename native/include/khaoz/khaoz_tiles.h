@@ -326,10 +326,8 @@ enum khaoz_tiles_refusal_field {
 
 /* Collision-map patches take REMOVE and UPSERT. */
 enum khaoz_tiles_action {
-    KHAOZ_TILES_KEEP = 0,
     KHAOZ_TILES_REMOVE = 1,
     KHAOZ_TILES_UPSERT = 2,
-    KHAOZ_TILES_RETAIN = 3
 };
 enum khaoz_tiles_selection { KHAOZ_TILES_NONE = 0, KHAOZ_TILES_BUILDING = 1, KHAOZ_TILES_COMPLETE = 2 };
 enum khaoz_tiles_membership { KHAOZ_TILES_RESIDENT = 1, KHAOZ_TILES_UNLOADED = 2, KHAOZ_TILES_ABSENT = 3 };

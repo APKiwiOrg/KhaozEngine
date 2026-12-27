@@ -365,10 +365,8 @@ internal enum khaoz_tiles_refusal_field
 
 internal enum khaoz_tiles_action
 {
-    KHAOZ_TILES_KEEP = 0,
     KHAOZ_TILES_REMOVE = 1,
     KHAOZ_TILES_UPSERT = 2,
-    KHAOZ_TILES_RETAIN = 3,
 }
 
 internal enum khaoz_tiles_selection

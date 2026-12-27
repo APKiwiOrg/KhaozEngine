@@ -150,8 +150,9 @@ class cold_kernel_input {
         const auto storey = record.storey_id && view.has_effective_context
                                 ? std::ranges::find(view.building.storeys, *record.storey_id, &space_storey::id)
                                 : view.building.storeys.end();
-        if (storey == view.building.storeys.end() || storey->version != 1 ||
-            storey->instance.value_or("") != record.instance_id.value_or("")) {
+        // A prism with a null instance id fits no storey, as in C#.
+        if (storey == view.building.storeys.end() || storey->version != 1 || !record.instance_id ||
+            storey->instance.value_or("") != *record.instance_id) {
             const auto reason = storey == view.building.storeys.end() ? refusal_reason::reference_missing
                                 : storey->version != 1 ? refusal_reason::schema_payload_version_unsupported
                                                        : refusal_reason::authored_ownership_mismatch;

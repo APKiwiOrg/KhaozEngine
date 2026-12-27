@@ -5,13 +5,13 @@ namespace KhaozEngine.MapDoc.Render3D;
 /// <summary>Residency ceilings. Byte counts describe live owned storage or a per-update transfer interval.</summary>
 /// <param name="MaxWorkers">MapRenderBuildQueue.Workers. Simultaneous preparation jobs.</param>
 /// <param name="MaxQueuedPlans">MapRenderBuildQueue.Plans. Plans held by queued and running jobs.</param>
-/// <param name="MaxQueuedBytes">MapRenderBuildQueue.Bytes and shared preparation ledger. Bytes held by queued and running jobs.</param>
+/// <param name="MaxQueuedBytes">MapRenderBuildQueue.Bytes and shared preparation ledger. Combined byte allowances of queued and running jobs.</param>
 /// <param name="MaxAppliesPerUpdate">MapRenderResidency.Applies. Accepted plans in one Update.</param>
 /// <param name="MaxUploadBytesPerUpdate">MapRenderResidency.UploadBytes. Transfer bytes in one Update.</param>
 /// <param name="MaxDisposalsPerUpdate">MapRenderResidency.Disposals. Retired handles released in one Update.</param>
-/// <param name="MaxResidentCpuBytes">MapRenderAdmission, MapRenderUploadPreflight and, as an origin, the native decode views (GltfDecodeBudget, GltfDecodeAdmission, ImageRgba). Simultaneous resident and pending CPU bytes.</param>
+/// <param name="MaxResidentCpuBytes">MapRenderAdmission.BuildCpu, source and upload admission, and decode views with a separate resident allowance. Simultaneous resident and pending CPU bytes.</param>
 /// <param name="MaxResidentGpuBytes">MapRenderAdmission and MapRenderUploadPreflight. Simultaneous owned and staging GPU bytes.</param>
-/// <param name="MaxPlanBytes">Preparation ledger windows. Live preparation bytes attributed to one window, including reuse.</param>
+/// <param name="MaxPlanBytes">Preparation ledger windows. Live bytes attributed to a window being prepared, including shared inputs.</param>
 /// <param name="MaxActiveWindows">MapRenderResidency.MaxActiveWindows. Windows in the proposed state.</param>
 /// <param name="MaxInFlightUploadCpuBytes">MapRenderAdmission and MapRenderUploadPreflight. CPU bytes held by unfinished uploads.</param>
 /// <param name="MaxInFlightUploadStagingGpuBytes">MapRenderAdmission and MapRenderUploadPreflight. Staging GPU bytes held by unfinished uploads.</param>

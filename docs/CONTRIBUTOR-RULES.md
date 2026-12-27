@@ -271,6 +271,30 @@ In this repository:
   value from prose, so a rule 9 value moves onto a structured member of the thrown exception (the refusal
   bullet under "Engine code and test contracts") and the test asserts that member. It is never a deleted
   assertion and never an exemption.
+- Rule 10 for CTest cases that guard C++ and for C# tests that guard C# is shown with
+  `python3 -B scripts/native-break.py LIST.toml` on macOS or Linux, not by editing a source, building it and restoring
+  it by hand. Give each fault a name, a file, the old and new text and a list of tests. The runner tries them in
+  order. One of the named tests must fail. The top of the script describes its keys. It exits with 0 only when every
+  fault was caught, with 1 when one was not, and with 2 for a list or build it refuses.
+  - A [catch](../native/README.md#deliberate-faults) requires the same entry to pass twice without the fault
+    and fail twice with it, alternating clean and faulty runs. Unexpected hangs, crashes, missing results and
+    failures before reaching the fault are inconclusive. Set `expect = "hang"` or `expect = "crash"` to require
+    that specific outcome. Disabled CTest cases and unsupported setup or result rules are refused.
+  - C++ faults read the finished [development build](../native/README.md#local-development-build), or another Clang
+    build given with `--build`. C# faults read the Release output of their test project. The tool refuses either one
+    when a build of the tree would still change it, so build it first, and again after a commit.
+  - A fault inside an ordinary function is compiled once with the others, behind a guard. Everything else gets a build
+    of its own, `constexpr` functions included. Set `own-build = true` for a fault about floating point contraction,
+    inlining or data layout, because a guard can hide it.
+  - C# constants, default arguments and signatures are compiled into the projects that use them. When a fault changes
+    one, the tool compiles those projects again too. It uses xUnit v2 from the test output and applies the managed
+    codec settings unless native tests are enabled.
+  - `--list` names the faults and their build types. `--jobs` controls compiler concurrency only.
+  - A run is never evidence for a gate, and neither is any other build with precompiled headers. The tests still have
+    to pass in a shipping build.
+  - Run `scripts/tests/native-break.test.py` for validation and cleanup and `scripts/tests/native-break-verdicts.test.py`
+    for C++ verdicts. Both need Clang, CMake and Ninja. The C# checks in `scripts/tests/native-break-csharp*.test.py`
+    need NuGet and the .NET 11 SDK beside .NET 10.
 - Rule 12's category is excluded by every default filter (`product-ci.yml`, `ci.yml`,
   `cross-platform-gpu.yml`). Run it on demand with the cross-platform-gpu `renderTestFilter` input set to
   `Category=Diagnostic`. Issue #491 is the precedent: a wall-clock bound that flaked on a loaded shared runner.
@@ -350,6 +374,78 @@ references also require `worlddata`. Use the wrapper or set `KhaozNativeLibPath`
 library directory for a direct build. A qualified local fallback builds the required domains.
 The wrapper fails when it cannot stage a required library. Library-only staging keeps the managed
 image comparator for ordinary source tests.
+
+### Native gate
+
+`python3 -B scripts/native-gate.py` checks a branch of native work on macOS or Linux. It compares the working tree,
+new files included, with the commit the branch left `--base` at, `origin/main` unless you name another.
+
+| Run | Preset | Steps | Use |
+|---|---|---|---|
+| `native-gate.py` | `macos-arm64-dev` where the host has a dev preset | Those the change seems to reach, by folders, the project graph and file names. It can miss a test | While working. Never evidence |
+| `native-gate.py --final` | The host's ordinary preset, such as `macos-arm64` | What Product CI cannot show | Before a merge. Evidence about a commit, so it refuses uncommitted and untracked files |
+
+`--final` takes the native build, tests and checks, every Metal and Vulkan suite of the host, the guards over the whole
+tree, and lint of the sources the branch changed and of all that only a Mac compiles. Those are Objective-C sources, and
+sources with `metal` or `cocoa` in their path or `__APPLE__` in their text. It leaves out whole areas only. After a
+change of nothing but prose it runs the checks of the documents and the tree. Without a change under `native/`,
+`build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
+
+The renderer faults run in the parts of Product CI, from
+[`native_gpu_fault_parts.py`](../native/scripts/native_gpu_fault_parts.py), and the gate holds them together against
+their whole roster. Only the dev presets read `native/cmake/precompiled`, so the verdict of a final run names a changed
+header there as built by nobody.
+
+Product CI has to pass before a merge as well, so a final run leaves it the managed test projects, the compile of the
+other projects, the tests of the repository's scripts and the lint of the other sources. The verdict names each with its
+job, which runs it where the change reaches it. No run of the gate takes the tests of the scripts, so run those of a
+script you change yourself. Builds for other hosts, sanitizers, packing and windowed tests run in hosted CI alone, so
+no run of the gate takes the focus of the desktop.
+
+Product CI runs only a golden subset of the GPU suites on Vulkan. After a change of the native GPU or render sources, the
+shaders or the C# renderer the verdict of a final run therefore ends with the commands of the full hosted GPU run. Start
+them by hand once Product CI has built the commit, one after the other, since a new run on a branch cancels the last one.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Every chosen step passed, now or before on the same inputs |
+| 1 | A step failed or did not run, or the tree, `HEAD` or the native build folder changed during the run |
+| 2 | The gate could not run, or the base already holds this tree |
+| 3 | `passed in part`. The host or `--skip` left out steps that the change needs, and the verdict names them. No evidence |
+
+**Prerequisites**
+
+- CMake, Ninja, a C++ compiler, the .NET SDK of `global.json`, Python 3 and Git.
+- LLVM of the major version of `tidy_package` in `native/ci/build-recipe.json`, from Homebrew or the system, or
+  `CLANG_TIDY` with the path of the program. `uv` fetches the pinned `clang-format`. Without it, `CLANG_FORMAT` or the
+  same LLVM stands in.
+- Vulkan suites need a loader, a driver and the validation layer. On a Mac those are Homebrew's `vulkan-loader`,
+  `molten-vk` and `vulkan-validationlayers`. Elsewhere `KHAOZ_NATIVE_VULKAN_LOADER` names the loader. Metal suites need
+  a Mac. Without either the verdict is in part when the change reaches the renderer.
+
+**MoltenVK.** [`scripts/native-gate-moltenvk.json`](../scripts/native-gate-moltenvk.json) holds what the Vulkan suites
+cannot do on a Mac, in groups with a reason each. `absent` names tests that a suite leaves out and Product CI runs.
+`failures` names tests that may fail with the given text and no other. A name that no test has fails the run. A known
+failure that passes is named in the verdict, so take it off the list.
+
+**Receipts.** A step that passed leaves a receipt and is reported as unchanged while its inputs stay the same. The key of
+a final run holds every file of the native area for a native step and every file but prose for any other, and a final run
+takes only receipts of earlier final runs that are no older than the branch base. A working run holds what it knows a
+step to read, and a changed comment in native code keeps its test receipts. Tool versions, the environment and the gate's
+own scripts count in both. A CI environment uses no receipts.
+
+**When something looks wrong**
+
+- Logs are in `native/out/gate/runs/<run>/<part>/`, one for each step, with test results beside them. The verdict names
+  the log of each failed step, `summary.json` holds the whole result, and the last ten runs are kept.
+- `--list` prints the steps a run would take, why and for about how long, and runs nothing. `--no-receipts` runs every
+  chosen step.
+- Delete `native/out/gate/` when a receipt or the gate's own Git index looks wrong. It also holds the record of the
+  sources that were built, so the next run compiles everything again.
+- A second run in the same worktree is refused until every process of the first one has ended.
+
+`--skip gpu,lint` leaves out groups of steps. With `build-slot` on `PATH` the parts run side by side as one job, and a
+run with test suites waits for any other full suite on the machine.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a
@@ -480,8 +576,14 @@ manual path and publishes. See [CI selection and release design](design/CI-SELEC
 
 The whole-tree convention checks are `scripts/check-dashes.sh`, `scripts/check-prose.sh`,
 `scripts/check-file-size.sh`, `scripts/check-agent-instructions.sh`, `scripts/check-scratch.sh`,
-`scripts/check-home-paths.sh` and `scripts/check-fp-control-tests.sh`, each run with `--tree`. The pre-commit hook
-runs the staged checks and scans the index with gitleaks so a credential can be caught before it
+`scripts/check-home-paths.sh` and `scripts/check-fp-control-tests.sh`, each run with `--tree`. The dash, prose, file
+size, scratch and home-path checks judge a tracked file by its content in the index, or by its working copy when
+`git diff` lists it, because opening every file takes minutes on a machine that scans each open. They skip an
+untracked file until it is added. `scripts/check-doc-versions.sh` reads projects from disk, so an untracked project
+already needs its documentation. A file marked `assume-unchanged` or `skip-worktree` is judged by the index alone,
+and a file behind a clean filter such as Git LFS by the pointer the index holds.
+Run their tests with `sh scripts/tests/tree-guards.test.sh` and `sh scripts/tests/check-doc-versions.test.sh`. The
+pre-commit hook runs the staged checks and scans the index with gitleaks so a credential can be caught before it
 enters Git history. Install gitleaks on macOS with `brew install gitleaks`. The hook refuses commits
 on macOS without it. On other platforms it warns and leaves the scan to Product CI.
 See [Repository secret scanning](SECURITY-BASELINE.md#repository-secret-scanning) for handling findings.

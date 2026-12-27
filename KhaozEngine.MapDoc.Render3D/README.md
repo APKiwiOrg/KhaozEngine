@@ -70,6 +70,9 @@ Terrain uses Render3D's ground pipeline, without a TileWorld dependency. Its ord
 numeric IDs to albedo layers. Vertex Color carries four underlay weights, Uv.xy and Tangent.xy carry their
 slots, Tangent.z is one, and Tangent.w names the optional overlay slot plus one. The overlay takes the
 remaining weight. Feather tessellation stays on the canonical face, with a 0.2 m inward smoothstep band.
+Terrain preparation indexes each larger outline once in metre cells and shares it across mesh parts to limit
+each sample to nearby edges. It scans the full outline for small outlines, extreme coordinates, or when
+optional workspace is occupied, cannot fit the index, or has been reclaimed by a required reservation.
 Feather candidates come only from matching overlay coverage across paint and patch partitions. Matching
 bare underlay suppresses an adjoining candidate without supplying an outline. A cell or paint source with
 a different nonzero overlay never qualifies through its uncovered underlay. Matching overlays over different
@@ -114,6 +117,11 @@ The `MapRenderAssets` overload instead owns detached copies and has no lease on 
 retain annotation identities without adding visible labels. Register every part of every declared tier before
 recording. Geometry is already in metres. Effective placement poses compose once in anchor-local space.
 The typed recorder and `PropRenderer.DrawNative` share N-tier selection and complementary coverage.
+
+Placements in a batch share one CPU mesh and set of material maps per decoded asset, tier and part.
+Each placement retains its own resource key and upload. The shared payload lowers demand against
+`MaxPlanBytes`, `MaxPreparedBytes`, the build's `MaxQueuedBytes` ceiling and `MaxResidentCpuBytes`.
+A map can fit an allowance that previously refused it and continue to publication or reach a later refusal.
 
 Each selected HLOD layer partitions its frozen inventory into native regions of 64 document tiles per edge.
 The region edge is `64 * TileSize` metres. Regions exceeding 1024 m split into `n * n` equal sub-cells,
@@ -181,9 +189,11 @@ Dependency attribution and construction peaks are admitted while earlier scene a
 intact. Refusal releases borrowed attribution, and successful output completion consumes those receipts.
 CPU meshes, detached outline and colour copies, evaluation dependencies and frame lookup capacities
 transfer into the batch's unique retained receipt.
-Reachable roof inventories can include the same shared footprint pages. Cell, batch and plan receipts count
-their actual shared membership dependencies once. Batch `RetainedBytes` keeps the reachable total, while
-`PreparationChargeBytes` reports the deduplicated receipt.
+Window and roof cohort inventories can reach the same footprint pages across acquired views. Cell, batch and plan
+receipts count the shared pages once. Batch `RetainedBytes` reports the reachable total, and
+`PreparationChargeBytes` reports the deduplicated receipt. The lower preparation charge can fit
+`MaxPreparedBytes`, `MaxPlanBytes`, the build's `MaxQueuedBytes` ceiling or `MaxResidentCpuBytes`
+and proceed to publication or a later refusal.
 Incomplete full-room coverage refuses preparation. Individual resources remain resident for mixed visibility fallback. Individuals remain active until `AcceptCluster` receives the exact
 prepared build and the externally published mesh. It retains metadata only and never uploads or frees that handle.
 An empty welded proxy cannot be accepted, so individuals remain active. Placement registration bounds are
@@ -298,6 +308,25 @@ Source, closure, proof, policy and scope identities are checked before decode, u
 resource must finish its incremental upload before one atomic accepted-plan publication. Ready resources wait
 until the next update, allowing a completed unpublished generation to be superseded safely.
 
+An unchanged window from a fully resident source keeps its accepted preparation when the scope and limits match
+and the source, closure, proofs and policy are the same objects. The new publication binds its resource references to the new
+epoch and keeps the existing CPU payload and GPU owners. Kept windows use no preparation allowance. New or
+invalidated windows run through preparation. A map opened with `MapDocumentSource.OpenTiled` prepares every
+window again, because only a preparation notices a changed manifest or a missing tile file. The same holds
+while foliage storage is only partly resident.
+Kept plans add no work to `MaxSelectedResources`, `MaxPatchScopes`, `MaxPreparedFaces` or foliage context
+limits. Their live payload and replacement binding still count against `MaxResidentCpuBytes`. Publication releases
+the temporary registration rows and foliage part lists. The accepted view stays charged until it retires. A kept
+window therefore holds 1,024 bytes more than one prepared anew, and a borrowed footprint holds 256 bytes more once its
+first owner has gone. A replacement that fits `MaxResidentCpuBytes` with less room than that can be refused.
+
+`MaxQueuedBytes` bounds the queued jobs' byte allowances and their preparation ledgers, alongside
+`MaxPreparedBytes` and the per-window `MaxPlanBytes`. A job charges `MaxResidentCpuBytes` as it admits live
+preparation, including decode workspace. It returns unused credit between windows and accounts for retained
+products once. Optional workspace can be released to admit required bytes. A replacement can fit a resident
+allowance and continue to publication or report a later limit. A resident refusal reports the bytes required
+at the failed allocation and preserves the accepted set.
+
 `MaxInFlightUploadCpuBytes` defaults to 256 MiB and `MaxInFlightUploadStagingGpuBytes` to 128 MiB.
 They bound unfinished uploads across accepted, pending and retiring generations. CPU admission counts each
 unfinished resource's complete preparation peak until readiness is observed or its inputs are explicitly released,
@@ -330,8 +359,9 @@ to the same owner through `TryGetHandle`.
 
 `MapRenderAssetCache` shares immutable selected mesh and material pieces by verified content, including across
 closure changes that preserve the selected bytes. It retains an owner lease and returns independent caller leases.
-Idle composition entries and pieces are evicted after the last plan or upload reader ends. A material change can
-replace its image while retaining an identical mesh. Frames borrow admitted input and never decode again.
+Updates and resident pressure evict idle entries. Borrowing a decoded piece keeps its original encoded closure
+charged until the last reader releases it. A material change can replace its image while retaining an identical mesh.
+Frames borrow admitted input and never decode again.
 
 `MapRenderAdmission` charges source metadata, encoded closure retention, decoder peaks, prepared plans and the
 renderer-measured upload demand. Composite CPU settlement unions physical inventory by reference identity across

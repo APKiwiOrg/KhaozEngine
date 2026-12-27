@@ -55,8 +55,144 @@ mkdir -p local-feed
 ```
 
 The library lands in `native/out/build/$preset`. Pass that folder as `KhaozNativeLibPath` to `dotnet build` or
-`dotnet run`, which copies the library into the output. Without the property a clean checkout has no native
-library, so it opens neither a window nor a GPU device. Configuring the same folder with fewer domains later replaces the library.
+`dotnet run`, which copies the library into the output. Staging skips native libraries and test fixtures whose size and
+modification time match the destination so that MSBuild can confirm a finished build without copying them again.
+Without the property a clean checkout has no native library, so it opens neither a window nor a GPU device.
+Configuring the same folder with fewer domains later replaces the library.
+
+### Local development build
+
+`macos-arm64-dev` is `macos-arm64` with precompiled headers, for repeated builds on a Mac. Configure it once per
+worktree and build the same folder, `native/out/build/macos-arm64-dev`, again after each change:
+
+```sh
+cd native
+cmake --preset macos-arm64-dev -DKHAOZ_NATIVE_DOMAINS="gpu;image;render;worlddata"
+cmake --build --preset macos-arm64-dev
+ctest --preset macos-arm64-dev --no-tests=error -LE gpu-driver
+python3 -B scripts/check-native-dev-sources.py
+```
+
+The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LOADER` to name a Vulkan loader.
+
+| Preset | Use |
+| --- | --- |
+| `macos-arm64-dev` | Repeated local builds and tests. Never evidence for a gate |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate |
+| `linux-x64-asan` | The sanitizer and lint job |
+
+A build with precompiled headers is never evidence for a gate. The precompiled header gives a source file includes
+that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
+`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
+refuses the variable, and its receipt names the preset it used.
+
+[`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
+more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
+volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build without
+one.
+
+The header is parsed with the options, flags and definitions its users share, and a source with others builds
+without it. Clang marks a function for strict floating point when it parses it. With a header parsed without
+`-frounding-math`, `std::isnan` compiles to other instructions in the world data sources and fewer library calls are
+inlined. Contraction options are read at each use, so a source that only adds `-ffp-contract=off` keeps the header.
+[`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) refuses that option on the generated header, so give it
+the lint database below.
+
+[`check-native-dev-sources.py`](scripts/check-native-dev-sources.py) finds a missing include before a shipping build
+does. Run it after a dev build that succeeded, because it refuses a build folder in which Ninja still has an object to
+build. It takes every path under `native/` that changed since the merge base with `origin/main`, and every other
+changed file that the build reads. An ignored input outside this build folder is `UNCHECKED` because a clean checkout
+lacks it. A path passes only when the script can show that everything that reads it was parsed
+or compiled without the precompiled header:
+
+- Ninja's dependency log names the units that read a file, whatever kind of file it is.
+- A file that decided the configuration, such as a `CMakeLists.txt`, a template or an export list, counts as read by
+  every unit.
+- The includes and the build files of the whole folder name the readers that this build does not compile, such as the
+  sources of another platform or of a domain that is not configured.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | Every changed path passed |
+| 1 | A `FAILED` line names a source that does not parse, or an `UNCHECKED` line names a path and why it was not shown |
+| 3 | Nothing failed, but a `TOO MANY` line names a path whose units were left out |
+
+The check parses 40 units at most, to stay within two minutes on a busy Mac. At load 70 a run took 127 s with 51 units
+and 156 s with 92. It leaves out the paths with the most readers first, such as a build file or `khaoz_core.h`, which
+more than 400 units read.
+`--most-units` changes that number. The ordinary build decides about every `UNCHECKED` and `TOO MANY` path. Markdown,
+C# and the tests of the scripts are left out, because no native build reads them.
+
+The check also writes `lint/compile_commands.json` in the build folder. LLVM's clang-tidy cannot read the precompiled
+headers of Apple's compiler, so this database leaves them out. It lists each first-party file once and names the macOS
+SDK. `--database-only` skips the parse:
+
+```sh
+python3 -B scripts/check-native-dev-sources.py --database-only
+clang-tidy -quiet -p out/build/macos-arm64-dev/lint --config-file=.clang-tidy src/gpu/vulkan/device.cpp
+```
+
+`cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
+warning has no object, and the next build compiles it again.
+
+### Deliberate faults
+
+Use [the break runner](../docs/CONTRIBUTOR-RULES.md#writing-tests) to check a deliberate fault. It tries the
+named tests in order, one CTest name or xUnit v2 entry per command. A catch needs one entry to give
+`pass, fail, pass, fail` in clean, fault, clean, fault order. Other entries can show `did not fail` or `[not run]`.
+C++ stops after a catch. C# checks the remaining entries too, so a missing case or failed clean test still matters.
+Both failures must match. The runner prints and compares the failing cases when doctest reports their names.
+For a command without case information it compares exit statuses. An expected hang needs two timeouts and both
+clean runs must finish within a third of the limit. Four passes mean the fault survived if the
+test reached it. A failed clean test or inconsistent result is `unclear`. A dash marks a step left out once it can
+no longer prove a catch.
+
+Tests run serially at a fixed path. Before each command the runner checks inode, change time and size, restores
+modified or missing files, removes additions and installs the selected outputs. Home, cache and temporary directories
+are private. The time limit covers the command even if a child keeps its output open. Each finished verdict prints
+immediately. A change to the source tree or original build during testing invalidates the run and names a changed file.
+The checkout comparison excludes its top-level `.worktrees/` folder. Check any reported change before rebuilding,
+since the runner cannot safely undo it. The xUnit host uses the test project's dependency manifest to load native
+packages and exits after writing the results, even if a foreground thread is still running.
+
+Limits on the evidence include the following.
+
+- A guard shows entry into a function. Separate C++ builds show that the changed object loaded. C# shows which
+  test cases ran. None of these guarantees that a particular line executed.
+- Fixed ports, external services, absolute paths and processes that escape the test can still share state.
+- Tests that search parent directories of the output for the repository can fail on the clean run and give
+  `unclear` because the working folder is outside the checkout.
+- A flaky test can reproduce the four expected outcomes by chance.
+
+#### C# example
+
+From the repository root, save this as `bounds.toml` to check the radius test against a full diagonal.
+
+```toml
+project = "KhaozEngine.Render.Tests"
+
+[[fault]]
+name = "full-diagonal"
+file = "KhaozEngine.Render3D/Culling/MeshBounds.cs"
+old = "Radius = (max - min).Length() * 0.5f;"
+new = "Radius = (max - min).Length();"
+tests = ["KhaozEngine.Tests.Render3D.MeshBoundsTests.FromVertices_computes_aabb_center_and_radius"]
+```
+
+Use a finished native build with the domains the test project needs. This project reaches world data, so the
+library needs `worlddata` even for this CPU test. The [local development build](#local-development-build)
+above includes it. Keep both variables set for the Release build and the runner.
+
+```sh
+export KhaozNativeLibPath="$PWD/native/out/build/macos-arm64-dev"
+export KhaozNativeLibraryOnly=true
+sh scripts/build-release-tests.sh KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+python3 -B scripts/native-break.py bounds.toml
+```
+
+The runner reuses the finished build's embedded resources, including its shader bundles. It refuses a missing
+resource or a fault in a source that is also embedded. A failed clean test reports its exception type, message
+and first stack frame when available.
 
 ### Test runners and sanitizers
 
@@ -3342,6 +3478,52 @@ KETT_ROWS=/tmp/rows dotnet test KhaozEngine.WorldData.Tests -c Release --no-buil
 python3 native/scripts/compare-tile-rows.py /tmp/rows
 ```
 
+**Map number traces**
+
+The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.
+`numbers.tsv` records the case count, overflow count, predicate fallback count and SHA-256 for
+each operation and operand class. Both drivers recreate the operands from the group seed and
+hash little-endian signed 64-bit result words. `numbers-edges.tsv` shows individual border cases
+with input parts, status, exact-path flag and result words. Floating-point results are stored as bits.
+
+To refresh the fixtures after an intentional reference change, run the managed test in Release
+with `KE_MAP_NUMBERS_UPDATE` set to the absolute fixture directory. Rebuild the managed test to copy
+the new fixtures, reconfigure the native build to pick them up, then run both checks without the
+update variable.
+
+```sh
+KE_MAP_NUMBERS_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~MapNumberTests'
+ctest --test-dir "$build" -R '^worlddata\.MapNumbers$'
+```
+
+For a mismatched group, set `KE_MAP_NUMBERS_DUMP` to its operation and class, such as
+`sign/full`. Set `KE_MAP_NUMBERS_OUTPUT` to a different output file for each driver. Both write
+the individual result rows in the same order for a text diff.
+
+Wide water fractions keep one 64-bit limb per part inline. Larger parts use the caller's result
+span. The caller supplies a separate scratch span for intermediate arithmetic. Both spans stay
+separate from live operands. Arithmetic publishes its result only when the supplied storage fits.
+Negation, absolute value, minimum and maximum can share a large operand's result storage, which
+must outlive the returned value. `wide_rational_storage::result_limbs` and
+`wide_rational_storage::scratch_limbs` give sufficient capacity from the longest operand part
+in limbs. Pass `true` to `scratch_limbs` for comparison, which needs no result span.
+Binary64 input needs at most 17 result limbs and no scratch. C# was faster when adding fractions from about
+16 limbs per part, a size the recorded map never reached, and the next stage will count how
+often arithmetic leaves the inline path.
+
+Binary64 conversion truncates the numerator and denominator to
+their leading 53 bits, saturates each part to infinity when required, then divides them.
+
+`wide-rationals.tsv` and `wide-rational-edges.tsv` carry the same proof for wide water fractions,
+including results beyond fixed predicate storage, narrowing limits and every binary64 exponent.
+The readable rows show rational parts in hexadecimal. Use `KE_WIDE_RATIONALS_UPDATE` to refresh
+the files, and use the same dump variables to diagnose a differing operation and class.
+
+```sh
+KE_WIDE_RATIONALS_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~WideRationalTests'
+ctest --test-dir "$build" -R '^worlddata\.MapWideNumbers$'
+```
+
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
 managed world. It removes the reader's input copy before reconstructing a streaming source. Forced
@@ -5421,6 +5603,16 @@ replay and `Direct3D11_follows_an_SDL_window_through_its_life` use SDL's real dr
 Direct3D 11 backend on the staged shipping library. The job pins no adapter, so the engine takes the one DXGI ranks
 first for performance. `run-managed-tests.py` prints that adapter's name when the case passes, and a failure
 includes it.
+The host state replay and the Direct3D 11 case stay in the serial `NativeDeviceLifecycle` collection. The other window
+replays start a child on a driver that opens no window and change nothing in the test host, so `AppWindowReplayTests` runs
+beside other test classes.
+
+A child that needs a given native library, or none, starts from a read-only copy of the test output. Cases that run at
+the same time share one copy per library, and the last one to finish removes them. Give a class with several such cases
+`IClassFixture<NativeTestStage>`, which keeps its copies until the class ends. Without it each case makes its own. A test
+host holds a lock on an `.owner` file beside each copy. A copy whose lock is free was left by a crashed or cancelled run,
+and the next host that makes a copy removes it. On macOS and Linux a child that writes beside its assemblies fails. Windows
+only protects the files already there. Have a child write to a temporary directory of its own.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each RID's native build runs the listed projects against its staged shipping

@@ -348,6 +348,19 @@ retention, which is owned by the optional rendering package's selected input lea
 Scoped water compilation results are disposable owners. Dispose a `MapScopedWaterResult` after its last
 consumer. Native render batches retain their selected canonical cells independently, sharing each cell's
 allocation receipt with the compiler result until the last owner releases it.
+During one compile, neighboring cells can reuse complete native patch queries against the same captured
+scene. A tiled query keeps a stamp of every payload file it read, which is its existence, length and last
+write time. A later cell repeats the acquisition when a stamp differs, so a file that is gone or changed gets
+the same answer as in a fresh read. The stamp does not show a file damaged in place with the same length and
+time, or a read permission lost between two cells. The shared query then keeps the content it verified at the
+first read. Any later read of that file can still refuse. Each canonical cell acquires its own effective
+surface view and records its own witness.
+Cells can share a resolved product when the owners, native queries, declarations and query limits
+match. The product also checks any tiled payloads read during resolution before reuse.
+A shared query or product adds nothing to `MaxPatchScopes`, `MaxPreparedFaces` or the `MaxSourceUtf8Bytes` of a
+foliage context profile. The preparation allowance can reclaim what is shared, and later cells then acquire and
+count again. A compile that stays within these limits goes on to completion or to a later refusal, which can name
+another limit.
 
 ## Frame-local compiled geometry
 
@@ -681,6 +694,8 @@ ties closed. Each body reports its deepest bed, bounds, status, `MapWaterWork` a
 medium and the patches it read. `MapWaterCompileLimits` bounds pieces, vertices, footprint cells, bound faces, pair
 checks and triangles. `MaxBoundCells` caps the cumulative bound-lattice slot and cell candidates before reads and
 sweeps, including absent, empty, skipped and face-free candidates. Negative limits throw at compile entry.
+A single full-slot footprint in a frame and bounds group supplies one rectangle directly and still counts every cell.
+A slot that starts at the lowest `Int64` row takes the row merge, which keeps that row as a rectangle of its own.
 Incomplete geometry remains explicit, and a capacity refusal keeps its counted work and no regions.
 Under a scene admission, water compilation releases each body's workspace and each consumed bound context
 before advancing. Only the escaping compiled body inventory remains charged. Effective water validation
@@ -1012,12 +1027,15 @@ Exact polygons, triangles, face keys and cells live in frozen column pages. Sixt
 entire signed Int64 range inline. Larger canonical unsigned magnitudes use ledger-owned pages, with the same
 1,925-bit ceiling and construction-time normalization. Queries retain exact boundary ownership, acquired-cell first-match
 rank and precision refusals. They allocate no geometry and make no admission calls.
-Matching footprint geometry can share physical pages within an admission attempt. Its full key includes source and
-generation, closure, record and lattice versions, effective instance path, exact pose, lattice, ordered slots and
-compilation policy. Equal counts never establish identity. Selected cell products and 32-byte frozen bound rows remain
+Matching footprint polygons share physical pages across window and roof cohort scopes. The key uses source generation,
+closure, footprint record and its version, lattice patch, frame, effective surface pose and ordered slots.
+Cell polygons use these lattice coordinates to form horizontal corners. Selected cell products and 32-byte frozen bound rows remain
 private to their view. Bound status, failure detail, compatibility and opening side tables are fully inventoried.
 Each buffer owns its mutable stamps, active rows and fixed-limb registers. Retiring one buffer preserves every other lease.
 The final footprint lease releases its page receipts, window attribution and cache entry together.
+When render residency keeps an accepted window, a new window can borrow its matching paid footprint across
+admissions. The new window owns its ledger view of the shared pages. The replacement itself is described under
+[Composite residency and replacement](../KhaozEngine.MapDoc.Render3D/README.md#composite-residency-and-replacement).
 `RetainedBytes` describes a buffer's reachable obligation, including borrowed scene inventory. `SharedCapacityBytes`
 reports footprint leases and `PrivateCapacityBytes` reports private products and query scratch. Root accounting deduplicates
 physical page identities and includes cache controls, so buffer totals must not be summed as root inventory.

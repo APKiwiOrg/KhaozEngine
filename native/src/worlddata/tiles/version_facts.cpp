@@ -139,10 +139,10 @@ bool is_at_home(const version_entry& entry) noexcept {
     return body && body->coord == region_at(entry.key);
 }
 
-/// Whether the order names a region twice. The marks are on the stack, because a generation read allocates nothing.
 } // namespace
 
 bool order_has_repeats(const version& snapshot) {
+    // The marks are on the stack, because a generation read allocates nothing.
     constexpr std::size_t marks = 65536;
     const auto* order = tile_part<std::vector<region_coord>>(snapshot, order_kind);
     const auto bodies = tile_entries(snapshot, region_kind);

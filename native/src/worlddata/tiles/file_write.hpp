@@ -22,7 +22,7 @@ struct write_refused final : std::exception {};
 
 void name_region(refusal_detail& error, region_coord region);
 
-/// The admission of a version that covers what the operation needs, or a refusal that names what is missing.
+/// Refuses a version that does not cover what the operation needs, and names what is missing.
 void require_covered(const version& snapshot, khaoz_tiles_operation operation, refusal_detail& error,
                      region_coord key = {});
 

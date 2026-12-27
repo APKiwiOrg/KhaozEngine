@@ -59,9 +59,11 @@ struct stray_objects {
 /// Whether no object outside the ring of a region can take cover from it. Nothing without a selected catalog.
 [[nodiscard]] std::optional<bool> is_cover_compact(const fp::FpScope& scope, const version& snapshot);
 
+/// Whether the order of the residents names a region twice.
+[[nodiscard]] bool order_has_repeats(const version& snapshot);
+
 /// The first block in key order that contradicts the membership, the order or the objects of a complete version, or the
 /// state block when it is missing. No writer publishes one, so it finds only a version that was drafted by hand.
-[[nodiscard]] bool order_has_repeats(const version& snapshot);
 [[nodiscard]] std::optional<block_key> first_mismatch(const version& snapshot);
 
 } // namespace khaoz::worlddata::tiles

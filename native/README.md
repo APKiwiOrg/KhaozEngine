@@ -3259,10 +3259,11 @@ names. It checks the opened file's length, end of stream and raw byte digest bef
 The folder source accepts UTF-8 roots and refuses links under the root. The memory source uses the
 same snapshot checks.
 
-The directory and index decoders check the closed JSON tree before reading typed fields. They
-retain the stored order of directory entries and patch metadata, and require index entries in
-patch-key order. The sparse manifest index treats a covering unread page as unloaded. The lookup
-visits pages in managed traversal order and charges metadata checks before testing node bounds.
+The directory and index decoders use the shared JSON reader in strict mode with a depth limit of
+16. They check the closed tree before reading typed fields. Directory entries and patch metadata
+retain their stored order. Index entries must be in patch-key order. The sparse manifest index
+treats a covering unread page as unloaded. The lookup visits pages in managed traversal order
+and charges metadata checks before testing node bounds.
 Manifest overlap detection uses a reverse sweep of compressed X intervals. It finds the earliest
 overlapping page in the managed manifest order, then scans its successors once for the second page.
 

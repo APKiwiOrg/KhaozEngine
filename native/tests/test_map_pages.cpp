@@ -76,6 +76,28 @@ TEST_SUITE("map_pages") {
         compare_trace("pages.tsv", map_page_trace::page_groups());
     }
 
+    TEST_CASE("page closure refuses a late duplicate in a near-limit object") {
+        constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        constexpr std::size_t distinct = 131'070;
+        std::string bytes = "{";
+        bytes.reserve(max_surface_page_bytes);
+        for (std::size_t i = 0; i < distinct; ++i) {
+            bytes += '"';
+            bytes += alphabet[i >> 12U];
+            bytes += alphabet[(i >> 6U) & 63U];
+            bytes += alphabet[i & 63U];
+            bytes += "\":0,";
+        }
+        bytes += R"("AAA":0})";
+        REQUIRE(bytes.size() == max_surface_page_bytes - 7);
+
+        const auto result = decode_surface_directory(bytes, {"s", {0, 0, 1, 1}, name(0)});
+        const auto* error = std::get_if<refusal>(&result);
+        REQUIRE(error != nullptr);
+        CHECK(error->reason == refusal_reason::schema_member_duplicate);
+        CHECK(error->field_path().view() == "$.AAA");
+    }
+
     TEST_CASE("lookup order and sparse knowledge match the managed traces") {
         compare_trace("page-questions.tsv", map_page_trace::question_groups());
     }

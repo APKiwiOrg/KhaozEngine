@@ -7,38 +7,6 @@ namespace khaoz::worlddata::map::surface_detail {
 namespace {
 
 using reason = refusal_reason;
-constexpr std::size_t max_depth = 16;
-
-void admit_syntax(std::string_view bytes) {
-    std::size_t depth = 0;
-    char previous = '\0';
-    bool quoted = false;
-    bool escaped = false;
-    for (const char byte : bytes) {
-        if (quoted) {
-            if (escaped)
-                escaped = false;
-            else if (byte == '\\')
-                escaped = true;
-            else if (byte == '"')
-                quoted = false;
-            continue;
-        }
-        if (std::string_view(" \t\r\n").find(byte) != std::string_view::npos)
-            continue;
-        if (byte == '/' || ((byte == '}' || byte == ']') && previous == ','))
-            reject_surface(refusal(reason::schema_malformed));
-        if (byte == '{' || byte == '[') {
-            if (++depth > max_depth)
-                reject_surface(refusal(reason::schema_malformed));
-        } else if ((byte == '}' || byte == ']') && depth != 0) {
-            --depth;
-        }
-        quoted = byte == '"';
-        previous = byte;
-    }
-}
-
 struct child_value {
     node key_or_value;
     node value;
@@ -125,11 +93,12 @@ void read_page(std::string_view bytes, const std::function<void(node)>& read) {
                            .budget("MaxPageBytes")
                            .limit(max_surface_page_bytes));
 
-    admit_syntax(bytes);
-    if (!json::reader::read(bytes, [&](const fp::FpScope&, node root) {
-            closed_values(root);
-            read(root);
-        }))
+    if (!json::reader::read(bytes,
+                            [&](const fp::FpScope&, node root) {
+                                closed_values(root);
+                                read(root);
+                            },
+                            {.strict = true, .max_depth = 16}))
         reject_surface(refusal(reason::schema_malformed));
 }
 

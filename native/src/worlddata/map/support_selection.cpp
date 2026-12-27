@@ -302,7 +302,8 @@ support_outcome select_support(const membership_cold_view& input, const support_
                 return {fail(ambiguous).result, std::move(eligible)};
             const auto current =
                 std::ranges::find(highest, request.current, [](const auto& row) { return std::optional{row.face}; });
-            return {supported_result(current == highest.end() ? highest.front() : *current), std::move(eligible)};
+            const auto answer = supported_result(current == highest.end() ? highest.front() : *current);
+            return {answer, std::move(eligible)};
         }
         if (const auto& legacy = membership.observation.legacy;
             legacy && membership.observation.space == owner &&

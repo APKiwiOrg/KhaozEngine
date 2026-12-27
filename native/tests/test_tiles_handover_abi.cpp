@@ -56,15 +56,9 @@ TEST_SUITE("tiles_handover_abi") {
         std::array duplicate{row, row};
         khaoz_tiles_byte_view wrong_view{0, KHAOZ_NATIVE_ABI_VERSION, nullptr, 0, 0};
 
+        bool leased = true;
         SUBCASE("Null records") { argument = nullptr; }
-        SUBCASE("Null lease output") {
-            prepared_reply response;
-            CHECK(khaoz_tiles_prepare_version(token, &valid, &response.publication, nullptr, &response.refusal) ==
-                  KHAOZ_ERROR_INVALID_ARGUMENT);
-            CHECK(document.writer().lease_newest()->generation() == 0);
-            static_cast<void>(document.prepare(rows, 1));
-            return;
-        }
+        SUBCASE("Null lease output") { leased = false; }
         SUBCASE("Wrong size") { --invalid.byte_size; }
         SUBCASE("Wrong ABI") {
             ++invalid.abi_version;
@@ -96,7 +90,9 @@ TEST_SUITE("tiles_handover_abi") {
         const auto blocks = measure_blocks();
         const auto before = document.writer().lease_current();
         prepared_reply response;
-        CHECK(response.send(token, argument) == expected);
+        const auto status = khaoz_tiles_prepare_version(token, argument, &response.publication,
+                                                        leased ? &response.lease : nullptr, &response.refusal);
+        CHECK(status == expected);
         CHECK(response.lease.lease == 0);
         CHECK(response.publication.generation == 0);
         CHECK(document.writer().lease_newest().get() == before.get());

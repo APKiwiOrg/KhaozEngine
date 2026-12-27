@@ -1500,6 +1500,11 @@ jobs:
           read -r -a build_args <<< "$KE_TEST_BUILD_ARGS"
           read -r -a logger_args <<< "$KE_TEST_LOGGER_ARGS"
           read -r -a extra_args <<< "$KE_TEST_EXTRA_ARGS"
+          if [ "$KE_TEST_LEG" = managed-vulkan-native ] && [[ "$KE_TEST_SHARD" = render-1 || -z "$KE_TEST_SHARD" ]]; then
+            KE_VERIFY_MANAGED_RENDERER=1 dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj \
+              -c Release --no-build "${build_args[@]}" \
+              --filter FullyQualifiedName~ManagedRendererReceiptTests "${extra_args[@]}" || exit $?
+          fi
           suite_filter="$KE_TEST_FILTER"
           run_suite() {
             local filter

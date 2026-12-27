@@ -76,13 +76,13 @@ public sealed class FoliageCutPixelIdentityGpuTests
         layout.Elements.Length == 13 && layout.Elements[3].Name == "ShadowMap";
 
     internal static byte[][] Render(IGpuDevice device, bool changeColor = false, int materialKind = 0, string? model = null,
-        bool requireCoverage = true, FoliageDrawRoutes? routes = null)
+        bool requireCoverage = true, FoliageDrawRoutes? routes = null, RendererKind? renderer = null)
     {
         using var display = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using var target = device.Factory.CreateFramebuffer(null, display);
         using var scene = new Scene3D(device, target.Outputs,
-            new ShadowSettings { ShadowMapResolution = 256, ShadowCascadeCount = 2 }, requestLitVisibility: true);
+            new ShadowSettings { ShadowMapResolution = 256, ShadowCascadeCount = 2 }, requestLitVisibility: true, renderer: renderer);
         scene.ForceTemporalForTests = true;
         scene.TemporalResolveEntryForTests = TemporalResolveEntry.Split;
         scene.Post.RenderScale = RenderScale.MatchViewport;

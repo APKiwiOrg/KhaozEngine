@@ -35,6 +35,7 @@
     "KhaozEngine.Tests.Gpu.FoliageGpuTests.",
     "KhaozEngine.Tests.Gpu.FoliageAndGroundMotionGpuTests.",
     "KhaozEngine.Tests.Gpu.FoliageCutPixelIdentityGpuTests.",
+    "KhaozEngine.Tests.Gpu.FoliageNativeMutationGpuTests.",
     "KhaozEngine.Tests.Gpu.FoliageProfileGpuTests.",
     "KhaozEngine.Tests.Gpu.FoliageShadowGpuTests.",
     "KhaozEngine.Tests.Gpu.FoliageShiverMotionGpuTests.",

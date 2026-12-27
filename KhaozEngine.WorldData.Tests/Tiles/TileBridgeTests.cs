@@ -357,7 +357,7 @@ public sealed class TileBridgeTests
     }
 
     [NativeFact]
-    public void HeightOnlyBorrowStillDeniesCopyAndIdentityAfterNullMarkerRepair()
+    public void HeightOnlyBorrowStillDeniesCopyAndIdentityAfterAMarkerIsReplaced()
     {
         var doc = World();
         using var mirror = doc.StartNativeMirror();

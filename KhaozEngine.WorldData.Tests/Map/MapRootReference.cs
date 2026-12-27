@@ -35,9 +35,17 @@ internal static class MapRootReference
 
     // C# makes new serializer options for every call it takes them in, and building their metadata costs
     // milliseconds. The trace keeps one of each and leaves the files out, and compares a sample with the library.
-    static readonly MapDocRegistry Shared = MapDocRegistry.CreateDefault();
-    static readonly JsonSerializerOptions Indented = MapDocumentFile.CreateOptions(Shared, write: false);
-    static readonly JsonSerializerOptions Compact = MapDocumentFile.CreateCompactOptions(Shared);
+    static readonly MapDocumentLoadOptions DefaultLoad = LoadOptions(custom: false);
+    static readonly JsonSerializerOptions Indented = MapDocumentFile.CreateOptions(DefaultLoad.Registry, write: false);
+    static readonly JsonSerializerOptions Compact = MapDocumentFile.CreateCompactOptions(DefaultLoad.Registry);
+
+    static MapDocumentLoadOptions LoadOptions(bool custom)
+    {
+        var options = new MapDocumentLoadOptions();
+        options.Migrations.Clear();
+        if (custom) options.Registry.RegisterFeature("custom", typeof(CustomFeatureDoc), _ => null!);
+        return options;
+    }
 
     /// <summary>The forms are document, manifest and custom, a document of a game with a feature of its own.</summary>
     internal static string Answer(byte[] bytes, string form, Dictionary<string, int>? places = null) =>
@@ -78,9 +86,7 @@ internal static class MapRootReference
     static string Document(byte[] bytes, bool custom, bool library)
     {
         JsonObject root = Parse(Text(bytes));
-        var options = new MapDocumentLoadOptions();
-        options.Migrations.Clear();
-        if (custom) options.Registry.RegisterFeature("custom", typeof(CustomFeatureDoc), _ => null!);
+        var options = custom ? LoadOptions(custom: true) : DefaultLoad;
         root = MapDocumentFile.Migrate(root, options, "x");
         MapDocumentMembers.Validate(root, "x");
         var patches = new MapSurfaceSet();
@@ -125,9 +131,7 @@ internal static class MapRootReference
     {
         wholeCheck = false;
         JsonObject root = Parse(Text(bytes));
-        var options = new MapDocumentLoadOptions();
-        options.Migrations.Clear();
-        root = MapDocumentFile.Migrate(root, options, "x");
+        root = MapDocumentFile.Migrate(root, DefaultLoad, "x");
         MapDocumentMembers.ValidateManifest(root, "x");
         if (MapDocumentMembers.TryGetProperty(root, "foliage", out _)) return Manifest(bytes);
         int scheme = root["schemeVersion"] is JsonValue version && version.TryGetValue(out int number)
@@ -148,7 +152,7 @@ internal static class MapRootReference
                 : MapDocumentRefusal.ValueNonfinite, "sculptCellSize", ex) { FieldPath = "$.sculptCellSize", ActualNumber = sculpt };
         }
         bool sound;
-        try { sound = MapDocumentValidator.ValidateFindings(doc, options.Registry).Count == 0; }
+        try { sound = MapDocumentValidator.ValidateFindings(doc, DefaultLoad.Registry).Count == 0; }
         // The check of the whole document fails on some null lists with an error of its own.
         catch (Exception) { sound = false; }
         if (!sound)
@@ -157,7 +161,7 @@ internal static class MapRootReference
             return "";
         }
         doc.Tiles = new MapTileIndex(doc.TileSize, scheme, "x", entries, "", new MapSurfaceStorageIndex(pages, doc.Surfaces.Refs));
-        return Accepted(doc, manifest: true, options.Registry, library: false);
+        return Accepted(doc, manifest: true, DefaultLoad.Registry, library: false);
     }
 
     static List<MapTileEntry> Tiles(JsonObject root)

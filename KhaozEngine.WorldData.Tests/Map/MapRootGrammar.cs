@@ -10,15 +10,20 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 internal sealed class MapRootGrammar
 {
     enum Join { Sequence, List, Object }
+    enum PartKind { Text, Rule, List, Object }
+
+    readonly record struct Part(PartKind Kind, string Text, string[]? Members = null);
 
     sealed class Node
     {
         internal Join Join;
         internal readonly List<object> Parts = [];
-        internal readonly List<(int Op, string Junk)> Damage = [];
+        internal List<(int Op, string Junk)>? Damage;
+
+        internal void AddDamage(int op, string junk) => (Damage ??= []).Add((op, junk));
     }
 
-    readonly Dictionary<string, List<string>> _rules = new(StringComparer.Ordinal);
+    readonly Dictionary<string, List<Part[]>> _rules = new(StringComparer.Ordinal);
     readonly List<Node> _nodes = [];
     uint _state;
 
@@ -29,8 +34,8 @@ internal sealed class MapRootGrammar
             if (line.Length == 0 || line[0] == '#') continue;
             int split = line.IndexOf(" =", StringComparison.Ordinal);
             string name = line[..split];
-            if (!_rules.TryGetValue(name, out List<string>? alternatives)) _rules.Add(name, alternatives = []);
-            alternatives.Add(line.Length > split + 3 ? line[(split + 3)..] : "");
+            if (!_rules.TryGetValue(name, out List<Part[]>? alternatives)) _rules.Add(name, alternatives = []);
+            alternatives.Add(Parse(line.Length > split + 3 ? line[(split + 3)..] : ""));
         }
     }
 
@@ -60,7 +65,7 @@ internal sealed class MapRootGrammar
                 {
                     Node target = _nodes[(int)(Next() % (uint)_nodes.Count)];
                     string junk = op == 2 ? Render(Expand("junk")) : "";
-                    target.Damage.Add((op, junk));
+                    target.AddDamage(op, junk);
                 }
                 else
                 {
@@ -71,7 +76,7 @@ internal sealed class MapRootGrammar
         }
         else if (Next() % 4 == 0)
         {
-            _nodes[(int)(Next() % (uint)_nodes.Count)].Damage.Add((3, ""));
+            _nodes[(int)(Next() % (uint)_nodes.Count)].AddDamage(3, "");
         }
 
         byte[] text = Encoding.UTF8.GetBytes(Render(root));
@@ -88,26 +93,40 @@ internal sealed class MapRootGrammar
         return _state;
     }
 
-    Node Expand(string rule)
+    static Part[] Parse(string text)
     {
-        List<string> alternatives = _rules[rule];
-        string text = alternatives[(int)(Next() % (uint)alternatives.Count)];
-        var node = new Node();
-        _nodes.Add(node);
+        var parts = new List<Part>();
         int from = 0;
         while (from < text.Length)
         {
             int open = text.IndexOf('<', from);
             if (open < 0) open = text.Length;
-            if (open > from) node.Parts.Add(text[from..open]);
+            if (open > from) parts.Add(new(PartKind.Text, text[from..open]));
             if (open == text.Length) break;
             int close = text.IndexOf('>', open);
             string inner = text[(open + 1)..close];
             from = close + 1;
-            if (inner[0] == '{') node.Parts.Add(Members(inner[1..^1].Split(' ')));
-            else if (inner[^1] == '*') node.Parts.Add(Repeated(inner[..^1]));
-            else node.Parts.Add(Expand(inner));
+            if (inner[0] == '{') parts.Add(new(PartKind.Object, "", inner[1..^1].Split(' ')));
+            else if (inner[^1] == '*') parts.Add(new(PartKind.List, inner[..^1]));
+            else parts.Add(new(PartKind.Rule, inner));
         }
+        return parts.ToArray();
+    }
+
+    Node Expand(string rule)
+    {
+        List<Part[]> alternatives = _rules[rule];
+        Part[] parts = alternatives[(int)(Next() % (uint)alternatives.Count)];
+        var node = new Node();
+        _nodes.Add(node);
+        foreach (Part part in parts)
+            node.Parts.Add(part.Kind switch
+            {
+                PartKind.Object => Members(part.Members!),
+                PartKind.List => Repeated(part.Text),
+                PartKind.Rule => Expand(part.Text),
+                _ => part.Text,
+            });
         return node;
     }
 
@@ -134,15 +153,32 @@ internal sealed class MapRootGrammar
 
     static string Render(Node node)
     {
-        IEnumerable<string> parts = node.Parts.Select(part => part as string ?? Render((Node)part));
-        string text = node.Join switch
+        var text = new StringBuilder();
+        Render(node, text);
+        return text.ToString();
+    }
+
+    static void Render(Node node, StringBuilder text)
+    {
+        int start = text.Length;
+        if (node.Join == Join.Object) text.Append('{');
+        bool first = true;
+        foreach (object part in node.Parts)
         {
-            Join.Sequence => string.Concat(parts),
-            Join.List => string.Join(",", parts.Where(part => part.Length != 0)),
-            _ => "{" + string.Join(",", parts.Where(part => part.Length != 0)) + "}",
-        };
-        foreach ((int op, string junk) in node.Damage) text = Damaged(text, op, junk);
-        return text;
+            int before = text.Length;
+            if (!first && node.Join != Join.Sequence) text.Append(',');
+            int content = text.Length;
+            if (part is string literal) text.Append(literal);
+            else Render((Node)part, text);
+            if (text.Length == content) text.Length = before;
+            else first = false;
+        }
+        if (node.Join == Join.Object) text.Append('}');
+        if (node.Damage is not { } damage) return;
+        string changed = text.ToString(start, text.Length - start);
+        foreach ((int op, string junk) in damage) changed = Damaged(changed, op, junk);
+        text.Length = start;
+        text.Append(changed);
     }
 
     static string Damaged(string text, int op, string junk)

@@ -3393,6 +3393,10 @@ a file once, checks the size on that handle against the 64 MiB budget, and check
 the canonical digest after parsing. A checked read also validates the tile's findings,
 while an identity read can verify the pinned content before applying its own checks.
 
+The world hash composes the manifest digest and one coordinate-and-hash row per occupied
+tile, strictly ascending by (Z, X). A tiled world uses the pinned index without opening
+files. The whole-map path buckets authored records by tile and hashes the same tile bodies.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.

@@ -154,14 +154,16 @@ close. `PlatformWindowLeaseUnavailable` reports a platform window that another d
 leases, a window with no presentation handles, a call from inside a platform operation or a
 native library built without the platform domain.
 `WaitForIdle` waits for submitted render, transfer and setup commands. Definitive close also
-waits for the scheduled present buffers and drawable retirement.
+waits for the scheduled present buffers and drawable retirement. A present never waits for a drawable that the
+system still holds.
 The typed presentation refusals carry the affected token when available. A stale frame includes
 the recorded and current sequences. Dispose the windowed context on AppKit main while its borrowed
 window remains alive. Close drains render work and the matching drawable retirements before
-returning the lease. If close is busy or inconclusive, `AppWindow` hides the window, keeps its
-context, and retries GPU close on the next owner-thread `Dispose`. A foreign host must likewise
-keep its window alive and retry on the owner thread. A definitive close reports any device fault
-after releasing the lease.
+returning the lease. Core Animation can keep the drawables of a window that is on screen for seconds. A close
+right after the last frame can therefore be inconclusive. `AppWindow` then hides the window, processes events and
+[repeats the close for a bounded time](../KhaozEngine.Windowing/README.md#retrying-window-disposal). A foreign host
+must likewise order its window out, keep it alive, process events and retry on the owner thread. A definitive close
+reports any device fault after releasing the lease.
 See the [native window lease contract](../native/README.md) for attachment custody and frame receipts.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the

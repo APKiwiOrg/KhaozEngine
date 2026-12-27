@@ -95,6 +95,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
     {
         using var companion = OpenSdlWindow("Hidden SDL Metal companion");
         var closing = OpenSdlWindow("Hidden SDL Metal close");
+        closing.CloseRetry = new() { LimitMilliseconds = 0 };
         nint window = closing.NativeWindowForTests;
         var device = (CppMetalWindowDevice)closing.GpuDevice;
         using (var commands = device.Factory.CreateCommandList())

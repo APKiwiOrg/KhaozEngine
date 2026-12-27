@@ -3344,7 +3344,8 @@ MSVC x64 uses its word division intrinsic in the same algorithm. Directed number
 the bitwise reference, including one and two corrections in the half-word estimates.
 
 `map/ground_query.hpp` answers points against one shape. It looks in the cells whose closed square holds the point,
-lowest cell first, which gives the first face in key order. The interval filter of the numbers decides the inside
+lowest cell first, which gives the first face in key order. Each batch computes the patch origin once. Metre cells
+use the coordinate directly, including a shift and mask for a power-of-two denominator. The interval filter decides the inside
 test, and the exact path only the cases near a border. A height is exact and only its reduced value has to fit 64-bit
 parts, so no intermediate step can refuse. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
 of the foliage support grid. Turned and scaled surfaces are not covered.

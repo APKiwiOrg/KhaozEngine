@@ -5,6 +5,7 @@
 #include "wide_rational.hpp"
 
 #include <algorithm>
+#include <bit>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -102,21 +103,45 @@ struct lattice_line {
     bool on_line;
 };
 
-/// The lattice cell of one world coordinate, counted from an origin. It cannot overflow.
-lattice_line line_of(exact_value coordinate, lattice_unit unit, bool negate, int128 origin) noexcept {
-    auto n = signed_product(coordinate.numerator(), unit.denominator);
-    if (negate)
-        n = -n;
-    const auto d = signed_product(coordinate.denominator(), unit.numerator).bits;
-    const auto [quotient, remainder] = divide(n.absolute(), d);
-    auto cell = int128{quotient};
-    if (n.negative()) {
+lattice_line lattice_offset(uint128_division divided, bool negative, int128 origin) noexcept {
+    auto cell = int128{divided.quotient};
+    if (negative) {
         cell = -cell;
-        if (remainder)
+        if (divided.remainder)
             cell = cell - int128{1};
     }
-    return {cell - origin, !remainder};
+    return {cell - origin, !divided.remainder};
 }
+
+template <bool unit_metres>
+lattice_line line_of(exact_value coordinate, lattice_unit unit, bool negate, int128 origin) noexcept {
+    if constexpr (unit_metres) {
+        const auto numerator = magnitude(coordinate.numerator());
+        const auto denominator = static_cast<std::uint64_t>(coordinate.denominator());
+        const bool binary = std::has_single_bit(denominator);
+        const auto quotient = binary ? numerator >> std::countr_zero(denominator) : numerator / denominator;
+        const auto remainder = binary ? numerator & (denominator - 1) : numerator % denominator;
+        return lattice_offset({uint128::from(quotient), uint128::from(remainder)}, (coordinate.sign() < 0) != negate,
+                              origin);
+    } else {
+        const auto n = signed_product(coordinate.numerator(), unit.denominator);
+        const auto d = signed_product(coordinate.denominator(), unit.numerator).bits;
+        return lattice_offset(divide(n.absolute(), d), n.negative() != negate, origin);
+    }
+}
+
+struct query_lattice {
+    lattice_unit unit;
+    int128 origin_x;
+    int128 origin_z;
+    bool flipped;
+
+    explicit query_lattice(const ground_shape_view& shape) noexcept
+        : unit(shape.frame.lattice.cell_unit_metres),
+          origin_x(signed_product(shape.key.slot_x, slot_cells_per_side) + int128{shape.rectangle.min_x}),
+          origin_z(signed_product(shape.key.slot_z, slot_cells_per_side) + int128{shape.rectangle.min_z}),
+          flipped(shape.frame.lattice.rows == row_direction::negative_z) {}
+};
 
 /// The columns or rows of a rectangle whose closed cells hold a coordinate, lowest first.
 struct candidates {
@@ -136,14 +161,12 @@ struct candidates {
     }
 };
 
-ground_answer first_hit(const fp::FpScope& scope, const ground_shape_view& shape, exact_xz point) noexcept {
+template <bool unit_metres>
+ground_answer first_hit(const fp::FpScope& scope, const ground_shape_view& shape, const query_lattice& lattice,
+                        exact_xz point) noexcept {
     const auto& r = shape.rectangle;
-    const auto unit = shape.frame.lattice.cell_unit_metres;
-    const bool flipped = shape.frame.lattice.rows == row_direction::negative_z;
-    const auto origin_x = signed_product(shape.key.slot_x, slot_cells_per_side) + int128{r.min_x};
-    const auto origin_z = signed_product(shape.key.slot_z, slot_cells_per_side) + int128{r.min_z};
-    const candidates columns(line_of(point.x, unit, false, origin_x), r.width);
-    const candidates rows(line_of(point.z, unit, flipped, origin_z), r.depth);
+    const candidates columns(line_of<unit_metres>(point.x, lattice.unit, false, lattice.origin_x), r.width);
+    const candidates rows(line_of<unit_metres>(point.z, lattice.unit, lattice.flipped, lattice.origin_z), r.depth);
     for (std::size_t j = 0; j < rows.count; ++j) {
         for (std::size_t i = 0; i < columns.count; ++i) {
             const auto cell = static_cast<std::size_t>(std::int64_t{rows.at[j]} * r.width + columns.at[i]);
@@ -188,8 +211,15 @@ void ground_heights(const ground_shape_view& shape, std::span<const exact_xz> po
                     std::span<ground_answer> answers) noexcept {
     const fp::FpScope scope;
     const auto count = std::min(points.size(), answers.size());
-    for (std::size_t i = 0; i < count; ++i)
-        answers[i] = first_hit(scope, shape, points[i]);
+    const query_lattice lattice(shape);
+    const auto query = [&]<bool unit_metres> {
+        for (std::size_t i = 0; i < count; ++i)
+            answers[i] = first_hit<unit_metres>(scope, shape, lattice, points[i]);
+    };
+    if (lattice.unit.numerator == 1 && lattice.unit.denominator == 1)
+        query.operator()<true>();
+    else
+        query.operator()<false>();
 }
 
 cell_answer ground_cell_heights(const ground_shape_view& shape, std::int32_t cell, exact_xz point,

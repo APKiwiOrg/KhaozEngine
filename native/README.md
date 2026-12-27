@@ -797,7 +797,8 @@ requires separate native planes.
 Metal and Vulkan share one upload block pool (`src/gpu/upload_blocks.hpp`). Writes of a recording pack into
 blocks of 256 KiB, or the next power of two that holds the write, taking the smallest free one that fits. A write
 above 8 MiB gets a buffer of exactly its length that is not kept. Blocks come back when the GPU finishes their
-submission or the recording is discarded, at most 8 MiB stay free, and a free block is released after 256
+submission or the recording is discarded, at most 8 MiB stay free, a returning block that does not fit pushes
+out the ones that have waited longest, and a free block is released after 256
 completed submissions without reuse. That count is never a time, and leaves a steady frame its blocks with dozens
 of submissions per frame across the three default frames in flight. Used and free blocks count as staging
 capacity.

@@ -227,7 +227,8 @@ if(BUILD_TESTING)
     endforeach()
     khaoz_add_doctest(gpu.Abi.UniformSlotsReportEveryRangeThatSharesASlot 1
         --case-sensitive=true --test-suite=GpuUniformSlots --test-case=UniformSlotsReportEveryRangeThatSharesASlot)
-    foreach(case UploadBlocksChooseTheSmallestFitAndPackAlignedWrites UploadBlocksRespectTheFreeLimitAndExpireAfterUnusedSubmissions)
+    foreach(case UploadBlocksChooseTheSmallestFitAndPackAlignedWrites UploadBlocksRespectTheFreeLimitAndExpireAfterUnusedSubmissions
+        UploadBlocksMakeRoomByPushingOutTheLongestWaiting)
         khaoz_add_doctest("gpu.Abi.${case}" 1 --case-sensitive=true --test-suite=GpuUploadBlocks "--test-case=${case}")
     endforeach()
     foreach(case FrameBoundaryRoutesToTheOwningBackend FrameBoundaryRejectsAStaleDevice

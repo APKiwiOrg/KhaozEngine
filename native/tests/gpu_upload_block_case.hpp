@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gpu/upload_blocks.hpp"
 #include "gpu_records.hpp"
 #include "gpu_test_device.hpp"
 
@@ -77,6 +78,48 @@ class upload_block_case {
             record_write(lists.at(frame), frame, value + frame);
         CHECK(capacity() == before);
         return lists;
+    }
+
+    // The reported capacity falls back once the device has seen enough submissions without a use.
+    template <class Finish> void expect_release_when_unused(uint64_t base, Finish finish) const {
+        CHECK(capacity() > base);
+        khaoz_gpu_handle list{};
+        ok(khaoz_gpu_commands_create(owner_, &list, nullptr));
+        for (uint64_t submission = 0; submission < upload_blocks<uint32_t>::unused_submissions; ++submission) {
+            ok(khaoz_gpu_commands_begin(owner_, list, nullptr));
+            ok(khaoz_gpu_commands_end(owner_, list, nullptr));
+            ok(khaoz_gpu_submit(owner_, list, nullptr, 0, nullptr));
+            if (submission % 16 == 15)
+                finish();
+        }
+        finish();
+        CHECK(capacity() == base);
+    }
+
+    // A load puts more small blocks in flight than the pool keeps. The streamed frame's block still gets in.
+    template <class Hold, class Finish> void expect_room_after_load(Hold hold, Finish finish) const {
+        std::array<khaoz_gpu_handle, 40> loads{};
+        for (auto& list : loads)
+            list = begin();
+        hold(loads.front());
+        for (const auto list : loads) {
+            const uint32_t value = 7;
+            ok(khaoz_gpu_commands_update_buffer(owner_, list, target_, 0, &value, sizeof(value), nullptr));
+            ok(khaoz_gpu_commands_end(owner_, list, nullptr));
+        }
+        for (const auto list : loads)
+            ok(khaoz_gpu_submit(owner_, list, nullptr, 0, nullptr));
+        finish();
+        for (uint32_t frame = 0; frame < 5; ++frame) {
+            const auto list = begin();
+            const auto before = capacity();
+            record_write(list, 0, 50 + frame);
+            if (frame >= 2)
+                CHECK(capacity() == before);
+            submit(list, 0);
+            finish();
+            expect_bytes(0, 50 + frame);
+        }
     }
 
     uint64_t capacity() const {

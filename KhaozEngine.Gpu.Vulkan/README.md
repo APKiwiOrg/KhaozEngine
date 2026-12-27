@@ -539,7 +539,8 @@ allocator keeps are what measurement gate MV6 is settled on. The memory report c
 On the C++ backend, staged writes of one recording share a block, each at the alignment its copy needs. A block
 has 256 KiB, or the next power of two that holds the write, up to 8 MiB. A larger write gets a buffer of exactly
 its length, which is released when the GPU has finished with it. The device keeps at most 8 MiB of free blocks
-after completion or discard, more than the smaller writes of three streamed frames need. A free block that
+after completion or discard, more than the smaller writes of three streamed frames need. A returning block that
+does not fit pushes out the free blocks that have waited longest. A free block that
 nothing takes for 256 completed submissions is released, so one large load does not hold memory for the whole
 session, while a steady frame keeps its blocks even with dozens of submissions per frame in flight. The staging
 capacity includes used and free blocks.

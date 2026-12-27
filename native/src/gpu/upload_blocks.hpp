@@ -33,6 +33,8 @@ template <typename Buffer> class upload_blocks {
         block storage;
         uint64_t returned{};
     };
+    // Blocks leaving the pool. Declared ahead of the lock, so their buffers are freed outside it.
+    using released = std::array<block, free_limit / minimum_bytes>;
 
   public:
     struct slice {
@@ -79,7 +81,7 @@ template <typename Buffer> class upload_blocks {
     };
 
     void advance(uint64_t completed) noexcept {
-        std::array<block, free_limit / minimum_bytes> expired{};
+        released expired{};
         const std::lock_guard lock(gate_);
         through_ = std::max(through_, completed);
         size_t count{};
@@ -92,9 +94,10 @@ template <typename Buffer> class upload_blocks {
     }
 
     void clear() noexcept {
+        released dropped{};
         const std::lock_guard lock(gate_);
-        while (free_count_ != 0)
-            static_cast<void>(remove(free_count_ - 1));
+        for (size_t count{}; free_count_ != 0; ++count)
+            dropped[count] = remove(free_count_ - 1);
     }
 
   private:
@@ -114,13 +117,30 @@ template <typename Buffer> class upload_blocks {
         return {allocate(size), size, 0};
     }
 
+    // A block that stays behind is freed by its recording.
     void recycle(block& entry) noexcept {
+        if (entry.size > free_limit)
+            return;
+        released pushed_out{};
         const std::lock_guard lock(gate_);
-        if (entry.size <= free_limit - free_bytes_) {
-            entry.cursor = 0;
-            free_bytes_ += entry.size;
-            free_[free_count_++] = {std::move(entry), through_};
+        for (size_t count{}; entry.size > free_limit - free_bytes_; ++count)
+            pushed_out[count] = remove(longest_waiting());
+        entry.cursor = 0;
+        free_bytes_ += entry.size;
+        free_[free_count_++] = {std::move(entry), through_};
+    }
+
+    // Equal waits give up the smaller block first.
+    size_t longest_waiting() const noexcept {
+        size_t oldest{};
+        for (size_t i = 1; i < free_count_; ++i) {
+            const auto& candidate = free_[i];
+            const auto& chosen = free_[oldest];
+            if (candidate.returned < chosen.returned ||
+                (candidate.returned == chosen.returned && candidate.storage.size < chosen.storage.size))
+                oldest = i;
         }
+        return oldest;
     }
 
     block remove(size_t index) noexcept {

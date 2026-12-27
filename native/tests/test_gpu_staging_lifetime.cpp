@@ -82,6 +82,10 @@ TEST_SUITE("GpuWait") {
         for (uint32_t frame = 0; frame < upload_block_case::in_flight; ++frame)
             uploads.expect_bytes(frame, 40 + frame);
         CHECK(uploads.capacity() - base == blocks);
+
+        uploads.expect_release_when_unused(base, finish);
+        // The fixture holds every submission until the test completes them.
+        uploads.expect_room_after_load([](khaoz_gpu_handle) {}, finish);
         gpu.verify_and_close();
     }
 

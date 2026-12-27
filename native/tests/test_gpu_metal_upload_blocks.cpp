@@ -46,5 +46,16 @@ TEST_SUITE("GpuMetal") {
         for (uint32_t frame = 0; frame < upload_block_case::in_flight; ++frame)
             uploads.expect_bytes(frame, 40 + frame);
         CHECK(uploads.capacity() - base == blocks);
+
+        uploads.expect_release_when_unused(base, [&] { device.wait(); });
+        constexpr uint64_t load_value = upload_block_case::frames + 1;
+        uploads.expect_room_after_load(
+            [&](khaoz_gpu_handle list) {
+                khaoz::metal::list_for(device.owner, list)->work->buffer().encodeWait(held.event.get(), load_value);
+            },
+            [&] {
+                held.signal(load_value);
+                device.wait();
+            });
     }
 }

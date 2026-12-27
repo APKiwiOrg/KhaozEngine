@@ -22,6 +22,7 @@ struct region_draft {
     std::vector<manifest_marker> markers;
 };
 
+/// Throws invalid_manifest_row for a malformed text and std::length_error for a list that no block can hold.
 [[nodiscard]] region_block store_region(region_draft draft);
 
 } // namespace khaoz::worlddata::tiles

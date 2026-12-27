@@ -92,7 +92,7 @@ inline constexpr float degrees_per_rotation = 90.0F;
                                                   const placement& placed, tile_origin origin,
                                                   product_outcome& outcome);
 
-/// The view needs its catalog. An empty slot, or one past the end of a resident region, records a failure.
+/// The view needs its catalog. A slot past the end of a resident region records a failure.
 [[nodiscard]] attached_object find_attached(const product_view& view, region_coord region, std::uint32_t slot,
                                             product_outcome& outcome);
 

@@ -21,7 +21,7 @@ struct listed_object {
 };
 
 /// The objects on one plane whose archetype resolves and is no roof, in the order of the managed sort. That sort is
-/// stable, so the slot decides a full tie. An empty slot fails for every plane.
+/// stable, so the slot decides a full tie.
 std::vector<listed_object> list_objects(const product_view& view, const region_block& body, std::int32_t plane,
                                         product_outcome& outcome) {
     std::vector<listed_object> listed;

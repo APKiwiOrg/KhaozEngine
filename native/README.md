@@ -2445,7 +2445,9 @@ On each shipping RID, `worlddata.TilesTrace` and [TileTraceMatchesGolden](../Kha
 replay the [same TileWorld commands](tests/fixtures/tiles/inventory.json). Both compare fields before
 hashing the ordered result frames. C# cannot hold a layer of another length than a region or an empty
 object slot, so the managed runner asks those worlds over legal stand-ins, takes each failure that
-needs the broken content from the frozen oracle and leaves live steps 7008 and 7009 out. Resident
+needs the broken content from the frozen oracle and leaves live steps 7008 and 7009 out. A native
+region holds a short layer but no empty slot either. The native runner puts an object of an unknown
+archetype there, takes only the failures at such a slot from the recording, and wants step 7009 refused. Resident
 transitions share membership, live and indexed marker positions and unloaded hashes. The managed runner also checks source ownership, dirty state, unload
 refusals and migration callbacks. Native publication and admission contracts have a separate digest
 because they have no managed file-format equivalent. The test gates validate the single `KETT`
@@ -3402,9 +3404,11 @@ Each resident region holds immutable object and marker row blocks. Their text is
 UTF-16 units, and repeated texts share a place within their block. The legacy patch decoder
 rejects a null object or marker row before publishing. Region rows use strict UTF-8 on the
 wire when the units form valid text, and raw UTF-16 when a surrogate has no partner.
+A list whose rows and texts pass 4 GiB fits no block. A patch with one is refused, and a region file gives
+`KHAOZ_ERROR_UNSUPPORTED`, because its text is sound.
 
 Canonical bytes belong to the same captured body as the raw rows. The managed writer runs
-only on a detached complete copy with no null object or marker slots. The native decoder
+only on a detached complete copy. The native decoder
 owns the supplied bytes and rejects a canonical payload on an incomplete body. An omitted
 list therefore cannot become an empty list for identity. Matching uses the frozen raw values
 because trimming, sorting and masking turns can hide changes that affect a read.
@@ -3612,8 +3616,8 @@ regions, and lifts plane 0 when the plane has no heights. `stored_height` does n
 owning region and index first. For an unallocated layer it returns no value and records no failure, and the caller
 applies the lift.
 
-A short layer fails only past its end, extra elements stay unread and a null object fails only where its slot is
-read. Null walk surface and collision box slots are skipped by the products that enumerate them. The first recorded
+A short layer fails only past its end and extra elements stay unread. No region holds an empty object slot, so only a
+slot past the end of the list fails. Null walk surface and collision box slots are skipped by the products that enumerate them. The first recorded
 failure is kept.
 
 Product exports share [tiles_product_io.hpp](src/abi/tiles_product_io.hpp). `clear_product_records` settles every
@@ -3829,7 +3833,6 @@ is reported when a world holds more than one.
 | A plane count below 1, before anything else | Argument out of range, `planeCount` |
 | A region in the last signed row or column, when its ground is baked | Invalid operation with the region and the axis, Z first |
 | A plane the region lacks, a short underlay or short settings under an underlay | The outcome of the [checked accessor](#world-data-domain) |
-| A null object | Null reference with the region and the slot |
 | A footprint whose far edge leaves the signed range | Invalid operation with the region that lists the object and the axis |
 
 - A tile is blocked when it has no underlay or when its settings carry `Blocked`. The settings of a tile without
@@ -3972,8 +3975,7 @@ only the yaw and reads no document. The [kernel](src/worlddata/tiles/placement.h
 
 An attached object without a resolved archetype is a miss. The row has `resolved` 0 and names the region and the slot. It
 has `has_object` 1 and the id, tile and turns of the object if there is one, and it stays blank after that when the region
-is not resident. An empty slot, a slot past the end of the list and a height that cannot be read are outcomes with a clear
-row.
+is not resident. A slot past the end of the list and a height that cannot be read are outcomes with a clear row.
 
 `khaoz_tiles_place_box` places one collision box, as `TileCollisionBoxes.TryPlace` does. `khaoz_tiles_read_placed_boxes`
 lists the boxes of the objects that one region holds on one plane, by object slot and then box slot. The physics builder
@@ -4004,9 +4006,8 @@ sorts the objects first. One [kernel](src/worlddata/tiles/collision_boxes.hpp) s
 - Slots count every entry of both lists. A null box and one that places nothing have no row, and the slots after them do
   not close up. `khaoz_tiles_place_box` gives a clear record with `found` 0 for them, and for a region that is not resident
   or an archetype that does not resolve.
-- A null object, a height that cannot be read, and an object or box slot past the end of its list are outcomes. A list with
-  an outcome has no rows. It fails on a null object for every plane, and on a plane outside the document only at a box that
-  reads a height there.
+- A height that cannot be read, and an object or box slot past the end of its list are outcomes. A list with an outcome
+  has no rows. On a plane outside the document it fails only at a box that reads a height there.
 
 The box is in legacy world metres and does not follow an origin.
 
@@ -4034,8 +4035,8 @@ first deck, so a caller joins the arrays of several regions one kind at a time.
 - Decks read the ground under an object before they look at its surface slots, so an object with only null slots can
   fail, while walk rows read a height for a valid slot alone. A roof, an archetype that does not resolve and one without
   a slot read nothing.
-- All boxes are placed before the first deck, so an outcome can belong to a box of a later object. A null object is an
-  outcome for every plane. An outcome leaves both arrays empty.
+- All boxes are placed before the first deck, so an outcome can belong to a box of a later object. An outcome leaves
+  both arrays empty.
 
 `khaoz_tiles_read_walk_rows` lists the walk surfaces of one region and plane. Each row holds what `TileWalkSurfaces` places
 one surface by. The [rows and frames](#walk-rows-and-frames) are those of the internal Walk channel, with the archetype
@@ -4046,8 +4047,7 @@ leaves both arrays as they are.
 - Null slots and extents out of order keep their row and their ordinal with `valid` 0. An extent of zero width is in order,
   and a NaN one is not.
 - A missing extent is half of the footprint before the turn. A turn never swaps the extents.
-- Only an object with a valid slot reads the ground, once. A height that cannot be read is an outcome without rows, and so
-  is a null object, for every plane of the document.
+- Only an object with a valid slot reads the ground, once. A height that cannot be read is an outcome without rows.
 - A plane outside the document, a region that is not resident and a catalog without a surface give no rows and no outcome.
   No object is read for them.
 
@@ -4078,8 +4078,7 @@ edges, but builds no rows.
 
 - The reach is `walk_reach`. Neither query finds the part of a surface beyond its cap of 4096 tiles, a surface that a
   negative footprint moves farther than the reach from its tile, or an object listed by a region that lies far from it.
-- A null object in a region that a query visits is an outcome, whatever its place in the list. So is a height that cannot
-  be read where the table says that one is read. The first failure ends the query, and the two queries visit regions in
+- A height that cannot be read where the table says that one is read is an outcome. The first failure ends the query, and the two queries visit regions in
   different orders, so they can fail differently at the same place.
 - The first of equal answers stays. The height shows that only through NaN, because a first NaN top is kept and a later one
   is not. A ray never lands on a NaN top, and a hit does not name its object.
@@ -4210,8 +4209,7 @@ managed check does. The cofactor form then stays for every machine.
 settles before it loads its first mesh. It needs the exact catalog and settings of the context. Without a rule the plan is
 empty, and no object is read. Otherwise the order is:
 
-1. All objects, in resident order and then by slot. A null object ends the check with a null reference. An object with an
-   unknown key or with the waiver tag is left out. The others form one piece for each `Id` of their archetypes, which can
+1. All objects, in resident order and then by slot. An object with an unknown key or with the waiver tag is left out. The others form one piece for each `Id` of their archetypes, which can
    differ from the keys, and the first object of a piece supplies its archetype.
 2. The rules, in authored order. A side is missing when no archetype of the catalog has any of its tags. An archetype
    that nothing places counts as well. A missing side drops the whole rule. Every other rule lists its subjects and its
@@ -4723,8 +4721,8 @@ The region and generation reads check this before any build, for every region th
 If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
 So one bad region never hides behind a partial result, and nothing of that read is cached. The managed read is less
 strict and throws only when it reaches the bad value. No load produces such a region. Only code that changes the
-managed document directly can make one, with a layer that is too short, a null object or a higher `PlaneCount`
-after the regions exist.
+managed document directly can make one, with a higher `PlaneCount` after the regions exist. A layer that is too short
+comes from native code alone.
 
 `KHAOZ_OK` means every requested slot in the caller's fixed `tile_region_products` aggregate
 is filled and the refusal reason is `None`. A semantic refusal returns
@@ -5062,7 +5060,7 @@ the region.
 [cover_settings.cpp](src/worlddata/tiles/cover_settings.cpp) holds the limits of the settings and of the lattice, and
 [cover_transform.cpp](src/worlddata/tiles/cover_transform.cpp) makes the matrix of a row. The builder makes no request
 check. A value that it meets and cannot use gives a failed outcome and no batch. It does not look for the others that
-the check refuses, such as an empty object slot in a region that the batch does not rest on. Both channels are the same
+the check refuses, such as a short layer in a region that the batch does not rest on. Both channels are the same
 build with another normal.
 
 A region has one object pass for all its layers. The key of a model is stored once for a whole batch, so a reader that
@@ -5128,7 +5126,7 @@ The caller promises three things:
   zero, these tiles lie at most two past its edges. Farther out float edges can lie hundreds of tiles off, and only the
   whole world is a safe list. An unloaded or absent region in the list is skipped.
 
-A null object fails the pass. A sample fails only outside the tiles of the world, where the managed one throws too. The
+A sample fails only outside the tiles of the world, where the managed one throws too. The
 sample allocates nothing.
 
 ##### Instance matrix
@@ -5166,12 +5164,9 @@ whole batch, before a generation or a finished product is returned. The checks r
    taken in float32 metres, as the managed build does. When two opposite ones round to the same value, the batch is
    empty and the addresses are not checked. The last region on an axis, whose far edge leaves the signed 32-bit range,
    is refused here too.
-3. A region is unreadable. Two things make it so:
-   - A null object slot in any region of the world, because the managed build visits every object. While the ring of
-     neighbours is enough, a null slot outside it leaves the generation as it was, so after its repair a held batch is
-     current again.
-   - A tile layer with fewer than 4,096 values on plane zero (heights only) or on the plane of a foliage layer (all
-     six), in any region the generation follows. That is the ring, or every region when the ring is not enough.
+3. A region is unreadable: a tile layer has fewer than 4,096 values on plane zero (heights only) or on the plane of a
+   foliage layer (all six), in any region the generation follows. That is the ring, or every region when the ring is
+   not enough.
 
 A document without foliage layers has an empty batch, and none of these three can refuse it. An object footprint is
 measured in 64 bits, so one that ends past the last tile is cut there, while the managed rectangle throws.
@@ -5193,7 +5188,7 @@ order, and the first that applies wins:
 | `IncompleteCoverage` | As for a region. Missing foliage settings do not matter here. | The region or the block |
 | `WrongCatalog` | As for a region | None |
 | `ManagedOnlyInputs` | The tile size is outside 0.001 to 1,000 metres. | The geometry block |
-| `ManagedOnlyInputs` | A region lacks a plane of the world, has a null object slot, a height layer with fewer than 4,096 values or a settings layer with any other number than 4,096, or stores a roof on a plane that the world lacks. | The first such region |
+| `ManagedOnlyInputs` | A region lacks a plane of the world, has a height layer with fewer than 4,096 values or a settings layer with any other number than 4,096, or stores a roof on a plane that the world lacks. | The first such region |
 
 Settings are stricter than for a region, because the managed collector walks the whole layer. It puts surplus values
 on the tiles north of the region. The limits of the tile size are those of [the bound of Cover](#the-bound-of-cover),

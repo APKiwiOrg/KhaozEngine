@@ -104,7 +104,7 @@ test::region_draft body_with_post(region_coord region, std::int32_t x) {
 }
 
 /// An empty region (0, 0), one post at the given X in region (4, 0), which runs from 256 to 319, and region (0, 1),
-/// which is unloaded. The empty slot before the post belongs to no region.
+/// which is unloaded.
 test::product_input post_world(std::int32_t x) {
     auto input = test::catalog_world({test::empty_region(home), body_with_post(east, x)},
                                      {walkable("post", {1, 1}, slots{deck(0.5F)})});

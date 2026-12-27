@@ -209,7 +209,7 @@ catalog_data gated_catalog() {
     return rows;
 }
 
-/// Tiles of two metres. An oak, an empty slot and an object of an unknown archetype stand on tile (10, 20).
+/// Tiles of two metres. An oak, an object of an unknown archetype and an elm stand on tile (10, 20).
 test::product_input gated_world() {
     auto input = test::empty_world(2);
     input.header.tile_size = 2.0F;

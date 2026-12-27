@@ -1664,7 +1664,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_yaw_radians(const khaoz_tiles_yaw_
                                                           khaoz_tiles_refusal* refusal);
 /* Places one mesh on the ground under the centre of its rotated footprint. An attached slot whose region is not */
 /* resident or whose archetype does not resolve leaves no outcome. The row then names the slot, and the object when */
-/* there is one, with resolved 0. An empty slot, one past the end of the list and a failed height leave an outcome. */
+/* there is one, with resolved 0. A slot past the end of the list and a failed height leave an outcome. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_object(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_placement_desc* desc,
     khaoz_tiles_placement_row* row, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
@@ -1673,22 +1673,22 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_object(
 /* text holds the archetype keys. A short array reports both required counts and leaves both arrays as they are. */
 /* Both are counted before a row is built. A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear counts, unless */
 /* an outcome comes before it. A region that is not resident, a plane outside the document and a catalog without a */
-/* surface have both counts zero and read no object. Otherwise a null object, and a height under a valid surface that */
-/* cannot be read, leave an outcome. */
+/* surface have both counts zero and read no object. Otherwise a height under a valid surface that cannot be read */
+/* leaves an outcome. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_walk_rows(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
     int32_t plane, const khaoz_tiles_walk_buffers* buffers, khaoz_tiles_walk_counts* counts,
     khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 /* The highest walk surface over the point, below the terrain or not. Without one, on a plane outside the document */
-/* and 2^28 tiles from the origin or farther it is a miss without an outcome. A null object leaves an outcome when */
-/* its region is within reach of the point, and so does a height that cannot be read under a surface over the point. */
+/* and 2^28 tiles from the origin or farther it is a miss without an outcome. A height that cannot be read under a */
+/* surface over the point leaves an outcome. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_sample_walk_surface(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_height_request* request,
     khaoz_tiles_height_result* result, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 /* The nearest walk surface that the ray lands on from above. A miss leaves a clear hit without an outcome. A plane */
 /* outside the document, a level or rising ray, a direction shorter than 1e-6, a negative or NaN limit and values */
-/* without a finite length or place always miss. A null object in a region near the ray leaves an outcome, and so */
-/* does a height that cannot be read under an object near the ray, whether the ray lands on it or not. */
+/* without a finite length or place always miss. A height that cannot be read under an object near the ray leaves an */
+/* outcome, whether the ray lands on it or not. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_raycast_walk_surface(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, const khaoz_tiles_ray_request* request,
     khaoz_tiles_ray_hit* hit, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
@@ -1702,8 +1702,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_place_box(
     khaoz_tiles_placed_box* box, khaoz_tiles_product_outcome* outcome, khaoz_tiles_refusal* refusal);
 /* The boxes of the objects that a region lists on one plane, for solid and diagonal archetypes that are no roof. */
 /* They ascend by object slot and then box slot. A box that would be a miss has no row, and the others keep their */
-/* slots. A region that is not resident has no box. A null object, and a height that cannot be read, leave an */
-/* outcome. A short array reports the required count and stays as it is. The boxes are counted before a row is built. */
+/* slots. A region that is not resident has no box. A height that cannot be read leaves an outcome. A short array */
+/* reports the required count and stays as it is. The boxes are counted before a row is built. */
 /* A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear counts, unless an outcome comes before it. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
     khaoz_worldstore_token lease, const khaoz_tiles_read_context* context, khaoz_tiles_region_coord region,
@@ -1713,7 +1713,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_placed_boxes(
 /* The authored collision boxes and the walk decks that physics installs for the objects of one region and plane, in */
 /* two arrays. Both ascend by the Z, X and id of the object, then by its slot and the part slot. A slot that places */
 /* nothing has no row, and neither has the fallback collider of a solid without boxes. All boxes are placed before */
-/* the first deck, so the outcome of a null object or of a height that cannot be read can belong to a later object. */
+/* the first deck, so the outcome of a height that cannot be read can belong to a later object. */
 /* A region that is not resident has no row. A short array reports both required counts and leaves both arrays as */
 /* they are. Both are counted before a row is built. A count past 2^32 - 1 is KHAOZ_ERROR_UNSUPPORTED with clear */
 /* counts, unless an outcome comes before it. */
@@ -1772,8 +1772,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_collision(khaoz_worldstore
 /* Fixes what a clearance check reads before its first mesh: the settings, the rules, the objects that take part and */
 /* the meshes to acquire. The plan is a handle that needs neither the lease nor the document, so no later edit */
 /* reaches it. It is zero after a refusal, an outcome or an error. Settings without a rule give an empty plan and */
-/* read no object. Otherwise the first object that the scan cannot take decides. A null object leaves an outcome. An */
-/* object without the waiver tag whose archetype has a null id is KHAOZ_ERROR_UNSUPPORTED, because no outcome stands */
+/* read no object. Otherwise the first object that the scan cannot take decides. An object without */
+/* the waiver tag whose archetype has a null id is KHAOZ_ERROR_UNSUPPORTED, because no outcome stands */
 /* for what the managed check throws there. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_prepare_clearance(khaoz_worldstore_token lease,
                                                                 const khaoz_tiles_read_context* context,

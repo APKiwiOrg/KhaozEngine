@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <stdexcept>
 #include <tuple>
 
 namespace khaoz::worlddata::tiles {
@@ -143,6 +144,8 @@ bool decode_rows(std::string_view bytes, region_block& value, std::uint64_t& rev
         revision = observed;
         return true;
     } catch (const invalid_manifest_row&) {
+        return false;
+    } catch (const std::length_error&) {
         return false;
     }
 }

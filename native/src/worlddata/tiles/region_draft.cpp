@@ -2,7 +2,6 @@
 #include "rows.hpp"
 
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -71,11 +70,7 @@ region_block store_region(region_draft draft) {
     body.planes = std::move(draft.planes);
     body.objects_covered = draft.objects_covered;
     body.markers_covered = draft.markers_covered;
-    try {
-        store_items(draft, body);
-    } catch (const std::length_error&) {
-        throw invalid_manifest_row{};
-    }
+    store_items(draft, body);
     return body;
 }
 

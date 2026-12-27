@@ -12,6 +12,7 @@
 #include <charconv>
 #include <exception>
 #include <limits>
+#include <stdexcept>
 #include <system_error>
 #include <type_traits>
 #include <utility>
@@ -284,14 +285,17 @@ khaoz_status decode_region_body(const fp::FpScope&, const region_input& input, i
             return false;
         } catch (const json::invalid_text&) {
             return false;
-        } catch (const invalid_manifest_row&) {
-            return false;
         }
     };
-    if (!bind()) {
-        check.fail(KHAOZ_TILES_REASON_REGION_JSON_MALFORMED);
-        refusal.cause = manifest_cause::json;
-        refusal.field = region_failure_path(input.bytes).value_or("$");
+    try {
+        if (!bind()) {
+            check.fail(KHAOZ_TILES_REASON_REGION_JSON_MALFORMED);
+            refusal.cause = manifest_cause::json;
+            refusal.field = region_failure_path(input.bytes).value_or("$");
+        }
+    } catch (const std::length_error&) {
+        // The file is sound, but no block can hold its rows.
+        return KHAOZ_ERROR_UNSUPPORTED;
     }
     return accepted ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT;
 }

@@ -10,51 +10,6 @@ namespace {
 using namespace patch_wire;
 using enum refusal_reason;
 
-bool strict_structure(std::string_view input) noexcept {
-    std::size_t depth = 0;
-    bool quoted = false;
-    bool escaped = false;
-    char previous = 0;
-    for (const auto ch : input) {
-        if (quoted) {
-            if (escaped)
-                escaped = false;
-            else if (ch == '\\')
-                escaped = true;
-            else if (ch == '"')
-                quoted = false;
-            continue;
-        }
-        switch (ch) {
-        case '"':
-            quoted = true;
-            break;
-        case '/':
-            return false;
-        case '{':
-        case '[':
-            if (++depth > max_patch_json_depth)
-                return false;
-            break;
-        case '}':
-        case ']':
-            if (depth == 0 || previous == ',')
-                return false;
-            --depth;
-            break;
-        case ' ':
-        case '\t':
-        case '\r':
-        case '\n':
-            continue;
-        default:
-            break;
-        }
-        previous = ch;
-    }
-    return !quoted && depth == 0;
-}
-
 bool valid_rectangle(const patch_rectangle& r) noexcept {
     constexpr std::int32_t side = 64;
     return r.min_x >= 0 && r.min_x < side && r.min_z >= 0 && r.min_z < side && r.width >= 1 &&
@@ -200,13 +155,15 @@ patch_result decode_surface_patch(std::string_view bytes, patch_key_view expecte
     if (const auto limit = check_patch_encoded_size(bytes.size()))
         return patch_error{*limit, {}};
     auto malformed = refusal(refusal_reason::schema_malformed).patch(expected_key);
-    if (bytes.empty() || !strict_structure(bytes))
+    if (bytes.empty())
         return patch_error{malformed, {}};
     try {
         patch_result decoded = patch_error{malformed, {}};
-        if (json::reader::read(bytes, [&](const fp::FpScope& scope, json::node root) {
-                decoded = read_patch(scope, root, expected_key, storage, bytes.size());
-            }))
+        if (json::reader::read(bytes,
+                               [&](const fp::FpScope& scope, json::node root) {
+                                   decoded = read_patch(scope, root, expected_key, storage, bytes.size());
+                               },
+                               {.strict = true, .max_depth = max_patch_json_depth}))
             return decoded;
     } catch (const refusal_failure& failure) {
         return patch_error{failure.error, {}};

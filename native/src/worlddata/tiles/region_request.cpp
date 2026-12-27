@@ -143,7 +143,7 @@ denial find_version_denial(const version& snapshot, std::uint64_t expected_linea
 
 /// Whether the version selects the catalog of this binding. It has passed the check above.
 bool selects(const version& snapshot, std::uint64_t binding) {
-    return catalog(snapshot) && admission_of(snapshot)->binding == binding;
+    return catalog(snapshot) && binding_of(snapshot) == binding;
 }
 
 denial find_denial(const fp::FpScope& scope, const version& snapshot, const region_read_request& request) {
@@ -152,7 +152,7 @@ denial find_denial(const fp::FpScope& scope, const version& snapshot, const regi
     if (const auto denied = find_version_denial(snapshot, request.expected_lineage); denied.why != refused::None)
         return denied;
     const bool asks_cover = (request.mask & cover_channels) != 0;
-    if (asks_cover && !admission_of(snapshot)->foliage)
+    if (asks_cover && !scope_of(snapshot).foliage)
         return {refused::IncompleteCoverage, tile_key(foliage_kind)};
     if (!selects(snapshot, request.expected_binding))
         return {refused::WrongCatalog, {}};

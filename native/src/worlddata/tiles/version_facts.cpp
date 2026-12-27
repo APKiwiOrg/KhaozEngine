@@ -40,11 +40,6 @@ std::span<const version_entry> blocks_of(const version& snapshot, tile_kind kind
     return std::ranges::equal_range(snapshot.entries(), std::pair(key.area, key.kind), {}, of_kind);
 }
 
-std::uint32_t membership_of(const admission& state, region_coord region) {
-    const auto found = state.regions.find(tile_key(region_kind, region));
-    return found == state.regions.end() ? std::uint32_t{KHAOZ_TILES_ABSENT} : found->second.membership;
-}
-
 bool is_astray(const version_entry& entry) noexcept {
     const auto* body = dynamic_cast<const region_block*>(entry.value);
     return body && holds_stray(*body);
@@ -125,18 +120,18 @@ bool is_cover_within_bound(const catalog_data& rows, const foliage_rows& layers,
 bool is_plain(block_key key) noexcept { return key == tile_key(region_kind, region_at(key)); }
 
 /// The unloaded regions are the ones with a source and no resident. A resident read from a file keeps its source.
-std::optional<block_key> source_mismatch(const version& snapshot, const admission& state) {
+std::optional<block_key> source_mismatch(const version& snapshot) {
     std::optional<block_key> first;
     for (const auto& source : blocks_of(snapshot, source_kind))
-        if (const auto held = membership_of(state, region_at(source.key));
+        if (const auto held = state_of(snapshot, region_at(source.key));
             held != KHAOZ_TILES_UNLOADED && held != KHAOZ_TILES_RESIDENT) {
             first = source.key;
             break;
         }
-    for (const auto& [key, fields] : state.regions) {
-        const auto source = tile_key(source_kind, region_at(key));
+    for (const auto entry : known_regions(snapshot)) {
+        const auto source = tile_key(source_kind, entry.coord());
         // Another key would come out of order here. It has a refusal of its own.
-        if (is_plain(key) && fields.membership == KHAOZ_TILES_UNLOADED && !snapshot.find(source))
+        if (is_plain(entry.key) && !snapshot.find(source))
             return first ? std::min(*first, source) : source;
     }
     return first;
@@ -168,15 +163,15 @@ bool repeats_a_region(const version& snapshot) {
     return false;
 }
 
-std::optional<block_key> find_mismatch(const version& snapshot, const admission& state) {
+std::optional<block_key> find_mismatch(const version& snapshot) {
     for (const auto& body : blocks_of(snapshot, region_kind))
-        if (membership_of(state, region_at(body.key)) != KHAOZ_TILES_RESIDENT || !is_at_home(body))
+        if (state_of(snapshot, region_at(body.key)) != KHAOZ_TILES_RESIDENT || !is_at_home(body))
             return body.key;
     if (repeats_a_region(snapshot))
         return tile_key(order_kind);
-    if (const auto source = source_mismatch(snapshot, state))
+    if (const auto source = source_mismatch(snapshot))
         return source;
-    if (!std::ranges::all_of(state.regions, is_plain, [](const auto& entry) { return entry.first; }))
+    if (!std::ranges::all_of(regions_of(snapshot), is_plain, &region_record::key))
         return tile_key(admission_kind);
     constexpr auto strays = tile_key(strays_kind);
     const bool stored = std::ranges::any_of(blocks_of(snapshot, region_kind), is_astray);
@@ -274,7 +269,7 @@ std::optional<block_key> first_mismatch(const version& snapshot) {
     const auto* state = admission_of(snapshot);
     if (!state)
         return tile_key(admission_kind);
-    const auto mismatch = find_mismatch(snapshot, *state);
+    const auto mismatch = find_mismatch(snapshot);
     if (!mismatch)
         snapshot.remember(version_fact::consistent);
     return mismatch;

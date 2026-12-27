@@ -194,7 +194,7 @@ std::string region_text(const region_block& body) {
 }
 
 const region_block& checked_region(const version& snapshot, region_coord key, refusal_detail& error) {
-    static_cast<void>(require_covered(snapshot, KHAOZ_TILES_REGION, error, key));
+    require_covered(snapshot, KHAOZ_TILES_REGION, error, key);
     const auto* geometry = tile_part<manifest>(snapshot, geometry_kind);
     if (!geometry) {
         error.admission_reason = KHAOZ_TILES_INCOMPLETE_SCOPE;

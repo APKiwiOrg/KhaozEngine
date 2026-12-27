@@ -1,9 +1,12 @@
 #pragma once
 
+#include "../common/sha256.hpp"
 #include "../store/version.hpp"
 #include "region.hpp"
 
 #include <array>
+#include <iterator>
+#include <map>
 #include <string_view>
 
 namespace khaoz::worlddata::tiles {
@@ -61,6 +64,54 @@ template <class T> struct tile_block final : block {
 };
 using admission_block = tile_block<admission>;
 
+struct world_scope {
+    bool all_residents = false, header = false, clearance = false, foliage = false;
+};
+
+struct region_record {
+    block_key key;
+    std::uint32_t membership;
+    const coverage* fields;
+
+    [[nodiscard]] region_coord coord() const noexcept { return {key.x, key.z}; }
+};
+
+class region_range {
+  public:
+    class iterator {
+      public:
+        using value_type = region_record;
+        using difference_type = std::ptrdiff_t;
+
+        iterator() = default;
+        [[nodiscard]] region_record operator*() const noexcept;
+        iterator& operator++() noexcept;
+        void operator++(int) noexcept { ++*this; }
+        [[nodiscard]] bool operator==(std::default_sentinel_t) const noexcept;
+
+      private:
+        friend class region_range;
+        using map_iterator = std::map<block_key, coverage>::const_iterator;
+
+        iterator(const admission* state, std::optional<std::uint32_t> selected) noexcept;
+        void seek() noexcept;
+
+        map_iterator at_{}, end_{};
+        std::optional<std::uint32_t> selected_;
+        bool legacy_ = false;
+    };
+
+    [[nodiscard]] iterator begin() const noexcept { return iterator(state_, selected_); }
+    [[nodiscard]] std::default_sentinel_t end() const noexcept { return {}; }
+
+    region_range(const admission* state, std::optional<std::uint32_t> selected) noexcept
+        : state_(state), selected_(selected) {}
+
+  private:
+    const admission* state_;
+    std::optional<std::uint32_t> selected_;
+};
+
 template <class T> [[nodiscard]] const T* tile_part(const version& snapshot, tile_kind kind, region_coord coord = {}) {
     const auto* stored = dynamic_cast<const tile_block<T>*>(snapshot.find(tile_key(kind, coord)));
     return stored ? &stored->value : nullptr;
@@ -76,6 +127,15 @@ struct admission_result {
 
 [[nodiscard]] const admission* admission_of(const version& snapshot);
 [[nodiscard]] const region_block* find_region(const version& snapshot, region_coord coord);
+[[nodiscard]] world_scope scope_of(const version& snapshot);
+[[nodiscard]] std::uint64_t binding_of(const version& snapshot);
+[[nodiscard]] std::optional<region_record> inspect_region(const version& snapshot, region_coord coord);
+[[nodiscard]] std::uint32_t state_of(const version& snapshot, region_coord coord);
+[[nodiscard]] region_range regions_of(const version& snapshot);
+[[nodiscard]] region_range loaded_regions(const version& snapshot);
+[[nodiscard]] region_range known_regions(const version& snapshot);
+[[nodiscard]] bool has_region_digest(const version& snapshot, region_coord coord);
+[[nodiscard]] digest256 region_digest(const version& snapshot, region_coord coord);
 [[nodiscard]] admission_result admit(const version& snapshot, const requirement& req);
 
 } // namespace khaoz::worlddata::tiles

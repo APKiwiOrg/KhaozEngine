@@ -1,8 +1,10 @@
 #include "admission.hpp"
 
 #include "catalog.hpp"
+#include "region_source.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace khaoz::worlddata::tiles {
 namespace {
@@ -44,6 +46,74 @@ const region_block* find_region(const version& snapshot, region_coord coord) {
     return dynamic_cast<const region_block*>(snapshot.find(tile_key(region_kind, coord)));
 }
 
+region_range::iterator::iterator(const admission* state, std::optional<std::uint32_t> selected) noexcept
+    : selected_(selected), legacy_(state != nullptr) {
+    if (state) {
+        at_ = state->regions.begin();
+        end_ = state->regions.end();
+        seek();
+    }
+}
+
+void region_range::iterator::seek() noexcept {
+    while (at_ != end_ && selected_ && at_->second.membership != *selected_)
+        ++at_;
+}
+
+region_record region_range::iterator::operator*() const noexcept {
+    return {at_->first, at_->second.membership, &at_->second};
+}
+
+region_range::iterator& region_range::iterator::operator++() noexcept {
+    ++at_;
+    seek();
+    return *this;
+}
+
+bool region_range::iterator::operator==(std::default_sentinel_t) const noexcept { return !legacy_ || at_ == end_; }
+
+region_range regions_of(const version& snapshot) { return {admission_of(snapshot), std::nullopt}; }
+region_range loaded_regions(const version& snapshot) { return {admission_of(snapshot), KHAOZ_TILES_RESIDENT}; }
+region_range known_regions(const version& snapshot) { return {admission_of(snapshot), KHAOZ_TILES_UNLOADED}; }
+
+world_scope scope_of(const version& snapshot) {
+    const auto* state = admission_of(snapshot);
+    return state ? world_scope{state->all_residents, state->header, state->clearance, state->foliage} : world_scope{};
+}
+
+std::uint64_t binding_of(const version& snapshot) {
+    const auto* state = admission_of(snapshot);
+    return state ? state->binding : 0;
+}
+
+std::optional<region_record> inspect_region(const version& snapshot, region_coord coord) {
+    const auto* state = admission_of(snapshot);
+    if (!state)
+        return std::nullopt;
+    const auto found = state->regions.find(tile_key(region_kind, coord));
+    if (found == state->regions.end())
+        return std::nullopt;
+    return region_record{found->first, found->second.membership, &found->second};
+}
+
+std::uint32_t state_of(const version& snapshot, region_coord coord) {
+    const auto found = inspect_region(snapshot, coord);
+    return found ? found->membership : std::uint32_t{KHAOZ_TILES_ABSENT};
+}
+
+bool has_region_digest(const version& snapshot, region_coord coord) {
+    const auto* body = find_region(snapshot, coord);
+    const auto* stored = tile_part<canonical_content>(snapshot, canonical_kind, coord);
+    return body && stored && stored->revision == body->generation();
+}
+
+digest256 region_digest(const version& snapshot, region_coord coord) {
+    const auto* stored = tile_part<canonical_content>(snapshot, canonical_kind, coord);
+    if (!stored)
+        throw std::logic_error("A resident region has no canonical digest");
+    return stored->digest;
+}
+
 const catalog_block* catalog(const version& snapshot) {
     const auto* state = admission_of(snapshot);
     if (!state || state->selection != KHAOZ_TILES_COMPLETE || !state->catalog)
@@ -65,7 +135,7 @@ admission_result admit(const version& snapshot, const requirement& req) {
     case KHAOZ_TILES_CATALOG:
         if (!state->catalog || state->selection != KHAOZ_TILES_COMPLETE)
             return deny(KHAOZ_TILES_CATALOG_UNAVAILABLE);
-        return state->binding == req.context.expected_binding ? ok : deny(KHAOZ_TILES_WRONG_BINDING);
+        return binding_of(snapshot) == req.context.expected_binding ? ok : deny(KHAOZ_TILES_WRONG_BINDING);
     case KHAOZ_TILES_WORLD_IDENTITY:
         if (!state->all_residents || !state->header || !state->clearance || !state->foliage)
             return deny(KHAOZ_TILES_INCOMPLETE_SCOPE);

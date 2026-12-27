@@ -23,8 +23,8 @@ struct write_refused final : std::exception {};
 void name_region(refusal_detail& error, region_coord region);
 
 /// The admission of a version that covers what the operation needs, or a refusal that names what is missing.
-[[nodiscard]] const admission& require_covered(const version& snapshot, khaoz_tiles_operation operation,
-                                               refusal_detail& error, region_coord key = {});
+void require_covered(const version& snapshot, khaoz_tiles_operation operation, refusal_detail& error,
+                     region_coord key = {});
 
 /// A text in the spelling of a file, where half a surrogate pair is U+FFFD.
 [[nodiscard]] std::string spelled_text(const text_ref& text);

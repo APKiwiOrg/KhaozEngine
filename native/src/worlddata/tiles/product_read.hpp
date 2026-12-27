@@ -69,7 +69,6 @@ class region_memo {
 /// Borrows one admitted version, which must outlive the view. A view belongs to one call on one thread.
 struct product_view {
     const version* snapshot;
-    const admission* state;
     tile_geometry geometry;
     std::span<const region_coord> order;
     /// Null unless the need includes it.

@@ -175,7 +175,7 @@ khaoz_status copy_manifest(const version& snapshot, const khaoz_tiles_manifest_b
     const auto* state = inspect(snapshot, KHAOZ_TILES_MANIFEST, {}, error);
     if (!state)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (!state->all_residents)
+    if (!scope_of(snapshot).all_residents)
         return denied(error, KHAOZ_TILES_INCOMPLETE_SCOPE);
     const auto* header = tile_part<manifest>(snapshot, manifest_kind);
     const auto* geometry = tile_part<manifest>(snapshot, geometry_kind);
@@ -196,10 +196,10 @@ khaoz_status copy_manifest(const version& snapshot, const khaoz_tiles_manifest_b
     std::string flags;
     for (const auto& row : required_row(m.regions)) {
         const auto& item = required_row(row);
-        const auto pos = state->regions.find(tile_key(region_kind, {item.rx, item.rz}));
-        if (pos == state->regions.end() || pos->second.membership == KHAOZ_TILES_UNKNOWN)
+        const auto pos = inspect_region(snapshot, {item.rx, item.rz});
+        if (!pos || pos->membership == KHAOZ_TILES_UNKNOWN)
             return denied(error, KHAOZ_TILES_INCOMPLETE_SCOPE);
-        flags.push_back(static_cast<char>(pos->second.membership == KHAOZ_TILES_RESIDENT));
+        flags.push_back(static_cast<char>(pos->membership == KHAOZ_TILES_RESIDENT));
     }
     const auto rows = encode_manifest_rows(m);
     counts.lineage = state->lineage;
@@ -215,9 +215,10 @@ khaoz_status copy_region(const version& snapshot, region_coord key, const khaoz_
     const auto* body = find_region(snapshot, key);
     if (!body)
         return KHAOZ_ERROR_INTERNAL;
-    const auto& fields = state->regions.at(tile_key(region_kind, key));
+    const auto resident = inspect_region(snapshot, key);
+    const auto* fields = resident ? resident->fields : nullptr;
     std::string hash;
-    if (fields.verified_original) {
+    if (fields && fields->verified_original) {
         const auto* source = tile_part<source_hash>(snapshot, source_kind, key);
         if (!source || !source->verified_original || !source->text)
             return KHAOZ_ERROR_INTERNAL;
@@ -227,8 +228,8 @@ khaoz_status copy_region(const version& snapshot, region_coord key, const khaoz_
     counts.lineage = state->lineage;
     counts.revision = body->generation();
     counts.key = {key.rx, key.rz};
-    counts.canonical_valid = static_cast<uint32_t>(fields.canonical);
-    counts.verified_original = static_cast<uint32_t>(fields.verified_original);
+    counts.canonical_valid = static_cast<uint32_t>(!fields || fields->canonical);
+    counts.verified_original = static_cast<uint32_t>(fields && fields->verified_original);
     return send({buffers.rows, buffers.row_capacity, counts.rows_written, counts.rows_required, rows},
                 {buffers.hash, buffers.hash_capacity, counts.hash_written, counts.hash_required, hash});
 }

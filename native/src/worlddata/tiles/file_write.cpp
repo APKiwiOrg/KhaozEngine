@@ -35,8 +35,8 @@ void name_region(refusal_detail& error, region_coord region) {
     error.rz = region.rz;
 }
 
-const admission& require_covered(const version& snapshot, khaoz_tiles_operation operation, refusal_detail& error,
-                                 region_coord key) {
+void require_covered(const version& snapshot, khaoz_tiles_operation operation, refusal_detail& error,
+                     region_coord key) {
     const auto* state = admission_of(snapshot);
     requirement request{};
     request.context.expected_lineage = state ? state->lineage : 0;
@@ -45,7 +45,7 @@ const admission& require_covered(const version& snapshot, khaoz_tiles_operation 
     request.rz = key.rz;
     const auto result = admit(snapshot, request);
     if (!result.reason)
-        return *state;
+        return;
     error.admission_reason = result.reason;
     if (!result.field.empty()) {
         error.field.emplace(result.field);

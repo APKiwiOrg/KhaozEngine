@@ -185,7 +185,7 @@ internal static class MapRootReference
     }
 
     // MapDocumentHash.OfManifest with the kept options.
-    internal static string ManifestDigest(MapDocument doc) => MapCanonical.HashHex(w =>
+    static string ManifestDigest(MapDocument doc) => MapCanonical.HashHex(w =>
     {
         w.WriteStartObject();
         w.WriteNumber("formatVersion", doc.FormatVersion);
@@ -196,7 +196,7 @@ internal static class MapRootReference
     });
 
     // MapSurfaceSemantics.RootDigest and MapSurfaceRootProjection.Digest with the kept options.
-    internal static string NativeDigest(MapDocument document)
+    static string NativeDigest(MapDocument document)
     {
         MapDocument root = MapTiledFile.GlobalsOnly(document);
         root.Surfaces = new MapSurfaceSet();

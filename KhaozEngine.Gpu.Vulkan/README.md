@@ -139,9 +139,9 @@ The M4 lease publishes a new sequence on restore, expose and pixel size changes,
 An `AppWindow` on the SDL host passes its platform window token, and the C++ backend leases that window through
 the platform registry instead of borrowing its handles. A resize or a restore from minimized takes one presentation
 generation, and so does each pump that delivers an expose. An idle window takes none. The platform refuses to
-destroy a leased window, so `SDL_Quit` cannot run before the last lease returns. If GPU close is
-inconclusive, `AppWindow.Dispose` keeps the window and GPU context alive and propagates the Vulkan
-close result. On a driver without KHR or EXT swapchain maintenance the C++ backend opens on the
+destroy a leased window, so `SDL_Quit` cannot run before the last lease returns. If GPU close stays
+inconclusive for the time `AppWindow.Dispose` repeats it, the window and GPU context stay alive and the Vulkan
+close result propagates. On a driver without KHR or EXT swapchain maintenance the C++ backend opens on the
 [present queue idle fallback](../native/README.md#gpu-domain) and logs the managed provider's warning. See [retrying window disposal](../KhaozEngine.Windowing/README.md#retrying-window-disposal).
 
 ## The spec

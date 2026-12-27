@@ -2043,6 +2043,7 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaCloseRetiresTheLeaseWithNoHostCall",
     "gpu.Metal.MetalCocoaCloseRetainsTheDeviceWhileTheUnpresentedWriterIsInFlight",
     "gpu.Metal.MetalCocoaCloseRetiresTheMatchingDrawableAcrossResize",
+    "gpu.Metal.MetalLayerPresentsGoOnWhileTheSystemKeepsTheirDrawables",
     "gpu.Metal.MetalCocoaPresentCompletesBeforeTheNextFrameWriter",
     "gpu.Metal.MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer",
     "gpu.Metal.MetalCocoaCloseRefusesFromANotificationGetter",

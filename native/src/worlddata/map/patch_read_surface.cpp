@@ -93,9 +93,9 @@ void unpack(patch_storage& storage, byte_span heights, byte_span cells, byte_spa
     auto* allocator = &storage.area;
     auto* bytes = static_cast<std::byte*>(
         allocator->allocate(presence.size() + cells.size() + heights.size(), alignof(std::uint64_t)));
-    auto* words = reinterpret_cast<std::uint64_t*>(bytes);
-    auto* terrain = reinterpret_cast<surface_cell*>(bytes + presence.size());
-    auto* corners = reinterpret_cast<std::int32_t*>(bytes + presence.size() + cells.size());
+    auto* words = static_cast<std::uint64_t*>(static_cast<void*>(bytes));
+    auto* terrain = static_cast<surface_cell*>(static_cast<void*>(bytes + presence.size()));
+    auto* corners = static_cast<std::int32_t*>(static_cast<void*>(bytes + presence.size() + cells.size()));
     const auto word_count = presence.size() / 8;
     const auto cell_count = cells.size() / 8;
     const auto corner_count = heights.size() / 4;

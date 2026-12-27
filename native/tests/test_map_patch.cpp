@@ -127,4 +127,30 @@ TEST_SUITE("map_patch") {
         CHECK(std::get<patch_error>(exhausted).first.reason == refusal_reason::out_of_memory);
         CHECK(memory.outstanding == 0);
     }
+    TEST_CASE("a patch with many records shares text and stays within the arena budget") {
+        constexpr std::size_t count = 2048;
+        std::string records = R"("records":[)";
+        for (std::size_t i = 0; i < count; ++i) {
+            if (i != 0)
+                records += ',';
+            records.append(R"({"type":"opening","id":"r)")
+                .append(std::to_string(i))
+                .append(R"(","patch":{"surfaceId":"ground","slotX":"0","slotZ":"0"},"slotCells":[0]})");
+        }
+        records += ']';
+        const auto bytes = replace(sample, R"("records":[])", records);
+        counted_storage memory;
+        memory.budget = 16 * bytes.size();
+        {
+            const auto result = decode_surface_patch(bytes, key, memory);
+            const auto* patch = std::get_if<surface_patch>(&result);
+            REQUIRE(patch != nullptr);
+            REQUIRE(patch->data().records.size() == count);
+            const auto* shared = patch->data().key.surface_id.data();
+            for (const auto& record : patch->data().records)
+                CHECK(std::get<horizontal_opening>(record.value).patch.surface_id.data() == shared);
+            CHECK(memory.peak <= memory.budget);
+        }
+        CHECK(memory.outstanding == 0);
+    }
 }

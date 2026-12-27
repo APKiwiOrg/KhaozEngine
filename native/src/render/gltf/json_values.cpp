@@ -7,7 +7,6 @@ namespace khaoz::render::gltf {
 namespace {
 
 using khaoz::worlddata::json::number_status;
-using khaoz::worlddata::json::value_kind;
 
 void require_kind(json_node value, value_kind kind, subject at) {
     if (value.kind() != kind)
@@ -26,11 +25,11 @@ std::optional<json_node> member(json_node object, std::string_view name) {
     return found;
 }
 
-json_node required_member(json_node object, std::string_view name, subject at) {
+json_node required_member(json_node object, std::string_view name, value_kind expected, subject at) {
     const std::optional<json_node> found = member(object, name);
     if (!found)
         refuse(refusal_reason::json_wrong_type, at, static_cast<std::uint64_t>(value_kind::missing),
-               static_cast<std::uint64_t>(value_kind::object));
+               static_cast<std::uint64_t>(expected));
     return *found;
 }
 
@@ -92,8 +91,10 @@ float number_reader::to_float(json_node value, subject at) const {
     return result;
 }
 
-float number_reader::to_narrowed(json_node value, subject at) const {
-    const auto result = static_cast<float>(to_double(value, at));
+float number_reader::to_narrowed(json_node value, subject at) const { return narrow(to_double(value, at), at); }
+
+float number_reader::narrow(double value, subject at) {
+    const auto result = static_cast<float>(value);
     if (!std::isfinite(result))
         refuse(refusal_reason::json_number_not_finite, at);
     return result;

@@ -64,9 +64,16 @@ checked_content check_content(const document_tables& tables, std::span<const byt
     check_meshes(tables, content, scans);
     check_samplers(tables.animation_samplers, content.accessors, content.views);
     content.images.reserve(tables.images.size());
-    for (const image_row& image : tables.images) {
-        content.images.push_back(image.view ? sniff_image(content.views[image.view->get()].bytes.bytes())
-                                            : image_kind::unreadable);
+    for (std::uint32_t index = 0; index < tables.images.size(); ++index) {
+        const image_row& image = tables.images[index];
+        if (!image.view) {
+            content.images.push_back(image_kind::unreadable);
+            continue;
+        }
+        const checked_view& view = content.views[image.view->get()];
+        if (view.target != view_target::none)
+            refuse(refusal_reason::image_view_target, {gltf_table::images, index});
+        content.images.push_back(sniff_image(view.bytes.bytes()));
     }
     return content;
 }

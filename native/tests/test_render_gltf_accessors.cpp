@@ -45,7 +45,7 @@ constexpr std::uint64_t most = std::numeric_limits<std::uint64_t>::max();
 constexpr gltf_table views = gltf_table::buffer_views;
 constexpr gltf_table accessors = gltf_table::accessors;
 
-constexpr std::array<rule, 23> range_rules{{
+constexpr std::array<rule, 24> range_rules{{
     {"an empty view", [](one_accessor& d) { d.bytes_view().length = 0; }, refusal_reason::view_empty, views, 0, 0},
     {"a view past its buffer", [](one_accessor& d) { d.bytes_view().offset = 4; }, refusal_reason::view_past_buffer,
      views, 68, 64},
@@ -82,6 +82,12 @@ constexpr std::array<rule, 23> range_rules{{
      refusal_reason::accessor_offset_without_view, accessors, 0, 0},
     {"bounds of another size", [](one_accessor& d) { d.accessor().min = {0, 0}; }, refusal_reason::accessor_bounds_size,
      accessors, 2, 3},
+    {"a maximum of another size than the minimum",
+     [](one_accessor& d) {
+         d.accessor().min = {0, 0, 0};
+         d.accessor().max = {0, 0};
+     },
+     refusal_reason::accessor_bounds_size, accessors, 2, 3},
     {"a stride below the element", [](one_accessor& d) { d.bytes_view().stride = 8; },
      refusal_reason::accessor_stride_below_element, accessors, 8, 12},
     {"floats in an index view", [](one_accessor& d) { d.bytes_view().target = view_target::indices; },
@@ -226,6 +232,25 @@ TEST_SUITE("RenderGltfAccessors") {
         document.add(row);
         CHECK(document.refused() == refusal{refusal_reason::decoded_bytes_over_budget, accessors, 4,
                                             1280 * limits::mebibyte, 1024 * limits::mebibyte});
+
+        // A sparse accessor counts four more bytes for each element, for the table of its replacements.
+        built_document sparse;
+        accessor_row replaced;
+        replaced.component = component_type::u32;
+        replaced.count = limits::accessor_elements.most;
+        replaced.sparse = sparse_row{1,
+                                     sparse.values(std::vector<std::uint16_t>{0}),
+                                     0,
+                                     component_type::u16,
+                                     sparse.values(std::vector<std::uint32_t>{0}),
+                                     0};
+        for (int index = 0; index < 9; ++index)
+            sparse.add(replaced);
+        const std::array<byte_view, 1> buffers{byte_view{sparse.bytes, {gltf_table::buffers, 0}}};
+        const std::vector<checked_view> checked = check_views(sparse.tables.views, buffers);
+        CHECK(refusal_of([&] { static_cast<void>(check_accessors(sparse.tables.accessors, checked)); }) ==
+              refusal{refusal_reason::decoded_bytes_over_budget, accessors, 8, 1152 * limits::mebibyte,
+                      1024 * limits::mebibyte});
     }
 
     TEST_CASE("MinAndMaxHoldEveryElementAsStoredAndOnlyTheBaseOfASparseAccessor") {
@@ -252,6 +277,17 @@ TEST_SUITE("RenderGltfAccessors") {
                                 0};
         document.tables.accessors[raw.get()].sparse = sparse;
         bounds(0, 200);
+        CHECK_FALSE(document.refused());
+
+        // Signed scalars below zero are compared as they are stored.
+        const accessor_index narrow =
+            document.of(component_type::i8, element_type::scalar, std::vector<std::int8_t>{-1, 0, 0, 0});
+        const accessor_index wide =
+            document.of(component_type::i16, element_type::scalar, std::vector<std::int16_t>{-1, 0});
+        for (const accessor_index negative : {narrow, wide}) {
+            document.tables.accessors[negative.get()].min = {-1};
+            document.tables.accessors[negative.get()].max = {0};
+        }
         CHECK_FALSE(document.refused());
     }
 

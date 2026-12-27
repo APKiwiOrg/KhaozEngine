@@ -251,7 +251,17 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfContainer 6 --test-suite=RenderGltfContainer)
     khaoz_add_doctest(render.Cpu.GltfContent 9 --test-suite=RenderGltfContent)
     khaoz_add_doctest(render.Cpu.GltfDamage 3 --test-suite=RenderGltfDamage)
-    khaoz_add_doctest(render.Cpu.GltfDocument 6 --test-suite=RenderGltfDocument)
+    khaoz_add_doctest(render.Cpu.GltfDocument 7 --test-suite=RenderGltfDocument)
+
+    # Its own program, because it replaces operator new to make allocations fail.
+    add_executable(khaoz_render_gltf_memory_tests
+        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_memory.cpp")
+    set_target_properties(khaoz_render_gltf_memory_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_include_directories(khaoz_render_gltf_memory_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_render_gltf_memory_tests PRIVATE
+        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
+    khaoz_add_doctest(render.Cpu.GltfMemory 1 TARGET khaoz_render_gltf_memory_tests --test-suite=RenderGltfMemory)
 
     foreach(fixture README.md built.txt repository-models.txt textures/white-pixel.png models/cubic.glb
                     models/external-image.glb models/indices-u32.glb models/normalised.glb models/numbers.glb

@@ -117,7 +117,14 @@ enum class refusal_reason : std::uint8_t {
     external_without_files,
     external_path_rooted,
     external_path_character,
-    external_path_names_no_file
+    external_path_names_no_file,
+    external_files_too_large,
+    external_path_device_name,
+    external_path_part_ending,
+    material_value_out_of_range,
+    image_view_target,
+    primitive_attributes_empty,
+    morph_target_empty
 };
 
 enum class gltf_table : std::uint8_t {
@@ -136,10 +143,15 @@ enum class gltf_table : std::uint8_t {
     skins,
     animations,
     scenes,
-    cameras
+    cameras,
+    animation_samplers // of all animations, counted through
 };
 
-// What a refusal is about. The index counts inside the table, and the primitives of all meshes are one table.
+// What found is for a material value out of its range.
+enum class material_value : std::uint8_t { base_red, base_green, base_blue, base_alpha, metallic, emissive_strength };
+
+// What a refusal is about. The index counts inside the table. The primitives of all meshes are one table, and so are
+// the samplers of all animations.
 struct subject {
     gltf_table table = gltf_table::file;
     std::uint32_t index = 0;

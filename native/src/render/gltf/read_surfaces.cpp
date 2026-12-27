@@ -89,6 +89,12 @@ std::optional<texture_index> texture_of(json_node material, std::string_view nam
     return index_or_first<texture_index>(*info, "index", context.sizes.textures, at);
 }
 
+// The ranges the loader of today holds the factors of the tables to, both ends included.
+void require_range(bool inside, material_value which, subject at) {
+    if (!inside)
+        refuse(refusal_reason::material_value_out_of_range, at, static_cast<std::uint64_t>(which));
+}
+
 float narrowed_or(json_node object, std::string_view name, float fallback, const read_context& context, subject at) {
     const auto value = member(object, name);
     return value ? context.numbers.to_narrowed(*value, at) : fallback;
@@ -97,9 +103,19 @@ float narrowed_or(json_node object, std::string_view name, float fallback, const
 void read_metallic_roughness(json_node pbr, material_row& row, const read_context& context, subject at) {
     require_object(pbr, at);
     row.metallic_roughness = true;
-    if (const auto factor = member(pbr, "baseColorFactor"))
+    if (const auto factor = member(pbr, "baseColorFactor")) {
         context.numbers.to_floats(*factor, row.base_color_factor, at);
-    row.metallic_factor = narrowed_or(pbr, "metallicFactor", 1, context, at);
+        for (std::size_t index = 0; index < row.base_color_factor.size(); ++index) {
+            const float value = row.base_color_factor[index];
+            require_range(value >= 0 && value <= 1, static_cast<material_value>(index), at);
+        }
+    }
+    if (const auto factor = member(pbr, "metallicFactor")) {
+        // The double of the text is held to the range, not the float it narrows to.
+        const double value = context.numbers.to_double(*factor, at);
+        require_range(value >= 0 && value <= 1, material_value::metallic, at);
+        row.metallic_factor = number_reader::narrow(value, at);
+    }
     row.roughness_factor = narrowed_or(pbr, "roughnessFactor", 1, context, at);
     row.base_color_texture = texture_of(pbr, "baseColorTexture", context, at);
     row.metallic_roughness_texture = texture_of(pbr, "metallicRoughnessTexture", context, at);
@@ -140,7 +156,12 @@ material_row read_material(json_node entry, const read_context& context, subject
         row.extended = extensions->size() != 0;
         if (const auto strength = member(*extensions, "KHR_materials_emissive_strength")) {
             require_object(*strength, at);
-            row.emissive_strength = narrowed_or(*strength, "emissiveStrength", 1, context, at);
+            row.emissive_strength = 1;
+            if (const auto factor = member(*strength, "emissiveStrength")) {
+                const double value = context.numbers.to_double(*factor, at);
+                require_range(value >= 0, material_value::emissive_strength, at);
+                row.emissive_strength = number_reader::narrow(value, at);
+            }
         }
     }
     return row;

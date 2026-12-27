@@ -23,8 +23,9 @@ struct relative_path {
     std::uint32_t levels_up = 0; // how far above the folder of the model it starts
 };
 
-// A path beside the model, percent decoded once. Refuses a rooted one, and one that holds a colon, a backslash or a
-// control character, which covers drives, schemes, streams and devices on Windows too.
+// A path beside the model, percent decoded once. Refuses a rooted one and one that holds a colon, a backslash or a
+// control character, which covers drives, schemes and streams. On every platform alike it also refuses a part that is
+// a Windows device name or ends in a dot or a space.
 [[nodiscard]] relative_path path_of_uri(std::string_view uri, subject at);
 
 } // namespace khaoz::render::gltf

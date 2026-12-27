@@ -88,10 +88,11 @@ channel_row read_channel(json_node entry, std::uint32_t samplers, const read_con
     row.sampler = sampler ? to_u32(*sampler, at) : 0;
     if (row.sampler >= samplers)
         refuse(refusal_reason::index_out_of_range, at, row.sampler, samplers);
-    const json_node target = required_member(entry, "target", at);
+    const json_node target = required_member(entry, "target", value_kind::object, at);
     require_object(target, at);
     row.node = optional_index<node_index>(target, "node", context.sizes.nodes, at);
-    row.property = static_cast<animated_property>(name_of(required_member(target, "path", at), paths, at));
+    row.property =
+        static_cast<animated_property>(name_of(required_member(target, "path", value_kind::string, at), paths, at));
     return row;
 }
 

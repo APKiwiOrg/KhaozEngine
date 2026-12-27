@@ -84,15 +84,15 @@ buffer_view_row read_view(json_node entry, const read_context& context, subject 
 
 sparse_row read_sparse(json_node entry, const read_context& context, subject at) {
     require_object(entry, at);
-    const json_node keys = required_member(entry, "indices", at);
-    const json_node values = required_member(entry, "values", at);
+    const json_node keys = required_member(entry, "indices", value_kind::object, at);
+    const json_node values = required_member(entry, "values", value_kind::object, at);
     require_object(keys, at);
     require_object(values, at);
     const std::size_t views = context.sizes.views;
     return {u32_or(entry, "count", 0, at),
             index_or_first<view_index>(keys, "bufferView", views, at),
             u32_or(keys, "byteOffset", 0, at),
-            component_of(required_member(keys, "componentType", at), at),
+            component_of(required_member(keys, "componentType", value_kind::number, at), at),
             index_or_first<view_index>(values, "bufferView", views, at),
             u32_or(values, "byteOffset", 0, at)};
 }
@@ -113,8 +113,8 @@ accessor_row read_accessor(json_node entry, const read_context& context, subject
     row.view = optional_index<view_index>(entry, "bufferView", context.sizes.views, at);
     if (const auto offset = member(entry, "byteOffset"))
         row.offset = to_u32(*offset, at);
-    row.component = component_of(required_member(entry, "componentType", at), at);
-    row.element = element_of(required_member(entry, "type", at), at);
+    row.component = component_of(required_member(entry, "componentType", value_kind::number, at), at);
+    row.element = element_of(required_member(entry, "type", value_kind::string, at), at);
     if (const auto normalized = member(entry, "normalized"))
         row.normalized = to_bool(*normalized, at);
     row.count = u32_or(entry, "count", 0, at);
@@ -128,19 +128,24 @@ accessor_row read_accessor(json_node entry, const read_context& context, subject
 primitive_row read_primitive(json_node entry, const read_context& context, subject at) {
     primitive_row row;
     const std::size_t accessors = context.sizes.accessors;
-    if (const auto attributes = member(entry, "attributes")) {
+    // The loader of today refuses a primitive or a morph target that names no attribute.
+    const std::optional<json_node> attributes = member(entry, "attributes");
+    if (attributes)
         require_object(*attributes, at);
-        require_within(limits::attributes, attributes->size(), at);
-        attributes->for_each_member([&](std::string_view name, json_node value) {
-            row.attributes.push_back({semantic_of(name), to_index<accessor_index>(value, accessors, at)});
-        });
-    }
+    if (!attributes || attributes->size() == 0)
+        refuse(refusal_reason::primitive_attributes_empty, at);
+    require_within(limits::attributes, attributes->size(), at);
+    attributes->for_each_member([&](std::string_view name, json_node value) {
+        row.attributes.push_back({semantic_of(name), to_index<accessor_index>(value, accessors, at)});
+    });
     row.indices = optional_index<accessor_index>(entry, "indices", accessors, at);
     row.material = optional_index<material_index>(entry, "material", context.sizes.materials, at);
     row.mode = u32_or(entry, "mode", 4, at);
     if (const auto targets = member(entry, "targets")) {
-        for_each_entry(*targets, at, [&](std::uint32_t, json_node target) {
+        for_each_entry(*targets, at, [&](std::uint32_t position, json_node target) {
             require_object(target, at);
+            if (target.size() == 0)
+                refuse(refusal_reason::morph_target_empty, at, position);
             target.for_each_member(
                 [&](std::string_view, json_node value) { (void)to_index<accessor_index>(value, accessors, at); });
             ++row.morph_targets;
@@ -152,16 +157,17 @@ primitive_row read_primitive(json_node entry, const read_context& context, subje
 mesh_row read_mesh(json_node entry, const read_context& context, subject at, std::uint32_t& primitives) {
     mesh_row row;
     row.name = label_of(entry, "name", at);
-    for_each_entry(required_member(entry, "primitives", at), at, [&](std::uint32_t, json_node primitive) {
-        const subject which{gltf_table::primitives, primitives};
-        require_within(limits::primitives, std::uint64_t{primitives} + 1, which);
-        require_object(primitive, which);
-        row.primitives.push_back(read_primitive(primitive, context, which));
-        if (row.primitives.back().morph_targets != row.primitives.front().morph_targets)
-            refuse(refusal_reason::mesh_morph_targets_differ, which, row.primitives.back().morph_targets,
-                   row.primitives.front().morph_targets);
-        ++primitives;
-    });
+    for_each_entry(required_member(entry, "primitives", value_kind::array, at), at,
+                   [&](std::uint32_t, json_node primitive) {
+                       const subject which{gltf_table::primitives, primitives};
+                       require_within(limits::primitives, std::uint64_t{primitives} + 1, which);
+                       require_object(primitive, which);
+                       row.primitives.push_back(read_primitive(primitive, context, which));
+                       if (row.primitives.back().morph_targets != row.primitives.front().morph_targets)
+                           refuse(refusal_reason::mesh_morph_targets_differ, which, row.primitives.back().morph_targets,
+                                  row.primitives.front().morph_targets);
+                       ++primitives;
+                   });
     if (const auto weights = member(entry, "weights")) {
         for_each_entry(*weights, at, [&](std::uint32_t, json_node value) {
             row.weights.push_back(context.numbers.to_narrowed(value, at));
@@ -177,8 +183,13 @@ mesh_row read_mesh(json_node entry, const read_context& context, subject at, std
 
 void read_buffers_and_accessors(json_node root, read_context& context) {
     document_tables& tables = context.document.tables;
-    for_each_row(root, "buffers", gltf_table::buffers,
-                 [&](json_node entry, subject at) { tables.buffers.push_back(read_buffer(entry, context, at)); });
+    // What the file declares is bounded before anybody reads a file for it.
+    std::uint64_t declared = 0;
+    for_each_row(root, "buffers", gltf_table::buffers, [&](json_node entry, subject at) {
+        tables.buffers.push_back(read_buffer(entry, context, at));
+        declared += tables.buffers.back().length;
+        require_within(limits::buffer_bytes, declared, at);
+    });
     for_each_row(root, "bufferViews", gltf_table::buffer_views,
                  [&](json_node entry, subject at) { tables.views.push_back(read_view(entry, context, at)); });
     for_each_row(root, "accessors", gltf_table::accessors,

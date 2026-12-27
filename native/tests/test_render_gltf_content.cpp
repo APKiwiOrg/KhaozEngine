@@ -218,16 +218,16 @@ constexpr std::array<rule, 10> rig_rules{{
      {refusal_reason::inverse_bind_matrix, gltf_table::skins, 0, 1, 0}},
     {"vector keys of an animation",
      [](skinned_triangle& d) { d.tables.animation_samplers[0].input = d.moves; },
-     {refusal_reason::animation_input_format, gltf_table::animations, 0, 2, 0}},
+     {refusal_reason::animation_input_format, gltf_table::animation_samplers, 0, 2, 0}},
     {"strided keys of an animation",
      [](skinned_triangle& d) { d.view_of(d.times).stride = 4; },
-     {refusal_reason::animation_view, gltf_table::animations, 0, 7, 0}},
+     {refusal_reason::animation_view, gltf_table::animation_samplers, 0, 7, 0}},
     {"matrix values of an animation",
      [](skinned_triangle& d) { d.tables.animation_samplers[0].output = d.binds; },
-     {refusal_reason::animation_output_format, gltf_table::animations, 0, 6, 0}},
+     {refusal_reason::animation_output_format, gltf_table::animation_samplers, 0, 6, 0}},
     {"a cubic sampler with one value for each key",
      [](skinned_triangle& d) { d.tables.animation_samplers[0].mode = interpolation::cubic_spline; },
-     {refusal_reason::animation_output_count, gltf_table::animations, 0, 2, 6}},
+     {refusal_reason::animation_output_count, gltf_table::animation_samplers, 0, 2, 6}},
 }};
 
 } // namespace
@@ -289,6 +289,12 @@ TEST_SUITE("RenderGltfContent") {
         document.tables.nodes[3].skin.reset();
         document.put(document.joints, 9, std::uint8_t{200});
         CHECK_FALSE(document.refused());
+        // A joint past every index of the format is refused all the same.
+        std::vector<float> huge(12);
+        huge[9] = 1e30F;
+        document.primitive().attributes[3].accessor =
+            document.of(component_type::f32, element_type::vec4, huge, view_target::vertices);
+        CHECK(document.refused() == of_primitive(refusal_reason::joint_out_of_range, 4294967296, 2147483647));
     }
 
     TEST_CASE("QuantisationAllowsIntegerPositions") {
@@ -341,5 +347,11 @@ TEST_SUITE("RenderGltfContent") {
         const checked_content checked = document.check(work);
         CHECK(checked.images == std::vector<image_kind>{image_kind::png, image_kind::jpeg, image_kind::unreadable,
                                                         image_kind::unreadable, image_kind::unreadable});
+
+        // A view that is meant for the GPU holds no image.
+        for (const view_target target : {view_target::vertices, view_target::indices}) {
+            document.tables.views[present(document.tables.images[1].view).get()].target = target;
+            CHECK(document.refused() == refusal{refusal_reason::image_view_target, gltf_table::images, 1, 0, 0});
+        }
     }
 }

@@ -22,6 +22,8 @@ inline constexpr limit file_bytes{refusal_reason::file_too_large, 256 * mebibyte
 inline constexpr limit json_bytes{refusal_reason::json_too_large, 16 * mebibyte};
 // All buffers together, data URIs decoded, so that several external buffers cannot add up past it.
 inline constexpr limit buffer_bytes{refusal_reason::buffers_too_large, 512 * mebibyte};
+// Every external file of a model together, buffers and images, each distinct path once.
+inline constexpr limit external_bytes{refusal_reason::external_files_too_large, 512 * mebibyte};
 inline constexpr limit json_depth{refusal_reason::json_too_deep, 64};
 // Entries of any one table. The largest table today has 81.
 inline constexpr limit table_entries{refusal_reason::table_too_long, 65536};
@@ -30,8 +32,8 @@ inline constexpr limit attributes{refusal_reason::too_many_attributes, 64};
 inline constexpr limit node_depth{refusal_reason::node_too_deep, 256};
 // Also for an accessor without a view, where no byte stands behind the count.
 inline constexpr limit accessor_elements{refusal_reason::accessor_too_long, 16'777'216};
-// Counted as 32 bits for each component, because 67 million MAT4 would be 4.3 GB and many accessors may point at
-// the same few bytes.
+// Counted as 32 bits for each component, and four bytes more for each element of a sparse accessor, because 67 million
+// MAT4 would be 4.3 GB and many accessors may point at the same few bytes.
 inline constexpr limit decoded_bytes{refusal_reason::decoded_bytes_over_budget, 1024 * mebibyte};
 // Counted for each use, so that many users of one large accessor cannot multiply the work.
 inline constexpr limit visited_elements{refusal_reason::visits_over_budget, 268'435'456};

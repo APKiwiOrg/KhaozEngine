@@ -15,8 +15,6 @@
 namespace khaoz::render::gltf {
 namespace {
 
-using khaoz::worlddata::json::value_kind;
-
 constexpr subject json_root{gltf_table::json, 0};
 
 std::vector<std::string_view> names_of(json_node root, std::string_view name) {
@@ -33,9 +31,10 @@ std::vector<std::string_view> names_of(json_node root, std::string_view name) {
 
 // Digits and dots as System.Version reads them: two to four numbers, the first of them 2 or more.
 void check_asset(json_node root) {
-    const json_node asset = required_member(root, "asset", json_root);
+    const json_node asset = required_member(root, "asset", value_kind::object, json_root);
     require_object(asset, json_root);
-    const std::string_view version = to_text(required_member(asset, "version", json_root), json_root);
+    const std::string_view version =
+        to_text(required_member(asset, "version", value_kind::string, json_root), json_root);
     std::size_t parts = 1;
     std::size_t digits = 0;
     std::uint64_t major = 0;
@@ -96,10 +95,12 @@ void read_root(json_node root, const khaoz::fp::FpScope& fp, file_access access,
     std::sort(used.begin(), used.end());
     check_tree(root, used, work);
     check_asset(root);
+    std::uint32_t position = 0;
     for (const std::string_view required : names_of(root, "extensionsRequired")) {
         if (!known_extension(required))
-            refuse(refusal_reason::required_extension_unknown, json_root);
+            refuse(refusal_reason::required_extension_unknown, json_root, position);
         document.tables.quantized = document.tables.quantized || required == "KHR_mesh_quantization";
+        ++position;
     }
     read_context context{number_reader{fp}, sizes_of(root), access, document};
     read_buffers_and_accessors(root, context);
@@ -114,17 +115,23 @@ std::vector<byte_view> buffer_bytes(const opened_document& opened, std::span<con
     result.reserve(opened.tables.buffers.size());
     checked total{0};
     bool chunk_counted = false;
+    std::vector<bool> file_counted(files.size());
     for (std::uint32_t index = 0; index < opened.tables.buffers.size(); ++index) {
         const buffer_row& row = opened.tables.buffers[index];
         const subject at{gltf_table::buffers, index};
         byte_view content{row.source.data, at};
-        if (row.source.origin == byte_origin::external)
+        bool counted = false;
+        if (row.source.origin == byte_origin::external) {
             content = {files[row.source.request], at};
-        else if (row.source.origin == byte_origin::binary_chunk)
+            counted = file_counted[row.source.request];
+            file_counted[row.source.request] = true;
+        } else if (row.source.origin == byte_origin::binary_chunk) {
             content = opened.binary.value_or(byte_view{}).about(at);
-        if (row.source.origin != byte_origin::binary_chunk || !chunk_counted)
+            counted = chunk_counted;
+            chunk_counted = true;
+        }
+        if (!counted)
             total = total + content.size();
-        chunk_counted = chunk_counted || row.source.origin == byte_origin::binary_chunk;
         require_within(limits::buffer_bytes, total.value(at), at);
         if (content.size() < row.length)
             refuse(refusal_reason::buffer_too_short, at, content.size(), row.length);
@@ -169,10 +176,12 @@ byte_source external_source(std::string_view uri, read_context& context, subject
     relative_path path = path_of_uri(uri, at);
     if (context.access == file_access::none)
         refuse(refusal_reason::external_without_files, at);
+    const auto [kept, added] = context.requested.try_emplace(path.path, context.document.requests.size());
+    if (added)
+        context.document.requests.push_back({std::move(path.path), path.levels_up, at.table, at.index});
     byte_source source;
     source.origin = byte_origin::external;
-    source.request = context.document.requests.size();
-    context.document.requests.push_back({std::move(path.path), path.levels_up, at.table, at.index});
+    source.request = kept->second;
     return source;
 }
 
@@ -199,9 +208,12 @@ loaded_document load_document(opened_document opened, std::span<const std::span<
                               work_count& work) {
     if (files.size() != opened.requests.size())
         throw std::invalid_argument("One span of bytes for each file the document asks for");
+    std::uint64_t external = 0;
     for (std::size_t request = 0; request < files.size(); ++request) {
         const external_request& asked = opened.requests[request];
         require_within(limits::file_bytes, files[request].size(), {asked.table, asked.index});
+        external += files[request].size();
+        require_within(limits::external_bytes, external, {asked.table, asked.index});
     }
     const std::vector<byte_view> buffers = buffer_bytes(opened, files);
     loaded_document result;

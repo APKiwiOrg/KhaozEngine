@@ -159,10 +159,12 @@ void check_attribute(const attribute_row& attribute, const primitive_context& co
             refuse(refusal_reason::joint_invalid, at, *facts.not_finite);
         if (facts.negative)
             refuse(refusal_reason::joint_invalid, at, *facts.negative);
-        if (max_joints && facts.largest >= static_cast<float>(*max_joints)) {
+        // Without a skin the loader of today holds a joint below the largest int.
+        const std::uint64_t joints = max_joints.value_or(2147483647);
+        if (facts.largest >= static_cast<float>(joints)) {
             // A float joint can be far past every integer type, where a conversion is undefined.
             const auto found = static_cast<std::uint64_t>(std::min(facts.largest, 4294967296.0F));
-            refuse(refusal_reason::joint_out_of_range, at, found, *max_joints);
+            refuse(refusal_reason::joint_out_of_range, at, found, joints);
         }
         break;
     }

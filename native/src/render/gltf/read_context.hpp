@@ -6,7 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
+#include <string>
 #include <string_view>
 
 // What the readers of the tables share. Every index is checked against the size of its table where it is read.
@@ -33,6 +35,7 @@ struct read_context {
     table_sizes sizes;
     file_access access = file_access::files;
     opened_document& document;
+    std::map<std::string, std::size_t> requested{}; // each path asked for, and its request
 };
 
 // Calls for each entry of the root table of this name, if the file has it. Every entry is an object.

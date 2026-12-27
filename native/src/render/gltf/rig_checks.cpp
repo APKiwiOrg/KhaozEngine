@@ -60,7 +60,7 @@ void check_samplers(std::span<const animation_sampler_row> samplers, std::span<c
                     std::span<const checked_view> views) {
     for (std::uint32_t index = 0; index < samplers.size(); ++index) {
         const animation_sampler_row& sampler = samplers[index];
-        const subject at{gltf_table::animations, index};
+        const subject at{gltf_table::animation_samplers, index};
         const checked_accessor& input = accessors[sampler.input.get()];
         const checked_accessor& output = accessors[sampler.output.get()];
         if (input.element != element_type::scalar)

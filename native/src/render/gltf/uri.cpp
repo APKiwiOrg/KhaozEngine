@@ -94,6 +94,27 @@ bool forbidden(std::string_view path) noexcept {
     return false;
 }
 
+bool equals_ignoring_case(std::string_view text, std::string_view name) noexcept {
+    return text.size() == name.size() && starts_with_ignoring_case(text, name);
+}
+
+// A name Windows opens as a device, whatever stands after its first dot and whatever spaces stand before that.
+bool device_name(std::string_view part) {
+    std::string_view stem = part.substr(0, part.find('.'));
+    while (stem.ends_with(' '))
+        stem.remove_suffix(1);
+    for (const std::string_view name : {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}) {
+        if (equals_ignoring_case(stem, name))
+            return true;
+    }
+    if (!starts_with_ignoring_case(stem, "COM") && !starts_with_ignoring_case(stem, "LPT"))
+        return false;
+    const std::string_view port = stem.substr(3);
+    // A digit, or one of the superscript digits one to three, which count as digits there.
+    return (port.size() == 1 && port.front() >= '0' && port.front() <= '9') || port == "\xC2\xB9" ||
+           port == "\xC2\xB2" || port == "\xC2\xB3";
+}
+
 } // namespace
 
 bool is_data_uri(std::string_view uri) noexcept { return starts_with_ignoring_case(uri, "data:"); }
@@ -132,6 +153,11 @@ relative_path path_of_uri(std::string_view uri, subject at) {
             else
                 kept.pop_back();
         } else if (!last.empty() && last != ".") {
+            // Windows drops a dot or a space at the end, so that the file opened would not be the one named.
+            if (last.ends_with('.') || last.ends_with(' '))
+                refuse(refusal_reason::external_path_part_ending, at);
+            if (device_name(last))
+                refuse(refusal_reason::external_path_device_name, at);
             kept.push_back(last);
         }
     }

@@ -88,8 +88,11 @@ checked_accessor check_accessor(const accessor_row& row, std::span<const checked
     if (row.offset && !row.view)
         refuse(refusal_reason::accessor_offset_without_view, at, *row.offset);
     const std::size_t components = component_count(row.element);
-    if ((!row.min.empty() || !row.max.empty()) && (row.min.size() != components || row.max.size() != components))
-        refuse(refusal_reason::accessor_bounds_size, at, row.min.size(), components);
+    if (!row.min.empty() || !row.max.empty()) {
+        const std::size_t wrong = row.min.size() != components ? row.min.size() : row.max.size();
+        if (wrong != components)
+            refuse(refusal_reason::accessor_bounds_size, at, wrong, components);
+    }
 
     checked_accessor result;
     result.component = row.component;
@@ -138,6 +141,9 @@ std::vector<checked_accessor> check_accessors(std::span<const accessor_row> acce
         result.push_back(check_accessor(accessors[index], views, at));
         const checked_accessor& last = result.back();
         decoded = decoded + checked{last.count} * component_count(last.element) * 4;
+        // The table of the last sparse entry for each element.
+        if (last.sparse)
+            decoded = decoded + checked{last.count} * 4;
         require_within(limits::decoded_bytes, decoded.value(at), at);
     }
     return result;

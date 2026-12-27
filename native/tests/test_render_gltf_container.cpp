@@ -113,8 +113,9 @@ TEST_SUITE("RenderGltfContainer") {
     }
 
     TEST_CASE("EveryLimitAllowsItsValueAndRefusesOneMoreWithItsOwnReason") {
-        const std::array<std::pair<limit, refusal_reason>, 11> cases{{
+        const std::array<std::pair<limit, refusal_reason>, 12> cases{{
             {limits::buffer_bytes, refusal_reason::buffers_too_large},
+            {limits::external_bytes, refusal_reason::external_files_too_large},
             {limits::json_depth, refusal_reason::json_too_deep},
             {limits::table_entries, refusal_reason::table_too_long},
             {limits::primitives, refusal_reason::too_many_primitives},
@@ -136,6 +137,7 @@ TEST_SUITE("RenderGltfContainer") {
         CHECK(limits::file_bytes.most == 256 * limits::mebibyte);
         CHECK(limits::json_bytes.most == 16 * limits::mebibyte);
         CHECK(limits::buffer_bytes.most == 512 * limits::mebibyte);
+        CHECK(limits::external_bytes.most == 512 * limits::mebibyte);
         CHECK(limits::json_depth.most == 64);
         CHECK(limits::table_entries.most == 65536);
         CHECK(limits::primitives.most == 65536);

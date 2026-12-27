@@ -3,12 +3,11 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace khaoz::render::gltf {
 namespace {
-
-using khaoz::worlddata::json::value_kind;
 
 constexpr std::array<std::string_view, 23> known{"EXT_mesh_gpu_instancing",
                                                  "EXT_texture_webp",
@@ -59,29 +58,36 @@ class tree_walk {
 
     // Sorted rather than hashed, so that no choice of names makes this worse than n log n.
     void refuse_duplicates(json_node node) {
-        std::vector<std::string_view> names;
+        std::vector<std::pair<std::string_view, std::uint32_t>> names;
         names.reserve(node.size());
-        node.for_each_member([&](std::string_view name, json_node) { names.push_back(name); });
+        node.for_each_member([&](std::string_view name, json_node) {
+            names.emplace_back(name, static_cast<std::uint32_t>(names.size()));
+        });
         std::uint64_t compared = 0;
-        std::sort(names.begin(), names.end(), [&](std::string_view left, std::string_view right) {
+        std::sort(names.begin(), names.end(), [&](const auto& left, const auto& right) {
             ++compared;
             return left < right;
         });
+        std::uint32_t repeated = 0; // the position of the first member whose name stood before, never 0
         for (std::size_t index = 1; index < names.size(); ++index) {
             ++compared;
-            if (names[index - 1] == names[index])
-                refuse(refusal_reason::json_duplicate_member, {gltf_table::json, 0});
+            if (names[index - 1].first == names[index].first && (repeated == 0 || names[index].second < repeated))
+                repeated = names[index].second;
         }
         work_.compare(compared);
+        if (repeated != 0)
+            refuse(refusal_reason::json_duplicate_member, {gltf_table::json, 0}, repeated);
     }
 
     // Every object named extensions is listed, and a known extension may nest further ones.
     void extensions(json_node node) {
         refuse_duplicates(node);
+        std::uint32_t position = 0;
         node.for_each_member([&](std::string_view name, json_node child) {
             if (!std::binary_search(used_.begin(), used_.end(), name))
-                refuse(refusal_reason::extension_not_listed, {gltf_table::json, 0});
+                refuse(refusal_reason::extension_not_listed, {gltf_table::json, 0}, position);
             value(child, known_extension(name));
+            ++position;
         });
     }
 

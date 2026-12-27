@@ -68,27 +68,22 @@ void load_element(const byte_view& bytes, std::uint64_t offset, const checked_ac
         raw[c] = load_component(bytes, offset + std::uint64_t{c} * width, accessor.component);
 }
 
-// The sparse entries ordered by element, the last of several for one element winning, as the loader of today.
-std::vector<std::pair<std::uint32_t, std::uint32_t>> replacements(const checked_accessor& accessor, subject at) {
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> result;
+constexpr std::uint32_t not_replaced = std::numeric_limits<std::uint32_t>::max();
+
+// For each element the last sparse entry that names it, as the loader of today applies them. Empty without any.
+std::vector<std::uint32_t> replacements(const checked_accessor& accessor, subject at) {
     if (!accessor.sparse)
-        return result;
+        return {};
     const checked_sparse& sparse = *accessor.sparse;
     const std::uint32_t width = component_bytes(sparse.key_type);
-    result.reserve(sparse.count);
+    std::vector<std::uint32_t> result(accessor.count, not_replaced);
     for (std::uint32_t entry = 0; entry < sparse.count; ++entry) {
         const auto key =
             static_cast<std::uint32_t>(load_component(sparse.keys, std::uint64_t{entry} * width, sparse.key_type));
         if (key >= accessor.count)
             refuse(refusal_reason::sparse_index_out_of_range, at, key, accessor.count);
-        result.emplace_back(key, entry);
+        result[key] = entry;
     }
-    std::sort(result.begin(), result.end());
-    const auto same = [](const auto& left, const auto& right) { return left.first == right.first; };
-    // Reversed, so that unique keeps the entry with the largest position of each element.
-    std::reverse(result.begin(), result.end());
-    result.erase(std::unique(result.begin(), result.end(), same), result.end());
-    std::reverse(result.begin(), result.end());
     return result;
 }
 
@@ -150,7 +145,7 @@ void judge_element(const checked_accessor& accessor, const raw_element& raw, std
     if (accessor.element == element_type::mat4)
         note(facts.bad_matrix, !affine(value) || !invertible(value), element);
     if (accessor.element == element_type::scalar && accessor.component != component_type::f32)
-        note(facts.restart, static_cast<std::uint32_t>(raw[0]) == restart_value(accessor.component), element);
+        note(facts.restart, raw[0] == static_cast<double>(restart_value(accessor.component)), element);
 }
 
 // min and max, and the weights, look at the base data alone, as the loader of today does.
@@ -182,8 +177,7 @@ const accessor_facts& accessor_scans::facts(accessor_index accessor) {
     const subject at{gltf_table::accessors, accessor.get()};
     const std::uint64_t entries = shape.sparse ? shape.sparse->count : 0;
     work_.visit(shape.count + entries, at);
-    const auto changed = replacements(shape, at);
-    auto next = changed.begin();
+    const std::vector<std::uint32_t> changed = replacements(shape, at);
     accessor_facts facts;
     raw_element raw{};
     for (std::uint32_t element = 0; element < shape.count; ++element) {
@@ -192,10 +186,8 @@ const accessor_facts& accessor_scans::facts(accessor_index accessor) {
             load_element(shape.base, std::uint64_t{element} * shape.stride, shape, raw);
             judge_base(shape, rows_[accessor.get()], raw, element, facts);
         }
-        if (shape.sparse && next != changed.end() && next->first == element) {
-            load_element(shape.sparse->values, std::uint64_t{next->second} * shape.element_bytes, shape, raw);
-            ++next;
-        }
+        if (shape.sparse && changed[element] != not_replaced)
+            load_element(shape.sparse->values, std::uint64_t{changed[element]} * shape.element_bytes, shape, raw);
         judge_element(shape, raw, element, facts);
     }
     return kept.emplace(facts);

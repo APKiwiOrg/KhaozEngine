@@ -11,11 +11,16 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace {
 
 using namespace khaoz::test::gltf;
+
+// A copy would point into the data uris of the original.
+static_assert(!std::is_copy_constructible_v<loaded_document> && !std::is_copy_assignable_v<loaded_document>);
+static_assert(std::is_move_constructible_v<loaded_document> && std::is_move_assignable_v<loaded_document>);
 
 constexpr std::uint64_t mebibyte = limits::mebibyte;
 constexpr std::uint64_t most_u32 = 4294967295;
@@ -50,7 +55,7 @@ constexpr auto buffers = gltf_table::buffers;
 constexpr auto primitives = gltf_table::primitives;
 constexpr auto animations = gltf_table::animations;
 
-constexpr std::array<text_rule, 52> text_rules{{
+constexpr std::array<text_rule, 62> text_rules{{
     {"a second comma", R"("scene":0,)", R"("scene":0,,)", refusal_at(refusal_reason::json_invalid, json)},
     {"a trailing comma", R"([0.1,0,0])", R"([0.1,0,0,])", refusal_at(refusal_reason::json_invalid, json)},
     {"a comment", R"("scene":0,)", R"("scene":0,/* */)", refusal_at(refusal_reason::json_invalid, json)},
@@ -58,10 +63,10 @@ constexpr std::array<text_rule, 52> text_rules{{
      refusal_at(refusal_reason::json_invalid_text, json)},
     {"a lone surrogate", R"("name":"root")", R"("name":"\ud800")", refusal_at(refusal_reason::json_invalid_text, json)},
     {"a member twice", R"("name":"root",)", R"("name":"root","name":"x",)",
-     refusal_at(refusal_reason::json_duplicate_member, json)},
+     refusal_at(refusal_reason::json_duplicate_member, json, 0, 1)},
     {"a member twice in extras, once escaped", R"("asset":{"version":"2.0"})",
      R"("asset":{"version":"2.0","extras":{"a":1,"\u0061":2}})",
-     refusal_at(refusal_reason::json_duplicate_member, json)},
+     refusal_at(refusal_reason::json_duplicate_member, json, 0, 1)},
     {"a number written as text", R"("count":3,"type":"SCALAR")", R"("count":"3","type":"SCALAR")",
      refusal_at(refusal_reason::json_wrong_type, accessors, 1, string_kind, number_kind)},
     {"an entry that is no object", R"([{"wrapS":33071}])", R"([1])",
@@ -70,6 +75,10 @@ constexpr std::array<text_rule, 52> text_rules{{
      refusal_at(refusal_reason::json_wrong_type, samplers, 0, object_kind, array_kind)},
     {"no asset", R"("asset":{"version":"2.0"},)", "",
      refusal_at(refusal_reason::json_wrong_type, json, 0, missing_kind, object_kind)},
+    {"no version", R"({"version":"2.0"})", R"({})",
+     refusal_at(refusal_reason::json_wrong_type, json, 0, missing_kind, string_kind)},
+    {"no component type", R"("componentType":5123,)", "",
+     refusal_at(refusal_reason::json_wrong_type, accessors, 1, missing_kind, number_kind)},
     {"a fraction for a count", R"("count":3,"type":"SCALAR")", R"("count":3.0,"type":"SCALAR")",
      refusal_at(refusal_reason::json_not_an_integer, accessors, 1)},
     {"an exponent for an integer", "33071", "1e3", refusal_at(refusal_reason::json_not_an_integer, samplers)},
@@ -97,12 +106,13 @@ constexpr std::array<text_rule, 52> text_rules{{
     {"a version of one number", R"("version":"2.0")", R"("version":"2")",
      refusal_at(refusal_reason::asset_version_unsupported, json, 0, 2, 2)},
     {"an unknown required extension", R"("scene":0,)",
-     R"("scene":0,"extensionsRequired":["KHR_draco_mesh_compression"],)",
-     refusal_at(refusal_reason::required_extension_unknown, json)},
+     R"("scene":0,"extensionsRequired":["KHR_materials_emissive_strength","KHR_draco_mesh_compression"],)",
+     refusal_at(refusal_reason::required_extension_unknown, json, 0, 1)},
     {"an extension that is not listed", R"(["KHR_materials_emissive_strength"])", R"(["KHR_materials_unlit"])",
      refusal_at(refusal_reason::extension_not_listed, json)},
-    {"an unlisted extension on a node", R"("mesh":0)", R"("mesh":0,"extensions":{"EXT_other":{}})",
-     refusal_at(refusal_reason::extension_not_listed, json)},
+    {"an unlisted extension on a node", R"("mesh":0)",
+     R"("mesh":0,"extensions":{"KHR_materials_emissive_strength":{},"EXT_other":{}})",
+     refusal_at(refusal_reason::extension_not_listed, json, 0, 1)},
     {"primitives with different morph targets", R"("material":0}])",
      R"("material":0},{"attributes":{"POSITION":0},"targets":[{"POSITION":0}]}])",
      refusal_at(refusal_reason::mesh_morph_targets_differ, primitives, 1, 1, 0)},
@@ -145,6 +155,24 @@ constexpr std::array<text_rule, 52> text_rules{{
      refusal_at(refusal_reason::accessor_value_outside_bounds, accessors, 0, 2)},
     {"a tree with a cycle", R"({"mesh":0})", R"({"mesh":0,"children":[0]})",
      refusal_at(refusal_reason::node_cycle, nodes)},
+    {"a primitive without attributes", R"({"POSITION":0},"indices":1)", R"({},"indices":1)",
+     refusal_at(refusal_reason::primitive_attributes_empty, primitives)},
+    {"an empty morph target", R"("material":0}])", R"("material":0,"targets":[{"POSITION":0},{}]}])",
+     refusal_at(refusal_reason::morph_target_empty, primitives, 0, 1)},
+    {"a base colour past one", R"("metallicFactor":0.1)", R"("metallicFactor":0.1,"baseColorFactor":[1,1,1.5,1])",
+     refusal_at(refusal_reason::material_value_out_of_range, materials, 0, 2)},
+    {"a base colour below zero", R"("metallicFactor":0.1)", R"("metallicFactor":0.1,"baseColorFactor":[1,1,1,-0.5])",
+     refusal_at(refusal_reason::material_value_out_of_range, materials, 0, 3)},
+    {"a metallic factor that only a double sees past one", R"("metallicFactor":0.1)",
+     R"("metallicFactor":1.0000000000000002)",
+     refusal_at(refusal_reason::material_value_out_of_range, materials, 0, 4)},
+    {"a metallic factor that only a double sees below zero", R"("metallicFactor":0.1)", R"("metallicFactor":-1e-300)",
+     refusal_at(refusal_reason::material_value_out_of_range, materials, 0, 4)},
+    {"a negative emissive strength", R"("emissiveStrength":2.5)", R"("emissiveStrength":-0.5)",
+     refusal_at(refusal_reason::material_value_out_of_range, materials, 0, 5)},
+    {"a second animation with a wrong sampler", R"("path":"translation"}}]}])",
+     R"("path":"translation"}}]},{"samplers":[{"input":1,"output":0,"interpolation":"CUBICSPLINE"}],"channels":[{"target":{"node":1,"path":"translation"}}]}])",
+     refusal_at(refusal_reason::animation_output_count, gltf_table::animation_samplers, 1, 3, 9)},
 }};
 
 std::string repeated(std::string_view part, std::size_t times) {
@@ -182,8 +210,10 @@ TEST_SUITE("RenderGltfDocument") {
     TEST_CASE("ADocumentGivesItsTablesNumbersAndRequests") {
         // Just above the middle of two floats: once rounded it goes up, through a double it stays at one.
         const std::string twice = "1.00000005960464477539062500000001";
+        // The same above the middle of 0.5 and the next float, inside the range of a factor.
+        const std::string half = "0.500000029802322387695312500001";
         std::string text = with(triangle_json(), "[0.1,0,0]", "[" + twice + ",0,0]");
-        text = with(text, R"("metallicFactor":0.1)", R"("metallicFactor":)" + twice);
+        text = with(text, R"("metallicFactor":0.1)", R"("metallicFactor":)" + half);
         const auto file = model_file(text, triangle_bytes());
         work_count work;
         opened_document opened = open_document(file, file_access::files, work);
@@ -209,7 +239,7 @@ TEST_SUITE("RenderGltfDocument") {
         CHECK(tables.animation_samplers[0].mode == interpolation::linear);
         const material_row& wood = tables.materials[0];
         CHECK(wood.name == "wood");
-        CHECK(wood.metallic_factor == 1.0F); // read through a double, as the loader of today
+        CHECK(wood.metallic_factor == 0.5F); // read through a double, as the loader of today
         CHECK(wood.roughness_factor == 1.0F);
         CHECK(wood.emissive_factor == std::array<float, 3>{0.1F, 0.2F, 0.3F});
         CHECK(wood.emissive_strength == 2.5F);
@@ -259,7 +289,8 @@ TEST_SUITE("RenderGltfDocument") {
         CHECK(refusal_of_text(sampled(65537)) == refusal_at(refusal_reason::table_too_long, samplers, 0, 65537, 65536));
 
         const auto with_primitives = [](std::size_t extra) {
-            return with(triangle_json(), R"("material":0}])", R"("material":0})" + repeated(",{}", extra) + "]");
+            return with(triangle_json(), R"("material":0}])",
+                        R"("material":0})" + repeated(R"(,{"attributes":{"POSITION":0}})", extra) + "]");
         };
         CHECK_FALSE(refusal_of_text(with_primitives(65535)));
         CHECK(refusal_of_text(with_primitives(65536)) ==
@@ -308,10 +339,49 @@ TEST_SUITE("RenderGltfDocument") {
         const std::span<const std::byte> whole{memory.get(), largest};
         const std::array<std::span<const std::byte>, 3> together{whole, whole, whole};
         CHECK(refusal_of_model(file, file_access::files, together) ==
-              refusal_at(refusal_reason::buffers_too_large, buffers, 2, 768 * mebibyte, 512 * mebibyte));
+              refusal_at(refusal_reason::external_files_too_large, buffers, 2, 768 * mebibyte, 512 * mebibyte));
         const std::array<std::span<const std::byte>, 3> too_long{std::span{memory.get(), largest + 1}, whole, whole};
         CHECK(refusal_of_model(file, file_access::files, too_long) ==
               refusal_at(refusal_reason::file_too_large, buffers, 0, largest + 1, largest));
+
+        // Images count against the files too.
+        const std::string pictures =
+            with(triangle_json(), R"([{"uri":"../textures/wood%20a.png"},{"uri":"data:image/png;base64,iVBORw0="}])",
+                 R"([{"uri":"a.png"},{"uri":"b.png"},{"uri":"c.png"}])");
+        CHECK(refusal_of_model(model_file(pictures, triangle_bytes()), file_access::files, together) ==
+              refusal_at(refusal_reason::external_files_too_large, images, 2, 768 * mebibyte, 512 * mebibyte));
+
+        // Two files within their limit and the binary chunk are more than all buffers together may be.
+        const std::string mixed =
+            with(triangle_json(), R"([{"byteLength":44}])",
+                 R"([{"byteLength":44},{"byteLength":4,"uri":"a.bin"},{"byteLength":4,"uri":"b.bin"}])");
+        const std::array<std::span<const std::byte>, 2> two{whole, whole};
+        const auto with_chunk =
+            model_file(with(mixed, "../textures/wood%20a.png", "data:image/png;base64,"), triangle_bytes());
+        CHECK(refusal_of_model(with_chunk, file_access::files, two) ==
+              refusal_at(refusal_reason::buffers_too_large, buffers, 2, 512 * mebibyte + 44, 512 * mebibyte));
+    }
+
+    TEST_CASE("OneFileIsAskedForOnceHoweverManyEntriesNameIt") {
+        const auto entries = [](const std::string& entry) { return "[" + entry + repeated("," + entry, 65535) + "]"; };
+        const std::string text = R"({"asset":{"version":"2.0"},"buffers":)" +
+                                 entries(R"({"byteLength":1,"uri":"../big.bin"})") + R"(,"images":)" +
+                                 entries(R"({"uri":"x/../../big.bin"})") + "}";
+        const auto file = model_file(text);
+        work_count work;
+        opened_document opened = open_document(file, file_access::files, work);
+        REQUIRE(opened.requests.size() == 1);
+        const std::array<std::byte, 4> content{};
+        const std::array<std::span<const std::byte>, 1> given{content};
+        CHECK_FALSE(refusal_of([&] { static_cast<void>(load_document(std::move(opened), given, work)); }));
+
+        // Declared lengths past the limit together are refused before any file is asked for.
+        const auto declared = model_file(R"({"asset":{"version":"2.0"},"buffers":[)"
+                                         R"({"byteLength":209715200,"uri":"a.bin"},)"
+                                         R"({"byteLength":209715200,"uri":"a.bin"},)"
+                                         R"({"byteLength":209715200,"uri":"a.bin"}]})");
+        CHECK(refusal_of([&] { static_cast<void>(open_document(declared, file_access::files, work)); }) ==
+              refusal_at(refusal_reason::buffers_too_large, buffers, 2, 600 * mebibyte, 512 * mebibyte));
     }
 
     TEST_CASE("PathsAreDecodedOnceNormalisedAndCountedAboveTheFolder") {
@@ -320,7 +390,7 @@ TEST_SUITE("RenderGltfDocument") {
             std::string_view path;
             std::uint32_t levels;
         };
-        constexpr std::array<path_case, 8> paths{{
+        constexpr std::array<path_case, 11> paths{{
             {"a%20b.png", "a b.png", 0},
             {"textures//x.png", "textures/x.png", 0},
             {"a/./b/../c.png", "a/c.png", 0},
@@ -329,6 +399,9 @@ TEST_SUITE("RenderGltfDocument") {
             {"%2E%2E/q.png", "../q.png", 1},
             {"100%.png", "100%.png", 0},
             {"%2520.png", "%20.png", 0},
+            {"console.png", "console.png", 0},
+            {"com10.png", "com10.png", 0},
+            {"nullable/aux1.bin", "nullable/aux1.bin", 0},
         }};
         for (const path_case& each : paths) {
             INFO(each.uri);
@@ -356,5 +429,17 @@ TEST_SUITE("RenderGltfDocument") {
         CHECK(refused("a/b/..") == no_file);
         CHECK(refused("a/") == no_file);
         CHECK(refused(std::string(4097, 'a')) == refusal_at(refusal_reason::string_too_long, images, 0, 4097, 4096));
+
+        // Names Windows opens as a device, and parts whose last dot or space it drops, on every platform alike.
+        for (const std::string_view name :
+             {"CON", "nul.txt", "Aux%20.png", "textures/PRN", "con/x.png", "COM0", "lpt9.bin", "com%C2%B9",
+              "LPT%C2%B2.png", "COM%C2%B3", "conin$", "CONOUT$.txt"}) {
+            INFO(name);
+            CHECK(refused(name) == refusal_at(refusal_reason::external_path_device_name, images));
+        }
+        for (const std::string_view name : {"x.png.", "x.png%20", "a./x.png", "a%20/x.png", "..."}) {
+            INFO(name);
+            CHECK(refused(name) == refusal_at(refusal_reason::external_path_part_ending, images));
+        }
     }
 }

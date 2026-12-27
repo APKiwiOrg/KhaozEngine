@@ -56,6 +56,14 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/json_value.cpp
     map/lattice_values.cpp
     map/map_root.cpp
+    map/membership_coordinates.cpp
+    map/membership_polygon.cpp
+    map/membership_triangle.cpp
+    map/space_effective_view.cpp
+    map/space_geometry.cpp
+    map/space_links.cpp
+    map/space_lower_cell.cpp
+    map/space_refusal.cpp
     map/member_check.cpp
     map/member_name.cpp
     map/normal_form.cpp
@@ -372,6 +380,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_water_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_water.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_space_primitives.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_row.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
@@ -462,6 +471,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Store 18 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
+    khaoz_add_doctest(worlddata.MapSpaces 1 --test-suite=map_spaces)
     khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
@@ -470,10 +480,12 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapNumbers 5 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
-        worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapGround PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+        worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapGround
+        worlddata.MapSpaces PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv ground-cases.tsv ground-groups.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
-            root-grammar.txt root-groups.tsv root-rows.tsv root-skips.tsv)
+            root-grammar.txt root-groups.tsv root-rows.tsv root-skips.tsv
+            space-primitive-cases.tsv space-primitive-groups.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()

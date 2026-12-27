@@ -1,0 +1,144 @@
+#pragma once
+
+#include "ground_legacy.hpp"
+#include "surface_pages.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace khaoz::worlddata::map {
+
+struct membership_frame {
+    std::int16_t x = 0;
+    std::int16_t z = 0;
+
+    bool operator==(const membership_frame&) const noexcept = default;
+};
+
+struct membership_frame_point {
+    membership_frame frame;
+    float x;
+    float y;
+    float z;
+};
+
+struct space_refinement_limits {
+    std::int32_t source_faces_per_bound = 16384;
+    std::int32_t pair_checks = 65536;
+    std::int32_t faces = 32768;
+    std::int32_t vertices = 131072;
+    std::int32_t context_patches = 256;
+    std::int32_t context_faces = 262144;
+};
+
+struct space_query_limits {
+    std::int32_t candidate_patches = 256;
+    std::int32_t inspected_faces = 4096;
+    std::int32_t support_intersections = 64;
+    std::int32_t page_reads = 32;
+    std::int32_t record_reads = 64;
+    std::int32_t record_depth = 8;
+    std::optional<space_refinement_limits> refinement;
+};
+
+struct space_scope {
+    membership_frame frame;
+    float_xz minimum{};
+    float_xz maximum{};
+    std::optional<float> min_y;
+    std::optional<float> max_y;
+    std::span<const surface_role> roles;
+    std::optional<std::span<const std::string_view>> space_ids;
+    space_query_limits limits;
+};
+
+struct space_pose {
+    double x;
+    double y;
+    double z;
+    double yaw_radians;
+    double scale;
+};
+
+struct space_indoor_span {
+    std::string_view id;
+    record_ref parent_space;
+    std::int32_t lower_offset_units;
+    std::int32_t upper_offset_units;
+    std::span<const std::string_view> domain_tags;
+};
+
+struct effective_surface {
+    ground_surface ground;
+    std::optional<space_indoor_span> indoor;
+    std::optional<space_pose> pose;
+};
+
+enum class space_acquire_status : std::uint8_t { complete, incomplete, capacity_exceeded, not_representable };
+
+struct space_patch_read {
+    patch_key_view key;
+    surface_patch_status status;
+    const surface_patch* payload = nullptr;
+    std::string_view digest;
+};
+
+struct space_empty_range {
+    std::string_view surface_id;
+    surface_slot_rect slots;
+};
+
+struct space_unavailable {
+    std::string_view what;
+    patch_key_view key;
+    surface_patch_status status;
+};
+
+struct space_record_read {
+    record_ref reference;
+    std::optional<space_pose> pose;
+};
+
+struct space_read_witness {
+    std::string_view snapshot_id;
+    std::string_view scoped_digest;
+    membership_frame frame;
+    std::int32_t query_policy_version = 1;
+    bool complete = false;
+};
+
+struct space_lookup_patch {
+    surface_patch_status status = surface_patch_status::unloaded;
+    const surface_patch* payload = nullptr;
+};
+
+[[nodiscard]] std::string_view record_type_name(const record_payload& payload) noexcept;
+
+struct space_lookup_record {
+    surface_patch_status status;
+    const topology_record* record;
+};
+
+/// Borrowed immutable acquisition. Reads are in patch-key order, and records retain witness order.
+struct map_effective_view {
+    space_scope scope;
+    std::span<const effective_surface> surfaces;
+    std::span<const space_patch_read> reads;
+    std::span<const space_empty_range> known_empty;
+    std::span<const space_unavailable> unavailable;
+    std::span<const space_record_read> records;
+    std::string_view scope_digest;
+    space_read_witness witness;
+    space_acquire_status status = space_acquire_status::complete;
+    bool has_effective_context = false;
+    bool lists_every_surface = false;
+
+    [[nodiscard]] const effective_surface* surface(std::string_view id) const noexcept;
+    [[nodiscard]] const space_patch_read* read(patch_key_view key) const noexcept;
+    [[nodiscard]] space_lookup_patch patch(patch_key_view key) const noexcept;
+    [[nodiscard]] space_lookup_record record(record_ref reference) const noexcept;
+};
+
+} // namespace khaoz::worlddata::map

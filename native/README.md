@@ -3522,6 +3522,26 @@ ctest --test-dir "$build" -R '^worlddata\.MapGround$'
 ```
 
 
+**Map spaces**
+
+`map/space_effective_view.hpp` borrows the surface frames, roles and indoor spans, acquired patch reads,
+witness records and the query scope. The effective-context bit is independent of the per-surface and
+per-record poses. A geometry operation that needs a pose returns the internal `not_built` result until
+posed geometry is available. Acquisition and classification still use the underlying unposed facts.
+
+The space primitives convert observer coordinates to exact world coordinates, prepare affine edges and triangle
+planes, and classify lower cells before compilation. Footprint cells exclude the authored high column and row
+edges even when rows run toward negative Z. General rings use winding and use the two incident edges at a
+vertex. Triangle heights use closed containment. Direction prefers the first half-open hit and otherwise uses
+the first closed hit.
+
+`space-primitive-groups.tsv` compares eight observer placements, 38 polygon placements, 33 triangle placements
+and ten lower-cell cases over 192 seeds each. `space-primitive-cases.tsv` keeps the first four seeds readable.
+Set `KE_MAP_SPACES_UPDATE` to the fixture directory when running the managed `MapSpacePrimitiveTraceTests` to
+refresh the files. Run `worlddata.MapSpaces` and the managed test without that setting to compare. Set
+`KE_MAP_SPACES_DUMP` to an existing directory on either side to write all rows.
+
+
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
 managed world. It removes the reader's input copy before reconstructing a streaming source. Forced

@@ -117,6 +117,7 @@ public sealed partial class Scene3D
     void PrepareNativeFrame(NativeSceneRenderer native, int width, int height)
     {
         native.RequireOwnerThread();
+        if (_deviceLost) native.RequireLiveDevice();
         if (_viewRecordedThisFrame)
         {
             native.NoteViewport(width, height);

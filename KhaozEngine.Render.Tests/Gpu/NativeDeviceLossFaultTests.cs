@@ -27,6 +27,7 @@ public sealed class NativeDeviceLossFaultTests
     [InlineData("during recording")]
     [InlineData("before a later view")]
     [InlineData("released instead")]
+    [InlineData("released after the loss")]
     public unsafe void ALostDeviceSkipsTheNativeFrame(string moment)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
@@ -54,9 +55,12 @@ public sealed class NativeDeviceLossFaultTests
         var box = scene.LoadMesh(MeshPrimitives.Box());
         var spare = scene.LoadMesh(MeshPrimitives.Box(.5f));
         var texel = scene.LoadTexture([255, 255, 255, 255], 1, 1);
+        var tube = SkinnedMeshBuilder.BuildTube(.25f, 1.4f, 8, 4, 2, Axis.Y);
+        var skin = scene.LoadSkinnedMesh(tube);
+        var plants = scene.CreateFoliageBatch([new(box, Matrix4x4.CreateTranslation(1.5f, 0f, 0f), 0f)]);
 
         // A host fence is made before the loss, and a released device could not dispose it.
-        using var host = moment == "released instead" ? null : new GpuFrameSubmission(device);
+        using var host = moment.StartsWith("released", StringComparison.Ordinal) ? null : new GpuFrameSubmission(device);
         nint fixture = NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
         var control = (delegate* unmanaged[Cdecl]<byte, void>)NativeLibrary.GetExport(fixture, "gpu_fixture_control");
         try
@@ -68,6 +72,8 @@ public sealed class NativeDeviceLossFaultTests
             }
             Assert.True(scene.LastFrameStats.DrawCalls > 0);
             Assert.Equal(1, scene.DrawnInstances);
+            Assert.Equal(1, scene.DrawnSkinnedInstances);
+            Assert.Equal(1, scene.LastFoliageStats.CandidateInstances);
             Assert.Equal(1, scene.PointShadowedLights);
             Assert.Equal(1, scene.PointLightClusters.SubmittedLightCount);
             Assert.True(scene.LastShadowPassDiagnostics.Active);
@@ -77,6 +83,17 @@ public sealed class NativeDeviceLossFaultTests
             {
                 case "released instead":
                     device.Dispose();
+                    Assert.Equal(NativeRendererRefusal.DeviceTokenStale, Refused(scene.Begin));
+                    return;
+                case "released after the loss":
+                    Lose();
+                    Prepare(Extent);
+                    Record(Extent);
+                    device.Dispose();
+                    Assert.Equal(NativeRendererRefusal.DeviceTokenStale, Refused(scene.PrepareFrame));
+                    Assert.Equal(NativeRendererRefusal.DeviceTokenStale, Refused(() => scene.PrepareFrame(Extent, Extent)));
+                    Assert.Equal(NativeRendererRefusal.DeviceTokenStale,
+                        Refused(() => scene.RenderInternal(commands, Extent, Extent, target)));
                     Assert.Equal(NativeRendererRefusal.DeviceTokenStale, Refused(scene.Begin));
                     return;
                 case "before the frame":
@@ -167,6 +184,7 @@ public sealed class NativeDeviceLossFaultTests
             Record(Extent);
             Assert.Equal(NativeRendererRefusal.LaterWaterView, Refused(() => Record(Extent)));
             scene.Dispose();
+            Assert.Throws<ObjectDisposedException>(scene.Begin);
         }
         finally
         {
@@ -177,6 +195,8 @@ public sealed class NativeDeviceLossFaultTests
         {
             scene.Draw(box, Matrix4x4.Identity);
             scene.AddLight(new Vector3(0f, 3f, 0f), Color.White, 8f, 1f, LightShadow.Dynamic);
+            scene.DrawSkinned(skin, tube.RestPose, Matrix4x4.Identity, Color.White);
+            scene.DrawFoliage(plants, Vector3.Zero, new FoliageRenderSettings { DrawRadius = 20f });
         }
 
         void Prepare(int extent)
@@ -207,6 +227,8 @@ public sealed class NativeDeviceLossFaultTests
             Assert.Equal(default, scene.LastFrameStats);
             Assert.Equal((0, 0, 0), (scene.DrawnInstances, scene.CulledInstances, scene.ShadowOnlyInstances));
             Assert.Equal(default, scene.PassTimingsMs);
+            Assert.Equal((0, 0), (scene.DrawnSkinnedInstances, scene.CulledSkinnedInstances));
+            Assert.Equal(default, scene.LastFoliageStats);
             Assert.False(scene.LastShadowPassDiagnostics.Active);
             Assert.Equal(0, scene.ShadowCasterCandidateCount);
             Assert.Equal(0, scene.PointShadowedLights);

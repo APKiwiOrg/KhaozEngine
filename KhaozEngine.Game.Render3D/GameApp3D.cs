@@ -80,8 +80,9 @@ namespace KhaozEngine.Game
         /// <summary>A 3D app feeds the HUD a per-pass CPU-encode timing section.</summary>
         protected override bool SupportsPassTimings => true;
 
-        /// <summary>The whole-frame draw stats: the base 2D batch total plus this scene's <see cref="Scene3D.LastFrameStats"/>.</summary>
-        protected override RenderFrameStats CollectFrameStats() => base.CollectFrameStats() + _surface3D.Scene.LastFrameStats;
+        /// <summary>The whole-frame draw stats: the base 2D batch total plus what this frame's 3D draw counted.</summary>
+        protected override RenderFrameStats CollectFrameStats() =>
+            base.CollectFrameStats() + DrawnStats(_surface3D.Scene, FrameWidth, FrameHeight);
 
         /// <summary>The <see cref="Scene3D.EnableTiming"/> decision <see cref="OnPrepareWorld"/> drives from the
         /// built-in overlay: <c>hud.Visible</c> when the overlay exists, or null ("leave the flag alone") when it
@@ -133,6 +134,10 @@ namespace KhaozEngine.Game
         }
 
         static bool HasSize(int width, int height) => width > 0 && height > 0;
+
+        /// <summary>The scene's draw totals, none for a frame without a size, which drew no 3D.</summary>
+        internal static RenderFrameStats DrawnStats(Scene3D scene, int width, int height) =>
+            HasSize(width, height) ? scene.LastFrameStats : default;
 
         /// <summary>Records the 3D pass each frame before the 2D batch, into the frame's command list. The scene was
         /// begun, queued and prepared in <see cref="OnPrepareWorld"/>, so <see cref="Render3DSurface.Render"/>'s own

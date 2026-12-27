@@ -12,7 +12,11 @@ public sealed partial class Scene3D
     // Pending changes reach the device here, the point shadow boundary on every frame.
     void ApplyDeviceChanges()
     {
-        if (_deviceLost) return;
+        if (_deviceLost)
+        {
+            _nativeRenderer!.RequireLiveDevice();
+            return;
+        }
         try
         {
             ApplyPendingShadowLayout();
@@ -22,7 +26,8 @@ public sealed partial class Scene3D
         catch (NativeRendererException refusal) when (TakeDeviceLoss(refusal)) { }
     }
 
-    // The standalone boundary makes a command list and a fence, which a lost device refuses. It has no work to wait for.
+    // A native scene's first standalone seal makes a command list, which a lost Vulkan device refuses.
+    // With the loss known there is no work to wait for, so everything retired is released at once.
     void RetireAtBoundary()
     {
         if (_deviceLost) _retired.FlushAll();
@@ -50,6 +55,7 @@ public sealed partial class Scene3D
         native.RequirePreparedViewport(_framePrepared, width, height);
         if (_viewRecordedThisFrame) RefuseLaterWater(native);
         native.RequireHostObjects(commands, target);
+        native.RequireLiveDevice();
         LastFrameRenderer = RendererKind.Native;
         _viewRecordedThisFrame = true;
     }

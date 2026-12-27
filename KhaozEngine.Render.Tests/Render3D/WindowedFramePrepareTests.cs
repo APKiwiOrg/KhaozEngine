@@ -232,9 +232,11 @@ namespace KhaozEngine.Tests.Render3D
             Run(W, H);
             Assert.NotNull(scene.LastFrameRenderer);
             Assert.NotEmpty(timings.PassNames);
+            Assert.NotEqual(default, GameApp3D.DrawnStats(scene, W, H));
             timings.Reset();
             Run(width, height);
             Assert.Empty(timings.PassNames);       // the drawn frame's times are still on the scene
+            Assert.Equal(default, GameApp3D.DrawnStats(scene, width, height));
 
             void Run(int frameWidth, int frameHeight)
             {

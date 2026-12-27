@@ -67,6 +67,7 @@ namespace KhaozEngine.Render3D
         /// viewport overload in the host's pre-record callback, so targets are final before sets are created.</summary>
         public void PrepareFrame()
         {
+            if (_deviceLost) _nativeRenderer!.RequireLiveDevice();
             if (_framePrepared || _nativeRenderer is not null) return;
             if (HasBoundWater()) throw MissingWaterViewport();
             _waterViewportPrepared = false;

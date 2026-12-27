@@ -1955,7 +1955,8 @@ REQUIRED = {
         *(
             f'KhaozEngine.Tests.Gpu.NativeDeviceLossFaultTests.ALostDeviceSkipsTheNativeFrame(moment: "{moment}")'
             for moment in ("before the frame", "before preparation", "before recording", "during recording",
-                           "before a later view", "released instead")
+                           "before a later view", "released instead",
+                           "released after the loss")
         ),
         "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
         *(

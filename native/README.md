@@ -3252,6 +3252,52 @@ KETT_ROWS=/tmp/rows dotnet test KhaozEngine.WorldData.Tests -c Release --no-buil
 python3 native/scripts/compare-tile-rows.py /tmp/rows
 ```
 
+**Map number traces**
+
+The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.
+`numbers.tsv` records the case count, overflow count, predicate fallback count and SHA-256 for
+each operation and operand class. Both drivers recreate the operands from the group seed and
+hash little-endian signed 64-bit result words. `numbers-edges.tsv` shows individual border cases
+with input parts, status, exact-path flag and result words. Floating-point results are stored as bits.
+
+To refresh the fixtures after an intentional reference change, run the managed test in Release
+with `KE_MAP_NUMBERS_UPDATE` set to the absolute fixture directory. Rebuild the managed test to copy
+the new fixtures, reconfigure the native build to pick them up, then run both checks without the
+update variable.
+
+```sh
+KE_MAP_NUMBERS_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~MapNumberTests'
+ctest --test-dir "$build" -R '^worlddata\.MapNumbers$'
+```
+
+For a mismatched group, set `KE_MAP_NUMBERS_DUMP` to its operation and class, such as
+`sign/full`. Set `KE_MAP_NUMBERS_OUTPUT` to a different output file for each driver. Both write
+the individual result rows in the same order for a text diff.
+
+Wide water fractions keep one 64-bit limb per part inline. Larger parts use the caller's result
+span. The caller supplies a separate scratch span for intermediate arithmetic. Both spans stay
+separate from live operands. Arithmetic publishes its result only when the supplied storage fits.
+Negation, absolute value, minimum and maximum can share a large operand's result storage, which
+must outlive the returned value. `wide_rational_storage::result_limbs` and
+`wide_rational_storage::scratch_limbs` give sufficient capacity from the longest operand part
+in limbs. Pass `true` to `scratch_limbs` for comparison, which needs no result span.
+Binary64 input needs at most 17 result limbs and no scratch. C# was faster when adding fractions from about
+16 limbs per part, a size the recorded map never reached, and the next stage will count how
+often arithmetic leaves the inline path.
+
+Binary64 conversion truncates the numerator and denominator to
+their leading 53 bits, saturates each part to infinity when required, then divides them.
+
+`wide-rationals.tsv` and `wide-rational-edges.tsv` carry the same proof for wide water fractions,
+including results beyond fixed predicate storage, narrowing limits and every binary64 exponent.
+The readable rows show rational parts in hexadecimal. Use `KE_WIDE_RATIONALS_UPDATE` to refresh
+the files, and use the same dump variables to diagnose a differing operation and class.
+
+```sh
+KE_WIDE_RATIONALS_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~WideRationalTests'
+ctest --test-dir "$build" -R '^worlddata\.MapWideNumbers$'
+```
+
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
 managed world. It removes the reader's input copy before reconstructing a streaming source. Forced

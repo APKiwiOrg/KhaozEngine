@@ -1,6 +1,8 @@
 worlddata.Store
 worlddata.Layout
 worlddata.Math
+worlddata.MapNumbers
+worlddata.MapWideNumbers
 worlddata.Json
 worlddata.TerrainField
 worlddata.TerrainQueries

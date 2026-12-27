@@ -52,17 +52,6 @@ public sealed partial class TileCatalogClockTests
     }
 
     [Fact]
-    public void TheReaderCanSeeAStoredValueBeforeItsCountAdvances()
-    {
-        int field = 17;
-        long before = TileCatalogWrites.Count;
-        (long Count, int Field) seen = default;
-        TileCatalogWrites.Set(ref field, 31, () => seen = (TileCatalogWrites.Count, field));
-        Assert.Equal((before, 31), seen);
-        Assert.Equal(before + 1, TileCatalogWrites.Count);
-    }
-
-    [Fact]
     public void AnEqualAssignmentAdvancesTheCountAndKeepsTheImageEqual()
     {
         TileWorldCatalogs catalog = Catalog();

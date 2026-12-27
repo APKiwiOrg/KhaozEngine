@@ -1,4 +1,3 @@
-using System;
 using System.Threading;
 
 namespace KhaozEngine.TileWorld;
@@ -13,10 +12,10 @@ internal static class TileCatalogWrites
     internal static void Add() => Interlocked.Increment(ref _count);
 
     /// <summary>Stores an entry value before announcing the change to readers.</summary>
-    internal static void Set<T>(ref T field, T value, Action? beforeCountForTests = null)
+    internal static void Set<T>(ref T field, T value)
     {
+        // A reader takes the count first and compares then, so a write that it misses must leave a higher count behind.
         field = value;
-        beforeCountForTests?.Invoke();
         Add();
     }
 

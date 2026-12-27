@@ -286,8 +286,8 @@ In this repository:
   - A run is never evidence for a gate, and neither is any other build with precompiled headers. The tests still have
     to pass in a shipping build.
   - Run `scripts/tests/native-break.test.py` for validation and cleanup and `scripts/tests/native-break-verdicts.test.py`
-    for C++ verdicts. Both need Clang, CMake and Ninja. The C# checks in `scripts/tests/native-break-csharp.test.py`
-    need the .NET 10 SDK and NuGet.
+    for C++ verdicts. Both need Clang, CMake and Ninja. The C# checks in `scripts/tests/native-break-csharp*.test.py`
+    need NuGet and the .NET 11 SDK beside .NET 10.
 - Rule 12's category is excluded by every default filter (`product-ci.yml`, `ci.yml`,
   `cross-platform-gpu.yml`). Run it on demand with the cross-platform-gpu `renderTestFilter` input set to
   `Category=Diagnostic`. Issue #491 is the precedent: a wall-clock bound that flaked on a loaded shared runner.

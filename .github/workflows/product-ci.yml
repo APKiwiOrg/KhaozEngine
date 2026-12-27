@@ -365,6 +365,8 @@ jobs:
           CC=clang CXX=clang++ python3 -B scripts/tests/native-break.test.py
           CC=clang CXX=clang++ python3 -B scripts/tests/native-break-verdicts.test.py
           python3 -B scripts/tests/native-break-csharp.test.py
+          python3 -B scripts/tests/native-break-csharp-changes.test.py
+          python3 -B scripts/tests/native-break-csharp-refusals.test.py
           sh scripts/tests/pack-packages.test.sh
           sh scripts/tests/release-lock.test.sh
           sh scripts/tests/tag-collision-guard.test.sh

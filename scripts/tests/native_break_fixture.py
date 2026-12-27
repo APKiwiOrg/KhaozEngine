@@ -66,13 +66,13 @@ class Tree:
         path.write_text(rows(defaults) + "".join(f"[[fault]]\n{rows(fault)}" for fault in faults), encoding="utf-8")
         return path
 
-    def command(self, *arguments):
+    def command(self, *arguments, work=None):
         return [sys.executable, "-B", str(self.root / "scripts/native-break.py"), *map(str, arguments),
-                "--work", str(self.work)]
+                "--work", str(work or self.work)]
 
-    def run(self, *arguments, **environment):
+    def run(self, *arguments, work=None, **environment):
         """Return the exit status, the outcome of each fault and the output of a run."""
-        result = subprocess.run(self.command(*arguments), cwd=self.root, env={**self.environment, **environment},
+        result = subprocess.run(self.command(*arguments, work=work), cwd=self.root, env={**self.environment, **environment},
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         return result.returncode, self.outcomes(result.stdout), result.stdout
 

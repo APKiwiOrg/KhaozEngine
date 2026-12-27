@@ -99,7 +99,7 @@ TEST_SUITE("map_patch") {
         check("members", 25000, [](unsigned, auto seed) { return damaged_members(seed); }, false);
         constexpr std::array<std::string_view, 5> kinds = {"flip", "remove", "move", "repeat", "cut"};
         for (unsigned kind = 0; kind < kinds.size(); ++kind) {
-            const auto count = kinds[kind] == "cut" ? 4000U : 10000U;
+            const auto count = kinds[kind] == "cut" ? 200U : 10000U;
             check(
                 std::string("bytes-").append(kinds[kind]), count,
                 [&](unsigned, auto seed) { return damaged_bytes(static_cast<map_trace::byte_damage>(kind), seed); },

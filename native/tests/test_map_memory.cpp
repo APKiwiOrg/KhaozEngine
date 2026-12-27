@@ -52,6 +52,8 @@ constexpr std::size_t heap_fixed_bytes = 16'384;
 constexpr heap_bound patch_bound{json_heap + 128 + 3 + 32 + 3 + 5, heap_fixed_bytes};
 // Page: child vectors, duplicate-name nodes and path growth exceed the later 40N for typed rows and their checks.
 constexpr heap_bound page_bound{json_heap + 24 + 16 + 3, heap_fixed_bytes};
+// A flat array reserves its node list once and allocates no member-name set.
+constexpr heap_bound flat_array_bound{24, 4096};
 
 constexpr patch_key_view ground{"ground", 0, 0};
 
@@ -193,6 +195,8 @@ TEST_SUITE("map_memory") {
             const auto peak = watch.peak();
             CHECK_FALSE(refused_for_memory(result));
             CHECK(peak <= page_bound.for_input(heavy.bytes.size()));
+            if (heavy.name == "pretty-child-growth")
+                CHECK(peak <= flat_array_bound.for_input(heavy.bytes.size()));
         }
     }
 

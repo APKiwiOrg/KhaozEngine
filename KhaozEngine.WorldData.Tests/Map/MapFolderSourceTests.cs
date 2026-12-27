@@ -18,7 +18,7 @@ public sealed class MapFolderSourceTests
     {
         var expected = File.ReadLines(MapPageTrace.Fixture("storage-roots.tsv"))
             .Select(line => line.Split('\t'))
-            .ToDictionary(fields => fields[0], fields => fields[1] == "1", StringComparer.Ordinal);
+            .ToDictionary(fields => fields[0], fields => fields[1], StringComparer.Ordinal);
         string folder = Directory.CreateTempSubdirectory("map-root-").FullName;
         string previous = Directory.GetCurrentDirectory();
         try
@@ -29,18 +29,25 @@ public sealed class MapFolderSourceTests
             Directory.CreateDirectory(Path.GetDirectoryName(payload)!);
             File.WriteAllText(payload, "abc");
 
-            bool Opens(string resolved)
+            string Status(string input)
             {
-                try { return MapSurfaceStorageLayout.Read(resolved, 'd', digest).AsSpan().SequenceEqual("abc"u8); }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+                try
+                {
+                    byte[] bytes = MapSurfaceStorageLayout.Read(Path.GetFullPath(input), 'd', digest);
+                    return bytes.AsSpan().SequenceEqual("abc"u8) ? "Present" : "Corrupt";
+                }
+                catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return "Missing"; }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { return "Corrupt"; }
             }
-            void Check(string name, string input) => Assert.Equal(expected[name], Opens(Path.GetFullPath(input)));
+            void Check(string name, string input) => Assert.Equal(expected[name], Status(input));
 
+            Check("missing-root", Path.Combine(folder, "missing"));
+            Check("empty-root", "");
             Check("missing-parent", Path.Combine(folder, "missing", "..", "map"));
             Directory.SetCurrentDirectory(folder);
             string captured = Path.GetFullPath("map");
             Directory.SetCurrentDirectory(Path.Combine(root, "tiles"));
-            Assert.Equal(expected["relative-after-chdir"], Opens(captured));
+            Assert.Equal(expected["relative-after-chdir"], Status(captured));
             Directory.SetCurrentDirectory(previous);
 
             if (OperatingSystem.IsWindows())

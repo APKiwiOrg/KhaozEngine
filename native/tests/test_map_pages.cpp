@@ -297,11 +297,10 @@ TEST_SUITE("map_pages") {
 
         std::ifstream fixture("fixtures/map/storage-roots.tsv");
         REQUIRE(fixture.is_open());
-        std::map<std::string, bool, std::less<>> expected;
-        for (std::string scenario; fixture >> scenario;) {
-            bool present = false;
-            REQUIRE(static_cast<bool>(fixture >> present));
-            expected.emplace(scenario, present);
+        std::map<std::string, std::string, std::less<>> expected;
+        for (std::string scenario, status; fixture >> scenario;) {
+            REQUIRE(static_cast<bool>(fixture >> status));
+            expected.emplace(scenario, status);
         }
 
         const auto utf8 = [](const fs::path& path) {
@@ -313,9 +312,18 @@ TEST_SUITE("map_pages") {
             const auto row = expected.find(scenario);
             REQUIRE(row != expected.end());
             const auto result = source.read(surface_file_kind::directory, digest);
-            CHECK(std::holds_alternative<std::vector<std::byte>>(result) == row->second);
+            if (row->second == "Present") {
+                CHECK(std::holds_alternative<std::vector<std::byte>>(result));
+                return;
+            }
+            REQUIRE((row->second == "Missing" || row->second == "Corrupt"));
+            const auto status =
+                row->second == "Missing" ? surface_patch_status::missing : surface_patch_status::corrupt;
+            CHECK_FALSE(failed(result, status).detail);
         };
 
+        check("missing-root", surface_folder_source(utf8(temp.path / "missing")));
+        check("empty-root", surface_folder_source(""));
         check("missing-parent", surface_folder_source(utf8(temp.path / "missing" / ".." / "map")));
         {
             const restore_working_folder restore;

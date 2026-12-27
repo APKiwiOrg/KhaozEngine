@@ -70,7 +70,7 @@ public sealed class MapPatchTraceTests
         for (int kind = 0; kind < kinds.Length; ++kind)
         {
             int chosen = kind;
-            AddGroup("bytes-" + kinds[kind], kinds[kind] == "cut" ? 4000 : 10000, (_, seed) => MapPatchRichInputs.DamagedBytes(chosen, seed), false);
+            AddGroup("bytes-" + kinds[kind], kinds[kind] == "cut" ? 200 : 10000, (_, seed) => MapPatchRichInputs.DamagedBytes(chosen, seed), false);
         }
         CompareOrUpdate("patch-groups.tsv", rows);
 

@@ -3262,7 +3262,8 @@ normalizing relative segments before it follows links. A folder, pipe or device 
 is a corrupt store. The reader refuses pipes without waiting for a writer. On Windows ordinary roots
 are normalized before joining the digest path, which is given the `\\?\`
 prefix for deep roots. An already extended root is kept verbatim. A file where an ancestor folder is
-expected reports a missing payload.
+expected reports a missing payload. An unresolvable root reports `Corrupt` on read. C# expands
+existing Windows 8.3 names when it opens the map, while the native source retains the alias.
 The memory source uses the same snapshot checks.
 
 The directory and index decoders use the shared JSON reader in strict mode with a depth limit of
@@ -3375,7 +3376,7 @@ members and elements or to its bytes.
 A case count says how many patches one seeded rule ran over, not how many checks differ. `dimensions`
 is one rule over 4,096 sizes, `rich` one generator over 12,000 patches, `members` ten kinds of member
 damage over 25,000 patches. Four byte-damage groups cover 10,000 patches each, and `bytes-cut`
-covers 4,000 seeded truncations.
+covers 200 seeded truncations.
 With `KE_MAP_PATCH_OUTPUT` set to an existing directory both drivers also write the rows of each group
 there, for a text diff.
 Set `KE_MAP_PATCH_UPDATE` to the fixture directory and run the managed `MapPatchTraceTests` to refresh.

@@ -1,3 +1,4 @@
+#include "map_required.hpp"
 #include "map_test_folder.hpp"
 #include "worlddata/map/authored_identity.hpp"
 #include "worlddata/map/content_digest.hpp"
@@ -17,6 +18,7 @@
 namespace {
 
 using namespace khaoz::worlddata::map;
+using map_trace::required;
 
 map_tile_lists parse_lists(std::string_view json) {
     auto read = parse_map_tile(json, {}, "test", "tile");
@@ -68,7 +70,7 @@ TEST_CASE("authored content hashes equally as full lists or as one pinned tile a
 
     map_trace::scratch_folder folder;
     const auto path = folder.path.u8string();
-    const std::string_view directory(reinterpret_cast<const char*>(path.data()), path.size());
+    const std::string directory(path.begin(), path.end());
     const std::string first = save_row(directory, {0, -1}, std::string("{").append(players).append("}"));
     const std::string next = save_row(
         directory, {-1, 0}, std::string("{").append(placements).append(",\"sculpt\":[").append(sculpt).append("]}"));
@@ -89,18 +91,17 @@ TEST_CASE("authored content refuses the first duplicate in traversal order and r
                                      "spawns":[{"id":"npc","archetypeId":"k"}]})");
     map_content_digest digest;
     REQUIRE_FALSE(digest.add(first).has_value());
-    const auto error = digest.add(next);
-    REQUIRE(error.has_value());
-    CHECK(error->reason == refusal_reason::identity_duplicate);
-    CHECK(error->subject_kind().view() == "placement");
-    CHECK(error->entity_id().view() == "z");
+    const auto error = required(digest.add(next));
+    CHECK(error.reason == refusal_reason::identity_duplicate);
+    CHECK(error.subject_kind().view() == "placement");
+    CHECK(error.entity_id().view() == "z");
     CHECK(std::holds_alternative<refusal>(digest.finish()));
 }
 
 TEST_CASE("pinned digest and identity wrap the first diagnostic and retain all tile findings") {
     map_trace::scratch_folder folder;
     const auto path = folder.path.u8string();
-    const std::string_view directory(reinterpret_cast<const char*>(path.data()), path.size());
+    const std::string directory(path.begin(), path.end());
     const std::string stored = save_row(directory, {1, 0}, R"({"spawns":[{"id":"n","archetypeId":"npc","x":1}],
                                                                "playerSpawns":[{"id":"p","z":-1}]})");
     const std::string manifest = R"({"formatVersion":9,"id":"example","tileSize":17,"sculptCellSize":0.5,

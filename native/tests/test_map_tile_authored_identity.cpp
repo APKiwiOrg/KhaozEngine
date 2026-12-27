@@ -1,3 +1,4 @@
+#include "map_required.hpp"
 #include "worlddata/map/authored_identity.hpp"
 #include "worlddata/map/content_digest.hpp"
 #include "worlddata/map/world_hash.hpp"
@@ -14,6 +15,7 @@
 namespace {
 
 using namespace khaoz::worlddata::map;
+using map_trace::required;
 
 constexpr std::string_view closure = "613dde2af4e2fe48145df70e26ea6bb1137d350c328490e694d98c2c3a3217af";
 constexpr authored_options options{"headless", 3, "options", 2};
@@ -77,21 +79,19 @@ TEST_CASE("authored identity takes embedded patches by surface, Z, then X") {
 
 TEST_CASE("authored identity refuses resolver metadata before options and identifies the first invalid option") {
     const auto no_resolver = root(R"({"formatVersion":9})");
-    const auto absent = validate_authored_identity(*no_resolver, {});
-    REQUIRE(absent.has_value());
-    CHECK(absent->reason == refusal_reason::resolver_contract_mismatch);
-    CHECK(absent->field_path().view() == "resolverIdentity");
-    CHECK(absent->support_recipe() == 1);
-    CHECK(absent->expected_support_recipe() == 2);
-    CHECK(absent->expected_resolver_version() == 2);
-    CHECK_FALSE(absent->has(refusal_field::payload_version));
+    const auto absent = required(validate_authored_identity(*no_resolver, {}));
+    CHECK(absent.reason == refusal_reason::resolver_contract_mismatch);
+    CHECK(absent.field_path().view() == "resolverIdentity");
+    CHECK(absent.support_recipe() == 1);
+    CHECK(absent.expected_support_recipe() == 2);
+    CHECK(absent.expected_resolver_version() == 2);
+    CHECK_FALSE(absent.has(refusal_field::payload_version));
 
     const auto legacy = root(R"({"formatVersion":9,"resolverIdentity":{"payloadVersion":1,"resolverVersion":2}})");
-    const auto wrong_recipe = validate_authored_identity(*legacy, {});
-    REQUIRE(wrong_recipe.has_value());
-    CHECK(wrong_recipe->field_path().view() == "supportRecipe");
-    CHECK(wrong_recipe->payload_version() == 1);
-    CHECK(wrong_recipe->resolver_version() == 2);
+    const auto wrong_recipe = required(validate_authored_identity(*legacy, {}));
+    CHECK(wrong_recipe.field_path().view() == "supportRecipe");
+    CHECK(wrong_recipe.payload_version() == 1);
+    CHECK(wrong_recipe.resolver_version() == 2);
 
     const auto document = root(valid_map);
     auto bad = options;
@@ -99,31 +99,27 @@ TEST_CASE("authored identity refuses resolver metadata before options and identi
     bad.builder_id = "";
     bad.builder_version = 0;
     bad.options_hash = std::nullopt;
-    const auto resolver = validate_authored_identity(*document, bad);
-    REQUIRE(resolver.has_value());
-    CHECK(resolver->reason == refusal_reason::resolver_contract_mismatch);
-    CHECK(resolver->field_path().view() == "ResolverVersion");
-    CHECK(resolver->options_resolver_version() == 1);
-    CHECK(resolver->expected_resolver_version() == 2);
+    const auto resolver = required(validate_authored_identity(*document, bad));
+    CHECK(resolver.reason == refusal_reason::resolver_contract_mismatch);
+    CHECK(resolver.field_path().view() == "ResolverVersion");
+    CHECK(resolver.options_resolver_version() == 1);
+    CHECK(resolver.expected_resolver_version() == 2);
     bad.resolver_version = 2;
-    const auto builder = validate_authored_identity(*document, bad);
-    REQUIRE(builder.has_value());
-    CHECK(builder->reason == refusal_reason::schema_value_required);
-    CHECK(builder->field_path().view() == "BuilderId");
-    CHECK(builder->has(refusal_field::actual_text));
+    const auto builder = required(validate_authored_identity(*document, bad));
+    CHECK(builder.reason == refusal_reason::schema_value_required);
+    CHECK(builder.field_path().view() == "BuilderId");
+    CHECK(builder.has(refusal_field::actual_text));
     bad.builder_id = "builder";
-    const auto version = validate_authored_identity(*document, bad);
-    REQUIRE(version.has_value());
-    CHECK(version->reason == refusal_reason::value_outside_range);
-    CHECK(version->field_path().view() == "BuilderVersion");
-    CHECK(version->actual_integer() == 0);
-    CHECK(version->minimum_integer() == 1);
+    const auto version = required(validate_authored_identity(*document, bad));
+    CHECK(version.reason == refusal_reason::value_outside_range);
+    CHECK(version.field_path().view() == "BuilderVersion");
+    CHECK(version.actual_integer() == 0);
+    CHECK(version.minimum_integer() == 1);
     bad.builder_version = 1;
-    const auto hash = validate_authored_identity(*document, bad);
-    REQUIRE(hash.has_value());
-    CHECK(hash->reason == refusal_reason::schema_value_required);
-    CHECK(hash->field_path().view() == "OptionsHash");
-    CHECK_FALSE(hash->has(refusal_field::actual_text));
+    const auto hash = required(validate_authored_identity(*document, bad));
+    CHECK(hash.reason == refusal_reason::schema_value_required);
+    CHECK(hash.field_path().view() == "OptionsHash");
+    CHECK_FALSE(hash.has(refusal_field::actual_text));
 }
 
 TEST_CASE("whole identity refuses indexed unloaded tiles before resolver validation") {

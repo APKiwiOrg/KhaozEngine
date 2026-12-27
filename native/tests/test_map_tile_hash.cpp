@@ -1,3 +1,4 @@
+#include "map_required.hpp"
 #include "worlddata/map/map_tile_hash.hpp"
 
 #include <doctest/doctest.h>
@@ -8,6 +9,7 @@
 #include <variant>
 
 using namespace khaoz::worlddata::map;
+using map_trace::required;
 
 TEST_SUITE_BEGIN("map_tiles");
 
@@ -43,16 +45,15 @@ TEST_CASE("the tile hash matches compact managed serialization and manifest veri
     CHECK(std::get<std::string>(hash) == expected);
     CHECK_FALSE(verify_map_tile_hash(tile, expected, "test", "test/tile").has_value());
 
-    const auto mismatch = verify_map_tile_hash(tile, std::string(64, 'a'), "test", "test/tile");
-    REQUIRE(mismatch.has_value());
-    CHECK(mismatch->reason == refusal_reason::digest_mismatch);
-    CHECK(mismatch->tile_x() == -1);
-    CHECK(mismatch->tile_z() == 2);
-    CHECK(mismatch->actual_hash().view() == expected);
-    CHECK(mismatch->expected_hash().view() == std::string(64, 'a'));
-    CHECK(mismatch->digest_kind().view() == "tile lists");
-    CHECK(mismatch->source_name().view() == "test");
-    CHECK(mismatch->path().view() == "test/tile");
+    const auto mismatch = required(verify_map_tile_hash(tile, std::string(64, 'a'), "test", "test/tile"));
+    CHECK(mismatch.reason == refusal_reason::digest_mismatch);
+    CHECK(mismatch.tile_x() == -1);
+    CHECK(mismatch.tile_z() == 2);
+    CHECK(mismatch.actual_hash().view() == expected);
+    CHECK(mismatch.expected_hash().view() == std::string(64, 'a'));
+    CHECK(mismatch.digest_kind().view() == "tile lists");
+    CHECK(mismatch.source_name().view() == "test");
+    CHECK(mismatch.path().view() == "test/tile");
 }
 
 TEST_SUITE_END();

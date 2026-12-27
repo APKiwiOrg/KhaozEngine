@@ -82,25 +82,28 @@ class map_tile_buckets {
 
 world_hash_result hash_world(const map_root& root, root_form form) {
     const auto& digest = root.manifest_digest();
-    if (const auto* missing = std::get_if<no_digest>(&digest))
-        return *missing;
-    if (const auto* error = std::get_if<digest_refusal>(&digest))
-        return *error->detail;
-    world_hasher hash(std::get<std::string>(digest));
+    const auto* manifest = std::get_if<std::string>(&digest);
+    if (manifest == nullptr) {
+        if (const auto* missing = std::get_if<no_digest>(&digest))
+            return *missing;
+        return *std::get_if<digest_refusal>(&digest)->detail;
+    }
+    world_hasher hash(*manifest);
     if (form == root_form::manifest || !root.tiles().empty()) {
         for (const auto& tile : root.tiles())
             hash.add({tile.x, tile.z}, tile.hash);
     } else {
         auto read = read_map_document_lists(root);
-        if (const auto* error = std::get_if<refusal>(&read))
-            return *error;
-        const auto& lists = std::get<map_tile_lists>(read);
-        map_tile_buckets buckets(lists, {root.tile_size(), root.sculpt_cell_size()});
+        const auto* lists = std::get_if<map_tile_lists>(&read);
+        if (lists == nullptr)
+            return *std::get_if<refusal>(&read);
+        map_tile_buckets buckets(*lists, {root.tile_size(), root.sculpt_cell_size()});
         for (auto& [coord, selected] : buckets.tiles) {
-            auto digest_value = hash_map_tile(lists, std::move(selected));
-            if (const auto* error = std::get_if<refusal>(&digest_value))
-                return *error;
-            hash.add(coord, std::get<std::string>(digest_value));
+            const auto hashed = hash_map_tile(*lists, std::move(selected));
+            const auto* text = std::get_if<std::string>(&hashed);
+            if (text == nullptr)
+                return *std::get_if<refusal>(&hashed);
+            hash.add(coord, *text);
         }
     }
     return hash.finish();

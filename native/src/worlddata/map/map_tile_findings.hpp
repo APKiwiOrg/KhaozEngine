@@ -38,11 +38,17 @@ struct map_tile_finding_row {
     void add(map_tile_issue issue) noexcept { issues |= static_cast<std::uint8_t>(issue); }
 };
 
+/// The names a finding carries for its tile.
+struct map_tile_origin {
+    std::string_view source;
+    std::string_view path;
+};
+
 class map_tile_findings {
   public:
     map_tile_findings() = default;
-    map_tile_findings(map_tile_coord coord, std::string_view source, std::string_view path,
-                      std::vector<map_tile_finding_row> entries, std::string ids, std::size_t count) noexcept;
+    map_tile_findings(map_tile_coord coord, map_tile_origin origin, std::vector<map_tile_finding_row> entries,
+                      std::string ids, std::size_t count) noexcept;
 
     [[nodiscard]] bool empty() const noexcept { return entries_.empty(); }
     [[nodiscard]] std::size_t size() const noexcept { return count_; }

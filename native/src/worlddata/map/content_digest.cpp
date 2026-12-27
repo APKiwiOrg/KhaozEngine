@@ -48,19 +48,19 @@ template <typename Entries> void write_entries(form_writer& out, std::string_vie
 } // namespace
 
 template <typename Row>
-void map_content_digest::add_entities(const map_tile_lists& lists, const map_tile_rows<Row>& rows,
-                                      std::string_view kind, std::string_view subject, entries& into) {
+void map_content_digest::add_entities(const map_tile_lists& lists, const map_tile_rows<Row>& rows, record_names record,
+                                      entries& into) {
     if (!rows)
         refuse_unreadable();
     for (const auto& row : *rows) {
         if (!row)
             refuse_unreadable();
-        auto digest = digest_entry(lists, *row, kind);
+        auto digest = digest_entry(lists, *row, record.kind);
         const auto id = lists.view(row->id);
         if (!id)
             refuse_unreadable();
         if (!into.try_emplace(std::string(*id), digest).second)
-            reject(refusal(refusal_reason::identity_duplicate).subject_kind(subject).entity_id(*id));
+            reject(refusal(refusal_reason::identity_duplicate).subject_kind(record.subject).entity_id(*id));
     }
 }
 
@@ -68,13 +68,12 @@ std::optional<refusal> map_content_digest::add(const map_tile_lists& lists) noex
     if (failed_)
         return failed_;
     try {
-        if (!tables_)
-            tables_.emplace();
-        add_entities(lists, lists.placements, "placement", "placement", tables_->placements);
-        add_entities(lists, lists.spawns, "spawn", "spawn", tables_->spawns);
-        add_entities(lists, lists.player_spawns, "playerSpawn", "player spawn", tables_->players);
+        auto& made = tables_ ? *tables_ : tables_.emplace();
+        add_entities(lists, lists.placements, {"placement", "placement"}, made.placements);
+        add_entities(lists, lists.spawns, {"spawn", "spawn"}, made.spawns);
+        add_entities(lists, lists.player_spawns, {"playerSpawn", "player spawn"}, made.players);
         for (const auto& row : lists.sculpt) {
-            if (!tables_->sculpt.try_emplace(row.coord, digest_entry(lists, row, "sculpt")).second)
+            if (!made.sculpt.try_emplace(row.coord, digest_entry(lists, row, "sculpt")).second)
                 reject(refusal(refusal_reason::identity_duplicate)
                            .subject_kind("sculpt tile")
                            .sculpt_tile_x(row.coord.x)

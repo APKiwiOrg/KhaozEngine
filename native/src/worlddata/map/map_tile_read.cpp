@@ -218,8 +218,7 @@ void map_tile_reader::sculpt(const json_value& value, bool exact_names) {
                 });
             }
         });
-        if (!invalid_sculpt_ && !unreadable_sculpt_ &&
-            lists.deltas.size() - row.delta_start != sculpt_tile_side * sculpt_tile_side)
+        if (!invalid_sculpt_ && !unreadable_sculpt_ && lists.deltas.size() - row.delta_start != sculpt_tile_cells)
             invalid_sculpt_ = index;
     });
 }

@@ -28,7 +28,9 @@ namespace {
 
 using reason = refusal_reason;
 
-surface_storage_failure corrupt(std::optional<refusal> detail = {}) { return {surface_patch_status::corrupt, detail}; }
+surface_storage_failure corrupt(std::optional<refusal> detail = {}) {
+    return {surface_patch_status::corrupt, std::move(detail)};
+}
 
 surface_storage_failure missing() { return {surface_patch_status::missing, {}}; }
 

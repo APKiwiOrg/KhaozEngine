@@ -36,10 +36,11 @@ constexpr std::array<issue_detail, 7> issues{{
     {refusal_reason::document_tile_ownership_mismatch, ""},
 }};
 
-map_tile_issue issue_at(std::uint8_t mask, std::size_t index) noexcept {
-    for (std::size_t skipped = 0; skipped < index; ++skipped)
-        mask &= static_cast<std::uint8_t>(mask - 1);
-    return static_cast<map_tile_issue>(1U << std::countr_zero(mask));
+map_tile_issue issue_at(const map_tile_finding_row& row, std::size_t skip) noexcept {
+    auto mask = static_cast<unsigned>(row.issues);
+    for (; skip != 0; --skip)
+        mask &= mask - 1U;
+    return static_cast<map_tile_issue>(1U << static_cast<unsigned>(std::countr_zero(mask)));
 }
 
 refusal_text field_path(std::string_view list, std::int32_t index, std::string_view member) noexcept {
@@ -54,16 +55,17 @@ refusal_text field_path(std::string_view list, std::int32_t index, std::string_v
 
 } // namespace
 
-map_tile_findings::map_tile_findings(map_tile_coord coord, std::string_view source, std::string_view path,
+map_tile_findings::map_tile_findings(map_tile_coord coord, map_tile_origin origin,
                                      std::vector<map_tile_finding_row> entries, std::string ids,
                                      std::size_t count) noexcept
-    : entries_(std::move(entries)), count_(count), ids_(std::move(ids)), coord_(coord), source_(source), path_(path) {}
+    : entries_(std::move(entries)), count_(count), ids_(std::move(ids)), coord_(coord), source_(origin.source),
+      path_(origin.path) {}
 
 refusal map_tile_findings::operator[](std::size_t index) const noexcept {
     const auto next = std::upper_bound(entries_.begin(), entries_.end(), index,
                                        [](auto wanted, const auto& row) { return wanted < row.first; });
     const auto& entry = *(next - 1);
-    const auto issue = issue_at(entry.issues, index - entry.first);
+    const auto issue = issue_at(entry, index - entry.first);
     const auto [reason, member] = issues[static_cast<std::size_t>(std::countr_zero(static_cast<unsigned>(issue)))];
     const auto& list = lists[static_cast<std::size_t>(entry.list)];
     refusal detail(reason);
@@ -79,7 +81,7 @@ refusal map_tile_findings::operator[](std::size_t index) const noexcept {
     if (entry.list == map_tile_list::sculpt)
         detail.sculpt_tile_x(entry.sculpt.x).sculpt_tile_z(entry.sculpt.z);
     if (entry.id_size != map_tile_finding_row::no_id) {
-        const refusal_text id(std::string_view(ids_).substr(entry.id_start, entry.id_size));
+        const refusal_text id(clamped_substr(ids_, entry.id_start, entry.id_size));
         detail.entity_id(id);
         if (entry.list == map_tile_list::placement)
             detail.placement_id(id);

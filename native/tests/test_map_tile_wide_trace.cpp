@@ -29,8 +29,7 @@ namespace fs = std::filesystem;
 
 constexpr std::string_view closure = "613dde2af4e2fe48145df70e26ea6bb1137d350c328490e694d98c2c3a3217af";
 constexpr authored_options options{"headless", 3, "options", 2};
-const std::string test_hash(64, 'a');
-const std::string test_name = "t_0_0." + test_hash + ".json";
+std::string test_name() { return "t_0_0." + std::string(64, 'a') + ".json"; }
 
 template <typename T> const std::string& digest(const T& result) {
     REQUIRE(std::holds_alternative<std::string>(result));
@@ -87,12 +86,12 @@ std::shared_ptr<const map_root> accept_root(std::string_view json, root_form for
 }
 
 std::string member_answer(std::string_view input) {
-    const std::string path = "trace/tiles/s_0_0/" + test_name;
+    const std::string path = "trace/tiles/s_0_0/" + test_name();
     const auto parsed = parse_map_tile(input, {}, "trace", path);
     if (const auto* error = std::get_if<refusal>(&parsed))
         return refusal_row(*error);
     const auto& tile = std::get<map_tile_content>(parsed);
-    const auto validation = validate_map_tile(tile, {17, 0.5F}, "trace", test_name);
+    const auto validation = validate_map_tile(tile, {17, 0.5F}, "trace", test_name());
     if (const auto* error = std::get_if<refusal>(&validation))
         return refusal_row(*error);
     const auto& findings = std::get<map_tile_findings>(validation);
@@ -188,7 +187,7 @@ TEST_CASE("wide maps and member edits match managed records findings and digests
     std::ofstream dump;
     if (path)
         dump.open(fs::path(*path) / "wide.native");
-    const auto check = [&](std::string label, std::string answer) {
+    const auto check = [&](const std::string& label, const std::string& answer) {
         CAPTURE(label);
         if (dump.is_open())
             dump << label << '\t' << answer << '\n';
@@ -201,7 +200,7 @@ TEST_CASE("wide maps and member edits match managed records findings and digests
 
     map_trace::scratch_folder directory;
     const auto utf8 = directory.path.u8string();
-    const std::string source(reinterpret_cast<const char*>(utf8.data()), utf8.size());
+    const std::string source(utf8.begin(), utf8.end());
     for (unsigned count = 1; count <= 12; ++count)
         check("world-" + std::to_string(count), wide_answer(count, false, source));
     check("duplicate-world", wide_answer(2, true, source));

@@ -8,7 +8,6 @@
 #include <memory>
 #include <new>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 
 namespace khaoz::worlddata::map {
@@ -20,7 +19,7 @@ enum class refusal_reason : std::uint16_t {
     out_of_memory = std::numeric_limits<std::uint16_t>::max(),
 };
 
-enum class refusal_field : std::size_t {
+enum class refusal_field : std::uint8_t {
 #define KHAOZ_MAP_FIELD(type, name) name,
 #include "refusal_fields.inc"
 #undef KHAOZ_MAP_FIELD
@@ -108,8 +107,6 @@ struct refusal {
     refusal_reason reason;
 
   private:
-    static_assert(std::is_same_v<std::underlying_type_t<refusal_field>, std::size_t>);
-
     struct field_entry {
         explicit field_entry(refusal_field id) noexcept : field(id) {}
         virtual ~field_entry() = default;

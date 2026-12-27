@@ -24,9 +24,12 @@ class map_content_digest {
 
   private:
     using entries = std::map<std::string, digest256, ordinal_less>;
+    struct record_names {
+        std::string_view kind;
+        std::string_view subject;
+    };
     template <typename Row>
-    void add_entities(const map_tile_lists& lists, const map_tile_rows<Row>& rows, std::string_view kind,
-                      std::string_view subject, entries& into);
+    void add_entities(const map_tile_lists& lists, const map_tile_rows<Row>& rows, record_names record, entries& into);
 
     struct tables {
         entries placements;

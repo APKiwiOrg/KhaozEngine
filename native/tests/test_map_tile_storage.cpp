@@ -21,7 +21,7 @@ constexpr map_tile_grid grid{17, 0.5F};
 
 std::string root_name(const fs::path& path) {
     const auto text = path.u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
+    return {text.begin(), text.end()};
 }
 
 } // namespace

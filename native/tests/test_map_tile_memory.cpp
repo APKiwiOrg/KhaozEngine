@@ -26,7 +26,7 @@ namespace {
 using namespace khaoz::worlddata::map;
 namespace counted = khaoz::test;
 
-constexpr std::size_t heap_fixed = 128 * 1024;
+constexpr std::size_t heap_fixed = std::size_t{128} * 1024;
 constexpr std::size_t parse_heap_multiple = 8192;
 
 static_assert(sizeof(map_tile_placement) <= 256);
@@ -78,7 +78,7 @@ constexpr auto without_digest = refusal_reason::digest_malformed;
 
 std::string folder_name(const std::filesystem::path& path) {
     const auto text = path.u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
+    return {text.begin(), text.end()};
 }
 
 std::string sculpt_row(int tile_x) {
@@ -88,7 +88,8 @@ std::string sculpt_row(int tile_x) {
     return row.append("]}");
 }
 
-std::string save_tile(std::string_view directory, std::string_view text) {
+std::string save_tile(const std::filesystem::path& folder, std::string_view text) {
+    const auto directory = folder_name(folder);
     const auto parsed = parse_map_tile(text, stored_coord, "test", "tile");
     REQUIRE(std::holds_alternative<map_tile_content>(parsed));
     const auto hashed = hash_map_tile(std::get<map_tile_content>(parsed).lists);
@@ -254,9 +255,10 @@ TEST_CASE("tile storage, the world split and both identities release storage aft
     const map_trace::scratch_folder folder;
     const auto directory = folder_name(folder.path);
     const auto good =
-        save_tile(directory, std::string(R"({"placements":[{"id":"p","kind":"k","x":20,"tags":["t"]}],)") +
-                                 R"("sculpt":[)" + sculpt_row(2) + "]}");
-    const auto misplaced = save_tile(directory, R"({"spawns":[{"id":"a spawn outside its tile","archetypeId":"k"}]})");
+        save_tile(folder.path, std::string(R"({"placements":[{"id":"p","kind":"k","x":20,"tags":["t"]}],)") +
+                                   R"("sculpt":[)" + sculpt_row(2) + "]}");
+    const auto misplaced =
+        save_tile(folder.path, R"({"spawns":[{"id":"a spawn outside its tile","archetypeId":"k"}]})");
     const std::string absent(64, 'b');
     for (const auto mode : {map_tile_read_mode::checked_with_hash, map_tile_read_mode::pinned}) {
         const auto pinned = mode == map_tile_read_mode::pinned;

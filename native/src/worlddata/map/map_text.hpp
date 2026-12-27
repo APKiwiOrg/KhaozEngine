@@ -27,6 +27,13 @@ struct ordinal_less {
     }
 };
 
+/// A substr that cannot throw: both ends stop at the end of the text.
+[[nodiscard]] inline std::string_view clamped_substr(std::string_view text, std::size_t start,
+                                                     std::size_t size) noexcept {
+    const auto from = std::min(start, text.size());
+    return {text.data() + from, std::min(size, text.size() - from)};
+}
+
 /// The order of C#'s patch keys: surface, then slot Z, then slot X.
 [[nodiscard]] inline int key_compare(patch_key_view a, patch_key_view b) noexcept {
     if (const auto order = ordinal_compare(a.surface_id, b.surface_id); order != 0)

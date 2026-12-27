@@ -1,3 +1,4 @@
+#include "map_required.hpp"
 #include "map_tile_cases.hpp"
 #include "map_trace_environment.hpp"
 #include "worlddata/map/authored_identity.hpp"
@@ -25,6 +26,7 @@ namespace {
 
 using namespace khaoz::worlddata::map;
 using khaoz::worlddata::sha256_stream;
+using map_trace::required;
 
 constexpr std::string_view closure = "613dde2af4e2fe48145df70e26ea6bb1137d350c328490e694d98c2c3a3217af";
 constexpr authored_options options{"headless", 3, "options", 2};
@@ -95,8 +97,8 @@ std::string accepted(const map_tile_lists& lists, const map_root* document) {
     const auto content = std::get<std::string>(accumulator.finish());
     std::shared_ptr<const map_root> index;
     if (document == nullptr) {
-        const bool occupied = !lists.placements->empty() || !lists.spawns->empty() || !lists.player_spawns->empty() ||
-                              !lists.sculpt.empty();
+        const bool occupied = !required(lists.placements).empty() || !required(lists.spawns).empty() ||
+                              !required(lists.player_spawns).empty() || !lists.sculpt.empty();
         const auto rooted = read_map_root(manifest(hash, occupied), {.form = root_form::manifest, .feature_types = {}});
         index = std::get<std::shared_ptr<const map_root>>(rooted);
     }

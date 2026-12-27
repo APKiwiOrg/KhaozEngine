@@ -29,6 +29,9 @@ VULKAN_BACKEND = re.compile(r"native/src/gpu/.*vulkan|KhaozEngine\.Gpu\.Vulkan/"
 PRECOMPILED = "native/cmake/precompiled/"
 # The jobs of Product CI that hold what the gate leaves out.
 PRODUCT, LINT = "Linux x64 product", "Test: native-lint"
+# Window tests of a Mac. They take the focus or open windows on the desktop, so no run of the gate has them.
+COCOA_TESTS = ("platform.CocoaDeferredWarp", "CocoaInputPreferences", "CocoaGestureDelivery")
+METAL_WINDOW_CLASSES = ("MetalCandidateWindowFrameGpuTests", "MetalWindowCaptureGpuTests")
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
 GUESSES = {"Tidy": 13, "ManagedTests": 45, "ManagedBuild": 90, "RepositoryCheck": 40}
 FILL = {"lint": 60, "test": 110}
@@ -156,6 +159,8 @@ class Planner:
     def _native_tests(self):
         if self.native and not self.gate.vulkan:
             self.plan.notes.partial.append("native tests with a GPU driver: this host has no Vulkan loader, driver and layer")
+        if self.native and self.gate.is_mac:
+            self.plan.notes.hosted.append(f"the window tests {', '.join(COCOA_TESTS)}: Build: native")
         return [native_steps.NativeTests(self.gate, "native tests")] if self.native else []
 
     def _checks(self):
@@ -208,6 +213,7 @@ class Planner:
         if RENDER in self.reached:
             if self.gate.is_mac:
                 steps += suites.metal()
+                notes.hosted.append(f"the window tests of {', '.join(METAL_WINDOW_CLASSES)}: the Metal leg of Product CI")
             else:
                 notes.partial.append("Metal suites: this host is no Mac")
         if self.gate.vulkan:

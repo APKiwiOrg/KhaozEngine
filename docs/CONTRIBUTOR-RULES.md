@@ -392,7 +392,8 @@ header there as built by nobody.
 Product CI has to pass before a merge as well, so a final run leaves it the managed test projects, the compile of the
 other projects, the tests of the repository's scripts and the lint of the other sources. The verdict names each with its
 job, which runs it where the change reaches it. No run of the gate takes the tests of the scripts, so run those of a
-script you change yourself. Builds for other hosts, sanitizers, packing and windowed tests run in hosted CI alone.
+script you change yourself. Builds for other hosts, sanitizers, packing and windowed tests run in hosted CI alone, so
+no run of the gate takes the focus of the desktop.
 
 Product CI runs only a golden subset of the GPU suites on Vulkan. After a change of the native GPU or render sources, the
 shaders or the C# renderer the verdict of a final run therefore ends with the commands of the full hosted GPU run. Start

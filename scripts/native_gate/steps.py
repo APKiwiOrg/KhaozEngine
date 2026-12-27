@@ -12,7 +12,9 @@ from .tools import DOTNET_ENVIRONMENT, result_environment
 from .tree import digest
 
 # A golden is only ever rewritten by hand, and a faulty platform test must not open a window on this desktop.
-STEP_ENVIRONMENT = {"KE_UPDATE_GOLDENS": "0", "SDL_VIDEO_DRIVER": "offscreen", "PYTHONDONTWRITEBYTECODE": "1", **DOTNET_ENVIRONMENT}
+# No step takes the focus of the desktop. A configure with the warp switch registers a test that does.
+STEP_ENVIRONMENT = {"KE_UPDATE_GOLDENS": "0", "SDL_VIDEO_DRIVER": "offscreen", "KE_NATIVE_COCOA_WARP_TESTS": None,
+                    "PYTHONDONTWRITEBYTECODE": "1", **DOTNET_ENVIRONMENT}
 
 
 class StepFailed(Exception):

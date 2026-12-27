@@ -19,7 +19,7 @@ class Final(GateCase):
         cls.fixture.append(RENDER_CPP, "int more = 1;\n")
         cls.fixture.commit("native")
         cls.working = cls.fixture.gate("--base", "HEAD~1", *without("checks"))
-        cls.first = cls.fixture.gate(*FINAL)
+        cls.first = cls.fixture.gate(*FINAL, KE_NATIVE_COCOA_WARP_TESTS="1")
         cls.presets = {call[call.index("--preset") + 1] for call in cls.fixture.called("cmake")}
 
     def plan(self, *changes):
@@ -41,7 +41,8 @@ class Final(GateCase):
     def test_names_what_it_leaves_to_product_ci(self):
         others = len(EVERY_SOURCE - MAC_SOURCES - RENDERED)
         for line in (r"the tests of 5 managed projects, .*: Linux x64 product", r"the compile of \d+ projects .*: Linux x64 product",
-                     "the tests of the repository's scripts: .*Test: native-lint", f"lint of {others} other sources: Test: native-lint"):
+                     "the tests of the repository's scripts: .*Test: native-lint", f"lint of {others} other sources: Test: native-lint",
+                     r"platform\.CocoaDeferredWarp.*: Build: native", "MetalWindowCaptureGpuTests: the Metal leg"):
             self.assertRegex("\n".join(self.first.summary["left to Product CI"]), line)
             self.assertRegex(self.first.output, line)
 

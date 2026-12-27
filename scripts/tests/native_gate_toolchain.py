@@ -67,6 +67,8 @@ def cmake():
 
 
 def configure(native, folder):
+    if "KE_NATIVE_COCOA_WARP_TESTS" in os.environ:
+        fail("this configure would register a test that takes the focus of the desktop")
     cache = folder / "CMakeCache.txt"
     folder.mkdir(parents=True, exist_ok=True)
     text = cache.read_text() if cache.exists() and "--fresh" not in ARGUMENTS else ""

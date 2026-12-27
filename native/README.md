@@ -2387,7 +2387,9 @@ undefined behaviour sanitizers. `render.Cpu.GltfMemory` fails every allocation i
 clip and coverage calls. `render.Cpu.GltfParity` and `render.Cpu.GltfRepositoryModels` compare the reader with lists
 written through SharpGLTF, described in [`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md). The
 repository case takes the checkout from `KHAOZ_REPOSITORY_ROOT`, by default the one it was built from, and skips when
-no model is there.
+no model is there. `render.Cpu.GltfSkinParity` and `render.Cpu.GltfSkinRepositoryModels` compare skinned meshes,
+skeletons, clips and the coverage record with C# lists in all three arithmetic forms, for the models under
+`tests/fixtures/gltf/skin-models` and for `Player.glb`.
 `render.Cpu.GltfGeometryParity` compares the built models with managed geometry and named-node bits across all three
 arithmetic forms. `render.Cpu.GltfGeometryRepositoryModels` checks all 24 repository models once any is present.
 It reports a skip when the root has none. Hosted checks require it to pass.

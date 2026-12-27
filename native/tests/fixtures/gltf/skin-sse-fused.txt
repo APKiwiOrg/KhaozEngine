@@ -1,4 +1,33 @@
 sse-fused
+built skin-models/clips-pointer-missing.glb
+flat NoSkinnedMesh
+parts NoSkinnedMesh
+indices 0
+attachment none
+clips NodeOutOfRange
+rigid-source 3 1 1d3535e07c06fa35 54f703388ba1d875 2d7ca17fef0724a6 cbf29ce484222325 cbf29ce484222325 906c42a1fb813aa5 3230f6bc0c8e41b1
+skin-source NoSkinnedMesh
+built skin-models/clips-pointer.glb
+flat NoSkinnedMesh
+parts NoSkinnedMesh
+indices 0
+attachment none
+clips 1
+706f696e746564 3f800000 3
+track 1
+2 0 aa7ae932298bb4c8 503e002856d5d4c5
+absent
+absent
+track 2
+absent
+2 0 aa7ae932298bb4c8 9a5229e056f06f05
+2 0 aa7ae932298bb4c8 503e002856d5d4c5
+track 3
+absent
+absent
+2 0 aa7ae932298bb4c8 503e002856d5d4c5
+rigid-source 3 1 1d3535e07c06fa35 54f703388ba1d875 2d7ca17fef0724a6 cbf29ce484222325 cbf29ce484222325 906c42a1fb813aa5 3230f6bc0c8e41b1
+skin-source NoSkinnedMesh
 built skin-models/clips.glb
 flat NoSkinnedMesh
 parts NoSkinnedMesh
@@ -137,6 +166,22 @@ skeleton 3 2 1193857e8e6c10e0 a0b8183924ee1d82 fd1f0f4381eb0395 cee2cf8d829e1c0e
 clips 0
 rigid-source 9 3 c45cec8a1f750e55 c988d8555f504a67 c7243ddf499233ff cbf29ce484222325 cbf29ce484222325 906c42a1fb813aa5 f960161c904b89c4
 skin-source 12 3 96a99e3bce619d75 490a2f4c9562bba5 df428a2f7a28040c 8f2a34d54bec7835 b184bf532cdeb80d 5f59418d9fe99801 f960161c904b89c4
+built skin-models/skin-sparse-binds.glb
+flat 1
+3 3 738bf78f7182bab0 756241e1be8c9396
+rig 2 bd236df5e58a5ae2 ab7384ff7ef64888
+skeleton 2 2 4ebaad864bc6f2e1 f86aec303ceb0ba8 c9c28939c99668c6 68afb2b7d39e99f4 08cd4c29d1e47d34
+parts 1
+3 3 738bf78f7182bab0 756241e1be8c9396
+rig 2 bd236df5e58a5ae2 ab7384ff7ef64888
+skeleton 2 2 4ebaad864bc6f2e1 f86aec303ceb0ba8 c9c28939c99668c6 68afb2b7d39e99f4 08cd4c29d1e47d34
+indices 1
+3 756241e1be8c9396
+attachment
+skeleton 2 2 4ebaad864bc6f2e1 f86aec303ceb0ba8 c9c28939c99668c6 68afb2b7d39e99f4 08cd4c29d1e47d34
+clips 0
+rigid-source 3 1 1d3535e07c06fa35 54f703388ba1d875 2d7ca17fef0724a6 cbf29ce484222325 cbf29ce484222325 906c42a1fb813aa5 3230f6bc0c8e41b1
+skin-source 3 1 1d3535e07c06fa35 5744bd0ea2e07089 a9fd9b99fa9aaf02 738bf78f7182bab0 086190973066cbf8 5f59418d9fe99801 3230f6bc0c8e41b1
 built skin-models/skin-u16.glb
 flat 1
 12 9 3b2eb200545d9015 05c8a2b62bc1b0ea

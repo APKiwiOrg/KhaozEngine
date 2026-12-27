@@ -559,7 +559,7 @@ TEST_SUITE("tiles_version_view") {
         auto strays = sample_world();
         strays.residents.back().objects.front().x = -1;
         for (const auto& input : {sample_world(), strays, bare, test::empty_world()}) {
-            enum class form { single, split, retry };
+            enum class form : std::uint8_t { single, split, retry };
             for (const auto mode : {form::single, form::split, form::retry}) {
                 const bool split = mode == form::split;
                 CAPTURE(split);

@@ -396,10 +396,13 @@ TEST_CASE("PublishingAndAbandoningAHandOverNeedNoAllocation" * doctest::test_sui
         const auto allocations = test::scalar_allocations() - start;
         const bool pending = test::allocation_failure_pending();
         if (pending) {
+            bool rejected_probe = false;
             try {
                 ::operator delete(::operator new(1));
             } catch (const std::bad_alloc&) {
+                rejected_probe = true;
             }
+            CHECK(rejected_probe);
         }
         CHECK(pending);
         CHECK(allocations == 0);

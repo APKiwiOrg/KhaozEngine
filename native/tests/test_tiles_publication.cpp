@@ -53,7 +53,7 @@ test::region_draft height_at(region_coord coord, std::int16_t value) {
     return region;
 }
 
-void check_older_writers(khaoz_worldstore_token token, khaoz_worldstore_token shown) {
+void check_older_writers(khaoz_worldstore_token token, const test::RetainedLease& shown) {
     constexpr std::string_view manifest_json = R"({"formatVersion":1,"id":"legacy"})";
     constexpr std::string_view region_json = R"({"rx":0,"rz":0,"planes":[null]})";
     constexpr std::string_view catalog_json = "{}";
@@ -106,7 +106,7 @@ void check_older_writers(khaoz_worldstore_token token, khaoz_worldstore_token sh
     khaoz_tiles_canonical_desc canonical{};
     canonical.byte_size = sizeof(canonical);
     canonical.abi_version = abi;
-    canonical.lease = shown;
+    canonical.lease = shown.token;
     canonical.canonical = {sizeof(canonical.canonical), abi, wire_bytes(region_json.data()),
                            static_cast<std::uint32_t>(region_json.size()), 0};
     test::dirty(refusal);
@@ -307,7 +307,7 @@ TEST_SUITE("tiles_publication") {
         }
         const auto check = [&](const test::product_publication& hidden) {
             const auto blocks = measure_blocks();
-            check_older_writers(document.token(), shown.token);
+            check_older_writers(document.token(), shown);
             check_terrain_refused(document.token());
             CHECK(document.writer().lease_current().get() == base.get());
             CHECK(document.writer().lease_newest().get() == hidden.snapshot.get());

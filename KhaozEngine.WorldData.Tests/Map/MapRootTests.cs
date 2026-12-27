@@ -28,6 +28,22 @@ public sealed class MapRootTests
         WritePlaces(folder, "directed-places.tsv", places);
     }
 
+    [Fact]
+    public void PublicMapAnswersMatchNativeFixture()
+    {
+        var answers = new StringBuilder();
+        foreach (string map in new[] { "cave", "river", "rooms", "shore", "stacked" })
+        {
+            foreach ((string form, string file) in new[] { ("document", "whole.json"), ("manifest", "tiled/map.json") })
+            {
+                byte[] bytes = File.ReadAllBytes(Fixture("maps/" + map + "/" + file));
+                answers.Append(map).Append('\t').Append(form).Append('\t').Append(MapRootReference.Answer(bytes, form)).Append('\n');
+            }
+        }
+
+        Compare("root-public.tsv", answers.ToString());
+    }
+
     const int Documents = 18_000;
     const int Manifests = 5_000;
     const int DamagedDocuments = 182_000;

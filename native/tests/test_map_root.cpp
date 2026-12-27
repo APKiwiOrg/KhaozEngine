@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -226,6 +227,28 @@ TEST_CASE("every hand-written root has C#'s answer") {
         row.append(1, '\t').append(map_root_trace::answer(expanded(line.substr(form_end + 1)), read_as, types));
         CHECK(row == answers[i]);
     }
+}
+
+TEST_CASE("the roots of the public maps answer as C# does") {
+    const auto answers = lines_of("root-public.tsv");
+    std::size_t row = 0;
+    for (const std::string_view map : {"cave", "river", "rooms", "shore", "stacked"}) {
+        for (const auto form : {root_form::document, root_form::manifest}) {
+            const bool manifest = form == root_form::manifest;
+            const auto path =
+                std::filesystem::path("fixtures/map/maps") / map / (manifest ? "tiled/map.json" : "whole.json");
+            std::ifstream file(path, std::ios::binary);
+            REQUIRE(file.is_open());
+            const std::string bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+            const auto answer = map_root_trace::answer(bytes, form);
+            CHECK(answer.starts_with('D'));
+            std::string line(map);
+            line.append(manifest ? "\tmanifest\t" : "\tdocument\t").append(answer);
+            REQUIRE(row < answers.size());
+            CHECK(line == answers[row++]);
+        }
+    }
+    CHECK(row == answers.size());
 }
 
 // The counts of the managed GeneratedRootsMatchNativeFixtures.

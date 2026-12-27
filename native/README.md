@@ -3577,6 +3577,9 @@ The per-item costs and peak allocation checks are in
 [`test_map_root_memory.cpp`](tests/test_map_root_memory.cpp). A file in another encoding or with
 ill-formed UTF-8 can take up to 6 F bytes to decode.
 
+`root-public.tsv` holds C#'s answer for both forms of each of the five
+[public maps](#public-map-oracles).
+
 The type table `root_types.inc` and the schema table `root_schema.inc` are generated from the C#
 serializer and schema. `MapTypeTableTests` fails when they differ, and writes them again with
 `KE_MAP_TYPES_UPDATE` set to `native/src/worlddata/map`. `MapRootTests` does the same for the

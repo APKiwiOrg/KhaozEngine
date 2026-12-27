@@ -504,7 +504,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 5 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
-    khaoz_add_doctest(worlddata.MapRoot 6 --test-suite=map_root)
+    khaoz_add_doctest(worlddata.MapRoot 7 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapPrefabBlocks 10 --test-suite=map_prefab_blocks)
     khaoz_add_doctest(worlddata.MapWater 3 --test-suite=map_water)
     khaoz_add_doctest(worlddata.MapFoliage 4 --test-suite=map_foliage)
@@ -518,9 +518,15 @@ if(BUILD_TESTING)
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
             prefab-roots.tsv prefab-directed.tsv prefab-capacity.tsv prefab-production-limits.tsv prefab-copy-size.tsv prefab-answers.tsv prefab-groups.tsv prefab-rows.tsv
             foliage-recipes.tsv foliage-rows.tsv foliage-groups.tsv foliage-rich-rows.tsv foliage-rich-groups.tsv
-            root-grammar.txt root-groups.tsv root-rows.tsv root-skips.tsv)
+            root-public.tsv root-grammar.txt root-groups.tsv root-rows.tsv root-skips.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+    foreach(map cave river rooms shore stacked)
+        foreach(file whole.json tiled/map.json)
+            configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/${file}"
+                           "${PROJECT_BINARY_DIR}/fixtures/map/maps/${map}/${file}" COPYONLY)
+        endforeach()
     endforeach()
     khaoz_add_doctest(worlddata.TilesCodecs 10 --test-suite=tiles_codecs)
     khaoz_add_doctest(worlddata.TilesRows 2 --test-suite=tiles_rows)

@@ -289,6 +289,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_geometry.cpp map/exact_interv
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_manifest.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
     "${PROJECT_SOURCE_DIR}/tests/measure_tiles_channels.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_intervals.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_bounded.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp" "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
     "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_frames.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
@@ -328,6 +329,7 @@ if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_intervals.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_bounded.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_refusal.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_patch.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_patch_trace.cpp"
@@ -423,10 +425,10 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 18 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
-    khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
+    khaoz_add_doctest(worlddata.MapGround 7 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapPatch 10 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
-    khaoz_add_doctest(worlddata.MapNumbers 6 --test-suite=map_numbers)
+    khaoz_add_doctest(worlddata.MapNumbers 7 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
     set_tests_properties(worlddata.MapGround worlddata.MapPatch worlddata.MapRefusals worlddata.MapNumbers worlddata.MapWideNumbers PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv numbers.tsv numbers-edges.tsv ground-cases.tsv ground-groups.tsv wide-rationals.tsv wide-rational-edges.tsv)

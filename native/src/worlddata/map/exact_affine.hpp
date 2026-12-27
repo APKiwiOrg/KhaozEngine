@@ -26,6 +26,7 @@ class exact_affine {
 
     int filter(const fp::FpScope& scope, exact_xz point) const noexcept;
     predicate_sign sign(const fp::FpScope& scope, exact_xz point) const noexcept;
+    int side(const fp::FpScope& scope, exact_xz point) const noexcept;
     exact_status try_value(exact_xz point, exact_value& out) const noexcept;
     double value_double(const fp::FpScope& scope, exact_xz point) const noexcept;
     wide_integer coefficient(std::size_t index) const noexcept;
@@ -43,6 +44,7 @@ class exact_affine {
     };
 
     std::optional<exact_value> constant() const noexcept;
+    bool bounded_value(exact_xz point, bool with_denominator, int128& numerator, int128& denominator) const noexcept;
     wide_integer evaluate_numerator(exact_xz point, const wide_integer& denominator) const noexcept;
 
     std::array<coefficient_token, 4> coefficients_{{{}, {}, {}, {1, 0, 0, 1}}};

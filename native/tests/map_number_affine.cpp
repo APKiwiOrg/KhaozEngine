@@ -85,6 +85,7 @@ bool evaluate_affine(const khaoz::fp::FpScope& scope, std::string_view op, const
         out[127] = affine.coefficient(0).compare(affine.coefficient(1));
     } else if (op == "sign") {
         const auto answer = affine.sign(scope, point);
+        CHECK(affine.side(scope, point) == answer.sign);
         out[1] = answer.exact;
         out[2] = answer.sign;
     } else if (op == "try-value") {

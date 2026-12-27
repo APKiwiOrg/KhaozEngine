@@ -35,6 +35,10 @@ struct face_answer {
 /// The refusal of MapSurfaceCompiler.ExactHeight for a height that no exact value holds.
 [[nodiscard]] refusal ground_height_refusal(const ground_shape_view& shape) noexcept;
 
+/// Evaluates one face with the interval predicate and wide height arithmetic.
+[[nodiscard]] ground_answer ground_face_reference(const fp::FpScope& scope, const exact_point& a, const exact_point& b,
+                                                  const exact_point& c, exact_xz point, surface_role role) noexcept;
+
 /// MapSurfaceCompiler.ExactHeight for many points: each gets the first face in key order that holds it.
 void ground_heights(const ground_shape_view& shape, std::span<const exact_xz> points,
                     std::span<ground_answer> answers) noexcept;

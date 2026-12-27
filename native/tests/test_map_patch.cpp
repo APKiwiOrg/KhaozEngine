@@ -158,4 +158,20 @@ TEST_SUITE("map_patch") {
         }
         CHECK(memory.outstanding == 0);
     }
+    TEST_CASE("many members in one record keep the first duplicate refusal") {
+        constexpr std::string_view member = R"(,"id":"r")";
+        std::string record = R"("records":[{"type":"opening","id":"r")";
+        record.reserve(record.size() + 49'152 * member.size() + 128);
+        for (std::size_t i = 0; i < 49'152; ++i)
+            record.append(member);
+        record.append(R"(,"patch":{"surfaceId":"ground","slotX":"0","slotZ":"0"},"slotCells":[0]}])");
+        const auto bytes = edit_sample({R"("records":[])", record});
+        REQUIRE(bytes.size() < max_patch_encoded_bytes);
+        const auto result = decode_surface_patch(bytes, key);
+        const auto* error = std::get_if<patch_error>(&result);
+        REQUIRE(error != nullptr);
+        CHECK(error->first.reason == refusal_reason::schema_member_duplicate);
+        CHECK(error->first.has(refusal_field::field_path));
+        CHECK(error->first.field_path().view() == "id");
+    }
 }

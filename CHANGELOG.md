@@ -98,6 +98,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   every reference of the scene for each of its handles, which could stop one update for seconds.
 - Support and space membership queries on a turned surface test one cell exactly instead of nine when the point lies
   clear of its edges, with the same answers and refusals. Plant generation on such surfaces is faster.
+- Map surface sources, effective resources and acquisitions pass a patch's digest along with their own copy instead
+  of hashing the patch again. Payloads from a source outside the engine are hashed as before. Water, plant and
+  placement acquisitions are faster, and the lower transient charge can let a map fit `MaxPreparedBytes` where it was
+  refused or reach a later refusal.
 - Scoped water compilation reuses complete native patch queries and resolved inputs across cells while retaining each cell's own witness.
   A map can now fit `MaxPatchScopes`, `MaxPreparedFaces` or `MaxSourceUtf8Bytes` and continue to completion or reach a
   later refusal.

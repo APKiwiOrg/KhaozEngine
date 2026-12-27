@@ -33,10 +33,12 @@ struct local_patch_issue {
     std::uint8_t edge = 0;
 };
 
+struct patch_rectangle;
+
 class patch_findings {
   public:
     patch_findings() = default;
-    patch_findings(patch_key_view key, std::int32_t width, std::int32_t depth,
+    patch_findings(patch_key_view key, const patch_rectangle& rectangle,
                    std::vector<local_patch_issue> issues) noexcept;
     [[nodiscard]] std::size_t size() const noexcept { return issues_.size(); }
     [[nodiscard]] std::optional<refusal> at(std::size_t index) const noexcept;

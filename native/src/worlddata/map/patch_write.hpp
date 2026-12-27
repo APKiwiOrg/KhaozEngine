@@ -2,6 +2,7 @@
 
 #include "../json/json_writer.hpp"
 #include "patch_limits.hpp"
+#include "patch_refuse.hpp"
 #include "patch_text.hpp"
 #include "surface_patch.hpp"
 

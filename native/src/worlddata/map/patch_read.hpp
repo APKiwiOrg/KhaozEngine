@@ -2,6 +2,7 @@
 
 #include "../json/json_reader.hpp"
 #include "patch_limits.hpp"
+#include "patch_refuse.hpp"
 #include "patch_storage.hpp"
 #include "patch_text.hpp"
 
@@ -14,8 +15,6 @@ namespace khaoz::worlddata::map::patch_wire {
 using json::node;
 using json::value_kind;
 
-struct malformed {};
-
 [[nodiscard]] node property(node value, std::string_view name);
 void members(node value, std::initializer_list<std::string_view> names, std::string_view path = {});
 [[nodiscard]] std::string path_member(std::string_view path, std::string_view name);
@@ -27,9 +26,10 @@ template <typename T> [[nodiscard]] T number(node value) {
     if (value.kind() != value_kind::number)
         throw malformed{};
     const auto text = value.number_text();
-    const auto* end = text.data() + text.size();
+    const auto* begin = text.data();
+    const auto* end = begin + text.size();
     T result{};
-    const auto parsed = std::from_chars(text.data(), end, result);
+    const auto parsed = std::from_chars(begin, end, result);
     if (parsed.ec != std::errc{} || parsed.ptr != end)
         throw malformed{};
     return result;
@@ -45,10 +45,10 @@ template <typename T>
 [[nodiscard]] T enumeration(node value, T largest, std::string_view field, std::string_view type_name) {
     const auto scalar = number<std::uint8_t>(value);
     if (scalar > static_cast<std::uint8_t>(largest))
-        throw refusal(refusal_reason::schema_enum_unsupported)
-            .field_path(field)
-            .actual_integer(scalar)
-            .enum_type(type_name);
+        reject(refusal(refusal_reason::schema_enum_unsupported)
+                   .field_path(field)
+                   .actual_integer(scalar)
+                   .enum_type(type_name));
     return static_cast<T>(scalar);
 }
 

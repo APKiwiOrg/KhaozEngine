@@ -11,6 +11,7 @@ node property(node value, std::string_view name) {
     return found.value;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): JSON paths take the parent path before the member segment.
 std::string path_member(std::string_view path, std::string_view name) {
     std::string result(path);
     if (name.find_first_of(". '/\"[]()\t\n\r\f\b\\") != std::string_view::npos ||
@@ -38,7 +39,7 @@ void members(node value, std::initializer_list<std::string_view> names, std::str
         } else if (reason != schema_object_required) {
             error.field_path(name);
         }
-        throw error;
+        reject(error);
     };
     if (value.kind() != value_kind::object)
         refuse(schema_object_required, {});
@@ -47,7 +48,7 @@ void members(node value, std::initializer_list<std::string_view> names, std::str
         const auto found = std::find(names.begin(), names.end(), name);
         if (found == names.end())
             refuse(schema_member_unknown, name);
-        const auto bit = std::uint64_t{1} << (found - names.begin());
+        const auto bit = std::uint64_t{1} << static_cast<std::size_t>(found - names.begin());
         if ((seen & bit) != 0)
             refuse(schema_member_duplicate, name);
         seen |= bit;
@@ -62,20 +63,20 @@ void members(node value, std::initializer_list<std::string_view> names, std::str
 
 std::size_t array_count(node array, std::size_t max_count, std::string_view name) {
     if (array.kind() != value_kind::array)
-        throw refusal(refusal_reason::schema_array_required).field_path(name);
+        reject(refusal(refusal_reason::schema_array_required).field_path(name));
     const auto count = array.size();
     if (count > max_count)
-        throw refusal(refusal_reason::work_capacity_exceeded)
-            .field_path(name)
-            .budget(name)
-            .actual_count(static_cast<std::int64_t>(count))
-            .limit(static_cast<std::int64_t>(max_count));
+        reject(refusal(refusal_reason::work_capacity_exceeded)
+                   .field_path(name)
+                   .budget(name)
+                   .actual_count(static_cast<std::int64_t>(count))
+                   .limit(static_cast<std::int64_t>(max_count)));
     return count;
 }
 
 std::size_t water_array_count(node array, std::string_view path) {
     if (array.kind() != value_kind::array)
-        throw refusal(refusal_reason::schema_array_required).field_path(path);
+        reject(refusal(refusal_reason::schema_array_required).field_path(path));
     return array.size();
 }
 
@@ -93,22 +94,23 @@ std::string_view required_text(node value, std::string_view field) {
         auto error = refusal(refusal_reason::schema_value_required).field_path(field);
         if (text)
             error.actual_text(*text);
-        throw error;
+        reject(error);
     }
     if (const auto length = utf16_length(*text); length > max_patch_encoded_bytes)
-        throw patch_payload_limit().field_path(field).actual_count(static_cast<std::int64_t>(length));
+        reject(patch_payload_limit().field_path(field).actual_count(static_cast<std::int64_t>(length)));
     return *text;
 }
 
 std::int64_t signed_decimal(node value, std::string_view field, bool water) {
     if (water && value.kind() != value_kind::string)
-        throw refusal(refusal_reason::schema_value_required).field_path(field);
+        reject(refusal(refusal_reason::schema_value_required).field_path(field));
     const auto text = nullable_string(value);
     if (text && !text->empty() && text->size() <= 20 && !text->starts_with("-0") &&
         !(text->size() > 1 && text->front() == '0')) {
         std::int64_t result = 0;
-        const auto* end = text->data() + text->size();
-        const auto parsed = std::from_chars(text->data(), end, result);
+        const auto* begin = text->data();
+        const auto* end = begin + text->size();
+        const auto parsed = std::from_chars(begin, end, result);
         if (parsed.ec == std::errc{} && parsed.ptr == end)
             return result;
     }
@@ -118,7 +120,7 @@ std::int64_t signed_decimal(node value, std::string_view field, bool water) {
                      .maximum_integer(std::numeric_limits<std::int64_t>::max());
     if (text)
         error.actual_text(*text);
-    throw error;
+    reject(error);
 }
 
 patch_key_view read_key(node value) {
@@ -134,20 +136,20 @@ lattice_address read_address(node value, std::string_view path) {
     const auto z = signed_decimal(property(value, "z"), water ? path_member(path, "z") : std::string("z"), water);
     auto denominator = number<std::int32_t>(property(value, "d"));
     if (denominator < 1)
-        throw refusal(refusal_reason::value_outside_range)
-            .field_path("denominator")
-            .actual_integer(denominator)
-            .minimum_integer(1);
+        reject(refusal(refusal_reason::value_outside_range)
+                   .field_path("denominator")
+                   .actual_integer(denominator)
+                   .minimum_integer(1));
     const auto magnitude_gcd = gcd(uint128::from(magnitude(x)), uint128::from(magnitude(z)));
     const auto factor =
         static_cast<std::int32_t>(gcd(magnitude_gcd, uint128::from(static_cast<std::uint64_t>(denominator))).low);
     denominator /= factor;
     if (denominator > 64)
-        throw refusal(refusal_reason::value_outside_range)
-            .field_path("denominator")
-            .actual_integer(denominator)
-            .minimum_integer(1)
-            .maximum_integer(64);
+        reject(refusal(refusal_reason::value_outside_range)
+                   .field_path("denominator")
+                   .actual_integer(denominator)
+                   .minimum_integer(1)
+                   .maximum_integer(64));
     return {x / factor, z / factor, denominator};
 }
 

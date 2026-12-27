@@ -12,10 +12,10 @@ void text(writer& json, std::string_view name, std::optional<std::string_view> i
         auto error = refusal(refusal_reason::schema_value_required).field_path(name);
         if (input)
             error.actual_text(*input);
-        throw error;
+        reject(error);
     }
     if (const auto length = utf16_length(*input); length > max_patch_encoded_bytes)
-        throw patch_payload_limit().field_path(name).actual_count(static_cast<std::int64_t>(length));
+        reject(patch_payload_limit().field_path(name).actual_count(static_cast<std::int64_t>(length)));
     value(json, name, *input);
 }
 
@@ -71,14 +71,14 @@ int boundary_order(const boundary_ref& a, const boundary_ref& b) noexcept {
     return compare(a.side, b.side);
 }
 
-template <typename Enum>
-void enum_value(writer& json, std::string_view field, Enum input, Enum largest, std::string_view type_name) {
+template <auto Largest>
+void enum_value(writer& json, std::string_view field, decltype(Largest) input, std::string_view type_name) {
     const auto scalar = static_cast<std::uint8_t>(input);
-    if (scalar > static_cast<std::uint8_t>(largest))
-        throw refusal(refusal_reason::schema_enum_unsupported)
-            .field_path(field)
-            .actual_integer(scalar)
-            .enum_type(type_name);
+    if (scalar > static_cast<std::uint8_t>(Largest))
+        reject(refusal(refusal_reason::schema_enum_unsupported)
+                   .field_path(field)
+                   .actual_integer(scalar)
+                   .enum_type(type_name));
     value(json, field, static_cast<std::uint32_t>(scalar));
 }
 
@@ -128,7 +128,7 @@ void boundaries(writer& json, std::string_view name, std::span<const boundary_re
     ordered_list(json, name, input, boundary_order, [](writer& w, const boundary_ref& entry) {
         w.begin_object();
         ref(w, "record", entry.record);
-        enum_value(w, "side", entry.side, boundary_side::back, "MapSide");
+        enum_value<boundary_side::back>(w, "side", entry.side, "MapSide");
         w.end_object();
     });
 }
@@ -136,7 +136,7 @@ void boundaries(writer& json, std::string_view name, std::span<const boundary_re
 void bound(writer& json, std::string_view name, const bound_ref& input) {
     json.name(name);
     json.begin_object();
-    enum_value(json, "kind", input.kind, bound_kind::legacy_exterior_v1, "MapBoundKind");
+    enum_value<bound_kind::legacy_exterior_v1>(json, "kind", input.kind, "MapBoundKind");
     if (input.surface_id)
         text(json, "surfaceId", input.surface_id);
     else
@@ -147,11 +147,11 @@ void bound(writer& json, std::string_view name, const bound_ref& input) {
 
 void slots(writer& json, std::span<const std::int32_t> input) {
     if (input.empty() || input.size() > 4096)
-        throw refusal(refusal_reason::value_outside_range)
-            .field_path("slotCells")
-            .actual_count(static_cast<std::int64_t>(input.size()))
-            .minimum_integer(1)
-            .maximum_integer(4096);
+        reject(refusal(refusal_reason::value_outside_range)
+                   .field_path("slotCells")
+                   .actual_count(static_cast<std::int64_t>(input.size()))
+                   .minimum_integer(1)
+                   .maximum_integer(4096));
     std::int32_t previous = -1;
     for (std::size_t i = 0; i < input.size(); ++i) {
         const auto cell = input[i];
@@ -165,7 +165,7 @@ void slots(writer& json, std::span<const std::int32_t> input) {
                 error.previous_integer(previous);
             if (outside)
                 error.minimum_integer(0).maximum_integer(4095);
-            throw error;
+            reject(error);
         }
         previous = cell;
     }
@@ -194,13 +194,13 @@ class record_writer {
     void operator()(const boundary_chain& input) const {
         start("chain");
         if (input.vertices.size() < 2 || input.vertices.size() > 4097)
-            throw refusal(refusal_reason::value_outside_range)
-                .record_id(id_)
-                .field_path("vertices")
-                .actual_count(static_cast<std::int64_t>(input.vertices.size()))
-                .minimum_integer(2)
-                .maximum_integer(4097);
-        enum_value(json_, "kind", input.kind, chain_kind::authored, "MapChainKind");
+            reject(refusal(refusal_reason::value_outside_range)
+                       .record_id(id_)
+                       .field_path("vertices")
+                       .actual_count(static_cast<std::int64_t>(input.vertices.size()))
+                       .minimum_integer(2)
+                       .maximum_integer(4097));
+        enum_value<chain_kind::authored>(json_, "kind", input.kind, "MapChainKind");
         json_.name("sourcePatch");
         if (input.source_patch)
             write_key(json_, *input.source_patch);
@@ -222,7 +222,7 @@ class record_writer {
         start("strip");
         ref(json_, "lowerChain", input.lower_chain);
         ref(json_, "upperChain", input.upper_chain);
-        enum_value(json_, "facing", input.facing, strip_facing::two_sided, "MapStripFacing");
+        enum_value<strip_facing::two_sided>(json_, "facing", input.facing, "MapStripFacing");
         value(json_, "materialId", static_cast<std::uint32_t>(input.material_id));
     }
 
@@ -255,12 +255,12 @@ class record_writer {
     void operator()(const space_record& input) const {
         start("space");
         wire_count(input.domain_tags.size(), 3);
-        enum_value(json_, "kind", input.kind, space_kind::room, "MapSpaceKind");
+        enum_value<space_kind::room>(json_, "kind", input.kind, "MapSpaceKind");
         ref(json_, "parent", input.parent);
         ref(json_, "aliasOf", input.alias_of);
         ordered_list(json_, "domainTags", input.domain_tags, ordinal_compare, [](writer& w, std::string_view tag) {
             if (blank(tag))
-                throw refusal(refusal_reason::schema_value_required).field_path("domainTags").actual_text(tag);
+                reject(refusal(refusal_reason::schema_value_required).field_path("domainTags").actual_text(tag));
             w.value(tag);
         });
         boundaries(json_, "walls", input.walls);
@@ -305,15 +305,15 @@ class record_writer {
 
 void wire_count(std::size_t count, std::size_t minimum_item_bytes) {
     if (count > max_patch_encoded_bytes / minimum_item_bytes)
-        throw patch_payload_limit().actual_count(static_cast<std::int64_t>(count));
+        reject(patch_payload_limit().actual_count(static_cast<std::int64_t>(count)));
 }
 
 void write_key(writer& json, patch_key_view key) {
     if (blank(key.surface_id))
-        throw refusal(refusal_reason::schema_value_required)
-            .patch(key)
-            .field_path("surfaceId")
-            .actual_text(key.surface_id);
+        reject(refusal(refusal_reason::schema_value_required)
+                   .patch(key)
+                   .field_path("surfaceId")
+                   .actual_text(key.surface_id));
     json.begin_object();
     text(json, "surfaceId", key.surface_id);
     decimal(json, "slotX", key.slot_x);
@@ -323,12 +323,12 @@ void write_key(writer& json, patch_key_view key) {
 
 void write_address(writer& json, lattice_address address) {
     if (address.denominator < 1 || address.denominator > 64)
-        throw refusal(refusal_reason::value_outside_range)
-            .resolution_status(2)
-            .field_path("denominator")
-            .actual_integer(address.denominator)
-            .minimum_integer(1)
-            .maximum_integer(64);
+        reject(refusal(refusal_reason::value_outside_range)
+                   .resolution_status(2)
+                   .field_path("denominator")
+                   .actual_integer(address.denominator)
+                   .minimum_integer(1)
+                   .maximum_integer(64));
     json.begin_object();
     decimal(json, "x", address.x);
     decimal(json, "z", address.z);
@@ -338,19 +338,19 @@ void write_address(writer& json, lattice_address address) {
 
 void write_records(writer& json, std::span<const topology_record> records) {
     if (records.size() > max_patch_encoded_bytes / 24)
-        throw patch_payload_limit().field_path("records").actual_count(static_cast<std::int64_t>(records.size()));
+        reject(patch_payload_limit().field_path("records").actual_count(static_cast<std::int64_t>(records.size())));
     std::set<std::string_view> ids;
     for (std::size_t i = 0; i < records.size(); ++i) {
         const auto id = records[i].id;
         if (blank(id))
-            throw refusal(refusal_reason::schema_value_required).field_path("id").actual_text(id);
+            reject(refusal(refusal_reason::schema_value_required).field_path("id").actual_text(id));
         if (const auto length = utf16_length(id); length > max_patch_encoded_bytes)
-            throw patch_payload_limit().field_path("id").actual_count(static_cast<std::int64_t>(length));
+            reject(patch_payload_limit().field_path("id").actual_count(static_cast<std::int64_t>(length)));
         if (!ids.insert(id).second)
-            throw refusal(refusal_reason::identity_duplicate)
-                .record_id(id)
-                .field_path("id")
-                .index(static_cast<std::int32_t>(i));
+            reject(refusal(refusal_reason::identity_duplicate)
+                       .record_id(id)
+                       .field_path("id")
+                       .index(static_cast<std::int32_t>(i)));
     }
     ordered_list(
         json, "records", records,

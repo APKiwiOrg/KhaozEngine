@@ -55,11 +55,11 @@ class record_reader {
         const auto cells =
             read_array(storage_, value, count, [](node item, std::size_t) { return number<std::int32_t>(item); });
         if (count == 0)
-            throw refusal(refusal_reason::value_outside_range)
-                .field_path("slotCells")
-                .actual_count(0)
-                .minimum_integer(1)
-                .maximum_integer(4096);
+            reject(refusal(refusal_reason::value_outside_range)
+                       .field_path("slotCells")
+                       .actual_count(0)
+                       .minimum_integer(1)
+                       .maximum_integer(4096));
         std::int32_t previous = -1;
         for (std::size_t index = 0; index < count; ++index) {
             const auto cell = cells[index];
@@ -73,7 +73,7 @@ class record_reader {
                     error.previous_integer(previous);
                 if (outside)
                     error.minimum_integer(0).maximum_integer(4095);
-                throw error;
+                reject(error);
             }
             previous = cell;
         }
@@ -100,12 +100,12 @@ class record_reader {
         const auto vertices = property(value, "vertices");
         const auto count = array_count(vertices, 4097, "vertices");
         if (count < 2)
-            throw refusal(refusal_reason::value_outside_range)
-                .record_id(id)
-                .field_path("vertices")
-                .actual_count(static_cast<std::int64_t>(count))
-                .minimum_integer(2)
-                .maximum_integer(4097);
+            reject(refusal(refusal_reason::value_outside_range)
+                       .record_id(id)
+                       .field_path("vertices")
+                       .actual_count(static_cast<std::int64_t>(count))
+                       .minimum_integer(2)
+                       .maximum_integer(4097));
         const auto source = property(value, "sourcePatch");
         return {enumeration(property(value, "kind"), chain_kind::authored, "kind", "MapChainKind"),
                 source.kind() == value_kind::null ? std::nullopt : std::optional(key(source)),
@@ -135,11 +135,11 @@ class record_reader {
                         "lowerY", "upperY"});
         const auto version = number<std::int32_t>(property(value, "payloadVersion"));
         if (version != 1)
-            throw refusal(refusal_reason::schema_payload_version_unsupported)
-                .record_id(id)
-                .field_path("payloadVersion")
-                .actual_version(version)
-                .supported_versions({1});
+            reject(refusal(refusal_reason::schema_payload_version_unsupported)
+                       .record_id(id)
+                       .field_path("payloadVersion")
+                       .actual_version(version)
+                       .supported_versions({1}));
         const auto single = [&](std::string_view name) {
             float result{};
             if (json::parse_number(scope, property(value, name).number_text(), result) != json::number_status::parsed)
@@ -195,7 +195,7 @@ record_payload record_reader::read(const fp::FpScope& scope, node value, std::st
                                slots(property(value, "slotCells")), bound(property(value, "lower")),
                                bound(property(value, "upper"))};
     }
-    throw refusal(refusal_reason::operation_kind_unsupported).record_id(id).field_path("type").actual_text(type);
+    reject(refusal(refusal_reason::operation_kind_unsupported).record_id(id).field_path("type").actual_text(type));
 }
 
 } // namespace
@@ -203,7 +203,7 @@ record_payload record_reader::read(const fp::FpScope& scope, node value, std::st
 topology_record read_record(patch_storage& storage, const fp::FpScope& scope, node value) {
     const auto type = nullable_string(property(value, "type"));
     if (!type)
-        throw refusal(refusal_reason::schema_value_required).field_path("type");
+        reject(refusal(refusal_reason::schema_value_required).field_path("type"));
     const auto id = required_text(property(value, "id"), "id");
     return {storage.intern(id), record_reader(storage).read(scope, value, *type, id)};
 }

@@ -66,19 +66,19 @@ std::vector<std::byte> base64(node value, std::size_t expected_bytes, std::strin
         return refusal(reason).field_path(field).expected_byte_count(static_cast<std::int64_t>(expected_bytes));
     };
     if (value.kind() != value_kind::string)
-        throw error(schema_value_required);
+        reject(error(schema_value_required));
     const auto text = value.string();
     const auto units = utf16_length(text);
     const auto expected_units = ((expected_bytes + 2) / 3) * 4;
     if (units != expected_units)
-        throw error(schema_array_length_mismatch)
-            .actual_count(static_cast<std::int64_t>(units))
-            .expected_count(static_cast<std::int64_t>(expected_units));
+        reject(error(schema_array_length_mismatch)
+                   .actual_count(static_cast<std::int64_t>(units))
+                   .expected_count(static_cast<std::int64_t>(expected_units)));
     std::vector<std::byte> bytes;
     if (!decode_base64(text, bytes) || bytes.size() > expected_bytes)
-        throw error(schema_base64_malformed);
+        reject(error(schema_base64_malformed));
     if (bytes.size() != expected_bytes)
-        throw error(schema_array_length_mismatch).actual_byte_count(static_cast<std::int64_t>(bytes.size()));
+        reject(error(schema_array_length_mismatch).actual_byte_count(static_cast<std::int64_t>(bytes.size())));
     return bytes;
 }
 
@@ -90,15 +90,17 @@ template <typename T> T unsigned_le(byte_span bytes) noexcept {
 }
 
 void unpack(patch_storage& storage, byte_span heights, byte_span cells, byte_span presence) {
-    auto* allocator = &storage.area;
-    auto* bytes = static_cast<std::byte*>(
-        allocator->allocate(presence.size() + cells.size() + heights.size(), alignof(std::uint64_t)));
-    auto* words = static_cast<std::uint64_t*>(static_cast<void*>(bytes));
-    auto* terrain = static_cast<surface_cell*>(static_cast<void*>(bytes + presence.size()));
-    auto* corners = static_cast<std::int32_t*>(static_cast<void*>(bytes + presence.size() + cells.size()));
+    constexpr auto alignment = alignof(std::uint64_t);
+    const auto used = presence.size() + cells.size() + heights.size();
+    const auto size = (used + alignment - 1) / alignment * alignment;
+    auto* bytes = storage.area.allocate(size, alignment);
+    std::pmr::monotonic_buffer_resource packed(bytes, size, std::pmr::null_memory_resource());
     const auto word_count = presence.size() / 8;
     const auto cell_count = cells.size() / 8;
     const auto corner_count = heights.size() / 4;
+    auto* words = std::pmr::polymorphic_allocator<std::uint64_t>(&packed).allocate(word_count);
+    auto* terrain = std::pmr::polymorphic_allocator<surface_cell>(&packed).allocate(cell_count);
+    auto* corners = std::pmr::polymorphic_allocator<std::int32_t>(&packed).allocate(corner_count);
     for (std::size_t i = 0; i < word_count; ++i)
         std::construct_at(words + i, unsigned_le<std::uint64_t>(presence.subspan(i * 8, 8)));
     for (std::size_t i = 0; i < cell_count; ++i) {
@@ -138,15 +140,17 @@ patch_result read_patch(const fp::FpScope& scope, node root, patch_key_view expe
                    "cornerDependencies", "edgeSubdivisions", "records"});
     const auto key = read_key(property(root, "key"));
     if (key != expected)
-        throw refusal(surface_patch_key_mismatch).patch(key).expected_patch(expected);
+        reject(refusal(surface_patch_key_mismatch).patch(key).expected_patch(expected));
     const auto r = patch_rectangle{
         number<std::int32_t>(property(root, "cellMinX")), number<std::int32_t>(property(root, "cellMinZ")),
         number<std::int32_t>(property(root, "width")), number<std::int32_t>(property(root, "depth"))};
     if (!valid_rectangle(r))
-        throw refusal(bounds_invalid).patch(key).field_path("rectangle").width(r.width).depth(r.depth);
+        reject(refusal(bounds_invalid).patch(key).field_path("rectangle").width(r.width).depth(r.depth));
 
-    const auto corners = static_cast<std::size_t>((r.width + 1) * (r.depth + 1));
-    const auto cells = static_cast<std::size_t>(r.width * r.depth);
+    const auto width = static_cast<std::size_t>(r.width);
+    const auto depth = static_cast<std::size_t>(r.depth);
+    const auto corners = (width + 1) * (depth + 1);
+    const auto cells = width * depth;
     const auto words = (cells + 63) / 64;
     const auto height_bytes = base64(property(root, "heights"), corners * 4, "heights");
     const auto cell_bytes = base64(property(root, "cells"), cells * 8, "cells");
@@ -171,10 +175,10 @@ patch_result read_patch(const fp::FpScope& scope, node root, patch_key_view expe
     records.for_each_element([&](std::size_t index, node item) {
         auto record = read_record(*storage, scope, item);
         if (!ids.insert(record.id).second)
-            throw refusal(identity_duplicate)
-                .record_id(record.id)
-                .field_path("id")
-                .index(static_cast<std::int32_t>(index));
+            reject(refusal(identity_duplicate)
+                       .record_id(record.id)
+                       .field_path("id")
+                       .index(static_cast<std::int32_t>(index)));
         storage->records.push_back(record);
     });
     auto findings = local_findings(storage->view);
@@ -204,8 +208,8 @@ patch_result decode_surface_patch(std::string_view bytes, patch_key_view expecte
                 decoded = read_patch(scope, root, expected_key, storage, bytes.size());
             }))
             return decoded;
-    } catch (const refusal& error) {
-        return patch_error{error, {}};
+    } catch (const refusal_failure& failure) {
+        return patch_error{failure.error, {}};
     } catch (const std::bad_alloc&) {
         return patch_error{refusal(refusal_reason::out_of_memory), {}};
     } catch (...) {

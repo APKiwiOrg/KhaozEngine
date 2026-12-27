@@ -8,7 +8,7 @@ namespace {
 using enum refusal_reason;
 using enum local_patch_field;
 constexpr std::uint8_t invalid_resolution = 2;
-constexpr auto slot_size = 64;
+constexpr std::size_t slot_size = 64;
 
 void check_cells(const surface_patch_view& patch, std::vector<local_patch_issue>& findings) {
     for (std::size_t i = 0; i < patch.cells.size(); ++i) {
@@ -42,7 +42,8 @@ void check_corners(const surface_patch_view& patch, std::vector<local_patch_issu
                                 dep.x, dep.z, bad_x ? dep.x : dep.z});
             continue;
         }
-        const auto index = static_cast<std::size_t>(dep.z * (width + 1) + dep.x);
+        const auto index =
+            static_cast<std::size_t>(dep.z) * (static_cast<std::size_t>(width) + 1) + static_cast<std::size_t>(dep.x);
         if (used[index])
             findings.push_back({identity_duplicate, corner, static_cast<std::int32_t>(i), dep.x, dep.z});
         used[index] = true;
@@ -50,7 +51,8 @@ void check_corners(const surface_patch_view& patch, std::vector<local_patch_issu
 }
 
 bool present(const surface_patch_view& patch, std::int32_t x, std::int32_t z) noexcept {
-    const auto i = static_cast<std::size_t>(z * patch.rectangle.width + x);
+    const auto i =
+        static_cast<std::size_t>(z) * static_cast<std::size_t>(patch.rectangle.width) + static_cast<std::size_t>(x);
     return (patch.presence[i / 64] & (std::uint64_t{1} << (i % 64))) != 0;
 }
 
@@ -77,7 +79,10 @@ void check_edges(const surface_patch_view& patch, std::vector<local_patch_issue>
         }
         if (item.segments < 2 || item.segments > 64)
             add(value_outside_range, segments, item.segments);
-        const auto index = static_cast<std::size_t>((item.z * width + item.x) * 4 + item.edge);
+        const auto index =
+            (static_cast<std::size_t>(item.z) * static_cast<std::size_t>(width) + static_cast<std::size_t>(item.x)) *
+                4 +
+            item.edge;
         if (used[index])
             add(identity_duplicate, edge);
         used[index] = true;
@@ -102,9 +107,9 @@ refusal_text indexed_path(std::string_view name, std::int32_t index, std::string
 
 } // namespace
 
-patch_findings::patch_findings(patch_key_view key, std::int32_t width, std::int32_t depth,
+patch_findings::patch_findings(patch_key_view key, const patch_rectangle& rectangle,
                                std::vector<local_patch_issue> issues) noexcept
-    : key_(key), width_(width), depth_(depth), issues_(std::move(issues)) {}
+    : key_(key), width_(rectangle.width), depth_(rectangle.depth), issues_(std::move(issues)) {}
 
 std::optional<refusal> patch_findings::at(std::size_t index) const noexcept {
     if (index >= issues_.size())
@@ -198,7 +203,7 @@ patch_findings patch_wire::local_findings(const surface_patch_view& patch) {
         check_corners(patch, issues);
         check_edges(patch, issues);
     }
-    return {patch.key, patch.rectangle.width, patch.rectangle.depth, std::move(issues)};
+    return {patch.key, patch.rectangle, std::move(issues)};
 }
 
 } // namespace khaoz::worlddata::map

@@ -3303,11 +3303,10 @@ interiors.
 
 The folder also gets the measured world, so that a native program can load the same one. A world without a clearance rule
 is measured with a made-up one, and the exported header holds it. `header.rows`, `catalog.rows` and one `region-NNN.rows`
-for each region hold the header, the catalog and the rows of a full `KHAOZ_TILES_TRUSTED_LIVE` patch. The rows have the
-layers in them, which `TilePatchWriter` names by token instead. The canonical region text is left out, because only
-identity reads need it. The index `world.tsv` has one tab-separated record per line: `tile_size`, `plane_height` and
-`planes` with their value, `header` and `catalog` with file and byte count, and one `region` per resident, in the order of
-the patch, with file, byte count, x and z. The folder is as private as its world.
+for each region hold the header, the catalog and the complete region rows, including the layers. The index
+`world.tsv` has one tab-separated record per line. The `tile_size`, `plane_height` and `planes` records hold their
+values. The `header` and `catalog` records hold a file and byte count. The `region` records hold the file, byte count,
+x and z of each resident, in arrival order. The folder is as private as its world.
 
 The program `khaoz_native_tiles_channel_costs` from [measure_tiles_channels.cpp](tests/measure_tiles_channels.cpp) reads
 those rows, hands over the world and builds every channel of one region on plane 0, the world description, the interiors of the world and an
@@ -3330,8 +3329,9 @@ region count.
 
 Native tile reader tests build a whole world with `product_document`. It sends changed parts and regions through
 `handover_document` and publishes the prepared lease. Tests of malformed reader input draft the bad rows explicitly,
-and tests of original files use the file readers. The frozen trace compares both whole and split hand-overs against
-the recorded answers. Inputs that the hand-over refuses still use the patch to answer the frozen question.
+and tests of original files use the file readers. The frozen trace compares retained versions from one writer and
+fresh hand-overs against the recorded answers. For an invalid body it verifies the public refusal, then drafts that
+body over a legal version to exercise the reader.
 
 A first hand-over takes the header and all loaded and known regions. An ordinary edit sends changed rows and shares the
 remaining payloads. Preparation still merges the version's block entries. A residency change also rebuilds the loaded
@@ -3399,28 +3399,11 @@ unsigned 16-bit keys and archetype IDs use ordinal comparison. The row codec kee
 order, lookup keys, editable IDs and file or label provenance separately. Decoded effective
 rows cannot be passed off as validated file inputs.
 
-The internal [live decoder](src/worlddata/tiles/live_input.cpp) accepts detached rows from
-[TileLiveImage](../KhaozEngine.TileWorld/TileLiveImage.cs). Only tests request this projection.
-It preserves resident order, catalog provenance, editable IDs, raw float bits and untrimmed
-layers. A sparse request can sample the same coordinate repeatedly. Capture emits one row
-per coordinate in first-seen order, including missing residents.
-A scoped row covers only its selected planes, layers and lists. An omitted layer has
-no field, a covered null layer has an absent field and an authored empty array has a present
-field with zero bytes. An absent resident has a key without a body. Metadata and catalog
-actions distinguish omitted, cleared and replaced values.
-
-Each resident region holds immutable object and marker row blocks. Their text is stored as
-UTF-16 units, and repeated texts share a place within their block. The legacy patch decoder
-rejects a null object or marker row before publishing. Region rows use strict UTF-8 on the
-wire when the units form valid text, and raw UTF-16 when a surrogate has no partner.
-A list whose rows and texts pass 4 GiB fits no block. A patch with one is refused, and a region file gives
-`KHAOZ_ERROR_UNSUPPORTED`, because its text is sound.
-
-Canonical bytes belong to the same captured body as the raw rows. The managed writer runs
-only on a detached complete copy. The native decoder
-owns the supplied bytes and rejects a canonical payload on an incomplete body. An omitted
-list therefore cannot become an empty list for identity. Matching uses the frozen raw values
-because trimming, sorting and masking turns can hide changes that affect a read.
+Each resident region holds immutable object and marker row blocks. Their text is stored as UTF-16 units, and
+repeated texts share a place within their block. Region copies use strict UTF-8 on the wire when the units form valid
+text, and raw UTF-16 when a surrogate has no partner. The block boundary refuses rows or texts that cannot fit in a
+32-bit allocation. The original region reader reports `KHAOZ_ERROR_UNSUPPORTED` when its valid text would exceed
+that limit.
 
 Only comparison tests use the original TileWorld reader. The managed caller decodes the
 manifest with `File.ReadAllText` and runs migrations before `khaoz_tiles_read_manifest`
@@ -3441,7 +3424,7 @@ allocation failure, requires a new begin. Invalidation needs no allocation or pu
 and leaves leased versions unchanged. A premature finish leaves the prefix incomplete.
 Only `khaoz_tiles_finish_catalog` at the declared count publishes a complete selection and
 fresh binding, even for zero files.
-A live patch cannot take over a building selection.
+File versions retain their selection independently of handed-over worlds.
 
 `khaoz_tiles_copy_catalog` checks lineage and binding on the supplied lease. A retained
 prefix stays ineligible for catalog products and identity after completion. The material
@@ -3462,37 +3445,21 @@ region revisions. A replacement request adopts the new selection only after read
 The reader can reconstruct a streaming source and catalog from one lease without file IO.
 The caller supplies the directory for subsequent explicit loads and saves.
 
-`khaoz_tiles_copy_manifest` returns the [manifest rows](src/worlddata/tiles/manifest_rows.cpp)
-and one loaded flag per known entry in manifest order. `khaoz_tiles_read_region` requires a
-complete body. Its [region rows](src/worlddata/tiles/region_rows.cpp) and counts identify
-the same immutable body revision, which can predate the document generation. A verified
-source digest describes the raw file independently of canonical validity. Both operations
-return the document lineage. Probe with zero capacities, then fill all disjoint spans on
-the same lease. A short span reports every required size and leaves all destinations untouched.
+`khaoz_tiles_copy_manifest` returns the [manifest rows](src/worlddata/tiles/manifest_rows.cpp) and one loaded flag
+per entry. File versions keep the original manifest order. Handed-over versions list known regions by block key with
+their hashes and flag 0, then residents in arrival order with null hashes and flag 1. `khaoz_tiles_read_region` takes
+a resident key. Its [region rows](src/worlddata/tiles/region_rows.cpp) and counts identify the same immutable body
+revision, which can predate the document generation. A verified source digest describes the raw file. Both calls
+return the document lineage. Probe with zero capacities, then fill all disjoint spans on the same lease. A short span
+reports every required size and leaves all destinations untouched.
 
-The comparison reader attaches canonical region bytes before adopting a staged document.
-It writes a complete detached copy with the managed region writer. Under the document's
-single-writer contract, `khaoz_tiles_set_canonical` checks the producing lease, lineage,
-coordinate, immutable body and block revision. It decodes the bytes and compares them
-with the trimmed and stably sorted original, including tags and list slots. Only then
-does it publish the SHA-256 digest against that revision. Edits to other blocks leave
-the pair valid. A live patch supplies its own detached write alongside the captured
-rows, including values that an original file could not load.
-
-`khaoz_tiles_read_identity` computes scheme 2 on a single lease. World identity needs
-complete world coverage and each resident's canonical digest. Each unloaded entry
-takes its original UTF-16 hash and the invariant lowercase spelling from the same
-managed capture. The reader checks the keys, presence and raw code units against the
-lease. A null hash reports the region before hashing. Catalog identity needs the
-exact completed selection and an empty hash span. Combined identity checks both
-requirements. The scheme spells nonfinite numbers independently of the JSON writer.
-
-A version assembled from whole-world blocks derives membership from those blocks. A region
-body takes precedence over a source hash. The generation of the catalog block is the binding,
-with zero for an absent catalog. The legacy patch still uses its recorded coverage and binding.
-For a whole-world version, identity hashes the canonical region serialization without save
-validation. The digest stays with the immutable region block, so later versions that share
-the block reuse it.
+`khaoz_tiles_read_identity` computes scheme 2 on a single lease. The first identity read of a resident hashes the
+canonical region serialization without save validation. File versions use the same serialization. The digest stays
+with the immutable region block, so later versions that share the block reuse it. Each unloaded entry takes its
+original UTF-16 hash and invariant lowercase spelling from the caller. The reader checks the keys, presence and raw
+code units against the lease. A null hash reports the region before hashing. Catalog identity needs the exact completed
+selection and an empty hash span. Combined identity checks both requirements. The scheme spells nonfinite numbers
+independently of the JSON writer.
 
 `khaoz_tiles_write_region`, `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` make the
 files of a tile world and of a prefab. Region writes also return the SHA-256 of the bytes.
@@ -3545,54 +3512,37 @@ both equal.
 
 Every tiles export checks each output against the other outputs and all input storage
 before writing. This includes descriptors, read contexts, arrays and nested spans such as
-file names, source bytes, patch rows, plane tables, canonical bytes, map flags and hash text. Destination buffers
+file names, source bytes, plane blocks, map flags and hash text. Destination buffers
 must also be disjoint from one another. An overlap returns `KHAOZ_ERROR_INVALID_ARGUMENT`
 and leaves the shared storage untouched. Disjoint valid output records are still cleared,
 including counts, digests and refusals.
 
 Derived tile products have one [admission path](src/worlddata/tiles/product_read.hpp). A product reads a
-version only after `admit_product` has checked the whole publication for one of three needs. A world need
-ignores the catalog and the settings. A catalog need adds the exact selection, and a clearance need adds the
-settings to that. The check stops at the first gap in this order:
-
-1. Family, then lineage.
-2. Coverage of all residents, header coverage, the geometry block, then an order block that names only residents
-   and is as long as the resident set.
-3. Each resident by signed `(rx, rz)`: body, objects, markers, then planes ascending with their layers in mask
-   bit order. Both the recorded coverage and the stored block must hold the field. An unknown membership is
-   refused at its own key.
-4. For a catalog or clearance need, a complete selection with its block, then its exact binding.
-5. For a clearance need, settings coverage.
+version only after `admit_product` has checked its family and lineage, geometry, order and resident bodies.
+The order must name each resident once. The check allocates nothing. A catalog or clearance request also requires a
+completed catalog selection and its exact binding. A clearance request interprets an absent clearance block as an
+empty plan.
 
 | Reason | Gap | Identifiers |
 | --- | --- | --- |
 | `KHAOZ_TILES_WRONG_FAMILY`, `KHAOZ_TILES_WRONG_LINEAGE` | Another document. | None |
-| `KHAOZ_TILES_INCOMPLETE_SCOPE` | Omitted global coverage, a missing global block or an unknown membership. | The region of an unknown membership |
-| `KHAOZ_TILES_UNCOVERED_FIELD` | A missing resident field. | Region, plane for a layer, and the field name in the owned detail |
+| `KHAOZ_TILES_INCOMPLETE_SCOPE` | A missing geometry block or invalid resident order. | Field name |
+| `KHAOZ_TILES_UNCOVERED_FIELD` | A listed resident has no body. | Region and field name |
 | `KHAOZ_TILES_CATALOG_UNAVAILABLE`, `KHAOZ_TILES_WRONG_BINDING` | No complete selection, or a different one. | None |
-
-Admission does not look for a repeated key in the order block. A full patch refuses duplicate region rows and
-rebuilds the block from the resident ones, so no publication can hold a repeat. The checks allocate nothing. The
-[region reads](#region-requests) do look for one, because it would change the rows of a table without its generation.
-
-Settings that the publication omits are refused. Settings that it covers and clears are valid and leave
-`product_view::clearance` null. Canonical bytes are not required. The scan reads the captured planes, so a later
-`PlaneCount` edit does not make a resident incomplete.
 
 A version never changes, so what a read has proved about it stays true. The version keeps each
 [proved fact](src/worlddata/tiles/version_facts.hpp) as one bit that is only ever set. A failed proof sets none and runs
 again, so every refusal keeps its reason and its place in the order. Two threads that prove a fact at the same time only
-do the work twice. A new publication starts without any bit, even when it shares every block. The first fact is steps 2
-and 3 of the check, which therefore run once per version. The other steps run on every call. The remaining facts are for
+do the work twice. A new publication starts without any bit, even when it shares every block. The geometry, order and resident checks run once per version. Lineage and catalog binding are checked on each call. The remaining facts are for
 the [request check](#region-requests) and the [generations](#generations) of the region reads. The proof of the order
 allocates nothing, so it goes over the order once for each 65,536 regions.
 
 | Fact | Holds when | Otherwise |
 | --- | --- | --- |
-| Complete | Steps 2 and 3 find no gap. | `check_complete` returns the first gap. A version of another family, or without a state, meets the refusal of step 1. |
+| Complete | The geometry, order and resident checks find no gap. | `check_complete` returns the first gap. A version of another family, or without a state, meets the refusal of step 1. |
 | Readable | Every region body holds every plane of the world, each layer is absent or has at least 4,096 values, and no object slot is null. | The caller checks the regions that it needs one by one. |
 | Compact | The tile size is 0.001 to 1,000 metres, no footprint side is longer than 120 tiles, and half the longest side plus the largest deck radius is at most 62 tiles. | The version is wide, which is a fact of its own. Without a selected catalog neither is known. |
-| Consistent | Every region body names its own region and belongs to a resident, the order names no region twice, the unloaded regions are exactly the ones with a source block and no resident, the state has one entry for each region, and the strays block exists exactly when a body holds a stray object. | `first_mismatch` returns the first block key that disagrees, or the key of a missing state block. A complete version has one only when it was drafted by hand. |
+| Consistent | Every region body names its own region and belongs to a resident, the order names no region twice, the unloaded regions are exactly the ones with a source block and no resident, file versions account for each listed source, and the strays block exists exactly when a body holds a stray object. | `first_mismatch` returns the first block key that disagrees, or the key of a missing state block. A complete version has one only when it was drafted by hand. |
 
 Inside the compact bound the ground under an object comes from its own region and the ones around it. A deck radius runs
 from the anchor to the farthest corner in tiles and is rounded up to a whole tile. A deck with its extents out of order
@@ -3601,8 +3551,7 @@ does not count, and an infinite one makes the version wide.
 The strays block exists while some region body holds a stray object, one whose tile lies in another region. A live edit
 can leave one behind. So can the file of a region whose origin wraps, such as (67108864, 0). Both writers trust the
 block of the version they start from and touch it only when the answer changes. The format 1 reader fills an unloaded
-region, which can add a stray but never take one away. A live patch reads the bodies that it does not name only when a
-named region lost its last stray and no other named one holds any. The change is an edit when an edited region gained or
+region, which can add a stray but never take one away. Prepare checks the remaining regions for strays when an edited or removed region held the last known stray. The change is an edit when an edited region gained or
 lost its strays, and residency otherwise.
 
 A `product_view` keeps the regions and memberships that its call has already looked up, in a few slots on the stack. It
@@ -3649,11 +3598,8 @@ and builds it only when `size_product` has found room for every array. A flag ma
 `acquire_map` in [tiles_map_io.hpp](src/abi/tiles_map_io.hpp). A product that is too large to compute twice is delivered
 into a [handle table](src/abi/tiles_handles.hpp) and copied from there.
 
-On the managed side `TileNativeRead.ProductLease` hands out the raw lease and context for one call inside the
-borrow. It checks the borrow's slot, stamp and requested scope on every use. Only a borrow requested with
-`TileReadScope.Full` gets the pair, even when a narrower request was served by a complete cached publication.
-`TileProductOutcome` rebuilds the managed exception from the enums. Only comparison tests ask for the lease and call
-the product exports. No public TileWorld read does, and none of them creates a mirror.
+Managed tile products pass the lease and its read context together. `TileProductOutcome` rebuilds managed exceptions
+from the outcome enums.
 
 `khaoz_tiles_read_corner` repeats one of the two managed corner reads. Both search the owner, west, south and then
 southwest region, and both take the height from the first resident one. A plane with its own heights returns the stored
@@ -3801,7 +3747,7 @@ generation, and removing a region that the map does not hold changes nothing.
 `admit_map` checks the family, the lineage and then the zero binding before any map block is read. A world lease
 fails the family check even with its own lineage, and a map lease fails the same check in both world admissions. A
 tile in a region without storage or on a plane outside the map reads as `Blocked`. No call converts a document from
-one family to the other. A world patch on a map is refused with `KHAOZ_TILES_WRONG_FAMILY`, and a manifest load
+one family to the other. Preparing a tile world on a map is refused with `KHAOZ_TILES_WRONG_FAMILY`, and a manifest load
 into one with `KHAOZ_TILES_STALE_BASE`, as on a published tile world.
 
 `khaoz_tiles_patch_collision_map` runs that patch for the live document token of the writer. Its rows upsert a
@@ -4288,8 +4234,8 @@ mesh is read:
 | A descriptor of another ABI version | `KHAOZ_ERROR_UNSUPPORTED` |
 | Settings with a cell size outside 0.02 to 1 | `KHAOZ_ERROR_UNSUPPORTED` |
 
-Managed code never reaches the last one, because the constructor of `TileClearanceSettings` refuses such a size. Only a raw
-patch can publish it. A loaded mesh without a position or an index passes these checks and becomes a mesh issue.
+The managed `TileClearanceSettings` constructor refuses a size outside this range. A loaded mesh without a position or
+an index passes these checks and becomes a mesh issue.
 
 After the check, a result with more than 2^32 - 1 issues, tags or bytes of text returns `KHAOZ_ERROR_UNSUPPORTED` as well,
 and so does a used-up range of handles. Each overlap repeats the name of its rule, so one long name can lead there. The
@@ -4320,86 +4266,19 @@ family. An inner cause is one length-prefixed row containing a byte for JSON (1)
 clearance (3), null argument (4) or format (5), followed by a little-endian u32 world reason
 for foliage and clearance or zero otherwise. The enclosing detail owns the identifiers.
 
-`khaoz_tiles_apply_patch` takes the writer's document token and trusted live rows.
-On an unpublished document, set both `expected_base` and `lineage` to zero. Once the
-document has a publication, supply its generation and lineage, including after a manifest
-load. The native writer takes the new publication's lineage from the registered document.
-Replaying a patch with both fields zero after a live publication returns
-`KHAOZ_TILES_STALE_BASE`. A current nonzero base with missing lineage, or a foreign
-lineage, returns `KHAOZ_TILES_WRONG_LINEAGE`.
-Region ordinals count upserted and retained residents in enumeration order.
-The live header lists hashes only for unloaded regions and carries a copy of the
-streaming source's marker index. Reloading a region requires a resident upsert
-and an explicit removal of its source hash in the same patch. A source-only deletion
-needs a header that omits the key and cannot leave a resident at that coordinate.
-Conflicting membership evidence returns an admission refusal with
-`KHAOZ_TILES_INCOMPLETE_SCOPE` and the region coordinate. The previous version stays current.
-Original file loads retain their own verification hashes independently of this live index.
-
-Each key has one net cause. A manifest identity edit such as a rename takes precedence
-over a simultaneous residency change on the manifest. The resident and source keys keep
-their own causes. An unchanged comparison retains the generation.
-A patch that covers all residents carries the cause of the resident order block in
-`has_order_cause` and `order_cause`, because an order can change through loads and unloads
-published by earlier scoped patches and only the journal knows that history. Native publishes
-a changed order with that cause. A row with an edit cause that adds or removes a resident in
-the same patch makes it an edit. So does a change in the relative order of residents listed
-both before and after the patch, whatever the descriptor says, because no load or unload can
-reorder the residents that stay. A resident that only enters or leaves shifts the others and
-keeps the descriptor cause. A removal that an earlier scoped patch already published is no
-longer a membership change, so the order takes the descriptor cause there too.
-The first patch that covers all residents creates the order block. The journal sends an edit
-when no residency transition explains its members, as for a document without residents,
-because that block comes from document creation and not from a load. A missing cause with all
-residents, a cause without them, an unknown value or a nonzero reserved byte returns
-`KHAOZ_ERROR_INVALID_ARGUMENT` before anything is staged.
-The managed comparison journal freezes the coordinate and serial of each included
-transition. A scoped patch stages the selected keys with their net actions and causes
-even when it cannot establish global resident order. A load that needs a source hash
-removed requires the header in the same capture. Without it the writer refuses
-`KHAOZ_TILES_INCOMPLETE_SCOPE` with the region coordinate before publication.
-The managed writer sends each row with the action and cause its batch names and never
-supplies one. It sends a row for every unloaded hash the header lists, because a listed hash
-without a row is published as an edit. A staged row or listed hash the batch leaves unnamed,
-or a resident row whose projection keeps instead of upserting, gets the same refusal and
-coordinate, and the generation stays where it was. An acknowledged entry that keeps both
-actions, or any action that clears a resident the image still holds, is an invalid entry and
-fails with an argument error instead. A resident that the batch names without an entry goes as
-retained when [nothing in it changed](../KhaozEngine.TileWorld/README.md#what-a-publication-sends).
-The journal and the adopted image share one immutable comparison index.
-[Managed comparison reads](../KhaozEngine.TileWorld/README.md#managed-comparison-reads)
-retain the committed version through lease capture and repair.
-Adoption installs that image's index and acknowledges only the pairs returned by its commit.
-The journal prepares both before the pending commit is cleared, so a failure during adoption
-leaves the commit pending and the next request finishes it.
-Newer changes keep their own causes. A patch that fails before its commit, whether in
-writer validation, as a native refusal or as a failed call, leaves the adopted index in
-place. Its retry combines the outstanding entries with later changes before selecting a
-new batch.
-The native writer stages the complete patch before creating drafts and publishes data,
-canonical overrides and read coverage in one worldstore version. Complete canonical
-content is bound to its resident block revision. A partial replacement drops that override.
-
 A [block](src/worlddata/tiles/native_block.hpp) is one counted piece of native memory, aligned to 16. It holds the values
 of one layer, one byte or two for each, or the rows of one list of a region, of objects or of markers.
 `khaoz_tiles_block_create` makes one from a copy of what it is given and returns its token and address. A layer is made of
 the given values, or of zeros, at any length whose bytes fit 32 bits, and one without elements has an address too.
-`khaoz_tiles_layer_create` makes the same block from an element size.
 
-The caller may write a layer through that address until the first patch that names the token. After that nobody may write
-it, not even while the token lives. Every version that shares the block would show the write, and the next patch with that
-token would count as unchanged. A changed layer needs a new block. Nobody ever writes a block of rows. The address is good
-for as long as the token lives, and a token that nobody released lives through the exit handlers of the process. A thread
-that still reads then reads the values. Every layer of a managed tile document is such a block, see the
-[TileWorld README](../KhaozEngine.TileWorld/README.md#layers).
+The caller may write a layer through that address until the first prepare that names the token. A changed layer
+needs a new block. A token left alive keeps its address through the exit handlers of the process. Every layer of a
+managed tile document is such a block. See the [TileWorld README](../KhaozEngine.TileWorld/README.md#layers).
 
-Layers and rows share one table of tokens, so either release call, `khaoz_tiles_block_release` or
-`khaoz_tiles_layer_release`, lets any of them go, once and on any thread, a finalizer included. It waits for no patch. The
-block stays with whatever shares it and goes with its last holder. A token that is zero, was released or was never handed
-out is `KHAOZ_ERROR_STALE_HANDLE`, and a token of another kind is `KHAOZ_ERROR_WRONG_KIND`. `khaoz_tiles_block_usage` and
-`khaoz_tiles_layer_usage` give the same three counts over all blocks of the process: the living ones, their bytes and
-their holders. A token is one holder, and so is each layer of a stored region. Versions that share the whole region count
-once.
+Layers and rows share one token table. `khaoz_tiles_block_release` lets a token go once, on any thread. A block lives
+until its last holder leaves. A zero, released or unknown token returns `KHAOZ_ERROR_STALE_HANDLE`. A token of
+another kind returns `KHAOZ_ERROR_WRONG_KIND`. `khaoz_tiles_block_usage` counts living blocks, their bytes and their
+holders. A token is one holder, and so is each layer of a stored region. Versions that share the region count once.
 
 A block of rows starts with one fixed record for each object (40 bytes) or marker (28 bytes) and has its texts right
 behind the last one, so a whole list is one token, one copy and one life. A text of a row is a place in those texts,
@@ -4416,38 +4295,16 @@ and stores equal texts once. A hash only finds a candidate there, and a compare 
 The readers of a region ask [`region_things.hpp`](src/worlddata/tiles/region_things.hpp) for its objects and markers, so
 only that header and the writers of a region know how it stores them.
 
-The tag of a patch says how the layers of its regions travel. In a `KHAOZ_TILES_TRUSTED_LIVE` patch the rows of a region
-hold them as bytes. In a `KHAOZ_TILES_SHARED_LIVE` patch every upserted region has a table with one record for each plane
-instead: six tokens in the bit order of the coverage, the coverage, the presence and reserved zeros. The rows leave the
-fields 6 to 11 out and count their fields without them. Their plane count and the coverage of each plane match the table.
-A present layer lies inside the coverage and names a living block of its kind of values, so a token of rows is invalid.
-Every other token is zero. A layer can have any length, as in rows. With its layers written out, a region has to fit the
-32 bits that count rows. No other row of a patch has a table. The managed writer of a live document always sends the
-second kind.
+Prepare takes its own share of each block before creating a draft. Keep each input token alive until the call
+returns. A concurrent release can leave prepare with a full set of blocks or a stale handle. A stale handle leaves both
+the newest and shown versions unchanged.
 
-A patch takes its own share of each block while it reads the records, before it stages anything. A release beside a
-running patch is safe, but one that comes before that moment makes the patch `KHAOZ_ERROR_STALE_HANDLE`. So keep every
-token that a patch names until the call returns. An invalid record makes the patch `KHAOZ_ERROR_INVALID_ARGUMENT`, even
-beside a stale token. Only a patch that is otherwise valid is stale. Another family, lineage or base is refused before the
-records are read, and a contradiction with the base after them.
-
-`KHAOZ_TILES_RETAIN` says that a region is resident in the base and has not changed. Only a patch of all residents on a
-nonzero base can say it, in either kind of patch. The row has its ordinal and a cause that counts for nothing. It has no
-rows, no canonical bytes, no table and no source action. The base has to cover the whole region. A scoped patch covers
-only the regions it names, so no other region can be retained on top of it. A region that the base does not cover returns
-`KHAOZ_TILES_INCOMPLETE_SCOPE` with the coordinate. A retained region counts as a resident in the order, against a header
-that lists it as unloaded and against a source hash that nobody removed. Its body, its canonical digest and their
-generations stay, and its coverage is what a full copy of the same content would get.
-
-`khaoz_tiles_check_admission` checks a single lease against the document's read lineage
-and the operation's dependencies. A scoped refresh withdraws global access even if
-the selected raw bytes match. An unexamined region cannot establish absence. An
-uncovered field returns an admission refusal with the field identifier in its owned
-detail. Document-only operations ignore the catalog binding. A catalog read requires
-a complete selection and its exact binding. The writer keeps a binding only when the
-catalog reference and all projected rows match. Replacing the selection allocates a
-new binding even for equal rows. Clearing it returns binding zero. A retained lease
-keeps its own coverage and selection after the document is destroyed.
+`khaoz_tiles_check_admission` checks one lease and its read context. A membership query distinguishes resident, known
+unloaded and absent regions. A field read of a resident may request a layer mask for one plane, plus objects and
+markers. A plane outside the region returns `KHAOZ_TILES_UNCOVERED_FIELD` with the region, plane and field name.
+Document-only operations ignore the catalog binding. Catalog reads require a complete selection and its exact
+binding. A handed-over version uses the generation of the catalog block as its binding, with zero for an absent
+catalog. A retained lease keeps its membership and catalog after the document closes.
 
 Each document read and write callback runs with round-to-nearest and subnormals enabled.
 The numeric helpers require the active FP scope. The reader passes it to the callback
@@ -4477,13 +4334,10 @@ stamps to native consumers.
 A tile region keeps each [layer](src/worlddata/tiles/layer.hpp) of a plane in a counted block. Versions between which the
 region did not change hold the same blocks, and a draft of a region starts with those of the stored one. No version
 changes one. An edited layer is a new block, so an older version keeps the values it was published with. The last holder
-frees a block, on whichever thread it runs. An absent layer, an empty one and one outside the coverage are three
-different things.
+frees a block on whichever thread it runs. An absent layer uses token zero.
 
-A patch that sends the layers of a region as bytes brings all of them in new blocks, and one that names tokens shares the
-blocks of the tokens. The region counts as changed when any row would differ from the stored ones, apart from the
-generation. Two layers in one block are equal without a look at their values. When the region is unchanged or nothing is
-published, the patch leaves no holder behind.
+A hand-over names the blocks of each changed region by token. Two layers in one block are equal without a look at their
+values. A region whose blocks all match keeps its generation. A refused prepare leaves no new holder behind.
 
 Change sets report net changes in block key order. Each row carries the kind in the
 requested direction and the generation and cause of the latest change to that key.
@@ -4531,7 +4385,7 @@ newest version in the result. A refusal or an allocation failure leaves that ver
 
 `khaoz_tiles_copy_manifest` lists each known region of a handed-over version by block key with its source hash and a clear
 loaded flag. Loaded regions follow in arrival order, with null hashes and set loaded flags.
-Legacy patches and original files keep the supplied manifest order and report loaded flags for those slots.
+File versions keep the supplied manifest order and report loaded flags for those slots.
 
 `publish(checked)` refuses after another `prepare`, a waiting draft, an `abandon` or a newer publication, so nobody shows
 by accident a version that was not checked. For the published version that is still the newest it returns true and does

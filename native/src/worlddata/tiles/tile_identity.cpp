@@ -236,8 +236,8 @@ khaoz_status identity_inputs(const version& snapshot, const khaoz_tiles_read_con
     for (const auto entry : regions_of(snapshot)) {
         const auto coord = entry.coord();
         if (entry.membership == KHAOZ_TILES_RESIDENT) {
-            if (!has_region_digest(snapshot, coord))
-                return reject(coord, KHAOZ_TILES_MISSING_CANONICAL);
+            if (!find_region(snapshot, coord))
+                return reject(coord, KHAOZ_TILES_UNCOVERED_FIELD);
         } else if (entry.membership == KHAOZ_TILES_UNLOADED) {
             const auto* source = tile_part<source_hash>(snapshot, source_kind, coord);
             if (!source)

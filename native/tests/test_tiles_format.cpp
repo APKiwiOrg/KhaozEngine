@@ -417,7 +417,7 @@ TEST_CASE("OriginalRowsMatchFrozenMetadataAndNoncanonicalRegion" * doctest::test
                 CHECK(counts.hash_written == 64);
                 CHECK(std::string(hash.begin(), hash.end()) == hash_of(body));
                 CHECK(counts.verified_original == 1);
-                CHECK(counts.canonical_valid == 0);
+                CHECK(counts.canonical_valid == 1);
                 region_block decoded;
                 uint64_t revision{};
                 REQUIRE(decode_region_rows(std::string(rows.begin(), rows.end()), decoded, revision));
@@ -489,7 +489,7 @@ TEST_CASE("StagedManifestOwnsHashAndMembershipBeforeParsing" * doctest::test_sui
     check_fp_unchanged(before, flags);
 }
 
-TEST_CASE("WholeCopyRejectsPartialAndKeepsUnchangedRevisionAfterDestruction" * doctest::test_suite("tiles_format")) {
+TEST_CASE("OriginalRegionKeepsItsRevisionAfterMoreLoadsAndDestruction" * doctest::test_suite("tiles_format")) {
     RetainedLease held;
     uint64_t revision{}, lineage{};
     {
@@ -502,28 +502,6 @@ TEST_CASE("WholeCopyRejectsPartialAndKeepsUnchangedRevisionAfterDestruction" * d
         lineage = file.info.lineage;
         file.load(second, 2);
         CHECK(file.retain(held) > revision);
-        khaoz::test::region_draft partial;
-        partial.coord.rx = -1;
-        partial.planes.emplace_back().coverage = 1;
-        partial.objects_covered = partial.markers_covered = false;
-        std::shared_ptr<document> writer;
-        REQUIRE(acquire_document(file.owner.token, writer) == KHAOZ_OK);
-        const auto key = tile_key(region_kind, {-1, 0});
-        constexpr auto cause = change_cause::edit;
-        auto& admitted = writer->draft<admission_block>(tile_key(admission_kind), cause).value.regions.at(key);
-        admitted.planes.front() = 1;
-        admitted.objects = admitted.markers = admitted.canonical = admitted.verified_original = false;
-        writer->draft<region_block>(key, cause) = store_region(partial);
-        CHECK(writer->publish()->generation() > revision);
-        RetainedLease scoped;
-        file.retain(scoped);
-        khaoz_tiles_region_counts counts{};
-        khaoz_tiles_region_buffers buffer{};
-        REQUIRE(khaoz_tiles_read_region(scoped.token, {-1, 0}, &buffer, &counts, &file.error) == KHAOZ_OK);
-        CHECK(file.error.family == KHAOZ_TILES_FAMILY_ADMISSION);
-        CHECK(file.error.reason == KHAOZ_TILES_UNCOVERED_FIELD);
-        CHECK(file.error.detail != 0);
-        CHECK(counts.rows_required == 0);
     }
     khaoz_tiles_refusal error{};
     khaoz_tiles_region_counts counts{};

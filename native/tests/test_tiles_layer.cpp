@@ -142,14 +142,11 @@ class pair_list {
 };
 
 void add_layer_pairs(pair_list& list) {
-    const auto of_layer = [&](std::string_view name, unsigned bit, auto values) {
+    const auto of_layer = [&](std::string_view name, auto values) {
         for (const std::size_t plane : {0U, 1U}) {
             const auto of = std::string(name) + " of plane " + std::to_string(plane) + ", ";
             const auto change = [=](auto edit) {
                 return [=](test::region_draft& body) { edit(body.planes.at(plane).*values); };
-            };
-            const auto uncover = [=](test::region_draft& body) {
-                body.planes.at(plane).coverage = static_cast<std::uint8_t>(region_plane::full & ~bit);
             };
             const auto other_value =
                 change([](auto& layer) { test::set_tile(layer, required_row(layer).size() - 1, 99); });
@@ -162,25 +159,22 @@ void add_layer_pairs(pair_list& list) {
             list.differ(of + "a shorter one", change([](auto& layer) {
                             test::change_layer(layer, [](auto& numbers) { numbers.pop_back(); });
                         }));
-            list.differ(of + "not covered", uncover);
             list.agree(of + "another buffer",
                        change([](auto& layer) { test::change_layer(layer, [](const auto&) {}); }));
-            list.agree(of + "a value that is not covered", other_value, uncover);
         }
     };
-    of_layer("heights", 1, &region_plane::heights);
-    of_layer("underlay", 2, &region_plane::underlay);
-    of_layer("overlay", 4, &region_plane::overlay);
-    of_layer("shape", 8, &region_plane::overlay_shape);
-    of_layer("rotation", 16, &region_plane::overlay_rotation);
-    of_layer("settings", 32, &region_plane::settings);
+    of_layer("heights", &region_plane::heights);
+    of_layer("underlay", &region_plane::underlay);
+    of_layer("overlay", &region_plane::overlay);
+    of_layer("shape", &region_plane::overlay_shape);
+    of_layer("rotation", &region_plane::overlay_rotation);
+    of_layer("settings", &region_plane::settings);
 }
 
 /// The pairs of the objects or the markers, whose text is the key or the name.
-void add_item_pairs(pair_list& list, const std::string& kind, auto items, auto text, auto covered) {
+void add_item_pairs(pair_list& list, const std::string& kind, auto items, auto text) {
     const auto of = [&](std::string_view what) { return kind + ", " + std::string(what); };
     const auto first = [=](const auto& edit) { return [=](test::region_draft& body) { edit((body.*items).front()); }; };
-    const auto uncover = [=](test::region_draft& body) { body.*covered = false; };
     const std::u16string_view same_text = kind == "objects" ? u"oak" : u"gate";
     const auto one_less = [=](test::region_draft& body) { (body.*items).pop_back(); };
     list.differ(of("x"), first([](auto& item) { ++item.x; }));
@@ -200,8 +194,6 @@ void add_item_pairs(pair_list& list, const std::string& kind, auto items, auto t
     list.differ(of("the order of the tags"), first([](auto& item) { std::ranges::reverse(writable(item.tags)); }));
     list.differ(of("one slot less"), one_less);
     list.differ(of("the order"), [=](test::region_draft& body) { std::swap((body.*items)[0], (body.*items)[1]); });
-    list.differ(of("not covered"), uncover);
-    list.agree(of("a slot that is not covered"), one_less, uncover);
 }
 
 std::vector<body_pair> body_pairs() {
@@ -212,10 +204,8 @@ std::vector<body_pair> body_pairs() {
     list.differ("one plane less", [](test::region_draft& body) { body.planes.pop_back(); });
     list.differ("the order of the planes", [](test::region_draft& body) { std::ranges::reverse(body.planes); });
     add_layer_pairs(list);
-    add_item_pairs(list, "objects", &test::region_draft::objects, &region_object::archetype_id,
-                   &test::region_draft::objects_covered);
-    add_item_pairs(list, "markers", &test::region_draft::markers, &manifest_marker::name,
-                   &test::region_draft::markers_covered);
+    add_item_pairs(list, "objects", &test::region_draft::objects, &region_object::archetype_id);
+    add_item_pairs(list, "markers", &test::region_draft::markers, &manifest_marker::name);
     list.differ("object id", [](test::region_draft& body) { ++body.objects.front().id; });
     // A turn is compared as it is stored, not as the quarter that it means.
     list.differ("object rotation", [](test::region_draft& body) { body.objects.front().rotation += 4; });
@@ -274,7 +264,6 @@ std::vector<broken_body> broken_bodies() {
     const auto bad = [] { return std::string("\xff"); };
     return {
         {"no planes", [](test::region_draft& body) { body.planes.clear(); }},
-        {"a seventh layer", [](test::region_draft& body) { body.planes.back().coverage = 0x40; }},
         {"the key of an object", [=](test::region_draft& body) { body.objects.front().archetype_id = bad(); }, true},
         {"the tag of an object",
          [=](test::region_draft& body) { body.objects.front().tags = manifest_text_rows{bad()}; }, true},
@@ -470,44 +459,24 @@ TEST_SUITE("tiles_layer") {
             CHECK_THROWS_AS(static_cast<void>(same_region_rows(test::store_region(whole), test::store_region(broken))),
                             invalid_manifest_row);
         }
-        // What the rows hide outside the coverage has no say.
-        auto quiet = rich_body();
-        quiet.objects.front().archetype_id = std::string("hidden");
-        quiet.objects_covered = false;
-        const auto hidden = test::store_region(quiet);
-        CHECK(same_region_rows(hidden, hidden));
-        CHECK(same_encoding(quiet, quiet));
     }
 
-    TEST_CASE("RowsThatNoBodyHasNeverReachAComparison") {
-        const auto rows_of = [](std::uint32_t planes, std::uint8_t coverage) {
-            row_codec::writer out;
-            out.number(1, home.rx);
-            out.number(2, home.rz);
-            out.number(3, std::uint64_t{0});
-            out.number(4, planes);
-            for (std::uint32_t plane = 0; plane < planes; ++plane) {
-                out.number(5, coverage);
-                out.layer(6, std::optional<heights_layer>(std::in_place, region_tiles));
-            }
-            out.number(12, true);
-            out.number(13, std::uint32_t{1});
-            out.number(14, true);
-            out.number(15, std::int64_t{1});
-            out.string(16, std::string("oak"));
-            for (const std::uint32_t field : {17U, 18U, 19U, 20U})
-                out.number(field, std::int32_t{0});
-            out.tags(21, std::nullopt);
-            out.number(23, false);
-            return out.finish();
-        };
-        auto bad_text = rows_of(1, 1);
-        bad_text.at(bad_text.find("oak")) = '\xff';
-        for (const auto& rows : {rows_of(0, 1), rows_of(1, 0x41), bad_text}) {
+    TEST_CASE("RegionRowsRefuseAnInvalidPlaneOrItemField") {
+        const auto rows = encode_region_rows(test::store_region(rich_body()));
+        const auto refuse = [&](std::uint32_t field, char invalid) {
+            auto fields = test::split_rows(rows);
+            auto damaged = std::ranges::find(fields, field, &test::wire_field::id);
+            REQUIRE(damaged != fields.end());
+            damaged->bytes.at(10) = invalid;
             region_block decoded;
             std::uint64_t revision{};
-            CHECK_FALSE(decode_region_rows(rows, decoded, revision));
-        }
+            CHECK_FALSE(decode_region_rows(test::join_rows(fields), decoded, revision));
+        };
+        SUBCASE("no planes") { refuse(4, 0); }
+        SUBCASE("unknown layer bit") { refuse(5, 0x41); }
+        SUBCASE("invalid object text") { refuse(16, '\xff'); }
+        SUBCASE("null object") { refuse(14, 0); }
+        SUBCASE("null marker") { refuse(25, 0); }
     }
 
     TEST_CASE("AChangedCopyOfAFixtureLeavesItsSourceAlone") {

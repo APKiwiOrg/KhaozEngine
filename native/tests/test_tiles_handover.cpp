@@ -98,6 +98,15 @@ TEST_SUITE("tiles_handover") {
         region_block decoded;
         std::uint64_t revision{};
         REQUIRE(decode_region_rows(std::string(rows.begin(), rows.end()), decoded, revision));
+        REQUIRE(object_count(decoded) == region.objects.size());
+        for (std::size_t slot = 0; slot < region.objects.size(); ++slot) {
+            const auto object = borrowed(object_in(decoded, slot));
+            CHECK(object.id == region.objects.at(slot).id);
+            CHECK(object.x == region.objects.at(slot).x);
+            CHECK(object.rotation == region.objects.at(slot).rotation);
+            CHECK(static_cast<bool>(object.tags));
+            CHECK(object.tags.size() == 0);
+        }
         CHECK(same_region_rows(decoded, test::store_region(region)));
     }
 

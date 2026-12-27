@@ -160,7 +160,7 @@ void compare_public_admission(const paired_versions& worlds) {
                     request.byte_size = sizeof(request);
                     request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
                     request.context = world.context;
-                    request.operation = static_cast<std::uint32_t>(operation);
+                    request.operation = static_cast<std::uint8_t>(operation);
                     request.rx = coord.rx;
                     request.rz = coord.rz;
                     if (operation == KHAOZ_TILES_FIELDS) {
@@ -188,6 +188,7 @@ void compare_public_admission(const paired_versions& worlds) {
                     CHECK(result.membership == (admitted ? static_cast<std::uint32_t>(membership) : 0U));
                     CHECK(result.generation == (admitted ? world.snapshot->generation() : 0));
                     CHECK(result.canonical_valid == static_cast<std::uint8_t>(admitted && fields));
+                    const auto details = refusal_fields(refusal);
                     if (admitted) {
                         CHECK(refusal.present == 0);
                     } else if (resident) {
@@ -200,11 +201,13 @@ void compare_public_admission(const paired_versions& worlds) {
                         CHECK(refusal.rz == coord.rz);
                         CHECK(refusal.plane == plane);
                         CHECK(refusal.detail != 0);
+                        const std::vector<std::uint8_t> plane_detail{1, 0, 0, 0,   2,   0,   11,  1,  5,
+                                                                     0, 0, 0, 'p', 'l', 'a', 'n', 'e'};
+                        CHECK(std::get<11>(details) == plane_detail);
                     } else {
                         test::check_reason(refusal, KHAOZ_TILES_INCOMPLETE_SCOPE);
                     }
-                    return std::tuple(status, result.membership, result.admitted, result.reserved,
-                                      refusal_fields(refusal));
+                    return std::tuple(status, result.membership, result.admitted, result.reserved, details);
                 });
             }
 }

@@ -155,8 +155,6 @@ denial find_denial(const fp::FpScope& scope, const version& snapshot, const regi
     if (const auto denied = find_version_denial(snapshot, request.expected_lineage); denied.why != refused::None)
         return denied;
     const bool asks_cover = (request.mask & cover_channels) != 0;
-    if (asks_cover && !scope_of(snapshot).foliage)
-        return {refused::IncompleteCoverage, tile_key(foliage_kind)};
     if (!selects(snapshot, request.expected_binding))
         return {refused::WrongCatalog, {}};
 

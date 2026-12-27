@@ -16,7 +16,7 @@ namespace khaoz::worlddata::tiles {
 khaoz_tiles_publication_info publication_of(const version& snapshot, std::uint64_t lineage) {
     const auto binding = binding_of(snapshot);
     const auto* state = admission_of(snapshot);
-    const auto selection = state && uses_legacy_admission(snapshot)
+    const auto selection = state && state->from_files
                                ? state->selection
                                : static_cast<std::uint32_t>(binding ? KHAOZ_TILES_COMPLETE : KHAOZ_TILES_NONE);
     return {lineage, snapshot.generation(), binding, selection, 0};
@@ -194,7 +194,7 @@ khaoz_status prepare_world(document& owner, std::uint64_t lineage, const khaoz_t
     const auto* state = admission_of(*base);
     if ((state && state->family != family::tiles) || (!state && generation != 0))
         return refuse(refusal, KHAOZ_TILES_WRONG_FAMILY);
-    if (input.base != generation || (generation != 0 && uses_legacy_admission(*base))) {
+    if (input.base != generation || (state && state->from_files)) {
         info = publication_of(*base, lineage);
         return refuse(refusal, KHAOZ_TILES_STALE_BASE);
     }
@@ -216,7 +216,6 @@ khaoz_status prepare_world(document& owner, std::uint64_t lineage, const khaoz_t
         if (!state) {
             auto& next = owner.draft<admission_block>(tile_key(admission_kind), edit).value;
             next.lineage = lineage;
-            next.handed_over = true;
         }
         if (const auto status = prepare_leased_version(owner, lineage, lease); status != KHAOZ_OK) {
             owner.discard_drafts();

@@ -16,7 +16,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_mesh_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_movement_abi.cpp"
-    "${PROJECT_SOURCE_DIR}/src/abi/tiles_patch_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_admission_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_path_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_physics_rows_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_placement_abi.cpp"
@@ -75,7 +75,6 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/interior_fill.cpp
     tiles/ground_ray.cpp
     tiles/ground_triangles.cpp
-    tiles/patch.cpp
     tiles/handover_prepare.cpp
     tiles/handover_read.cpp
     tiles/product_read.cpp
@@ -112,7 +111,6 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/catalog_rows.cpp
     tiles/catalog_schema.cpp
     tiles/catalog_validation.cpp
-    tiles/live_input.cpp
     tiles/manifest.cpp
     tiles/manifest_text.cpp
     tiles/manifest_input.cpp
@@ -133,7 +131,6 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/marker_index.cpp
     tiles/manifest_write.cpp
     tiles/prefab_write.cpp
-    tiles/shared_planes.cpp
     tiles/refusal.cpp
     tiles/tile_math.cpp
     tiles/wire.cpp)
@@ -169,7 +166,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_mesh_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_movement_abi.cpp"
-    "${PROJECT_SOURCE_DIR}/src/abi/tiles_patch_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_admission_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_path_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_physics_rows_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_placement_abi.cpp"
@@ -215,8 +212,8 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     tiles/clearance_probe.cpp
     tiles/clearance_plan.cpp
     tiles/clearance_query.cpp
-    tiles/tile_identity.cpp tiles/tile_math.cpp tiles/patch.cpp tiles/catalog_copy.cpp
-    tiles/format_copy.cpp tiles/live_input.cpp tiles/catalog.cpp tiles/catalog_validation.cpp tiles/catalog_schema.cpp tiles/manifest.cpp
+    tiles/tile_identity.cpp tiles/tile_math.cpp tiles/catalog_copy.cpp
+    tiles/format_copy.cpp tiles/catalog.cpp tiles/catalog_validation.cpp tiles/catalog_schema.cpp tiles/manifest.cpp
     tiles/manifest_foliage.cpp tiles/manifest_clearance.cpp tiles/region.cpp tiles/region_read.cpp
     "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp"
@@ -421,7 +418,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesSchema 1 --test-suite=tiles_schema)
     khaoz_add_doctest(worlddata.TilesCatalog 2 --test-suite=tiles_catalog)
     khaoz_add_doctest(worlddata.TilesContract 6 --test-suite=tiles_contract)
-    khaoz_add_doctest(worlddata.TilesIdentity 5 --test-suite=tiles_identity)
+    khaoz_add_doctest(worlddata.TilesIdentity 4 --test-suite=tiles_identity)
     khaoz_add_doctest(worlddata.TilesFormat 7 --test-suite=tiles_format)
     khaoz_add_doctest(worlddata.TilesWrite 12 --test-suite=tiles_write)
     khaoz_add_doctest(worlddata.TilesWriteAbi 9 --test-suite=tiles_write_abi)
@@ -433,7 +430,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesFacts 10 --test-suite=tiles_facts)
     khaoz_add_doctest(worlddata.TilesHandoverReaders 4 --test-suite=tiles_handover_readers)
     khaoz_add_doctest(worlddata.TilesHandover 7 --test-suite=tiles_handover)
-    khaoz_add_doctest(worlddata.TilesHandoverAbi 7 --test-suite=tiles_handover_abi)
+    khaoz_add_doctest(worlddata.TilesHandoverAbi 9 --test-suite=tiles_handover_abi)
     khaoz_add_doctest(worlddata.TilesPublication 9 --test-suite=tiles_publication)
     khaoz_add_doctest(worlddata.TilesChannels 4 --test-suite=tiles_channels)
     khaoz_add_doctest(worlddata.TilesCache 9 --test-suite=tiles_cache)

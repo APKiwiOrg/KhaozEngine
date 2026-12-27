@@ -324,22 +324,15 @@ enum khaoz_tiles_refusal_field {
     KHAOZ_TILES_FIELD_FOLIAGE_EXPECTED_COUNT = 101,  /* i64 */
 };
 
-/* A retained region is resident in the base and has not changed. Only a patch of all residents can say so. */
+/* Collision-map patches take REMOVE and UPSERT. */
 enum khaoz_tiles_action {
     KHAOZ_TILES_KEEP = 0,
     KHAOZ_TILES_REMOVE = 1,
     KHAOZ_TILES_UPSERT = 2,
     KHAOZ_TILES_RETAIN = 3
 };
-/* A trusted patch brings the layers of a region in its rows, and a shared one as tokens in a table of its planes. */
-enum khaoz_tiles_patch_tag { KHAOZ_TILES_TRUSTED_LIVE = 2, KHAOZ_TILES_SHARED_LIVE = 3 };
 enum khaoz_tiles_selection { KHAOZ_TILES_NONE = 0, KHAOZ_TILES_BUILDING = 1, KHAOZ_TILES_COMPLETE = 2 };
-enum khaoz_tiles_membership {
-    KHAOZ_TILES_UNKNOWN = 0,
-    KHAOZ_TILES_RESIDENT = 1,
-    KHAOZ_TILES_UNLOADED = 2,
-    KHAOZ_TILES_ABSENT = 3
-};
+enum khaoz_tiles_membership { KHAOZ_TILES_RESIDENT = 1, KHAOZ_TILES_UNLOADED = 2, KHAOZ_TILES_ABSENT = 3 };
 enum khaoz_tiles_operation {
     KHAOZ_TILES_FIELDS = 1,
     KHAOZ_TILES_REGION = 2,
@@ -357,12 +350,10 @@ enum khaoz_tiles_admission_reason {
     KHAOZ_TILES_INCOMPLETE_SCOPE = 4,
     KHAOZ_TILES_UNCOVERED_FIELD = 5,
     KHAOZ_TILES_STALE_BASE = 6,
-    KHAOZ_TILES_MISSING_CANONICAL = 7,
     KHAOZ_TILES_CATALOG_UNAVAILABLE = 8,
     KHAOZ_TILES_CATALOG_NOT_BUILDING = 9,
     KHAOZ_TILES_CATALOG_ORDINAL = 10,
     KHAOZ_TILES_CATALOG_INCOMPLETE = 11,
-    KHAOZ_TILES_CANONICAL_MISMATCH = 12,
     KHAOZ_TILES_HASH_CASE_MISMATCH = 13
 };
 
@@ -372,33 +363,6 @@ typedef struct khaoz_tiles_read_context {
     uint64_t expected_lineage;
     uint64_t expected_binding;
 } khaoz_tiles_read_context;
-
-/* The tokens stand in the bit order of both masks: heights, underlay, overlay, overlay shape, overlay rotation and */
-/* settings. A layer that is covered and not present is unallocated. Its token is zero. */
-typedef struct khaoz_tiles_shared_plane {
-    khaoz_worldstore_token layers[6];
-    uint8_t coverage;
-    uint8_t presence;
-    uint8_t reserved[6];
-} khaoz_tiles_shared_plane;
-
-/* Only an upserted region of a shared patch has planes. Its rows leave the fields 6 to 11 out. */
-typedef struct khaoz_tiles_patch_region {
-    int32_t rx;
-    int32_t rz;
-    const uint8_t* rows;
-    const uint8_t* canonical;
-    uint32_t row_bytes;
-    uint32_t canonical_bytes;
-    uint32_t ordinal;
-    uint8_t action;
-    uint8_t source_action;
-    uint8_t cause;
-    uint8_t reserved;
-    const khaoz_tiles_shared_plane* planes;
-    uint32_t plane_count;
-    uint32_t reserved2;
-} khaoz_tiles_patch_region;
 
 /* What a block holds. The values of a layer, or the rows of one list of a region with their texts. */
 enum khaoz_tiles_block_kind {
@@ -506,28 +470,6 @@ typedef struct khaoz_tiles_handover {
     uint32_t region_count;
     uint32_t loaded_count;
 } khaoz_tiles_handover;
-
-typedef struct khaoz_tiles_patch_desc {
-    uint32_t byte_size;
-    uint32_t abi_version;
-    uint64_t lineage;
-    uint64_t expected_base;
-    uint64_t prior_binding;
-    const uint8_t* header;
-    const uint8_t* catalog;
-    const khaoz_tiles_patch_region* regions;
-    uint32_t header_bytes;
-    uint32_t catalog_bytes;
-    uint32_t region_count;
-    uint8_t tag;
-    uint8_t all_residents;
-    uint8_t catalog_action;
-    uint8_t catalog_covered;
-    /* order_cause is a khaoz_worldstore_change_cause. It is required with all_residents and refused without it. */
-    uint8_t has_order_cause;
-    uint8_t order_cause;
-    uint8_t reserved[6];
-} khaoz_tiles_patch_desc;
 
 typedef struct khaoz_tiles_publication_info {
     uint64_t lineage;
@@ -1068,16 +1010,6 @@ enum khaoz_tiles_identity_kind {
     KHAOZ_TILES_IDENTITY_COMBINED = 3
 };
 
-typedef struct khaoz_tiles_canonical_desc {
-    uint32_t byte_size;
-    uint32_t abi_version;
-    khaoz_worldstore_token lease;
-    uint64_t expected_lineage;
-    khaoz_tiles_region_coord key;
-    uint64_t revision;
-    khaoz_tiles_byte_view canonical;
-} khaoz_tiles_canonical_desc;
-
 /* Raw and invariant-lower UTF-16 share a code-unit count. Present distinguishes empty from null. */
 typedef struct khaoz_tiles_hash_case {
     khaoz_tiles_region_coord key;
@@ -1588,20 +1520,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_prefab(const khaoz_tiles_byt
                                                            uint32_t capacity, khaoz_tiles_file_info* info,
                                                            khaoz_tiles_refusal* refusal);
 
-/* Makes a buffer for one layer, zeroed or with a copy of the values, and gives its token and a pointer to write it. */
-/* An element has one or two bytes. Write only before the first patch that names the token, and only while it lives. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_create(uint32_t element_size, uint32_t count, const void* values,
-                                                           khaoz_worldstore_token* layer, void** data);
-/* Release each token once, on any thread. The publications that share the block keep it. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_release(khaoz_worldstore_token layer);
-/* Counts the living blocks of the process, their bytes and their holders, rows included. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_usage(khaoz_tiles_layer_counts* counts);
-
 /* Makes a block with a copy of what it is given, and one share of it. A layer has values, or null for zeros, and no */
 /* texts. Rows have at least one row, and their texts follow the last row at once. Rows are checked here and never */
 /* again: a place outside the texts, a run of tags that ends elsewhere or a size past 32 bits is */
-/* KHAOZ_ERROR_INVALID_ARGUMENT. So nobody writes rows through data. A layer may be written there until a patch or a */
-/* version names its token. Layers and rows share one table of tokens, so the release calls of both work for either. */
+/* KHAOZ_ERROR_INVALID_ARGUMENT. A layer may be written through data until a prepared version names its token. */
+/* Row blocks are immutable. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_block_create(uint32_t kind, uint32_t count, const void* values,
                                                            const uint16_t* texts, uint32_t text_units,
                                                            khaoz_worldstore_token* block, void** data);
@@ -1629,13 +1552,6 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_publish_version(khaoz_worldstore_t
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_abandon_versions(khaoz_worldstore_token document,
                                                                khaoz_tiles_publication_info* shown);
 
-/* Region rows carry layer and list coverage. Ordinals count upserted and retained residents in enumeration order. */
-/* Source upserts resolve against the indexed header. Causes are khaoz_worldstore_change_cause values. */
-/* A shared patch with a token that no longer lives is KHAOZ_ERROR_STALE_HANDLE, unless its records are invalid. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_apply_patch(khaoz_worldstore_token document,
-                                                          const khaoz_tiles_patch_desc* desc,
-                                                          khaoz_tiles_publication_info* info,
-                                                          khaoz_tiles_refusal* refusal);
 /* Field operations select one plane and a six-bit layer mask, with independent object and marker flags. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_check_admission(khaoz_worldstore_token lease,
                                                               const khaoz_tiles_requirement* requirement,
@@ -1683,10 +1599,6 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_path(const khaoz_tiles_path_w
                                                         const khaoz_tiles_path_buffers* buffers,
                                                         khaoz_tiles_path_counts* counts, khaoz_tiles_refusal* refusal);
 
-/* Bind a detached managed write to the unchanged original body on the producing lease. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_set_canonical(khaoz_worldstore_token document,
-                                                            const khaoz_tiles_canonical_desc* desc,
-                                                            khaoz_tiles_refusal* refusal);
 /* Supply one casing pair per unloaded key for world and combined, none for catalogs. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_identity(khaoz_worldstore_token lease,
                                                             const khaoz_tiles_read_context* context, uint32_t kind,

@@ -15,7 +15,6 @@ class product_document {
     [[nodiscard]] khaoz_worldstore_token token() const noexcept { return doc_.token(); }
 
     [[nodiscard]] product_publication publish(const product_input& input) {
-        REQUIRE((input.all_residents && input.header_covered && input.catalog_covered));
         handover_rows rows;
         {
             const auto base = doc_.writer().lease_current();
@@ -38,7 +37,7 @@ class product_document {
         legal.header.plane_count = static_cast<std::int32_t>(planes);
         for (std::size_t i = 0; i < legal.residents.size(); ++i) {
             auto& body = legal.residents[i];
-            bool changed = body.planes.size() != planes || !body.objects_covered || !body.markers_covered;
+            bool changed = body.planes.size() != planes;
             body.planes.resize(planes);
             for (auto& plane : body.planes)
                 tiles::each_layer([&](tiles::layer_row, auto member) {

@@ -68,8 +68,6 @@ region_block store_region(region_draft draft) {
     region_block body;
     body.coord = draft.coord;
     body.planes = std::move(draft.planes);
-    body.objects_covered = draft.objects_covered;
-    body.markers_covered = draft.markers_covered;
     store_items(draft, body);
     return body;
 }

@@ -53,7 +53,7 @@ test::region_draft height_at(region_coord coord, std::int16_t value) {
     return region;
 }
 
-void check_older_writers(khaoz_worldstore_token token, const test::RetainedLease& shown) {
+void check_older_writers(khaoz_worldstore_token token) {
     constexpr std::string_view manifest_json = R"({"formatVersion":1,"id":"legacy"})";
     constexpr std::string_view region_json = R"({"rx":0,"rz":0,"planes":[null]})";
     constexpr std::string_view catalog_json = "{}";
@@ -98,17 +98,6 @@ void check_older_writers(khaoz_worldstore_token token, const test::RetainedLease
                                                    0};
     check("load catalog", [&] { return khaoz_tiles_load_catalog_source(token, 0, &catalog_input, &info, &refusal); });
     check("finish catalog", [&] { return khaoz_tiles_finish_catalog(token, &info, &refusal); });
-    khaoz_tiles_canonical_desc canonical{};
-    canonical.byte_size = sizeof(canonical);
-    canonical.abi_version = abi;
-    canonical.lease = shown.token;
-    canonical.canonical = {sizeof(canonical.canonical), abi, wire_bytes(region_json.data()),
-                           static_cast<std::uint32_t>(region_json.size()), 0};
-    test::dirty(refusal);
-    CHECK(khaoz_tiles_set_canonical(token, &canonical, &refusal) == KHAOZ_OK);
-    CHECK(refusal.present == 1);
-    CHECK(refusal.family == KHAOZ_TILES_FAMILY_ADMISSION);
-    CHECK(refusal.reason == KHAOZ_TILES_STALE_BASE);
 }
 
 void check_terrain_refused(khaoz_worldstore_token token) {
@@ -306,10 +295,6 @@ TEST_SUITE("tiles_publication") {
         if (later)
             document.publish(first);
 
-        khaoz_worldstore_lease_info head{};
-        REQUIRE(khaoz_worldstore_lease_current(document.token(), &head) == KHAOZ_OK);
-        test::RetainedLease shown;
-        shown.token = head.lease;
         const auto base = document.writer().lease_current();
         std::optional<test::handover_rows> change;
         if (later) {
@@ -318,7 +303,7 @@ TEST_SUITE("tiles_publication") {
         }
         const auto check = [&](const test::product_publication& hidden) {
             const auto blocks = measure_blocks();
-            check_older_writers(document.token(), shown);
+            check_older_writers(document.token());
             check_terrain_refused(document.token());
             CHECK(document.writer().lease_current().get() == base.get());
             CHECK(document.writer().lease_newest().get() == hidden.snapshot.get());

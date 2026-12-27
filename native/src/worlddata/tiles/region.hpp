@@ -18,7 +18,6 @@ namespace khaoz::worlddata::tiles {
 
 struct region_plane {
     static constexpr std::uint8_t full = 0x3f;
-    std::uint8_t coverage = full;
     std::optional<layer<std::int16_t>> heights;
     std::optional<layer<std::uint16_t>> underlay, overlay;
     std::optional<layer<std::uint8_t>> overlay_shape, overlay_rotation, settings;
@@ -27,8 +26,6 @@ struct region_plane {
 struct region_block final : block {
     region_coord coord;
     std::vector<region_plane> planes;
-    bool objects_covered = true;
-    bool markers_covered = true;
     object_rows objects;
     marker_rows markers;
     region_digest_cache digest;

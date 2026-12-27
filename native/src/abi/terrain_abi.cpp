@@ -37,7 +37,7 @@ template <class Edit> khaoz_status edit_document(khaoz_worldstore_token token, E
         std::shared_ptr<document> owner;
         if (const auto status = acquire_document(token, owner); status != KHAOZ_OK)
             return status;
-        if (owner->hidden_version_waits() || !tiles::uses_legacy_admission(*owner->lease_current()))
+        if (owner->hidden_version_waits() || tiles::is_handed_over(*owner->lease_current()))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         try {
             edit(*owner);

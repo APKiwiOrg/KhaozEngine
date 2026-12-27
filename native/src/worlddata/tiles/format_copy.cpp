@@ -91,7 +91,7 @@ khaoz_status stage_manifest(document& owner, const fp::FpScope& scope, uint64_t 
         return status;
     admission state;
     state.lineage = lineage;
-    state.header = state.clearance = state.foliage = state.all_residents = true;
+    state.from_files = true;
     for (const auto& row : required_row(header.regions)) {
         const auto& item = required_row(row);
         state.regions[tile_key(region_kind, {item.rx, item.rz})].membership = KHAOZ_TILES_UNLOADED;
@@ -128,7 +128,7 @@ khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t li
     if (owner.hidden_version_waits())
         return denied(error, KHAOZ_TILES_STALE_BASE);
     const auto current = owner.lease_current();
-    if (!uses_legacy_admission(*current))
+    if (is_handed_over(*current))
         return denied(error, KHAOZ_TILES_STALE_BASE);
     const auto* old = inspect(*current, KHAOZ_TILES_MANIFEST, {}, error);
     if (!old)
@@ -137,7 +137,7 @@ khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t li
         return denied(error, KHAOZ_TILES_WRONG_LINEAGE);
     const auto* header = tile_part<manifest>(*current, manifest_kind);
     const auto* geometry = tile_part<manifest>(*current, geometry_kind);
-    if (!old->all_residents || !header || !geometry || header->source_name == manifest_text(std::string{}))
+    if (!header || !geometry || header->source_name == manifest_text(std::string{}))
         return denied(error, KHAOZ_TILES_INCOMPLETE_SCOPE);
     const auto coord = input.requested;
     const auto* entry = header->find_region(coord.rx, coord.rz);
@@ -160,8 +160,7 @@ khaoz_status stage_region(document& owner, const fp::FpScope& scope, uint64_t li
     if (fields.membership != KHAOZ_TILES_UNLOADED)
         return denied(error, KHAOZ_TILES_INCOMPLETE_SCOPE);
     fields.membership = KHAOZ_TILES_RESIDENT;
-    fields.planes.assign(body.planes.size(), region_plane::full);
-    fields.objects = fields.markers = fields.verified_original = true;
+    fields.verified_original = true;
     constexpr auto cause = change_cause::residency;
     constexpr auto strays = tile_key(strays_kind);
     // The region had no body before, so no stray can go away.
@@ -181,8 +180,6 @@ khaoz_status copy_manifest(const version& snapshot, const khaoz_tiles_manifest_b
     const auto* state = inspect(snapshot, KHAOZ_TILES_MANIFEST, {}, error);
     if (!state)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (!scope_of(snapshot).all_residents)
-        return denied(error, KHAOZ_TILES_INCOMPLETE_SCOPE);
     const auto* header = tile_part<manifest>(snapshot, manifest_kind);
     const auto* geometry = tile_part<manifest>(snapshot, geometry_kind);
     if (!header || !geometry)
@@ -200,11 +197,11 @@ khaoz_status copy_manifest(const version& snapshot, const khaoz_tiles_manifest_b
         m.clearance = clearance->clearance;
     }
     std::string flags;
-    if (uses_legacy_admission(snapshot)) {
+    if (state->from_files) {
         for (const auto& row : required_row(m.regions)) {
             const auto& item = required_row(row);
             const auto pos = inspect_region(snapshot, {item.rx, item.rz});
-            if (!pos || pos->membership == KHAOZ_TILES_UNKNOWN)
+            if (!pos)
                 return denied(error, KHAOZ_TILES_INCOMPLETE_SCOPE);
             flags.push_back(static_cast<char>(pos->membership == KHAOZ_TILES_RESIDENT));
         }
@@ -240,7 +237,7 @@ khaoz_status copy_region(const version& snapshot, region_coord key, const khaoz_
     if (!body)
         return KHAOZ_ERROR_INTERNAL;
     const auto resident = inspect_region(snapshot, key);
-    const auto* fields = resident ? resident->fields : nullptr;
+    const auto* fields = resident ? resident->file : nullptr;
     std::string hash;
     if (fields && fields->verified_original) {
         const auto* source = tile_part<source_hash>(snapshot, source_kind, key);
@@ -252,7 +249,7 @@ khaoz_status copy_region(const version& snapshot, region_coord key, const khaoz_
     counts.lineage = state->lineage;
     counts.revision = body->generation();
     counts.key = {key.rx, key.rz};
-    counts.canonical_valid = static_cast<uint32_t>(!fields || fields->canonical);
+    counts.canonical_valid = 1;
     counts.verified_original = static_cast<uint32_t>(fields && fields->verified_original);
     return send({buffers.rows, buffers.row_capacity, counts.rows_written, counts.rows_required, rows},
                 {buffers.hash, buffers.hash_capacity, counts.hash_written, counts.hash_required, hash});

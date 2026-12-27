@@ -302,6 +302,7 @@ function dotnet {
                      'scripts/gpu_suite_stage.py', 'native/scripts/check-stage.py',
                      'native/scripts/compile_commands.py', 'native/scripts/native_archive.py',
                      'native/scripts/native_isa.py', 'native/scripts/native_notices.py',
+                     'native/scripts/native_pose_object.py',
                      'native/scripts/ninja_qualification.py'):
             for event in ('push', 'pull_request'):
                 for suite in ('items', 'nav'):

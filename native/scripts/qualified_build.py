@@ -23,6 +23,10 @@ def verify_build(build, rid, domains, source):
         target = read_recipe(build / "source/native")["shipping"][rid]
         if receipt.get("worldmath_llvm") != worldmath_llvm_identity(rid, domains, target):
             raise ValueError("Qualified Windows build lacks the recipe's LLVM provenance")
+    if rid == "win-x64" and "render" in domains:
+        checked = receipt.get("pose_object")
+        if not checked or sha256(build / checked["path"]) != checked["sha256"]:
+            raise ValueError("Qualified Windows render build lacks the checked AVX2 pose object")
     return receipt
 
 

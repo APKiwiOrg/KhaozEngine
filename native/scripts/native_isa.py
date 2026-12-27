@@ -21,6 +21,8 @@ TARGET_SELECTORS = {
 INDIRECT_OPTION_PREFIXES = (
     "-X", "--config", "-Wa,", "-Wp,", "-Wl,", "-specs", "--specs", "-wrapper", "-fplugin",
 )
+# Windows builds this one file for AVX2 and calls into it only after asking the processor.
+AVX2_SOURCE = ("src", "render", "animation", "pose_passes_fma.cpp")
 CMAKE_PCH_HEADERS = {
     "cmake_pch.h.c": "cmake_pch.h",
     "cmake_pch.hxx.cxx": "cmake_pch.hxx",
@@ -78,6 +80,11 @@ def machine_options(rid, entry):
             yield option
 
 
+def is_avx2_source(rid, entry):
+    path = PureWindowsPath(entry.get("directory", "")) / entry["file"]
+    return rid == "win-x64" and path.parts[-len(AVX2_SOURCE):] == AVX2_SOURCE
+
+
 def allowed_machine_options(rid):
     return BASELINE_OPTIONS[rid] | OPTIONAL_MACHINE_OPTIONS.get(rid, set())
 
@@ -120,6 +127,10 @@ def audit_target_flags(rid, entries, *, worldmath_clang=None):
     allowed = allowed_machine_options(rid)
     audited = set()
     for entry in entries:
+        if is_avx2_source(rid, entry):
+            found = list(machine_options(rid, entry))
+            require(found == ["/arch:avx2"], f"{entry['file']}: expected the one option /arch:AVX2, found {found}")
+            continue
         if worldmath_clang is not None and Path(entry["directory"]).name == "worldmath-core-math":
             flags = worldmath_machine_options(entry, worldmath_clang)
         else:

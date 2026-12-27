@@ -101,6 +101,32 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
                 changed = dict(core_math, command=f"{core_math['command']} {option}")
                 audit("win-x64", [store, yyjson, changed], ("worlddata",))
 
+    def test_requires_both_pose_passes_precise_static_and_without_contraction(self):
+        def rows(rid, *options):
+            windows = rid == "win-x64"
+            return [{"file": f"/build/source/native/src/render/animation/{name}",
+                     "output": f"CMakeFiles/{target}.dir/animation/{name}.obj",
+                     "arguments": ["cl.exe" if windows else "c++", *options, "-c", name]}
+                    for name, target in (("pose_passes.cpp", "khaoz_render_objects"),
+                                         ("pose_passes_fma.cpp", "khaoz_render_pose_fma"))]
+
+        audit = AUDIT["audit_release_fp"]
+        for rid, good, bad in (
+            ("win-x64", ("/MT", "/fp:precise"), (("/MT",), ("/MT", "/fp:precise", "/fp:contract"),
+                                                 ("/MD", "/fp:precise"), ("/MT", "/fp:fast"))),
+            ("linux-x64", ("-ffp-contract=off",), ((), ("-ffp-contract=fast",), ("-ffp-contract=off", "-ffast-math"))),
+        ):
+            with self.subTest(rid=rid):
+                entries = rows(rid, *good)
+                audit(rid, entries, ("render",))
+                for missing in entries:
+                    with self.subTest(missing=missing["file"]), self.assertRaises(ValueError):
+                        audit(rid, [entry for entry in entries if entry is not missing], ("render",))
+                for options in bad:
+                    for index, changed in enumerate(rows(rid, *options)):
+                        with self.subTest(source=changed["file"], options=options), self.assertRaises(ValueError):
+                            audit(rid, [*entries[:index], changed, *entries[index + 1:]], ("render",))
+
     def test_accepts_precise_and_strict_modes_and_excludes_fixture_from_jolt_define(self):
         AUDIT["audit_release_fp"]("win-x64", windows_entries(("/fp:strict",)))
 

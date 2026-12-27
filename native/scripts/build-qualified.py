@@ -9,7 +9,8 @@ import subprocess
 
 from native_build_recipe import needs_pinned_llvm, read_recipe, worldmath_llvm_identity
 from native_build_tools import install_worldmath_llvm
-from native_isa import audit_target_flags
+from native_isa import audit_target_flags, is_avx2_source
+from native_pose_object import check_pose_object
 from native_source import NATIVE, committed_files, export_snapshot, source_identity, verify_contents
 from native_stage import LIBRARIES, domain_set, sha256
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_notice_inputs
@@ -47,6 +48,13 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
     verify_contents(snapshot.parent, tracked)
     if shipping_compile_commands(build, worldmath_subbuild=worldmath_subbuild) != commands:
         raise ValueError("Ninja's native compile commands changed during the build")
+    pose_object = None
+    if rid == "win-x64" and "render" in domains:
+        passes = [command for command in commands if is_avx2_source(rid, command)]
+        if len(passes) != 1:
+            raise ValueError(f"Expected one AVX2 pose pass in a Windows render build, found {len(passes)}")
+        pose_object = Path(passes[0]["directory"]) / passes[0]["output"]
+        check_pose_object(pose_object, clang_cl.with_name("llvm-objdump.exe"))
     database = build / COMPILE_EVIDENCE
     database.write_text(json.dumps(commands, indent=2) + "\n", encoding="utf-8")
     receipt = {
@@ -57,6 +65,9 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
     }
     if worldmath_subbuild:
         receipt["worldmath_llvm"] = worldmath_llvm_identity(rid, domains, target)
+    if pose_object is not None:
+        receipt["pose_object"] = {"path": pose_object.resolve().relative_to(build).as_posix(),
+                                  "sha256": sha256(pose_object)}
     (build / "qualified-build.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     print(f"Qualified {rid} across {len(commands)} shipping compile commands with {receipt['compile_database_sha256']}")
 

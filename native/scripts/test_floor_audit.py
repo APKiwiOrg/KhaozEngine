@@ -136,6 +136,19 @@ class FloorAuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit_target_flags("win-x64", [row], worldmath_clang=build / "different/clang-cl.exe")
 
+    def test_allows_avx2_for_the_windows_fast_pose_pass_and_no_other_file(self):
+        def row(source, *arches):
+            return {"file": source, "command": " ".join(("cl.exe", *arches, "/c", source))}
+
+        floor = row(r"C:\build\source\native\src\render\animation\pose_passes.cpp", "/arch:SSE2")
+        fast = r"C:\build\source\native\src\render\animation\pose_passes_fma.cpp"
+        self.assertEqual(audit_target_flags("win-x64", [floor, row(fast, "/arch:AVX2")]), ["/arch:sse2"])
+        for rejected in (row(fast, "/arch:SSE2"), row(fast), row(fast, "/arch:SSE2", "/arch:AVX2"),
+                         row(fast, "/arch:AVX512"), row(floor["file"], "/arch:AVX2"),
+                         row(r"C:\build\source\native\src\other\pose_passes_fma.cpp", "/arch:AVX2")):
+            with self.subTest(command=rejected["command"]), self.assertRaises(ValueError):
+                audit_target_flags("win-x64", [floor, rejected])
+
     def test_allows_no_elf_isa_note_or_the_baseline_x64_note(self):
         for rid, note in (("linux-x64", ""), ("linux-arm64", ""),
                           ("linux-x64", "Properties: x86 ISA needed: x86-64-baseline")):

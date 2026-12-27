@@ -1140,6 +1140,13 @@ than C#. There the start asks the processor for FMA, AVX2, BMI1, BMI2 and saved 
 alone. Without them the slow fused form runs, with the same bits. Every function in the headers of these loops has
 internal linkage, so a copy built for AVX2 can not stand in for one that has to run on every processor.
 
+The qualified build holds that rule. The flag audits require precise floating point, no contraction and the static
+runtime for both files, and `/arch:AVX2` for `pose_passes_fma.cpp` and no other file. After a Windows build with
+`render`, [`native_pose_object.py`](scripts/native_pose_object.py) reads the symbols of that object with the recipe's
+`llvm-objdump`. The object may define its four entry points and the constants whose name is their value, and may take
+from elsewhere only the names listed there, each with its reason. Any other public or weak symbol fails the build, as
+do thread-safe statics and code that runs when the library loads. Static data stays inside the object and is allowed.
+
 ## Render domain
 
 The `render` domain requires `gpu`. The [render ABI](include/khaoz/khaoz_render.h) supports multiple

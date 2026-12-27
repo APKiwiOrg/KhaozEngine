@@ -267,7 +267,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfContent 11 --test-suite=RenderGltfContent)
     khaoz_add_doctest(render.Cpu.GltfDamage 3 --test-suite=RenderGltfDamage)
     khaoz_add_doctest(render.Cpu.GltfDocument 8 --test-suite=RenderGltfDocument)
-    khaoz_add_doctest(render.Cpu.GltfGeometry 15 --test-suite=RenderGltfGeometry)
+    khaoz_add_doctest(render.Cpu.GltfGeometry 16 --test-suite=RenderGltfGeometry)
     khaoz_add_doctest(render.Cpu.GltfGeometryParity 1 --test-suite=RenderGltfGeometryParity)
     set_tests_properties(render.Cpu.GltfGeometryParity PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
@@ -285,7 +285,8 @@ if(BUILD_TESTING)
                     textures/white-pixel.png models/cubic.glb
                     models/external-image.glb models/indices-u32.glb models/normalised.glb models/numbers.glb
                     models/sparse.glb models/geometry-colors.glb models/geometry-modes.glb
-                    models/geometry-placement.glb models/geometry-quantized.glb models/geometry-unused-node.glb)
+                    models/geometry-placement.glb models/geometry-quantized.glb models/geometry-unused-node.glb
+                    models/geometry-vec3-tangents.glb)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/gltf/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/gltf/${fixture}" COPYONLY)
     endforeach()

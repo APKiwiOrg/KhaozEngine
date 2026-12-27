@@ -40,15 +40,15 @@ accessor_stream attribute_of(const primitive_row& primitive, attribute_semantic 
     if (row == primitive.attributes.end())
         return {};
     const auto stream = streams.bind(row->accessor);
-    const bool color_vec3 = semantic == attribute_semantic::color_0 && stream.shape->element == element_type::vec3;
-    if ((stream.shape->view || stream.shape->sparse) && stream.shape->element != element && !color_vec3)
+    const bool widen_vec3 = element == element_type::vec4 && stream.shape->element == element_type::vec3;
+    if ((stream.shape->view || stream.shape->sparse) && stream.shape->element != element && !widen_vec3)
         refuse(refusal_reason::attribute_format, at, static_cast<std::uint64_t>(semantic));
     return stream;
 }
 
 } // namespace
 
-frame_vec4 accessor_stream::vector_at(std::uint32_t index, bool color) const {
+frame_vec4 accessor_stream::vector_at(std::uint32_t index) const {
     if (!shape)
         return {};
     const auto replacement = sparse.empty() ? not_replaced : sparse[index];
@@ -61,7 +61,7 @@ frame_vec4 accessor_stream::vector_at(std::uint32_t index, bool color) const {
         overlay ? std::uint64_t{replacement} * shape->element_bytes : std::uint64_t{index} * shape->stride;
     const auto width = component_bytes(shape->component);
     const auto lanes = std::min(component_count(shape->element), std::uint32_t{4});
-    frame_vec4 value{0, 0, 0, color ? 1.0F : 0.0F};
+    frame_vec4 value{0, 0, 0, shape->element == element_type::vec3 ? 1.0F : 0.0F};
     for (std::uint32_t lane = 0; lane < lanes; ++lane)
         value[lane] = decode(load_component(bytes, offset + std::uint64_t{lane} * width, shape->component),
                              shape->component, shape->normalized);
@@ -115,7 +115,7 @@ mesh_corner primitive_stream::corner(std::uint32_t vertex, const corner_transfor
     value.tangent = tangent.vector_at(vertex);
     value.color = base_color;
     if (result.has_color) {
-        const auto paint = color.vector_at(vertex, true);
+        const auto paint = color.vector_at(vertex);
         for (std::size_t lane = 0; lane < paint.size(); ++lane)
             value.color[lane] *= paint[lane];
     }

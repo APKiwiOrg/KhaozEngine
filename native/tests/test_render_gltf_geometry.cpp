@@ -159,6 +159,26 @@ TEST_SUITE("RenderGltfGeometry") {
               std::array{0x1.777778p-1F, 0x1.111112p-3F, 0x1.555556p-1F});
     }
 
+    TEST_CASE("Vec3WideningLeavesUntouchedImplicitElementsAtZero") {
+        built_document source;
+        accessor_row row;
+        row.element = element_type::vec3;
+        row.count = 2;
+        row.sparse = sparse_row{1,
+                                source.values(std::vector<std::uint8_t>{1}),
+                                0,
+                                component_type::u8,
+                                source.values(std::vector<float>{0, 1, 0}),
+                                0};
+        const auto id = source.add(row);
+        work_count work;
+        const auto content = source.check(work);
+        geometry_streams streams(content.accessors, work);
+        const auto stream = streams.bind(id);
+        CHECK(stream.vector_at(0) == frame_vec4{});
+        CHECK(stream.vector_at(1) == frame_vec4{0, 1, 0, 1});
+    }
+
     TEST_CASE("AnIdentityNodePreservesNegativeZero") {
         rigid_fixture source;
         source.tables.nodes.resize(1);

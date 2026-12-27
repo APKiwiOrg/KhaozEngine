@@ -222,7 +222,7 @@ $waterOpticsCampaigns.Add('water-optics-v2', $waterOpticsV2CampaignMaximumUsd)
 $waterOpticsCampaigns.Add('water-optics-v3', $waterOpticsV3CampaignMaximumUsd)
 $waterOpticsPresets = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
 foreach ($campaign in $waterOpticsCampaigns.Keys) {
-    $waterOpticsPresets.Add($campaign, @{ maximum = $waterOpticsCampaigns[$campaign]; rehearsal = $false; legs = @('linux-vulkan', 'windows-vulkan') })
+    $waterOpticsPresets.Add($campaign, @{ maximum = $waterOpticsCampaigns[$campaign]; rehearsal = $false; legs = @('linux-vulkan') })
     $waterOpticsPresets.Add("rehearsal-$campaign", @{ maximum = 0; rehearsal = $true; legs = @('linux-vulkan') })
 }
 $waterOptics = $waterOpticsPresets[$manifest.preset]
@@ -241,6 +241,9 @@ $rehearsalPolicy = if ($rehearsal) {
         }
     }
 } else { $null }
+if ($null -ne $waterOptics -and !$rehearsal) {
+    Require ($env:LEGS -cin $waterOptics.legs) "Windows Vulkan is not an approved leg for the $($manifest.preset) campaign."
+}
 $runner = if ($rehearsal) { $rehearsalPolicy.runner } elseif ($env:LEGS -ceq 'linux-vulkan') { 'gpu-t4-linux' } else { 'gpu-t4-windows' }
 $backend = 'vulkan'
 Require ($manifest.schema -ceq 'khaozengine.renderer-perf-unit/1' -and $manifest.unitId -ceq $env:RENDERER_PERF_UNIT -and $manifest.workloadSha -ceq $env:RENDERER_PERF_WORKLOAD_SHA) 'Manifest identity differs from the dispatch'
@@ -257,7 +260,7 @@ Require ($manifest.preset -cne 'pilot' -or $env:LEGS -cne 'windows-vulkan') 'Win
 $linuxT4RatePerMinuteUsd = 0.052d
 $windowsT4RatePerMinuteUsd = 0.102d
 # Windows full allows for the slow GRID setup and clock query seen in run 40599810511.
-$minutes = if ($rehearsal) { $rehearsalPolicy.minutes } elseif ($manifest.preset -ceq 'pilot') { if ($env:LEGS -ceq 'linux-vulkan') { 12 } else { 20 } } elseif ($env:LEGS -ceq 'linux-vulkan') { 35 } else { 50 }
+$minutes = if ($rehearsal) { $rehearsalPolicy.minutes } elseif ($manifest.preset -ceq 'pilot') { 12 } elseif ($env:LEGS -ceq 'linux-vulkan') { 35 } else { 50 }
 $billedMinutes = if ($rehearsal) { $minutes } else { $minutes + 3 } # Rounded-up cleanup overrun in run 40435928569.
 Require ($manifest.limits.jobMinutes -eq $minutes -and $manifest.budget.maximumBilledMinutes -eq $billedMinutes) 'Preset job and billing caps disagree'
 Require ($manifest.limits.coldFrameMilliseconds -is [long] -and $manifest.limits.coldFrameMilliseconds -eq 120000) 'Preset cold frame limit must be an explicit 120000 ms integer'

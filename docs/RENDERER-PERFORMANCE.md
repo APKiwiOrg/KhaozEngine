@@ -209,7 +209,6 @@ job cap also covers external setup and builds.
 | Paid unit | Unit seconds | Steady frame milliseconds | Cold frame milliseconds | Job minutes | Maximum billed minutes | USD per minute | Maximum USD |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Linux Vulkan pilot | 600 | 10,000 | 120,000 | 12 | 15 | 0.052 | 0.780 |
-
 | Linux Vulkan full | 1,500 | 10,000 | 120,000 | 35 | 38 | 0.052 | 1.976 |
 | Windows Vulkan full | 1,500 | 10,000 | 120,000 | 50 | 53 | 0.102 | 5.406 |
 
@@ -401,7 +400,7 @@ five v1 recipes and their identities unchanged.
 
 | Preset | Admitted leg and adapter | Conditioning | Scene blocks | Controls | Total frames |
 | --- | --- | --- | --- | --- | ---: |
-| `water-optics-v2` | Linux Vulkan or Windows Vulkan, NVIDIA T4 hardware | 1,200 S5 frames | 36, each 192 warm-up plus 256 measured | 1 to 12, each 64 plus 128 | 19,632 |
+| `water-optics-v2` | Linux Vulkan, NVIDIA T4 hardware | 1,200 S5 frames | 36, each 192 warm-up plus 256 measured | 1 to 12, each 64 plus 128 | 19,632 |
 | `rehearsal-water-optics-v2` | Linux Vulkan, lavapipe on `ubuntu-24.04` | 300 S5 frames | 36, each 64 warm-up plus 128 measured | 1 to 12, each 32 plus 64 | 8,364 |
 
 Paid v2 and the lavapipe rehearsal use three rotated iterations and the alternating layout order
@@ -414,11 +413,11 @@ The v1 full schedules retain 43 operations, pilots nine and all-controls rehears
 
 Paid v2 limits equal the full limits: 1,500 unit seconds, 10,000 steady-frame milliseconds,
 120,000 cold-frame milliseconds and a 1,095 MHz graphics clock. Linux has a 35-minute job cap and
-38 maximum billed minutes at USD 0.052 per minute, or USD 1.976. Windows has a 50-minute job cap and
-53 maximum billed minutes at USD 0.102 per minute, or USD 5.406. Their sum is the USD 7.382 campaign
-maximum. A manifest cap must cover its unit budget and cannot exceed that campaign maximum.
+38 maximum billed minutes at USD 0.052 per minute, or USD 1.976. No Windows leg is approved for
+`water-optics-v2` or `water-optics-v3`. The USD 7.382 campaign ceiling does not authorize a Windows run.
+A manifest cap must cover its unit budget and stay within that ceiling.
 
-Both v2 rehearsals keep the existing zero-budget and zero-campaign-maximum rule, with full rehearsal
+The v2 rehearsal keeps the existing zero-budget and zero-campaign-maximum rule, with full rehearsal
 limits of 19,800 unit seconds, 60,000 steady-frame milliseconds, 120,000 cold-frame milliseconds and
 350 job minutes. They retain the same correctness and non-promotion rules as v1 rehearsals. The
 shorter Linux schedule exercises all 49 operations because the v1 full lavapipe rehearsal took
@@ -450,7 +449,7 @@ no FFT dispatches or mip copies. FFT exclusion is a diagnostic correctness check
 
 | Preset | Admitted leg and adapter | Conditioning | Scene blocks | Controls | Total frames |
 | --- | --- | --- | --- | --- | ---: |
-| `water-optics-v3` | Linux Vulkan or Windows Vulkan, NVIDIA T4 hardware | 1,200 S5 frames | 36, each 192 warm-up plus 256 measured | 1 to 12, each 64 plus 128 | 19,632 |
+| `water-optics-v3` | Linux Vulkan, NVIDIA T4 hardware | 1,200 S5 frames | 36, each 192 warm-up plus 256 measured | 1 to 12, each 64 plus 128 | 19,632 |
 | `rehearsal-water-optics-v3` | Linux Vulkan, lavapipe on `ubuntu-24.04` | 300 S5 frames | 36, each 64 warm-up plus 128 measured | 1 to 12, each 32 plus 64 | 8,364 |
 
 V3 retains v2's iterations, rotated block order, layouts, controls, operation bounds, hardware legs,
@@ -547,7 +546,7 @@ first-attempt rule and exact declared runtime/environment map described in
 is not permission to run. Each leg and schedule needs its own exact approval.
 
 A completed Linux run proves its approved production schedule, Vulkan shader/query/fence lifecycle,
-compiler replay and Linux publication path on that software host. It certifies no a future T4 image, GRID installation, NVIDIA
+compiler replay and Linux publication path on that software host. It cannot certify a future T4 image, GRID installation, NVIDIA
 driver/compiler behavior, physical synchronization, clocks, paid billing or unchanged paid deadlines.
 Nor does it establish a hardware floor, a reference rate or a performance comparison. Different software
 ordering can conceal physical synchronization defects, and a green run does not inject device loss.

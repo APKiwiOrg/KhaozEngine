@@ -13,8 +13,6 @@ public sealed class RendererPerfWaterOpticsWorkflowTests
     [Theory]
     [InlineData("water-optics-v2", "linux-vulkan", "gpu-t4-linux", "vulkan-native", 35)]
     [InlineData("water-optics-v3", "linux-vulkan", "gpu-t4-linux", "vulkan-native", 35)]
-    [InlineData("water-optics-v2", "windows-vulkan", "gpu-t4-windows", "vulkan-native", 50)]
-    [InlineData("water-optics-v3", "windows-vulkan", "gpu-t4-windows", "vulkan-native", 50)]
     public void Select_routes_the_paid_water_legs(string preset, string leg, string runner, string backend, int minutes)
     {
         using var workspace = new RendererPerfWorkflowTrustTests.AdmissionWorkspace();
@@ -28,6 +26,18 @@ public sealed class RendererPerfWaterOpticsWorkflowTests
         Assert.Equal(minutes, row["jobMinutes"]!.GetValue<int>());
         Assert.Equal("performance", row["executionClass"]!.GetValue<string>());
         Assert.Equal(1095, row["lockedGraphicsClockMHz"]!.GetValue<int>());
+    }
+
+    [Theory]
+    [InlineData("water-optics-v2")]
+    [InlineData("water-optics-v3")]
+    public void Select_refuses_the_unapproved_windows_water_leg(string preset)
+    {
+        using var workspace = new RendererPerfWorkflowTrustTests.AdmissionWorkspace();
+        Prepare(workspace.Fixture, preset, "windows-vulkan");
+        var result = workspace.Select();
+        Assert.NotEqual(0, result.Code);
+        Assert.False(File.Exists(workspace.Output) && File.ReadAllText(workspace.Output).Contains("matrix=", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -86,12 +96,8 @@ public sealed class RendererPerfWaterOpticsWorkflowTests
     [Theory]
     [InlineData("water-optics-v2", "linux-vulkan", "7.383")]
     [InlineData("water-optics-v3", "linux-vulkan", "7.383")]
-    [InlineData("water-optics-v2", "windows-vulkan", "7.383")]
-    [InlineData("water-optics-v3", "windows-vulkan", "7.383")]
     [InlineData("water-optics-v2", "linux-vulkan", "1.975")]
     [InlineData("water-optics-v3", "linux-vulkan", "1.975")]
-    [InlineData("water-optics-v2", "windows-vulkan", "5.405")]
-    [InlineData("water-optics-v3", "windows-vulkan", "5.405")]
     [InlineData("full", "linux-vulkan", "22.001")]
     [InlineData("full", "windows-vulkan", "22.001")]
     [InlineData("pilot", "linux-vulkan", "22.001")]
@@ -132,8 +138,6 @@ public sealed class RendererPerfWaterOpticsWorkflowTests
     [InlineData("full", "windows-vulkan")]
     [InlineData("water-optics-v2", "linux-vulkan")]
     [InlineData("water-optics-v3", "linux-vulkan")]
-    [InlineData("water-optics-v2", "windows-vulkan")]
-    [InlineData("water-optics-v3", "windows-vulkan")]
     public void Select_accepts_paid_campaign_boundaries(string preset, string leg)
     {
         using var fixture = new RendererPerfWorkflowContractTests.WorkflowFixture();

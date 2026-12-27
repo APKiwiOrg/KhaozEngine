@@ -39,6 +39,9 @@ internal static class MapPatchTraceInputs
             rows.Add((line[..delimiter], line[(delimiter + 1)..]));
         }
         string sample = Valid(1, 1, 0, "");
+        string escaped = sample.Replace("ground", "\\u0067round", StringComparison.Ordinal);
+        rows.Add(("cut-inside-escape", escaped[..(escaped.IndexOf("\\u0067", StringComparison.Ordinal) + 3)]));
+        rows.Add(("cut-before-final-brace", sample[..^1]));
         rows.Add(("at-payload-cap", sample.PadRight(1_048_576)));
         rows.Add(("over-payload-cap", sample.PadRight(1_048_577)));
         rows.Add(("at-depth-cap", new string('[', 16) + "0" + new string(']', 16)));

@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Surfaces;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
@@ -22,6 +25,30 @@ public sealed class MapPatchTraceTests
         CompareOrUpdate("patch-cases.tsv", rows);
     }
 
+    [Theory]
+    [InlineData(63)]
+    [InlineData(64)]
+    [InlineData(65)]
+    public void OversizedTagListsReportTheBytesAtItem64(int count)
+    {
+        const int tagSize = 2750;
+        const string record = """{"type":"space","id":"room","kind":0,"parent":null,"aliasOf":null,"domainTags":[""";
+        string prefix = MapPatchTraceInputs.Valid(1, 1, 0, "")[..^2] + record;
+        string tag = '"' + new string('+', tagSize) + '"';
+        string bytes = prefix + string.Join(',', Enumerable.Repeat(tag, count))
+            + """],"walls":[],"portals":[],"links":[]}]}""";
+        var patch = MapSurfacePatchCodec.Decode(Encoding.UTF8.GetBytes(bytes), MapPatchTraceRow.Key);
+        if (count == 63)
+        {
+            Assert.NotEmpty(MapSurfacePatchCodec.Encode(patch));
+            return;
+        }
+
+        var error = Assert.Throws<MapDocumentException>(() => MapSurfacePatchCodec.Encode(patch));
+        Assert.Equal(MapDocumentRefusal.WorkCapacityExceeded, error.Reason);
+        Assert.Equal(prefix.Length + 64L * (tagSize * 6 + 3) - 1, error.ActualByteCount);
+    }
+
     [Fact]
     public void SeededPatchGroupsMatchManagedResults()
     {
@@ -30,11 +57,11 @@ public sealed class MapPatchTraceTests
             Encoding.UTF8.GetBytes(MapPatchTraceInputs.Valid(i % 64 + 1, i / 64 + 1, seed, "")), true);
         AddGroup("rich", 12000, (_, seed) => MapPatchRichInputs.Valid(seed), true);
         AddGroup("members", 25000, (_, seed) => MapPatchRichInputs.DamagedMembers(seed), false);
-        string[] kinds = ["flip", "remove", "move", "repeat"];
+        string[] kinds = ["flip", "remove", "move", "repeat", "cut"];
         for (int kind = 0; kind < kinds.Length; ++kind)
         {
             int chosen = kind;
-            AddGroup("bytes-" + kinds[kind], 10000, (_, seed) => MapPatchRichInputs.DamagedBytes(chosen, seed), false);
+            AddGroup("bytes-" + kinds[kind], kinds[kind] == "cut" ? 4000 : 10000, (_, seed) => MapPatchRichInputs.DamagedBytes(chosen, seed), false);
         }
         CompareOrUpdate("patch-groups.tsv", rows);
 

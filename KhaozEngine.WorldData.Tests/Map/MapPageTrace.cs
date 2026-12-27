@@ -17,13 +17,7 @@ internal static class MapPageTrace
     {
         uint _state = 0x924fd613U;
 
-        internal uint Next()
-        {
-            _state ^= _state << 13;
-            _state ^= _state >> 17;
-            _state ^= _state << 5;
-            return _state;
-        }
+        internal uint Next() => _state = Dice.Next(_state);
     }
 
     internal sealed class Row(string name, bool diagnostic = false)

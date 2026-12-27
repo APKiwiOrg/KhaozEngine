@@ -1,5 +1,6 @@
 #include "map_page_trace.hpp"
 
+#include "map_json_damage.hpp"
 #include "map_page_rich.hpp"
 #include "map_trace_environment.hpp"
 #include "worlddata/common/sha256.hpp"
@@ -323,12 +324,7 @@ std::string rich_groups() {
 
 } // namespace
 
-std::uint32_t random::next() noexcept {
-    state ^= state << 13U;
-    state ^= state >> 17U;
-    state ^= state << 5U;
-    return state;
-}
+std::uint32_t random::next() noexcept { return state = map_trace::next(state); }
 
 std::string hash(std::string_view bytes) { return tiles::digest_hex(sha256(std::as_bytes(std::span(bytes)))); }
 

@@ -157,6 +157,10 @@ std::vector<input_case> directed() {
     REQUIRE(inputs.size() > 4);
     const auto chain = inputs[1].wire;
     const auto opening = inputs[4].wire;
+    auto escaped = sample;
+    escaped.replace(escaped.find("ground"), 6, R"(\u0067round)");
+    inputs.push_back({"cut-inside-escape", escaped.substr(0, escaped.find(R"(\u0067)") + 3)});
+    inputs.push_back({"cut-before-final-brace", sample.substr(0, sample.size() - 1)});
     inputs.push_back({"at-payload-cap", pad(1'048'576)});
     inputs.push_back({"over-payload-cap", pad(1'048'577)});
     inputs.push_back({"at-depth-cap", nested(16)});

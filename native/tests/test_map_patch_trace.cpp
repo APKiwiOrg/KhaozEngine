@@ -97,10 +97,11 @@ TEST_SUITE("map_patch") {
             "dimensions", 4096, [](unsigned i, auto seed) { return valid({i % 64 + 1, i / 64 + 1}, seed, {}); }, true);
         check("rich", 12000, [](unsigned, auto seed) { return rich(seed); }, true);
         check("members", 25000, [](unsigned, auto seed) { return damaged_members(seed); }, false);
-        constexpr std::array<std::string_view, 4> kinds = {"flip", "remove", "move", "repeat"};
+        constexpr std::array<std::string_view, 5> kinds = {"flip", "remove", "move", "repeat", "cut"};
         for (unsigned kind = 0; kind < kinds.size(); ++kind) {
+            const auto count = kinds[kind] == "cut" ? 4000U : 10000U;
             check(
-                std::string("bytes-").append(kinds[kind]), 10000,
+                std::string("bytes-").append(kinds[kind]), count,
                 [&](unsigned, auto seed) { return damaged_bytes(static_cast<map_trace::byte_damage>(kind), seed); },
                 false);
         }

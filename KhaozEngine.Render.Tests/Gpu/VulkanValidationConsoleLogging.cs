@@ -2,6 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 namespace KhaozEngine.Tests.Gpu
 {
@@ -56,9 +57,9 @@ namespace KhaozEngine.Tests.Gpu
     /// checked before the sink and the options are built.
     /// </para>
     /// <para>
-    /// SCOPED TO THE VULKAN BACKEND, WHICH IS WIDER THAN THE PUMP AND IS MEANT TO BE. The prefix is
-    /// <c>Vulkan</c>, matched through <see cref="CategoryPrefixSink"/>, and it admits EVERY category the native
-    /// backend logs under, at Info and above. On a measured armed <c>sync</c> run that is: the allocator's
+    /// SCOPED TO THE VULKAN BACKEND, WHICH IS WIDER THAN THE PUMP AND IS MEANT TO BE. The list is
+    /// <see cref="CategoryPrefixes"/>, matched through <see cref="CategoryPrefixSink"/>, and it admits EVERY
+    /// category both Vulkan backends log under, at Info and above. On a measured armed <c>sync</c> run that is: the allocator's
     /// per-allocation INFO lines from <c>VulkanMemoryAllocator</c> (the bulk of the log by a wide margin),
     /// <c>VulkanGpuDevice</c> and <c>VulkanBackendProvider</c> warnings, <c>VulkanPresentBoundary</c> warnings and
     /// errors, a <c>VulkanTimeline</c> warning, this host's own banner, and the pump's validation lines when the
@@ -83,11 +84,12 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     internal static class VulkanValidationConsoleLogging
     {
-        /// <summary>Every category the native Vulkan backend logs under starts with this, and nothing else in the
-        /// engine does. <c>Log.For&lt;T&gt;</c> uses <c>typeof(T).Name</c>, so the categories are the type names:
-        /// <c>VulkanValidationPump</c>, <c>VulkanInstance</c>, <c>VulkanMemoryAllocator</c>,
-        /// <c>VulkanPresentBoundary</c> and their siblings.</summary>
+        /// <summary>What this seam's own category starts with, one of <see cref="CategoryPrefixes"/>.</summary>
         internal const string CategoryPrefix = "Vulkan";
+
+        /// <summary>What the log sources of the managed and the C++ Vulkan backend start with.</summary>
+        internal static readonly string[] CategoryPrefixes =
+            [CategoryPrefix, nameof(CppVulkanProvider), nameof(CppAdapterSelection), nameof(CppGpuWindowDevice)];
 
         /// <summary>The category the facade's own convenience methods would use. Named for the shared host so a
         /// line that somehow arrives through <c>Log.Warn</c> rather than a category logger is attributable, and
@@ -117,7 +119,7 @@ namespace KhaozEngine.Tests.Gpu
         /// <param name="destination">Where the surviving lines go. The console on CI, an
         /// <see cref="InMemorySink"/> under test.</param>
         internal static LoggerOptions BuildOptions(ILogSink destination)
-            => GpuValidationConsoleLogging.BuildOptions(destination, new[] { CategoryPrefix });
+            => GpuValidationConsoleLogging.BuildOptions(destination, CategoryPrefixes);
 
         /// <summary>
         /// The one line this seam writes on its own account, at the top of an armed run's log.
@@ -131,7 +133,7 @@ namespace KhaozEngine.Tests.Gpu
         /// </summary>
         internal static string ArmedAnnouncement(string? envValue)
             => $"{VulkanValidation.EnvVarName}='{envValue}' armed a validation rung, so this test host configured "
-                + $"a console sink for log categories starting with '{CategoryPrefix}' at "
+                + $"a console sink for log categories starting with '{string.Join("' or '", CategoryPrefixes)}' at "
                 + $"{LogLevel.Info} and above. Engine-formatted validation lines "
                 + "('Vulkan validation [<Severity>] <VUID>: <text>') therefore reach this log. The Khronos "
                 + "layer's own output is independent of this and arrives whether or not it is configured. An "

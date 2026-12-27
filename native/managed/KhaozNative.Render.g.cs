@@ -58,6 +58,12 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 51,
     KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE = 52,
     KHAOZ_RENDER_REASON_OUTLINE_PART_BONES = 53,
+    KHAOZ_RENDER_REASON_EFFECT_BLEND = 80,
+    KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE = 81,
+    KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT = 82,
+    KHAOZ_RENDER_REASON_EFFECT_TEXTURE_KEY = 83,
+    KHAOZ_RENDER_REASON_PARTICLE_GRID = 84,
+    KHAOZ_RENDER_REASON_PARTICLE_TEXTURE_KEY = 85,
     KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
     KHAOZ_RENDER_REASON_FOLIAGE_PATCH = 99,
     KHAOZ_RENDER_REASON_FOLIAGE_COUNT = 100,
@@ -157,6 +163,16 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_SILHOUETTES = 37,
     KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS = 38,
     KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
+    KHAOZ_RENDER_BLOCK_DISPLAY_FILLS = 40,
+    KHAOZ_RENDER_BLOCK_DEPTH_LINES = 41,
+    KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS = 42,
+    KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS = 43,
+    KHAOZ_RENDER_BLOCK_BEAMS = 44,
+    KHAOZ_RENDER_BLOCK_TRAIL_STYLES = 45,
+    KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES = 46,
+    KHAOZ_RENDER_BLOCK_OVERLAY_MESHES = 47,
+    KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS = 48,
+    KHAOZ_RENDER_BLOCK_PARTICLES = 49,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -2828,6 +2844,399 @@ internal partial struct khaoz_render_required_features
     public ulong bits;
 }
 
+internal partial struct khaoz_render_effect_settings
+{
+    [NativeTypeName("float[3]")]
+    public _camera_forward_e__FixedBuffer camera_forward;
+
+    [NativeTypeName("uint32_t")]
+    public uint billboard_basis_valid;
+
+    [NativeTypeName("float[3]")]
+    public _billboard_right_e__FixedBuffer billboard_right;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+
+    [NativeTypeName("float[3]")]
+    public _billboard_up_e__FixedBuffer billboard_up;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved1;
+
+    [NativeTypeName("float[4]")]
+    public _particle_right_e__FixedBuffer particle_right;
+
+    [NativeTypeName("float[4]")]
+    public _particle_up_e__FixedBuffer particle_up;
+
+    [NativeTypeName("float[16]")]
+    public _particle_inverse_raster_e__FixedBuffer particle_inverse_raster;
+
+    public float particle_soft_fade;
+
+    [NativeTypeName("uint32_t")]
+    public uint particle_full_quality;
+
+    [NativeTypeName("uint32_t[2]")]
+    public _particle_reserved_e__FixedBuffer particle_reserved;
+
+    [InlineArray(3)]
+    public partial struct _camera_forward_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _billboard_right_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _billboard_up_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _particle_right_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _particle_up_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(16)]
+    public partial struct _particle_inverse_raster_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _particle_reserved_e__FixedBuffer
+    {
+        public uint e0;
+    }
+}
+
+internal partial struct khaoz_render_display_billboard
+{
+    [NativeTypeName("float[3]")]
+    public _center_e__FixedBuffer center;
+
+    public float size;
+
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    [NativeTypeName("uint32_t")]
+    public uint additive;
+
+    [NativeTypeName("uint32_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(3)]
+    public partial struct _center_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public uint e0;
+    }
+}
+
+internal partial struct khaoz_render_beam
+{
+    [NativeTypeName("float[3]")]
+    public _a_e__FixedBuffer a;
+
+    public float width;
+
+    [NativeTypeName("float[3]")]
+    public _b_e__FixedBuffer b;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [NativeTypeName("float[4]")]
+    public _core_e__FixedBuffer core;
+
+    [NativeTypeName("float[4]")]
+    public _glow_e__FixedBuffer glow;
+
+    [NativeTypeName("float[4]")]
+    public _shape_e__FixedBuffer shape;
+
+    [NativeTypeName("float[4]")]
+    public _animation_e__FixedBuffer animation;
+
+    [InlineArray(3)]
+    public partial struct _a_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _b_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _core_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _glow_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _shape_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _animation_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_trail_style
+{
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    public float soft_edge;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_sample;
+
+    [NativeTypeName("uint32_t")]
+    public uint sample_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint additive;
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_trail_sample
+{
+    [NativeTypeName("float[3]")]
+    public _position_e__FixedBuffer position;
+
+    public float half_width;
+
+    [NativeTypeName("float[3]")]
+    public _facing_e__FixedBuffer facing;
+
+    public float alpha;
+
+    [InlineArray(3)]
+    public partial struct _position_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _facing_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_textured_billboard
+{
+    [NativeTypeName("float[3]")]
+    public _center_e__FixedBuffer center;
+
+    public float size;
+
+    [NativeTypeName("float[4]")]
+    public _source_uv_e__FixedBuffer source_uv;
+
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    [NativeTypeName("uint32_t")]
+    public uint texture_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint additive;
+
+    [NativeTypeName("uint32_t[2]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(3)]
+    public partial struct _center_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _source_uv_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public uint e0;
+    }
+}
+
+internal partial struct khaoz_render_textured_billboard_run
+{
+    [NativeTypeName("uint32_t")]
+    public uint texture_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint additive;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_vertex;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_count;
+}
+
+internal enum khaoz_render_particle_flags
+{
+    KHAOZ_RENDER_PARTICLE_ADDITIVE = 1,
+    KHAOZ_RENDER_PARTICLE_LOOP = 2,
+    KHAOZ_RENDER_PARTICLE_FLIP_U = 4,
+    KHAOZ_RENDER_PARTICLE_FLIP_V = 8,
+}
+
+internal partial struct khaoz_render_particle
+{
+    [NativeTypeName("float[3]")]
+    public _center_e__FixedBuffer center;
+
+    public float size;
+
+    [NativeTypeName("float[3]")]
+    public _velocity_e__FixedBuffer velocity;
+
+    public float rotation;
+
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    [NativeTypeName("float[4]")]
+    public _shape_e__FixedBuffer shape;
+
+    public float stretch;
+
+    public float soft_fade_scale;
+
+    public float frame;
+
+    public float motion_strength;
+
+    [NativeTypeName("uint64_t")]
+    public ulong atlas_key;
+
+    [NativeTypeName("uint64_t")]
+    public ulong motion_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint columns;
+
+    [NativeTypeName("uint32_t")]
+    public uint rows;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    public float orientation;
+
+    [InlineArray(3)]
+    public partial struct _center_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _velocity_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _shape_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_particle_run
+{
+    [NativeTypeName("uint32_t")]
+    public uint atlas_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint motion_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_instance;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_count;
+}
+
+internal partial struct khaoz_render_overlay_mesh
+{
+    [NativeTypeName("uint64_t")]
+    public ulong mesh_key;
+
+    [NativeTypeName("float[16]")]
+    public _world_e__FixedBuffer world;
+
+    [InlineArray(16)]
+    public partial struct _world_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal partial struct khaoz_render_line_vertex
 {
     [NativeTypeName("float[3]")]
@@ -2901,6 +3310,17 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES = 48,
     KHAOZ_RENDER_IMAGE_OUTLINE_VERTICES = 49,
     KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS = 50,
+    KHAOZ_RENDER_IMAGE_DISPLAY_FILLS = 60,
+    KHAOZ_RENDER_IMAGE_DEPTH_LINES = 61,
+    KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS = 62,
+    KHAOZ_RENDER_IMAGE_BEAMS = 63,
+    KHAOZ_RENDER_IMAGE_TRAILS = 64,
+    KHAOZ_RENDER_IMAGE_OVERLAY_MESHES = 65,
+    KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARDS = 66,
+    KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARD_RUNS = 67,
+    KHAOZ_RENDER_IMAGE_PARTICLE_INSTANCES = 68,
+    KHAOZ_RENDER_IMAGE_PARTICLE_FRAME = 69,
+    KHAOZ_RENDER_IMAGE_PARTICLE_RUNS = 70,
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS = 89,
 }
@@ -3211,6 +3631,26 @@ internal partial struct khaoz_render_history_detail_failure
     public uint gpu_reason;
 }
 
+internal enum khaoz_render_record_flags
+{
+    KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS = ((int)(1U)),
+}
+
+internal partial struct khaoz_render_pass_timings
+{
+    [NativeTypeName("uint64_t")]
+    public ulong shadow_depth_ns;
+
+    [NativeTypeName("uint64_t")]
+    public ulong model_ns;
+
+    [NativeTypeName("uint64_t")]
+    public ulong transparents_ns;
+
+    [NativeTypeName("uint64_t")]
+    public ulong post_ns;
+}
+
 internal partial struct khaoz_render_record_results
 {
     [NativeTypeName("uint32_t")]
@@ -3251,6 +3691,8 @@ internal partial struct khaoz_render_record_results
 
     [NativeTypeName("uint64_t")]
     public ulong skinned_stream_upload_bytes;
+
+    public khaoz_render_pass_timings pass_timings;
 }
 
 internal enum khaoz_render_program_options
@@ -3411,7 +3853,7 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_render_record([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_gpu_handle")] ulong host_command_list, [NativeTypeName("khaoz_gpu_handle")] ulong host_target, khaoz_render_record_results* results, khaoz_render_refusal* refusal);
+    public static extern int khaoz_render_record([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_gpu_handle")] ulong host_command_list, [NativeTypeName("khaoz_gpu_handle")] ulong host_target, [NativeTypeName("uint32_t")] uint flags, khaoz_render_record_results* results, khaoz_render_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

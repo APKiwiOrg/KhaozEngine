@@ -63,7 +63,7 @@ public sealed class MotionTargetGpuTests
         IsoCamera3D now = Camera(fx);
         Vector2 jitter = fx.Scene.CurrentFrameView.JitterPixels;
 
-        MotionTargetReadback motion = fx.Scene.ReadMotionTargetForTests();
+        MotionTargetReadback motion = SkinnedFixturePreview.ReadMotion(fx.Scene);
         Assert.True(MotionExpectation.StaticSurface(now, then, 0, 0, W, H, jitter).Length() > 2f);
         int drawn = MotionExpectation.AssertDrawnPixels(motion, (x, y) => MotionExpectation.StaticSurface(now, then, x, y, W, H, jitter), Line);
         Assert.True(drawn > W * H / 2, $"only {drawn} pixels drew");
@@ -81,7 +81,7 @@ public sealed class MotionTargetGpuTests
             fx.Frame((s, _) => yard.Draw(s));
             Assert.NotEqual(before, fx.Scene.CurrentFrameView.JitterPixels);
             // Zero to float rounding: both matrices are the same camera's, so jitter never reaches the motion.
-            MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(), (_, _) => Vector2.Zero, 1e-3f);
+            MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene), (_, _) => Vector2.Zero, 1e-3f);
         }
     }
 
@@ -97,16 +97,16 @@ public sealed class MotionTargetGpuTests
         }
 
         fx.Frame(Draw);   // no history yet
-        Assert.Null(fx.Scene.PreviousFrameView);
-        MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(), (_, _) => Vector2.Zero, 0f);
+        Assert.False(fx.Scene.LastTemporalDiagnostics.HistoryValid);
+        MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene), (_, _) => Vector2.Zero, 0f);
 
         fx.Frame(Draw);
-        Assert.NotNull(fx.Scene.PreviousFrameView);
+        Assert.True(fx.Scene.LastTemporalDiagnostics.HistoryValid);
 
         fx.Scene.CameraCut();
         fx.Frame(Draw);
-        Assert.Null(fx.Scene.PreviousFrameView);
-        MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(), (_, _) => Vector2.Zero, 0f);
+        Assert.False(fx.Scene.LastTemporalDiagnostics.HistoryValid);
+        MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene), (_, _) => Vector2.Zero, 0f);
     }
 
     [GpuFact]
@@ -129,7 +129,7 @@ public sealed class MotionTargetGpuTests
         Vector2 expected = MotionExpectation.Moved(now, then, At(1), At(0), W, H);
         Vector2 cameraOnly = MotionExpectation.Moved(now, then, At(1), At(1), W, H);
         Assert.True(Vector2.Distance(expected, cameraOnly) > 5f, "the body must move on screen apart from the camera");
-        int drawn = MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(), (_, _) => expected, Line);
+        int drawn = MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene), (_, _) => expected, Line);
         Assert.True(drawn > 100, $"only {drawn} pixels drew");
     }
 
@@ -149,10 +149,10 @@ public sealed class MotionTargetGpuTests
         fx.Frame(Draw);
         IsoCamera3D now = Camera(fx);
 
-        Assert.NotNull(fx.Scene.PreviousFrameView);   // a body teleporting is not a camera cut
+        Assert.True(fx.Scene.LastTemporalDiagnostics.HistoryValid);   // a body teleporting is not a camera cut
         Vector2 jump = MotionExpectation.Moved(now, then, At(1), At(0), W, H);
         Assert.True(jump.Length() > 30f, $"the jump spans {jump} px");
-        int drawn = MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(), (_, _) => jump, Line);
+        int drawn = MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene), (_, _) => jump, Line);
         Assert.True(drawn > 100, $"only {drawn} pixels drew");
     }
 
@@ -176,7 +176,7 @@ public sealed class MotionTargetGpuTests
 
         Assert.True(Vector2.Distance(MotionExpectation.Moved(now, then, At(1), At(0), W, H),
             MotionExpectation.Moved(now, then, At(1), At(1), W, H)) > 5f, "the mover's own motion must be visible");
-        int drawn = MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(),
+        int drawn = MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene),
             (x, y) => MotionExpectation.StaticSurface(now, then, x, y, W, H, jitter), Line);
         Assert.True(drawn > 100, $"only {drawn} pixels drew");
     }
@@ -216,7 +216,7 @@ public sealed class MotionTargetGpuTests
         Vector2 keyedOwn = MotionExpectation.Moved(now, then, KeyedAt(1), KeyedAt(0), W, H);
         Assert.True(Vector2.Distance(crateOwn, cameraOnly) > 5f && Vector2.Distance(keyedOwn, cameraOnly) > 5f
             && Vector2.Distance(keyedOwn, crateOwn) > 5f, "each keyed body must move on screen apart from the rest");
-        MotionTargetReadback motion = fx.Scene.ReadMotionTargetForTests();
+        MotionTargetReadback motion = SkinnedFixturePreview.ReadMotion(fx.Scene);
         (int From, int To, Vector2 Expected)[] lanes =
             [(0, 89, crateOwn), (89, 160, cameraOnly), (160, 231, cameraOnly), (231, W, keyedOwn)];
         foreach ((int from, int to, Vector2 expected) in lanes)
@@ -239,20 +239,20 @@ public sealed class MotionTargetGpuTests
         IsoCamera3D camera = Camera(fx);
         Vector2 own = MotionExpectation.Moved(camera, camera, At(1), At(0), W, H);
         Assert.True(own.Length() > 5f, $"the body moves {own} px");
-        MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(), (_, _) => own, Line);
+        MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene), (_, _) => own, Line);
 
         // The body keeps moving, but the cut frame has no last frame: camera-only motion, and the camera is still.
         fx.Scene.CameraCut();
         fx.Frame(Draw);
-        Assert.Null(fx.Scene.PreviousFrameView);
-        int drawn = MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(), (_, _) => Vector2.Zero, 0f);
+        Assert.False(fx.Scene.LastTemporalDiagnostics.HistoryValid);
+        int drawn = MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene), (_, _) => Vector2.Zero, 0f);
         Assert.True(drawn > 100, $"only {drawn} pixels drew");
 
         // The frame after reads the cut frame's transform, not the one from before the cut.
         fx.Frame(Draw);
-        Assert.NotNull(fx.Scene.PreviousFrameView);
+        Assert.True(fx.Scene.LastTemporalDiagnostics.HistoryValid);
         Vector2 after = MotionExpectation.Moved(camera, camera, At(3), At(2), W, H);
-        MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(), (_, _) => after, Line);
+        MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene), (_, _) => after, Line);
     }
 
     [GpuFact]
@@ -267,8 +267,8 @@ public sealed class MotionTargetGpuTests
         fx.Frame((s, _) => yard.Draw(s));
 
         Assert.Equal(step, fx.Scene.CurrentFrameView.RenderOrigin);
-        Assert.NotNull(fx.Scene.PreviousFrameView);   // an origin step keeps history
-        int drawn = MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(), (_, _) => Vector2.Zero, Line);
+        Assert.True(fx.Scene.LastTemporalDiagnostics.HistoryValid);   // an origin step keeps history
+        int drawn = MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene), (_, _) => Vector2.Zero, Line);
         Assert.True(drawn > W * H / 2, $"only {drawn} pixels drew");
     }
 
@@ -290,11 +290,11 @@ public sealed class MotionTargetGpuTests
         Vector2 jitter = fx.Scene.CurrentFrameView.JitterPixels;
 
         Assert.True(fx.Scene.CurrentFrameView.IsOrthographic);
-        Assert.NotNull(fx.Scene.PreviousFrameView);   // a zoom is a projection change, not a cut
+        Assert.True(fx.Scene.LastTemporalDiagnostics.HistoryValid);   // a zoom is a projection change, not a cut
         // Zero at the centre and tens of pixels at the edges: only a per-pixel comparison proves the field. Its y
         // component changes sign across the centre row, so this is the case that pins the readback's row order.
         Assert.True(MotionExpectation.StaticSurface(now, then, 0, 0, W, H, jitter).Length() > 20f);
-        int drawn = MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(),
+        int drawn = MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene),
             (x, y) => MotionExpectation.StaticSurface(now, then, x, y, W, H, jitter), Line);
         Assert.True(drawn > W * H / 2, $"only {drawn} pixels drew");
     }
@@ -324,7 +324,7 @@ public sealed class MotionTargetGpuTests
         fx.Frame(Draw);
         IsoCamera3D then = Camera(fx);
         byte[] colour = fx.Frame(Draw);
-        return new Veiled(colour, fx.Scene.ReadMotionTargetForTests(), then, Camera(fx), fx.Scene.CurrentFrameView.JitterPixels);
+        return new Veiled(colour, SkinnedFixturePreview.ReadMotion(fx.Scene), then, Camera(fx), fx.Scene.CurrentFrameView.JitterPixels);
     }
 
     [GpuFact]

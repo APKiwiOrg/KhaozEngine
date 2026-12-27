@@ -253,32 +253,48 @@ public sealed partial class SkinnedMeshViewTests
         Assert.True(viewVertices.Disposed);
     }
 
-    [Fact]
-    public void A_failed_displaced_view_upload_retires_the_unpublished_buffers()
+    [Theory]
+    [InlineData("mesh", 3)]
+    [InlineData("skin", 2)]
+    [InlineData("view", 1)]
+    [InlineData("displaced view", 2)]
+    public void A_failed_index_upload_frees_the_unpublished_buffers(string load, int created)
     {
         using var rig = new ViewRig(gpuSkinning: true);
         rig.Factory.StrictBufferDisposal = true;
         SkinnedMeshHandle source = rig.LoadStrip(out FakeBuffer sourceIndices, out FakeBuffer sourceVertices);
-        Vector3[] positions = LiftedPositions();
         int buffers = rig.Factory.Buffers.Count;
+        var live = (rig.Scene.LiveMeshCount, rig.Scene.LiveSkinnedMeshCount);
         rig.Device.OnBufferUpdate = buffer =>
         {
             if (buffer is FakeBuffer { Usage: GpuBufferUsage.IndexBuffer })
                 throw new InvalidOperationException("Synthetic index upload fault.");
         };
 
-        Assert.Throws<InvalidOperationException>(() => rig.Scene.CreateSkinnedMeshView(source, AlternateTriangles, positions));
+        Assert.Throws<InvalidOperationException>(Load);
 
         rig.Device.OnBufferUpdate = null;
-        Assert.Equal(1, rig.Scene.LiveSkinnedMeshCount);
+        Assert.Equal(live, (rig.Scene.LiveMeshCount, rig.Scene.LiveSkinnedMeshCount));
         FakeBuffer[] unpublished = rig.Factory.Buffers.Skip(buffers).ToArray();
-        Assert.Equal(2, unpublished.Length);
-        Assert.All(unpublished, buffer => Assert.False(buffer.Disposed));
+        Assert.Equal(created, unpublished.Length);
+        Assert.False(Assert.Single(unpublished, buffer => buffer.Usage == GpuBufferUsage.IndexBuffer).Disposed);
+        if (load == "displaced view") Assert.All(unpublished, buffer => Assert.False(buffer.Disposed));
         rig.Scene.Begin();
         for (int boundary = 0; boundary < GpuRetireQueue.DefaultFrameDelay; boundary++) rig.Scene.Begin();
         Assert.All(unpublished, buffer => Assert.True(buffer.Disposed));
         Assert.False(sourceIndices.Disposed);
         Assert.False(sourceVertices.Disposed);
-        Assert.True(rig.Scene.IsSkinnedMeshView(rig.Scene.CreateSkinnedMeshView(source, AlternateTriangles, positions)));
+
+        Load();
+        Assert.Equal(live.LiveMeshCount + live.LiveSkinnedMeshCount + 1, rig.Scene.LiveMeshCount + rig.Scene.LiveSkinnedMeshCount);
+        Assert.All(rig.Factory.Buffers.Skip(buffers + created), buffer => Assert.False(buffer.Disposed));
+
+        void Load()
+        {
+            if (load == "mesh") rig.Scene.LoadMesh(MeshPrimitives.Box(1f));
+            else if (load == "skin") rig.Scene.LoadSkinnedMesh(Strip());
+            else if (load == "view") rig.Scene.CreateSkinnedMeshView(source, AlternateTriangles);
+            else rig.Scene.CreateSkinnedMeshView(source, AlternateTriangles, LiftedPositions());
+        }
     }
 }

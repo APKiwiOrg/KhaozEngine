@@ -242,7 +242,7 @@ public sealed class NativeRendererWaterRefusalTests
         {
             khaoz_render_refusal refusal;
             Assert.Equal((int)khaoz_status_code.KHAOZ_OK, KhaozNative.khaoz_render_record(scene.NativeRendererTokenForTests,
-                ((INativeGpuToken)commands).NativeToken, ((INativeGpuToken)target).NativeToken, &results, &refusal));
+                ((INativeGpuToken)commands).NativeToken, ((INativeGpuToken)target).NativeToken, 0, &results, &refusal));
             (commands as IGpuCommandListNativeRecording)?.AfterNativeRecording();
         }
         device.Submit(commands);

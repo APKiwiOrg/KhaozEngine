@@ -10,7 +10,7 @@ internal sealed class NativeSceneUploads(Scene3D scene, IGpuDevice device, Nativ
     internal override SceneUploadStage Open(SceneUploadData data) => new Stage(this, NativeMeshShape.Of(data));
 
     internal override (IGpuTexture? Texture, SceneUploadTarget Level0) CreateTexture(int slot, int width, int height, uint levels) =>
-        (null, assets.BeginTexture(slot, width, height));
+        (null, assets.BeginTexture(slot, width, height, levels));
 
     internal override void DropTexture(int slot, IGpuTexture? texture) => assets.RetireTexture(slot, retired);
 

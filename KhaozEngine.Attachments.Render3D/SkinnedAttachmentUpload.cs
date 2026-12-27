@@ -65,13 +65,17 @@ internal sealed class SkinnedAttachmentUpload : ISkinnedAttachmentMeshLease, IAt
         foreach (SkinnedMeshHandle handle in _handles) _scene.GrowSkinnedBounds(handle, reach);
     }
 
-    public void RefuseLiveViews() => _scene.RefuseSourcesWithLiveViews(_handles, null);
+    public void RefuseUnload()
+    {
+        _scene.RequireUnloadOwnerThread();
+        _scene.RefuseSourcesWithLiveViews(_handles, null);
+    }
 
-    // A live view over any handle refuses before the first unload, so a refusal leaves every handle live.
+    // A refusal comes before the first unload, so it leaves every handle live.
     public void UnloadMeshes()
     {
         if (_meshesUnloaded) return;
-        RefuseLiveViews();
+        RefuseUnload();
         _meshesUnloaded = true;
         foreach (SkinnedMeshHandle handle in _handles) _scene.UnloadSkinnedMesh(handle);
     }
@@ -82,7 +86,7 @@ internal sealed class SkinnedAttachmentUpload : ISkinnedAttachmentMeshLease, IAt
     public void Dispose()
     {
         if (_disposed) return;
-        RefuseLiveViews();
+        RefuseUnload();
         _disposed = true;
         UnloadMeshes();
         foreach (Scene3D.SurfaceMaps maps in _maps) _scene.UnloadSurfaceMaps(maps);

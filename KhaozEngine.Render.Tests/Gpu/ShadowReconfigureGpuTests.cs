@@ -157,7 +157,7 @@ public sealed class ShadowReconfigureGpuScene : IDisposable
         _framebuffer = factory.CreateFramebuffer(null, _target);
         _commands = factory.CreateCommandList();
         var shadows = new ShadowSettings { Mode = ShadowMode.ShadowMap };
-        _scene = new Scene3D(_device, _framebuffer.Outputs, shadows);
+        _scene = new Scene3D(_device, _framebuffer.Outputs, shadows, renderer: RendererKind.Managed);
         ConfigureScene(_scene);
 
         _rigid = _scene.LoadMesh(MeshPrimitives.Box(1.4f));

@@ -33,14 +33,8 @@ khaoz_assets_skinned_mesh_desc view_request(const view_links& links, uint64_t ke
 
 khaoz_render_resource_token create_texture(const assets_fixture& scene) {
     constexpr uint32_t texel = 0xffce4517;
-    const khaoz_assets_texture_desc desc{sizeof(desc),
-                                         KHAOZ_ASSETS_DESCRIPTOR_VERSION,
-                                         1,
-                                         1,
-                                         KHAOZ_GPU_FORMAT_RGBA8_UNORM,
-                                         KHAOZ_ASSETS_MIPS_NONE,
-                                         &texel,
-                                         sizeof(texel)};
+    const khaoz_assets_texture_desc desc{
+        sizeof(desc), KHAOZ_ASSETS_DESCRIPTOR_VERSION, 1, 1, KHAOZ_GPU_FORMAT_RGBA8_UNORM, 1, &texel, sizeof(texel), 1};
     khaoz_render_resource_token texture{};
     ok(khaoz_assets_texture_create(scene.renderer, &desc, &texture, nullptr));
     return texture;

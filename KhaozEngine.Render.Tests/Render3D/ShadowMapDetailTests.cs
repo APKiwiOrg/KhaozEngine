@@ -18,7 +18,7 @@ namespace KhaozEngine.Tests.Render3D
             var factory = (FakeGpuResourceFactory)device.Factory;
             using var scene = new Scene3D(device,
                 new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm),
-                new ShadowSettings { ShadowMapResolution = 64 });
+                new ShadowSettings { ShadowMapResolution = 64 }, renderer: RendererKind.Managed);
 
             AssertShadowPipelines(factory, "cascade");
             Assert.DoesNotContain(factory.GraphicsPipelines, request =>
@@ -35,7 +35,7 @@ namespace KhaozEngine.Tests.Render3D
             using var device = new FakeGpuDevice();
             var factory = (FakeGpuResourceFactory)device.Factory;
             var settings = new ShadowSettings { ShadowMapResolution = 256, ShadowCascadeCount = 2 };
-            using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), settings);
+            using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), settings, renderer: RendererKind.Managed);
             if (point) Assert.True(scene.EnsurePointShadowAtlas(64, 1));
             bool Replace() => point ? scene.EnsurePointShadowAtlas(128, 2) : scene.ReplaceShadowLayout(512, 2);
             var live = point ? scene.PointShadowTexture : factory.Textures.Single(texture =>

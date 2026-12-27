@@ -97,12 +97,6 @@ internal enum khaoz_assets_reason
     KHAOZ_ASSETS_REASON_DUPLICATE_KEY = 74,
 }
 
-internal enum khaoz_assets_mip_policy
-{
-    KHAOZ_ASSETS_MIPS_FULL = 0,
-    KHAOZ_ASSETS_MIPS_NONE = 1,
-}
-
 internal unsafe partial struct khaoz_assets_texture_desc
 {
     [NativeTypeName("uint32_t")]
@@ -121,13 +115,16 @@ internal unsafe partial struct khaoz_assets_texture_desc
     public uint format;
 
     [NativeTypeName("uint32_t")]
-    public uint mip_policy;
+    public uint level_count;
 
     [NativeTypeName("const void *")]
     public void* pixels;
 
     [NativeTypeName("uint32_t")]
     public uint pixel_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint caller_key;
 }
 
 internal unsafe partial struct khaoz_assets_image
@@ -728,6 +725,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_assets_texture_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_texture_desc *")] khaoz_assets_texture_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* texture, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_texture_unpublish([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong texture, khaoz_render_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

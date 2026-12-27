@@ -43,7 +43,8 @@
 # Modes (the local hook and CI share one implementation so they cannot drift on what counts):
 #   (default)   staged mode - checks the STAGED content of staged .cs files. What .githooks/pre-commit
 #               runs at commit time.
-#   --tree      whole-tree mode - checks every tracked .cs file as it stands. What CI runs, and what
+#   --tree      whole-tree mode - checks every tracked .cs file: its content in the index, or its working
+#               copy when that differs. An untracked file is not checked. What CI runs, and what
 #               .githooks/pre-push also runs before a push leaves the machine, so a commit that bypassed
 #               the local hook (--no-verify, another IDE, the GitHub web UI) still gets caught before
 #               it ever reaches CI.
@@ -71,6 +72,8 @@
 # That override is a git-hook-level idiom only: the agent write-time hook that calls --file has no such
 # escape hatch, matching how the em-dash and TODO.md/ROADMAP.md agent guards are also unconditional.
 set -eu
+# Bytes, so that no tool stops at a name or a line in another encoding.
+export LC_ALL=C
 
 CAP=${FILESIZE_CAP:-800}
 BASELINE=.filesize-baseline
@@ -147,58 +150,113 @@ print_ratchet_footer() {
   echo "            than one. Deliberate exception: FILESIZE_OK=1." >&2
 }
 
-# Turn git's NUL-separated paths into lines, without the excluded ones. No output is a legitimate state
-# (the placeholder template, a repo before its first project).
-keep_sources() {
-  # if/then rather than "is_excluded x && continue", whose failing left side would end the subshell under set -e.
-  tr '\0' '\n' | while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    if is_excluded "$f"; then continue; fi
-    printf '%s\n' "$f"
-  done
+open_work() {
+  work=$(mktemp -d) || return 2
+  trap 'rm -rf "$work"' EXIT
 }
 
-# "<lines> <path>" for every tracked source on disk. A process per file takes minutes on a large tree, so
-# wc counts them in batches, and only a file the batches did not answer for is counted on its own.
+# "<lines> <path>" for every tracked source the rules can reach, one over the cap or in the baseline. The index
+# holds every file in a few packs, so only what differs on disk is opened, and a symbolic link, whose blob is only
+# the name of its target. The list of what differs comes first, so a file that is staged meanwhile is still judged.
 count_tree() {
-  files=$(git ls-files -z '*.cs' 2>/dev/null | keep_sources | while IFS= read -r f; do
+  open_work || return 2
+  git diff --name-only --no-renames --ignore-submodules=all --relative -z -- '*.cs' > "$work/changed" || return 2
+  git ls-files -s -z -- '*.cs' > "$work/index" || return 2
+  status=0
+  errors=$(git grep --cached --no-recurse-submodules --no-color -c -z -e '' -- '*.cs' 2>&1 > "$work/counts") || status=$?
+  # git grep exits 1 on no match, and only prints an error for a blob it could not read.
+  case "$errors" in *error:*) status=2 ;; esac
+  [ -z "$errors" ] || printf '%s\n' "$errors" >&2
+  if [ "$status" -gt 1 ]; then return 2; fi
+  # One name on each line. A name with a newline shows a question mark for it.
+  tr '\0\n' '\n?' < "$work/changed" > "$work/changed.lines" || return 2
+  tr '\0\n' '\n?' < "$work/index" > "$work/index.lines" || return 2
+  tr '\0' '\t' < "$work/counts" > "$work/counts.lines" || return 2
+  # awk stops at a folder, such as one in the place of a tracked file.
+  while IFS= read -r f; do
     if [ -f "$f" ]; then printf '%s\n' "$f"; fi
-  done)
-  [ -n "$files" ] || return 0
-  # A failed xargs leaves files out, and macOS wc rewrites non-ASCII names outside a UTF-8 locale.
-  counted=$({
-    printf '%s\n\n' "$files"
-    printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 wc -l --
-  } | awk '
-    !counting { if ($0 == "") counting = 1; else path[++n] = $0; next }
-    { lines = $1; sub(/^[[:space:]]*[0-9]+ /, ""); count[$0] = lines }
-    END { for (i = 1; i <= n; i++) print count[path[i]] " " path[i] }
-  ')
-  printf '%s\n' "$counted" | while IFS= read -r row; do
-    case "$row" in
-      " "*)
-        f=${row# }
-        lines=$(wc -l < "$f" | tr -d ' ')
-        if [ -n "$lines" ]; then printf '%s %s\n' "$lines" "$f"; fi ;;
-      *) printf '%s\n' "$row" ;;
-    esac
-  done
+  done < "$work/changed.lines" > "$work/files.lines" || return 2
+  if [ -f "$BASELINE" ]; then baseline=$BASELINE; else baseline=/dev/null; fi
+  # git grep and awk count an unterminated last line, which wc and so the baseline do not. Their counts only
+  # pick the files that wc then counts, and so do a link and a file that awk cannot open.
+  awk -v cap="$CAP" '
+    side == "baseline" { if (sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "")) listed[$0] = 1; next }
+    side == "changed" { disk[$0] = 1; next }
+    side == "files" { file[$0] = 1; next }
+    side == "counts" {
+      if ($0 !~ /\t[0-9]+$/) { start = start $0 "?"; next }
+      lines = $NF
+      sub(/\t[0-9]+$/, "")
+      count[start $0] = lines
+      start = ""
+      next
+    }
+    {
+      path = $0
+      sub(/^[^\t]*\t/, "", path)
+      if (path in seen) next
+      seen[path] = 1
+      if ($1 == "120000") {
+        source = "disk"
+        lines = cap + 1
+      } else if (path in disk) {
+        if (!(path in file)) next
+        source = "disk"
+        lines = 0
+        while ((more = (getline text < path)) > 0) lines++
+        close(path)
+        if (more < 0) lines = cap + 1
+      } else if ($1 == "160000") next
+      else {
+        source = $2
+        lines = count[path]
+      }
+      if (path in listed || lines + 0 > cap + 0) print source " " path
+    }
+  ' side=baseline "$baseline" side=changed "$work/changed.lines" side=files "$work/files.lines" \
+    side=counts "$work/counts.lines" side=index "$work/index.lines" > "$work/reached" || return 2
+  while IFS= read -r row; do
+    source=${row%% *}
+    f=${row#* }
+    if is_excluded "$f"; then continue; fi
+    if [ "$source" != disk ]; then
+      git cat-file blob "$source" > "$work/blob" || return 2
+      count_file "$work/blob" "$f" || return 2
+    elif [ -f "$f" ]; then count_file "$f" "$f" || return 2
+    fi
+  done < "$work/reached"
+}
+
+# count_file <file> <path>: "<lines> <path>" for the content of the file.
+count_file() {
+  lines=$(wc -l < "$1") || return 2
+  printf '%s %s\n' "${lines##* }" "$2"
 }
 
 # "<lines> <path>" for every staged source, from the index rather than the working tree: the check must
-# describe the commit being made. ACMR skips deletions.
+# describe the commit being made. ACMR skips deletions. No output is a legitimate state (the placeholder
+# template, a repo before its first project).
 count_staged() {
-  git diff --cached --name-only --diff-filter=ACMR -z -- '*.cs' 2>/dev/null | keep_sources \
-    | while IFS= read -r f; do
-        printf '%s %s\n' "$(git show ":$f" 2>/dev/null | wc -l | tr -d ' ')" "$f"
-      done
+  open_work || return 2
+  git diff --cached --raw --no-abbrev --no-renames --diff-filter=ACMR -z -- '*.cs' > "$work/staged" || return 2
+  tr '\0\n' '\n?' < "$work/staged" > "$work/staged.lines" || return 2
+  # Each file is ":<old mode> <mode> <old blob> <blob> <status>" and then its path.
+  while IFS= read -r entry && IFS= read -r f; do
+    if is_excluded "$f"; then continue; fi
+    case "$entry" in :*" 160000 "*) continue ;; esac
+    blob=${entry#:* * * }
+    git cat-file blob "${blob%% *}" > "$work/blob" || return 2
+    count_file "$work/blob" "$f" || return 2
+  done < "$work/staged.lines"
 }
 
 # Every tracked, non-excluded source file over the cap, as "<lines> <path>", largest first. The single
 # definition of "what gets frozen", shared by --init and --preview so a preview cannot disagree with
 # what --init then writes.
 over_cap() {
-  count_tree | awk -v cap="$CAP" '$1 + 0 > cap + 0' | sort -rn
+  rows=$(count_tree) || return 2
+  rows=$(printf '%s\n' "$rows" | awk -v cap="$CAP" '$1 + 0 > cap + 0') || return 2
+  if [ -n "$rows" ]; then printf '%s\n' "$rows" | sort -rn; fi
 }
 
 write_baseline_header() {
@@ -290,8 +348,9 @@ case "$mode" in
     # every keystroke is the wrong place to nag about adoption.
     [ -f "$BASELINE" ] || exit 0
     if is_excluded "$path"; then exit 0; fi
-    lines=$(wc -l | tr -d ' ')
-    violation=$(printf '%s %s\n' "$lines" "$path" | judge | violation_lines)
+    lines=$(wc -l)
+    judged=$(printf '%s %s\n' "${lines##* }" "$path" | judge)
+    violation=$(printf '%s\n' "$judged" | violation_lines)
     if [ -n "$violation" ]; then
       echo "check-file-size: source file grew past its limit:" >&2
       printf '%s\n' "$violation" >&2
@@ -310,7 +369,7 @@ case "$mode" in
     write_baseline_header > "$tmp"
     over_cap >> "$tmp"
     mv "$tmp" "$BASELINE"
-    n=$(grep -cE '^[0-9]+ ' "$BASELINE" || true)
+    n=$(grep -cE '^[0-9]+ ' "$BASELINE") || [ $? -eq 1 ] || exit 2
     echo "check-file-size: wrote $BASELINE with $n file(s) over the $CAP-line cap."
     ;;
 
@@ -323,18 +382,21 @@ case "$mode" in
     write_baseline_header > "$tmp"
     # Walk the EXISTING entries only. A file that shrank under the cap or was deleted drops out; one
     # that shrank but is still over the cap gets its lower number. Nothing is ever added or raised.
-    grep -E '^[0-9]+ ' "$BASELINE" 2>/dev/null | while IFS= read -r entry; do
+    entries=$(grep -E '^[0-9]+ ' "$BASELINE") || [ $? -eq 1 ] || exit 2
+    lowered=$(printf '%s\n' "$entries" | while IFS= read -r entry; do
       recorded=${entry%% *}
       path=${entry#* }
       [ -f "$path" ] || continue
-      lines=$(wc -l < "$path" | tr -d ' ')
+      lines=$(wc -l < "$path") || exit 2
+      lines=${lines##* }
       [ "$lines" -gt "$CAP" ] || continue
       if [ "$lines" -lt "$recorded" ]; then
         printf '%s %s\n' "$lines" "$path"
       else
         printf '%s %s\n' "$recorded" "$path"
       fi
-    done | sort -rn >> "$tmp"
+    done) || exit 2
+    if [ -n "$lowered" ]; then printf '%s\n' "$lowered" | sort -rn >> "$tmp"; fi
     # Exempt lines are a hand-edit the ratchet never touches: carry every "exempt <path>" line through
     # unchanged, along with any "#" comment line(s) immediately above it (the reason, by convention).
     # This rewrites the whole file like the numeric pass above, so without this step --update would
@@ -357,8 +419,8 @@ case "$mode" in
       { buf = "" }
     ' "$BASELINE" >> "$tmp"
     mv "$tmp" "$BASELINE"
-    n=$(grep -cE '^[0-9]+ ' "$BASELINE" || true)
-    x=$(grep -cE '^[[:space:]]*exempt[[:space:]]+' "$BASELINE" || true)
+    n=$(grep -cE '^[0-9]+ ' "$BASELINE") || [ $? -eq 1 ] || exit 2
+    x=$(grep -cE '^[[:space:]]*exempt[[:space:]]+' "$BASELINE") || [ $? -eq 1 ] || exit 2
     echo "check-file-size: ratcheted $BASELINE down to $n file(s) over the $CAP-line cap, $x exempt."
     ;;
 

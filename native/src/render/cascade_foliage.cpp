@@ -63,12 +63,11 @@ void cascade_foliage::use_program(pass_context& context, const casting_patch& it
         used.slots = context.targets.resource_set(name, used.pipeline->layout(1), std::array{uploads_.slot_binding()});
     }
     const auto albedo = item.mesh.albedo.id();
-    if (cuts && !context.foliage_cutouts.contains(albedo))
-        context.foliage_cutouts.emplace(
-            albedo, context.renderer.gpu.create_set(
-                        used.pipeline->layout(2),
-                        std::array{gfx::resource_binding{albedo},
-                                   gfx::resource_binding{context.renderer.rigid.linear_sampler().id()}}));
+    if (cuts && !cutouts_.contains(albedo))
+        cutouts_.emplace(albedo, context.renderer.gpu.create_set(
+                                     used.pipeline->layout(2),
+                                     std::array{gfx::resource_binding{albedo},
+                                                gfx::resource_binding{context.renderer.rigid.linear_sampler().id()}}));
 }
 
 void cascade_foliage::upload_slots(pass_context& context) const {
@@ -104,7 +103,7 @@ void cascade_foliage::draw(pass_context& context, uint32_t cascade) {
         commands.set_resource_set(0, used.cascades, cascade * cascade_depth_slot_bytes);
         commands.set_resource_set(1, used.slots, offset);
         if (cuts)
-            commands.set_resource_set(2, context.foliage_cutouts.at(mesh.albedo.id()).borrow());
+            commands.set_resource_set(2, cutouts_.at(mesh.albedo.id()).borrow());
         if (batch.anchor != nullptr)
             commands.set_resource_set(3, batch.anchor->set.borrow());
         commands.set_vertex_buffer(0, mesh.vertices);
@@ -132,12 +131,20 @@ void cascade_foliage::keep_calls(pass_context& context) const {
 }
 
 void cascade_foliage::publish() noexcept {
+    cutouts_.clear();
     holds_ = casts_;
     buffer_.publish();
 }
 
-void cascade_foliage::discard() noexcept { buffer_.discard(); }
+void cascade_foliage::discard() noexcept {
+    cutouts_.clear();
+    buffer_.discard();
+}
 
-void cascade_foliage::abandon() noexcept { buffer_.abandon(); }
+void cascade_foliage::abandon() noexcept {
+    for (auto& [_, set] : cutouts_)
+        set.abandon();
+    buffer_.abandon();
+}
 
 } // namespace khaoz::render

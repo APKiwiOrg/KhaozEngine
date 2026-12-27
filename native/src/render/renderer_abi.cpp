@@ -530,8 +530,8 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_to
 // The C ABI fixes the opaque handle order and validates token kinds before their use.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle commands,
-                                            khaoz_gpu_handle target, khaoz_render_record_results* results,
-                                            khaoz_render_refusal* refusal) {
+                                            khaoz_gpu_handle target, uint32_t flags,
+                                            khaoz_render_record_results* results, khaoz_render_refusal* refusal) {
     return khaoz::abi::guard([&]() -> khaoz_status {
         if (refusal != nullptr)
             *refusal = {};
@@ -576,7 +576,8 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
             try {
                 *results =
                     entry.state->recording.record(*entry.state, frame, khaoz::render::gfx::command_handle{commands},
-                                                  khaoz::render::gfx::framebuffer_handle{target});
+                                                  khaoz::render::gfx::framebuffer_handle{target},
+                                                  (flags & KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS) != 0);
                 entry.frames.note_recorded(entry.state->recording.recorded_temporal(),
                                            entry.state->recording.ambient_occlusion_refused());
                 return KHAOZ_OK;

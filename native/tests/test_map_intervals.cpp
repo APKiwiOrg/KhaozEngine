@@ -72,12 +72,21 @@ TEST_CASE("interval endpoints retain their bits at floating-point boundaries" * 
     constexpr auto quiet_nan = std::bit_cast<double>(std::uint64_t{0x7ff8'0000'0000'002a});
     constexpr auto signalling_nan = std::bit_cast<double>(std::uint64_t{0x7ff0'0000'0000'002a});
     constexpr std::array intervals{
-        exact_interval{-0.0, -0.0}, exact_interval{0.0, 0.0}, exact_interval{-0.0, 0.0},
-        exact_interval{-infinity, infinity}, exact_interval{-infinity, -infinity}, exact_interval{infinity, infinity},
-        exact_interval{-subnormal, subnormal}, exact_interval{subnormal, subnormal},
-        exact_interval{-subnormal, -subnormal}, exact_interval{-largest, largest},
-        exact_interval{quiet_nan, quiet_nan}, exact_interval{signalling_nan, signalling_nan},
-        exact_interval{-2.0, 4.0}, exact_interval{1.0, 2.0}, exact_interval{-4.0, -1.0},
+        exact_interval{-0.0, -0.0},
+        exact_interval{0.0, 0.0},
+        exact_interval{-0.0, 0.0},
+        exact_interval{-infinity, infinity},
+        exact_interval{-infinity, -infinity},
+        exact_interval{infinity, infinity},
+        exact_interval{-subnormal, subnormal},
+        exact_interval{subnormal, subnormal},
+        exact_interval{-subnormal, -subnormal},
+        exact_interval{-largest, largest},
+        exact_interval{quiet_nan, quiet_nan},
+        exact_interval{signalling_nan, signalling_nan},
+        exact_interval{-2.0, 4.0},
+        exact_interval{1.0, 2.0},
+        exact_interval{-4.0, -1.0},
     };
     for (std::size_t i = 0; i < intervals.size(); ++i) {
         for (std::size_t j = 0; j < intervals.size(); ++j) {

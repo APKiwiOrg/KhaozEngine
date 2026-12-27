@@ -1,5 +1,7 @@
 #pragma once
 
+// Translation units calling interval functions need the strict floating-point environment in CMakeLists.txt.
+
 #include "exact_value.hpp"
 
 #include <algorithm>
@@ -44,7 +46,9 @@ inline exact_interval enclose(double low, double high) noexcept {
 }
 } // namespace interval_detail
 
-inline exact_interval exact_interval::uncertain() noexcept { return {-interval_detail::infinity, interval_detail::infinity}; }
+inline exact_interval exact_interval::uncertain() noexcept {
+    return {-interval_detail::infinity, interval_detail::infinity};
+}
 
 inline exact_interval exact_interval::integer(const fp::FpScope&, std::int64_t value) noexcept {
     const auto rounded = static_cast<double>(value);
@@ -54,7 +58,8 @@ inline exact_interval exact_interval::integer(const fp::FpScope&, std::int64_t v
     if (rounded == 0x1p63)
         return {-interval_detail::increment(-rounded), rounded};
     const auto represented = static_cast<std::int64_t>(rounded);
-    return {represented > value ? -interval_detail::increment(-rounded) : rounded, represented < value ? interval_detail::increment(rounded) : rounded};
+    return {represented > value ? -interval_detail::increment(-rounded) : rounded,
+            represented < value ? interval_detail::increment(rounded) : rounded};
 }
 
 inline exact_interval exact_interval::point(const fp::FpScope& scope, exact_value value) noexcept {
@@ -72,8 +77,7 @@ inline exact_interval exact_interval::multiply(const fp::FpScope&, exact_interva
     const auto a = low * other.low, b = low * other.high, c = high * other.low, d = high * other.high;
     if (std::isnan(a) || std::isnan(b) || std::isnan(c) || std::isnan(d))
         return uncertain();
-    return interval_detail::enclose(std::min(std::min(a, b), std::min(c, d)),
-                                     std::max(std::max(a, b), std::max(c, d)));
+    return interval_detail::enclose(std::min(std::min(a, b), std::min(c, d)), std::max(std::max(a, b), std::max(c, d)));
 }
 
 } // namespace khaoz::worlddata::map

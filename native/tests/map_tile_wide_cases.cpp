@@ -24,7 +24,13 @@ std::string sculpt(map_tile_coord coord, unsigned seed, std::string_view first) 
     return row.append("]}");
 }
 
-void place_in_list(std::string& json, std::string_view key, std::string_view row) {
+struct list_row {
+    std::string_view list;
+    std::string_view row;
+};
+
+void place_in_list(std::string& json, list_row added) {
+    const auto [key, row] = added;
     const auto next = json.find("\"" + std::string(key) + "\":[") + key.size() + 4;
     if (json[next] != ']')
         json.insert(next, ",");
@@ -106,13 +112,15 @@ std::string tile_text(const wide_tile& tile) {
 std::string rich_tile(std::uint32_t seed) {
     auto text = input(false, "valid", seed);
     place_in_list(
-        text, "placements",
-        R"({"id":"rich-p","kind":"rich-kind","x":0.25,"z":0.5,"y":-0.25,"yaw":4.25,"scale":1.25,"tags":["rich-p-tag","second"],"numericId":"9223372036854775807","assetId":"rich-asset","displayName":"rich-display","supportBinding":{"kind":"Surface","surfaceId":"rich-surface","spaceId":"rich-space","referenceY":0.75,"searchBelow":1.25,"searchAbove":1.75}})");
-    place_in_list(text, "spawns",
-                  R"({"id":"rich-n","archetypeId":"rich-npc","x":1.25,"z":1.5,"tags":["rich-n-tag"],"enabled":false})");
-    place_in_list(text, "playerSpawns",
-                  R"({"id":"rich-s","x":2.25,"z":2.5,"yaw":5.25,"tags":["rich-s-tag"],"enabled":false})");
-    place_in_list(text, "sculpt", sculpt({1, 1}, seed, "0.25"));
+        text,
+        {"placements",
+         R"({"id":"rich-p","kind":"rich-kind","x":0.25,"z":0.5,"y":-0.25,"yaw":4.25,"scale":1.25,"tags":["rich-p-tag","second"],"numericId":"9223372036854775807","assetId":"rich-asset","displayName":"rich-display","supportBinding":{"kind":"Surface","surfaceId":"rich-surface","spaceId":"rich-space","referenceY":0.75,"searchBelow":1.25,"searchAbove":1.75}})"});
+    place_in_list(
+        text, {"spawns",
+               R"({"id":"rich-n","archetypeId":"rich-npc","x":1.25,"z":1.5,"tags":["rich-n-tag"],"enabled":false})"});
+    place_in_list(
+        text, {"playerSpawns", R"({"id":"rich-s","x":2.25,"z":2.5,"yaw":5.25,"tags":["rich-s-tag"],"enabled":false})"});
+    place_in_list(text, {"sculpt", sculpt({1, 1}, seed, "0.25")});
     return text;
 }
 

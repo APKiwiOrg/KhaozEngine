@@ -1,3 +1,4 @@
+#include "map_required.hpp"
 #include "worlddata/map/map_root.hpp"
 #include "worlddata/map/map_tile_content.hpp"
 
@@ -14,6 +15,7 @@
 namespace {
 
 using namespace khaoz::worlddata::map;
+using map_trace::required;
 
 constexpr map_tile_coord coord{-3, 4};
 constexpr std::string_view path = "test/tiles/s_-1_0/t_-3_4.hash.json";
@@ -72,49 +74,49 @@ TEST_CASE("a tile retains typed DTO values in authored order with one text buffe
     const auto& content = std::get<map_tile_content>(result);
     CHECK(content.coord == coord);
     const auto& lists = content.lists;
-    REQUIRE(lists.placements->size() == 2);
-    const auto& first = lists.placements->at(0).value();
-    const auto& second = lists.placements->at(1).value();
-    CHECK(lists.view(first.id).value() == "z");
-    CHECK(lists.view(second.id).value() == "a");
-    CHECK(lists.view(first.kind).value() == "k");
+    REQUIRE(required(lists.placements).size() == 2);
+    const auto& first = required(required(lists.placements).at(0));
+    const auto& second = required(required(lists.placements).at(1));
+    CHECK(required(lists.view(first.id)) == "z");
+    CHECK(required(lists.view(second.id)) == "a");
+    CHECK(required(lists.view(first.kind)) == "k");
     CHECK(std::bit_cast<std::uint32_t>(first.x) == 0x80000000U);
     CHECK(first.z == 1.0F);
     CHECK(first.scale == 0.5F);
-    CHECK(first.y.value() == 2.0F);
+    CHECK(required(first.y) == 2.0F);
     CHECK(first.yaw == 3.0F);
-    REQUIRE(first.tags->size() == 3);
-    CHECK(lists.view(first.tags->at(0)).value() == "second");
-    CHECK_FALSE(lists.view(first.tags->at(1)).has_value());
-    CHECK(lists.view(first.tags->at(2)).value() == "first");
-    const auto& binding = first.support_binding.value();
+    REQUIRE(required(first.tags).size() == 3);
+    CHECK(required(lists.view(required(first.tags).at(0))) == "second");
+    CHECK_FALSE(lists.view(required(first.tags).at(1)).has_value());
+    CHECK(required(lists.view(required(first.tags).at(2))) == "first");
+    const auto& binding = required(first.support_binding);
     CHECK(binding.kind == 1);
     CHECK_FALSE(lists.view(binding.surface_id).has_value());
-    CHECK(lists.view(binding.space_id).value() == "s");
-    CHECK(binding.reference_y.value() == 5.0F);
-    CHECK(binding.search_below.value() == 6.0F);
-    CHECK(binding.search_above.value() == 7.0F);
-    CHECK(first.numeric_id.value() == INT64_MAX);
-    CHECK(lists.view(first.asset_id).value() == "a");
-    CHECK(lists.view(first.display_name).value() == "d");
+    CHECK(required(lists.view(binding.space_id)) == "s");
+    CHECK(required(binding.reference_y) == 5.0F);
+    CHECK(required(binding.search_below) == 6.0F);
+    CHECK(required(binding.search_above) == 7.0F);
+    CHECK(required(first.numeric_id) == INT64_MAX);
+    CHECK(required(lists.view(first.asset_id)) == "a");
+    CHECK(required(lists.view(first.display_name)) == "d");
     CHECK(second.scale == 1.0F);
     CHECK_FALSE(second.tags.has_value());
-    REQUIRE(lists.spawns->size() == 1);
-    const auto& spawn = lists.spawns->front().value();
-    CHECK(lists.view(spawn.id).value() == "npc");
-    CHECK(lists.view(spawn.archetype_id).value() == "arch");
+    REQUIRE(required(lists.spawns).size() == 1);
+    const auto& spawn = required(required(lists.spawns).front());
+    CHECK(required(lists.view(spawn.id)) == "npc");
+    CHECK(required(lists.view(spawn.archetype_id)) == "arch");
     CHECK(spawn.x == 2.0F);
     CHECK(spawn.z == -4.0F);
     CHECK_FALSE(spawn.enabled);
-    CHECK(lists.view(spawn.tags->at(0)).value() == "tag");
-    REQUIRE(lists.player_spawns->size() == 1);
-    const auto& player = lists.player_spawns->front().value();
-    CHECK(lists.view(player.id).value() == "player");
+    CHECK(required(lists.view(required(spawn.tags).at(0))) == "tag");
+    REQUIRE(required(lists.player_spawns).size() == 1);
+    const auto& player = required(required(lists.player_spawns).front());
+    CHECK(required(lists.view(player.id)) == "player");
     CHECK(player.x == 3.0F);
     CHECK(player.z == 4.0F);
     CHECK(player.yaw == 1.5F);
     CHECK_FALSE(player.enabled);
-    CHECK(player.tags->empty());
+    CHECK(required(player.tags).empty());
     REQUIRE(lists.sculpt.size() == 1);
     CHECK(lists.sculpt.front().coord == map_tile_coord{-7, 8});
     REQUIRE(lists.deltas.size() == 1024);
@@ -186,13 +188,13 @@ TEST_CASE("the whole-map route keeps entity order and replaces repeated sculpt c
     const auto read = read_map_document_lists(*std::get<std::shared_ptr<const map_root>>(root));
     REQUIRE(std::holds_alternative<map_tile_lists>(read));
     const auto& lists = std::get<map_tile_lists>(read);
-    REQUIRE(lists.placements->size() == 2);
-    CHECK(lists.view(lists.placements->at(0)->id).value() == "b");
-    CHECK(lists.view(lists.placements->at(1)->id).value() == "a");
-    REQUIRE(lists.spawns->size() == 1);
-    CHECK(lists.view(lists.spawns->front()->id).value() == "s");
-    REQUIRE(lists.player_spawns->size() == 1);
-    CHECK(lists.view(lists.player_spawns->front()->id).value() == "p");
+    REQUIRE(required(lists.placements).size() == 2);
+    CHECK(required(lists.view(required(required(lists.placements).at(0)).id)) == "b");
+    CHECK(required(lists.view(required(required(lists.placements).at(1)).id)) == "a");
+    REQUIRE(required(lists.spawns).size() == 1);
+    CHECK(required(lists.view(required(required(lists.spawns).front()).id)) == "s");
+    REQUIRE(required(lists.player_spawns).size() == 1);
+    CHECK(required(lists.view(required(required(lists.player_spawns).front()).id)) == "p");
     REQUIRE(lists.sculpt.size() == 2);
     CHECK(lists.sculpt[0].coord == map_tile_coord{2, -1});
     CHECK(lists.sculpt[1].coord == map_tile_coord{-1, 1});

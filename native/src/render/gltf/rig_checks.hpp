@@ -13,7 +13,7 @@ namespace khaoz::render::gltf {
 void check_skins(std::span<const skin_row> skins, std::span<const checked_accessor> accessors,
                  std::span<const checked_view> views, const node_forest& forest, accessor_scans& scans);
 
-void check_samplers(std::span<const sampler_row> samplers, std::span<const checked_accessor> accessors,
+void check_samplers(std::span<const animation_sampler_row> samplers, std::span<const checked_accessor> accessors,
                     std::span<const checked_view> views);
 
 } // namespace khaoz::render::gltf

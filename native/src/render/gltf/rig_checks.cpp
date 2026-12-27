@@ -56,10 +56,10 @@ void check_skins(std::span<const skin_row> skins, std::span<const checked_access
     }
 }
 
-void check_samplers(std::span<const sampler_row> samplers, std::span<const checked_accessor> accessors,
+void check_samplers(std::span<const animation_sampler_row> samplers, std::span<const checked_accessor> accessors,
                     std::span<const checked_view> views) {
     for (std::uint32_t index = 0; index < samplers.size(); ++index) {
-        const sampler_row& sampler = samplers[index];
+        const animation_sampler_row& sampler = samplers[index];
         const subject at{gltf_table::animations, index};
         const checked_accessor& input = accessors[sampler.input.get()];
         const checked_accessor& output = accessors[sampler.output.get()];
@@ -70,7 +70,7 @@ void check_samplers(std::span<const sampler_row> samplers, std::span<const check
             refuse(refusal_reason::animation_output_format, at, static_cast<std::uint64_t>(output.element));
         check_plain_view(output, views, at);
         // A scalar output is morph weights, whose count the targets decide.
-        const std::uint64_t keys = std::uint64_t{input.count} * (sampler.cubic ? 3U : 1U);
+        const std::uint64_t keys = std::uint64_t{input.count} * (sampler.mode == interpolation::cubic_spline ? 3U : 1U);
         if (output.element != element_type::scalar && output.count != keys)
             refuse(refusal_reason::animation_output_count, at, output.count, keys);
     }

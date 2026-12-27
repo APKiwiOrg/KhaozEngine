@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 // The tables of a document as far as the checks of its bytes need them. Numbers are as the file states them, and
@@ -33,6 +34,10 @@ using accessor_index = table_index<gltf_table::accessors>;
 using mesh_index = table_index<gltf_table::meshes>;
 using node_index = table_index<gltf_table::nodes>;
 using skin_index = table_index<gltf_table::skins>;
+using image_index = table_index<gltf_table::images>;
+using texture_index = table_index<gltf_table::textures>;
+using sampler_index = table_index<gltf_table::samplers>;
+using material_index = table_index<gltf_table::materials>;
 
 enum class component_type : std::uint16_t { i8 = 5120, u8 = 5121, i16 = 5122, u16 = 5123, u32 = 5125, f32 = 5126 };
 enum class element_type : std::uint8_t { scalar, vec2, vec3, vec4, mat2, mat3, mat4 };
@@ -97,6 +102,8 @@ enum class attribute_semantic : std::uint8_t {
     joints_1,
     weights_0,
     weights_1,
+    texcoord_0,
+    color_0,
     other
 };
 
@@ -109,10 +116,14 @@ struct primitive_row {
     std::vector<attribute_row> attributes;
     std::optional<accessor_index> indices;
     std::uint32_t mode = 4;
+    std::optional<material_index> material;
+    std::size_t morph_targets = 0;
 };
 
 struct mesh_row {
     std::vector<primitive_row> primitives;
+    std::vector<float> weights{};
+    std::string name{};
 };
 
 // Matrices are in the order of the file, so the first four numbers are the first column.
@@ -126,7 +137,8 @@ struct node_row {
     std::vector<node_index> children;
     std::optional<mesh_index> mesh;
     std::optional<skin_index> skin;
-    std::size_t morph_weights = 0;
+    std::vector<float> weights;
+    std::string name;
 };
 
 struct scene_row {
@@ -135,28 +147,107 @@ struct scene_row {
 
 struct skin_row {
     std::vector<node_index> joints;
-    std::optional<accessor_index> inverse_binds;
+    std::optional<accessor_index> inverse_binds{};
+    std::string name{};
 };
 
-struct sampler_row {
+enum class interpolation : std::uint8_t { linear, step, cubic_spline };
+
+struct animation_sampler_row {
     accessor_index input;
     accessor_index output;
-    bool cubic = false;
+    interpolation mode = interpolation::linear;
+};
+
+enum class animated_property : std::uint8_t { translation, rotation, scale, weights, pointer };
+
+struct channel_row {
+    std::uint32_t sampler = 0; // counted from the first sampler of its animation
+    std::optional<node_index> node;
+    animated_property property = animated_property::translation;
+};
+
+struct animation_row {
+    std::uint32_t first_sampler = 0;
+    std::uint32_t sampler_count = 0;
+    std::vector<channel_row> channels;
+    std::string name;
+};
+
+// Where the bytes of a buffer or an image are.
+enum class byte_origin : std::uint8_t { none, binary_chunk, view, data_uri, external };
+
+struct byte_source {
+    byte_origin origin = byte_origin::none;
+    std::vector<std::byte> data; // of a data uri, decoded
+    std::size_t request = 0;     // of an external file
+};
+
+struct buffer_row {
+    std::uint64_t length = 0;
+    byte_source source;
 };
 
 struct image_row {
     std::optional<view_index> view; // an image with a uri has none
+    byte_source source{};
+    std::string name{};
+    std::string mime_type{};
+};
+
+struct texture_row {
+    std::optional<image_index> source;
+    std::optional<image_index> dds;
+    std::optional<image_index> webp;
+    std::optional<image_index> ktx2;
+    std::optional<sampler_index> sampler;
+};
+
+struct texture_sampler_row {
+    std::optional<std::uint32_t> mag_filter;
+    std::optional<std::uint32_t> min_filter;
+    std::uint32_t wrap_s = 10497;
+    std::uint32_t wrap_t = 10497;
+};
+
+enum class alpha_mode : std::uint8_t { opaque, mask, blend };
+
+struct material_row {
+    std::string name;
+    bool metallic_roughness = false; // the material has a pbrMetallicRoughness object
+    std::array<float, 4> base_color_factor{1, 1, 1, 1};
+    float metallic_factor = 1;
+    float roughness_factor = 1;
+    std::optional<texture_index> base_color_texture;
+    std::optional<texture_index> metallic_roughness_texture;
+    std::optional<texture_index> normal_texture;
+    std::optional<texture_index> occlusion_texture;
+    std::optional<texture_index> emissive_texture;
+    float normal_scale = 1;
+    float occlusion_strength = 1;
+    std::array<float, 3> emissive_factor{0, 0, 0};
+    std::optional<float> emissive_strength; // KHR_materials_emissive_strength
+    alpha_mode alpha = alpha_mode::opaque;
+    float alpha_cutoff = 0.5F;
+    bool double_sided = false;
+    bool extended = false; // carries any extension
 };
 
 struct document_tables {
+    std::vector<buffer_row> buffers;
     std::vector<buffer_view_row> views;
     std::vector<accessor_row> accessors;
     std::vector<mesh_row> meshes;
     std::vector<node_row> nodes;
     std::vector<scene_row> scenes;
     std::vector<skin_row> skins;
-    std::vector<sampler_row> animation_samplers;
+    std::vector<animation_sampler_row> animation_samplers; // of all animations, in order
+    std::vector<animation_row> animations;
     std::vector<image_row> images;
+    std::vector<texture_row> textures;
+    std::vector<texture_sampler_row> samplers;
+    std::vector<material_row> materials;
+    std::optional<std::uint32_t> default_scene;
     bool quantized = false; // KHR_mesh_quantization is required
 };
 

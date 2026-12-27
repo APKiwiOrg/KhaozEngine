@@ -98,8 +98,8 @@ void check_node_content(std::span<const node_row> nodes, std::span<const mesh_ro
         const node_row& node = nodes[index];
         const subject at{gltf_table::nodes, index};
         check_transform(node, at);
-        if (node.morph_weights != 0 && !node.mesh)
-            refuse(refusal_reason::morph_weights_without_mesh, at, node.morph_weights);
+        if (!node.weights.empty() && !node.mesh)
+            refuse(refusal_reason::morph_weights_without_mesh, at, node.weights.size());
         if (!node.skin)
             continue;
         if (!node.mesh)

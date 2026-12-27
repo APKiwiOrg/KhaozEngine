@@ -1,7 +1,6 @@
 #include "content_checks.hpp"
 
 #include "accessor_scans.hpp"
-#include "limits.hpp"
 #include "primitive_checks.hpp"
 #include "rig_checks.hpp"
 
@@ -44,7 +43,6 @@ void check_meshes(const document_tables& tables, const checked_content& content,
     for (std::size_t mesh = 0; mesh < tables.meshes.size(); ++mesh) {
         for (const primitive_row& primitive : tables.meshes[mesh].primitives) {
             const subject at{gltf_table::primitives, ordinal};
-            require_within(limits::primitives, std::uint64_t{ordinal} + 1, at);
             check_primitive(primitive, context, joints[mesh], scans, at);
             ++ordinal;
         }

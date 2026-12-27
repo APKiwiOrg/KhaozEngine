@@ -1,0 +1,139 @@
+#include "read_context.hpp"
+
+#include <array>
+
+namespace khaoz::render::gltf {
+namespace {
+
+std::vector<node_index> nodes_of(json_node entry, std::string_view name, const read_context& context, subject at) {
+    std::vector<node_index> result;
+    if (const auto list = member(entry, name)) {
+        for_each_entry(*list, at, [&](std::uint32_t, json_node value) {
+            result.push_back(to_index<node_index>(value, context.sizes.nodes, at));
+        });
+    }
+    return result;
+}
+
+template <std::size_t Size>
+std::optional<std::array<float, Size>> floats_of(json_node entry, std::string_view name, const read_context& context,
+                                                 subject at) {
+    const auto value = member(entry, name);
+    if (!value)
+        return std::nullopt;
+    std::array<float, Size> result{};
+    context.numbers.to_floats(*value, result, at);
+    return result;
+}
+
+node_row read_node(json_node entry, const read_context& context, subject at) {
+    node_row row;
+    row.name = label_of(entry, "name", at);
+    (void)optional_index<table_index<gltf_table::cameras>>(entry, "camera", context.sizes.cameras, at);
+    row.matrix = floats_of<16>(entry, "matrix", context, at);
+    row.translation = floats_of<3>(entry, "translation", context, at);
+    row.rotation = floats_of<4>(entry, "rotation", context, at);
+    row.scale = floats_of<3>(entry, "scale", context, at);
+    row.children = nodes_of(entry, "children", context, at);
+    row.mesh = optional_index<mesh_index>(entry, "mesh", context.sizes.meshes, at);
+    row.skin = optional_index<skin_index>(entry, "skin", context.sizes.skins, at);
+    if (const auto weights = member(entry, "weights")) {
+        for_each_entry(*weights, at, [&](std::uint32_t, json_node value) {
+            row.weights.push_back(context.numbers.to_narrowed(value, at));
+        });
+    }
+    return row;
+}
+
+skin_row read_skin(json_node entry, const read_context& context, subject at) {
+    skin_row row;
+    row.name = label_of(entry, "name", at);
+    row.joints = nodes_of(entry, "joints", context, at);
+    row.inverse_binds = optional_index<accessor_index>(entry, "inverseBindMatrices", context.sizes.accessors, at);
+    (void)optional_index<node_index>(entry, "skeleton", context.sizes.nodes, at);
+    return row;
+}
+
+// Matched without case, as the loader of today parses these names.
+template <std::size_t Size>
+std::size_t name_of(json_node value, const std::array<std::string_view, Size>& names, subject at) {
+    const std::string_view text = to_text(value, at);
+    for (std::size_t index = 0; index < Size; ++index) {
+        const std::string_view name = names[index];
+        bool same = name.size() == text.size();
+        for (std::size_t c = 0; same && c < text.size(); ++c) {
+            const char lowered = text[c] >= 'A' && text[c] <= 'Z' ? static_cast<char>(text[c] - 'A' + 'a') : text[c];
+            same = lowered == name[c];
+        }
+        if (same)
+            return index;
+    }
+    refuse(refusal_reason::json_unknown_value, at);
+}
+
+animation_sampler_row read_animation_sampler(json_node entry, const read_context& context, subject at) {
+    constexpr std::array<std::string_view, 3> modes{"linear", "step", "cubicspline"};
+    const std::size_t accessors = context.sizes.accessors;
+    animation_sampler_row row{index_or_first<accessor_index>(entry, "input", accessors, at),
+                              index_or_first<accessor_index>(entry, "output", accessors, at)};
+    if (const auto mode = member(entry, "interpolation"))
+        row.mode = static_cast<interpolation>(name_of(*mode, modes, at));
+    return row;
+}
+
+channel_row read_channel(json_node entry, std::uint32_t samplers, const read_context& context, subject at) {
+    constexpr std::array<std::string_view, 5> paths{"translation", "rotation", "scale", "weights", "pointer"};
+    channel_row row;
+    const auto sampler = member(entry, "sampler");
+    row.sampler = sampler ? to_u32(*sampler, at) : 0;
+    if (row.sampler >= samplers)
+        refuse(refusal_reason::index_out_of_range, at, row.sampler, samplers);
+    const json_node target = required_member(entry, "target", at);
+    require_object(target, at);
+    row.node = optional_index<node_index>(target, "node", context.sizes.nodes, at);
+    row.property = static_cast<animated_property>(name_of(required_member(target, "path", at), paths, at));
+    return row;
+}
+
+animation_row read_animation(json_node entry, read_context& context, subject at) {
+    document_tables& tables = context.document.tables;
+    animation_row row;
+    row.name = label_of(entry, "name", at);
+    row.first_sampler = static_cast<std::uint32_t>(tables.animation_samplers.size());
+    if (const auto samplers = member(entry, "samplers")) {
+        for_each_entry(*samplers, at, [&](std::uint32_t, json_node sampler) {
+            require_object(sampler, at);
+            tables.animation_samplers.push_back(read_animation_sampler(sampler, context, at));
+            ++row.sampler_count;
+        });
+    }
+    if (const auto channels = member(entry, "channels")) {
+        for_each_entry(*channels, at, [&](std::uint32_t, json_node channel) {
+            require_object(channel, at);
+            row.channels.push_back(read_channel(channel, row.sampler_count, context, at));
+        });
+    }
+    return row;
+}
+
+} // namespace
+
+void read_scene(json_node root, read_context& context) {
+    document_tables& tables = context.document.tables;
+    for_each_row(root, "nodes", gltf_table::nodes,
+                 [&](json_node entry, subject at) { tables.nodes.push_back(read_node(entry, context, at)); });
+    for_each_row(root, "scenes", gltf_table::scenes, [&](json_node entry, subject at) {
+        tables.scenes.push_back({nodes_of(entry, "nodes", context, at)});
+    });
+    if (const auto scene = member(root, "scene")) {
+        const subject at{gltf_table::scenes, 0};
+        tables.default_scene = to_index<table_index<gltf_table::scenes>>(*scene, context.sizes.scenes, at).get();
+    }
+    for_each_row(root, "skins", gltf_table::skins,
+                 [&](json_node entry, subject at) { tables.skins.push_back(read_skin(entry, context, at)); });
+    for_each_row(root, "animations", gltf_table::animations,
+                 [&](json_node entry, subject at) { tables.animations.push_back(read_animation(entry, context, at)); });
+    for_each_row(root, "cameras", gltf_table::cameras, [](json_node, subject) {});
+}
+
+} // namespace khaoz::render::gltf

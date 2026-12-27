@@ -58,6 +58,12 @@ template <class Value> Value& present(std::optional<Value>& value) {
     return *value;
 }
 
+template <class Value> const Value& present_value(const std::optional<Value>& value) {
+    if (!value)
+        throw std::logic_error("the test expected a value");
+    return *value;
+}
+
 inline void put_u32(std::vector<std::byte>& bytes, std::uint32_t value) {
     for (unsigned shift = 0; shift < 32; shift += 8)
         bytes.push_back(static_cast<std::byte>((value >> shift) & 0xFFU));

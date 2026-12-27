@@ -101,17 +101,17 @@ struct skinned_triangle : built_document {
                                 {attribute_semantic::joints_0, joints},
                                 {attribute_semantic::weights_0, weights}};
         primitive.indices = indices;
-        tables.meshes.push_back({{primitive}});
+        tables.meshes.push_back({.primitives = {primitive}});
         tables.nodes.resize(4);
         tables.nodes[0].children = {node(*this, 1), node(*this, 2)};
         tables.nodes[1].mesh = mesh_index::check(0, 1, {});
         tables.nodes[1].skin = skin_index::check(0, 1, {});
         tables.nodes[2].children = {node(*this, 3)};
         tables.scenes.push_back({{node(*this, 0)}});
-        tables.skins.push_back({{node(*this, 2), node(*this, 3)}, binds});
-        tables.animation_samplers.push_back({times, moves, false});
+        tables.skins.push_back({.joints = {node(*this, 2), node(*this, 3)}, .inverse_binds = binds});
+        tables.animation_samplers.push_back({times, moves, interpolation::linear});
         const std::vector<std::uint8_t> png{0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4};
-        tables.images.push_back({values(png)});
+        tables.images.push_back({.view = values(png)});
     }
 
     primitive_row& primitive() { return tables.meshes[0].primitives[0]; }

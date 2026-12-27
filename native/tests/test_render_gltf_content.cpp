@@ -1,5 +1,4 @@
 #include "gltf_test_tables.hpp"
-#include "render/gltf/limits.hpp"
 
 #include <doctest/doctest.h>
 
@@ -186,7 +185,7 @@ constexpr std::array<rule, 13> node_rules{{
      of_node(2, refusal_reason::node_rotation_not_unit)},
     {"a scale that is not finite", [](skinned_triangle& d) { d.tables.nodes[2].scale = {{1, 1, not_a_number}}; },
      of_node(2, refusal_reason::node_scale_not_finite)},
-    {"morph weights on a node without a mesh", [](skinned_triangle& d) { d.tables.nodes[2].morph_weights = 2; },
+    {"morph weights on a node without a mesh", [](skinned_triangle& d) { d.tables.nodes[2].weights = {0, 0}; },
      of_node(2, refusal_reason::morph_weights_without_mesh, 2)},
     {"a skin without a mesh", [](skinned_triangle& d) { d.tables.nodes[2].skin = d.tables.nodes[1].skin; },
      of_node(2, refusal_reason::skin_without_mesh, 0)},
@@ -227,7 +226,7 @@ constexpr std::array<rule, 10> rig_rules{{
      [](skinned_triangle& d) { d.tables.animation_samplers[0].output = d.binds; },
      {refusal_reason::animation_output_format, gltf_table::animations, 0, 6, 0}},
     {"a cubic sampler with one value for each key",
-     [](skinned_triangle& d) { d.tables.animation_samplers[0].cubic = true; },
+     [](skinned_triangle& d) { d.tables.animation_samplers[0].mode = interpolation::cubic_spline; },
      {refusal_reason::animation_output_count, gltf_table::animations, 0, 2, 6}},
 }};
 
@@ -281,7 +280,7 @@ TEST_SUITE("RenderGltfContent") {
     TEST_CASE("AJointIsMeasuredAgainstTheLargestSkinOfItsMesh") {
         skinned_triangle document;
         document.put(document.joints, 9, std::uint8_t{2});
-        document.tables.skins.push_back({{node(document, 2), node(document, 3), node(document, 0)}, std::nullopt});
+        document.tables.skins.push_back({.joints = {node(document, 2), node(document, 3), node(document, 0)}});
         document.tables.nodes[3].mesh = document.tables.nodes[1].mesh;
         document.tables.nodes[3].skin = skin_index::check(1, 2, {});
         CHECK_FALSE(document.refused());
@@ -308,11 +307,11 @@ TEST_SUITE("RenderGltfContent") {
         primitive_row primitive;
         primitive.attributes = {{attribute_semantic::position, positions}};
         primitive.indices = document.of(component_type::u8, element_type::scalar, std::vector<std::uint8_t>{0, 1, 255});
-        document.tables.meshes.push_back({{primitive}});
+        document.tables.meshes.push_back({.primitives = {primitive}});
         CHECK(document.refused() == of_primitive(refusal_reason::index_restart_value, 2));
     }
 
-    TEST_CASE("NodeDepthAttributesAndPrimitivesStopAtTheirLimits") {
+    TEST_CASE("NodeTreesStopAtTheirDepthLimit") {
         const auto chain = [](std::uint32_t length) {
             built_document document;
             document.tables.nodes.resize(length);
@@ -322,22 +321,6 @@ TEST_SUITE("RenderGltfContent") {
         };
         CHECK_FALSE(chain(256).refused());
         CHECK(chain(257).refused() == of_node(256, refusal_reason::node_too_deep, 257, 256));
-
-        built_document wide;
-        const accessor_index values = wide.floats(element_type::scalar, {0});
-        primitive_row primitive;
-        primitive.attributes.assign(64, {attribute_semantic::other, values});
-        wide.tables.meshes.push_back({{primitive}});
-        CHECK_FALSE(wide.refused());
-        wide.tables.meshes[0].primitives[0].attributes.push_back({attribute_semantic::other, values});
-        CHECK(wide.refused() == of_primitive(refusal_reason::too_many_attributes, 65, 64));
-
-        built_document many;
-        many.tables.meshes.push_back({std::vector<primitive_row>(limits::primitives.most)});
-        CHECK_FALSE(many.refused());
-        many.tables.meshes.push_back({std::vector<primitive_row>(1)});
-        CHECK(many.refused() ==
-              refusal{refusal_reason::too_many_primitives, gltf_table::primitives, 65536, 65537, 65536});
     }
 
     TEST_CASE("AnIndexPastItsTableIsRefused") {
@@ -352,8 +335,8 @@ TEST_SUITE("RenderGltfContent") {
         const std::vector<std::vector<std::uint8_t>> contents{
             {0x89, 0x50, 0x4E, 0x47}, {0xFF, 0xD8, 0xFF, 0xE0}, {0x52, 0x49, 0x46, 0x46}, {0x89, 0x50, 0x4E}};
         for (const auto& content : contents)
-            document.tables.images.push_back({document.values(content)});
-        document.tables.images.push_back({std::nullopt});
+            document.tables.images.push_back({.view = document.values(content)});
+        document.tables.images.push_back({});
         work_count work;
         const checked_content checked = document.check(work);
         CHECK(checked.images == std::vector<image_kind>{image_kind::png, image_kind::jpeg, image_kind::unreadable,

@@ -1,7 +1,5 @@
 #include "primitive_checks.hpp"
 
-#include "limits.hpp"
-
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -172,6 +170,8 @@ void check_attribute(const attribute_row& attribute, const primitive_context& co
     case attribute_semantic::weights_1:
         require_format(weight_format(accessor));
         break;
+    case attribute_semantic::texcoord_0:
+    case attribute_semantic::color_0:
     case attribute_semantic::other:
         break;
     }
@@ -181,7 +181,6 @@ void check_attribute(const attribute_row& attribute, const primitive_context& co
 
 void check_primitive(const primitive_row& primitive, const primitive_context& context,
                      std::optional<std::uint64_t> max_joints, accessor_scans& scans, subject at) {
-    require_within(limits::attributes, primitive.attributes.size(), at);
     if (primitive.mode > 6)
         refuse(refusal_reason::primitive_mode_unknown, at, primitive.mode, 6);
     std::uint32_t vertices = 0;

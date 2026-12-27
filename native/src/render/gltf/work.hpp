@@ -15,9 +15,13 @@ class work_count {
         elements_ += elements;
     }
     [[nodiscard]] std::uint64_t elements() const noexcept { return elements_; }
+    // Members of JSON objects compared with each other, which the file size alone bounds.
+    void compare(std::uint64_t members) noexcept { members_ += members; }
+    [[nodiscard]] std::uint64_t members() const noexcept { return members_; }
 
   private:
     std::uint64_t elements_ = 0;
+    std::uint64_t members_ = 0;
 };
 
 } // namespace khaoz::render::gltf

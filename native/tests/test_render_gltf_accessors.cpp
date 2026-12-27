@@ -207,7 +207,7 @@ TEST_SUITE("RenderGltfAccessors") {
         document.tables.accessors[normals.get()].sparse = sparse;
         primitive_row primitive;
         primitive.attributes = {{attribute_semantic::normal, normals}};
-        document.tables.meshes.push_back({{primitive}});
+        document.tables.meshes.push_back({.primitives = {primitive}});
         CHECK_FALSE(document.refused());
 
         // Without the last entry, element 2 keeps the first one for its key, which is not unit length.
@@ -282,7 +282,7 @@ TEST_SUITE("RenderGltfAccessors") {
         primitive.attributes = {{attribute_semantic::position, positions},
                                 {attribute_semantic::weights_0, first},
                                 {attribute_semantic::weights_1, second}};
-        document.tables.meshes.push_back({std::vector<primitive_row>(users, primitive)});
+        document.tables.meshes.push_back({.primitives = std::vector<primitive_row>(users, primitive)});
 
         work_count work;
         static_cast<void>(document.check(work));

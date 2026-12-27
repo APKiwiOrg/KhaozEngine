@@ -95,7 +95,29 @@ enum class refusal_reason : std::uint8_t {
     animation_input_format,
     animation_output_format,
     animation_output_count,
-    animation_view
+    animation_view,
+    json_invalid,
+    json_invalid_text,
+    json_duplicate_member,
+    json_wrong_type,
+    json_not_an_integer,
+    json_number_not_finite,
+    json_array_length,
+    json_unknown_value,
+    asset_version_unsupported,
+    required_extension_unknown,
+    extension_not_listed,
+    mesh_morph_targets_differ,
+    mesh_morph_weights_count,
+    buffer_without_data,
+    buffer_empty,
+    buffer_too_short,
+    data_uri_unsupported,
+    data_uri_invalid_base64,
+    external_without_files,
+    external_path_rooted,
+    external_path_character,
+    external_path_names_no_file
 };
 
 enum class gltf_table : std::uint8_t {
@@ -113,7 +135,8 @@ enum class gltf_table : std::uint8_t {
     nodes,
     skins,
     animations,
-    scenes
+    scenes,
+    cameras
 };
 
 // What a refusal is about. The index counts inside the table, and the primitives of all meshes are one table.

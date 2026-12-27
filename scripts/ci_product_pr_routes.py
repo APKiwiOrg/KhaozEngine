@@ -6,6 +6,16 @@ import runpy
 import sys
 
 GPU_SEGMENTS = {'map-editor', 'render', 'tile-edit', 'world-map-gui'}
+WINDOW_LIFE_INPUTS = (
+    'KhaozEngine.Windowing/', 'KhaozEngine.Platform/', 'KhaozEngine.Gpu.Vulkan/', 'KhaozEngine.Gpu/',
+    'KhaozEngine.Render.Tests/Windowing/',
+)
+
+
+def needs_windows_window_life(paths):
+    return paths is None or any(path.startswith(WINDOW_LIFE_INPUTS) for path in paths)
+
+
 PRODUCT_HOLD = 'ci/product-only'
 GPU_HOLD = 'ci/gpu-by-dispatch'
 DESKTOP_PACKED_WINDOW_JOBS = {

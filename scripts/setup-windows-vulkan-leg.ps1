@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Destination, [switch]$Evidence)
+param([Parameter(Mandatory)][string]$Destination, [switch]$Evidence, [switch]$SkipTestHostStage)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -36,7 +36,12 @@ $drivers = New-Item -Force 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
 New-ItemProperty -LiteralPath $drivers.PSPath -Name $manifest -Value 0 -PropertyType DWord | Out-Null
 
 $library = (Resolve-Path -LiteralPath "$env:KhaozNativeLibPath/khaoz_native.dll").ProviderPath
-python -B scripts/vulkan-suite-evidence.py stage $library --rid win-x64
+if (-not $SkipTestHostStage) {
+    python -B scripts/vulkan-suite-evidence.py stage $library --rid win-x64
+}
+if ($env:GITHUB_ENV) {
+    'KE_WINDOWS_VULKAN_TESTS=1' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+}
 Get-Content $manifest
 if (-not $Evidence) { return }
 

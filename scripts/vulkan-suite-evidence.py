@@ -46,8 +46,10 @@ def required_rows(roster, scope, leg=LINUX):
     def here(assembly, method):
         return SHARDS["test_shard"](leg, assembly, method) == scope
 
-    return ([row for name in planned for row in rows[name] if here(*row)],
-            [row for name in planned for row in theories.get(name, []) if here(row["assembly"], row["method"])])
+    facts = [row for name in planned for row in rows[name] if here(*row)]
+    if leg == WINDOWS:
+        facts.extend(row for row in roster.get("windows_required", []) if here(*row))
+    return facts, [row for name in planned for row in theories.get(name, []) if here(row["assembly"], row["method"])]
 
 
 def observations(directory, provider, digest, validation, hosts, problems):

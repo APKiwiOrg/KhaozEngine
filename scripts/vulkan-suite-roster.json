@@ -5,6 +5,12 @@
     "KhaozEngine.TileEdit.Tests",
     "KhaozEngine.MapEditor.Tests"
   ],
+  "windows_required": [
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life"
+    ]
+  ],
   "required": {
     "render-1": [
       [
@@ -229,6 +235,13 @@
     {"family": "metal", "owner": "Task 6", "reason": ["CandidateFeatureUnavailable"], "feature": ["Metal", "MetalNative"]}
   ],
   "skips": [
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "Requires Windows Vulkan window tests (KE_WINDOWS_VULKAN_TESTS=1).",
+      "methods": [
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life"
+      ]
+    },
     {
       "assembly": "KhaozEngine.BugReports.Relay.Azure.Tests",
       "reason": "set KE_BUGREPORTS_STORAGE to a test storage account name to run against pre-created kebugtest resources",

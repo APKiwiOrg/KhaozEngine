@@ -705,7 +705,17 @@ class RequiredRowTests(unittest.TestCase):
             self.assertTrue(linux, field)
             for leg in ("windows-vulkan-native", "vulkan-headless-windows"):
                 windows = [row for scope in shards(leg) for row in required(roster, scope, leg)[part]]
-                self.assertCountEqual(map(json.dumps, linux), map(json.dumps, windows), (leg, field))
+                extra = roster["windows_required"] if leg == "windows-vulkan-native" and part == 0 else []
+                self.assertCountEqual(map(json.dumps, linux + extra), map(json.dumps, windows), (leg, field))
+
+    def test_window_life_is_required_only_on_the_windows_desktop_shard(self):
+        roster = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())
+        required = EVIDENCE["required_rows"]
+        window = ["KhaozEngine.Render.Tests",
+                  "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life"]
+        self.assertIn(window, required(roster, "render-9", "windows-vulkan-native")[0])
+        self.assertNotIn(window, required(roster, "render-9", "vulkan-headless-windows")[0])
+        self.assertNotIn(window, required(roster, "render-9", "vulkan-native")[0])
 
 
 class ProbeTests(unittest.TestCase):

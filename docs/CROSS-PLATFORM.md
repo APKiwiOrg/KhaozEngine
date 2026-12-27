@@ -2225,6 +2225,8 @@ named after them. The fourth is described next.
 
 #### Windows Vulkan leg
 
+Product CI installs pinned lavapipe for the Windows native build. Its managed render gate requires both SDL window life replays.
+
 `legs=windows-vulkan-native` runs the whole Windows suite on the C++ Vulkan provider, in jobs named
 `windows-latest / vulkan-native / <shard>`. It takes the verified `win-x64` library of a Product CI run for
 the committed native inputs. Without one the stage job fails, because a library built on the test runner

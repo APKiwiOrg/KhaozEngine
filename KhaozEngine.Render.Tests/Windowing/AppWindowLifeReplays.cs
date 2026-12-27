@@ -9,7 +9,6 @@ using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Probes.WindowSystem;
-using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Windowing;
 using Xunit;
 using Xunit.Abstractions;
@@ -25,11 +24,18 @@ public sealed partial class AppWindowDisposalTests(ITestOutputHelper output)
     // An occluded present succeeds and shows nothing, so a step waits this long for one that did show.
     static readonly TimeSpan ShownWithin = TimeSpan.FromSeconds(5);
 
-    [GpuFact]
-    public async Task VulkanNative_follows_an_SDL_window_through_its_life()
-    {
-        if (!OperatingSystem.IsWindows() || GpuBackendSelector.Select() != GpuBackendKind.VulkanNative) return;
+    [WindowsVulkanFact]
+    [Trait("WindowsVulkan", "Required")]
+    public async Task VulkanNative_follows_an_SDL_window_through_its_life() =>
         output.WriteLine(await Run("vulkan-life", "windows", fixture: false, backendPin: "vulkan-native"));
+
+    sealed class WindowsVulkanFactAttribute : FactAttribute
+    {
+        public WindowsVulkanFactAttribute()
+        {
+            if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("KE_WINDOWS_VULKAN_TESTS") != "1")
+                Skip = "Requires Windows Vulkan window tests (KE_WINDOWS_VULKAN_TESTS=1).";
+        }
     }
 
     // Compared as one value, so a failure prints the step and everything it showed.

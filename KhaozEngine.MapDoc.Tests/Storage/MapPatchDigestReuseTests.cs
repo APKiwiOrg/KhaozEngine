@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
@@ -115,12 +117,19 @@ public sealed class MapPatchDigestReuseTests
         finally { if (directory is not null) Directory.Delete(directory, recursive: true); }
     }
 
-    [Fact]
-    public void The_witness_digests_match_native_and_prefab_patch_payloads()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_witness_digests_match_native_and_prefab_patch_payloads(bool captureFoliageWindow)
     {
         var prefab = PrefabFixtures.Create();
         using var fixture = new NativeSceneFixture(prefab.Document, prefab.Assets);
-        var result = NativeSceneFixtures.Open(fixture, false).Acquire(MapSceneScopeTests.Window(-64, 64));
+        var source = NativeSceneFixtures.Open(fixture, false);
+        var scope = MapSceneScopeTests.Window(-64, 64);
+        var result = captureFoliageWindow
+            ? MapSceneAcquisition.Run(source, scope, new(source.Data.Limits),
+                new MapFoliageWindowRequest([], new HashSet<MapSceneResourceKey>(), []))
+            : source.Acquire(scope);
         Assert.True(result.Witness.CompleteForScope);
         var view = result.Scene!.SurfaceView;
 

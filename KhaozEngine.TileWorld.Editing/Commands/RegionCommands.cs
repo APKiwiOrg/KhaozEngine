@@ -58,7 +58,7 @@ public sealed class CreateRegionCommand : TileCommandBase
 ///
 /// The capture is the region OBJECT itself, not a copy of it. <see cref="TileWorldDocument.DeleteRegion"/>
 /// detaches the instance without touching a byte of it, so the thing this command holds IS the pre-delete
-/// state, with no copy that could fall out of step and no 64x64 array clone per layer per plane. Re-attaching
+/// state, with no copy that could fall out of step and no copy of every layer of every plane. Re-attaching
 /// the same instance also means a caller that took a reference before the delete is still holding the live
 /// region after the undo, which a fresh clone would silently break.
 ///

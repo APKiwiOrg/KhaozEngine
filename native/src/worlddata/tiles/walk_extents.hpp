@@ -31,4 +31,14 @@ struct mesh_extents {
             surface.max_z.value_or(half_z)};
 }
 
+/// The extents of a slot that makes a valid row, or nothing for an empty slot and for extents out of order.
+[[nodiscard]] inline std::optional<mesh_extents> deck_of(const fp::FpScope& scope, const catalog_archetype& archetype,
+                                                         const std::optional<catalog_surface>& slot,
+                                                         float tile_size) noexcept {
+    if (!slot)
+        return std::nullopt;
+    const auto extents = extents_of(scope, archetype, *slot, tile_size);
+    return extents.ordered() ? std::optional(extents) : std::nullopt;
+}
+
 } // namespace khaoz::worlddata::tiles

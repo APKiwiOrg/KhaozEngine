@@ -67,7 +67,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
 
     internal static Task Run(string scenario) => Run(scenario, MetalWindowFixtureFactAttribute.Fixture);
 
-    static Task Run(string scenario, string? nativeLibrary, bool sdlHost = false)
+    static Task<string> Run(string scenario, string? nativeLibrary, bool sdlHost = false, bool hidden = true)
     {
         var environment = new Dictionary<string, string?>
         {
@@ -77,7 +77,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         if (sdlHost)
         {
             environment["SDL_VIDEO_DRIVER"] = "cocoa";
-            environment["SDL_MAC_BACKGROUND_APP"] = "1";
+            if (hidden) environment["SDL_MAC_BACKGROUND_APP"] = "1";
         }
         return NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly, environment, nativeLibrary,
             "metal-window-frame", scenario);
@@ -118,7 +118,10 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
                 byte[][] split = Render(host, split: true);
                 for (int i = 0; i < unsplit.Length; i++) Assert.Equal(unsplit[i], split[i]);
                 break;
-            default: MetalWindowCaptureGpuTests.RunScenario(host, scenario); break;
+            default:
+                if (scenario.Contains(':')) return RunScene(host, scenario.Split(':'));
+                MetalWindowCaptureGpuTests.RunScenario(host, scenario);
+                break;
         }
         return 0;
     }

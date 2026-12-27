@@ -17,4 +17,8 @@ namespace khaoz::worlddata::tiles {
 [[nodiscard]] water_product collect_water(const fp::FpScope& scope, const version& snapshot, region_coord region,
                                           std::int32_t plane, product_outcome& outcome);
 
+/// The same through a view with a catalog that the caller already holds.
+[[nodiscard]] water_product region_water(const fp::FpScope& scope, const product_view& view, region_coord region,
+                                         std::int32_t plane, product_outcome& outcome);
+
 } // namespace khaoz::worlddata::tiles

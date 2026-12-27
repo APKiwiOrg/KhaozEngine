@@ -35,7 +35,9 @@ khaoz_status decode_live(const fp::FpScope&, live_view input, patch_image& resul
         }
         auto& body = row.body.emplace();
         std::uint64_t revision = 0;
-        if (!decode_region_rows(*entry.rows, body, revision) || revision != 0 || body.coord != entry.coord)
+        const bool decoded = entry.planes ? decode_shared_region_rows(*entry.rows, *entry.planes, body, revision)
+                                          : decode_region_rows(*entry.rows, body, revision);
+        if (!decoded || revision != 0 || body.coord != entry.coord)
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         if (entry.canonical) {
             if (entry.canonical->empty() || !canonical_writable(body))

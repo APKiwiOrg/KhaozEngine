@@ -161,7 +161,7 @@ public sealed class TargetOutlineGoldenTests
     {
         MeshHandle target = default;
         MeshHandle wall = default;
-        return Render3DSnapshot.Capture(W, H,
+        return SkinnedFixturePreview.Snapshot(W, H,
             setup: scene =>
             {
                 Configure(scene, antiAliasing);
@@ -236,7 +236,7 @@ public sealed class TargetOutlineGoldenTests
     {
         MeshHandle target = default;
         MeshHandle wall = default;
-        return Render3DSnapshot.Capture(W, H,
+        return SkinnedFixturePreview.Snapshot(W, H,
             setup: scene =>
             {
                 Configure(scene, antiAliasing);
@@ -261,7 +261,7 @@ public sealed class TargetOutlineGoldenTests
     {
         MeshHandle target = default;
         MeshHandle wall = default;
-        return Render3DSnapshot.Capture(W, H,
+        return SkinnedFixturePreview.Snapshot(W, H,
             setup: scene =>
             {
                 Configure(scene, AntiAliasing.Msaa(4));
@@ -286,7 +286,7 @@ public sealed class TargetOutlineGoldenTests
     public void Golden3D_TargetOutline_MultipleGroupsKeepTheirOwnGeometryAndColor()
     {
         MeshHandle box = default;
-        byte[] pixels = Render3DSnapshot.Capture(W, H,
+        byte[] pixels = SkinnedFixturePreview.Snapshot(W, H,
             setup: scene =>
             {
                 Configure(scene, AntiAliasing.Off);
@@ -341,7 +341,7 @@ public sealed class TargetOutlineGoldenTests
     static byte[] CaptureSingleWidth(float widthPixels)
     {
         MeshHandle box = default;
-        return Render3DSnapshot.Capture(W, H,
+        return SkinnedFixturePreview.Snapshot(W, H,
             setup: scene =>
             {
                 Configure(scene, AntiAliasing.Off);
@@ -383,7 +383,7 @@ public sealed class TargetOutlineGoldenTests
         bool pixelated = false)
     {
         MeshHandle box = default;
-        return Render3DSnapshot.Capture(W, H,
+        return SkinnedFixturePreview.Snapshot(W, H,
             setup: scene =>
             {
                 Configure(scene, AntiAliasing.Off);
@@ -407,7 +407,7 @@ public sealed class TargetOutlineGoldenTests
 
     static byte[] CaptureEmpty(AntiAliasing antiAliasing, int fixedWidth = 0, int fixedHeight = 0,
         bool pixelated = false) =>
-        Render3DSnapshot.Capture(W, H,
+        SkinnedFixturePreview.Snapshot(W, H,
             setup: scene =>
             {
                 Configure(scene, antiAliasing);
@@ -423,7 +423,7 @@ public sealed class TargetOutlineGoldenTests
     static byte[] CaptureDissolvedEnvelope(bool includeInvisiblePart)
     {
         MeshHandle box = default;
-        return Render3DSnapshot.Capture(W, H,
+        return SkinnedFixturePreview.Snapshot(W, H,
             setup: scene =>
             {
                 Configure(scene, AntiAliasing.Msaa(4));
@@ -472,7 +472,7 @@ public sealed class TargetOutlineGoldenTests
     static byte[] CaptureCutout(bool outlined)
     {
         MeshHandle sheet = default;
-        return Render3DSnapshot.Capture(W, H,
+        return SkinnedFixturePreview.Snapshot(W, H,
             setup: scene =>
             {
                 Configure(scene, AntiAliasing.Off);
@@ -497,7 +497,7 @@ public sealed class TargetOutlineGoldenTests
     static byte[] CaptureBackfacingSheet(bool outlined)
     {
         MeshHandle sheet = default;
-        return Render3DSnapshot.Capture(W, H,
+        return SkinnedFixturePreview.Snapshot(W, H,
             setup: scene =>
             {
                 Configure(scene, AntiAliasing.Off);
@@ -554,7 +554,7 @@ public sealed class TargetOutlineGoldenTests
     static byte[] Capture(bool outlined, AntiAliasing? antiAliasing = null)
     {
         MeshHandle box = default;
-        return Render3DSnapshot.Capture(W, H,
+        return SkinnedFixturePreview.Snapshot(W, H,
             setup: scene =>
             {
                 Configure(scene, antiAliasing ?? AntiAliasing.Off);

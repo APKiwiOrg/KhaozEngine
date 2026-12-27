@@ -107,18 +107,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _log = logger ?? log;
         }
 
-        /// <summary>
-        /// HOW MANY <c>vkAllocateMemory</c> RESULTS ARE LIVE RIGHT NOW, which is the first half of the reading
-        /// bet MV6 is settled on: the allocation count against the device's <c>maxMemoryAllocationCount</c>, with
-        /// the exit criterion being under a quarter of it.
-        /// <para>
-        /// DELIBERATELY NOT ON <c>GpuDeviceCounters</c>. That struct has no allocation-count field, and widening
-        /// a cross-backend seam for one backend's internal reading is the wrong direction: Direct3D 11 and Metal
-        /// have nothing to put in it. Row 18 (https://github.com/APKiwiOrg/KhaozEngine/issues/528) owns the
-        /// capability and counter surface and is where this becomes a reported number if it ever should be. Until
-        /// then it is read here, by the soak session that takes MV6's reading.
-        /// </para>
-        /// </summary>
+        /// <summary>The live <c>vkAllocateMemory</c> results, which the memory report carries as well.</summary>
         internal long LiveDeviceAllocations => Interlocked.Read(ref _live);
 
         /// <summary>How many <c>vkAllocateMemory</c> calls this allocator has EVER made. The second half of MV6's

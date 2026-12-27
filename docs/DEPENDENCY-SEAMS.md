@@ -455,6 +455,16 @@ KhaozEngine.Game -> KhaozEngine.Diagnostics   (was already transitive via Gui ->
                                                directly)
 ```
 
+`GameApp`'s message for a start that fails adds one more direct edge that was already reachable:
+
+```
+KhaozEngine.Game -> KhaozEngine.Platform      (was already transitive via Windowing -> Platform; made direct because
+                                               the message reads the desktop session and the standard streams)
+```
+
+`KhaozEngine.Platform` and `KhaozEngine.Diagnostics` grant `InternalsVisibleTo` to `KhaozEngine.Game` for it: the stream
+and session facts, and the path of the crash file written for one exception. None of them is public API.
+
 `ISingleInstanceLock` splits into two independent OS operations: ownership (claim-and-hold a key) and a
 foreground-request signal (a losing second launch telling the current owner "come forward"). Ownership is a
 named `Mutex` - confirmed the one named synchronization primitive .NET actually implements off Windows. The
@@ -914,7 +924,7 @@ return owning results.
 KhaozEngine.TileWorld -> KhaozEngine.Primitives      (the foundation leaf, declared like every sibling package)
 KhaozEngine.TileWorld -> KhaozEngine.Serialization   (Jsonc for the JSONC-tolerant manifest and catalog reads)
 KhaozEngine.TileWorld -> KhaozEngine.Content         (JsonSchemaValidator against the embedded catalog schema)
-KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry, comparison-only worldstore and tiles mirror)
+KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry, the memory of tile layers, comparison-only worldstore and tiles mirror, internal renderer lease)
 KhaozEngine.Foundation -> KhaozEngine.TileWorld      (umbrella ProjectReference, like every other Foundation package)
 ```
 
@@ -1196,24 +1206,28 @@ R9 input, R10 complete verbs and R11 actual import remain separate gates.
 The selectable [`worlddata` domain](../native/README.md#world-data-domain) exposes document leases,
 changes and product stamps to other native domains through
 [`khaoz/worlddata/read.hpp`](../native/src/worlddata/include/khaoz/worlddata/read.hpp).
-The renderer reads terrain chunk samples through this C++ interface.
+The renderer reads terrain chunk samples through this C++ interface. Tile regions have a C++ interface too,
+[`khaoz/worlddata/tiles_read.hpp`](../native/src/worlddata/include/khaoz/worlddata/tiles_read.hpp), which only tests call
+so far. Neither of them is part of the C ABI.
 The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
 [`worldmath`](../native/include/khaoz/khaoz_worldmath.h),
-[`terrain`](../native/include/khaoz/khaoz_terrain.h) and comparison-only
+[`terrain`](../native/include/khaoz/khaoz_terrain.h) and
 [`tiles`](../native/include/khaoz/khaoz_tiles.h) areas form its C ABI.
 `KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling and document edits.
 CORE-MATH, yyjson, fast_float and HACL* are vendored in the native build.
-World data's [shared SHA-256 codec](../native/src/worlddata/common/sha256.hpp) uses the scalar HACL*
-implementation through a private C adapter. Its [base64 codec](../native/src/worlddata/common/base64.hpp)
+World data's [shared SHA-256 codec](../native/src/worlddata/common/sha256.hpp) uses the SHA-256
+instructions of the processor where it has them, and else the scalar HACL* implementation through a private C adapter. Its [base64 codec](../native/src/worlddata/common/base64.hpp)
 uses the same alphabet, padding and whitespace rules as `Convert.FromBase64String`.
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
-`KhaozEngine.TileWorld` references `KhaozEngine.Native` for correctly rounded `worldmath` trigonometry.
+`KhaozEngine.TileWorld` references `KhaozEngine.Native` for correctly rounded `worldmath` trigonometry and for the
+memory of its tile layers, which come from the `tiles` exports `khaoz_tiles_layer_create` and `khaoz_tiles_layer_release`.
 Its internal comparison mirrors of documents and collision maps also call the `worldstore` and `tiles` exports, and so
 do its internal adapters for the collision bake, the path search and the clearance check. Only comparison tests reach them,
 and no TileWorld read, bake, search or check routes through them yet.
 TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
-references MapDoc and TileWorld for their production JSON options and Terrain for public sampling parity.
+references MapDoc and TileWorld for their production JSON options, TileWorld.Editing for edits that fail and for timed
+strokes, and Terrain for public sampling parity.
 
 ### Optional native map rendering
 
@@ -2086,7 +2100,7 @@ than any backend's, and the distinction is the whole point of writing a seam con
   three that tolerate concurrent recording natively, and it went on refusing after the only backend that
   punished a nested `Begin` was deleted. A rule that binds only where a backend punishes you is a backend
   property with a rule's name on it.
-- **The pre-record phase is where work needing its own list legally goes.** The shipped FFT ocean retains its
+- **The pre-record phase is where work needing its own list legally goes.** The managed FFT ocean retains its
   separate submissions and explicit waits, so it must prepare before the frame's recording begins. The seam now
   orders dependent storage-buffer dispatches inside one list without a barrier call or intermediate wait.
   That contract does not make nested recording legal or change the ocean's submission pattern. Deleting the

@@ -276,17 +276,19 @@ public sealed class ManyPointLightsScene : IDisposable
         Scene3D scene = _scene!;
 
         ConfigureCamera(scene, cameraAzimuth, perspective, cameraDistance);
-        scene.Begin();
-        scene.UseGpuSkinning = surface == Surface.GpuSkinned;
-        DrawReceiver(scene, surface);
-        QueueLights(scene, lights);
-        scene.PrepareFrame(Width, Height);
-        using (GpuRecording.Open(device, _commands!, "ManyPointLightsScene.Capture"))
-            scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
-        device.Submit(_commands!);
-        device.WaitForIdle();
-
-        byte[] rgba = GpuReadback.ToRgba(device, _target!, Width, Height);
+        byte[] rgba = SkinnedFixturePreview.Observe(device, scene, Width, Height, () =>
+        {
+            scene.Begin();
+            scene.UseGpuSkinning = surface == Surface.GpuSkinned;
+            DrawReceiver(scene, surface);
+            QueueLights(scene, lights);
+            scene.PrepareFrame(Width, Height);
+            using (GpuRecording.Open(device, _commands!, "ManyPointLightsScene.Capture"))
+                scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
+            device.Submit(_commands!);
+            device.WaitForIdle();
+            return GpuReadback.ToRgba(device, _target!, Width, Height);
+        });
         return new Shot(rgba, ReceiverBrightness(scene, rgba), scene.PointLightClusters);
     }
 

@@ -284,7 +284,7 @@ public sealed class TileWorldMapSourceTests
         {
             var underlay = new ushort[TileRegion.TileCount];
             Array.Fill(underlay, (ushort)1);
-            doc.GetOrCreateRegion(coord).Plane(0).Underlay = underlay;
+            doc.GetOrCreateRegion(coord).Plane(0).Underlay = new(underlay);
         }
         return doc;
     }

@@ -70,7 +70,7 @@ internal static class TileFormatCorpus
         string dirtyControl = original.Seed(Path.Combine(output, "dirty-control"));
         string dirtyCopy = original.Seed(Path.Combine(output, "dirty-copy"));
         var initialCopy = TileWorldSource.Open(dirtyCopy, options);
-        using var initialMirror = initialCopy.Document.NativeMirror;
+        using var initialMirror = initialCopy.Document.StartNativeMirror();
         var unloaded = CompareIdentities(reader, control, initialCopy, catalogs, initialCatalog);
         var partial = TileWorldSource.Open(dirtyControl, options);
         if (manifest.Regions.Count > 0)
@@ -96,7 +96,7 @@ internal static class TileFormatCorpus
         Assert.Equal(expectedCatalog.Encode(), RelativeRows(selected, Path.Combine(copyRoot, "external")).Encode());
 
         var bodies = CompareBodies(manifest, original, full, control, restored);
-        using var fullMirror = restored.Document.NativeMirror;
+        using var fullMirror = restored.Document.StartNativeMirror();
         var allResident = CompareIdentities(full, control, restored, catalogs, catalog);
         var identity = allResident.Managed;
         var validation = Findings(control.Document, catalogs);
@@ -110,7 +110,7 @@ internal static class TileFormatCorpus
         Assert.Equal(identity, Identity(TileWorldFile.Load(destination), catalogs));
         Assert.Equal(identity, Identity(TileWorldFile.Load(forced), catalog));
 
-        using var partialMirror = partialCopy.Document.NativeMirror;
+        using var partialMirror = partialCopy.Document.StartNativeMirror();
         var firstResident = CompareIdentities(reader, partial, partialCopy, catalogs, selected);
         TileWorldFile.Save(partial.Document, dirtyControl);
         TileWorldFile.Save(partialCopy.Document, dirtyCopy);

@@ -7,8 +7,9 @@ using KhaozEngine.MapDoc.Surfaces;
 namespace KhaozEngine.MapDoc.Storage;
 
 /// <summary>Pins one manifest. Files swept by another generation become Missing, never replacement data.</summary>
-public sealed partial class MapStoredSurfaceSource : IMapSurfaceAcquisitionSource
+public sealed partial class MapStoredSurfaceSource : IMapSurfaceAcquisitionSource, IMapReusablePatchSource
 {
+    bool IMapReusablePatchSource.RequiresPayloadStamps => true;
     readonly string _directory;
     internal string SceneDirectory => _directory;
     readonly IReadOnlyDictionary<string, MapSurfaceRef> _surfaceLookup;
@@ -93,10 +94,12 @@ public sealed partial class MapStoredSurfaceSource : IMapSurfaceAcquisitionSourc
     }
     internal MapPatchRead Payload(MapSurfaceIndexEntry entry)
     {
-        using var preparation = Scene.MapSceneAdmission.Current?.BeginPreparation();
+        var admission = Scene.MapSceneAdmission.Current;
+        var stamps = admission?.PayloadReadStamps;
+        using var preparation = admission?.BeginPreparation();
         try
         {
-            byte[] bytes = MapSurfaceStorageLayout.Read(_directory, 'p', entry.PayloadSha256);
+            byte[] bytes = MapSurfaceStorageLayout.Read(_directory, 'p', entry.PayloadSha256, stamps);
             MapSurfacePatch patch = MapSurfacePatchCodec.Decode(bytes, entry.Key);
             string actualHash = MapSurfaceSemantics.PatchDigest(patch);
             string? field = actualHash != entry.SemanticSha256 ? "SemanticSha256"
@@ -120,6 +123,7 @@ public sealed partial class MapStoredSurfaceSource : IMapSurfaceAcquisitionSourc
         }
         catch (Exception ex) when (IsStorageFailure(ex))
         {
+            stamps?.Invalidate();
             MapPatchStatus status = ex is FileNotFoundException or DirectoryNotFoundException ? MapPatchStatus.Missing : MapPatchStatus.Corrupt;
             MapDocumentException? refusal = ex is MapDocumentException known
                 ? known.WithSourceName(null, known.Message, patch: entry.Key) : null;

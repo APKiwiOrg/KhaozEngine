@@ -34,7 +34,7 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
             [new(fixture.Shrub, Matrix4x4.Identity, .1f, Shrub, true)]);
         fixture.Capture(_ => { });
         byte[] animated = fixture.Capture(s => s.DrawFoliage(batch, Vector3.Zero, Wind, Actors));
-        float[] animatedDepth = scene.DebugReadShadowMap(out _, out _);
+        float[] animatedDepth = SkinnedFixturePreview.ReadShadowMap(scene);
         Assert.True(scene.FoliageShadowDrawCalls > 0);
         Assert.False(scene.LastShadowPassDiagnostics.AnySkinnedCaster);
         Assert.Equal(0, scene.LastShadowPassDiagnostics.RigidDrawCalls);
@@ -44,10 +44,10 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
         {
             byte[] rigid = fixture.Capture(s => s.Draw(reference, Matrix4x4.Identity));
             AssertPixelsMatch(rigid, animated);
-            AssertDepthMatches(scene.DebugReadShadowMap(out _, out _), animatedDepth);
+            AssertDepthMatches(SkinnedFixturePreview.ReadShadowMap(scene), animatedDepth);
             float[] stillDepth;
             fixture.Capture(s => s.Draw(fixture.Shrub, Matrix4x4.Identity));
-            stillDepth = scene.DebugReadShadowMap(out _, out _);
+            stillDepth = SkinnedFixturePreview.ReadShadowMap(scene);
             Assert.NotEqual(stillDepth, animatedDepth);
         }
         finally { scene.UnloadMesh(reference); }
@@ -88,9 +88,9 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
         try
         {
             byte[] moving = Capture(Wind);
-            float[] movingDepth = scene.DebugReadShadowMap(out _, out _);
+            float[] movingDepth = SkinnedFixturePreview.ReadShadowMap(scene);
             byte[] windFaded = Capture(faded);
-            float[] fadedDepth = scene.DebugReadShadowMap(out _, out _);
+            float[] fadedDepth = SkinnedFixturePreview.ReadShadowMap(scene);
             float pixelScale = ModelRenderer.FoliageUniforms.MetresPerPixel(
                 scene.CurrentFrameView.Projection, scene.CurrentFrameView.Height);
             Assert.Equal(pixelScale, scene.FoliageUniformsForTests[0].WindFade.Y);
@@ -103,7 +103,7 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
                 s.CameraOverride = camera;
                 s.Draw(mesh, Matrix4x4.Identity);
             });
-            AssertDepthMatches(scene.DebugReadShadowMap(out _, out _), fadedDepth);
+            AssertDepthMatches(SkinnedFixturePreview.ReadShadowMap(scene), fadedDepth);
             if (prepared) AssertPixelsMatch(calm, windFaded);
             else Assert.Equal(calm, windFaded);
             Assert.NotEqual(calm, moving);
@@ -126,12 +126,12 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
         Scene3D scene = fixture.Scene;
         using FoliageBatch batch = scene.CreateFoliageBatch([new(fixture.Shrub, Matrix4x4.Identity, .1f)]);
         fixture.Capture(_ => { });
-        float[] clear = scene.DebugReadShadowMap(out _, out _);
+        float[] clear = SkinnedFixturePreview.ReadShadowMap(scene);
         fixture.Capture(s => s.DrawFoliage(batch, Vector3.Zero, Wind));
         Assert.Equal(0, scene.FoliageShadowDrawCalls);
         Assert.Equal(0, scene.LastShadowPassDiagnostics.TotalDrawCalls);
         Assert.True(scene.ShadowPassSkippedLastFrame);
-        Assert.Equal(clear, scene.DebugReadShadowMap(out _, out _));
+        Assert.Equal(clear, SkinnedFixturePreview.ReadShadowMap(scene));
         Assert.All(clear, depth => Assert.Equal(1f, depth));
     }
 
@@ -168,15 +168,15 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
                 if (prepared) s.DrawPreparedFoliage(handle, -AnchorOffset, Wind, Anchor);
                 else s.DrawFoliage(batch!, Vector3.Zero, Wind);
             });
-            float[] depth = scene.DebugReadShadowMap(out _, out _);
+            float[] depth = SkinnedFixturePreview.ReadShadowMap(scene);
             MeshHandle reference = OracleMesh(card, transform, Wind, [], maps);
             try
             {
                 byte[] rigid = fixture.Capture(s => s.Draw(reference, Matrix4x4.Identity));
                 AssertPixelsMatch(rigid, cutout);
-                AssertDepthMatches(scene.DebugReadShadowMap(out _, out _), depth);
+                AssertDepthMatches(SkinnedFixturePreview.ReadShadowMap(scene), depth);
                 fixture.Capture(s => s.Draw(reference, Matrix4x4.Identity, Color.White, Material.None, false));
-                float[] clear = scene.DebugReadShadowMap(out _, out _);
+                float[] clear = SkinnedFixturePreview.ReadShadowMap(scene);
                 Assert.True(depth.Count(d => d < 1f) > 0);
                 Assert.All(clear, d => Assert.Equal(1f, d));
             }
@@ -206,7 +206,7 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
             s.Camera.Frame(new Vector3(0f, 0f, 5f), new Vector3(4f, 1f, 4f));
         }
         byte[] reference = fixture.Capture(Camera);
-        float[] clear = scene.DebugReadShadowMap(out _, out _);
+        float[] clear = SkinnedFixturePreview.ReadShadowMap(scene);
         using FoliageBatch batch = scene.CreateFoliageBatch(
             [new(fixture.Shrub, Matrix4x4.CreateScale(2f, 3f, 2f)
                 * Matrix4x4.CreateTranslation(0f, 0f, -4f), .1f, new(0f, 0f, 0f, 0f), true)]);
@@ -221,11 +221,11 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
         Assert.True(scene.FoliageShadowDrawCalls > 0);
         Assert.True(GroundLum(shadow, new Vector3(0f, .1f, 5f))
             < GroundLum(reference, new Vector3(0f, .1f, 5f)) * .85f);
-        Assert.NotEqual(clear, scene.DebugReadShadowMap(out _, out _));
+        Assert.NotEqual(clear, SkinnedFixturePreview.ReadShadowMap(scene));
         batch.Dispose();
         byte[] removed = fixture.Capture(Camera);
         Assert.Equal(reference, removed);
-        Assert.Equal(clear, scene.DebugReadShadowMap(out _, out _));
+        Assert.Equal(clear, SkinnedFixturePreview.ReadShadowMap(scene));
         Assert.False(scene.ShadowPassSkippedLastFrame);
         fixture.Capture(Camera);
         Assert.True(scene.ShadowPassSkippedLastFrame);
@@ -251,7 +251,7 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
         {
             byte[] lit = fixture.Capture(_ => { });
             byte[] global = fixture.Capture(s => s.DrawGroundCover(cover, meshes, Vector3.Zero, options));
-            float[] depth = scene.DebugReadShadowMap(out _, out _);
+            float[] depth = SkinnedFixturePreview.ReadShadowMap(scene);
             Assert.Equal(96, scene.LastFoliageStats.InstanceUploadBytes);
             Assert.True(scene.FoliageShadowDrawCalls > 0);
             Assert.True(GroundLum(global, new Vector3(0f, .1f, 2.4f))
@@ -260,7 +260,7 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
             options.ModelCastsShadows = new Dictionary<string, bool> { ["shrub"] = true };
             byte[] perModel = fixture.Capture(s => s.DrawGroundCover(cover, meshes, Vector3.Zero, options));
             Assert.Equal(global, perModel);
-            Assert.Equal(depth, scene.DebugReadShadowMap(out _, out _));
+            Assert.Equal(depth, SkinnedFixturePreview.ReadShadowMap(scene));
         }
         finally { scene.ReleaseGroundCover(cover); }
     }
@@ -284,8 +284,8 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
             Assert.Equal(0, rest.RigidDrawCalls);
             Assert.True(rest.PointFaceDrawCalls > 0);
             Assert.Equal(rest.PointFaceDrawCalls, scene.FoliagePointShadowDrawCalls);
-            float[] restAtlas = scene.DebugReadPointShadowAtlas(out _, out _);
-            float[] restCascade = scene.DebugReadShadowMap(out _, out _);
+            float[] restAtlas = SkinnedFixturePreview.ReadPointShadowAtlas(scene);
+            float[] restCascade = SkinnedFixturePreview.ReadShadowMap(scene);
             Assert.Contains(restAtlas, distance => distance < 1f);
 
             // A shiver-only change moves the cascade caster and leaves the cached point map alone.
@@ -293,24 +293,24 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
             Assert.Equal(0, scene.LastShadowPassDiagnostics.PointStaticRebuilds);
             Assert.Equal(0, scene.FoliagePointShadowDrawCalls);
             Assert.True(scene.FoliageShadowDrawCalls > 0);
-            Assert.Equal(restAtlas, scene.DebugReadPointShadowAtlas(out _, out _));
-            Assert.NotEqual(restCascade, scene.DebugReadShadowMap(out _, out _));
+            Assert.Equal(restAtlas, SkinnedFixturePreview.ReadPointShadowAtlas(scene));
+            Assert.NotEqual(restCascade, SkinnedFixturePreview.ReadShadowMap(scene));
 
             // The proxy is exactly the rigid caster at the authored transform.
             fixture.Capture(s => { s.Draw(fixture.Shrub, Matrix4x4.Identity); Lamp(s); });
             Assert.Equal(1, scene.LastShadowPassDiagnostics.PointStaticRebuilds);
             Assert.Equal(0, scene.FoliagePointShadowDrawCalls);
-            AssertDepthMatches(scene.DebugReadPointShadowAtlas(out _, out _), restAtlas);
+            AssertDepthMatches(SkinnedFixturePreview.ReadPointShadowAtlas(scene), restAtlas);
 
             fixture.Capture(s => { s.DrawFoliage(batch, Vector3.Zero, Wind, Actors); Lamp(s); });
             Assert.Equal(1, scene.LastShadowPassDiagnostics.PointStaticRebuilds);
-            Assert.Equal(restAtlas, scene.DebugReadPointShadowAtlas(out _, out _));
+            Assert.Equal(restAtlas, SkinnedFixturePreview.ReadPointShadowAtlas(scene));
 
             // Removing the proxy invalidates the static row once and clears it.
             batch.Dispose();
             fixture.Capture(Lamp);
             Assert.Equal(1, scene.LastShadowPassDiagnostics.PointStaticRebuilds);
-            Assert.All(scene.DebugReadPointShadowAtlas(out _, out _), distance => Assert.Equal(1f, distance));
+            Assert.All(SkinnedFixturePreview.ReadPointShadowAtlas(scene), distance => Assert.Equal(1f, distance));
             fixture.Capture(Lamp);
             Assert.Equal(0, scene.LastShadowPassDiagnostics.PointStaticRebuilds);
             Assert.Equal(0, scene.FoliagePointShadowStreamCount);
@@ -349,12 +349,12 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
             DrawPrepared(normal);
             Assert.Equal(origin, scene.CurrentFrameView.RenderOrigin);
             Assert.True(scene.FoliagePointShadowDrawCalls > 0);
-            float[] prepared = scene.DebugReadPointShadowAtlas(out _, out _);
+            float[] prepared = SkinnedFixturePreview.ReadPointShadowAtlas(scene);
             Assert.Contains(prepared, distance => distance < 1f);
 
             DrawPrepared(guarded);
             Assert.True(scene.FoliagePointShadowDrawCalls > 0);
-            var clipped = scene.DebugReadPointShadowAtlas(out _, out _);
+            var clipped = SkinnedFixturePreview.ReadPointShadowAtlas(scene);
             Assert.Equal(prepared.Length, clipped.Length);
             Assert.Contains(clipped, distance => distance < 1f);
             Assert.Contains(prepared.Zip(clipped), depth => depth.Second > depth.First);
@@ -364,7 +364,7 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
                 s.Draw(pointScene.Shrub, Matrix4x4.Identity);
                 s.AddLight(light, Color.White, 6f, 1f, normal);
             }, origin);
-            AssertDepthMatches(scene.DebugReadPointShadowAtlas(out _, out _), prepared);
+            AssertDepthMatches(SkinnedFixturePreview.ReadPointShadowAtlas(scene), prepared);
         }
         finally
         {
@@ -383,12 +383,12 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
             Solid with { DrawRadius = 10f, FadeBandWidth = 4f }));
         fixture.Capture(_ => { });
         byte[] aged = fixture.Capture(s => s.DrawFoliage(agedBatch, Vector3.Zero, Wind));
-        float[] agedDepth = fixture.Scene.DebugReadShadowMap(out _, out _);
+        float[] agedDepth = SkinnedFixturePreview.ReadShadowMap(fixture.Scene);
         using var fresh = new FoliageShadowGpuScene();
         using FoliageBatch freshBatch = fresh.Scene.CreateFoliageBatch(
             [new(fresh.Shrub, Matrix4x4.Identity, .1f, Shrub, true)]);
         Assert.Equal(fresh.Capture(s => s.DrawFoliage(freshBatch, Vector3.Zero, Wind)), aged);
-        Assert.Equal(fresh.Scene.DebugReadShadowMap(out _, out _), agedDepth);
+        Assert.Equal(SkinnedFixturePreview.ReadShadowMap(fresh.Scene), agedDepth);
     }
 
     MeshHandle OracleMesh(GltfMesh mesh, Matrix4x4 transform, FoliageRenderSettings settings,

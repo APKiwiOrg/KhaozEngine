@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 
 namespace KhaozEngine.TileWorld;
 
@@ -34,9 +33,24 @@ public sealed partial class TileWorldDocument
 
     readonly Dictionary<RegionCoord, TileRegion> _regions = new();
     readonly Dictionary<long, TileRegion> _objectIndex = new();
-    private TileNativeMirror? _nativeMirror;
-    internal TileNativeMirror NativeMirror => LazyInitializer.EnsureInitialized(ref _nativeMirror, static () => new());
+    /// <summary>Null while nothing owns a native copy of this document.</summary>
+    internal TileNativeMirror? NativeMirror { get; private set; }
     internal TileResidencyJournal? TileTracking { get; private set; }
+
+    /// <summary>Hands the document's only native copy to the caller, who disposes it.</summary>
+    internal TileNativeMirror StartNativeMirror()
+    {
+        if (NativeMirror is not null) throw new InvalidOperationException("The native copy of this document already has an owner.");
+        return NativeMirror = new(this);
+    }
+
+    /// <summary>Called by an owner that ends. It leaves a later owner and its tracking alone.</summary>
+    internal void EndNativeMirror(TileNativeMirror mirror)
+    {
+        if (NativeMirror != mirror) return;
+        NativeMirror = null;
+        TileTracking = null;
+    }
 
     internal TileResidencyJournal StartTileTracking() => TileTracking ??= new(this);
     internal TileResidencyJournal StartTileTracking(TileLiveIndex initial) => TileTracking ??= new(this, initial);

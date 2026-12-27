@@ -6,6 +6,8 @@ namespace khaoz::render {
 
 struct skinned_mesh_view;
 
+void count_skin_draw(khaoz_render_record_results& result, const skinned_mesh_view& mesh) noexcept;
+
 // Draws the kept skins of one skinning arm over the opaque targets, after the blob decals so a caster hides its blob.
 class skin_pass : public recording_pass {
   public:

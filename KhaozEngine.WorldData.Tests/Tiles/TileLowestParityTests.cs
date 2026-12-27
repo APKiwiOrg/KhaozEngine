@@ -26,7 +26,7 @@ public sealed unsafe class TileLowestParityTests
     public void FullDomainIncludesTheUnsuppliedBase()
     {
         var document = new TileWorldDocument { PlaneCount = 2 };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         Raise(document, default, 500);
 
         using var read = Read(document, null);
@@ -51,7 +51,7 @@ public sealed unsafe class TileLowestParityTests
         {
             bool limits = world % 2 != 0;
             var document = new TileWorldDocument { PlaneCount = 2 };
-            using var mirror = document.NativeMirror;
+            using var mirror = document.StartNativeMirror();
             for (int left = random.Next(1, 7); left > 0; left--) Load(new(Region(), Region()));
             // The origin of this one wraps onto that of another region.
             document.GetOrCreateRegion(limits ? new(last + 1, last) : new(1 << 26, 0)).Planes[0].Heights = [-900];
@@ -75,7 +75,7 @@ public sealed unsafe class TileLowestParityTests
                 // Only a range that reaches past the end of a short layer fails.
                 var heights = new short[random.Next(8) == 0 ? random.Next(TileRegion.TileCount) : TileRegion.TileCount];
                 for (int i = 0; i < heights.Length; i++) heights[i] = (short)(random.Next(900) + 50);
-                document.GetOrCreateRegion(key).Planes[0].Heights = heights;
+                document.GetOrCreateRegion(key).Planes[0].Heights = new(heights);
             }
 
             int Region() => limits ? random.Next(2) == 0 ? last : first : random.Next(-1, 2);
@@ -163,5 +163,5 @@ public sealed unsafe class TileLowestParityTests
     }
 
     private static void Raise(TileWorldDocument document, RegionCoord key, short cm) =>
-        Array.Fill(document.GetOrCreateRegion(key).Planes[0].Heights = new short[TileRegion.TileCount], cm);
+        (document.GetOrCreateRegion(key).Planes[0].Heights = new(TileRegion.TileCount)).Fill(cm);
 }

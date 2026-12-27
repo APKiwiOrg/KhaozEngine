@@ -123,7 +123,7 @@ public sealed class InteriorCutShadowGpuTests(InteriorCutShadowGpuTests.Stage st
             };
             // The first request schedules allocation for the next frame boundary.
             Fixture.Frame(describe);
-            return Fixture.Frame(describe);
+            return SkinnedFixturePreview.Observe(Fixture.Device, scene, W, H, () => Fixture.Frame(describe));
         }
 
         internal float PcfFootprint(bool point)
@@ -131,7 +131,7 @@ public sealed class InteriorCutShadowGpuTests(InteriorCutShadowGpuTests.Stage st
             // 1.5 texels includes the outer PCF tap and the stored texel's half-width.
             if (point) return 18f / Fixture.Scene.Post.Quality.Shadows.PointShadows.ResolvedFaceResolution;
             float widest = 0;
-            foreach (Matrix4x4 matrix in Fixture.Scene.CascadeFitRelativeForTests)
+            foreach (Matrix4x4 matrix in SkinnedFixturePreview.ReadCascadeFit(Fixture.Scene))
             {
                 float clipPerMetre = MathF.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12);
                 widest = MathF.Max(widest, 3f / (clipPerMetre * Fixture.Scene.Post.Quality.Shadows.ShadowMapResolution));

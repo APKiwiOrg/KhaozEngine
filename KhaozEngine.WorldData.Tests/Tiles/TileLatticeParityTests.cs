@@ -23,7 +23,7 @@ public sealed unsafe class TileLatticeParityTests
         RegionCoord owner = new(2, 1), last = RegionCoord.Of(int.MaxValue, 70);
         TileCoord seam = new(128, 70, 0), least = new(int.MinValue, 70, 0);
         var document = new TileWorldDocument();
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         document.GetOrCreateRegion(owner);
         Fill(document, new(1, 1), 500);
         Fill(document, last, 700);
@@ -55,11 +55,11 @@ public sealed unsafe class TileLatticeParityTests
     public void HeightsFollowTheLiveReadPastTheLattice()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         Fill(document, default, 40);
         Fill(document, RegionCoord.Of(int.MaxValue, 0), 700);
         Fill(document, RegionCoord.Of(int.MinValue, 0), 900);
-        short[] heights = document.GetRegion(default)!.Planes[0].Heights!;
+        var heights = document.GetRegion(default)!.Planes[0].Heights!;
         for (int i = 0; i < heights.Length; i++) heights[i] = (short)(i * 37 % 991 - 400);
 
         using var read = Read(document, null);
@@ -216,7 +216,7 @@ public sealed unsafe class TileLatticeParityTests
     private static RegionCoord Key(khaoz_tiles_region_coord key) => new(key.rx, key.rz);
 
     private static void Fill(TileWorldDocument document, RegionCoord key, short cm) =>
-        Array.Fill(document.GetOrCreateRegion(key).Planes[0].Heights = new short[TileRegion.TileCount], cm);
+        (document.GetOrCreateRegion(key).Planes[0].Heights = new(TileRegion.TileCount)).Fill(cm);
 
     private static void Apply(TileWorldDocument document, LatticeOracle.World world)
     {
@@ -230,8 +230,8 @@ public sealed unsafe class TileLatticeParityTests
             Assert.Equal(region.Planes.Length, planes.Length);
             for (int i = 0; i < planes.Length; i++)
             {
-                planes[i].Heights = region.Planes[i].Heights;
-                planes[i].OverlayShape = region.Planes[i].ShapeLength < 0 ? null : new byte[region.Planes[i].ShapeLength];
+                planes[i].Heights = region.Planes[i].Heights is { } heights ? new(heights) : null;
+                planes[i].OverlayShape = region.Planes[i].ShapeLength < 0 ? null : new(region.Planes[i].ShapeLength);
             }
         }
         foreach (var key in world.Unloaded) document.UnloadedRegionHashes.Add(Key(key), "AbC");

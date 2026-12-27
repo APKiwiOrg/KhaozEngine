@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using Xunit;
 using Xunit.Abstractions;
@@ -178,7 +179,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(GpuStagingMapRefusal.StagingUsageRequired, nonStaging.Reason);
             Assert.Equal(Filled(4), four);
 
-            if (device is CppGpuDevice)
+            if (device is CppGpuDevice or CppMetalDevice)
             {
                 var released = Assert.Throws<GpuResourceOwnershipDisposedException>(
                     () => device.TryReadBuffer(disposed, completion, 0, four));

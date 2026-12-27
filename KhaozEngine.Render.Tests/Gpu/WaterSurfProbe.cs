@@ -73,7 +73,7 @@ namespace KhaozEngine.Tests.Gpu
             };
 
             MeshHandle tile = default;
-            return Render3DSnapshot.Capture(W, H,
+            return SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     tile = scene.LoadMesh(MeshPrimitives.Tile(BeachTileSize, 1f));

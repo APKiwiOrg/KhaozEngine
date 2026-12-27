@@ -221,6 +221,8 @@ keys. Discovery payloads must have reservations, and extra reservations must hav
 known-empty coverage. Later reservations must exactly match the coordinator's requested keys. Reads must
 return the requested key, present payloads must match their semantic digests, and surface lookups must
 return the requested declared surface. Violations refuse instead of publishing incoherent facts.
+Engine-owned sessions reconcile their append-only reservations by count and the newly requested key
+after the initial snapshot. Custom producers retain full snapshot validation.
 
 Acquired fact admission uses `SchemaValueRequired` for missing surface metadata, frame, patch, key
 identity or empty range, and `SchemaEnumUnsupported` for undefined role, presence or patch status.
@@ -270,6 +272,13 @@ each `1 + 4 * 256 * MaxPageReads`. `PagesRead` counts successful new directory/i
 on the session and as a delta on each operation. A cached traversal can exhaust its allowance with zero
 decodes. Record reads and expansion depth also obey the scope's limits. Capacity or exact-overflow refusal
 publishes no acquired content and disposes the session.
+
+The bound preflight visits only the footprint cells that can touch the request, so a footprint elsewhere on the map costs
+no walk over its cells. An effective acquisition charges one metadata check for each visited cell and one for each posed
+support floor against a budget of its own with the same allowance. A lower count lets an acquisition go on to the
+answer that a larger allowance gives, which can be a later refusal. A footprint on a posed surface is visited cell by
+cell. So is a footprint whose slot may reach past exact values, because such a cell refuses the acquisition wherever it
+lies.
 
 Effective prefab composition opens one native session per pose group beside its generated part and admits
 page visits, metadata inspections and rectangle additions of every part against one common ceiling. Producers
@@ -339,6 +348,19 @@ retention, which is owned by the optional rendering package's selected input lea
 Scoped water compilation results are disposable owners. Dispose a `MapScopedWaterResult` after its last
 consumer. Native render batches retain their selected canonical cells independently, sharing each cell's
 allocation receipt with the compiler result until the last owner releases it.
+During one compile, neighboring cells can reuse complete native patch queries against the same captured
+scene. A tiled query keeps a stamp of every payload file it read, which is its existence, length and last
+write time. A later cell repeats the acquisition when a stamp differs, so a file that is gone or changed gets
+the same answer as in a fresh read. The stamp does not show a file damaged in place with the same length and
+time, or a read permission lost between two cells. The shared query then keeps the content it verified at the
+first read. Any later read of that file can still refuse. Each canonical cell acquires its own effective
+surface view and records its own witness.
+Cells can share a resolved product when the owners, native queries, declarations and query limits
+match. The product also checks any tiled payloads read during resolution before reuse.
+A shared query or product adds nothing to `MaxPatchScopes`, `MaxPreparedFaces` or the `MaxSourceUtf8Bytes` of a
+foliage context profile. The preparation allowance can reclaim what is shared, and later cells then acquire and
+count again. A compile that stays within these limits goes on to completion or to a later refusal, which can name
+another limit.
 
 ## Frame-local compiled geometry
 
@@ -672,6 +694,8 @@ ties closed. Each body reports its deepest bed, bounds, status, `MapWaterWork` a
 medium and the patches it read. `MapWaterCompileLimits` bounds pieces, vertices, footprint cells, bound faces, pair
 checks and triangles. `MaxBoundCells` caps the cumulative bound-lattice slot and cell candidates before reads and
 sweeps, including absent, empty, skipped and face-free candidates. Negative limits throw at compile entry.
+A single full-slot footprint in a frame and bounds group supplies one rectangle directly and still counts every cell.
+A slot that starts at the lowest `Int64` row takes the row merge, which keeps that row as a rectangle of its own.
 Incomplete geometry remains explicit, and a capacity refusal keeps its counted work and no regions.
 Under a scene admission, water compilation releases each body's workspace and each consumed bound context
 before advancing. Only the escaping compiled body inventory remains charged. Effective water validation
@@ -989,10 +1013,16 @@ keeps Auto roofs visible. Always modes enumerate the inventory. Roof preparation
 failed byte or face reservation in `Capacity`, including the active plan window and its declared allowance. `MapRoofEvaluationBuffer.Prepare(scene)` returns a
 typed result. Its admitted `Buffer.Evaluate(observer, mode)` reuses exact membership scratch and a live `Roofs` list.
 Preparation selects the union of cells touched by footprint bounds, flagged indoor spans and portal sources.
+Two axis-aligned cell rectangles use exact edge comparisons, including shared edges and corners.
+Turned or degenerate cells use the exact polygon test.
 Within a buffer, selected cells are compiled once from the union mask, with bound associations only for that coverage.
 Cells required by indoor spans or portals keep eager exact geometry even outside every footprint. Cold validation still checks
 unrelated acquired cells. Planner, validation and compiler workspace have separate lifetimes under the same byte
 allowance. `Counts` exposes only numerical construction and capacity evidence, including on header or later refusal.
+Roof discovery holds 1 KiB of workspace when neither the footprint lattice nor its bound surface is posed, and 32 KiB
+otherwise. Native foliage hashes a room boundary once per chunk while its room cache fits. Both count against
+`MaxPreparedBytes` and an open preparation window such as `MaxPlanBytes`. A preparation whose workspace fits goes on to
+completion or to a later refusal, which can name another limit.
 Exact polygons, triangles, face keys and cells live in frozen column pages. Sixteen-byte coefficient tokens cover the
 entire signed Int64 range inline. Larger canonical unsigned magnitudes use ledger-owned pages, with the same
 1,925-bit ceiling and construction-time normalization. Queries retain exact boundary ownership, acquired-cell first-match
@@ -1453,6 +1483,20 @@ Support scopes use the same derived read reach as complete generation. Actual ro
 advertised absent zero chunks, while unavailable or stale inputs refuse atomically. Off-raster chunks bind raster
 facts alone. Context ceilings apply to selected input bytes and descriptors beside unchanged scene and point-query
 limits. A window context retains its admitted inputs and never reconstructs a partial document for a complete builder.
+
+Prepared foliage clearance shares each cardinal cell centre's eligibility across candidates within a chunk and its
+rim, including refusals. Concurrent evaluations use the same prepared outcomes and still test doors at the exact point.
+Candidate support, bounds, portal source and indoor faces share one compiled context per chunk. A point without
+support inside the bound space's membership column reports `MissingSupport`. Outside the column it produces no sample.
+Surface occupancy and simple space bindings reuse the first successful selection over a proven unit support cell.
+The proof requires full physical coverage, a constant set of applicable bounds and no other support intersection.
+Cells touching a room and scopes with openings, portals, links or indoor spans use point selection. Space bindings
+with seams, other uncertain cells, clearance mask targets and capacity-demand observations also use point selection.
+Heights, normals, paint and density still evaluate at each candidate. Native preparation charges the optional cell
+cache to chunk workspace and drops it when a required allocation needs that workspace or the chunk finishes.
+Prepared point membership reuses the scope's record lists and compiles room polygons only when a query reaches them.
+It materializes point fragment digests on demand. Native foliage charges its room cache to chunk workspace before
+retaining it and releases the cache when a required allocation needs the allowance or the chunk finishes.
 
 Only `MapFoliageStatus.Complete` publishes usable samples. MissingSupport, Unavailable, PartialResidency, Ambiguous,
 CapacityExceeded, NotRepresentable and Invalid refuse without truncation, a substituted floor or budget inflation.

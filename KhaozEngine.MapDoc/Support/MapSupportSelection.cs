@@ -60,6 +60,7 @@ internal static class MapSupportSelection
     {
         ArgumentNullException.ThrowIfNull(prepared);
         ArgumentNullException.ThrowIfNull(request);
+        if (Foliage.MapFoliageEvaluationWork.Current is { } observed) observed.Selections++;
         MapScopedSurfaces view = prepared.View;
         MapSpaceMembership spaces = prepared.Membership;
         MapFramePoint point = request.Point;

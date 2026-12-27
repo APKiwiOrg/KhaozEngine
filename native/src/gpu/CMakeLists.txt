@@ -383,6 +383,7 @@ if(BUILD_TESTING)
     if(APPLE)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_metal_buffer_queue.cpp)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_metal_completion.cpp
+            ../../tests/test_gpu_metal_queue_refusal.cpp
             ../../tests/test_gpu_metal_readback.cpp
             ../../tests/test_gpu_metal_graphics.cpp ../../tests/test_gpu_metal_transfers.cpp
             ../../tests/test_gpu_metal_compute.cpp ../../tests/test_gpu_metal_uniform_writes.cpp
@@ -400,7 +401,7 @@ if(BUILD_TESTING)
             MetalLossWhileRecordingLeavesNothingToCatch MetalLossEndsAMapThatWaitsForTheGpu
             MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren MetalWrappedUniformReplaysDeferredWritesAfterUnmap
             MetalWrappedUniformWaitsForAnEarlierCompletionReceipt MetalMslProgramDistinguishesSourceEntryAndStage
-            MetalCountersCountOnlyTheWaitsThatBlock
+            MetalCountersCountOnlyTheWaitsThatBlock MetalQueueRefusalNamesItsDevice
             MetalUniformWriteDuringASubmitReachesEveryFrameSegment MetalRepeatedBindsAndInstancesRecordNoExtraCommands
             MetalUniformWriteReachesAnUnsubmittedListOnABusySegment MetalDrawsUseTheStateBoundSinceThePreviousDraw
             MetalUniformWritesAheadOfTheirDrawsKeepOnePass MetalUniformWriteBehindAUseStaysBehindIt
@@ -440,6 +441,7 @@ if(BUILD_TESTING)
             set_tests_properties("gpu.Metal.${case}" PROPERTIES TIMEOUT 60)
         endforeach()
         foreach(case DeviceDescriptionReportsMetalBackend MetalBufferBlitReadsBackInSubmitOrder MetalRecordingAndFenceRefusals
+            MetalMemoryReportHasNoAllocationCount
             MetalStagingLeaseAndReadAdmission MetalDrainAndLateChildRelease MetalUniformCopiesUseCapturedSegments
             MetalQueueCapacityRefusesAnotherUnsubmittedBuffer MetalUniformUpdatesAndCopiesFollowListOrder
             MetalDeviceOpensHeadlesslyWithOnlyImplementedCapabilities MetalLegacyRoutesRefuseUnsupportedOperations
@@ -458,7 +460,7 @@ if(BUILD_TESTING)
         ResolveRejectsSingleSampleSourceForBothStoreActions MultisampleColorAndDepthResolvePreservesTheSource
         MultisampledTextureArraysAreRefusedAtAdmission PreservingResolveSurvivesAPartialDraw
         FramebufferClearsFlushBeforeCopyAndEnd FullscreenDrawRespectsScissorAndMidpassClear
-        DrawSelectsDifferentDynamicUniformWindows DrawRefusesInvalidDynamicOffsets
+        DrawSelectsDifferentDynamicUniformWindows DrawRefusesInvalidDynamicOffsets DrawIgnoresTheBoundSetInAnEmptyLayout
         OrdinarySetBindSuppliesZeroForEveryDynamicUniform IndexedGeometryReadsBothIndexWidths GeometryDepthTestKeepsNearDrawInEitherOrder
         GeometryAdmissionChecksComponentAlignment VertexBufferBindRequiresComponentAlignment
         VertexArrayLengthUsesTheDefaultSpecializationExpression VertexArrayReportsAnUnsupportedSpecializationOperation
@@ -494,7 +496,7 @@ if(BUILD_TESTING)
         add_gpu_case(gpu.Wait.TeardownWaitsForRejectedUploadCleanup Wait TeardownWaitsForRejectedUploadCleanup khaoz_native_tests)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp ../../tests/test_gpu_wait_admission.cpp ../../tests/test_gpu_counters.cpp
             ../../tests/test_gpu_submission_rejection.cpp ../../tests/test_gpu_setup_retention.cpp ../../tests/test_gpu_staging_lifetime.cpp
-            ../../tests/test_gpu_wait_dispatch.cpp)
+            ../../tests/test_gpu_wait_dispatch.cpp ../../tests/test_gpu_gapped_compute.cpp)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
         add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
         set(gpu_exports "${PROJECT_SOURCE_DIR}/exports/gpu.txt")
@@ -546,7 +548,7 @@ if(BUILD_TESTING)
             PreciseShaderProgramRequiresFloatControls DescriptorFreeFailureReachesDeviceDiagnostics
             GeneratedMipChainIsSampledByTheNextSubmission MipGenerationBreaksRenderingAndOrdersAdjacentBlits
             RevokedMipTextureRetiresWithItsRecording ComputeRecordingLeavesDeviceAvailable
-            ComputePipelineChecksCombinedStorageImageLimits
+            ComputePipelineChecksCombinedStorageImageLimits DispatchIgnoresTheBoundSetInAnEmptyLayout
             DisposedTextureSurvivesUnsubmittedSetupAndRetiresAfterCompletion
             DisposedTextureWithUnsubmittedSetupRetiresOnTeardown
             DisposedBufferSurvivesItsDeviceUpdateAndRetiresAfterCompletion)

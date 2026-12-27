@@ -117,7 +117,9 @@ namespace KhaozEngine.Render3D
             Vector2 jitter = jittered ? TemporalJitter.Offset(_frameIndex, phaseCount) : Vector2.Zero;
             _currentFrameView = new FrameView(view, cam.Projection, viewProjection, FrameAbsoluteViewProjection(),
                 _frameOrigin, internalWidth, internalHeight, _frameIndex, jitter);
+            if (WritesPacket) LatchPacketAnswers(cam);
             RefreshInteriorRelevance();
+            _viewInteriorCut = InteriorCut;
             CaptureManagedFrameDigest(displayWidth, displayHeight);
             if (_nativeRenderer is null) PrepareInteriorCut();
             // History moves on a frame's first render only. A second render inside the same frame (an offscreen

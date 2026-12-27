@@ -27,7 +27,7 @@ namespace KhaozEngine.Tests.Terrain
             material.Sampler = new TerrainSamplerConfig(GpuSamplerFilter.MinLinearMagLinearMipLinear, maximumAnisotropy: 1, mipLodBias: 4);
 
             MeshHandle h = default;
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     var mat = scene.LoadTerrainMaterial(material);

@@ -15,7 +15,13 @@ using product_key = block_key;
 
 uint64_t product_generation(std::span<const block_key> inputs, const version& snapshot);
 
+/// A generation from the caller. Within a key, a type and a lineage it changes whenever the product does.
+struct given_generation {
+    uint64_t value;
+};
+
 struct product_stamp {
+    // Null for a given generation.
     std::shared_ptr<const std::vector<block_key>> inputs;
     uint64_t generation;
     std::optional<uint32_t> topology;
@@ -68,6 +74,23 @@ class product_cache {
         return alias<P>(std::move(product));
     }
 
+    // Matches the generation alone, and only among products that were built with one.
+    template <class P, class Builder>
+    std::shared_ptr<const P> get_or_build(product_key key, given_generation generation, const version& snapshot,
+                                          Builder&& builder, const std::atomic<bool>* retired = nullptr) {
+        const product_request request{
+            {key, std::type_index(typeid(P))}, std::nullopt, snapshot, generation.value, {}, retired};
+        auto product = find(request);
+        if (!product) {
+            std::shared_ptr<const P> value =
+                std::invoke(std::forward<Builder>(builder), snapshot, uint64_t{request.generation});
+            if (!value)
+                return {};
+            product = remember(request, nullptr, std::move(value));
+        }
+        return alias<P>(std::move(product));
+    }
+
     bool bind_lineage(const version& snapshot);
 
     // The caller can release the detached values after unlocking its own cache.
@@ -84,7 +107,7 @@ class product_cache {
 
     struct product_request {
         typed_key key;
-        std::span<const block_key> inputs;
+        std::optional<std::span<const block_key>> inputs;
         const version& snapshot;
         uint64_t generation;
         std::optional<uint32_t> topology;

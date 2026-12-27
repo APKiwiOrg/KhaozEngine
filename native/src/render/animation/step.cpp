@@ -240,11 +240,13 @@ void compute(const khaoz_animation_batch& batch, workspace& work, uint32_t index
                           {work.actions.data() + step.first_action, step.action_count}, step.dt);
     }
 
-    animator.next_locals.clear();
-    animator.next_world.clear();
-    animator.next_joints.clear();
-    if (step.outputs == 0)
+    // The next vectors keep their size from step to step, so a warm step fills nothing it is about to overwrite.
+    if (step.outputs == 0) {
+        animator.next_locals.clear();
+        animator.next_world.clear();
+        animator.next_joints.clear();
         return;
+    }
 
     const size_t nodes = skeleton.rest.size();
     const where locals_at{KHAOZ_ANIMATION_FIELD_LOCALS, KHAOZ_ANIMATION_NONE, KHAOZ_ANIMATION_NONE, index};
@@ -263,6 +265,9 @@ void compute(const khaoz_animation_batch& batch, workspace& work, uint32_t index
         animator.next_world.resize(nodes);
         animator.next_joints.resize(skeleton.joints.size());
         compose(skeleton, animator.next_locals, animator.fused, animator.next_world, animator.next_joints);
+    } else {
+        animator.next_world.clear();
+        animator.next_joints.clear();
     }
 }
 

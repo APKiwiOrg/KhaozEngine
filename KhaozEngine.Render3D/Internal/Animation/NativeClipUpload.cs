@@ -20,6 +20,7 @@ internal sealed unsafe class NativeClipUpload
     // What the upload was made from: the track entries and, three per track, their channel objects.
     JointTrack[]? _tracks;
     object?[] _channels = [];
+    bool[] _loadedOnly = [];
     khaoz_animation_track[] _rows = [];
     bool _built;
 
@@ -66,6 +67,7 @@ internal sealed unsafe class NativeClipUpload
         {
             _tracks = new JointTrack[count];
             _channels = new object?[count * 3];
+            _loadedOnly = new bool[count];
             _rows = new khaoz_animation_track[count];
         }
         if (_times is null || _times.Length != times) _times = new float[times];
@@ -82,6 +84,7 @@ internal sealed unsafe class NativeClipUpload
             _channels[3 * k] = translation;
             _channels[3 * k + 1] = rotation;
             _channels[3 * k + 2] = scale;
+            _loadedOnly[k] = (translation?.Loaded ?? true) && (rotation?.Loaded ?? true) && (scale?.Loaded ?? true);
 
             ref khaoz_animation_track row = ref _rows[k];
             row = default;
@@ -179,6 +182,9 @@ internal sealed unsafe class NativeClipUpload
                 || !ReferenceEquals(track.Rotation, _channels[3 * k + 1])
                 || !ReferenceEquals(track.Scale, _channels[3 * k + 2]))
                 return false;
+
+            // A channel's arrays are get-only, so the references above already decide a track the loader made.
+            if (_loadedOnly[k] && !VerifyLoadedTracks) continue;
 
             ref readonly khaoz_animation_track row = ref _rows[k];
             if (track.Translation is { } t

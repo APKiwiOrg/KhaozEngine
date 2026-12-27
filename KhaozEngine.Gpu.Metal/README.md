@@ -1498,7 +1498,7 @@ A staged buffer upload carries its payload in `PayloadBytes` and its device-leve
 `RecoveryOperation`. The ring-backed write path keeps its existing alignment freedom.
 
 Recording lifecycle and timestamp contract refusals use `GpuRecordingStateException` and the
-`GpuTimestampStateException`, `GpuTimestampArgumentException`, `GpuTimestampRangeException`, `GpuTimestampDisposedException` and
+`GpuTimestampStateException`, `GpuTimestampArgumentException`, `GpuTimestampRangeException` and
 `GpuTimestampUnsupportedException` types from `KhaozEngine.Gpu`. Their required reasons and identifiers
 are listed in the [portable refusal catalog](../KhaozEngine.Gpu/README.md#refusals).
 

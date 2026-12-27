@@ -32,6 +32,12 @@ public static class StartupFailureStrings
     /// <summary>Every other reason, a window that can't be created included. No arguments.</summary>
     public static readonly StringId General = new("startup.failure.general");
 
+    /// <summary>A Direct3D 11 request redirected to Vulkan and driver admission failed. No arguments.</summary>
+    public static readonly StringId Direct3D11Retired = new("startup.failure.direct3D11Retired");
+
+    /// <summary>A label preceding detected graphics card names. No arguments.</summary>
+    public static readonly StringId GraphicsCards = new("startup.failure.graphicsCards");
+
     /// <summary>Stands above the path of the crash file. No arguments, the path follows on a line of its own.</summary>
     public static readonly StringId CrashFile = new("startup.failure.crashFile");
 
@@ -63,6 +69,9 @@ public static class StartupFailureStrings
                 + "If you downloaded it as an archive, unpack all of it into an empty folder.",
             [General.Key] = "The game could not open its window or start its graphics. "
                 + "Restart the computer and install the newest updates for it and for the graphics card. Then start the game again.",
+            [Direct3D11Retired.Key] = "Direct3D 11 is no longer supported. This game needs Vulkan 1.3. "
+                + "Install the newest driver from the maker of your graphics card. A newer driver may add Vulkan 1.3.",
+            [GraphicsCards.Key] = "Detected graphics cards:",
             [CrashFile.Key] = "If that does not help, send this file to the makers of the game:",
         };
 

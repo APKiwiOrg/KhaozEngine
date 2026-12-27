@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Gpu.Internal;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -6,7 +7,7 @@ using System.Linq;
 namespace KhaozEngine.Gpu.Vulkan;
 
 /// <summary>A structured native backend creation refusal.</summary>
-public sealed class VulkanBackendCreationStateException : InvalidOperationException
+public sealed class VulkanBackendCreationStateException : InvalidOperationException, IGpuDriverStartupRefusal
 {
     readonly IReadOnlyList<string>? _candidateNames;
     readonly IReadOnlyList<string?>? _candidateRejections;
@@ -53,4 +54,20 @@ public sealed class VulkanBackendCreationStateException : InvalidOperationExcept
         get => _candidateRejections;
         init => _candidateRejections = value is null ? null : ImmutableArray.Create(value.ToArray());
     }
+
+    /// <summary>The retired backend that led to this refusal, when a redirect was attempted.</summary>
+    public GpuBackendKind? RequestedBackend { get; private set; }
+
+    /// <summary>The driver refusal with context from a retired backend redirect, when available.</summary>
+    public override string Message => RequestedBackend is null ? base.Message
+        : Direct3D11RedirectMessage.Describe(CandidateNames, base.Message);
+
+    bool IGpuDriverStartupRefusal.CanReportRedirect => Reason is VulkanBackendCreationRefusal.PhysicalDevicesMissing or VulkanBackendCreationRefusal.DriverMissing
+            or VulkanBackendCreationRefusal.DriverTooOld or VulkanBackendCreationRefusal.EligibleDeviceMissing
+            or VulkanBackendCreationRefusal.WindowSwapchainExtensionMissing
+            or VulkanBackendCreationRefusal.WindowPresentQueueMissing
+            or VulkanBackendCreationRefusal.WindowSurfaceProfileUnsupported
+            or VulkanBackendCreationRefusal.WindowAdaptersRejected;
+
+    void IGpuDriverStartupRefusal.ReportRedirect(GpuBackendKind requestedBackend) => RequestedBackend = requestedBackend;
 }

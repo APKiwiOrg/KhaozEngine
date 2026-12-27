@@ -96,6 +96,11 @@ namespace KhaozEngine.Gpu
                             created = provider!.CreateForWindow(request.Device);
                     }
                 }
+                catch (Exception ex) when (IsDirect3D11Redirect(selection, ex))
+                {
+                    ReportDirect3D11Redirect(selection, ex);
+                    throw;
+                }
                 catch (Exception ex) when (canFallBack)
                 {
                     // Deliberately broad. The failure can be anything from a driver HRESULT wrapper to a
@@ -369,6 +374,11 @@ namespace KhaozEngine.Gpu
                     {
                         created = provider!.CreateHeadless();
                     }
+                }
+                catch (Exception ex) when (IsDirect3D11Redirect(selection, ex))
+                {
+                    ReportDirect3D11Redirect(selection, ex);
+                    throw;
                 }
                 catch (Exception ex) when (canFallBack)
                 {

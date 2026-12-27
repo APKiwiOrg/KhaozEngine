@@ -151,7 +151,7 @@ public sealed class RendererPerfProtocolTests
         Assert.False(restored.Publication.FinalUnitPublished);
         Assert.Equal(RendererPerfPublicationState.Failed, restored.Publication.State);
         Assert.Equal(ulong.MaxValue, restored.Pipelines[0].Executables[0].Statistics[0].Metric.Value!.UInt64);
-        Assert.Equal(GpuDiagnosticProvenance.IntermediateCode, restored.Pipelines[0].Executables[0].Statistics[0].Metric.Provenance);
+        Assert.Equal(GpuDiagnosticProvenance.VendorCompiler, restored.Pipelines[0].Executables[0].Statistics[0].Metric.Provenance);
         Assert.Null(restored.Pipelines[0].Executables[0].PhysicalRegisters.Value);
         Assert.Null(restored.Memory.Native[0].ResidentBytes.Value);
         // A report from before the count existed has to read as missing.
@@ -643,7 +643,7 @@ public sealed class RendererPerfProtocolTests
         var unavailable = new GpuDiagnosticMetric(null, "bytes", "backend query", GpuDiagnosticStatus.Unsupported, "not exposed", GpuDiagnosticProvenance.Unknown);
         var raw = new GpuPipelineStatistic("TempRegisterCount", "SPIR-V temporary slots", new(
             new(GpuDiagnosticValueType.UInt64, UInt64: ulong.MaxValue), "slots", "Vulkan reflection",
-            GpuDiagnosticStatus.Available, null, GpuDiagnosticProvenance.IntermediateCode));
+            GpuDiagnosticStatus.Available, null, GpuDiagnosticProvenance.VendorCompiler));
         var executable = new GpuPipelineExecutableReport("main", "vertex", "vs_main", 1, 1, 1,
             [raw], unavailable, unavailable, unavailable, unavailable, unavailable);
         return new("khaozengine.renderer-perf-report/2", manifest,

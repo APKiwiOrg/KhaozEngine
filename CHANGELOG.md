@@ -25,15 +25,21 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     default, reported as `EnvironmentOverride`, with the same warning.
   - A Direct3D 11 kind named in code throws `GpuBackendRetiredException`. Its `RetirementVersion` is 25.0.0 for
     `Direct3D11Native` and stays 18.0.0 for `Direct3D11`.
-  - A PC without Vulkan 1.3 gets the Vulkan refusal in each of these three cases.
+  - A Windows PC without usable Vulkan gets the Vulkan refusal when a stored preference or environment
+    override asked for Direct3D 11. The error and log explain the retirement and the driver requirement.
   - Removed: the package `KhaozEngine.Gpu.D3D11`, which `KhaozEngine.Game2D` and `KhaozEngine.Gpu.TestKit` no longer
-    bring, with `KhaozEngineD3D11`, `ID3D11InvocationDiagnostics`, the `D3D11*` exception and reason types and the
+    bring, with `KhaozEngineD3D11`, `ID3D11InvocationDiagnostics`, `D3D11InvocationBlock`, `D3D11InvocationReport`,
+    the `D3D11*` exception and reason types and the
     Vortice packages. Drop the reference and the `Register()` call. A `catch` that named one of the exceptions
     catches its base type.
   - Removed: `GpuD3D11DeviceFlags`, `GpuThreadingCaps`, `GpuThreadingDiagnostics`, `GpuDeviceContext.ThreadingCaps`,
     `AppWindow.ThreadingCaps`, `DriverCommandLists`, `DriverConcurrentCreates` and `HasThreadingCaps` of
     `TelemetrySessionInfo`, the `threading` key of a telemetry session header and the threading parameter of
     `GpuTelemetry.WithGpu`. `GpuProviderDevice` holds the device alone.
+  - Removed `GpuTimestampDisposedException`, `GpuResourceOwnershipArgumentException.RegisterLetter`,
+    `ShaderValidationException.Profile`, `Semantic`, `FirstMissingIndex` and its writable `HResult`,
+    and `GpuDiagnosticProvenance.IntermediateCode` and `RuntimeCounter`. See the
+    [migration guide](docs/USING-KHAOZENGINE.md#a-game-that-offered-direct3d-11) for replacements.
   - Removed `ShaderValidationRefusal` reasons: `D3D11FxcOutputEmpty`, `D3D11FxcRejected`, `D3D11UserSemanticHole`,
     `D3D11VertexModuleEmpty`, `D3D11VertexReflectionFailed` and `D3D11RegisterMismatch`. Their numbers stay unused.
   - `KE_D3D11_*` variables have no effect. The closest are `KE_VULKAN_DEVICE`, `KE_VULKAN_VALIDATION` and

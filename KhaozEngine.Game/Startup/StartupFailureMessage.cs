@@ -64,7 +64,13 @@ internal static class StartupFailureMessage
 
     internal static string Compose(Exception failure, string? crashFile, bool linux)
     {
-        string text = Resolve(TextFor(StartupFailureCauses.Of(failure), linux));
+        string text;
+        if (!linux && StartupFailureCauses.TryGetDirect3D11Redirect(failure, out var names))
+        {
+            text = Resolve(StartupFailureStrings.Direct3D11Retired);
+            if (names is { Count: > 0 }) text += "\n" + Resolve(StartupFailureStrings.GraphicsCards) + " " + string.Join(", ", names);
+        }
+        else text = Resolve(TextFor(StartupFailureCauses.Of(failure), linux));
         return crashFile is null ? text : text + "\n\n" + Resolve(StartupFailureStrings.CrashFile) + "\n" + crashFile;
 
         // The boxes of Windows and macOS break lines themselves.

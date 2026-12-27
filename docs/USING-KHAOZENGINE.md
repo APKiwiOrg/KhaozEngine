@@ -21601,7 +21601,23 @@ package reference and the `Register()` call. What the player meets depends on ho
 | A stored `Direct3D11` or `Direct3D11Native` | The platform default starts and the selection reports `FallbackAfterFailure` with the stored kind in `RequestedBackend`. Clear the setting. |
 | `KE_GRAPHICS_BACKEND` with `d3d11`, `direct3d11`, `d3d11-native` or `direct3d11-native` | The platform default starts, reported as `EnvironmentOverride`, with a warning. |
 | A Direct3D 11 kind named in code | `GpuBackendRetiredException`. Name the backend of `GpuBackendSelector.ProbeOS` or leave the choice to the engine. |
-| Any of these on a PC without a Vulkan 1.3 driver | The Vulkan refusal, with a `Reason` from the [table in the Vulkan README](../KhaozEngine.Gpu.Vulkan/README.md#refusals). The game does not start. |
+| A stored preference or environment override on Windows without usable Vulkan | The Vulkan refusal, with a `Reason` from the [table in the Vulkan README](../KhaozEngine.Gpu.Vulkan/README.md#refusals). The game does not start. |
+
+For a test that named `GpuBackendKind.Direct3D11Native`, use the platform default to test stock startup.
+On Windows, name `GpuBackendKind.VulkanNative` when the test specifically needs Vulkan, or keep the old kind
+when testing retirement. A driver or adapter refusal after a redirect retains its Vulkan reason and adapter
+identifiers. Its `RequestedBackend` identifies the retired choice.
+
+| Removed member | Migration |
+| --- | --- |
+| `GpuTimestampDisposedException` | Catch `ObjectDisposedException` for disposal or use the structured reason on the timestamp argument, range, state or support refusal. |
+| `GpuResourceOwnershipArgumentException.RegisterLetter` | Use `Reason` and the available `ElementName` or `ResourceIndex` to identify the offending binding. |
+| `ShaderValidationException.Profile` | Use `Stage` and `Target` to identify the failed compilation. |
+| `ShaderValidationException.Semantic` | Use the shader label and available `Location` for a vertex input refusal. |
+| `ShaderValidationException.FirstMissingIndex` | Use the reason and available `Location` or `ExpectedIndex` on the live refusal. The FXC semantic sequence rule is gone. |
+| Writable `ShaderValidationException.HResult` | Read the inherited `Exception.HResult` or inspect `ResultCode` for a native compiler result. |
+| `GpuDiagnosticProvenance.IntermediateCode` | Use `VendorCompiler` only for a documented vendor statistic. Treat a missing metric as unavailable. |
+| `GpuDiagnosticProvenance.RuntimeCounter` | Treat achieved occupancy as unsupported by the engine. Use a GPU profiler for runtime measurements. |
 
 Cards without Vulkan 1.3 are not supported. The way back to Direct3D 11 is the engine version before 25.0.0 in
 the pin of a game. A player has no way back of their own.

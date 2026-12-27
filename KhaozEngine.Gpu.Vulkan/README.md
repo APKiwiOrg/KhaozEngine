@@ -496,11 +496,7 @@ added a granule even when the size was already aligned. Separating the pools by 
 structural, so there is no granularity arithmetic anywhere in this package and none to get wrong.
 
 **Host-visible chunks are `vkMapMemory`'d once at creation and never unmapped.** Every host-visible allocation
-therefore has a stable pointer for its chunk's life, with no map call on any path. This is the thing Direct3D 11
-could not do and had to emulate with a record-phase map, and it is what makes the uniform ring
-([#518](https://github.com/APKiwiOrg/KhaozEngine/issues/518)) strictly simpler here while running the same
-policy. A map-and-unmap dance around the record phase would be a workaround for a restriction
-Vulkan does not have, and the native seam has no unmap member so the alternative is not expressible.
+therefore has a stable pointer for its chunk's life. Uniform ring writes reuse that pointer.
 
 **Coherent memory is preferred everywhere and cached is preferred for readback.** The incumbent had no
 `vkFlushMappedMemoryRanges` and no `vkInvalidateMappedMemoryRanges` anywhere and rested entirely on a
@@ -561,13 +557,8 @@ the engine's renderers do and what makes the ring possible at all.
 **The C++ backend records the write in list order instead**, so a draw between two writes reads the first one. See
 [Two writes to one uniform range](../docs/USING-KHAOZENGINE.md#two-writes-to-one-uniform-range).
 
-**On Vulkan the segments are a REQUIREMENT rather than an optimisation.** Direct3D 11's `MAP_WRITE_DISCARD`
-gives the driver licence to rename the buffer under a write. Vulkan renames nothing, so writing bytes the GPU
-may still be reading from a previous frame's submission is a plain data race with no diagnostic. Nothing needs
-to replace `MAP_WRITE_NO_OVERWRITE` either: that dance worked around an API restriction Vulkan does not have.
-What makes the writes visible with no flush is that the memory is `HOST_COHERENT` by requirement and that
-`vkQueueSubmit` performs an implicit host-write availability operation for coherent memory. The only invariant
-left is the fence gate below.
+**Each segment must finish on the GPU before the CPU writes it again.** The host-coherent allocation
+and Vulkan queue submission make CPU writes visible without an explicit flush.
 
 **A segment is recycled against a COMPLETION value, never a submit receipt.** Rotation N writes segment
 `N % FramesInFlight`, and before handing that segment out the allocator waits until the timeline's counter has
@@ -660,16 +651,9 @@ removed an allocation storm from every load rather than being an optimisation. T
 the window where `Begin` has already waited for the slot it is advancing onto, because the blocks the previous
 record filled belong to a submission that may still be in flight.
 
-**Where measurement gate MV1's NATIVE reading comes from, stated because no counter here answers it.** MV1 bets
-that the ring is worth as much on Vulkan as on Direct3D 11, and its magnitude is unmeasured because nobody
-counted how many record-time `UpdateBuffer` calls per frame the [#410] scene made on the INCUMBENT, and with the
-incumbent deleted in 18.0.0 nobody now can. That first half was an incumbent measurement and was not this
-backend's code at all. The native half is three counters, and each already has a home that is not a new field on
-the ring:
+**Native ring measurements** use these three existing sources:
 
-- **Record-time `UpdateBuffer` calls per frame** are counted by the CALLER, on the renderer side, and were the
-  same number on both legs by construction, because the call sites are shared engine code rather than backend
-  code. The ring's own write path counts NOTHING, deliberately: it is a memcpy on the hot path this design
+- **Record-time `UpdateBuffer` calls per frame** are counted on the renderer side, at the shared engine call sites. The ring's own write path counts NOTHING, deliberately: it is a memcpy on the hot path this design
   exists to make cheap, and a counter on it would be the one piece of per-write work the ring removed.
 - **Render-pass begins per frame** come off the dynamic-rendering row's own `vkCmdBeginRendering` accounting
   ([#522](https://github.com/APKiwiOrg/KhaozEngine/issues/522)). The exit criterion is that this lands at or
@@ -768,10 +752,9 @@ path is [#522](https://github.com/APKiwiOrg/KhaozEngine/issues/522), barriers ar
 
 **`IVkCmdSink` is the seam a device-free native-call BUDGET is counted through**, struct-constrained so the JIT
 monomorphizes it away, covering only the three call classes that scale with draw count: descriptor binds, draws
-and dispatches, and barriers. Everything else goes straight to `vkCmd*`. Aiming it at Direct3D 11's call classes
-would have been the mistake: that API binds RESOURCES and its fan-out defect was one call per resource per stage,
-while Vulkan binds SETS and the Vulkan fan-out class is per-draw descriptor set ALLOCATION, per-draw
-`vkUpdateDescriptorSets` and per-draw barrier emission. Neither of those two calls is a member of the sink and
+and dispatches, and barriers. Everything else goes straight to `vkCmd*`. Per-draw descriptor allocations
+and updates are excluded from the sink.
+Neither of those two calls is a member of the sink and
 neither should become one: their absence is enforced structurally by the descriptor pool being unreachable from
 the recording type, and a call that cannot be made is a stronger guarantee than a call counted and found to be
 zero.
@@ -841,8 +824,7 @@ Setup image uploads align staging offsets to at least four bytes. Color uploads 
 respect their texel block size.
 
 **`Map(staging, Read)` waits on the timeline's last submitted value before returning the pointer**, counted as a
-drain. Direct3D 11's `Map(READ)` blocks by definition, so this is where Vulkan has to be explicit about something
-the other API did implicitly. A WRITE map does not wait, and neither did the incumbent's. There is no
+drain. A WRITE map does not wait. There is no
 `vkMapMemory` and no `vkUnmapMemory` anywhere on this path: host-visible chunks are mapped once at chunk
 creation and never unmapped, so a map is a pointer plus an offset and an unmap is bookkeeping plus, on a
 non-coherent memory type, a flush.
@@ -2292,7 +2274,7 @@ missing mappings and unsignaled fenced reads use the shared `GpuStagingMapArgume
 existing refusal points and map state tracking.
 
 Recording lifecycle and timestamp contract refusals use `GpuRecordingStateException` and the
-`GpuTimestampStateException`, `GpuTimestampArgumentException`, `GpuTimestampRangeException`, `GpuTimestampDisposedException` and
+`GpuTimestampStateException`, `GpuTimestampArgumentException`, `GpuTimestampRangeException` and
 `GpuTimestampUnsupportedException` types from `KhaozEngine.Gpu`. Their required reasons and identifiers
 are listed in the [portable refusal catalog](../KhaozEngine.Gpu/README.md#refusals).
 

@@ -47,15 +47,6 @@ public sealed partial class ShaderValidationException : Exception
     /// <summary>The native compiler or driver diagnostic, when available.</summary>
     public string? Diagnostic { get; init; }
 
-    /// <summary>The FXC shader profile.</summary>
-    public string? Profile { get; init; }
-
-    /// <summary>The user-input semantic whose sequence was refused.</summary>
-    public string? Semantic { get; init; }
-
-    /// <summary>The first missing user-semantic index, or null for a repeated-index refusal.</summary>
-    public int? FirstMissingIndex { get; init; }
-
     /// <summary>A read-only snapshot of source paths illustrating shader repairs.</summary>
     public IReadOnlyList<string>? RepairSourcePaths
     {
@@ -200,7 +191,4 @@ public sealed partial class ShaderValidationException : Exception
 
     /// <summary>The shader bundle format version read, when applicable.</summary>
     public int? FormatVersion { get; init; }
-
-    /// <summary>The HRESULT of the refused operation, otherwise Exception's own value.</summary>
-    public new int HResult { get => base.HResult; init => base.HResult = value; }
 }

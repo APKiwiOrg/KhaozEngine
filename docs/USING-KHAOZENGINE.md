@@ -11752,6 +11752,9 @@ namespace import. Replace `new BepuPhysicsWorld(gravity)` with
 constructor maps to `JoltPhysicsWorld.Create(JoltWorldOptions.Default)`, with gravity
 `(0, -9.81, 0)`. Use `Gravity = Vector3.Zero` for zero gravity.
 
+Mesh triangles keep their winding. The front of a triangle is the side `Cross(C - A, B - A)` points to, as
+it was with Bepu.
+
 The defaults are 65,536 `BodyCapacity` slots, 8,192 `PairCapacity` pairs, 8,192
 `ContactCapacity` constraints, 16 MiB of `ScratchCapacity` in bytes, and
 `JoltWorkerMode.Single`. Set the capacity at creation. Raise `BodyCapacity` for the largest

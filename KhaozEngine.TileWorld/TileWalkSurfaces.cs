@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Primitives;
 
@@ -198,7 +197,7 @@ public static class TileWalkSurfaces
     }
 
     static bool TryHighestCovering(TileWorldDocument doc, TileObjectArchetype archetype, TileObject o,
-                                   List<TileWalkSurface> surfaces, float worldX, float worldZ, out float top)
+                                   TileList<TileWalkSurface> surfaces, float worldX, float worldZ, out float top)
     {
         float tileSize = doc.TileSize;
         TileObjectPlacement.AnchorPlanar(tileSize, archetype, o, out float anchorX, out float anchorZ);

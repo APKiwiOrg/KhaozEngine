@@ -139,7 +139,7 @@ public sealed partial class QueryService
         return placed;
     }
 
-    static IReadOnlyList<CollisionBoxInfo> Boxes(List<TileCollisionBox>? boxes) =>
+    static IReadOnlyList<CollisionBoxInfo> Boxes(TileList<TileCollisionBox>? boxes) =>
         boxes is null
             ? Array.Empty<CollisionBoxInfo>()
             : boxes.OfType<TileCollisionBox>()

@@ -748,6 +748,14 @@ AntiTiling, Kind, TilesPerMetre, Steep }` (`Ground` or `Water`, id 0 reserved fo
 `TileCollisionKind` one of `None`, `Solid`, `Wall`, `WallCorner`, `Diagonal`. `TileFootprint.Rotated` and
 `TileFootprint.Of` give the rotated footprint size and the world rect an instance covers.
 
+`Materials` and `Archetypes` are read-only views of catalog membership. Their entries remain editable.
+Each catalog entry setter and each change to an archetype list advances the process-wide catalog write count
+after storing the new value. Readers can check the count before comparing a catalog with a captured image.
+`Tags`, `WalkSurfaces` and `CollisionBoxes` are nullable `TileList<T>` values. Assigning a `List<T>`, an array
+or another archetype's list copies the container and keeps the entry references. Edit the assigned list
+through the archetype property. Reassigning the same list and list operations that leave its entries and
+order alone do not advance the count. The catalog JSON and canonical hash use the same fields and values.
+
 `LodMeshRef` is the optional authored render LOD for an archetype. A missing or blank value means the archetype
 has no simplified tier. Both mesh references participate in the canonical catalog hash, while collision and
 pathing continue to use the archetype footprint and `CollisionKind`.

@@ -33,15 +33,15 @@ public sealed class GroundMaterialSteep
 
     /// <summary>The companion material's catalog id. Required in the catalog row. It must name another material
     /// of the same catalog file that is not <see cref="GroundMaterialKind.Water"/>.</summary>
-    public ushort Material { get; set; }
+    public ushort Material { get; set => TileCatalogWrites.Set(ref field, value); }
 
     /// <summary>Slope in degrees where the blend starts, null for <see cref="DefaultFromDegrees"/>. Strictly
     /// inside (0, 90).</summary>
-    public float? FromDegrees { get; set; }
+    public float? FromDegrees { get; set => TileCatalogWrites.Set(ref field, value); }
 
     /// <summary>Slope in degrees where the blend completes, null for <see cref="DefaultToDegrees"/>. Strictly
     /// inside (0, 90) and above the resolved start.</summary>
-    public float? ToDegrees { get; set; }
+    public float? ToDegrees { get; set => TileCatalogWrites.Set(ref field, value); }
 
     /// <summary>The start of the band with the default applied.</summary>
     public float ResolvedFromDegrees => FromDegrees ?? DefaultFromDegrees;
@@ -124,7 +124,7 @@ public static class GroundMaterialSteepRules
     public static void ThrowIfInvalid(TileWorldCatalogs catalogs, string source)
     {
         ArgumentNullException.ThrowIfNull(catalogs);
-        var ids = new List<ushort>(catalogs.Materials.Keys);
+        var ids = new List<ushort>(catalogs.MaterialKeys);
         ids.Sort();
         foreach (ushort id in ids)
         {

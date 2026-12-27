@@ -13,8 +13,8 @@ internal sealed record TileCatalogRows(TileCatalogRows.Material[] Materials, Til
 
     internal static TileCatalogRows? Stage(TileWorldCatalogs catalog)
     {
-        var materials = new Material[catalog.Materials.Count];
-        var archetypes = new Archetype[catalog.Archetypes.Count];
+        var materials = new Material[catalog.MaterialCount];
+        var archetypes = new Archetype[catalog.ArchetypeCount];
         int index = 0;
         var m = catalog.MaterialEntries();
         while (m.MoveNext())

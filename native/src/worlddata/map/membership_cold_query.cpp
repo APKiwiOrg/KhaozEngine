@@ -42,7 +42,7 @@ class cold_kernel_input {
   public:
     cold_kernel_input(const fp::FpScope& fp, const membership_cold_view& input, const membership_cold_plan& plan,
                       const membership_bound_context& context, exact_xz point, std::optional<exact_value> y)
-        : fp_(fp), input_(input), plan_(plan), context_(context), point_(point), y_(y), rings_(input.prisms().size()) {}
+        : fp_(fp), input_(input), plan_(plan), context_(context), point_(point), y_(y) {}
 
     membership_status status() const noexcept { return resolved; }
     std::size_t portal_count() const noexcept { return plan_.portals.size(); }
@@ -186,9 +186,7 @@ class cold_kernel_input {
     bool prism_contains(std::size_t index) {
         const auto& record = prism(index);
         const auto id = input_.prisms()[index]->id;
-        const auto& witness = input_.indexed().records;
-        const auto ref = std::ranges::find_if(witness, [&](const auto& row) { return row.reference.id == id; });
-        if (ref != witness.end() && ref->pose)
+        if (input_.prism_posed(id))
             throw posed;
         if (!std::isfinite(record.lower_y) || !std::isfinite(record.upper_y) || record.lower_y >= record.upper_y) {
             space_refusal failure{!std::isfinite(record.lower_y) || !std::isfinite(record.upper_y)
@@ -200,13 +198,10 @@ class cold_kernel_input {
             failure.space_id = record.space.id;
             throw membership_cold_failure{invalid, failure};
         }
-        if (!rings_[index]) {
-            auto polygon = prepare_prism_rings(fp_, record.footprint, 64 * 1024 * 1024, true);
-            if (const auto* error = std::get_if<membership_prepare_failure>(&polygon))
-                throw prism_failure(*error);
-            rings_[index].emplace(std::get<std::vector<membership_ring_storage>>(std::move(polygon)));
-        }
-        return std::ranges::any_of(*rings_[index],
+        const auto& rings = input_.prism_rings(fp_, *input_.prisms()[index]);
+        if (const auto* error = std::get_if<membership_prepare_failure>(&rings))
+            throw prism_failure(*error);
+        return std::ranges::any_of(std::get<std::vector<membership_ring_storage>>(rings),
                                    [&](const auto& ring) { return ring.polygon.contains(fp_, point_); });
     }
 
@@ -320,7 +315,6 @@ class cold_kernel_input {
     const membership_bound_context& context_;
     exact_xz point_;
     std::optional<exact_value> y_;
-    std::vector<std::optional<std::vector<membership_ring_storage>>> rings_;
     std::vector<occupied_facts> facts_;
 };
 

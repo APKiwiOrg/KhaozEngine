@@ -98,4 +98,17 @@ TEST_SUITE("map_space_allocations") {
         CHECK(counted::peak_bytes() - before < 512 * 1024);
     }
 
+    TEST_CASE("a view compiles a room's rings once") {
+        map_space_tests::prepared_fixture fixture(6);
+        open_scope(fixture);
+        const map::membership_cold_view cold(fixture.view);
+        const khaoz::fp::FpScope fp;
+        REQUIRE(!cold.prisms().empty());
+        const auto& first = cold.prism_rings(fp, *cold.prisms().front());
+        const auto before = counted::scalar_allocations();
+        const auto& again = cold.prism_rings(fp, *cold.prisms().front());
+        CHECK(counted::scalar_allocations() == before);
+        CHECK(&again == &first);
+    }
+
 } // TEST_SUITE

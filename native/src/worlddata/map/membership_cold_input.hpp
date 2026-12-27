@@ -30,6 +30,11 @@ class membership_cold_view {
     [[nodiscard]] membership_boundary_result boundary(std::string_view owner, std::string_view role) const {
         return cache_.boundary(owner, role);
     }
+    [[nodiscard]] bool prism_posed(std::string_view id) const noexcept { return cache_.prism_posed(id); }
+    [[nodiscard]] const prism_polygon_result& prism_rings(const fp::FpScope& scope,
+                                                          const topology_record& record) const {
+        return cache_.prism_rings(scope, record);
+    }
 
   private:
     const map_effective_view& source_;

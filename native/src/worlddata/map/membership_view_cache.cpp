@@ -38,12 +38,30 @@ std::vector<boundary_key> boundary_keys(std::span<const topology_record* const> 
     return keys;
 }
 
+std::vector<std::string_view> prism_ids(std::span<const topology_record* const> records) {
+    std::vector<std::string_view> ids;
+    for (const auto* record : records)
+        if (record != nullptr && std::holds_alternative<prism_domain>(record->value))
+            ids.push_back(record->id);
+    std::ranges::sort(ids);
+    const auto repeated = std::ranges::unique(ids);
+    ids.erase(repeated.begin(), repeated.end());
+    return ids;
+}
+
 } // namespace
 
 struct membership_view_cache::boundary_slot {
     boundary_key key;
     std::atomic<bool> made{false};
     std::variant<std::string, membership_cold_failure> value;
+};
+
+struct membership_view_cache::prism_slot {
+    std::string_view id;
+    bool posed = false;
+    std::atomic<bool> made{false};
+    prism_polygon_result rings;
 };
 
 membership_view_cache::membership_view_cache(const map_effective_view& view,
@@ -54,6 +72,15 @@ membership_view_cache::membership_view_cache(const map_effective_view& view,
     boundary_count_ = keys.size();
     for (std::size_t i = 0; i < keys.size(); ++i)
         boundaries_[i].key = keys[i];
+    const auto ids = prism_ids(records);
+    prisms_ = std::make_unique<prism_slot[]>(ids.size());
+    prism_count_ = ids.size();
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        prisms_[i].id = ids[i];
+        const auto found =
+            std::ranges::find_if(view.records, [&](const auto& row) { return row.reference.id == ids[i]; });
+        prisms_[i].posed = found != view.records.end() && found->pose;
+    }
 }
 
 membership_view_cache::~membership_view_cache() = default;
@@ -74,6 +101,32 @@ membership_boundary_result membership_view_cache::boundary(std::string_view owne
     if (const auto* failure = std::get_if<membership_cold_failure>(&found->value))
         return *failure;
     return membership_boundary_identity{found->key.first, found->key.second, std::get<std::string>(found->value)};
+}
+
+membership_view_cache::prism_slot* membership_view_cache::find_prism(std::string_view id) const noexcept {
+    const auto slots = std::span{prisms_.get(), prism_count_};
+    const auto found = std::ranges::lower_bound(slots, id, {}, &prism_slot::id);
+    return found == slots.end() || found->id != id ? nullptr : &*found;
+}
+
+bool membership_view_cache::prism_posed(std::string_view id) const noexcept {
+    const auto* slot = find_prism(id);
+    return slot != nullptr && slot->posed;
+}
+
+const prism_polygon_result& membership_view_cache::prism_rings(const fp::FpScope& scope,
+                                                               const topology_record& record) const {
+    // Every prism of the view has a slot.
+    auto& slot = *find_prism(record.id);
+    if (!slot.made.load(std::memory_order_acquire)) {
+        const std::scoped_lock lock(guard_);
+        if (!slot.made.load(std::memory_order_relaxed)) {
+            slot.rings =
+                prepare_prism_rings(scope, std::get<prism_domain>(record.value).footprint, 64 * 1024 * 1024, true);
+            slot.made.store(true, std::memory_order_release);
+        }
+    }
+    return slot.rings;
 }
 
 } // namespace khaoz::worlddata::map

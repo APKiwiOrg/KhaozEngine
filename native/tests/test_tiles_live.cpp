@@ -1,6 +1,7 @@
 #include "common/fp_scope.hpp"
 #include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
+#include "tiles_region_draft.hpp"
 #include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/live_input.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
@@ -117,9 +118,9 @@ TEST_CASE("TrustedRowsMatchFrozenInputs" * doctest::test_suite("tiles_live")) {
 
 TEST_CASE("LiveCoverageOwnsBytesAndRejectsIncompatibleBodies" * doctest::test_suite("tiles_live")) {
     const khaoz::fp::FpScope scope;
-    region_block body;
+    khaoz::test::region_draft body;
     body.planes.emplace_back().heights.emplace(1, std::int16_t{42});
-    auto raw = encode_region_rows(body);
+    auto raw = encode_region_rows(khaoz::test::store_region(body));
     constexpr std::string_view expected_canonical =
         R"({"rx":0,"rz":0,"planes":[{"heights":"KgA="}],"objects":[],"markers":[]})";
     std::string canonical{expected_canonical};
@@ -141,12 +142,12 @@ TEST_CASE("LiveCoverageOwnsBytesAndRejectsIncompatibleBodies" * doctest::test_su
     CHECK(required_row(patch.regions[0].canonical) == expected_canonical);
 
     body.markers.emplace_back();
-    raw = encode_region_rows(body);
+    raw = encode_region_rows(khaoz::test::store_region(body));
     entries[0] = {{}, raw, "stale"};
     CHECK(decode_live(scope, input, patch, refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
     body.markers.clear();
     body.markers_covered = false;
-    raw = encode_region_rows(body);
+    raw = encode_region_rows(khaoz::test::store_region(body));
     entries[0] = {{}, raw, "stale"};
     CHECK(decode_live(scope, input, patch, refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
     entries[0].canonical.reset();

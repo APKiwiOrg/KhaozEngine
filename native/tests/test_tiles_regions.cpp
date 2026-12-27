@@ -1,5 +1,6 @@
 #include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
+#include "tiles_region_draft.hpp"
 
 #include "common/fp_scope.hpp"
 #include "worlddata/json/json_reader.hpp"
@@ -115,8 +116,8 @@ std::string replay_region(const khaoz::fp::FpScope& scope, std::uint32_t step, s
         CHECK(encode_region_rows(detached) == expected.substr(sizeof(step)));
     } else {
         CHECK(region.planes.empty());
-        CHECK(region.objects.empty());
-        CHECK(region.markers.empty());
+        CHECK(object_count(region) == 0);
+        CHECK(marker_count(region) == 0);
         actual = refusal_frame(step, refusal, status);
     }
     if (const auto diff = first_difference(wanted, std::as_bytes(std::span(actual)))) {
@@ -161,7 +162,7 @@ TEST_CASE("RawRegionMatchesFrozenRows" * doctest::test_suite("tiles_regions")) {
 TEST_CASE("RegionRevisionAndPartialCoverageSurviveReadback" * doctest::test_suite("tiles_regions")) {
     document doc;
     constexpr block_key key{1, 2, -1, 0, 0};
-    auto& draft = doc.draft<region_block>(key, change_cause::edit);
+    khaoz::test::region_draft draft;
     draft.coord = {-1, 0};
     auto& plane = draft.planes.emplace_back();
     plane.coverage = 1;
@@ -172,6 +173,7 @@ TEST_CASE("RegionRevisionAndPartialCoverageSurviveReadback" * doctest::test_suit
     obj.rotation = -9;
     const std::u16string raw_text(1, static_cast<char16_t>(0xd800U));
     obj.archetype_id = raw_text;
+    doc.draft<region_block>(key, change_cause::edit) = khaoz::test::store_region(std::move(draft));
     const auto first = doc.publish();
     doc.draft<region_block>({1, 2, 0, 0, 0}, change_cause::edit);
     const auto second = doc.publish();
@@ -189,9 +191,10 @@ TEST_CASE("RegionRevisionAndPartialCoverageSurviveReadback" * doctest::test_suit
     CHECK_FALSE(decoded.planes[0].heights.has_value());
     CHECK_FALSE(decoded.planes[0].overlay.has_value());
     CHECK_FALSE(decoded.markers_covered);
-    CHECK(decoded.markers.empty());
-    CHECK(required_row(decoded.objects.at(0)).rotation == -9);
-    CHECK(required_row(decoded.objects.at(0)).archetype_id == nullable_manifest_text(raw_text));
+    CHECK(marker_count(decoded) == 0);
+    const auto object = object_in(decoded, 0);
+    CHECK((object && borrowed(object).rotation == -9));
+    CHECK((object && khaoz::test::copy_region_text(borrowed(object).archetype_id) == nullable_manifest_text(raw_text)));
     decoded.planes[0].coverage = 64;
     CHECK_THROWS_AS(static_cast<void>(encode_region_rows(decoded)), invalid_manifest_row);
 }

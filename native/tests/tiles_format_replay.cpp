@@ -2,6 +2,7 @@
 
 #include "common/fp_scope.hpp"
 #include "tiles_manifest_frame.hpp"
+#include "tiles_region_draft.hpp"
 #include "worlddata/tiles/format_copy.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
 #include "worlddata/tiles/region_rows.hpp"
@@ -27,7 +28,7 @@ std::string residency(const tile_command& step, std::string_view operations) {
     const auto moved = step.canonical.edited;
     REQUIRE(decode_region_body(step.scope, {canonical, "gate", {}}, 1, original, error) == KHAOZ_OK);
     REQUIRE(decode_region_body(step.scope, {moved, "gate", {}}, 1, edited, error) == KHAOZ_OK);
-    header.markers = original.markers;
+    header.markers = test::copy_region_markers(original);
 
     khaoz_tiles_publication_info info{};
     const auto publish = [&](std::string_view live, std::string_view unloaded, uint8_t cause) {
@@ -81,7 +82,7 @@ std::string residency(const tile_command& step, std::string_view operations) {
             break;
         case 'U':
             if (live == saved) {
-                header.markers = (live == moved ? edited : original).markers;
+                header.markers = test::copy_region_markers(live == moved ? edited : original);
                 publish({}, saved, KHAOZ_WORLDSTORE_RESIDENCY);
             }
             break;
@@ -119,7 +120,8 @@ std::string residency(const tile_command& step, std::string_view operations) {
     }
     manifest_frame rows;
     rows.present_row(2, membership.value.membership == KHAOZ_TILES_RESIDENT);
-    rows.signed_word(4, body ? std::optional(required_row(body->markers.at(0)).x) : std::nullopt);
+    const auto marker_row = body ? marker_in(*body, 0) : nullptr;
+    rows.signed_word(4, marker_row ? std::optional(borrowed(marker_row).x) : std::nullopt);
     rows.signed_word(5, marker ? std::optional(marker->x) : std::nullopt);
     rows.text(6, hash);
     return rows.encode(step.input.step);

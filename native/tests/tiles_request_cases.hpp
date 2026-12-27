@@ -107,7 +107,9 @@ template <class Change> product_input changed(Change change) {
     constexpr std::uint32_t every = channels::every_channel, catalog_only = channels::catalog_channels;
     const auto move_by_hand = [](worlddata::document& owner) {
         auto& body = owner.draft<tiles::region_block>(body_of(far_east), worlddata::change_cause::edit);
-        body.objects.front()->x = 10;
+        auto changed = copy_region(body);
+        changed.objects.front()->x = 10;
+        body = store_region(std::move(changed));
     };
     const auto two_bad = [](product_input& world) {
         body_at(world, place::west).objects.emplace_back();
@@ -187,8 +189,10 @@ template <class Change> product_input changed(Change change) {
                       {{refused::IncompleteCoverage, body_of(home)}},
                       [](worlddata::document& owner) {
                           auto& body = owner.draft<tiles::region_block>(body_of(home), worlddata::change_cause::edit);
-                          body.coord = far_east;
-                          body.objects.front()->x = far_east.rx * 64 + 10;
+                          auto changed = copy_region(body);
+                          changed.coord = far_east;
+                          changed.objects.front()->x = far_east.rx * 64 + 10;
+                          body = store_region(std::move(changed));
                       }});
     worlds.push_back({"an unloaded region without its entry",
                       asked_world(),

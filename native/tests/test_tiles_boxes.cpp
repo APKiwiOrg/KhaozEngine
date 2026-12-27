@@ -94,10 +94,12 @@ void one_box(const fp::FpScope& scope, const version& world, row_reader& input, 
         const auto object_slot = input.word(), box_slot = input.word();
         const auto view = product_view_of(world, product_need::catalog);
         const auto [owner, box] = find_box(view, region, object_slot, box_slot, outcome);
-        if (box)
-            placed = place_box(scope, world, {*owner.archetype, *owner.object}, *box, outcome);
-        if (placed)
-            source = {region, owner.object->plane, object_slot, box_slot, owner.object->id};
+        if (box) {
+            const auto object = borrowed(owner.object);
+            placed = place_box(scope, world, {*owner.archetype, object}, *box, outcome);
+            if (placed)
+                source = {region, object.plane, object_slot, box_slot, object.id};
+        }
     } else {
         const auto archetype = read_archetype(input);
         const auto object = read_object(input);

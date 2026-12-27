@@ -348,18 +348,18 @@ std::vector<given_mesh> reported_meshes() {
     return {acquisition_fault::missing, slab(2.0F), mesh_input{{{0.0F, 0.5F, 0.0F}}, {0, 0, 0}}};
 }
 
-/// The authored rows behind a plan. A test can change them in place, because the plan only points at them.
+/// The authored rows behind a plan.
 struct live_rows {
     manifest_clearance settings;
     std::vector<catalog_archetype> archetypes;
-    std::vector<region_object> objects;
+    test::region_draft body;
 
-    [[nodiscard]] clearance_plan plan() const {
+    [[nodiscard]] clearance_plan plan(const region_block& stored) const {
         clearance_plan plan;
         plan.settings = &settings;
         for (std::size_t i = 0; i < archetypes.size(); ++i) {
             plan.pieces.push_back({&archetypes[i], 1, i});
-            plan.objects.push_back({{4, -5}, i + 6, &objects.at(i), i});
+            plan.objects.push_back({{4, -5}, i + 6, object_in(stored, i), i});
             plan.resources.push_back({u"unused", 1});
         }
         return plan;
@@ -375,10 +375,11 @@ live_rows two_objects() {
         auto& archetype = rows.archetypes.emplace_back();
         archetype.id = u"piece of " + name;
         archetype.mesh_ref = u"mesh of " + name;
-        auto& object = rows.objects.emplace_back(object_on("", static_cast<std::int64_t>(name.size()), 3));
+        auto& object =
+            rows.body.objects.emplace_back().emplace(object_on("", static_cast<std::int64_t>(name.size()), 3));
         object.archetype_id = u"key of " + name;
     }
-    rows.objects.back().x = 65;
+    rows.body.objects.back()->x = 65;
     return rows;
 }
 
@@ -401,12 +402,14 @@ khaoz_tiles_clearance_issue without_texts(khaoz_tiles_clearance_issue row) {
 TEST_SUITE("tiles_clearance") {
     TEST_CASE("ResultOutlivesItsPlanAndOwnsEveryIdentifier") {
         auto source = two_objects();
+        auto stored = test::store_region(source.body);
         const clearance_result found{{rule_issue{0, rule_side::obstacle},
                                       mesh_issue{1, acquisition_fault::null_success},
                                       overlap_issue{0, 0, 1, {7, 8}, 0.25F}},
                                      {}};
-        const auto owned = materialize_clearance_result(source.plan(), found);
-        CHECK((measure_clearance_result(source.plan(), found) == clearance_sizes{3, 2, owned.text_utf16le.size()}));
+        const auto owned = materialize_clearance_result(source.plan(stored), found);
+        CHECK(
+            (measure_clearance_result(source.plan(stored), found) == clearance_sizes{3, 2, owned.text_utf16le.size()}));
         auto& rule = writable(writable(source.settings.rules).front());
         overwrite(rule.name);
         for (auto* tags : {&rule.subject_tags, &rule.obstacle_tags})
@@ -415,10 +418,12 @@ TEST_SUITE("tiles_clearance") {
             overwrite(archetype.id);
             overwrite(archetype.mesh_ref);
         }
-        for (auto& object : source.objects) {
+        for (auto& slot : source.body.objects) {
+            auto& object = writable(slot);
             overwrite(object.archetype_id);
             object.id = object.x = object.z = object.plane = 0;
         }
+        stored = test::store_region(std::move(source.body));
 
         REQUIRE((owned.issues.size() == 3 && owned.tags.size() == 2));
         const auto text = [&](const khaoz_tiles_text_range& range) { return units_at(owned.text_utf16le, range); };
@@ -456,7 +461,8 @@ TEST_SUITE("tiles_clearance") {
 
     TEST_CASE("AFatalResultNamesItsObjectOrItsMeshAndHoldsNoIssue") {
         const auto source = two_objects();
-        const auto plan = source.plan();
+        const auto stored = test::store_region(source.body);
+        const auto plan = source.plan(stored);
         khaoz_tiles_clearance_failure wanted{};
         wanted.object_id = 8;
         wanted.region = {4, -5};

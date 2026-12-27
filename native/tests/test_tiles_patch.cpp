@@ -2,6 +2,7 @@
 #include "fp_test_environment.hpp"
 #include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
+#include "tiles_region_draft.hpp"
 #include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
 #include "worlddata/tiles/patch.hpp"
@@ -56,7 +57,7 @@ struct patch_fixture {
     }
 
     template <uint32_t index> void body(int16_t height, bool complete = true) {
-        region_block value;
+        khaoz::test::region_draft value;
         value.coord.rx = static_cast<int32_t>(index);
         auto& plane = value.planes.emplace_back();
         plane.coverage = complete ? region_plane::full : 1;
@@ -65,7 +66,7 @@ struct patch_fixture {
         canonical[index] = R"({"rx":)" + std::to_string(index) + R"(,"rz":0,"planes":[{"heights":")" +
                            encode_base64(bytes) + R"("}],"objects":[],"markers":[]})";
         value.markers_covered = value.objects_covered = complete;
-        encoded[index] = encode_region_rows(value);
+        encoded[index] = encode_region_rows(khaoz::test::store_region(value));
         auto& row = rows[index];
         row.rx = value.coord.rx;
         row.rows = data_of(encoded[index]);

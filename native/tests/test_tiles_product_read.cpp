@@ -317,7 +317,7 @@ TEST_SUITE("tiles_product_read") {
         REQUIRE(body);
         product_outcome outcome;
         CHECK(stored_height(*body, 0, 0, outcome) == std::int16_t{1});
-        CHECK_FALSE(stored_height(test::empty_region(origin, 2), 1, 0, outcome));
+        CHECK_FALSE(stored_height(test::store_region(test::empty_region(origin, 2)), 1, 0, outcome));
         CHECK(tile_value(view, {63, 63, 0}, settings_layer, outcome) == 0);
         CHECK(tile_value(view, {63, 63, 0}, underlay_layer, outcome) == 0);
         CHECK(tile_value(view, {64, 0, 0}, underlay_layer, outcome) == 0);
@@ -328,7 +328,7 @@ TEST_SUITE("tiles_product_read") {
             CHECK(tile_value(from, tile, layer, failure) == 0);
             return failure;
         };
-        const auto reached_height = [](const test::region_draft& from, std::int32_t plane, std::int32_t index) {
+        const auto reached_height = [](const region_block& from, std::int32_t plane, std::int32_t index) {
             product_outcome failure;
             CHECK_FALSE(stored_height(from, plane, index, failure));
             return failure;

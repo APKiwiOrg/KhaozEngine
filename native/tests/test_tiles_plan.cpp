@@ -104,7 +104,7 @@ void add_plan(manifest_frame& rows, const clearance_plan& plan) {
     const auto add_side = [&](std::uint32_t id, const std::vector<std::size_t>& side) {
         add_number(rows, id, side.size());
         for (const auto place : side)
-            rows.number(id + 1, field_type::i64, std::optional(plan.objects.at(place).object->id));
+            rows.number(id + 1, field_type::i64, std::optional(borrowed(plan.objects.at(place).object).id));
     };
     for (const auto& rule : plan.rules) {
         rows.present_row(8, rule.subject_missing);
@@ -283,7 +283,7 @@ TEST_SUITE("tiles_plan") {
             CAPTURE(i);
             const auto& [region, slot, object, piece] = plan.objects[i];
             CHECK((region == sources.at(i).region && slot == sources.at(i).slot && piece == sources.at(i).piece));
-            CHECK(object == &required_row(view.resident(region)->objects.at(slot)));
+            CHECK(object == object_in(*view.resident(region), slot));
         }
 
         REQUIRE(plan.rules.size() == 1);

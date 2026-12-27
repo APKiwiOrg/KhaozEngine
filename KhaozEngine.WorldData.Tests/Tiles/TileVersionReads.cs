@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -23,8 +24,23 @@ internal static unsafe class TileVersionReads
     internal static TileRegion CopyRegion(this in TileVersionHold hold, RegionCoord key) =>
         TileNativeWorldReadback.Region(in hold, key).Region;
 
-    internal static TileWorldManifest CopyManifestForTests(this in TileVersionHold hold) =>
-        TileNativeWorldReadback.Manifest(in hold).Manifest;
+    internal static TileManifestRows StageManifest(TileWorldDocument document)
+    {
+        var manifest = new TileWorldManifest
+        {
+            FormatVersion = TileWorldFile.CurrentFormatVersion, Id = document.Id, DisplayName = document.DisplayName,
+            TileSize = document.TileSize, PlaneHeight = document.PlaneHeight, PlaneCount = document.PlaneCount,
+            NextObjectId = document.NextObjectId, CatalogPaths = [.. document.CatalogPaths],
+            Regions = [.. document.UnloadedRegionHashes.Select(pair => new TileWorldManifestRegion
+                { Rx = pair.Key.Rx, Rz = pair.Key.Rz, Hash = pair.Value })],
+            FoliageLayers = document.FoliageLayers.Count == 0 ? null : [.. document.FoliageLayers.Select(TileWorldFile.FoliageToDto)],
+            Clearance = document.Clearance is { } clearance ? TileWorldFile.ClearanceToDto(clearance) : null,
+        };
+        if (document.Source is { } source)
+            foreach (var marker in source.MarkerEntries)
+                manifest.Markers.Add(new() { Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane, Tags = marker.Tags is { } tags ? [.. tags] : null });
+        return TileManifestRows.Stage(manifest, "");
+    }
 
     internal static string ReadIdentity(this in TileVersionHold hold, khaoz_tiles_identity_kind kind)
     {
@@ -112,6 +128,12 @@ internal static unsafe class TileVersionReads
             buffers = new() { rows = destination, row_capacity = (uint)rows.Length };
             Assert.Equal((int)KHAOZ_OK, khaoz_tiles_read_region(lease, coord, &buffers, &counts, &refusal));
         }
-        return TileRegionRows.Decode(rows);
+        var body = TileRegionRows.Decode(rows);
+        Assert.Equal((uint)rows.Length, counts.rows_written);
+        Assert.Equal(key, new RegionCoord(counts.key.rx, counts.key.rz));
+        Assert.Equal(key, body.Region.Coord);
+        Assert.Equal(counts.revision, body.Revision);
+        Assert.NotEqual(0UL, body.Revision);
+        return body;
     }
 }

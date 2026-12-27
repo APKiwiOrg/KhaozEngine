@@ -226,8 +226,9 @@ and a further comparison read throws `ObjectDisposedException`.
 
 ### Collision bake comparison
 
-`TileBakeAdapter` runs the native [bake and rebake](../native/README.md#world-data-domain) and puts the result into a
-managed map. Only comparison tests call it. The public `TileCollisionBaker` stays managed. `Bake` returns a new map.
+`TileBakeAdapter` runs the native [bake and rebake](../native/README.md#world-data-domain) on the version held by the
+caller and puts the result into a managed map. Only comparison tests call it. The public `TileCollisionBaker` stays managed.
+`Bake` returns a new map.
 `Rebake` changes a live one, which it hands to the native side through the mirror above. The native result is copied
 as a whole. Its handle and the borrow of the map are released before the map changes.
 
@@ -282,8 +283,8 @@ that refusal can raise `Capacity`.
 
 ### Clearance check comparison
 
-`TileClearanceAdapter.Check` runs the native [clearance check](../native/README.md#world-data-domain) on a borrowed
-world, with meshes from an `ITileMeshGeometry`. Only comparison tests call it. The public `TileWorldClearance.Check`
+`TileClearanceAdapter.Check` runs the native [clearance check](../native/README.md#world-data-domain) on the version held by
+the caller, with meshes from an `ITileMeshGeometry`. Only comparison tests call it. The public `TileWorldClearance.Check`
 stays managed. As long as the source leaves the world and the meshes it has built alone, both give the same findings in the
 same order, with the same code, region, tile and overlap.
 

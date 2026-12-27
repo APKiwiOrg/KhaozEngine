@@ -272,7 +272,7 @@ public sealed partial class TileNativeWorldTests
     public void PlaneCountRefusalPreservesItsFieldsAndThePreviousVersion()
     {
         var doc = new TileWorldDocument { PlaneCount = 1 };
-        var region = doc.GetOrCreateRegion(Home);
+        doc.GetOrCreateRegion(Home);
         var world = TileNativeWorld.Of(doc);
         try
         {
@@ -282,11 +282,15 @@ public sealed partial class TileNativeWorldTests
             var error = Assert.Throws<TileWorldException>(() => world.Ask());
             Assert.Equal(TileWorldRefusal.RegionPlaneCountMismatch, error.Reason);
             Assert.Equal((Home, 1, 2), (error.Region, error.ActualPlaneCount, error.ExpectedPlaneCount));
+            Assert.Equal(1, Manifest(in held).Manifest.PlaneCount);
             Assert.Single(Region(in held, Home).Region.Planes);
-            doc.PlaneCount = region.Planes.Length;
+            Assert.True(doc.DetachRegion(Home));
+            doc.GetOrCreateRegion(Home);
+            doc.SetUnderlay(Home.OriginX, Home.OriginZ, 1, 7);
             var repaired = world.Ask();
             Assert.Equal(first.Lineage, repaired.Lineage);
-            Assert.Single(ReadRegion(repaired, Home).Planes);
+            Assert.Equal(2, Manifest(repaired).Manifest.PlaneCount);
+            Assert.Equal(7, ReadRegion(repaired, Home).Plane(1).Underlay![0]);
         }
         finally { world.End(); }
     }

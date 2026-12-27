@@ -15,6 +15,7 @@ using static KhaozEngine.Native.Interop.khaoz_tiles_operation;
 using static KhaozEngine.Native.Interop.khaoz_worldstore_change_cause;
 using static KhaozEngine.Native.Interop.khaoz_worldstore_change_kind;
 using static KhaozEngine.TileWorld.TileNativeMirror;
+using static KhaozEngine.Tests.WorldData.TileNativeWorldReadback;
 
 namespace KhaozEngine.Tests.WorldData;
 
@@ -600,5 +601,110 @@ public sealed class TileBridgeTests
             release.Set();
             await reader;
         }
+    }
+}
+
+public sealed partial class TileProductReadTests
+{
+    private static readonly TileReadScope Height = new([default], Layers: 1, Plane: 0);
+
+    private static void Admitted(in TileNativeRead read)
+    {
+        ulong lease = read.ProductLease(out var context);
+        Assert.Equal(read.Generation, Check(lease, context, KHAOZ_TILES_RESIDENTS));
+    }
+
+    private static T Denied<T>(in TileNativeRead read) where T : Exception => LegacyRefused<T>(read, borrow =>
+    {
+        var context = new khaoz_tiles_read_context { expected_lineage = 1, expected_binding = 1 };
+        try
+        {
+            _ = borrow.ProductLease(out context);
+        }
+        finally
+        {
+            Assert.Equal(default, context);
+        }
+    });
+
+    [NativeFact]
+    public void NarrowBorrowCannotSpendFullCoverage()
+    {
+        var document = TileProductFixture.Complete();
+        var catalogs = TileProductFixture.Catalogs();
+        using var mirror = document.StartNativeMirror();
+        var full = Read(document, catalogs, TileReadScope.Full);
+        Admitted(full);
+        TileReadScope[] narrower =
+            [TileReadScope.Full with { Catalog = false }, TileReadScope.Full with { Clearance = false }, Height];
+        foreach (var scope in narrower)
+        {
+            using var restricted = TileNativeMirror.Read(document, catalogs, scope);
+            Assert.True(restricted.SharesPublicationForTests(full));
+            Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE, Denied<TileAdmissionException>(restricted).Reason);
+            Admitted(full);
+        }
+
+        var copy = full;
+        Admitted(copy);
+        using var sibling = Read(document, catalogs, TileReadScope.Full);
+        copy.Dispose();
+        using var reused = Read(document, catalogs, TileReadScope.Full);
+        Denied<ObjectDisposedException>(full);
+        Denied<ObjectDisposedException>(copy);
+        Admitted(sibling);
+        Admitted(reused);
+    }
+
+    [NativeFact]
+    public void ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible()
+    {
+        var onePlane = OnePlane();
+        using var mirror = onePlane.StartNativeMirror();
+        using var held = Read(onePlane, null, TileReadScope.Full);
+        Admitted(held);
+        onePlane.PlaneCount = 2;
+        using var edited = Read(onePlane, null, TileReadScope.Full);
+        Assert.True(edited.Generation > held.Generation);
+        Admitted(edited);
+        Admitted(held);
+        Assert.Equal(1, held.CopyManifestForTests().PlaneCount);
+        Assert.Equal(2, edited.CopyManifestForTests().PlaneCount);
+        Assert.Single(edited.CopyRegion(default).Planes);
+    }
+
+    private static T LegacyRefused<T>(in TileNativeRead read, Action<TileNativeRead> attempt) where T : Exception
+    {
+        try { attempt(read); }
+        catch (T error) { return error; }
+        throw new Xunit.Sdk.XunitException($"Expected {typeof(T).Name}.");
+    }
+}
+
+public sealed partial class TileNativeWorldTests
+{
+    [NativeFact]
+    public void ARegionCanChangeWhileBothNativeCopiesFollowTheWorld()
+    {
+        var doc = new TileWorldDocument { PlaneCount = 1 };
+        doc.GetOrCreateRegion(Home);
+        doc.SetUnderlay(Home.OriginX, Home.OriginZ, 0, 3);
+        var item = doc.AddObject("tree", Home.OriginX, Home.OriginZ, 0, 0);
+        using var mirror = doc.StartNativeMirror();
+        var world = TileNativeWorld.Of(doc);
+        try
+        {
+            for (ushort i = 4; i <= 5; i++)
+            {
+                if (i == 4) _ = world.Ask();
+                else { using var first = TileNativeMirror.Read(doc, null, TileReadScope.Full); }
+                item.Tags = ["shared edit", i.ToString()];
+                doc.SetUnderlay(Home.OriginX, Home.OriginZ, 0, i);
+                using var legacy = TileNativeMirror.Read(doc, null, TileReadScope.Full);
+                AssertRegion(doc.RequireRegion(Home.OriginX, Home.OriginZ), legacy.CopyRegion(Home));
+                AssertRegion(doc.RequireRegion(Home.OriginX, Home.OriginZ), ReadRegion(world.Ask(), Home));
+            }
+        }
+        finally { world.End(); }
     }
 }

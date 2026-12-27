@@ -142,31 +142,6 @@ public sealed partial class TileNativeWorldTests
     }
 
     [NativeFact]
-    public void ARegionCanChangeWhileBothNativeCopiesFollowTheWorld()
-    {
-        var doc = new TileWorldDocument { PlaneCount = 1 };
-        doc.GetOrCreateRegion(Home);
-        doc.SetUnderlay(Home.OriginX, Home.OriginZ, 0, 3);
-        var item = doc.AddObject("tree", Home.OriginX, Home.OriginZ, 0, 0);
-        using var mirror = doc.StartNativeMirror();
-        var world = TileNativeWorld.Of(doc);
-        try
-        {
-            for (ushort i = 4; i <= 5; i++)
-            {
-                if (i == 4) _ = world.Ask();
-                else { using var first = TileNativeMirror.Read(doc, null, TileReadScope.Full); }
-                item.Tags = ["shared edit", i.ToString()];
-                doc.SetUnderlay(Home.OriginX, Home.OriginZ, 0, i);
-                using var legacy = TileNativeMirror.Read(doc, null, TileReadScope.Full);
-                AssertRegion(doc.RequireRegion(Home.OriginX, Home.OriginZ), legacy.CopyRegion(Home));
-                AssertRegion(doc.RequireRegion(Home.OriginX, Home.OriginZ), ReadRegion(world.Ask(), Home));
-            }
-        }
-        finally { world.End(); }
-    }
-
-    [NativeFact]
     public void LocalEditsKeepTheFarRegionBodyRevision()
     {
         var doc = new TileWorldDocument { PlaneCount = 1 };
@@ -203,7 +178,7 @@ public sealed partial class TileNativeWorldTests
         using var current = version.Hold();
         Assert.Equal(doc.Now, version.At);
         var (manifest, loaded) = Manifest(in current);
-        var header = TileManifestRows.Stage(doc, TileReadScope.Full);
+        var header = TileVersionReads.StageManifest(doc);
         AssertManifest(header.Manifest, manifest);
         Assert.Equal(doc.Regions.Keys, manifest.Regions.Where((_, i) => loaded[i] == 1).Select(Coordinate));
         Assert.Equal(doc.UnloadedRegionHashes.OrderBy(row => row.Key.Rz).ThenBy(row => row.Key.Rx),

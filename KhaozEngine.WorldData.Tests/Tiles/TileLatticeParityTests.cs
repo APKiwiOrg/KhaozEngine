@@ -23,7 +23,7 @@ public sealed unsafe class TileLatticeParityTests
         RegionCoord owner = new(2, 1), last = RegionCoord.Of(int.MaxValue, 70);
         TileCoord seam = new(128, 70, 0), least = new(int.MinValue, 70, 0);
         var document = new TileWorldDocument();
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         document.GetOrCreateRegion(owner);
         Fill(document, new(1, 1), 500);
         Fill(document, last, 700);
@@ -55,7 +55,7 @@ public sealed unsafe class TileLatticeParityTests
     public void HeightsFollowTheLiveReadPastTheLattice()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         Fill(document, default, 40);
         Fill(document, RegionCoord.Of(int.MaxValue, 0), 700);
         Fill(document, RegionCoord.Of(int.MinValue, 0), 900);
@@ -79,7 +79,7 @@ public sealed unsafe class TileLatticeParityTests
         return TileWorldReplay.Run(command, worlds, Apply, (in read, live) => Answer(read, command, queries, live));
     }
 
-    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
+    private static List<TileRow[]> Answer(in TileVersionHold read, TileCommand command, int at, TileWorldDocument? live)
     {
         var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
@@ -135,14 +135,14 @@ public sealed unsafe class TileLatticeParityTests
 
     private static TileRow Signed(uint id, int value, bool present) => new(id, TileFieldType.I32, (uint)value, Present: present);
 
-    private static khaoz_tiles_corner_result Compare(in TileNativeRead read, TileWorldDocument live, bool strict, TileCoord tile)
+    private static khaoz_tiles_corner_result Compare(in TileVersionHold read, TileWorldDocument live, bool strict, TileCoord tile)
     {
         var corner = Compare(read, live, strict, tile, out var outcome);
         Assert.Equal(0, outcome.kind);
         return corner;
     }
 
-    internal static khaoz_tiles_corner_result Compare(in TileNativeRead read, TileWorldDocument? live, bool strict, TileCoord tile,
+    internal static khaoz_tiles_corner_result Compare(in TileVersionHold read, TileWorldDocument? live, bool strict, TileCoord tile,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -180,10 +180,10 @@ public sealed unsafe class TileLatticeParityTests
         Assert.Equal(value.SourcePlane, corner.strict.source_plane);
     }
 
-    private static void Compare(in TileNativeRead read, TileWorldDocument live, float x, float z, int plane) =>
+    private static void Compare(in TileVersionHold read, TileWorldDocument live, float x, float z, int plane) =>
         Compare(read, live, x, z, plane, out _);
 
-    internal static float? Compare(in TileNativeRead read, TileWorldDocument? live, float x, float z, int plane,
+    internal static float? Compare(in TileVersionHold read, TileWorldDocument? live, float x, float z, int plane,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -220,23 +220,24 @@ public sealed unsafe class TileLatticeParityTests
 
     private static void Apply(TileWorldDocument document, LatticeOracle.World world)
     {
-        foreach (var key in document.Regions.Keys.Except(world.Regions.Select(region => Key(region.Coord))).ToArray())
-            Assert.True(document.DetachRegion(key));
+        TileWorldReplay.PrepareRegions(document, world.PlaneCount, world.Regions.Select(region => Key(region.Coord)));
         document.UnloadedRegionHashes.Clear();
         foreach (var region in world.Regions)
         {
-            document.PlaneCount = region.Planes.Length;
             var planes = document.GetOrCreateRegion(Key(region.Coord)).Planes;
-            Assert.Equal(region.Planes.Length, planes.Length);
             for (int i = 0; i < planes.Length; i++)
             {
+                if (i >= region.Planes.Length)
+                {
+                    planes[i] = new();
+                    continue;
+                }
                 planes[i].Heights = TileUnbuildableSteps.Layer(region.Planes[i].Heights);
                 int shapes = region.Planes[i].ShapeLength;
                 planes[i].OverlayShape = TileUnbuildableSteps.Layer(shapes < 0 ? null : new byte[shapes]);
             }
         }
         foreach (var key in world.Unloaded) document.UnloadedRegionHashes.Add(Key(key), "AbC");
-        document.PlaneCount = world.PlaneCount;
         document.PlaneHeight = world.PlaneHeight;
         document.TileSize = world.TileSize;
     }

@@ -17,42 +17,14 @@ using static KhaozEngine.Tests.WorldData.TileProductFixture;
 
 namespace KhaozEngine.Tests.WorldData;
 
-public sealed class TileProductReadTests
+public sealed partial class TileProductReadTests
 {
-    private static readonly TileReadScope Height = new([default], Layers: 1, Plane: 0);
-
-    private static unsafe ulong Check(ulong lease, khaoz_tiles_read_context context, khaoz_tiles_operation operation)
-    {
-        var request = new khaoz_tiles_requirement
-        {
-            byte_size = (uint)sizeof(khaoz_tiles_requirement), abi_version = KHAOZ_NATIVE_ABI_VERSION,
-            operation = (byte)operation, context = context,
-        };
-        return TileVersionReads.Check(lease, request).generation;
-    }
+    private static ulong Check(ulong lease, khaoz_tiles_read_context context, khaoz_tiles_operation operation) =>
+        TileVersionReads.Check(lease, TileVersionReads.Request(context, operation)).generation;
 
     private static khaoz_tiles_admission_reason Reason(ulong lease, khaoz_tiles_read_context context,
         khaoz_tiles_operation operation) =>
         Assert.Throws<TileAdmissionException>(() => Check(lease, context, operation)).Reason;
-
-    private static void Admitted(in TileNativeRead read)
-    {
-        ulong lease = read.ProductLease(out var context);
-        Assert.Equal(read.Generation, Check(lease, context, KHAOZ_TILES_RESIDENTS));
-    }
-
-    private static T Denied<T>(in TileNativeRead read) where T : Exception => Refused<T>(read, borrow =>
-    {
-        var context = new khaoz_tiles_read_context { expected_lineage = 1, expected_binding = 1 };
-        try
-        {
-            _ = borrow.ProductLease(out context);
-        }
-        finally
-        {
-            Assert.Equal(default, context);
-        }
-    });
 
     /// <summary>One plane with one raised corner.</summary>
     private static TileWorldDocument OnePlane()
@@ -65,92 +37,46 @@ public sealed class TileProductReadTests
     }
 
     [NativeFact]
-    public void NarrowBorrowCannotSpendFullCoverage()
-    {
-        var document = Complete();
-        var catalogs = Catalogs();
-        using var mirror = document.StartNativeMirror();
-        var full = Read(document, catalogs);
-        Admitted(full);
-        TileReadScope[] narrower =
-            [TileReadScope.Full with { Catalog = false }, TileReadScope.Full with { Clearance = false }, Height];
-        foreach (var scope in narrower)
-        {
-            using var restricted = TileNativeMirror.Read(document, catalogs, scope);
-            Assert.True(restricted.SharesPublicationForTests(full));
-            Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE, Denied<TileAdmissionException>(restricted).Reason);
-            Admitted(full);
-        }
-
-        var copy = full;
-        Admitted(copy);
-        using var sibling = Read(document, catalogs);
-        copy.Dispose();
-        using var reused = Read(document, catalogs);
-        Denied<ObjectDisposedException>(full);
-        Denied<ObjectDisposedException>(copy);
-        Admitted(sibling);
-        Admitted(reused);
-    }
-
-    [NativeFact]
     public void EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal()
     {
         var document = Complete();
         var first = Catalogs();
-        using var mirror = document.StartNativeMirror();
+        using var owner = TileVersionReads.Open(document);
         using var held = Read(document, first);
         ulong lease = held.ProductLease(out var context);
 
         document.GetRegion(default)!.Planes[0].Heights![0] = 70;
-        using var keyed = TileNativeMirror.Read(document, null, Height);
-        Assert.True(keyed.Generation > held.Generation);
-        Assert.Equal(KHAOZ_TILES_INCOMPLETE_SCOPE, Denied<TileAdmissionException>(keyed).Reason);
         using var restored = Read(document, first);
-        Admitted(restored);
-        restored.ProductLease(out var current);
+        Assert.True(restored.Version.Generation > held.Version.Generation);
+        ulong currentToken = restored.ProductLease(out var current);
+        Assert.Equal(restored.Version.Generation, Check(currentToken, current, KHAOZ_TILES_RESIDENTS));
         Assert.Equal(context, current);
 
-        using var replaced = Read(document, Catalogs());
+        var different = Catalogs();
+        different.Archetypes["oak"].SizeX = 3;
+        using var replaced = Read(document, different);
         ulong newer = replaced.ProductLease(out current);
         Assert.Equal(context.expected_lineage, current.expected_lineage);
         Assert.NotEqual(context.expected_binding, current.expected_binding);
         Assert.Equal(KHAOZ_TILES_WRONG_BINDING, Reason(newer, context, KHAOZ_TILES_CATALOG));
-        Assert.Equal(replaced.Generation, Check(newer, context, KHAOZ_TILES_RESIDENTS));
+        Assert.Equal(replaced.Version.Generation, Check(newer, context, KHAOZ_TILES_RESIDENTS));
 
+        owner.Dispose();
         using var cleared = Read(document, null);
         newer = cleared.ProductLease(out current);
         Assert.Equal(0UL, current.expected_binding);
         Assert.Equal(KHAOZ_TILES_CATALOG_UNAVAILABLE, Reason(newer, current, KHAOZ_TILES_CATALOG));
 
         var other = Complete();
-        using var otherMirror = other.StartNativeMirror();
+        using var otherOwner = TileVersionReads.Open(other);
         using var foreign = Read(other, first);
         foreign.ProductLease(out current);
         Assert.Equal(KHAOZ_TILES_WRONG_LINEAGE, Reason(lease, current, KHAOZ_TILES_RESIDENTS));
 
-        mirror.Dispose();
         Assert.Equal(lease, held.ProductLease(out current));
         Assert.Equal(context, current);
-        Assert.Equal(held.Generation, Check(lease, context, KHAOZ_TILES_CATALOG));
+        Assert.Equal(held.Version.Generation, Check(lease, context, KHAOZ_TILES_CATALOG));
         Assert.Equal(25, held.CopyRegion(default).Planes[0].Heights![0]);
-    }
-
-    [NativeFact]
-    public void ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible()
-    {
-        var onePlane = OnePlane();
-        using var mirror = onePlane.StartNativeMirror();
-        using var held = Read(onePlane, null);
-        Admitted(held);
-        onePlane.PlaneCount = 2;
-        using var edited = Read(onePlane, null);
-        Assert.True(edited.Generation > held.Generation);
-        Admitted(edited);
-        Admitted(held);
-        Assert.Equal(1, held.CopyManifestForTests().PlaneCount);
-        Assert.Equal(2, edited.CopyManifestForTests().PlaneCount);
-        Assert.Single(edited.CopyRegion(default).Planes);
     }
 
     [Fact]

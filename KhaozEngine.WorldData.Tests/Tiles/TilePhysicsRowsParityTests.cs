@@ -28,7 +28,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
     public void DeckProjectionUsesStablePlacementOrder()
     {
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         var region = document.GetOrCreateRegion(default);
         region.Planes[0].HeightsOrAlloc().Fill((short)100);
         (long Id, char Key, int X, int Z, int Rotation)[] listed =
@@ -62,7 +62,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
     {
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         var objects = document.GetRegion(default)!.Objects;
         var oak = catalogs.Archetypes["oak"];
         oak.CollisionBoxes = [null!, new() { MinX = -0.25f, MaxX = 0.25f, MinY = 0.5f, MaxY = 2f, MinZ = -0.5f, MaxZ = 0.5f }];
@@ -105,7 +105,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
             TileBoxParityTests.SetShapes(catalogs, scene.Walk.Placed.Archetypes, scene.Shapes);
         }
 
-        List<TileRow[]> Answer(in TileNativeRead read, TileWorldDocument? live)
+        List<TileRow[]> Answer(in TileVersionHold read, TileWorldDocument? live)
         {
             var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
@@ -137,7 +137,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
     }
 
     /// <summary>Sizes and fills on one lease on plane 0, and compares the boxes with the live ones unless there is no document or a failure.</summary>
-    internal static Rows Project(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region, float thickness,
+    internal static Rows Project(in TileVersionHold read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region, float thickness,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);

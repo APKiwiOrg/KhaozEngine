@@ -33,7 +33,7 @@ public sealed class TileRebakeParityTests
             foreach (var plane in document.GetOrCreateRegion(new(rx, 0)).Planes)
                 plane.UnderlayOrAlloc().Fill((ushort)9);
         document.AddObject("oak", -3, 10, 0, rotation: 0);
-        using var worldMirror = document.StartNativeMirror();
+        using var worldMirror = TileVersionReads.Open(document);
         using var read = Read(document, catalogs);
 
         TileCollisionMap custom = TileCollisionBaker.Bake(document, catalogs), matched = TileCollisionBaker.Bake(document, catalogs);
@@ -60,7 +60,7 @@ public sealed class TileRebakeParityTests
     public void EveryRebakeAlongTheSeamsMatchesTheLiveOne()
     {
         var document = Seams(out var catalogs);
-        using var worldMirror = document.StartNativeMirror();
+        using var worldMirror = TileVersionReads.Open(document);
         using var read = Read(document, catalogs);
         var map = TileCollisionBaker.Bake(document, catalogs);
         foreach (var region in document.Regions.Keys)
@@ -89,7 +89,7 @@ public sealed class TileRebakeParityTests
         var document = new TileWorldDocument { PlaneCount = 1 };
         foreach (var region in (RegionCoord[])[last, added]) document.GetOrCreateRegion(region);
         var catalogs = Catalogs();
-        using var worldMirror = document.StartNativeMirror();
+        using var worldMirror = TileVersionReads.Open(document);
         using var read = Read(document, catalogs);
         TileCollisionMap map = Holed(), live = Holed(), replayed = Holed();
         using var mapMirror = map.StartNativeMirror();
@@ -149,7 +149,7 @@ public sealed class TileRebakeParityTests
 
             var document = new TileWorldDocument();
             var catalogs = TileBakeParityTests.Apply(document, new(), scene);
-            using var worldMirror = document.StartNativeMirror();
+            using var worldMirror = TileVersionReads.Open(document);
             using var read = Read(document, catalogs);
             TileCollisionMap map = Live(stored), live = Live(stored);
             using var mapMirror = map.StartNativeMirror();
@@ -200,7 +200,7 @@ public sealed class TileRebakeParityTests
         }
     }
 
-    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileCollisionMap[] maps,
+    private static List<TileRow[]> Answer(in TileVersionHold read, TileCommand command, int at, TileCollisionMap[] maps,
         TileWorldDocument? live, TileWorldCatalogs catalogs)
     {
         var rows = new List<TileRow[]>();
@@ -226,7 +226,7 @@ public sealed class TileRebakeParityTests
     }
 
     /// <summary>One native rebake, compared with the live one on a copy of the same map.</summary>
-    private static BakedRows Compare(in TileNativeRead read, in TileMapRead prior, TileCollisionMap map, TileRect dirty, int plane,
+    private static BakedRows Compare(in TileVersionHold read, in TileMapRead prior, TileCollisionMap map, TileRect dirty, int plane,
         TileWorldDocument document, TileWorldCatalogs catalogs)
     {
         using var result = new Baked(Rebake(read, prior, dirty, plane, out var outcome));

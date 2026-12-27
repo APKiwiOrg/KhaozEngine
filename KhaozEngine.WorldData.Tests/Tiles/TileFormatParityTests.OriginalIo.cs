@@ -294,7 +294,7 @@ public sealed partial class TileFormatParityTests
         TileWorldFile.Save(doc, root, force: true);
         CopyCatalogs(root);
         Assert.Equal(123, doc.CornerHeightCm(10, 10, 0));
-        Assert.Null(doc.TileTracking);
+        Assert.Null(doc.Native);
         return root;
     }
 
@@ -505,7 +505,7 @@ public sealed partial class TileFormatParityTests
         var selected = Assert.IsType<TileWorldCatalogs>(selection);
         var doc = subject.Document;
         var actual = Assert.IsType<TileRegion>(doc.GetRegion(first));
-        using var mirror = doc.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(doc);
 
         void Check(TileFormatIdentity pin, RegionCoord? absent = null)
         {

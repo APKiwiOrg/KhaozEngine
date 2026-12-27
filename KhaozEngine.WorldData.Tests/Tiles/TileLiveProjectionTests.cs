@@ -10,9 +10,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.WorldData;
 
-[CollectionDefinition("AllocSensitive", DisableParallelization = true)]
-public sealed class AllocSensitiveCollection;
-
 [Collection("AllocSensitive")]
 public sealed class TileLiveProjectionTests
 {

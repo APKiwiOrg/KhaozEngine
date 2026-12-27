@@ -19,7 +19,7 @@ internal static class TileResidencyReplay
         doc.GetOrCreateRegion(B);
         doc.SetMarker("dock", TileRegion.Size, 0, 0);
         TileWorldFile.Save(doc, directory);
-        Assert.Null(doc.TileTracking);
+        Assert.Null(doc.Native);
         return TileWorldSource.Open(directory);
     }
 

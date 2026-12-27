@@ -18,11 +18,22 @@ namespace KhaozEngine.Tests.WorldData;
 
 public sealed unsafe class TilePatchTests
 {
-    internal static khaoz_tiles_requirement Request(TileCommit commit, khaoz_tiles_operation operation) => new()
+    internal static khaoz_tiles_requirement Request(TileCommit commit, khaoz_tiles_operation operation) =>
+        TileVersionReads.Request(commit.Context, operation);
+
+    [NativeFact]
+    public void ScopedWorldIdentityRefusesCoverageGaps()
     {
-        byte_size = (uint)sizeof(khaoz_tiles_requirement), abi_version = KHAOZ_NATIVE_ABI_VERSION,
-        operation = (byte)operation, context = commit.Context,
-    };
+        using var owner = Create(out ulong token);
+        var doc = new TileWorldDocument { PlaneCount = 1 };
+        doc.GetOrCreateRegion(default).Planes[0].HeightsOrAlloc()[0] = 13;
+        var image = TileLiveImage.Capture(doc, null, TileReadScope.Full with { Layers = 1 });
+        var commit = TilePatchWriter.Apply(token, image, Standalone(image), 0);
+        using var lease = Lease(token, out var held);
+        var error = Assert.Throws<TileAdmissionException>(() =>
+            image.ReadIdentity(held.lease, commit, khaoz_tiles_identity_kind.KHAOZ_TILES_IDENTITY_WORLD));
+        Assert.Equal(KHAOZ_TILES_UNCOVERED_FIELD, error.Reason);
+    }
 
     internal static TileJournalBatch Standalone(TileLiveImage image, TileCommit previous = default,
         params TileJournalEntry[] entries)

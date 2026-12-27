@@ -40,6 +40,11 @@ void append(std::string& result, const refusal_versions& input) {
     }
 }
 
+void append(std::string& result, const lattice_address& input) {
+    result.append(std::to_string(input.x)).append(",").append(std::to_string(input.z));
+    result.append(",").append(std::to_string(input.denominator));
+}
+
 template <typename Integer> void append(std::string& result, Integer input) { result.append(std::to_string(input)); }
 
 void write_refusal(std::string& result, const refusal& error, bool finding = false) {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "lattice_address.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>

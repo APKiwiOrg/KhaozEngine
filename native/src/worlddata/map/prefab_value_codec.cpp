@@ -56,7 +56,7 @@ surface_patch converter<surface_patch>::read(dto_reading& reading, const json_va
     constexpr std::array<std::string_view, 1> names{"key"};
     const object_fields fields(value, names);
     if (!fields.has(0))
-        refuse_value(path);
+        refuse_unreadable();
     const auto key = patch_key_of(fields[0]);
     std::string bytes;
     form_writer writer(reading.scope, bytes, member_order::written);

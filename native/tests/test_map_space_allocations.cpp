@@ -1,0 +1,52 @@
+#include "counted_allocations.hpp"
+#include "map_prepared_space_fixture.hpp"
+#include "worlddata/map/membership_cold_geometry.hpp"
+#include "worlddata/map/membership_cold_query.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cstddef>
+#include <variant>
+
+namespace {
+
+namespace map = khaoz::worlddata::map;
+namespace counted = khaoz::test;
+
+map::exact_point centre(const map_space_tests::prepared_fixture& fixture) {
+    map::exact_value height;
+    REQUIRE(map::exact_value::make(3, 2, height) == map::exact_status::ok);
+    return {fixture.centres[0].x, height, fixture.centres[0].z};
+}
+
+// The fixture leaves its scope empty, which would refuse every question.
+void open_scope(map_space_tests::prepared_fixture& fixture) {
+    fixture.view.scope.minimum = {-1e6F, -1e6F};
+    fixture.view.scope.maximum = {1e6F, 1e6F};
+}
+
+} // namespace
+
+TEST_SUITE("map_space_allocations") {
+
+    TEST_CASE("counting a point's faces from a shared context takes no memory once the tally is warm") {
+        map_space_tests::prepared_fixture fixture(2);
+        open_scope(fixture);
+        const map::membership_cold_view cold(fixture.view);
+        const khaoz::fp::FpScope fp;
+        const auto world = centre(fixture);
+        const auto first =
+            map::query_cold_membership(cold, map::cold_presentation(fp, fixture.view.scope, world), world);
+        REQUIRE(first.prepared);
+        const auto plan = map::plan_cold_membership(fp, cold, {world.x, world.z}, {}, &*first.prepared);
+        const auto& demands = std::get<map::membership_cold_plan>(plan).demands;
+        REQUIRE(!demands.empty());
+        map::membership_face_tally tally;
+        CHECK(!map::count_membership_point_faces(*first.prepared, demands, 4096, tally));
+        const auto before = counted::scalar_allocations();
+        CHECK(!map::count_membership_point_faces(*first.prepared, demands, 4096, tally));
+        CHECK(counted::scalar_allocations() == before);
+        CHECK(map::count_membership_point_faces(*first.prepared, demands, 0, tally).has_value());
+    }
+
+} // TEST_SUITE

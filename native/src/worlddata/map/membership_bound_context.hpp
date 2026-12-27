@@ -67,9 +67,17 @@ class membership_bound_context {
 validate_membership_patch(const map_effective_view& view, patch_key_view key, membership_patch_validation& validated,
                           std::size_t limit, std::string_view operation);
 
+/// The distinct demands of one point, kept by the caller so that counting them again takes no memory.
+struct membership_face_tally {
+    std::vector<membership_cell_demand> cells;
+    std::vector<membership_bound_request> openings;
+    membership_patch_validation unheld;
+};
+
+/// Counts the faces one point's own context would hold, from the patches a shared context has already checked.
 [[nodiscard]] std::optional<membership_cold_failure>
-count_membership_point_faces(const map_effective_view& view, std::span<const membership_bound_request> demands,
-                             std::size_t max_faces);
+count_membership_point_faces(const membership_bound_context& context, std::span<const membership_bound_request> demands,
+                             std::size_t max_faces, membership_face_tally& tally);
 
 [[nodiscard]] membership_cold_failure unprepared_membership(const map_effective_view& view, membership_cell_demand cell,
                                                             std::string_view operation,

@@ -350,6 +350,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_geometry.cpp map/exact_interv
     "${PROJECT_SOURCE_DIR}/tests/measure_tiles_channels.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_root.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_water.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_intervals.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_bounded.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp" "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
@@ -675,6 +676,11 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_root_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_water_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_water_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_patch_rich.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_case.cpp" "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_row.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_frames.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_json_damage.cpp" "${PROJECT_SOURCE_DIR}/tests/map_page_rich.cpp")
     target_include_directories(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_tiles_allocation_tests PRIVATE
@@ -701,6 +707,8 @@ if(BUILD_TESTING)
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
+    khaoz_add_doctest(worlddata.MapSpaceAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_space_allocations)
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")

@@ -272,33 +272,43 @@ const membership_prepared_triangles* membership_bound_context::opening(record_re
     return found != openings_.end() && same_ref(found->ref, ref) && found->cell == cell ? &found->triangles : nullptr;
 }
 
-std::optional<membership_cold_failure> count_membership_point_faces(const map_effective_view& view,
+std::optional<membership_cold_failure> count_membership_point_faces(const membership_bound_context& context,
                                                                     std::span<const membership_bound_request> demands,
-                                                                    std::size_t max_faces) {
-    membership_patch_validation validated(view.reads.size());
-    std::vector<cell_mask> masks(view.reads.size());
-    std::vector<captured_demand> openings;
+                                                                    std::size_t max_faces,
+                                                                    membership_face_tally& tally) {
+    const auto& view = context.view();
+    tally.cells.clear();
+    tally.openings.clear();
+    tally.unheld.clear();
     std::size_t total = 0;
     for (const auto& demand : demands) {
         const auto cell = demand.cell;
-        const auto key = view.reads[cell.read].key;
-        const auto patch_result =
-            validate_membership_patch(view, key, validated, view.reads.size(), "WithinPointFaces");
-        if (const auto* failure = std::get_if<membership_cold_failure>(&patch_result))
-            return *failure;
-        const auto& patch = *validated[cell.read];
-        if (!masks[cell.read].contains(cell.slot)) {
-            total += static_cast<std::size_t>(count_cell_faces(patch, cell.slot));
-            static_cast<void>(masks[cell.read].add(cell.slot));
+        const bool fresh_cell = std::ranges::find(tally.cells, cell) == tally.cells.end();
+        const bool fresh_opening = demand.opening && std::ranges::none_of(tally.openings, [&](const auto& seen) {
+                                       return same_ref(*seen.opening, *demand.opening) && seen.cell.slot == cell.slot;
+                                   });
+        if (!fresh_cell && !fresh_opening)
+            continue;
+        const auto* patch = context.validated(cell.read);
+        if (patch == nullptr) {
+            if (tally.unheld.empty())
+                tally.unheld.resize(view.reads.size());
+            const auto checked = validate_membership_patch(view, view.reads[cell.read].key, tally.unheld,
+                                                           view.reads.size(), "WithinPointFaces");
+            if (const auto* failure = std::get_if<membership_cold_failure>(&checked))
+                return *failure;
+            patch = &*tally.unheld[cell.read];
         }
-        if (demand.opening && std::ranges::none_of(openings, [&](const auto& request) {
-                return same_ref(request.ref, *demand.opening) && request.cell.slot == cell.slot;
-            })) {
-            const auto measured = opening_count(patch, cell.slot);
+        if (fresh_cell) {
+            total += static_cast<std::size_t>(count_cell_faces(*patch, cell.slot));
+            tally.cells.push_back(cell);
+        }
+        if (fresh_opening) {
+            const auto measured = opening_count(*patch, cell.slot);
             if (const auto* failure = std::get_if<membership_cold_failure>(&measured))
                 return *failure;
             total += std::get<std::size_t>(measured);
-            openings.push_back({*demand.opening, cell});
+            tally.openings.push_back(demand);
         }
         if (total > max_faces)
             return count_failure(view, cell, "MaxInspectedFaces", total, max_faces);

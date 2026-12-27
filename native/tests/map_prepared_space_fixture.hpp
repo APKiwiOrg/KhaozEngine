@@ -18,6 +18,8 @@ class prepared_fixture {
     prepared_fixture(const prepared_fixture&) = delete;
 
     map::map_effective_view view;
+    static constexpr std::size_t far_footprints = 2000;
+
     std::array<map::exact_xz, 5> portal_points{};
     std::array<map::exact_xz, 2> centres{};
 
@@ -32,6 +34,8 @@ class prepared_fixture {
     std::array<std::int32_t, 1> opening_slots_{};
     std::array<map::lattice_vertex, 3> interval_{};
     std::array<map::chain_vertex, 4> bottom_{};
+    std::vector<std::string> far_names_;
+    std::array<std::int32_t, 1> far_slots_{};
     std::array<map::chain_vertex, 2> top_{};
     std::array<map::water_rect, 1> room_rect_{};
     std::array<map::vertex_pair, 2> seam_vertices_{};

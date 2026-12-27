@@ -16,8 +16,8 @@ namespace map_space_tests {
 namespace {
 
 std::unique_ptr<map::patch_storage> patch_of(map::patch_key_view key, int column, int row, int height, bool legacy,
-                                             bool opening) {
-    auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), 4096);
+                                             bool opening, std::size_t input_size = 4096) {
+    auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), input_size);
     auto* heights = storage->allocate<std::int32_t>(12);
     for (int i = 0; i < 12; ++i)
         heights[i] = height + i * 7 % 17;
@@ -52,7 +52,8 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                     {1, 100},
                                     index % 2 == 0 ? map::row_direction::positive_z : map::row_direction::negative_z}};
     const map::patch_key_view floor_key{"floor", x, z}, ceiling_key{"ceiling", x, z};
-    auto floor = patch_of(floor_key, column, row, 30 + drift, legacy, false);
+    const bool crowded = fault == "far-footprints";
+    auto floor = patch_of(floor_key, column, row, 30 + drift, legacy, false, crowded ? std::size_t{1} << 20 : 4096);
     if (fault == "floor-hole")
         *const_cast<std::uint64_t*>(floor->view.presence.data()) = 62;
     if (fault == "equal-floor")
@@ -238,6 +239,16 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     }
     if (fault == "chain-authored-sourced")
         chain_of("bottom").kind = map::chain_kind::authored;
+    if (crowded) {
+        far_names_.reserve(far_footprints);
+        for (std::size_t i = 0; i < far_footprints; ++i) {
+            far_names_.push_back("far-" + std::to_string(i));
+            auto footprint = *std::ranges::find(floor->records, std::string_view{"footprint"}, &map::topology_record::id);
+            footprint.id = far_names_.back();
+            std::get<map::space_footprint>(footprint.value).slot_cells = far_slots_;
+            floor->records.push_back(footprint);
+        }
+    }
     if (linked_floor)
         std::ranges::reverse(floor->records);
 

@@ -533,7 +533,8 @@ membership_cold_result query_cold_membership(const membership_cold_view& input, 
             result.prepared.emplace(cold_value(membership_bound_context::prepare(
                 view, plan.demands, {static_cast<std::size_t>(max_patches), remaining}, std::move(plan.validated))));
         } else if (point_budget) {
-            if (const auto failure = count_membership_point_faces(view, plan.demands, remaining))
+            membership_face_tally tally;
+            if (const auto failure = count_membership_point_faces(*shared, plan.demands, remaining, tally))
                 throw *failure;
         }
         const auto& context = shared == nullptr ? *result.prepared : *shared;

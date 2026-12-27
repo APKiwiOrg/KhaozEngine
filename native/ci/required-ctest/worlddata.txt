@@ -7,6 +7,7 @@ worlddata.MapSpaces
 worlddata.MapSupport
 worlddata.MapPatch
 worlddata.MapMemory
+worlddata.MapSpaceAllocations
 worlddata.MapPages
 worlddata.MapRoot
 worlddata.MapRootAllocations

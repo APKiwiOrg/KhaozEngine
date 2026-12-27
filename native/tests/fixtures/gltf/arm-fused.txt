@@ -1,0 +1,338 @@
+arm-fused
+built models/cubic.glb
+scene none
+groups none
+parts none
+nodes 0 cbf29ce484222325
+built models/external-image.glb
+scene 1
+3 3 d2aeab67b42954d8 756241e1be8c9396
+groups 1
+3 3 d2aeab67b42954d8 756241e1be8c9396
+parts 1
+0 3 3 d2aeab67b42954d8 756241e1be8c9396
+nodes 0 cbf29ce484222325
+built models/geometry-colors.glb
+scene 1
+21 42 ce94cc9fd52ac91c 7ac062b637ddc8c5
+groups 1
+21 42 ce94cc9fd52ac91c 7ac062b637ddc8c5
+parts 3
+0 9 18 f30be0cead4c3ba8 8163883f665a92a5
+1 9 18 ce2a8aabff609d71 8163883f665a92a5
+- 3 6 ac04aed853e5e53d 1ca71e7d5cb2abb5
+nodes 0 cbf29ce484222325
+built models/geometry-modes.glb
+scene 1
+4 18 b7f5b716879b3105 4ee0fdf9afed5b07
+groups 3
+4 6 a88bea73b161cfa5 12101b55a9b77006
+4 6 822df65e8cd65505 df9c258beaf17c27
+4 6 0d5bdfaba624ca25 df9c258beaf17c27
+parts 1
+- 4 18 b7f5b716879b3105 4ee0fdf9afed5b07
+nodes 0 cbf29ce484222325
+built models/geometry-placement.glb
+scene 1
+12 12 a7d8885cb1d1bc9a e554888727308865
+groups 4
+3 3 b00546bf4d7fcf3b 756241e1be8c9396
+3 3 f22a0a07aea06d7f 756241e1be8c9396
+3 3 65561e72c78fc60c 756241e1be8c9396
+3 3 d3d92c1e6391e6e7 756241e1be8c9396
+parts 1
+- 12 12 a7d8885cb1d1bc9a e554888727308865
+nodes 4 484db1a081290cbe
+built models/geometry-quantized.glb
+scene 1
+3 3 237e640d5529079b 756241e1be8c9396
+groups 1
+3 3 237e640d5529079b 756241e1be8c9396
+parts 1
+- 3 3 237e640d5529079b 756241e1be8c9396
+nodes 0 cbf29ce484222325
+built models/geometry-unused-node.glb
+scene 1
+3 3 ac04aed853e5e53d 756241e1be8c9396
+groups 1
+3 3 ac04aed853e5e53d 756241e1be8c9396
+parts 1
+- 3 3 ac04aed853e5e53d 756241e1be8c9396
+nodes 1 76ff7f470aa25f48
+built models/indices-u32.glb
+scene 1
+3 3 ac04aed853e5e53d 756241e1be8c9396
+groups 1
+3 3 ac04aed853e5e53d 756241e1be8c9396
+parts 1
+- 3 3 ac04aed853e5e53d 756241e1be8c9396
+nodes 0 cbf29ce484222325
+built models/normalised.glb
+scene none
+groups none
+parts none
+nodes 0 cbf29ce484222325
+built models/numbers.glb
+scene 1
+3 3 3d0d27a1e65877cd 756241e1be8c9396
+groups 1
+3 3 3d0d27a1e65877cd 756241e1be8c9396
+parts 1
+0 3 3 3d0d27a1e65877cd 756241e1be8c9396
+nodes 0 cbf29ce484222325
+built models/sparse.glb
+scene 1
+3 3 ac04aed853e5e53d 756241e1be8c9396
+groups 1
+3 3 ac04aed853e5e53d 756241e1be8c9396
+parts 1
+- 3 3 ac04aed853e5e53d 756241e1be8c9396
+nodes 0 cbf29ce484222325
+repo KhaozEngine.Render3D/assets/asteroid.glb
+scene 1
+642 3840 60bc249afc013227 6c76480dc12f2c02
+groups 1
+642 3840 60bc249afc013227 6c76480dc12f2c02
+parts 1
+0 642 3840 60bc249afc013227 6c76480dc12f2c02
+nodes 0 cbf29ce484222325
+repo KhaozEngine.Render3D/assets/testmodel.glb
+scene 1
+642 3840 b1b33f23d5d0f70c 6c76480dc12f2c02
+groups 1
+642 3840 b1b33f23d5d0f70c 6c76480dc12f2c02
+parts 1
+0 642 3840 b1b33f23d5d0f70c 6c76480dc12f2c02
+nodes 0 cbf29ce484222325
+repo KhaozEngine.Showcase/assets/buildings/bell_tower.glb
+scene 1
+20143 35397 eaf159862ff3cf0e d7254161b3da1ddb
+groups 1
+20143 35397 eaf159862ff3cf0e d7254161b3da1ddb
+parts 10
+0 3946 5946 bd8c6af19bb3e4d8 f944f9fdfca4e9a8
+1 8614 13182 99cd4292512a3d01 970cb185901a142f
+2 4566 8652 1ca51472f2539ac1 f0db9d099f2c76b2
+3 328 492 bc0eec87257d578b f6fac78947f66679
+4 575 2337 e5c007a75a9f1f96 dd1088ac9b3cb73d
+5 482 1524 1df0668a402c041d 20efa12204a89ae3
+6 300 564 ec0b54295bd1a547 11e0ed369f441a25
+7 36 84 87d4fde64237886b d99d3b11aded7939
+8 1272 2580 df561c38b69a7b26 ca72d2503e26741c
+9 24 36 aef557744bb73129 cc9556afc3c33c65
+nodes 1 be4d5aa8f1577dc0
+repo KhaozEngine.Showcase/assets/buildings/blacksmith.glb
+scene 1
+12766 22977 50d30f8154ab1f1e 7960ec8f7d8cafcb
+groups 1
+12766 22977 50d30f8154ab1f1e 7960ec8f7d8cafcb
+parts 8
+0 52 90 be47c3d886b802b9 df2cbd6ebc93f9b7
+1 1036 2412 4f535d284996897e 75cc46f4c5a42a07
+2 194 366 8e677593e7a8ec7e 7f3991518ad6b46d
+3 6116 9402 ed14e096f1d342ea c2c29f9dac7d6d80
+4 1491 2907 e58636dac6201c11 608b1dd1d3404f8b
+5 2359 4800 cea9cbda48798a4f db5ea0c5771928bf
+6 1488 2928 09fc93fc9a177bb8 b11c0d38bd469e58
+7 30 72 81a5d653f0e73dca d1db2d43129a7280
+nodes 1 1cd29bf96a525519
+repo KhaozEngine.Showcase/assets/buildings/house_1.glb
+scene 1
+10910 17274 2011a96ed4d2bd39 513c96f85d0a1a0a
+groups 1
+10910 17274 2011a96ed4d2bd39 513c96f85d0a1a0a
+parts 9
+0 3272 5316 2704fc01a4227177 973383056fd65a98
+1 168 252 df309c6683cae46d 1f444875418ac0f6
+2 56 90 4bf48211fe99aaa5 b5418988be56faf9
+3 424 684 1c8d652343fc2c02 baa02578d57c71a7
+4 48 108 a6481acc3e1b89e6 ef1241cfec49bf09
+5 1482 2580 e190a774239ec521 b1bfa095f53ccf62
+6 1642 2490 009d908e9ea0b7b3 44e4810e7df761e1
+7 3384 5082 8ec4522688918e79 9d8b0ff0e2baab73
+8 434 672 639374d75e0f6219 0630feba17ff7976
+nodes 1 5f5be4f76df07192
+repo KhaozEngine.Showcase/assets/buildings/house_2.glb
+scene 1
+13512 21486 5ce5904b5a4ba3e8 0a8404845802c41e
+groups 1
+13512 21486 5ce5904b5a4ba3e8 0a8404845802c41e
+parts 9
+0 4092 6156 71b7ff2caafa5040 e288c7d56ffee20a
+1 3662 6030 9e3751d4405f9048 fe971569d8a36039
+2 48 72 5bdc24f761ae2409 87f1181aa4b93685
+3 584 924 cc7b71bf76438bd8 1e38fac5961292cf
+4 66 144 d9f199df7144b9c2 ba42e496207a942b
+5 2076 3648 431b4fb1942c7710 2fef9bbbcf58aa17
+6 160 240 6f5068323305e68b 1de67cbffb2e4125
+7 26 48 17c107c8af64fef3 12e431525261c391
+8 2798 4224 baf9d8b45345638f 6dead8c4c8594f6a
+nodes 1 ade04865ea06dedf
+repo KhaozEngine.Showcase/assets/buildings/house_3.glb
+scene 1
+5626 9072 0554e0da8edcb8bb 1b2c1a7b63f9bcce
+groups 1
+5626 9072 0554e0da8edcb8bb 1b2c1a7b63f9bcce
+parts 5
+0 1234 1878 58a6b58d9de8dbd8 85566fe75772938b
+1 2868 4314 2a9d7fb626dbf3f4 82527d11c46eb84e
+2 252 612 0ecff969b49e74de 6ff8bd34e7b3c681
+3 1192 2148 7f1006716e839530 d45a98a490a7df18
+4 80 120 d6e28fb8a1da23dd 687d6bdd5ecd0b56
+nodes 1 31fb9d8762c7cf79
+repo KhaozEngine.Showcase/assets/buildings/inn.glb
+scene 1
+12896 23268 86d73ec87788d1db 5d52ef0518a68edc
+groups 1
+12896 23268 86d73ec87788d1db 5d52ef0518a68edc
+parts 7
+0 3246 6180 abe3538491f2740f 7f0fccdb9ecd243a
+1 4084 8016 61e03ab1954a2cc5 87eafbf25358b143
+2 174 282 b358c18d8b256cae 2738d8961e0404de
+3 60 132 c6a49e522099ba0d a273fc9edcb35a1b
+4 628 1170 2d9db47d15606f8e a3d89e5729e04580
+5 3280 5304 376f51526e9ce39e b91a43953079e471
+6 1424 2184 e97e8fd67d891b3e 54f19149ca084e6c
+nodes 1 965ee310c653f465
+repo KhaozEngine.Showcase/assets/buildings/well.glb
+scene 1
+2860 5610 e93987ff328743eb 1205589ab9c3ab7e
+groups 1
+2860 5610 e93987ff328743eb 1205589ab9c3ab7e
+parts 5
+0 788 1590 2765fb90a20c4edb b4db9823f3188bd4
+1 176 432 58dc1fdfc9eb5919 aa49d4c394975bbd
+2 216 420 5bd34a96bf59e3c5 e1df5c6de7685cee
+3 816 1824 ec4dbfb95bc03e67 c61719655b2045c4
+4 864 1344 60fd04c4fa7a6fcb 897b512ef50294df
+nodes 1 f3fff5748ad3f075
+repo KhaozEngine.Showcase/assets/character/Player.glb
+scene 1
+8226 42954 67e0b635e38fe355 3d2a5109eec2c736
+groups 3
+646 2952 9e69370d01e557e7 75c57f18d792db13
+420 2304 72b229fc6655d3ac c6012cb8c7577e8a
+7160 37698 2668ca599c654a6a c30ed146ca597cde
+parts 3
+0 646 2952 9e69370d01e557e7 75c57f18d792db13
+1 420 2304 72b229fc6655d3ac c6012cb8c7577e8a
+2 7160 37698 2668ca599c654a6a c30ed146ca597cde
+nodes 69 af76b2826938b89e
+repo KhaozEngine.Showcase/assets/dungeon/dungeon_ceiling.glb
+scene 1
+8 36 5802e3b9a69ec812 ea8f483466c9db65
+groups 1
+8 36 5802e3b9a69ec812 ea8f483466c9db65
+parts 1
+0 8 36 5802e3b9a69ec812 ea8f483466c9db65
+nodes 0 cbf29ce484222325
+repo KhaozEngine.Showcase/assets/dungeon/dungeon_doorframe.glb
+scene 1
+20 108 54568aa6811cd27d 02ead00f8f70042d
+groups 1
+20 108 54568aa6811cd27d 02ead00f8f70042d
+parts 1
+0 20 108 54568aa6811cd27d 02ead00f8f70042d
+nodes 0 cbf29ce484222325
+repo KhaozEngine.Showcase/assets/dungeon/dungeon_floor.glb
+scene 1
+8 36 5802e3b9a69ec812 ea8f483466c9db65
+groups 1
+8 36 5802e3b9a69ec812 ea8f483466c9db65
+parts 1
+0 8 36 5802e3b9a69ec812 ea8f483466c9db65
+nodes 0 cbf29ce484222325
+repo KhaozEngine.Showcase/assets/dungeon/dungeon_landing.glb
+scene 1
+8 36 5802e3b9a69ec812 ea8f483466c9db65
+groups 1
+8 36 5802e3b9a69ec812 ea8f483466c9db65
+parts 1
+0 8 36 5802e3b9a69ec812 ea8f483466c9db65
+nodes 0 cbf29ce484222325
+repo KhaozEngine.Showcase/assets/dungeon/dungeon_stair.glb
+scene 1
+110 648 4eb873bd5d47fbe3 8828d9027d080135
+groups 1
+110 648 4eb873bd5d47fbe3 8828d9027d080135
+parts 1
+0 110 648 4eb873bd5d47fbe3 8828d9027d080135
+nodes 0 cbf29ce484222325
+repo KhaozEngine.Showcase/assets/dungeon/dungeon_wall.glb
+scene 1
+8 36 5fb8d7455a7e6be8 ea8f483466c9db65
+groups 1
+8 36 5fb8d7455a7e6be8 ea8f483466c9db65
+parts 1
+0 8 36 5fb8d7455a7e6be8 ea8f483466c9db65
+nodes 0 cbf29ce484222325
+repo KhaozEngine.Showcase/assets/props/oak_a.glb
+scene 1
+6661 18633 0c2ab103235fe0d5 2061074287dc0d08
+groups 1
+6661 18633 0c2ab103235fe0d5 2061074287dc0d08
+parts 2
+0 2862 12936 5a8367f065bb107d 419b7762d13f58f8
+1 3799 5697 1fc4d107065b1cdd e8a24d75e4a4ecc4
+nodes 1 a01f24c632cac1a8
+repo KhaozEngine.Showcase/assets/props/oak_b.glb
+scene 1
+5388 16740 4c4b8c5fcdf231cd ddbc22a1d037506f
+groups 1
+5388 16740 4c4b8c5fcdf231cd ddbc22a1d037506f
+parts 2
+0 2776 12822 84f3541effffea85 96ac4351a4b89291
+1 2612 3918 14fef75ede94e4ed 467afa2214323e27
+nodes 1 808825e7a2278bdc
+repo KhaozEngine.Showcase/assets/props/pine_a.glb
+scene 1
+2963 11592 c939ee62003edbd6 add7aa20301ff931
+groups 1
+2963 11592 c939ee62003edbd6 add7aa20301ff931
+parts 2
+0 2126 9363 9cd6ae26e9556589 ae0e4ef4dce3d7a0
+1 837 2229 4105addfa461a372 430a1bf246c4734b
+nodes 1 474ad94b90a7658f
+repo KhaozEngine.Showcase/assets/props/pine_b.glb
+scene 1
+2872 10758 dc041ecdca7db8a4 b515f9a76999dc07
+groups 1
+2872 10758 dc041ecdca7db8a4 b515f9a76999dc07
+parts 2
+0 1866 8481 ae1c16e2abd43d1b a115cb1d72a3e572
+1 1006 2277 25ab68cbef744bb6 a18aa6bcda99f9e1
+nodes 1 71d91d61257aa078
+repo KhaozEngine.Showcase/assets/props/pine_c.glb
+scene 1
+3552 14694 4205c591fa75ea57 9457b16bc4a16c35
+groups 1
+3552 14694 4205c591fa75ea57 9457b16bc4a16c35
+parts 2
+0 2932 13353 cc741876fc657c33 f7d699eea15687cf
+1 620 1341 0a5ee727fc4fd861 9263fd557966c33d
+nodes 1 447260e39e07c024
+repo KhaozEngine.Showcase/assets/props/rock_a.glb
+scene 1
+351 1026 2adaa455aa03b64c 26a5c2f7b44169fe
+groups 1
+351 1026 2adaa455aa03b64c 26a5c2f7b44169fe
+parts 1
+0 351 1026 2adaa455aa03b64c 26a5c2f7b44169fe
+nodes 1 3e1b24dd42cda9e0
+repo KhaozEngine.Showcase/assets/props/rock_b.glb
+scene 1
+249 732 817c4a7e891127e2 1691daab7ed50872
+groups 1
+249 732 817c4a7e891127e2 1691daab7ed50872
+parts 1
+0 249 732 817c4a7e891127e2 1691daab7ed50872
+nodes 1 9cce83ae6abcb900
+repo KhaozEngine.Showcase/assets/props/signpost.glb
+scene 1
+48 72 da747229c07b6215 5455c3860332d6a5
+groups 1
+48 72 da747229c07b6215 5455c3860332d6a5
+parts 2
+0 24 36 11af640fc06f0fc5 743392961a476025
+1 24 36 dc2ac44655528d75 743392961a476025
+nodes 0 cbf29ce484222325

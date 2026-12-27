@@ -13,9 +13,18 @@ The models in `models/` cover what no model of the repository has: sparse access
 16 bit rotations, cubic clips, an image beside the model and numbers that round differently when they are read
 through `double`.
 
-The rigid geometry lists `arm-fused.txt`, `sse-fused.txt` and `sse-plain.txt` come from the engine's managed
-`GltfLoader` on ARM64, x64 with FMA and x64 with `DOTNET_EnableAVX=0`. Each list covers the built and repository
-models. It records the vertex count, index count and two FNV-1a hashes over their packed bytes for the scene,
-each group and each material part. For named nodes it records the count and one hash over length-prefixed UTF-8
-names and world matrices. Native tests check all three lists on each platform. The `geometry-*.glb` models add
-placement and mirrors, triangle strips and fans, colour encodings, quantized positions and an unused collapsed node.
+The rigid geometry lists come from the managed `GltfLoader` in a Release .NET 10 console tool. Build the
+tool with `-p:KhaozShaderManifest=` because the loader does not use the bundled shaders. Run it from the
+repository root as `dotnet KhaozEngine.Render.Tests.dll "$PWD" FORM OUTPUT`, using one of these forms.
+
+| Form and file stem | Hosted Linux processor and runtime setting |
+| --- | --- |
+| `arm-fused` | ARM64 with AdvSIMD. Vector multiply-add is fused and the inverse uses cofactors. |
+| `sse-fused` | x64 with SSE and FMA enabled. Vector multiply-add is fused and the inverse uses SSE. |
+| `sse-plain` | x64 with `DOTNET_EnableAVX=0`. Vector multiplication and addition round separately and the inverse uses SSE. |
+
+The tool writes the eleven built and 24 repository models in each list. It records the vertex count, index
+count and two FNV-1a hashes over their packed bytes for the scene, each group and each material part. For
+named nodes it records the count and one hash over length-prefixed UTF-8 names and world matrices. Native
+tests read all three committed lists on each platform. The `geometry-*.glb` models add placement and mirrors,
+triangle strips and fans, colour encodings, quantized positions and an unused collapsed node.

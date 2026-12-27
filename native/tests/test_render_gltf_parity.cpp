@@ -312,10 +312,8 @@ struct arithmetic_case {
 };
 
 void compare_geometry(const arithmetic_case& arithmetic, const std::filesystem::path& root) {
-    const auto given = khaoz::test::env_value("KHAOZ_GLTF_GEOMETRY_FACTS");
     const std::filesystem::path fixtures = "fixtures/gltf";
-    const std::filesystem::path lists = given.empty() ? fixtures : std::filesystem::path{given};
-    const auto expected = lines_of(read_text(lists / (std::string{arithmetic.tag} + ".txt")));
+    const auto expected = lines_of(read_text(fixtures / (std::string{arithmetic.tag} + ".txt")));
     REQUIRE_FALSE(expected.empty());
     REQUIRE(expected.front() == arithmetic.tag);
     const bool repo_available = std::filesystem::is_regular_file(root / "KhaozEngine.slnx");

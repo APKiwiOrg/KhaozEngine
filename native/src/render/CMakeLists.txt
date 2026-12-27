@@ -281,18 +281,13 @@ if(BUILD_TESTING)
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
     khaoz_add_doctest(render.Cpu.GltfMemory 1 TARGET khaoz_render_gltf_memory_tests --test-suite=RenderGltfMemory)
 
-    foreach(fixture README.md built.txt repository-models.txt textures/white-pixel.png models/cubic.glb
+    foreach(fixture README.md built.txt repository-models.txt arm-fused.txt sse-fused.txt sse-plain.txt
+                    textures/white-pixel.png models/cubic.glb
                     models/external-image.glb models/indices-u32.glb models/normalised.glb models/numbers.glb
                     models/sparse.glb models/geometry-colors.glb models/geometry-modes.glb
                     models/geometry-placement.glb models/geometry-quantized.glb models/geometry-unused-node.glb)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/gltf/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/gltf/${fixture}" COPYONLY)
-    endforeach()
-    foreach(arithmetic arm-fused sse-fused sse-plain)
-        if(EXISTS "${PROJECT_SOURCE_DIR}/tests/fixtures/gltf/${arithmetic}.txt")
-            configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/gltf/${arithmetic}.txt"
-                           "${PROJECT_BINARY_DIR}/fixtures/gltf/${arithmetic}.txt" COPYONLY)
-        endif()
     endforeach()
     khaoz_add_doctest(render.Cpu.GltfParity 1 --test-suite=RenderGltfParity)
     khaoz_add_doctest(render.Cpu.GltfRepositoryModels 1 --test-suite=RenderGltfRepositoryModels)

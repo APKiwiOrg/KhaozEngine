@@ -29,6 +29,8 @@ class json_value {
     /// The single value of a whole text, comments and trailing commas allowed.
     [[nodiscard]] static json_value document(std::string_view text) { return json_value(json::token_reader(text)); }
 
+    [[nodiscard]] json::token_reader tokens() const noexcept { return before_; }
+
     [[nodiscard]] json_kind kind() const;
     /// Only for a string.
     [[nodiscard]] raw_text string() const;

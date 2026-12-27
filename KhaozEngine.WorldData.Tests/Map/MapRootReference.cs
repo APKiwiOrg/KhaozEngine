@@ -293,7 +293,7 @@ internal static class MapRootReference
     }
 
     // The fields by their native names, in the order of the names.
-    static string Refused(MapDocumentException ex)
+    internal static string Refused(MapDocumentException ex, bool foliage = false)
     {
         var fields = new SortedDictionary<string, string>(StringComparer.Ordinal);
         void Text(string name, string? value)
@@ -347,6 +347,23 @@ internal static class MapRootReference
         Integer("tile_x", ex.Tile?.X);
         Integer("tile_z", ex.Tile?.Z);
         Integer("actual_number", ex.ActualNumber is { } value ? BitConverter.DoubleToInt64Bits(value) : null);
+        if (foliage)
+        {
+            Text("layer_id", ex.LayerId);
+            Text("asset_id", ex.AssetId);
+            Text("entity_id", ex.EntityId);
+            Text("resource_id", ex.ResourceId);
+            Text("space_id", ex.SpaceId);
+            Text("policy_id", ex.PolicyId);
+            Text("expected_policy_id", ex.ExpectedPolicyId);
+            Integer("foliage_chunk_x", ex.FoliageChunk?.X);
+            Integer("foliage_chunk_z", ex.FoliageChunk?.Z);
+            Integer("minimum_number", ex.MinimumNumber is { } minimum ? BitConverter.DoubleToInt64Bits(minimum) : null);
+            Integer("maximum_number", ex.MaximumNumber is { } maximum ? BitConverter.DoubleToInt64Bits(maximum) : null);
+            Integer("child_kind", (int?)ex.ChildKind);
+            Integer("reference_scope", (int?)ex.ReferenceScope);
+            Integer("expected_reference_scope", (int?)ex.ExpectedReferenceScope);
+        }
         // Only text that is no JSON has a place that means something in the file.
         if (ex.InnerException?.GetType().Name == "JsonReaderException")
         {

@@ -46,7 +46,7 @@ std::string shown(double value) { return std::to_string(std::bit_cast<std::int64
 
 template <typename Integer> std::string shown(Integer value) { return std::to_string(value); }
 
-std::string refused(const refusal& error) {
+std::string format_refusal(const refusal& error) {
     std::map<std::string_view, std::string> fields;
 #define KHAOZ_MAP_FIELD(type, name)                                                                                    \
     if (error.has(refusal_field::name))                                                                                \
@@ -134,10 +134,12 @@ std::string accepted(const map_root& root, root_form form) {
 
 } // namespace
 
+std::string refusal_row(const refusal& error) { return format_refusal(error); }
+
 std::string answer(std::string_view bytes, root_form form, std::span<const std::string_view> feature_types) {
     const auto result = read_map_root(bytes, {form, feature_types});
     if (const auto* error = std::get_if<refusal>(&result))
-        return refused(*error);
+        return refusal_row(*error);
     return accepted(*std::get<std::shared_ptr<const map_root>>(result), form);
 }
 

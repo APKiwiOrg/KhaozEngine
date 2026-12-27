@@ -1,5 +1,7 @@
 #include "root_block.hpp"
 
+#include "foliage.hpp"
+
 #include <array>
 
 namespace khaoz::worlddata::map {
@@ -11,7 +13,7 @@ constexpr std::array<root_block_slot, 6> slots{{
     {"prefabs", "", nullptr},
     {"buildingIntent", "", nullptr},
     {"nativeResourceTransforms", "", nullptr},
-    {"foliage", "", nullptr},
+    {"foliage", "", &read_foliage},
 }};
 
 } // namespace

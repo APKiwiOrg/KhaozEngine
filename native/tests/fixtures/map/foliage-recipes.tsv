@@ -1,0 +1,122 @@
+name	form	places	find	replacement	second find	second replacement
+layer	template	0	{"chunks":@CHUNKS@,"ownerSupports":[{"support":{"kind":"Surface","surfaceId":"ground"},"owner":{"scope":"World","kind":"Marker","id":"owner-2"}}],"exceptionMasks":[{"id":"mask","owner":{"scope":"World","kind":"Record","id":"owner"},"support":{"kind":"Surface","surfaceId":"ground"},"kind":"RoofAbove","footprint":{"minX":-1,"minZ":-2,"maxX":3,"maxZ":4}}],"clearanceRules":[{"id":"rule","assetId":"model-a","placementTag":"tag","kind":"Solid","footprint":{"minX":0,"minZ":0,"maxX":3,"maxZ":4}},{"id":"door","assetId":"model-b","kind":"Door","footprint":{"minX":0,"minZ":0,"maxX":3,"maxZ":4}}],"compatibilityOrdinals":[{"surfaceId":"ground","ordinal":2147483647},{"surfaceId":"bridge","ordinal":1}],"edgeFade":0.0,"doorClearance":0,"excludeSolidObjects":true,"excludeIndoors":false,"policy":{"id":"legacy-tile","version":1,"normalBoundaryHeight":-0.0},"materials":[{"id":65535,"resourceId":"wet","kind":"Water"},{"id":1,"resourceId":"dry","kind":"Ordinary"}],"allowedVisibleMaterials":[1,65535],"models":[{"assetId":"model-b","weight":2.5e0},{"assetId":"model-a","weight":@WEIGHT@}],"rootOffset":-0e3,"scaleMax":2,"scaleMin":1,"spacing":2,"seed":@SEED@,"rowDirection":"PositiveZ","depth":96,"width":96,"cellSize":1.0,"originZ":-0.000,"originX":0,"support":@SUPPORT@,"id":"@LAYER@","payloadVersion":1}
+models	template	0	{"assetId":"only","weight":1}
+valid	both	32
+empty-set	both	1	@EMPTY@
+empty-optionals	both	4	@SPARSE@
+boundary-models	inline	2	@MODEL_LIMIT@
+limit-models	inline	2	@MODEL_OVER@
+null-section	both	1	@NULL@
+scalar-section	both	1	@SCALAR@
+valid-escaped-layer-key	both	2	"layers"	"l\u0061yers"
+valid-comments	both	2	"layers":[	"layers": /* comment */ [
+valid-number-rewrite	both	4	"originZ":-0.000	"originZ":1.401298464324817e-45
+missing-set-version	both	2	{"payloadVersion":1,"layers"	{"layers"
+unknown-set-member	both	1	{"payloadVersion":1,"layers"	{"[x]":0,"payloadVersion":1,"layers"
+case-set-member	both	1	{"payloadVersion":1,"layers"	{"payloadVersion":1,"Layers"
+duplicate-set-member	both	1	{"payloadVersion":1,"layers"	{"payloadVersion":1,"p\u0061yloadVersion":1,"layers"
+null-set-member	both	1	{"payloadVersion":1,"layers"	{"payloadVersion":null,"layers"
+bad-set-version	both	2	{"payloadVersion":1,"layers"	{"payloadVersion":2,"layers"
+integer-spelling	both	2	{"payloadVersion":1,"layers"	{"payloadVersion":1e0,"layers"
+wrong-layers	both	1	@LAYERS_OBJECT@
+layer-not-object	both	1	"layers":[	"layers":[null,
+unknown-layer-field	both	2	"originX":0	"OriginX":0
+missing-layer-id	both	2	,"id":"@L0@"	@DELETE@
+bad-layer-version	both	2	"id":"@L0@","payloadVersion":1	"id":"@L0@","payloadVersion":-2
+budget-precedes-text	both	2	"id":"@L0@"	"id":1	"models":[{"assetId":"model-b","weight":2.5e0},{"assetId":"model-a","weight":@WEIGHT@}]	"models":0
+wrong-models	both	2	"models":[{"assetId":"model-b","weight":2.5e0},{"assetId":"model-a","weight":@WEIGHT@}]	"models":0
+wrong-allowed	both	2	"allowedVisibleMaterials":[1,65535]	"allowedVisibleMaterials":true
+wrong-materials	both	2	"materials":[{"id":65535,"resourceId":"wet","kind":"Water"},{"id":1,"resourceId":"dry","kind":"Ordinary"}]	"materials":{}
+wrong-ordinals	both	2	"compatibilityOrdinals":[{"surfaceId":"ground","ordinal":2147483647},{"surfaceId":"bridge","ordinal":1}]	"compatibilityOrdinals":"x"
+wrong-rules	both	1	"clearanceRules":[{"id":"rule","assetId":"model-a","placementTag":"tag","kind":"Solid","footprint":{"minX":0,"minZ":0,"maxX":3,"maxZ":4}},{"id":"door","assetId":"model-b","kind":"Door","footprint":{"minX":0,"minZ":0,"maxX":3,"maxZ":4}}]	"clearanceRules":false
+wrong-masks	both	1	"exceptionMasks":[{"id":"mask","owner":{"scope":"World","kind":"Record","id":"owner"},"support":{"kind":"Surface","surfaceId":"ground"},"kind":"RoofAbove","footprint":{"minX":-1,"minZ":-2,"maxX":3,"maxZ":4}}]	"exceptionMasks":0
+wrong-supports	both	2	"ownerSupports":[{"support":{"kind":"Surface","surfaceId":"ground"},"owner":{"scope":"World","kind":"Marker","id":"owner-2"}}]	"ownerSupports":true
+malformed-layer-id	both	2	"id":"@L0@"	"id":"\uD800"
+bad-binary32	both	2	"originX":0	"originX":3.5e38
+bad-binary64	both	1	"originX":0	"originX":1e400
+not-number	both	1	"originX":0	"originX":"nan"
+wrong-int	both	2	"width":96	"width":2147483648
+long-overflow	both	1	"width":96	"width":-9223372036854775809
+numeric-enum	both	1	"rowDirection":"PositiveZ"	"rowDirection":0
+case-enum	both	1	"rowDirection":"PositiveZ"	"rowDirection":"positiveZ"
+boolean	both	1	"excludeSolidObjects":true	"excludeSolidObjects":0
+material-negative-zero	both	2	"allowedVisibleMaterials":[1,65535]	"allowedVisibleMaterials":[-0,65535]
+material-overflow	both	1	"allowedVisibleMaterials":[1,65535]	"allowedVisibleMaterials":[65536]
+support-missing-kind	both	1	"support":@SUPPORT@	"support":{"surfaceId":"ground"}
+support-enum	both	1	"support":@SUPPORT@	"support":{"kind":null,"surfaceId":"ground"}
+support-choice-order	both	2	"support":@SUPPORT@	"support":{"kind":"Water","unknown":1}	"originX":0	"originX":1e400
+support-foreign-field	both	1	"support":@SUPPORT@	"support":{"kind":"Surface","spaceId":"space","surfaceId":"ground"}
+bad-owner-child	both	1	"kind":"Record","id":"owner"	"kind":"record","id":"owner"
+bad-owner-scope	both	1	"scope":"World","kind":"Record"	"scope":"Neighbour","kind":"Record"
+bad-policy	both	1	"policy":{"id":"legacy-tile","version":1,"normalBoundaryHeight":-0.0}	"policy":false
+bad-model	both	1	"models":[{"assetId":"model-b","weight":2.5e0},	"models":[false,
+bad-material-kind	both	1	"kind":"Water"	"kind":"Ocean"
+bad-ordinal	both	1	"ordinal":2147483647	"ordinal":2.0
+bad-clearance	both	1	"kind":"Door"	"kind":"None"
+bad-footprint	both	1	"minX":-1	"minX":"bad"
+bad-tag	both	1	"placementTag":"tag"	"placementTag":null
+bad-chunk-object	inline	1	"chunks":[	"chunks":[false,
+bad-chunk-axis	inline	2	"x":1,"z":1	"x":1.0,"z":1
+bad-density-type	inline	1	"density":"@D0@"	"density":1
+bad-density-decode	inline	1	"density":"@D0@"	"density":"!!!!"
+bad-density-length	inline	2	"density":"@D0@"	"density":"AA=="
+bad-density-canonical	inline	1	"density":"@D0@"	"density":"@NONCANON@"
+density-utf16-limit	inline	1	"density":"@D0@"	"density":"@UTF16_LIMIT@"
+density-raw-limit	inline	1	"density":"@D0@"	"density":"@RAW_LIMIT@"
+semantic-binding	stored	1	"support":@SUPPORT@	"support":{"kind":"Surface","surfaceId":"\u00A0"}
+semantic-search	stored	1	"support":@SUPPORT@	"support":{"kind":"Space","spaceId":"space","referenceY":0,"searchBelow":-1,"searchAbove":-2}
+semantic-cell	stored	1	"cellSize":1.0	"cellSize":0
+semantic-width	stored	1	"width":96	"width":1048577
+semantic-row	stored	1	"rowDirection":"PositiveZ"	"rowDirection":"NegativeZ"
+semantic-spacing	stored	1	"spacing":2	"spacing":0
+semantic-scale-min	stored	1	"scaleMin":1	"scaleMin":0
+semantic-scale-max	stored	1	"scaleMax":2	"scaleMax":0.5
+semantic-door	stored	1	"doorClearance":0	"doorClearance":-1
+semantic-edge	stored	1	"edgeFade":0.0	"edgeFade":-1
+semantic-policy	stored	1	"id":"legacy-tile"	"id":"another"
+semantic-policy-version	stored	1	"id":"legacy-tile","version":1	"id":"legacy-tile","version":2
+semantic-model-id	stored	1	"assetId":"model-b","weight"	"assetId":"","weight"
+semantic-model-weight	stored	1	"weight":2.5e0	"weight":-0
+semantic-model-overflow	stored	1	"weight":2.5e0	"weight":3.4028235e38	"weight":@WEIGHT@	"weight":3.4028235e38
+semantic-material-id	stored	1	"materials":[{"id":65535	"materials":[{"id":0
+semantic-material-resource	stored	1	"resourceId":"wet"	"resourceId":""
+semantic-material-order	stored	1	"allowedVisibleMaterials":[1,65535]	"allowedVisibleMaterials":[65535,1]
+semantic-material-missing	stored	1	"allowedVisibleMaterials":[1,65535]	"allowedVisibleMaterials":[1,2]
+semantic-ordinal	stored	1	"ordinal":2147483647	"ordinal":-1
+semantic-rule-tag	stored	1	"placementTag":"tag"	"placementTag":""
+semantic-rule-rect	stored	1	"minX":0,"minZ":0,"maxX":3	"minX":0,"minZ":0,"maxX":0
+semantic-mask-owner	stored	1	"scope":"World","kind":"Record"	"scope":"Local","kind":"Record"
+semantic-owner-kind	stored	1	"scope":"World","kind":"Marker"	"scope":"World","kind":"Light"
+semantic-chunk-domain	stored	2	"x":1,"z":1	"x":3,"z":1
+stored-id	stored	2	"layerId":"@L0@"	"layerId":"stray"
+stored-region-shape	stored	1	"ownerRegion":{"x":0,"z":0}	"ownerRegion":null
+stored-digest	stored	2	"sha256":"@H0@"	"sha256":"BAD"
+stored-duplicate-chunk	stored	2	"x":0,"z":1	"x":1,"z":1
+stored-pack-layer	stored	1	"layerId":"@L0@","region":	"layerId":"stray","region":
+stored-pack-digest	stored	1	"payloadSha256":"@PACK0@"	"payloadSha256":"BAD"
+stored-pack-empty	stored	1	"chunkCount":3	"chunkCount":0
+stored-pack-limit	stored	1	"chunkCount":3	"chunkCount":16385
+stored-pack-length	stored	1	"byteLength":3204	"byteLength":3205
+stored-pack-region-count	stored	1	"regions":[{"x":0,"z":0},{"x":1,"z":0}]	"regions":[]
+stored-pack-owner	stored	1	"ownerRegion":{"x":0,"z":0}	"ownerRegion":{"x":5,"z":0}
+stored-pack-hash	stored	1	"packSha256":"@PACK0@"	"packSha256":"@PACK1@"
+stored-pack-count	stored	1	"chunkCount":3,"byteLength":3204	"chunkCount":2,"byteLength":2140
+stored-pack-offset	stored	1	"dataOffset":52	"dataOffset":53
+bad-leading-zero	both	1	"width":96	"width":096
+bad-plus	both	1	"width":96	"width":+96
+cut	both	2	@CUT@
+second-value	both	1	@SECOND@
+byte-utf8	both	1	"id":"@L0@"	"id":"@BADUTF8@"
+inline-duplicate-stable	inline	4	"x":0,"z":1	"x":1,"z":1
+semantic-model-duplicate	stored	1	"assetId":"model-b","weight"	"assetId":"model-a","weight"
+semantic-material-duplicate	stored	1	"materials":[{"id":65535	"materials":[{"id":1
+semantic-ordinal-empty	stored	1	"surfaceId":"bridge","ordinal":1	"surfaceId":"","ordinal":1
+semantic-ordinal-duplicate	stored	1	"surfaceId":"bridge","ordinal":1	"surfaceId":"ground","ordinal":1
+semantic-rule-duplicate	stored	1	"id":"door","assetId"	"id":"rule","assetId"
+semantic-rule-no-asset	stored	1	"id":"door","assetId":"model-b"	"id":"door","assetId":""
+semantic-mask-empty	stored	1	"exceptionMasks":[{"id":"mask"	"exceptionMasks":[{"id":""
+semantic-mask-kind	stored	1	"scope":"World","kind":"Record"	"scope":"World","kind":"RoofGroup"
+semantic-mask-binding	stored	1	"kind":"Record","id":"owner"},"support":{"kind":"Surface","surfaceId":"ground"	"kind":"Record","id":"owner"},"support":{"kind":"Surface","surfaceId":""
+semantic-owner-empty	stored	1	"kind":"Marker","id":"owner-2"	"kind":"Marker","id":""
+stored-chunk-pack-digest	stored	1	"packSha256":"@PACK0@"	"packSha256":"bad"
+stored-pack-duplicate	stored	2	"payloadSha256":"@PACK0@","chunkCount":3,"byteLength":3204}	"payloadSha256":"@PACK0@","chunkCount":3,"byteLength":3204},{"layerId":"@L0@","region":{"x":0,"z":0},"payloadSha256":"@PACK0@","chunkCount":3,"byteLength":3204}

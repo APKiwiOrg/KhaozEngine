@@ -3352,6 +3352,23 @@ views into it.
 
 `supportRecipe` has a reader and is the example. A block without one leaves the root without a digest.
 
+**Map foliage**
+
+The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk
+references and checks their counts, lengths, digests and offsets. Both root digests cover the same
+authored projection with the raw density digest for each chunk. The projection preserves authored layer
+and metadata order and writes chunks by Z then X. Stored packs sort by UTF-16 ordinal layer ID, Z and X.
+The pack bodies are opened by the storage reader when data is needed.
+
+The foliage codec measures the compact section before it materializes records. It preflights list counts
+across the layers and checks the decoded density budget before reserving any layer data.
+The allocation suite holds the codec under 64 times the input bytes plus 32 KiB for valid blocks and
+tiny invalid chunk rows. Its fault injection checks that each failed allocation leaves the root unpublished.
+
+The Release codec suites compare storage bytes, authored projection, both root digests and typed refusals.
+The shared recipes cover 176 form and mutation kinds across 302 inputs, including two valid form groups
+with 32 seeded inputs each. The row fixture shows 182 inputs, and the group fixture covers every input by digest.
+
 **Map number traces**
 
 The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.

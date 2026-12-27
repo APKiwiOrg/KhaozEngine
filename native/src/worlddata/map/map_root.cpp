@@ -2,6 +2,7 @@
 
 #include "decoded_file.hpp"
 #include "embedded_patches.hpp"
+#include "foliage.hpp"
 #include "member_check.hpp"
 #include "member_name.hpp"
 #include "root_digest.hpp"
@@ -137,7 +138,7 @@ struct root_reader {
             index = read_manifest_index(root, document_fp);
             // C# reads the stored form of the foliage here, before the values of the document.
             if (const auto foliage = member_named(root, "foliage"))
-                read_block(*slot_named("foliage"), *foliage, source);
+                source.blocks.emplace("foliage", read_stored_foliage(*foliage));
         } else {
             result->patches_ = read_embedded_patches(member_named(root, "surfacePatches"));
             source.patches = result->patches_;
@@ -173,12 +174,16 @@ struct root_reader {
         result->unknown_feature_ = reading.unknown_feature;
         result->manifest_digest_ = manifest_digest_of(source, reading);
         result->native_digest_ = native_digest_of(source, reading);
+        if (const auto found = source.blocks.find("foliage"); found != source.blocks.end())
+            result->foliage_ = std::move(found->second);
         result->scheme_version_ = index.scheme_version;
         result->tiles_ = std::move(index.tiles);
         result->directory_ = std::move(index.directory);
         return std::shared_ptr<const map_root>(result);
     }
 };
+
+const foliage::block* map_root::foliage() const noexcept { return static_cast<const foliage::block*>(foliage_.get()); }
 
 std::optional<json_value> map_root::member(std::string_view name) const {
     return member_named(json_value::document(text_), name);

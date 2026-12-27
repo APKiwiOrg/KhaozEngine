@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-// The one place where a reader learns how a region stores its objects and markers. See native/README.md.
+// The one place where a reader learns how a region stores its objects and markers.
 namespace khaoz::worlddata::tiles {
 
 /// The row of one object, or null. It stays good as long as the region.

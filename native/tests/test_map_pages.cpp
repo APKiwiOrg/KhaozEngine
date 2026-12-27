@@ -117,6 +117,27 @@ TEST_SUITE("map_pages") {
         CHECK(collision->patch().surface_id.view() == "s");
     }
 
+    TEST_CASE("manifest directory references are checked before they can index a surface") {
+        struct sample {
+            directory_page_ref page;
+            refusal_reason reason;
+            std::string_view field;
+        };
+        const std::array<std::string_view, 1> surfaces{"s"};
+        const std::array cases{
+            sample{{"\xe2\x80\x87", {0, 0, 1, 1}, name(0)}, refusal_reason::schema_value_required, "$.surfaceId"},
+            sample{{"s", {0, 0, 1, 0}, name(0)}, refusal_reason::bounds_invalid, "$.covers"},
+            sample{{"s", {0, 0, 1, 1}, "../x"}, refusal_reason::digest_malformed, "sha256"},
+        };
+        for (const auto& value : cases) {
+            const auto result = surface_storage_index::make({value.page}, surfaces);
+            const auto* error = std::get_if<refusal>(&result);
+            REQUIRE(error != nullptr);
+            CHECK(error->reason == value.reason);
+            CHECK(error->field_path().view() == value.field);
+        }
+    }
+
     TEST_CASE("limits account for visits, reads, ranges and metadata independently before the work") {
         surface_page_budget budget(1);
         CHECK_FALSE(budget.before_visit());
@@ -156,6 +177,9 @@ TEST_SUITE("map_pages") {
             return surface_memory_source(files).read(kind, requested);
         };
         CHECK(std::holds_alternative<std::vector<std::byte>>(verify(bytes, digest)));
+        const auto boundary = std::string_view(too_long).substr(0, max_surface_page_bytes);
+        CHECK(std::holds_alternative<std::vector<std::byte>>(
+            verify(std::as_bytes(std::span(boundary)), map_page_trace::hash(boundary))));
         const auto bad_name = verify(bytes, "../surface");
         CHECK(failed(bad_name, surface_patch_status::corrupt).detail->reason == refusal_reason::digest_malformed);
         const auto empty = verify({}, digest);

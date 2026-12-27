@@ -32,7 +32,6 @@ struct root_block_slot {
     std::string_view member;
     /// The JSON that C# reads for a missing member, empty when it then writes nothing.
     std::string_view absent;
-    /// Null while the block is not read, and a root with it has no digest.
     root_block_reader read;
 };
 

@@ -3535,7 +3535,7 @@ no tree of the file, and no exception leaves it. It refuses in C#'s order:
 6. In a whole map the embedded patches, within 256 patches and 8,388,608 bytes.
 7. Text that no `string` can hold, anywhere in what is left to read, without a path. C#'s serializer writes the
    rest of the root before its first converter runs. The members that a manifest keeps apart and the embedded
-   patches are no part of that rest.
+   patches are no part of that rest. A manifest's foliage is written out and read on its own before it.
 8. Values of the wrong type or range, in the order of the file.
 
 It does not make C#'s check of the whole document. A root that only that check refuses is read.
@@ -3543,13 +3543,13 @@ It does not make C#'s check of the whole document. A root that only that check r
 The result holds the id, version, bounds, tile size, sculpt cell size, surfaces and embedded patches.
 A manifest also holds directory pages ordered by ordinal surface ID, minimum Z and minimum X, and
 tiles ordered by (z, x). The refusal of a tile that a manifest lists twice names
-`root_options::source_directory`, which the caller passes normalized as C# does. `member` gives the place of any other root member.
+`root_options::source_directory`, which the caller passes normalized as C# does. `member` gives
+the place of any other root member.
 
 Two digests come with it, C#'s `OfManifest` and the native root digest `kemap/native-root/2`, both
-byte for byte. An unread block such as `foliage` or a value C# cannot write leaves a
-reason in place of the digest. If preparing the canonical input refuses, the digest
-carries that typed refusal, as C# refuses a surface that it cannot hash, such as a paint priority
-on a support floor.
+byte for byte. A value C# cannot write leaves a reason in place of the digest. If preparing the
+canonical input refuses, the digest carries that typed refusal, as C# refuses a surface that it
+cannot hash, such as a paint priority on a support floor.
 
 `root_options::feature_types` names the terrain features the game registers, the engine's four when it
 is empty. A feature of the game's own is copied as the file has it and `unknown_feature` says so. Its
@@ -3603,7 +3603,7 @@ The root retains the decoded blocks after computing both digests.
 - C# measures a block's byte limit on its own compact copy of the value. `copy` in written order
   into a string gives that length.
 
-`supportRecipe` has a reader and is the example. A block without one leaves the root without a digest.
+`supportRecipe` is the smallest of the six readers and the example for another one.
 
 **Map tile files**
 

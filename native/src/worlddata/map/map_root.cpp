@@ -82,10 +82,7 @@ void read_manifest_foliage(const json_value& root, digest_source& source) {
 }
 
 void read_block(const root_block_slot& slot, const json_value& value, std::string_view name, digest_source& source) {
-    if (slot.read == nullptr)
-        source.missing_block = true;
-    else
-        source.blocks.emplace(slot.member, slot.read(value, member_path("$", name)));
+    source.blocks.emplace(slot.member, slot.read(value, member_path("$", name)));
 }
 
 // Every value in the order of the file, which is the order in which C#'s serializer meets them.

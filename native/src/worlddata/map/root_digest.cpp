@@ -195,8 +195,6 @@ std::optional<json_value> root_value(const digest_source& source, std::string_vi
 }
 
 static root_digest hash_manifest(const digest_source& source, value_reading& reading) {
-    if (source.missing_block)
-        return no_digest::block_not_read;
     std::string buffer;
     auto hash = digest_stream("");
     form_writer out(reading.document_fp, buffer, member_order::written, hash);
@@ -211,8 +209,6 @@ static root_digest hash_manifest(const digest_source& source, value_reading& rea
 }
 
 static root_digest hash_native_root(const digest_source& source, value_reading& reading) {
-    if (source.missing_block)
-        return no_digest::block_not_read;
     std::string buffer;
     auto hash = digest_stream({"kemap/native-root/2\0", 20});
     form_writer out(reading.document_fp, buffer, member_order::ordinal, hash);

@@ -81,9 +81,8 @@ struct root_tile {
     std::string hash;
 };
 
-/// Why a root has no digest yet. It is never an empty or a wrong digest.
+/// Why a root has no digest. It is never an empty or a wrong digest.
 enum class no_digest : std::uint8_t {
-    block_not_read,
     /// A value that C# cannot write, which its check of the whole document refuses.
     value_unwritable
 };
@@ -145,8 +144,8 @@ class map_root {
     std::vector<root_tile> tiles_;
     std::int32_t scheme_version_ = 0;
     bool unknown_feature_ = false;
-    root_digest manifest_digest_ = no_digest::block_not_read;
-    root_digest native_digest_ = no_digest::block_not_read;
+    root_digest manifest_digest_ = no_digest::value_unwritable;
+    root_digest native_digest_ = no_digest::value_unwritable;
 };
 
 using map_root_result = std::variant<std::shared_ptr<const map_root>, refusal>;

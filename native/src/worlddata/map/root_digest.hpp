@@ -21,7 +21,6 @@ struct digest_source {
     /// The surfaces whose patches are only known to a directory page that is not read.
     std::vector<std::string_view> stored_surfaces;
     float sculpt_cell_size = 0.5F;
-    bool missing_block = false;
     std::span<const surface_patch> patches;
 };
 

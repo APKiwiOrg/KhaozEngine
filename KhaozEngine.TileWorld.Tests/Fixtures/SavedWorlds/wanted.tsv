@@ -1,4 +1,15 @@
 # Differences that a change is meant to make: key, control answer, candidate answer, separated by tabs.
+# Issue 2209, place 1. Home rejoins last. The East obstacle stops the save before Home is rewritten.
+stopped/behind a region that was removed and added again/stopped/regions/r_0_0.json	written 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/behind a region that was removed and added again/what a load says	refused TileWorldException ActualHash=11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193 ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json	refused TileWorldException Reason=RegionReadFailed Region=(1, 0) SourceName=/world/regions/r_1_0.json caused by the system
+# Issue 2209, place 2. East is now first among the two regions with the same invalid duplicate marker name.
+edits/a marker name in two regions, the first one added again/loaded	loads 306244c71e4829415965ff70b9f3efcaaefbfa68d9af00eb4127047d10ba16e3, saved again the same	loads a0b2c777d805f538f950b843b60b8e25edc3750c81ba1ec0d1baf1568c8fa398, saved again the same
+edits/a marker name in two regions, the first one added again/loaded/saved again/regions/r_0_0.json	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193	new 99 fa088761c656c87fd36ae4498e74107280fdd6ab1a2d486d6aecd35b48b4c699
+edits/a marker name in two regions, the first one added again/loaded/saved again/regions/r_1_0.json	new 67993 6e5adf5c2c655bdef95372f0bed4c876ba4a60a782cbb7a53ddc55f8f2b16863	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a marker name in two regions, the first one added again/loaded/saved again/world.json	new 2723 dd97f1836f40af9244073633d72adb04d9cfc931c050c1b423ec1a14af75e512	new 2722 7d2161a6ee35ba3458aba1ac6d706e29225619c9e54aefd0835a731bf7f8a568
+edits/a marker name in two regions, the first one added again/removed/regions/r_0_0.json	written 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193	left 99 fa088761c656c87fd36ae4498e74107280fdd6ab1a2d486d6aecd35b48b4c699
+edits/a marker name in two regions, the first one added again/removed/regions/r_1_0.json	left 67993 6e5adf5c2c655bdef95372f0bed4c876ba4a60a782cbb7a53ddc55f8f2b16863	written 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a marker name in two regions, the first one added again/removed/world.json	written 2723 dd97f1836f40af9244073633d72adb04d9cfc931c050c1b423ec1a14af75e512	written 2722 7d2161a6ee35ba3458aba1ac6d706e29225619c9e54aefd0835a731bf7f8a568
 # Null objects and markers are refused by the list. Subsequent saves carry only the legal edit.
 refused/an object that is null/spoiled/edit	no answer	refused ArgumentNullException ParamName=item
 refused/an object that is null/into a new folder/	no folder	no answer

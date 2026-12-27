@@ -137,8 +137,16 @@ public sealed class TileResidencyTests
         var expected = TileRowCodec.EncodeFrame(step, TileOracleRunner.Evaluate(command));
         Assert.Null(TileRowCodec.FirstDifference(expected, actual));
 
-        var entry = Assert.Single(journal.Capture(TileReadScope.Full).Entries);
-        Assert.Equal(A, entry.Key);
+        var entries = journal.Capture(TileReadScope.Full).Entries;
+        if (region is null && source.IsKnown(A))
+        {
+            Assert.Equal(new[] { B, A }, doc.UnloadedRegionHashes.Keys);
+            Assert.Equal(2, entries.Length);
+            var reordered = Assert.Single(entries, row => row.Key == B);
+            Assert.Equal((Clear, Replace, KHAOZ_WORLDSTORE_EDIT), (reordered.Resident, reordered.Source, reordered.Cause));
+        }
+        else Assert.Single(entries);
+        var entry = Assert.Single(entries, row => row.Key == A);
         Assert.Equal(region is null ? Clear : Replace, entry.Resident);
         Assert.Equal(source.IsKnown(A) && region is null ? Replace : Clear, entry.Source);
         Assert.Equal(command.Payload.Contains(Move) || command.Payload.Contains(Delete)
@@ -234,11 +242,12 @@ public sealed class TileResidencyTests
         var replacement = Capture(journal, doc, TileReadScope.Full);
         Assert.Equal(B, Assert.Single(replacement.Entries).Key);
         replacement.Adopt();
-        // A region that takes A's slot moves B to another place, and no record names B.
+        // B stays resident while A rejoins behind both B and the new region.
         RegionCoord between = new(2, 0);
         Assert.True(doc.DetachRegion(A));
         doc.GetOrCreateRegion(between);
         doc.RestoreRegion(region);
+        Assert.Equal(new[] { B, between, A }, doc.Regions.Keys);
         Assert.Empty(journal.Capture(OnlyA).Entries);
         var order = Capture(journal, doc, TileReadScope.Full);
         Assert.Equal(3, order.Entries.Length);
@@ -246,15 +255,15 @@ public sealed class TileResidencyTests
         Assert.All(order.Entries, entry => Assert.Equal(KHAOZ_WORLDSTORE_EDIT, entry.Cause));
         order.Adopt();
         Assert.Empty(journal.Capture(TileReadScope.Full).Entries);
-        // The slot that was freed last is filled first, so A comes back in front of B.
+        // A rejoins at the back again, keeping the relative order of the retained keys.
         Assert.True(doc.DetachRegion(A));
         Assert.True(doc.DetachRegion(between));
         doc.RestoreRegion(region);
+        Assert.Equal(new[] { B, A }, doc.Regions.Keys);
         region.Planes[0].Heights![0]++;
         Assert.Empty(journal.Capture(OnlyA).Entries);
         var back = journal.Capture(TileReadScope.Full).Entries;
-        Assert.Equal(3, back.Length);
-        Assert.Single(back, entry => entry.Key == B);
+        Assert.Equal(new[] { A, between }, back.Select(entry => entry.Key));
     }
 
     [Fact]
@@ -478,11 +487,12 @@ public sealed class TileResidencyTests
             bool published = order.Changes.Any(change => change.key.kind == 1 && change.key.x == B.Rx);
             Assert.Equal(keyed.Keys.Contains(B), published);
             Assert.Equal([A, B], doc.Regions.Keys);
-            // A region that comes between them moves A behind B and leaves B and its load alone.
+            // A rejoins at the end, leaving B and its pending load intact.
             var first = doc.GetRegion(A)!;
             Assert.True(doc.DetachRegion(A));
             doc.GetOrCreateRegion(new(2, 0));
             doc.RestoreRegion(first);
+            Assert.Equal(new[] { B, new RegionCoord(2, 0), A }, doc.Regions.Keys);
             Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_EDIT), order.Publish());
             if (published) return;
             var loaded = Assert.Single(order.Changes, change => change.key.kind == 1 && change.key.x == B.Rx);

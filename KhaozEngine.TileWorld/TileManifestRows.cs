@@ -27,7 +27,7 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         {
             FormatVersion = TileWorldFile.CurrentFormatVersion, Id = doc.Id, DisplayName = doc.DisplayName,
             TileSize = doc.TileSize, PlaneHeight = doc.PlaneHeight, PlaneCount = doc.PlaneCount,
-            NextObjectId = doc.NextObjectId, CatalogPaths = doc.CatalogPaths,
+            NextObjectId = doc.NextObjectId, CatalogPaths = [.. doc.CatalogPaths],
         };
         foreach (var (coord, hash) in doc.UnloadedRegionHashes)
             m.Regions.Add(new() { Rx = coord.Rx, Rz = coord.Rz, Hash = hash });

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
@@ -227,11 +228,12 @@ internal static class TileFormatCorpus
         using var read = TileNativeMirror.Read(doc, selected, TileReadScope.Full);
         Assert.Equal(TileLiveIssue.None, read.Reason);
         Assert.Equal(expected.CopyIndex().Known.ToArray(), subject.CopyIndex().Known.ToArray());
-        Assert.Equal(control.UnloadedRegionHashes, doc.UnloadedRegionHashes);
+        Assert.Equal(new Dictionary<RegionCoord, string>(control.UnloadedRegionHashes),
+            new Dictionary<RegionCoord, string>(doc.UnloadedRegionHashes));
         Assert.Equal(control.Regions.Keys, doc.Regions.Keys);
         var header = TileManifestRows.Stage(doc, TileReadScope.Full);
         Assert.Equal(header.Encode(), TileManifestRows.Stage(read.CopyManifestForTests(), "").Encode());
-        // Loading before reconstruction leaves different free slots in the two unloaded-hash dictionaries.
+        // The controls can discover the same source hashes in different orders.
         var managed = TileManifestRows.Stage(control, TileReadScope.Full);
         static void SortHashes(TileWorldManifest m) =>
             m.Regions = m.Regions.OrderBy(r => r.Rz).ThenBy(r => r.Rx).ToList();

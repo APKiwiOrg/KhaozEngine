@@ -55,11 +55,11 @@ public sealed unsafe class TileLowestParityTests
             for (int left = random.Next(1, 7); left > 0; left--) Load(new(Region(), Region()));
             // The origin of this one wraps onto that of another region.
             Raise(document, limits ? new(last + 1, last) : new(1 << 26, 0), -900);
-            // A region that loads into a freed slot comes before the ones that were there first.
+            // The scan sees the reloaded region after the ones that stayed resident.
             var gone = document.Regions.Keys.First();
             Assert.True(document.DetachRegion(gone));
             Load(gone);
-            Assert.Equal(gone, document.Regions.Keys.First());
+            Assert.Equal(gone, document.Regions.Keys.Last());
 
             using var read = Read(document, null);
             for (int i = 0; i < ranges; i++)
@@ -92,7 +92,7 @@ public sealed unsafe class TileLowestParityTests
         var bounds = new Dictionary<ulong, TileLoadedCorners>();
         return TileWorldReplay.Run(command, worlds, Apply, Answer);
 
-        // The first failure depends on the region order, and a table emptied from its end fills up again in the order given.
+        // The first failure depends on the arrival order of the rebuilt table.
         static void Apply(TileWorldDocument document, CellsOracle.Cells world)
         {
             foreach (var key in document.Regions.Keys.Reverse().ToArray()) Assert.True(document.DetachRegion(key));

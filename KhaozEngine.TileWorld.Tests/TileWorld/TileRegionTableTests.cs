@@ -94,6 +94,11 @@ public sealed class TileRegionTableTests
         Assert.Throws<InvalidOperationException>(() => walk.MoveNext());
     }
 
+}
+
+[Collection("AllocSensitive")]
+public sealed class TileRegionTableAllocationTests
+{
     [Fact]
     public void AConcreteRegionWalkDoesNotAllocate()
     {

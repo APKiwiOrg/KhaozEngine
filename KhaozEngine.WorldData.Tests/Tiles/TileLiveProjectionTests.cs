@@ -241,10 +241,8 @@ public sealed class TileLiveProjectionTests
         doc.DisplayName = "\ud800";
         Assert.True(image.Matches(doc, null, TileReadScope.Full));
         Assert.True(doc.RemoveRegion(a.Coord));
-        Assert.True(doc.RemoveRegion(b.Coord));
-        doc.GetOrCreateRegion(a.Coord);
-        doc.GetOrCreateRegion(b.Coord);
-        Assert.Equal(b.Coord, doc.Regions.First().Key);
+        doc.RestoreRegion(a);
+        Assert.Equal(new[] { b.Coord, a.Coord }, doc.Regions.Keys);
         Assert.False(image.Matches(doc, null, TileReadScope.Full));
         Assert.True(image.Matches(doc, null, HeightOnly));
     }

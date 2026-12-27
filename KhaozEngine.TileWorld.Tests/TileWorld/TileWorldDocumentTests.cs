@@ -386,8 +386,7 @@ public class TileWorldDocumentTests
 
         Assert.Same(region, doc.GetRegion(coord));
         Assert.Same(o, doc.FindObject(o.Id));
-        // The coordinate is taken now, so a second restore is the same refusal AttachRegion gives the loader.
-        Assert.Throws<ArgumentException>(() => doc.RestoreRegion(region));
+        Assert.Throws<InvalidOperationException>(() => doc.RestoreRegion(region));
     }
 
     [Theory]

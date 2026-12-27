@@ -18,16 +18,18 @@ public sealed class TileWorldSource
     /// <summary>The document being filled in, header fields already populated from the manifest.</summary>
     public TileWorldDocument Document { get; }
     /// <summary>Every region the manifest lists, loaded or not.</summary>
-    public IReadOnlyCollection<RegionCoord> KnownRegions => _known.Keys;
+    public IReadOnlyCollection<RegionCoord> KnownRegions { get; }
 
     /// <summary>Every marker the manifest indexes, in name order, without a region read. Empty for a world saved
     /// by an engine older than the index.</summary>
-    public IReadOnlyCollection<string> Markers => _markers.Keys;
+    public IReadOnlyCollection<string> Markers { get; }
 
     TileWorldSource(string directory, TileWorldDocument document, Dictionary<RegionCoord, string> known,
         Dictionary<string, TileMarker> markers)
     {
         Directory = directory; Document = document; _known = known; _markers = markers;
+        KnownRegions = known.Keys;
+        Markers = markers.Keys;
         // The back link the document needs to see the regions it does not hold, for the marker-name check in
         // TileWorldDocument.SetMarker. Last, so nothing hands out a half-built source.
         document.Source = this;
@@ -120,6 +122,8 @@ public sealed class TileWorldSource
             PlaneHeight = m.PlaneHeight,
             NextObjectId = m.NextObjectId,
         };
+        // Keep the malformed-manifest diagnostic from List<T>.AddRange.
+        ArgumentNullException.ThrowIfNull(m.CatalogPaths, "collection");
         doc.CatalogPaths.AddRange(m.CatalogPaths);
         return doc;
     }

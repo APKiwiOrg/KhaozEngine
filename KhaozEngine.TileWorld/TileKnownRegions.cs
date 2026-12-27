@@ -17,12 +17,18 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
     private ulong _forgottenThrough;
 
     public int Count => _known.Count;
-    public IEnumerable<RegionCoord> Keys => _known.Keys;
+    public IEnumerable<RegionCoord> Keys
+    {
+        get
+        {
+            foreach (var entry in _known) yield return entry.Key;
+        }
+    }
     public IEnumerable<string> Values
     {
         get
         {
-            foreach (var row in _known.Values) yield return row.FileHash!;
+            foreach (var entry in _known) yield return entry.Value.FileHash!;
         }
     }
 
@@ -45,12 +51,30 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
         return found;
     }
 
-    public IEnumerator<KeyValuePair<RegionCoord, string>> GetEnumerator()
-    {
-        foreach (var (key, row) in _known) yield return new(key, row.FileHash!);
-    }
+    public Enumerator GetEnumerator() => new(_known.GetEnumerator());
 
+    IEnumerator<KeyValuePair<RegionCoord, string>> IEnumerable<KeyValuePair<RegionCoord, string>>.GetEnumerator() => GetEnumerator();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+    internal struct Enumerator(OrderedDictionary<RegionCoord, TileDeparture>.Enumerator rows) :
+        IEnumerator<KeyValuePair<RegionCoord, string>>
+    {
+        private OrderedDictionary<RegionCoord, TileDeparture>.Enumerator _rows = rows;
+
+        public KeyValuePair<RegionCoord, string> Current
+        {
+            get
+            {
+                var row = _rows.Current;
+                return new(row.Key, row.Value.FileHash!);
+            }
+        }
+
+        object IEnumerator.Current => Current;
+        public bool MoveNext() => _rows.MoveNext();
+        void IEnumerator.Reset() => throw new NotSupportedException();
+        public readonly void Dispose() { }
+    }
 
     internal void Add(RegionCoord key, string hash)
     {
@@ -72,7 +96,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
         if (Count == 0) return;
         _departed.EnsureCapacity(checked(_departed.Count + Count));
         ulong at = world.Tick();
-        foreach (var key in _known.Keys) _departed[key] = at;
+        foreach (var entry in _known) _departed[entry.Key] = at;
         _known.Clear();
     }
 

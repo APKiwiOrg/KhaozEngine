@@ -75,12 +75,10 @@ internal sealed class TileLiveImage
         var selected = new Dictionary<RegionCoord, TileRegion?>();
         if (scope.AllResidents)
         {
-            var entries = document.ResidentEntries();
-            while (entries.MoveNext())
+            foreach (var region in document.ResidentEntries())
             {
-                var (key, region) = entries.Current;
                 if (region is null) { Issue = TileLiveIssue.InvalidResident; return; }
-                selected.Add(key, region);
+                selected.Add(region.Coord, region);
             }
         }
         else
@@ -150,10 +148,10 @@ internal sealed class TileLiveImage
         if (scope.AllResidents)
         {
             if (!AllResidents || _regions.Length != document.Regions.Count) return false;
-            var entries = document.ResidentEntries();
+            var entries = document.ResidentEntries().GetEnumerator();
             foreach (var row in _regions)
-                if (!entries.MoveNext() || row.Coord != entries.Current.Key ||
-                    !row.Matches(entries.Current.Value, scope)) return false;
+                if (!entries.MoveNext() || row.Coord != entries.Current.Coord ||
+                    !row.Matches(entries.Current, scope)) return false;
         }
         else
         {
@@ -176,5 +174,5 @@ internal sealed class TileLiveImage
 
 public sealed partial class TileWorldDocument
 {
-    internal Dictionary<RegionCoord, TileRegion>.Enumerator ResidentEntries() => _regions.GetEnumerator();
+    internal TileRegionTable.Loop ResidentEntries() => _regions.InOrder;
 }

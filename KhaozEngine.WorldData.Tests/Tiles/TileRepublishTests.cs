@@ -122,7 +122,7 @@ public sealed class TileRepublishTests
                 var region = s.Region(B);
                 Assert.True(s.Document.DetachRegion(B));
                 s.Document.RestoreRegion(region);
-            }, [B]),
+            }, [E, B]),
             new("another object with the same region", s =>
             {
                 var twin = TileRegionRows.Decode(TileFormatCorpus.Body(s.Region(B))).Region;

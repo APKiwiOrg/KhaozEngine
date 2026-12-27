@@ -26,6 +26,7 @@ public sealed class TileRegion
 
     /// <summary>The world that holds the region, or null outside of one.</summary>
     internal TileWorldDocument? World { get; private set; }
+    internal int Slot { get; set; } = -1;
     /// <summary>The time at which the region joined <see cref="World"/>.</summary>
     internal ulong JoinedAt { get; private set; }
     /// <summary>The time of the last change that C++ has to hear about.</summary>

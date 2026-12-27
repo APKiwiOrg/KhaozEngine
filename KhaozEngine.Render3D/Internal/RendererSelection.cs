@@ -36,7 +36,7 @@ internal static class RendererSelection
     {
         if (request.HasValue) return request.Value;
 
-        if (Default == RendererKind.Native && device is not INativeGpuToken)
+        if (device is not INativeGpuToken)
         {
             if (Interlocked.Exchange(ref warnedDeviceFallback, 1) == 0)
                 Log.For<Scene3D>().Warn($"Using the managed renderer because {device.Backend} provides no native GPU token.");

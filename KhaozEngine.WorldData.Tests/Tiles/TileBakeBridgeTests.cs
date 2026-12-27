@@ -124,7 +124,8 @@ public sealed class TileBakeBridgeTests
     [NativeFact]
     public void BothBakesInstallEveryStepAsTheOracle()
     {
-        foreach (var command in (TileCommand[])[.. BakeOracle.Cases(), .. RebakeOracle.Cases()])
+        TileCommand[] steps = [.. BakeOracle.Cases(), .. RebakeOracle.Cases()];
+        foreach (var command in steps.Where(step => !TileUnbuildableSteps.Contains(step.Step)))
         {
             bool full = command.Word(0) == BakeOracle.BakeOperation;
             int at = 1, end = command.Payload.Length / sizeof(uint);

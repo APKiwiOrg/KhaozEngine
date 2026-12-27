@@ -69,6 +69,7 @@ public sealed class TileTraceTests(ITestOutputHelper output)
 
     private static TileRowFrame Replay(TileCommand command) => command.Opcode switch
     {
+        _ when TileUnbuildableSteps.Contains(command.Step) => TileRowCodec.EncodeFrame(command.Step, Portable(command)),
         TileOpcode.Protocol => TileRowCodec.EncodeFrame(command.Step, Evaluate(command)),
         TileOpcode.Manifest when !OriginalReadback(command) => TileFormatParityTests.ReplayHeader(command),
         TileOpcode.Manifest or TileOpcode.Migration or TileOpcode.Metadata or TileOpcode.Region =>

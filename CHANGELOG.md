@@ -23,7 +23,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     clears the setting.
   - `KE_GRAPHICS_BACKEND` with `d3d11`, `direct3d11`, `d3d11-native` or `direct3d11-native` starts the platform
     default, reported as `EnvironmentOverride`, with the same warning.
-  - A Direct3D 11 kind named in code throws `GpuBackendRetiredException` with 25.0.0 in `RetiredIn`.
+  - A Direct3D 11 kind named in code throws `GpuBackendRetiredException`. Its `RetirementVersion` is 25.0.0 for
+    `Direct3D11Native` and stays 18.0.0 for `Direct3D11`.
   - A PC without Vulkan 1.3 gets the Vulkan refusal in each of these three cases.
   - Removed: the package `KhaozEngine.Gpu.D3D11`, which `KhaozEngine.Game2D` and `KhaozEngine.Gpu.TestKit` no longer
     bring, with `KhaozEngineD3D11`, `ID3D11InvocationDiagnostics`, the `D3D11*` exception and reason types and the
@@ -4278,7 +4279,7 @@ as evidence.
 - On Direct3D 11 and Vulkan a uniform buffer written in one submitted command list and read unwritten in a later list
   of the same frame now reads the later list's copy, the way Metal already did, and a frame with more writing
   submissions than frames in flight waits
-  ([ordering rules](docs/USING-KHAOZENGINE.md#uniform-buffers-on-the-native-direct3d-11-backend-17320)).
+  ([ordering rules](docs/USING-KHAOZENGINE.md#uniform-buffers-on-the-native-vulkan-backend-17320)).
 - On the native Vulkan backend a texture copy into or out of a staging texture now waits in the command stream for
   every earlier write on the queue. A staging texture's memory passes to the next one at the frame boundary, so two
   readbacks a frame apart wrote one range ordered only by the host's wait, which synchronization validation reported

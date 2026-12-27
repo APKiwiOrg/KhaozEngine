@@ -8,7 +8,7 @@ from bisect import bisect_right
 from pathlib import Path
 
 from compile_commands import compile_arguments, compile_source, compile_target, is_msvc_driver
-from native_fp_exceptions import NATIVE, documented_fp_options
+from native_fp_exceptions import MATRIX_INVERSE_DOMAINS, MATRIX_INVERSE_SOURCE, NATIVE, documented_fp_options
 
 
 SCOPE_HEADER = NATIVE / "src/common/fp_scope.hpp"
@@ -230,7 +230,8 @@ def configured_boundaries(boundaries, domains, tests, areas):
         if not tests and source.is_relative_to(NATIVE / "tests"):
             continue
         domain = source_domain(source, areas)
-        if domain == "core" or domains is None or domain in domains:
+        enabled = MATRIX_INVERSE_DOMAINS if source == MATRIX_INVERSE_SOURCE else {domain}
+        if "core" in enabled or domains is None or enabled.intersection(domains):
             yield source
 
 

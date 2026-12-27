@@ -121,6 +121,20 @@ class NativeFpScopeTests(unittest.TestCase):
         self.entries[source]["command"] = command
         self.assert_rejected(self.run_guard(*selection), source)
 
+    def test_shared_inverse_is_required_for_either_consumer(self):
+        source = "src/common/matrix_inverse.cpp"
+        self.write_source(source, '#include "fp_scope.hpp"\n')
+        self.assert_passed(self.run_guard("--domains=physics", "--tests"))
+        for domain in ("render", "worlddata", "render;worlddata"):
+            with self.subTest(domain=domain):
+                self.assert_rejected(self.run_guard(f"--domains={domain}", "--no-tests"), source)
+        self.entries[source] = {
+            "directory": str(self.native),
+            "file": source,
+            "command": f"clang++ -frounding-math -c {source}",
+        }
+        self.assert_passed(self.run_guard("--domains=render;worlddata", "--no-tests"))
+
     def test_physics_without_testing_does_not_require_test_boundaries(self):
         self.entries = {source: entry for source, entry in self.entries.items() if not source.startswith("tests/")}
         self.assert_passed(self.run_guard("--domains=physics", "--no-tests"))

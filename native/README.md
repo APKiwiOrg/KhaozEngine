@@ -4359,8 +4359,9 @@ one fused step where the processor has one, in `Vector3.Transform` and in the SS
 origin can have another inverse on arm64 than on x64, by up to 0.00024 metres at 2,000 metres, and an almost singular
 matrix can fail on one of them alone. `runtime_math` holds both choices as an argument, so the kernel gives the bits of
 the managed check on every machine without asking the processor. The caller finds them by what the runtime answers, as
-[TileRuntimeMath](../KhaozEngine.TileWorld/TileRuntimeMath.cs) does. Both the argument and the SSE form go when the
-managed check does. The cofactor form then stays for every machine.
+[TileRuntimeMath](../KhaozEngine.TileWorld/TileRuntimeMath.cs) does. The
+[shared inverse](src/common/matrix_inverse.cpp) keeps both forms available for glTF geometry while it needs to match
+the managed loader.
 
 `plan_clearance` in [clearance_plan.hpp](src/worlddata/tiles/clearance_plan.hpp) repeats what `TileWorldClearance.Check`
 settles before it loads its first mesh. It needs the exact catalog and settings of the context. Without a rule the plan is

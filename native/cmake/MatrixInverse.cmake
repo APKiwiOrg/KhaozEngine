@@ -1,0 +1,10 @@
+add_library(khaoz_native_matrix_inverse_objects OBJECT src/common/matrix_inverse.cpp)
+set_target_properties(khaoz_native_matrix_inverse_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(khaoz_native_matrix_inverse_objects PRIVATE khaoz_native_warnings)
+if(MSVC)
+    target_compile_options(khaoz_native_matrix_inverse_objects PRIVATE
+        /EHsc /fp:precise "/FI${CMAKE_CURRENT_SOURCE_DIR}/src/common/fp_environment.hpp")
+else()
+    target_compile_options(khaoz_native_matrix_inverse_objects PRIVATE -ffp-contract=off -frounding-math)
+endif()
+target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_native_matrix_inverse_objects>)

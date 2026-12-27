@@ -41,7 +41,8 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
                 "arguments": ["clang++", "-ffp-contract=off", "-c", "worlddata.cpp"],
             }
             for target in ("khaoz_native_worlddata_objects", "khaoz_core_math",
-                           "khaoz_yyjson", "khaoz_native_json_objects", "khaoz_native_worlddata_tests",
+                           "khaoz_yyjson", "khaoz_native_json_objects", "khaoz_native_matrix_inverse_objects",
+                           "khaoz_native_worlddata_tests",
                            "khaoz_native_tiles_allocation_tests",
                            "khaoz_native_tiles_catalog_failure_tests")
         ]
@@ -99,13 +100,31 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
             "command": "cl.exe /MT /fp:precise /c json_reader.cpp",
         }
         audit = AUDIT["audit_release_fp"]
-        audit("win-x64", [store, yyjson, reader, core_math], ("worlddata",))
+        inverse = {
+            "file": "matrix_inverse.cpp",
+            "output": "CMakeFiles/khaoz_native_matrix_inverse_objects.dir/matrix_inverse.cpp.obj",
+            "command": "cl.exe /MT /fp:precise /c matrix_inverse.cpp",
+        }
+        base = [store, yyjson, reader, inverse]
+        audit("win-x64", [*base, core_math], ("worlddata",))
         with self.assertRaises(ValueError):
-            audit("win-x64", [store, yyjson, reader], ("worlddata",))
+            audit("win-x64", base, ("worlddata",))
         for option in ("/clang:-ffp-contract=fast", "/clang:-ffast-math"):
             with self.subTest(option=option), self.assertRaises(ValueError):
                 changed = dict(core_math, command=f"{core_math['command']} {option}")
-                audit("win-x64", [store, yyjson, reader, changed], ("worlddata",))
+                audit("win-x64", [*base, changed], ("worlddata",))
+
+    def test_render_and_worlddata_share_one_inverse_translation_unit(self):
+        inverse = {
+            "file": "matrix_inverse.cpp",
+            "output": "CMakeFiles/khaoz_native_matrix_inverse_objects.dir/matrix_inverse.cpp.o",
+            "arguments": ["clang++", "-ffp-contract=off", "-c", "matrix_inverse.cpp"],
+        }
+        audit = AUDIT["audit_release_fp"]
+        audit("linux-x64", [inverse], ("render",))
+        for entries in ([], [inverse, inverse]):
+            with self.subTest(translations=len(entries)), self.assertRaises(ValueError):
+                audit("linux-x64", entries, ("render",))
 
     def test_accepts_precise_and_strict_modes_and_excludes_fixture_from_jolt_define(self):
         AUDIT["audit_release_fp"]("win-x64", windows_entries(("/fp:strict",)))

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from compile_commands import compile_source, compile_target, compiler_options, read_compile_commands
-from native_fp_exceptions import documented_fp_options
+from native_fp_exceptions import MATRIX_INVERSE_DOMAINS, documented_fp_options
 
 
 class DomainTargets(NamedTuple):
@@ -17,6 +17,7 @@ class DomainTargets(NamedTuple):
 
 
 CORE_MATH = "khaoz_core_math.dir"
+MATRIX_INVERSE = "khaoz_native_matrix_inverse_objects.dir"
 TERRAIN_CHUNK_TESTS = "khaoz_native_terrain_chunk_tests.dir"
 TILES_ALLOCATION_TESTS = "khaoz_native_tiles_allocation_tests.dir"
 DOMAINS = {
@@ -148,6 +149,10 @@ def audit_release_fp(rid, entries, domains=None):
             raise ValueError(f"{source}: missing CMake target in compile output")
         includes_jolt = DETERMINISM in definitions
         verify_vptr_scope(source, options, name, includes_jolt)
+        if name == MATRIX_INVERSE:
+            verify_release_options(rid, source, options, definitions, name)
+            counts[name] += 1
+            continue
         domain = TARGET_DOMAIN.get(name)
         if domain is None:
             if name in SHARED_TARGETS:
@@ -164,8 +169,12 @@ def audit_release_fp(rid, entries, domains=None):
         counts[name] += 1
         found.add(domain)
 
-    selected = (found or {"physics"}) if domains is None else set(domains)
+    selected = (found or ({"render"} if counts[MATRIX_INVERSE] else {"physics"})) if domains is None else set(domains)
     required = {target for domain in selected & DOMAINS.keys() for target in DOMAINS[domain].required}
+    if selected & MATRIX_INVERSE_DOMAINS:
+        required.add(MATRIX_INVERSE)
+    if counts[MATRIX_INVERSE] > 1:
+        raise ValueError("the shared matrix inverse must be compiled once")
     if missing := required - counts.keys():
         raise ValueError(f"compilation database is missing targets: {', '.join(sorted(missing))}")
     return counts
@@ -198,7 +207,9 @@ def main():
         if args.test_compile_commands is not None:
             database = args.test_compile_commands
             test_entries = read_compile_commands(database.read_bytes())
-            test_domains = {TARGET_DOMAIN[target] for target in counts} if domains is None else domains
+            test_domains = {TARGET_DOMAIN[target] for target in counts if target in TARGET_DOMAIN}
+            if domains is not None:
+                test_domains = domains
             counts.update(audit_release_test_fp(args.rid, test_entries, test_domains))
     except (KeyError, TypeError, ValueError, OSError) as exc:
         parser.exit(1, f"{database}: {exc}\n")

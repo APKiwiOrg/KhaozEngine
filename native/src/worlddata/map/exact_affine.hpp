@@ -1,26 +1,12 @@
 #pragma once
 
-#include "exact_value.hpp"
+#include "exact_interval.hpp"
 #include "wide_integer.hpp"
 
 #include <array>
 #include <optional>
 
 namespace khaoz::worlddata::map {
-
-struct exact_interval {
-    double low;
-    double high;
-
-    static exact_interval uncertain() noexcept;
-    static exact_interval integer(const fp::FpScope&, std::int64_t value) noexcept;
-    static exact_interval point(const fp::FpScope&, exact_value value) noexcept;
-
-    exact_interval add(const fp::FpScope&, exact_interval other) const noexcept;
-    exact_interval multiply(const fp::FpScope&, exact_interval other) const noexcept;
-    exact_interval negate() const noexcept { return {-high, -low}; }
-    int strict_sign() const noexcept { return (low > 0) - (high < 0); }
-};
 
 struct predicate_sign {
     int sign;

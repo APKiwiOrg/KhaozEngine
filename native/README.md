@@ -3352,7 +3352,9 @@ of the foliage support grid. Turned and scaled surfaces are not covered.
 
 The float results follow the managed order of operations. Normals use the tile vector math, which rounds where
 `Vector3` does, and the old tile ground keeps its float offsets beside the exact place. The files with float work
-build with the world data FP options.
+build with the world data FP options. Interval arithmetic is inline at its predicate callers so their float
+options apply to the bound calculations. Directed rows compare the resulting endpoint bits with the original interval
+operations for NaNs, infinities, signed zeros, subnormals, and finite bounds.
 
 `ground-cases.tsv` holds single cases with their surface, payload, queries and reply: one for each check and border of
 the shape, the queries, the frame functions and the old tile height, and the first cases of the seeded themes.

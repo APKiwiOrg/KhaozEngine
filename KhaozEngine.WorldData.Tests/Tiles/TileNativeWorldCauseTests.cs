@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.WorldData;
 public sealed class TileNativeWorldCauseTests
 {
     private const ushort Body = 1, Order = 3, Source = 6;
-    private static readonly RegionCoord Home = default, Other = new(1, 0);
+    private static readonly RegionCoord Home = default, Other = new(1, 0), Last = new(2, 0);
 
     [NativeTheory]
     [InlineData("unread")]
@@ -45,6 +45,7 @@ public sealed class TileNativeWorldCauseTests
             marker.X = 9;
             TileWorldFile.Save(doc, files.Directory);
             Assert.False(region.Dirty);
+            Assert.True(doc.DeleteRegion(Other));
             var basis = observation switch
             {
                 "shown" => world.Publish(),
@@ -59,12 +60,15 @@ public sealed class TileNativeWorldCauseTests
             AssertChange(changes, Body, Home, KHAOZ_WORLDSTORE_REMOVED, expectedCause);
             AssertChange(changes, Source, Home, KHAOZ_WORLDSTORE_ADDED, expectedCause);
             AssertChange(changes, Order, Home, KHAOZ_WORLDSTORE_CHANGED, expectedCause);
-            Assert.DoesNotContain(changes, row => row.key is { kind: Source, x: 1, z: 0 });
+            Assert.DoesNotContain(changes, row => row.key is { kind: Source, x: 2, z: 0 });
+            AssertChange(Changes(in original, in after), Source, Other, KHAOZ_WORLDSTORE_REMOVED, KHAOZ_WORLDSTORE_EDIT);
             var (manifest, flags) = Manifest(in after);
             Assert.All(flags, flag => Assert.Equal(0, flag));
+            Assert.DoesNotContain(manifest.Regions, entry => entry.Rx == Other.Rx && entry.Rz == Other.Rz);
             var known = Assert.Single(manifest.Regions, entry => entry.Rx == Home.Rx && entry.Rz == Home.Rz);
             Assert.Equal(doc.UnloadedRegionHashes[Home], known.Hash);
             Assert.Equal(9, Assert.Single(manifest.Markers, item => item.Name == "gate").X);
+            Assert.Contains(Manifest(in original).Manifest.Regions, entry => entry.Rx == Other.Rx && entry.Rz == Other.Rz);
             Assert.Equal(1, Assert.Single(Region(in original, Home).Region.Markers).X);
         }
         finally { world.End(); }
@@ -95,12 +99,24 @@ public sealed class TileNativeWorldCauseTests
                 AssertChange(changes, Source, Other, KHAOZ_WORLDSTORE_REMOVED, KHAOZ_WORLDSTORE_EDIT);
                 AssertChange(changes, Body, Home, KHAOZ_WORLDSTORE_CHANGED, KHAOZ_WORLDSTORE_EDIT);
                 Assert.DoesNotContain(changes, row => row.key.kind == Order);
+                Assert.DoesNotContain(changes, row => row.key is { kind: Source, x: 2, z: 0 });
                 var manifest = Manifest(in after).Manifest;
                 Assert.DoesNotContain(manifest.Regions, row => row.Rx == Other.Rx && row.Rz == Other.Rz);
                 Assert.DoesNotContain(manifest.Markers, row => row.Name == "dock");
                 Assert.Equal(9, Assert.Single(Region(in after, Home).Region.Markers).X);
                 Assert.Contains(Manifest(in original).Manifest.Markers, row => row.Name == "dock");
                 Assert.Equal(1, Assert.Single(Region(in hidden, Home).Region.Markers).X);
+
+                string previousHash = doc.UnloadedRegionHashes[Last];
+                string replacement = previousHash[..^1] + (previousHash[^1] == '0' ? '1' : '0');
+                doc.UnloadedRegionHashes[Last] = replacement;
+                using var rehashed = world.Publish().Hold();
+                var sourceChanges = Changes(in after, in rehashed).Where(row => row.key is { area: 2, kind: Source }).ToArray();
+                Assert.Single(sourceChanges);
+                AssertChange(sourceChanges,
+                    Source, Last, KHAOZ_WORLDSTORE_CHANGED, KHAOZ_WORLDSTORE_RESIDENCY);
+                Assert.Equal(replacement,
+                    Assert.Single(Manifest(in rehashed).Manifest.Regions, row => row.Rx == Last.Rx && row.Rz == Last.Rz).Hash);
             }
             else
             {
@@ -115,6 +131,27 @@ public sealed class TileNativeWorldCauseTests
                 Assert.Same(loaded, doc.GetRegion(Home));
                 Assert.Equal(1, Assert.Single(Region(in original, Home).Region.Markers).X);
             }
+        }
+        finally { world.End(); }
+    }
+
+    [NativeFact]
+    public void LoadingAKnownRegionRemovesItsSourceWithResidencyCause()
+    {
+        using var files = new TileFormatParityTests.ManifestFile([]);
+        var source = Open(files.Directory);
+        var world = TileNativeWorld.Of(source.Document);
+        try
+        {
+            using var known = world.Publish().Hold();
+            Assert.NotNull(source.EnsureLoaded(Home));
+            using var resident = world.Publish().Hold();
+            var changes = Changes(in known, in resident);
+            AssertChange(changes, Body, Home, KHAOZ_WORLDSTORE_ADDED, KHAOZ_WORLDSTORE_RESIDENCY);
+            AssertChange(changes, Source, Home, KHAOZ_WORLDSTORE_REMOVED, KHAOZ_WORLDSTORE_RESIDENCY);
+            AssertChange(changes, Order, Home, KHAOZ_WORLDSTORE_CHANGED, KHAOZ_WORLDSTORE_RESIDENCY);
+            Assert.NotNull(Assert.Single(Manifest(in known).Manifest.Regions, row => row.Rx == Home.Rx && row.Rz == Home.Rz).Hash);
+            Assert.Null(Assert.Single(Manifest(in resident).Manifest.Regions, row => row.Rx == Home.Rx && row.Rz == Home.Rz).Hash);
         }
         finally { world.End(); }
     }
@@ -144,6 +181,7 @@ public sealed class TileNativeWorldCauseTests
         doc.SetMarker("gate", 1, 2, 0);
         doc.GetOrCreateRegion(Other);
         doc.SetMarker("dock", TileRegion.Size, 0, 0);
+        doc.GetOrCreateRegion(Last);
         TileWorldFile.Save(doc, path);
         return TileWorldSource.Open(path);
     }

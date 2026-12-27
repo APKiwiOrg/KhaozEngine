@@ -34,7 +34,7 @@ public sealed class MapPrefabBlockTests
         try
         {
             var actual = new StringBuilder();
-            foreach (string line in File.ReadLines(Fixture("prefab-roots.tsv")))
+            foreach (string line in File.ReadLines(Fixture("prefab-roots.tsv")).Concat(File.ReadLines(Fixture("prefab-directed.tsv"))))
             {
                 string[] cells = line.Split('\t');
                 foreach (bool manifest in new[] { false, true })
@@ -69,13 +69,16 @@ public sealed class MapPrefabBlockTests
                     Directory.CreateDirectory(work);
                     for (int i = worker; i < answers.Length; i += workers)
                     {
-                        var basis = sources[i % sources.Length];
+                        const int interval = 10;
+                        int slot = i % interval;
+                        int basisIndex = slot < 4 ? slot + 1 : 0;
+                        if (basisIndex == 4) basisIndex += i / interval % (sources.Length - basisIndex);
+                        var basis = sources[basisIndex];
                         byte[] input = MapPrefabBlockCases.Input(basis.Document.RootElement, basis.Name, kind, i);
                         answers[i] = Answer(input, work, manifest);
                     }
                 });
                 int accepted = answers.Count(answer => answer.StartsWith("D|", StringComparison.Ordinal));
-                if (kind == "valid") Assert.Equal(answers.Length, accepted);
                 var all = new StringBuilder();
                 for (int i = 0; i < answers.Length; ++i)
                 {
@@ -87,6 +90,7 @@ public sealed class MapPrefabBlockTests
                     .Append('\t').Append(Hash(all.ToString())).Append('\n');
                 if (Environment.GetEnvironmentVariable("KE_MAP_PREFAB_TRACE") is { } trace)
                     File.WriteAllText(Path.Combine(trace, group.Replace('/', '-') + ".managed"), all.ToString());
+                if (kind == "valid") Assert.Equal(answers.Length, accepted);
             }
             Compare("prefab-groups.tsv", groups.ToString());
             Compare("prefab-rows.tsv", rows.ToString());

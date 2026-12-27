@@ -3,6 +3,7 @@
 #include "map_json_damage.hpp"
 #include "worlddata/map/json_value.hpp"
 
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <stdexcept>
@@ -33,8 +34,12 @@ tree varied(const json_value& value, std::string_view label, dice& roll) {
         std::vector<tree> items;
         value.for_each_element(
             [&](std::size_t, const json_value& child) { items.push_back(varied(child, label, roll)); });
+        if (label == "vertices" || label == "slotCells")
+            return array(std::move(items));
         shuffle(roll, items);
-        if (!items.empty() && roll.below(7) == 0 && label != "records")
+        if (label == "transfers" || label == "attachments" || label == "overrides" || label == "entries")
+            items.resize(roll.below(items.size() + 1));
+        else if (!items.empty() && roll.below(7) == 0 && label != "records")
             items.pop_back();
         return array(std::move(items));
     }
@@ -81,14 +86,18 @@ std::vector<sample> bases() {
 std::string input(const sample& base, std::string_view kind, std::uint32_t index) {
     dice roll{index + 0x165667b1U};
     auto root = varied(json_value::document(base.bytes), "", roll);
+    const auto label = std::string("\"").append(block_name(base.name)).append("\"");
+    auto& block = std::ranges::find(root.items, label, &member::name)->value;
     if (kind == "member")
         for (std::uint32_t edit = 0; edit <= index % 3; ++edit)
-            damage_member(root, roll, block_name(base.name));
-    auto bytes = serialize(root);
-    if (kind == "byte")
+            damage_member(block, roll, "");
+    if (kind == "byte") {
+        auto bytes = serialize(block);
         for (std::uint32_t edit = 0; edit <= index % 3; ++edit)
             damage_bytes(bytes, roll, static_cast<byte_damage>((index / 3 + edit) % 5));
-    return bytes;
+        block = raw(bytes);
+    }
+    return serialize(root);
 }
 
 } // namespace map_prefab_cases

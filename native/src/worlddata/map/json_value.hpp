@@ -22,6 +22,8 @@ struct raw_text {
     [[nodiscard]] std::optional<std::string> decoded() const;
 };
 
+class json_children;
+
 /// One value of a text that is already checked, held as the shared reader just before it.
 class json_value {
   public:
@@ -70,9 +72,28 @@ class json_value {
     }
 
   private:
+    friend class json_children;
+
     static void skip(json::token_reader& reader);
 
     json::token_reader before_;
+};
+
+/// A cursor over one checked container, for callers that keep their own stack.
+class json_children {
+  public:
+    struct entry {
+        std::optional<raw_text> name;
+        json_value value;
+    };
+
+    explicit json_children(const json_value& value);
+    [[nodiscard]] std::optional<entry> next();
+
+  private:
+    json::token_reader reader_;
+    bool object_;
+    bool finished_ = false;
 };
 
 } // namespace khaoz::worlddata::map

@@ -247,8 +247,7 @@ internal static class MapRootReference
         }
         else row.Text(null);
         row.Text(doc.Id);
-        bool blocks = doc.Prefabs is not null || doc.BuildingIntent is not null ||
-            doc.NativeResourceTransforms is not null || doc.Foliage is not null;
+        bool blocks = doc.Foliage is not null;
         row.Text(blocks ? "?" : Digest(() => library ? MapDocumentHash.OfManifest(doc, registry) : ManifestDigest(doc)));
         row.Text(blocks ? "?" : Digest(() => library ? MapSurfaceSemantics.RootDigest(doc) : NativeDigest(doc)));
         row.Number(doc.Surfaces.Patches.Count);

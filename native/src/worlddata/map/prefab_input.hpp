@@ -2,6 +2,7 @@
 
 #include "map_json.hpp"
 #include "map_text.hpp"
+#include "map_write.hpp"
 #include "root_block.hpp"
 #include "typed_value.hpp"
 
@@ -63,7 +64,20 @@ template <std::size_t Count> class object_fields {
 [[nodiscard]] std::string_view exact_enum(const json_value& value, std::span<const std::string_view> names,
                                           std::string_view enum_type, std::string_view path);
 void check_kind(const json_value& value, json_kind kind, std::string_view path);
-void preflight(const json_value& value);
+struct limits {
+    std::int64_t instances = 65'536;
+    std::int64_t children = 1'048'576;
+    std::int64_t references = 262'144;
+    std::int64_t patches = 1'048'576;
+    std::int64_t records = 4'194'304;
+    std::int64_t geometry = 16'777'216;
+    std::int64_t entries = 2'097'152;
+    std::int64_t overrides = 1'048'576;
+    std::int64_t transfers = 1'048'576;
+    std::int64_t payload_bytes = 268'435'456;
+};
+
+void preflight(const json_value& value, const limits& budget = {});
 
 inline std::string_view text(texts& storage, const json_value& value, std::string_view path) {
     check_kind(value, json_kind::string, path);
@@ -107,24 +121,20 @@ template <typename Read> void read_fields(const json_value& value, std::string_v
     });
 }
 
-template <typename Row, typename Key> void sort_rows(std::vector<const Row*>& rows, Key key) {
-    std::ranges::sort(rows, [&](const Row* left, const Row* right) {
-        const auto a = key(*left);
-        const auto b = key(*right);
+template <typename Row, typename Key> auto ordered_rows(std::span<const Row> values, Key key) {
+    return stable_row_order(values, [&](const Row& left, const Row& right) {
+        const auto a = key(left);
+        const auto b = key(right);
         for (std::size_t i = 0; i < a.size(); ++i)
             if (const auto order = ordinal_compare(a[i], b[i]); order != 0)
-                return order < 0;
-        return left < right;
+                return order;
+        return 0;
     });
 }
 
 template <typename Row, typename Key, typename Write>
 void write_sorted(form_writer& out, std::span<const Row> values, Key key, Write write) {
-    std::vector<const Row*> rows;
-    rows.reserve(values.size());
-    for (const auto& value : values)
-        rows.push_back(&value);
-    sort_rows(rows, key);
+    const auto rows = ordered_rows(values, key);
     out.array([&] {
         for (const auto* row : rows)
             write(*row);

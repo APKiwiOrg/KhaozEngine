@@ -16,6 +16,8 @@ template <> struct converter<prefab_override> {
     static void write(form_writer& out, const prefab_override& value);
 };
 
+[[nodiscard]] bool needs_native_roundtrip(const prefab_child& child);
+
 void check_custom_members(const json_value& value, std::span<const std::string_view> required,
                           std::span<const std::string_view> optional, std::string_view path);
 [[nodiscard]] std::optional<std::string> submitted_type(const json_value& value, std::string_view path);

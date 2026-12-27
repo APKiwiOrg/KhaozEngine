@@ -3406,8 +3406,10 @@ one-cell envelope used for standalone topology records.
 
 The prefab block trace compares all three compact block digests and both root digests with the
 managed document and manifest readers. Each form covers 1,000 valid inputs, 2,000 with one to three
-member edits, and 1,000 with one to three byte edits. Five directed roots exercise each block and
-the two embedded patch codec routes.
+member edits, and 1,000 with one to three byte edits. The 65 directed kinds cover all three blocks, nine topology
+record types and both embedded patch codec routes. Sixteen paired capacity cases exercise admission
+at the limit and the first count over it. The allocation suite injects failure at each allocation
+of a root read and checks short invalid rows against the block heap bound.
 
 **Map number traces**
 

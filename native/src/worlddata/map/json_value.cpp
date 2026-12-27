@@ -135,4 +135,26 @@ void json_value::skip(json::token_reader& reader) {
         reader.read();
 }
 
+json_children::json_children(const json_value& value)
+    : reader_(value.before_), object_(reader_.read() == json::token::start_object) {}
+
+std::optional<json_children::entry> json_children::next() {
+    if (finished_)
+        return std::nullopt;
+    std::optional<raw_text> name;
+    if (object_) {
+        finished_ = reader_.read() == json::token::end_object;
+        if (!finished_)
+            name = raw_text{reader_.text(), reader_.escaped(), reader_.fault()};
+    } else {
+        auto ahead = reader_;
+        finished_ = ahead.read() == json::token::end_array;
+    }
+    if (finished_)
+        return std::nullopt;
+    const json_value value(reader_);
+    json_value::skip(reader_);
+    return entry{name, value};
+}
+
 } // namespace khaoz::worlddata::map

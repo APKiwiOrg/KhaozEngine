@@ -17,11 +17,8 @@ void require_row(const json_value& value, std::string_view path) {
     if (value.kind() != json_kind::object)
         return;
     const object_fields fields(value, row_names);
-    for (std::size_t i = 0; i < row_names.size(); ++i) {
+    for (std::size_t i = 0; i < row_names.size(); ++i)
         fields.require(i, path);
-        if (i == 2)
-            require_effective_transform(fields[i], member_path(path, row_names[i]));
-    }
 }
 
 standalone_transform read_row(const fp::FpScope& scope, texts& storage, const json_value& value,
@@ -51,14 +48,6 @@ void write_row(form_writer& out, const standalone_transform& row) {
 }
 
 } // namespace
-
-void prefab_wire::require_effective_transform(const json_value& value, std::string_view path) {
-    if (value.kind() != json_kind::object)
-        return;
-    const object_fields fields(value, pose_names);
-    for (std::size_t i = 0; i < pose_names.size(); ++i)
-        fields.require(i, path);
-}
 
 effective_transform prefab_wire::read_effective_transform(const fp::FpScope& scope, const json_value& value,
                                                           std::string_view path) {

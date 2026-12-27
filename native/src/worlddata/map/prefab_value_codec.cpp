@@ -1,7 +1,6 @@
 #include "prefab_value_codec.hpp"
 
 #include "map_root.hpp"
-#include "water_write.hpp"
 
 #include <algorithm>
 #include <array>
@@ -37,8 +36,8 @@ patch_key_view converter<patch_key_view>::read(dto_reading& reading, const json_
 
 void converter<patch_key_view>::write(form_writer& out, const patch_key_view& value) {
     out.object({{"surfaceId", [&] { out.text(value.surface_id); }},
-                {"slotX", [&] { water_wire::write_decimal(out, value.slot_x); }},
-                {"slotZ", [&] { water_wire::write_decimal(out, value.slot_z); }}});
+                {"slotX", [&] { with_signed_decimal(value.slot_x, [&](std::string_view text) { out.text(text); }); }},
+                {"slotZ", [&] { with_signed_decimal(value.slot_z, [&](std::string_view text) { out.text(text); }); }}});
 }
 
 lattice_unit converter<lattice_unit>::read(dto_reading&, const json_value& value, std::string_view) {
@@ -86,13 +85,8 @@ void write_prefab_record(form_writer& out, const surface_patch& envelope) {
 }
 
 void write_prefab_patches(form_writer& out, const std::vector<surface_patch>& patches) {
-    std::vector<const surface_patch*> order;
-    order.reserve(patches.size());
-    for (const auto& patch : patches)
-        order.push_back(&patch);
-    std::ranges::sort(order, [](const auto* left, const auto* right) {
-        const auto compare = key_compare(left->data().key, right->data().key);
-        return compare == 0 ? left < right : compare < 0;
+    const auto order = stable_row_order(std::span(patches), [](const auto& left, const auto& right) {
+        return key_compare(left.data().key, right.data().key);
     });
     out.array([&] {
         for (const auto* patch : order)

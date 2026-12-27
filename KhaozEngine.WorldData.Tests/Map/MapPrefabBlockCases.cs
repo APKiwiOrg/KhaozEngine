@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
@@ -15,15 +16,24 @@ internal static class MapPrefabBlockCases
     {
         var roll = new Dice((uint)index + 0x165667b1U);
         JsonTree root = Varied(basis, "", roll);
-        string block = name == "transforms" ? "nativeResourceTransforms" : name == "intent" ? "buildingIntent" : "prefabs";
+        string nameInRoot = name == "transforms" ? "nativeResourceTransforms" : name == "intent" ? "buildingIntent" : "prefabs";
+        byte[] label = Encoding.UTF8.GetBytes("\"" + nameInRoot + "\"");
+        int at = root.Items.FindIndex(member => member.Name.AsSpan().SequenceEqual(label));
+        JsonTree block = root.Items[at].Value;
         if (kind == "member")
             for (int edit = 0; edit <= index % 3; ++edit)
-                MapJsonDamage.Member(root, roll, block);
-        byte[] bytes = root.Serialize();
+                MapJsonDamage.Member(block, roll, "");
         if (kind == "byte")
+        {
+            byte[] input = root.Serialize();
+            byte[] bytes = block.Serialize();
+            int start = input.AsSpan().IndexOf(label) + label.Length + 1;
+            int end = start + bytes.Length;
             for (int edit = 0; edit <= index % 3; ++edit)
                 bytes = MapJsonDamage.Bytes(bytes, roll, (index / 3 + edit) % 5);
-        return bytes;
+            return [.. input.AsSpan(0, start), .. bytes, .. input.AsSpan(end)];
+        }
+        return root.Serialize();
     }
 
     static JsonTree Varied(JsonElement node, string label, Dice roll) => node.ValueKind switch
@@ -47,8 +57,14 @@ internal static class MapPrefabBlockCases
     static JsonTree Array(JsonElement node, string label, Dice roll)
     {
         var rows = node.EnumerateArray().Select(item => Varied(item, label, roll)).ToList();
+        if (label is "vertices" or "slotCells") return JsonTree.Array(rows);
         roll.Shuffle(rows);
-        if (rows.Count > 0 && roll.Below(7) == 0 && label != "records") rows.RemoveAt(rows.Count - 1);
+        if (label is "transfers" or "attachments" or "overrides" or "entries")
+        {
+            int keep = roll.Below(rows.Count + 1);
+            rows.RemoveRange(keep, rows.Count - keep);
+        }
+        else if (rows.Count > 0 && roll.Below(7) == 0 && label != "records") rows.RemoveAt(rows.Count - 1);
         return JsonTree.Array(rows);
     }
 }

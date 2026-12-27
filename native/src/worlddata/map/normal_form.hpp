@@ -47,6 +47,7 @@ class form_writer {
     void number(double value);
     /// False once a number was written that C# cannot write, so the text has no digest.
     [[nodiscard]] bool finite() const noexcept { return finite_; }
+    [[nodiscard]] member_order order() const noexcept { return order_; }
     /// A number as the file has it.
     void number_text(std::string_view text) { literal(text); }
     /// A checked value as JsonElement.WriteTo copies it.

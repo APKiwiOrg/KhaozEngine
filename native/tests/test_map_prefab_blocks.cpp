@@ -105,7 +105,7 @@ TEST_CASE("standalone transform refusals keep the path of the reader that found 
     constexpr std::array cases{
         sample{
             R"([{"kind":"Record","ownerId":"a","transform":{"X":0,"y":0,"z":0,"yawRadians":0,"scale":1},"sourceDigest":"x"}])",
-            refusal_reason::schema_member_missing, "$.nativeResourceTransforms[0].transform.x"},
+            refusal_reason::schema_malformed, "$[0].transform.X"},
         sample{
             R"([{"kind":"record","ownerId":"a","transform":{"x":0,"y":0,"z":0,"yawRadians":0,"scale":1},"sourceDigest":"x"}])",
             refusal_reason::schema_enum_unsupported, "$[0].kind"},
@@ -157,27 +157,51 @@ TEST_CASE("marker binding refusal is rooted at the converted binding") {
     CHECK(error.actual_text().view() == "surface");
 }
 
+TEST_CASE("a prefab child without an authored transform retains the identity") {
+    constexpr std::string_view bytes = R"({"payloadVersion":1,"expansionVersion":1,"instances":[
+        {"id":"a","resourceId":"asset","resourceSha256":"digest","transform":{"position":{"x":0,"y":0,"z":0},
+         "yawRadians":0,"scale":1},"bindings":{"entries":[]},"overrides":[
+           {"type":"Add","child":{"kind":"Storey","key":"a"},"value":{"type":"Storey",
+            "key":{"kind":"Storey","key":"a"},"name":"Storey"}}]}],"transfers":[]})";
+    const auto read = read_map_root(root_with("prefabs", bytes));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(read));
+    const auto& root = *std::get<std::shared_ptr<const map_root>>(read);
+    REQUIRE(root.prefabs() != nullptr);
+    const auto& rows = root.prefabs()->data().instances;
+    REQUIRE(rows.size() == 1);
+    REQUIRE(rows.front().overrides.size() == 1);
+    const auto& child = std::get<prefab_add_override>(rows.front().overrides.front().value).value;
+    CHECK(child.local_transform.scale == 1.0F);
+    CHECK(child.local_transform.yaw_radians == 0.0F);
+    CHECK(child.local_transform.position.x == 0.0F);
+    CHECK(child.local_transform.position.y == 0.0F);
+    CHECK(child.local_transform.position.z == 0.0F);
+    CHECK(child.references.empty());
+}
+
 TEST_CASE("prefab blocks and both root digests match the managed answers") {
-    std::ifstream roots("fixtures/map/prefab-roots.tsv");
     std::ifstream answers("fixtures/map/prefab-answers.tsv");
-    REQUIRE(roots.is_open());
     REQUIRE(answers.is_open());
     std::size_t cases = 0;
-    for (std::string line; std::getline(roots, line);) {
-        const auto tab = line.find('\t');
-        REQUIRE(tab != std::string::npos);
-        const auto name = line.substr(0, tab);
-        const std::string_view input(line.data() + tab + 1, line.size() - tab - 1);
-        for (const auto form : {root_form::document, root_form::manifest}) {
-            std::string expected;
-            REQUIRE(static_cast<bool>(std::getline(answers, expected)));
-            if (expected.ends_with('\r'))
-                expected.pop_back();
-            const auto label = form == root_form::manifest ? "manifest" : "document";
-            CAPTURE(name);
-            CAPTURE(label);
-            CHECK((name + '\t' + label + '\t' + answer(input, form)) == expected);
-            ++cases;
+    for (const auto file : {"fixtures/map/prefab-roots.tsv", "fixtures/map/prefab-directed.tsv"}) {
+        std::ifstream roots(file);
+        REQUIRE(roots.is_open());
+        for (std::string line; std::getline(roots, line);) {
+            const auto tab = line.find('\t');
+            REQUIRE(tab != std::string::npos);
+            const auto name = line.substr(0, tab);
+            const std::string_view input(line.data() + tab + 1, line.size() - tab - 1);
+            for (const auto form : {root_form::document, root_form::manifest}) {
+                std::string expected;
+                REQUIRE(static_cast<bool>(std::getline(answers, expected)));
+                if (expected.ends_with('\r'))
+                    expected.pop_back();
+                const std::string label = form == root_form::manifest ? "manifest" : "document";
+                CAPTURE(name);
+                CAPTURE(label);
+                CHECK((name + '\t' + label + '\t' + answer(input, form)) == expected);
+                ++cases;
+            }
         }
     }
     CHECK(cases > 0);
@@ -186,7 +210,7 @@ TEST_CASE("prefab blocks and both root digests match the managed answers") {
 
 TEST_CASE("seeded prefab blocks match managed root reads") {
     const auto roots = map_prefab_cases::bases();
-    REQUIRE_FALSE(roots.empty());
+    REQUIRE(roots.size() > 4);
     std::ifstream groups("fixtures/map/prefab-groups.tsv");
     std::ifstream rows("fixtures/map/prefab-rows.tsv");
     REQUIRE(groups.is_open());
@@ -200,7 +224,11 @@ TEST_CASE("seeded prefab blocks match managed root reads") {
             std::uint32_t accepted = 0;
             std::string all;
             for (std::uint32_t i = 0; i < count; ++i) {
-                const auto input = map_prefab_cases::input(roots[i % roots.size()], kind, i);
+                constexpr std::uint32_t interval = 10;
+                const auto slot = i % interval;
+                const auto base = slot < 4 ? slot + 1 : 0;
+                const auto basis = base == 4 ? base + i / interval % (roots.size() - base) : base;
+                const auto input = map_prefab_cases::input(roots[basis], kind, i);
                 const auto result = answer(input, form);
                 if (result.starts_with("D|"))
                     ++accepted;

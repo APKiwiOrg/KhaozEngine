@@ -7,7 +7,7 @@
 namespace khaoz::worlddata::map {
 
 struct prefab_child_key {
-    std::string_view kind;
+    std::string_view kind = "Placement";
     std::string_view key;
 };
 

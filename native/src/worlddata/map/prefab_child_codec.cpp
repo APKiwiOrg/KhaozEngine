@@ -70,7 +70,7 @@ void check_placement(const json_value& value) {
 }
 
 prefab_child_value read_child_value(const child_shape& shape, const object_fields<names.size()>& fields,
-                                    dto_reading& reading, const prefab_child_key& key) {
+                                    dto_reading& reading, const prefab_child_key& key, std::string_view path) {
     if (shape.read != nullptr)
         return shape.read(reading, fields[fields.find(shape.primary)]);
     if (shape.type == "Surface") {
@@ -83,7 +83,7 @@ prefab_child_value read_child_value(const child_shape& shape, const object_field
                                    read_dto<patch_key_view>(reading, fields[5], "$")};
     if (shape.type == "Storey") {
         if (fields[6].kind() != json_kind::string)
-            refuse_unreadable();
+            refuse_value(path);
         return reading.strings.intern(readable_text(fields[6].string()));
     }
     refuse_operation(readable_text(fields[0].string()), key);
@@ -115,6 +115,13 @@ void write_child_value(form_writer& out, std::vector<form_writer::member>& membe
 
 } // namespace
 
+bool needs_native_roundtrip(const prefab_child& child) {
+    if (shapes[child.value.index()].type != child.key.kind)
+        return true;
+    const auto* placement = std::get_if<prefab_placement>(&child.value);
+    return placement != nullptr && !placement->asset_id;
+}
+
 void check_custom_members(const json_value& value, std::span<const std::string_view> required,
                           std::span<const std::string_view> optional_members, std::string_view path) {
     if (value.kind() != json_kind::object)
@@ -139,11 +146,11 @@ std::optional<std::string> submitted_type(const json_value& value, std::string_v
 }
 
 void refuse_operation(std::string_view type, const prefab_child_key& child) {
-    reject(refusal(reason::operation_kind_unsupported)
-               .field_path("$.type")
-               .actual_text(type)
-               .child_key_kind(child.kind)
-               .child_key(child.key));
+    auto error =
+        refusal(reason::operation_kind_unsupported).field_path("$.type").actual_text(type).child_key_kind(child.kind);
+    if (child.key.data() != nullptr)
+        error.child_key(child.key);
+    reject(error);
 }
 
 void converter<prefab_child>::require(const json_value& value, std::string_view path) {
@@ -182,7 +189,7 @@ prefab_child converter<prefab_child>::read(dto_reading& reading, const json_valu
     if (shape.type == "Placement")
         check_placement(fields[2]);
     const auto key = read_dto<prefab_child_key>(reading, fields[1], "$");
-    auto payload = read_child_value(shape, fields, reading, key);
+    auto payload = read_child_value(shape, fields, reading, key, path);
     constexpr prefab_transform identity{{0, 0, 0}, 0, 1};
     const auto local = fields.has(7) ? read_dto<prefab_transform>(reading, fields[7], "$") : identity;
     auto references = fields.has(8) ? read_dto<std::vector<prefab_reference_slot>>(reading, fields[8], "$")

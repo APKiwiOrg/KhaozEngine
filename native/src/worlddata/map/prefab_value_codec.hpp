@@ -6,7 +6,6 @@
 namespace khaoz::worlddata::map::prefab_wire {
 
 template <> struct converter<effective_transform> {
-    static void require(const json_value& value, std::string_view path) { require_effective_transform(value, path); }
     static effective_transform read(dto_reading& reading, const json_value& value, std::string_view path) {
         return read_effective_transform(reading.scope, value, path);
     }
@@ -41,16 +40,16 @@ void require_paint_priority(const prefab_surface& surface);
 
 template <> struct dto<prefab_child_key> {
     static constexpr auto fields = std::tuple{
-        dto_field{"kind", &prefab_child_key::kind, true, omit_member::never, &child_kind},
-        dto_field{"key", &prefab_child_key::key},
+        dto_field{"kind", &prefab_child_key::kind, false, omit_member::never, &child_kind},
+        dto_field{"key", &prefab_child_key::key, false},
     };
 };
 
 template <> struct dto<prefab_transform> {
     static constexpr auto fields = std::tuple{
-        dto_field{"position", &prefab_transform::position},
-        dto_field{"yawRadians", &prefab_transform::yaw_radians},
-        dto_field{"scale", &prefab_transform::scale},
+        dto_field{"position", &prefab_transform::position, false},
+        dto_field{"yawRadians", &prefab_transform::yaw_radians, false},
+        dto_field{"scale", &prefab_transform::scale, false},
     };
 };
 

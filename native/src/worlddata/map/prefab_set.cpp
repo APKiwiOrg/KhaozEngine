@@ -1,8 +1,8 @@
 #include "prefab_set.hpp"
 
 #include "map_root.hpp"
+#include "map_write.hpp"
 #include "prefab_child_codec.hpp"
-#include "water_write.hpp"
 
 namespace khaoz::worlddata::map {
 namespace prefab_wire {
@@ -28,6 +28,27 @@ constexpr auto by_attachment_child = [](const auto& row) {
 };
 constexpr auto by_attachment = [](const auto& row) { return std::array{row.placement_id, row.kind, row.resource_id}; };
 
+const prefab_child* replacement(const prefab_override& value) {
+    const auto* change = &value;
+    while (const auto* remove = std::get_if<prefab_remove_override>(&change->value)) {
+        if (!remove->previous)
+            return nullptr;
+        change = remove->previous.get();
+    }
+    if (const auto* replace = std::get_if<prefab_replace_override>(&change->value))
+        return &replace->value;
+    if (const auto* add = std::get_if<prefab_add_override>(&change->value))
+        return &add->value;
+    return nullptr;
+}
+
+bool changes_on_clone(const prefab_instance& row) {
+    return std::ranges::any_of(row.overrides, [](const auto& change) {
+        const auto* child = replacement(change);
+        return child != nullptr && needs_native_roundtrip(*child);
+    });
+}
+
 std::string_view attachment_kind(const json_value& value, std::string_view path) {
     constexpr std::array<std::string_view, 2> kinds{"Support", "Light"};
     return exact_enum(value, kinds, "MapPrefabAttachmentKind", path);
@@ -43,7 +64,10 @@ template <> struct converter<positive_id> {
         return {canonical_int64(readable_text(value.string()))};
     }
     static void write(form_writer& out, const positive_id& value) {
-        value.number ? water_wire::write_decimal(out, *value.number) : out.null();
+        if (value.number)
+            with_signed_decimal(*value.number, [&](std::string_view text) { out.text(text); });
+        else
+            out.null();
     }
 };
 
@@ -136,6 +160,30 @@ template <> struct dto<prefab_set_records> {
     };
 };
 
+prefab_set_records read_set(const json_value& value, std::string_view path, texts& strings) {
+    preflight(value);
+    require_dto<prefab_set_records>(value, path);
+    const fp::FpScope scope;
+    dto_reading reading{scope, strings};
+    return read_dto<prefab_set_records>(reading, value, "$");
+}
+
+void write_set(form_writer& out, const prefab_set_records& value) {
+    if (out.order() != member_order::ordinal || !std::ranges::any_of(value.instances, changes_on_clone))
+        return write_dto(out, value);
+
+    // MapTiledFile.GlobalsOnly clones the written set. Its child converter writes the key's kind.
+    const fp::FpScope scope;
+    std::string canonical;
+    form_writer writer(scope, canonical, member_order::written);
+    write_dto(writer, value);
+    if (!writer.finite())
+        return write_dto(out, value);
+    texts strings;
+    const auto clone = read_set(json_value::document(canonical), "$", strings);
+    write_dto(out, clone);
+}
+
 } // namespace prefab_wire
 
 struct prefab_set_block::storage {
@@ -148,15 +196,11 @@ prefab_set_block::~prefab_set_block() = default;
 
 const prefab_set_records& prefab_set_block::data() const noexcept { return storage_->records; }
 
-void prefab_set_block::write(form_writer& out) const { prefab_wire::write_dto(out, data()); }
+void prefab_set_block::write(form_writer& out) const { prefab_wire::write_set(out, data()); }
 
 std::unique_ptr<const root_block> read_prefab_set(const json_value& value, std::string_view /*path*/) {
-    prefab_wire::preflight(value);
-    prefab_wire::require_dto<prefab_set_records>(value, "$.prefabs");
     auto result = std::unique_ptr<prefab_set_block>(new prefab_set_block);
-    const fp::FpScope scope;
-    prefab_wire::dto_reading reading{scope, result->storage_->strings};
-    result->storage_->records = prefab_wire::read_dto<prefab_set_records>(reading, value, "$");
+    result->storage_->records = prefab_wire::read_set(value, "$.prefabs", result->storage_->strings);
     return result;
 }
 

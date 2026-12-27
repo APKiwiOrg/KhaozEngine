@@ -2066,9 +2066,10 @@ Every other field means the same on both hosts, so one set of checks covers both
 
 The bounded hosted run uses the Win32 cell's pinned lavapipe, validation layer, registry scope
 and loader witness. It starts the player once with `stock`, once on the other window host and once more with
-`stock` and `KE_RENDERER=native`, so the C++ renderer draws the room on the C++ Vulkan device. Each start is a
-process of its own with the same checks, and all of them have to pass. `renderers` in the receipt names what
-`Scene3D.LastFrameRenderer` reported for the room frames, and the native start passes only with `Native` alone.
+`stock` and `KE_RENDERER=managed` to check that a game can opt back into the managed renderer on the C++ Vulkan
+device. Each start runs in a separate process and must pass the same checks. The two starts with no renderer
+variable must report only `Native`. The explicit managed start must report only `Managed`. Each receipt's
+`renderers` field comes from `Scene3D.LastFrameRenderer` on the room frames.
 Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
 requires actual overworld entry and a rendered world pass, drives the same screenshot action as
 F12 and closes after an accepted present and completed save. A room miss, timeout, incorrect
@@ -2076,9 +2077,9 @@ decoded dimensions, insufficient color variation in the central half of the imag
 file hash, validation error or incomplete disposal fails the job. The launchable artifact is
 `showcase-packed-win-x64`. The separate `showcase-packed-win-x64-evidence` artifact includes
 `handoff.json`, the hosted receipts, loader logs and build checks. The
-[stock window host](#gate-3-receipt) writes `showcase.json`, `hosted.json` and `window.log`, and Gate 3
-reads those. The other host adds its name, which today gives `showcase-silk.json`, `hosted-silk.json` and
-`window-silk.log`, and the native renderer start adds `-native`. Screenshots stay local.
+[stock window host](#gate-3-receipt) writes `showcase.json`, `hosted.json` and `window.log`. The other host adds its
+name, which today gives `showcase-silk.json`, `hosted-silk.json` and `window-silk.log`. The managed renderer start
+adds `-managed`. Gate 3 checks all three receipts. Screenshots stay local.
 
 For the physical check, extract the player into a writable directory on a Windows x64 machine
 with a hardware Vulkan 1.3 driver. Use the same checkout and qualified feed as the Windows

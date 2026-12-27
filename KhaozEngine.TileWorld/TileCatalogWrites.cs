@@ -11,12 +11,14 @@ internal static class TileCatalogWrites
 
     internal static void Add() => Interlocked.Increment(ref _count);
 
-    /// <summary>Stores an entry value before announcing the change to readers.</summary>
-    internal static void Set<T>(ref T field, T value)
+    internal static void Set<T>(ref T field, T value) => Set(ref field, value, ref _count);
+
+    /// <summary>Stores a value before raising the count of its writes.</summary>
+    internal static void Set<T>(ref T field, T value, ref long count)
     {
         // A reader takes the count first and compares then, so a write that it misses must leave a higher count behind.
         field = value;
-        Add();
+        Interlocked.Increment(ref count);
     }
 
     internal static void SetList<T>(ref TileList<T>? field, TileList<T>? value) where T : class

@@ -64,6 +64,14 @@ public sealed partial class TileCatalogClockTests
     }
 
     [Fact]
+    public void AValueIsStoredBeforeItsWriteIsCounted()
+    {
+        long place = 0;
+        TileCatalogWrites.Set(ref place, 41, ref place);
+        Assert.Equal(42, place);
+    }
+
+    [Fact]
     public async Task ConcurrentLoadsAndWritesToSeparateCatalogsShareOneCount()
     {
         using var start = new Barrier(2);
@@ -102,8 +110,24 @@ public sealed partial class TileCatalogClockTests
             Assert.Equal(key, Assert.Single(view).Key);
             Assert.Equal(key, Assert.Single(view.Keys));
             Assert.Same(value, Assert.Single(view.Values));
-            if (view.Keys is ICollection keys) Assert.False(keys.SyncRoot is IDictionary);
-            if (view.Values is ICollection values) Assert.False(values.SyncRoot is IDictionary);
+            CheckPart(view.Keys, key);
+            CheckPart(view.Values, value);
+        }
+
+        static void CheckPart<T>(IEnumerable<T> part, T item)
+        {
+            if (part is ICollection exposed) Assert.False(exposed.SyncRoot is IDictionary);
+            var items = Assert.IsAssignableFrom<ICollection<T>>(part);
+            Assert.True(items.IsReadOnly);
+            Assert.True(items.Contains(item));
+            var copy = new T[2];
+            items.CopyTo(copy, 1);
+            Assert.Equal(item, copy[1]);
+            Assert.Throws<NotSupportedException>(items.Clear);
+            Assert.Throws<NotSupportedException>(() => items.Remove(item));
+            Assert.Throws<NotSupportedException>(() => items.Add(item));
+            Assert.True(part.TryGetNonEnumeratedCount(out int count));
+            Assert.Equal(1, count);
         }
     }
 

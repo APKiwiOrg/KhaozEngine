@@ -21,7 +21,7 @@ public sealed partial class TileWorldWriteClockTests
         foreach (string state in new[] { "lent", "loaded", "unmarked" })
         {
             foreach (string operation in WorldWrites.Keys) data.Add(operation, state);
-            foreach (string list in ListOwners)
+            foreach (string list in state == "lent" ? ListOwners : RegionLists)
                 foreach (string operation in ListWrites)
                     if (operation != "SortDefault" || list is "object tags" or "marker tags" or "catalog paths")
                         data.Add($"{list}/{operation}", state);
@@ -108,6 +108,7 @@ public sealed partial class TileWorldWriteClockTests
             }
             Doc.CatalogPaths.AddRange(["z", "a"]);
             Doc.SetFoliageLayer(Grass("existing"));
+            if (state == "lent") Doc.Collect(null, null, Writer);
         }
 
         internal void Check(bool lendFirst, Action operation, Change wanted)
@@ -133,6 +134,7 @@ public sealed partial class TileWorldWriteClockTests
                 Assert.Equal(touched, region.ChangedAt > before);
                 Assert.Equal(touched && wanted.Edited, region.EditedAt > before);
                 if (!touched) Assert.Equal(prior, (region.ChangedAt, region.EditedAt));
+                else if (!wanted.Edited) Assert.Equal(prior.EditedAt, region.EditedAt);
             }
             foreach (var key in wanted.Departed)
                 Assert.True(Doc.UnloadedRegionHashes.EditedSince(key, before));

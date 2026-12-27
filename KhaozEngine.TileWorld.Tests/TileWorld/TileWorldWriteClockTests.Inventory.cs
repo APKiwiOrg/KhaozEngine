@@ -20,7 +20,7 @@ public sealed partial class TileWorldWriteClockTests
         Check<TilePlaneData>("Heights Underlay Overlay OverlayShape OverlayRotation Settings", "Trim", "Index Copy");
         Check<TileObject>("Id ArchetypeId X Z Plane Rotation Tags", "", "Copy");
         Check<TileMarker>("Name X Z Plane Tags", "", "Copy");
-        Check<TileList<string>>("Item", "Add AddRange Insert Remove RemoveAt RemoveAll Clear Sort Reverse",
+        Check<TileList<string>>("Item", "Add AddRange Insert Remove RemoveAt RemoveAll Clear Sort Sort Sort Reverse",
             "Contains IndexOf Find FindIndex Exists CopyTo ToArray EnsureCapacity GetEnumerator");
         Check<TilePlanes>("Item", "", "FindIndex GetEnumerator");
         Check<TileLayer<byte>>("Item", "", "Copy ToArray CopyTo GetEnumerator");
@@ -36,7 +36,7 @@ public sealed partial class TileWorldWriteClockTests
         static string[] Names(string value) => value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var settable = typeof(T).GetProperties(publicMembers).Where(p => p.SetMethod?.IsPublic == true).Select(p => p.Name);
         Assert.Equal(Names(setters).Order(StringComparer.Ordinal), settable.Order(StringComparer.Ordinal));
-        var methods = typeof(T).GetMethods(publicMembers).Where(m => !m.IsSpecialName).Select(m => m.Name).Distinct();
+        var methods = typeof(T).GetMethods(publicMembers).Where(m => !m.IsSpecialName).Select(m => m.Name);
         Assert.Equal(Names(writes).Concat(Names(nonWrites)).Order(StringComparer.Ordinal), methods.Order(StringComparer.Ordinal));
     }
 }

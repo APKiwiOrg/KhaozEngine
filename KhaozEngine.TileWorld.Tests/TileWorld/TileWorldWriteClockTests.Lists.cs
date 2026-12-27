@@ -7,7 +7,8 @@ namespace KhaozEngine.Tests.TileWorld;
 
 public sealed partial class TileWorldWriteClockTests
 {
-    private static readonly string[] ListOwners = ["objects", "markers", "object tags", "marker tags", "catalog paths"];
+    private static readonly string[] RegionLists = ["objects", "markers", "object tags", "marker tags"];
+    private static readonly string[] ListOwners = [.. RegionLists, "catalog paths"];
     private static readonly string[] ListWrites = ["Item", "Add", "AddRange", "Insert", "Remove", "RemoveAt", "RemoveAll", "Clear",
         "Sort", "SortComparer", "SortDefault", "Reverse", "EnsureCapacity", "RemoveMissing", "RemoveAllMissing", "ClearEmpty",
         "AddRangeEmpty", "SameItem", "SameOrder", "ReverseOne"];

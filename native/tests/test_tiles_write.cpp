@@ -462,7 +462,7 @@ TEST_SUITE("tiles_write") {
     }
 
     TEST_CASE("ASaveRefusesARegionThatNoFileCanHold") {
-        const auto refused = [](region_coord key, const std::function<void(region_block&)>& damage) {
+        const auto refused = [](region_coord key, const std::function<void(test::region_draft&)>& damage) {
             auto input = test::empty_world(2);
             damage(input.residents.emplace_back(test::empty_region(key, 2)));
             test::product_document document;
@@ -478,23 +478,23 @@ TEST_SUITE("tiles_write") {
             return direct;
         };
 
-        const auto planes = refused({3, 4}, [](region_block& body) { body.planes.resize(3); });
+        const auto planes = refused({3, 4}, [](test::region_draft& body) { body.planes.resize(3); });
         CHECK(planes.reason == KHAOZ_TILES_REASON_REGION_PLANE_COUNT_MISMATCH);
         CHECK(planes.actual_plane_count == 3);
         CHECK(planes.expected_plane_count == 2);
 
         const auto object =
-            refused(origin, [](region_block& body) { body.objects = {object_at(1, {0, 0, 0}), std::nullopt}; });
+            refused(origin, [](test::region_draft& body) { body.objects = {object_at(1, {0, 0, 0}), std::nullopt}; });
         CHECK(object.write_reason == KHAOZ_TILES_WRITE_SLOT_EMPTY);
         CHECK(object.field == "objects[1]");
-        const auto marker = refused(origin, [](region_block& body) { body.markers.emplace_back(); });
+        const auto marker = refused(origin, [](test::region_draft& body) { body.markers.emplace_back(); });
         CHECK(marker.write_reason == KHAOZ_TILES_WRITE_SLOT_EMPTY);
         CHECK(marker.field == "markers[0]");
 
         // Its far edge would be 2^31. Only an item asks for it.
         constexpr region_coord last{33554431, 0};
-        const auto past =
-            refused(last, [](region_block& body) { body.objects.emplace_back(object_at(1, {2147483584, 0, 0})); });
+        const auto past = refused(
+            last, [](test::region_draft& body) { body.objects.emplace_back(object_at(1, {2147483584, 0, 0})); });
         CHECK(past.write_reason == KHAOZ_TILES_WRITE_REGION_PAST_LAST_TILE);
         auto input = test::empty_world();
         input.residents.push_back(test::empty_region(last));
@@ -505,16 +505,21 @@ TEST_SUITE("tiles_write") {
     TEST_CASE("AManifestChecksAResidentEvenWhenItsHashIsSupplied") {
         struct fault {
             std::string_view name;
-            std::function<void(region_block&)> damage;
+            std::function<void(test::region_draft&)> damage;
         };
         const std::array faults{
-            fault{"plane count", [](region_block& body) { body.planes.resize(3); }},
-            fault{"object bounds", [](region_block& body) { body.objects.emplace_back(object_at(1, {99, 0, 0})); }},
+            fault{"plane count", [](test::region_draft& body) { body.planes.resize(3); }},
+            fault{"object bounds",
+                  [](test::region_draft& body) { body.objects.emplace_back(object_at(1, {99, 0, 0})); }},
             fault{"marker bounds",
-                  [](region_block& body) { body.markers.emplace_back(marker_at(std::string("spawn"), {99, 0, 0})); }},
+                  [](test::region_draft& body) {
+                      body.markers.emplace_back(marker_at(std::string("spawn"), {99, 0, 0}));
+                  }},
             fault{"marker plane",
-                  [](region_block& body) { body.markers.emplace_back(marker_at(std::string("spawn"), {0, 0, 7})); }},
-            fault{"null object", [](region_block& body) { body.objects.emplace_back(); }},
+                  [](test::region_draft& body) {
+                      body.markers.emplace_back(marker_at(std::string("spawn"), {0, 0, 7}));
+                  }},
+            fault{"null object", [](test::region_draft& body) { body.objects.emplace_back(); }},
         };
         const save_rows rows{{{0, 0, std::string("from an earlier save")}}, {}};
         for (const auto& [name, damage] : faults) {

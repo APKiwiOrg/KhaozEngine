@@ -94,7 +94,7 @@ created_layer create_object() {
 }
 
 /// A region with one layer of heights, which a patch names by token.
-region_block with_heights(std::int16_t height) {
+test::region_draft with_heights(std::int16_t height) {
     auto body = test::empty_region(home);
     body.planes.front().heights.emplace(tiles_in_region, height);
     return body;
@@ -377,7 +377,7 @@ TEST_SUITE("tiles_layer_abi") {
             const auto snapshot = world.publish();
             CHECK(heights_of(*snapshot).data() == static_cast<const std::int16_t*>(written.data));
             test::set_tile(body.planes.front().heights, 7, -40);
-            CHECK(same_region_rows(*find_region(*snapshot, home), body));
+            CHECK(same_region_rows(*find_region(*snapshot, home), test::store_region(body)));
         }
         CHECK(test::same_bytes(usage(), start));
     }

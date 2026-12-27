@@ -153,7 +153,7 @@ void run_filed_region() {
     world.install(wrapped);
     history.record("both", world.owner.lease_current(), world.context());
     CHECK(history.moved(reach));
-    const auto body = *find_region(*world.owner.lease_current(), home);
+    const auto body = test::copy_region(*find_region(*world.owner.lease_current(), home));
     history.record("home again",
                    test::patch_regions(world.owner,
                                        {{home, KHAOZ_TILES_UPSERT, body}, {wrapped, KHAOZ_TILES_REMOVE, {}}},

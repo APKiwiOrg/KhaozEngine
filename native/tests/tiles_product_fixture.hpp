@@ -2,6 +2,7 @@
 
 #include "khaoz/khaoz_tiles.h"
 #include "khaoz/worlddata/tiles_read.hpp"
+#include "tiles_region_draft.hpp"
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/store/version.hpp"
 #include "worlddata/tiles/catalog_rows.hpp"
@@ -29,7 +30,7 @@ namespace tiles = khaoz::worlddata::tiles;
 struct product_input {
     tiles::manifest header;
     /// Published in this order.
-    std::vector<tiles::region_block> residents;
+    std::vector<region_draft> residents;
     /// Empty clears the selection while catalog_covered holds.
     std::optional<tiles::catalog_data> catalog;
     bool all_residents = true, header_covered = true, catalog_covered = true;
@@ -76,7 +77,7 @@ class product_document {
             row.source_action = static_cast<std::uint8_t>(actions.source);
         };
         for (const auto& body : input.residents) {
-            const auto& encoded = bodies.emplace_back(tiles::encode_region_rows(body));
+            const auto& encoded = bodies.emplace_back(tiles::encode_region_rows(store_region(body)));
             add(body.coord, {KHAOZ_TILES_UPSERT, holds(sources_, body.coord) ? KHAOZ_TILES_REMOVE : KHAOZ_TILES_KEEP});
             rows.back().rows = bytes(encoded);
             rows.back().row_bytes = static_cast<std::uint32_t>(encoded.size());
@@ -164,8 +165,8 @@ void set_tile(std::optional<tiles::layer<T>>& layer, std::size_t tile, std::type
 }
 
 /// Unallocated layers and empty lists, all of them covered.
-[[nodiscard]] inline tiles::region_block empty_region(tiles::region_coord coord, std::size_t planes = 1) {
-    tiles::region_block body;
+[[nodiscard]] inline region_draft empty_region(tiles::region_coord coord, std::size_t planes = 1) {
+    region_draft body;
     body.coord = coord;
     body.planes.resize(planes);
     return body;
@@ -192,7 +193,7 @@ void set_tile(std::optional<tiles::layer<T>>& layer, std::size_t tile, std::type
 }
 
 /// As many planes as the first region has.
-[[nodiscard]] inline product_input catalog_world(std::vector<tiles::region_block> residents,
+[[nodiscard]] inline product_input catalog_world(std::vector<region_draft> residents,
                                                  std::vector<tiles::catalog_archetype> archetypes = {}) {
     auto input = empty_world(static_cast<std::int32_t>(residents.front().planes.size()));
     input.residents = std::move(residents);

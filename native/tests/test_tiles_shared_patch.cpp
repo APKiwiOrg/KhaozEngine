@@ -39,7 +39,7 @@ constexpr std::size_t ground_layers = 3, ground_bytes = tiles_in_region * 5, hei
 constexpr std::uint8_t all_but_settings = 0x1f;
 
 /// Three layers of a whole region on one plane.
-region_block ground(region_coord region, std::int16_t height = 25) {
+test::region_draft ground(region_coord region, std::int16_t height = 25) {
     auto body = test::empty_region(region);
     auto& plane = body.planes.front();
     plane.heights.emplace(tiles_in_region, height);
@@ -59,7 +59,7 @@ block_usage plus(const block_usage& usage, std::size_t buffers, std::size_t byte
 }
 
 /// Six layers of other lengths on each of two planes, tags, null tags and null slots.
-region_block odd_region(region_coord region) {
+test::region_draft odd_region(region_coord region) {
     auto body = test::empty_region(region, 2);
     std::size_t length = 0;
     for (auto& plane : body.planes) {
@@ -144,7 +144,7 @@ struct breakable_patch {
     khaoz_worldstore_token stale{};
     test::owned_marker_block rows_of_markers;
 
-    static region_block body(region_coord region) {
+    static test::region_draft body(region_coord region) {
         auto body = test::empty_region(region, 2);
         for (auto& plane : body.planes) {
             plane.heights.emplace(tiles_in_region, std::int16_t{25});
@@ -173,7 +173,7 @@ struct breakable_patch {
     }
     /// Puts the layers back into the rows.
     void inline_rows() {
-        world.shared.back().rows = encode_region_rows(body(east));
+        world.shared.back().rows = encode_region_rows(test::store_region(body(east)));
         patched_world::set_rows(row(), world.shared.back().rows);
     }
     void last_coverage(std::uint8_t coverage) {
@@ -367,7 +367,8 @@ TEST_SUITE("tiles_shared_patch") {
             return world.send();
         };
         // The rows of the empty body already have the header of each layer.
-        const auto longest = (std::numeric_limits<std::uint32_t>::max() - encode_region_rows(body).size()) / planes;
+        const auto longest =
+            (std::numeric_limits<std::uint32_t>::max() - encode_region_rows(test::store_region(body)).size()) / planes;
         CHECK(send(longest) == KHAOZ_OK);
         CHECK(send(longest + 1) == KHAOZ_ERROR_INVALID_ARGUMENT);
     }

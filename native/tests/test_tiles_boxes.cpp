@@ -94,10 +94,12 @@ void one_box(const fp::FpScope& scope, const version& world, row_reader& input, 
         const auto object_slot = input.word(), box_slot = input.word();
         const auto view = product_view_of(world, product_need::catalog);
         const auto [owner, box] = find_box(view, region, object_slot, box_slot, outcome);
-        if (box)
-            placed = place_box(scope, world, {*owner.archetype, *owner.object}, *box, outcome);
-        if (placed)
-            source = {region, owner.object->plane, object_slot, box_slot, owner.object->id};
+        if (box) {
+            const auto object = borrowed(owner.object);
+            placed = place_box(scope, world, {*owner.archetype, object}, *box, outcome);
+            if (placed)
+                source = {region, object.plane, object_slot, box_slot, object.id};
+        }
     } else {
         const auto archetype = read_archetype(input);
         const auto object = read_object(input);
@@ -168,8 +170,8 @@ struct raised_corner {
 };
 
 /// Ground at one height on the first plane, but for some corners. The others have no heights of their own.
-region_block level(region_coord coord, std::int16_t height_cm, const std::vector<raised_corner>& corners = {},
-                   std::size_t planes = 1) {
+test::region_draft level(region_coord coord, std::int16_t height_cm, const std::vector<raised_corner>& corners = {},
+                         std::size_t planes = 1) {
     auto body = test::empty_region(coord, planes);
     body.planes.front().heights.emplace(tiles_per_region, height_cm);
     for (const auto& corner : corners)
@@ -178,7 +180,7 @@ region_block level(region_coord coord, std::int16_t height_cm, const std::vector
 }
 
 /// The last height is the northeast corner of tile (0, 0).
-region_block cut(region_coord coord, std::size_t planes = 1) {
+test::region_draft cut(region_coord coord, std::size_t planes = 1) {
     auto body = test::empty_region(coord, planes);
     body.planes.front().heights.emplace(66, std::int16_t{100});
     return body;

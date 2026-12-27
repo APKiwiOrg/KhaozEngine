@@ -82,7 +82,7 @@ class filed_world {
 struct region_change {
     tiles::region_coord region;
     khaoz_tiles_action action;
-    std::optional<tiles::region_block> body;
+    std::optional<region_draft> body;
     khaoz_worldstore_change_cause cause = KHAOZ_WORLDSTORE_EDIT;
 };
 
@@ -113,7 +113,7 @@ inline worlddata::version_lease patch_regions(worlddata::document& owner, const 
             row.source_action = static_cast<std::uint8_t>(KHAOZ_TILES_REMOVE);
         if (!change.body)
             continue;
-        const auto& encoded = bodies.emplace_back(tiles::encode_region_rows(*change.body));
+        const auto& encoded = bodies.emplace_back(tiles::encode_region_rows(store_region(*change.body)));
         row.rows = bytes_of(encoded);
         row.row_bytes = static_cast<std::uint32_t>(encoded.size());
         row.ordinal = ordinal++;

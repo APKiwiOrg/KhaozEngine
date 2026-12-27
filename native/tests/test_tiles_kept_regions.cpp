@@ -84,7 +84,7 @@ std::vector<std::shared_ptr<const version>> check_kept_steps(const std::vector<w
     return versions;
 }
 
-region_block body_at(region_coord region, std::int16_t height, std::optional<std::int32_t> post = {}) {
+test::region_draft body_at(region_coord region, std::int16_t height, std::optional<std::int32_t> post = {}) {
     auto body = test::empty_region(region);
     body.planes.front().heights.emplace(4096, height);
     if (post)

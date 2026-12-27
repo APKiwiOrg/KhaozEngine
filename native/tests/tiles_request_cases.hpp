@@ -63,7 +63,7 @@ inline constexpr auto geometry_block = tiles::tile_key(tiles::geometry_kind),
 /// Two planes, five residents and one unloaded region. Every footprint is small, so the lists stay local.
 inline product_input asked_world() {
     constexpr std::size_t region_tiles = 4096;
-    std::vector<tiles::region_block> residents;
+    std::vector<region_draft> residents;
     for (const auto region : {home, west, east, south, far_east}) {
         auto& body = residents.emplace_back(empty_region(region, 2));
         body.planes.front().heights.emplace(region_tiles, std::int16_t{25});
@@ -80,7 +80,7 @@ inline product_input asked_world() {
 /// Residents of asked_world by their place in it.
 enum class place : std::uint8_t { home, west, east, south, far_east };
 
-inline tiles::region_block& body_at(product_input& world, place at) {
+inline region_draft& body_at(product_input& world, place at) {
     return world.residents.at(static_cast<std::size_t>(at));
 }
 
@@ -101,13 +101,22 @@ template <class Change> product_input changed(Change change) {
     return world;
 }
 
+inline void move_first_object(region_draft& draft, std::int32_t x) {
+    auto& first = draft.objects.front();
+    if (!first)
+        throw tiles::invalid_manifest_row{};
+    first->x = x;
+}
+
 /// The worlds without foliage.
 [[nodiscard]] inline std::vector<request_world> bare_worlds() {
     using namespace tiles::tile_channel;
     constexpr std::uint32_t every = channels::every_channel, catalog_only = channels::catalog_channels;
     const auto move_by_hand = [](worlddata::document& owner) {
         auto& body = owner.draft<tiles::region_block>(body_of(far_east), worlddata::change_cause::edit);
-        body.objects.front()->x = 10;
+        auto changed = copy_region(body);
+        move_first_object(changed, 10);
+        body = store_region(std::move(changed));
     };
     const auto two_bad = [](product_input& world) {
         body_at(world, place::west).objects.emplace_back();
@@ -187,8 +196,10 @@ template <class Change> product_input changed(Change change) {
                       {{refused::IncompleteCoverage, body_of(home)}},
                       [](worlddata::document& owner) {
                           auto& body = owner.draft<tiles::region_block>(body_of(home), worlddata::change_cause::edit);
-                          body.coord = far_east;
-                          body.objects.front()->x = far_east.rx * 64 + 10;
+                          auto changed = copy_region(body);
+                          changed.coord = far_east;
+                          move_first_object(changed, far_east.rx * 64 + 10);
+                          body = store_region(std::move(changed));
                       }});
     worlds.push_back({"an unloaded region without its entry",
                       asked_world(),

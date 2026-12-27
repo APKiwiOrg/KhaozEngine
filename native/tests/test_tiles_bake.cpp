@@ -578,9 +578,9 @@ TEST_SUITE("tiles_bake") {
         const auto* body = find_region(*world.snapshot, home);
         REQUIRE(body != nullptr);
         product_outcome outcome;
-        const auto* object = object_at(*body, 0, outcome);
+        const auto object = object_at(*body, 0, outcome);
         REQUIRE(object != nullptr);
-        CHECK(object->rotation == 7);
+        CHECK(borrowed(object).rotation == 7);
         const owned_result baked(world);
         check_home(read_result(baked.token, one_region), test::flat(1, {{4 * 64 + 3, 1}, {5 * 64 + 3, 1}}));
     }

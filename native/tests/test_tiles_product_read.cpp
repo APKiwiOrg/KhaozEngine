@@ -144,7 +144,7 @@ TEST_SUITE("tiles_product_read") {
         CHECK(owner == complete.snapshot);
         CHECK(all_zero(refusal));
 
-        const auto resident = std::ranges::find(input.residents, origin, &region_block::coord);
+        const auto resident = std::ranges::find(input.residents, origin, &test::region_draft::coord);
         REQUIRE(resident != input.residents.end());
         drop(resident->planes.front().coverage, 2);
         const auto partial = world.publish(input);
@@ -284,7 +284,7 @@ TEST_SUITE("tiles_product_read") {
         const auto input = test::complete_world();
         const auto publication = world.publish(input);
         const auto view = product_view_of(*publication.snapshot, product_need::catalog);
-        CHECK(std::ranges::equal(view.order, input.residents, {}, {}, &region_block::coord));
+        CHECK(std::ranges::equal(view.order, input.residents, {}, {}, &test::region_draft::coord));
         CHECK(view.geometry.plane_count == 2);
         CHECK(view.resident(origin) != nullptr);
         CHECK(view.membership(origin) == KHAOZ_TILES_RESIDENT);
@@ -317,7 +317,7 @@ TEST_SUITE("tiles_product_read") {
         REQUIRE(body);
         product_outcome outcome;
         CHECK(stored_height(*body, 0, 0, outcome) == std::int16_t{1});
-        CHECK_FALSE(stored_height(test::empty_region(origin, 2), 1, 0, outcome));
+        CHECK_FALSE(stored_height(test::store_region(test::empty_region(origin, 2)), 1, 0, outcome));
         CHECK(tile_value(view, {63, 63, 0}, settings_layer, outcome) == 0);
         CHECK(tile_value(view, {63, 63, 0}, underlay_layer, outcome) == 0);
         CHECK(tile_value(view, {64, 0, 0}, underlay_layer, outcome) == 0);

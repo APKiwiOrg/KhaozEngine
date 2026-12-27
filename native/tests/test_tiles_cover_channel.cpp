@@ -393,11 +393,11 @@ test::product_input wide_open_world() {
 }
 
 region_plane& plane_of(test::product_input& world, region_coord region, std::size_t plane = 0) {
-    return std::ranges::find(world.residents, region, &region_block::coord)->planes.at(plane);
+    return std::ranges::find(world.residents, region, &test::region_draft::coord)->planes.at(plane);
 }
 
 void add_null_object(test::product_input& world, region_coord region) {
-    std::ranges::find(world.residents, region, &region_block::coord)->objects.emplace_back();
+    std::ranges::find(world.residents, region, &test::region_draft::coord)->objects.emplace_back();
 }
 
 void widen(test::product_input& world) { cover::layer_of(world).door_clearance = 100.0F; }
@@ -617,7 +617,7 @@ TEST_SUITE("tiles_cover_channel") {
         CHECK(names_every(wide, home));
         // No ring names the region that stores an object of another one.
         auto stray = world;
-        std::ranges::find(stray.residents, distant, &region_block::coord)
+        std::ranges::find(stray.residents, distant, &test::region_draft::coord)
             ->objects.emplace_back(test::stored_object("oak", {900, 900, 0}));
         CHECK(names_every(stray, home));
     }
@@ -680,7 +680,7 @@ TEST_SUITE("tiles_cover_channel") {
 
         add_null_object(world, distant);
         CHECK((read() == nullptr));
-        std::ranges::find(world.residents, distant, &region_block::coord)->objects.clear();
+        std::ranges::find(world.residents, distant, &test::region_draft::coord)->objects.clear();
         CHECK((read() == first));
 
         auto& last = cover::layer_of(world, 1);

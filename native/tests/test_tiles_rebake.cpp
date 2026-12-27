@@ -353,7 +353,7 @@ TEST_SUITE("tiles_rebake") {
         constexpr std::int32_t vast = 1'000'000'000, last_covered = vast / 64 - 1;
         const std::vector<region_coord> stored{
             home, {last_covered, last_covered}, {last_covered + 1, 0}, {0, last_covered + 1}, west};
-        std::vector<region_block> residents;
+        std::vector<test::region_draft> residents;
         residents.reserve(stored.size());
         for (const auto region : stored)
             residents.push_back(soil(region));

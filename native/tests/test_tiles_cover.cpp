@@ -95,7 +95,7 @@ constexpr auto last_tile = std::numeric_limits<std::int32_t>::max(),
 constexpr region_coord home{0, 0}, last_region{last_tile / 64, last_tile / 64},
     first_region{first_tile / 64, first_tile / 64};
 
-region_block holding(region_coord coord, std::vector<std::optional<region_object>> objects) {
+test::region_draft holding(region_coord coord, std::vector<std::optional<region_object>> objects) {
     auto body = test::empty_region(coord);
     body.objects = std::move(objects);
     return body;

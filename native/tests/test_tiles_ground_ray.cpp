@@ -57,7 +57,7 @@ struct soil_tile {
 };
 
 /// Level ground at zero on the listed tiles and void elsewhere.
-region_block soil_on(const std::vector<soil_tile>& soil) {
+test::region_draft soil_on(const std::vector<soil_tile>& soil) {
     auto body = test::empty_region({0, 0});
     body.planes.front().underlay.emplace(tiles_per_region);
     for (const auto& [x, z] : soil)

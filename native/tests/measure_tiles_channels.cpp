@@ -1,4 +1,5 @@
 #include "khaoz/worlddata/tiles_read.hpp"
+#include "tiles_region_draft.hpp"
 #include "worlddata/terrain/cover.hpp"
 #include "worlddata/tiles/archetypes_channel.hpp"
 #include "worlddata/tiles/catalog_rows.hpp"
@@ -309,7 +310,7 @@ exported_world crowded_world(std::int32_t longest_side) {
     };
     for (std::int32_t rz = 0; rz < across; ++rz)
         for (std::int32_t rx = 0; rx < across; ++rx) {
-            region_block body;
+            khaoz::test::region_draft body;
             body.coord = {rx, rz};
             body.planes.resize(1);
             body.planes.front().underlay.emplace(interior_fill::max_tiles, std::uint16_t{9});
@@ -320,7 +321,7 @@ exported_world crowded_world(std::int32_t longest_side) {
                 object.x = rx * region_edge + next(64);
                 object.z = rz * region_edge + next(64);
             }
-            world.regions.emplace_back(body.coord, encode_region_rows(body));
+            world.regions.emplace_back(body.coord, encode_region_rows(khaoz::test::store_region(body)));
         }
     world.header = encode_manifest_rows(header);
     world.catalog = encode_catalog_rows(rows);

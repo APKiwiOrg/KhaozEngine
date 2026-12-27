@@ -272,7 +272,7 @@ constexpr std::int32_t last_region = 33554431, first_region = -33554432;
 constexpr std::size_t region_tiles = 4096;
 
 /// Marks tiles as indoors, by their place in the region.
-void put_room(region_block& body, std::size_t plane, const tile_rect& room) {
+void put_room(test::region_draft& body, std::size_t plane, const tile_rect& room) {
     test::change_layer(body.planes.at(plane).settings, [&](std::vector<std::uint8_t>& settings) {
         if (settings.empty())
             settings.resize(region_tiles);
@@ -575,7 +575,7 @@ TEST_SUITE("tiles_interiors") {
     TEST_CASE("AFailedReadLeavesNoInteriors") {
         struct fault {
             std::string_view name;
-            std::function<void(region_block&)> change;
+            std::function<void(test::region_draft&)> change;
             khaoz_tiles_outcome_field field;
         };
         const std::vector<fault> faults{

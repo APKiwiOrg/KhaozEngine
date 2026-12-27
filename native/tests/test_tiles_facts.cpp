@@ -97,7 +97,7 @@ void check_needs(document& writer, const khaoz_tiles_read_context& context, cons
     }
 }
 
-region_block body_with_post(region_coord region, std::int32_t x) {
+test::region_draft body_with_post(region_coord region, std::int32_t x) {
     auto body = test::empty_region(region);
     body.objects.emplace_back(stored_object("post", {x, 10, 0}));
     return body;
@@ -366,11 +366,13 @@ TEST_SUITE("tiles_facts") {
         const lone_world world(post_world(258));
         CHECK_FALSE(first_mismatch(world.snapshot()));
         const auto writer = writer_of(world.document);
-        const auto post_x = [&]() -> std::int32_t& {
+        const auto set_post_x = [&](std::int32_t x) {
             auto& body = writer->draft<region_block>(tile_key(region_kind, east), change_cause::edit);
-            auto& post = body.objects.back();
+            auto changed = test::copy_region(body);
+            auto& post = changed.objects.back();
             REQUIRE(post);
-            return post->x;
+            post->x = x;
+            body = test::store_region(std::move(changed));
         };
         const auto regions = [&]() -> auto& {
             return writer->draft<admission_block>(tile_key(admission_kind), change_cause::edit).value.regions;
@@ -386,14 +388,14 @@ TEST_SUITE("tiles_facts") {
         constexpr auto body = tile_key(region_kind, east);
 
         SUBCASE("an object that moves in its body alone") {
-            post_x() = 10;
+            set_post_x(10);
             const auto moved = check_mismatch(strays);
             CHECK_FALSE(admit_product(*moved, world.publication.context, product_need::clearance).reason);
-            post_x() = 258;
+            set_post_x(258);
             check_mismatch({});
             writer->draft<tile_block<stray_objects>>(strays, change_cause::edit);
             check_mismatch(strays);
-            post_x() = 10;
+            set_post_x(10);
             check_mismatch({});
         }
         SUBCASE("an order that names a region twice") {
@@ -445,7 +447,7 @@ TEST_SUITE("tiles_facts") {
             regions().emplace(tile_key(canonical_kind, unloaded), entry);
             check_mismatch(tile_key(admission_kind));
             // A source comes before it, the strays block after it.
-            post_x() = 10;
+            set_post_x(10);
             check_mismatch(tile_key(admission_kind));
             writer->remove(source, change_cause::edit);
             check_mismatch(source);
@@ -458,7 +460,7 @@ TEST_SUITE("tiles_facts") {
             check_mismatch(tile_key(source_kind, {-2, 0}));
         }
         SUBCASE("a body without a resident comes before every other block") {
-            post_x() = 10;
+            set_post_x(10);
             regions().erase(tile_key(region_kind, unloaded));
             regions().at(body).membership = KHAOZ_TILES_UNLOADED;
             check_mismatch(body);

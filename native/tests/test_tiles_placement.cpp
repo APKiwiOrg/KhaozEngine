@@ -50,7 +50,7 @@ struct region_slot {
     std::uint32_t slot;
 };
 
-void add_rows(manifest_frame& rows, const std::optional<region_slot>& source, const region_object& object,
+void add_rows(manifest_frame& rows, const std::optional<region_slot>& source, object_ref object,
               const catalog_archetype* archetype, const placement_pose& pose) {
     const auto when = [](bool present, auto value) { return present ? std::optional(value) : std::nullopt; };
     const bool attached = source.has_value(), resolved = archetype != nullptr;
@@ -105,17 +105,18 @@ void attached_rows(const fp::FpScope& scope, const version& world, row_reader& i
     const region_slot source{{rx, integer(input)}, input.word()};
     const auto origin = read_origin(input, view.geometry.tile_size);
     product_outcome outcome;
-    const auto [object, archetype] = find_attached(view, source.region, source.slot, outcome);
+    const auto [held, archetype] = find_attached(view, source.region, source.slot, outcome);
     if (add_failure(rows, outcome))
         return;
-    REQUIRE(object != nullptr);
+    REQUIRE(held != nullptr);
+    const auto object = borrowed(held);
     if (!archetype)
-        return add_rows(rows, source, *object, nullptr, {});
-    const placement placed{*archetype, *object};
+        return add_rows(rows, source, object, nullptr, {});
+    const placement placed{*archetype, object};
     const auto pose = place(scope, world, placed, origin, outcome);
     check_by_key(scope, world, placed, origin, pose, !outcome.failed());
     if (!add_failure(rows, outcome))
-        add_rows(rows, source, *object, archetype, pose);
+        add_rows(rows, source, object, archetype, pose);
 }
 
 void placement_rows(const fp::FpScope& scope, const version& world, row_reader& input, manifest_frame& rows) {
@@ -175,7 +176,7 @@ bool is_turn(const basis& turn, float cosine, float sine) {
 }
 
 /// Ground at zero with raised corners, on two planes of which the second has no heights of its own.
-region_block ground(region_coord coord, const std::vector<std::array<std::int16_t, 3>>& raised) {
+test::region_draft ground(region_coord coord, const std::vector<std::array<std::int16_t, 3>>& raised) {
     auto body = test::empty_region(coord, 2);
     auto& heights = body.planes.front().heights;
     heights.emplace(tiles_per_region);

@@ -117,7 +117,7 @@ constexpr std::size_t tile_count = 4096;
 constexpr std::int32_t last_origin = std::numeric_limits<std::int32_t>::max() - 63;
 constexpr std::int32_t first_origin = std::numeric_limits<std::int32_t>::min();
 
-region_block soil_region(region_coord coord) {
+test::region_draft soil_region(region_coord coord) {
     auto body = test::empty_region(coord);
     body.planes.front().underlay.emplace(tile_count, std::uint16_t{9});
     return body;

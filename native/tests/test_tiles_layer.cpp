@@ -56,7 +56,7 @@ constexpr std::size_t region_tiles = 4096;
 constexpr region_coord home{0, 0}, east{1, 0};
 
 /// Three layers of a whole region on one plane.
-region_block ground(region_coord region) {
+test::region_draft ground(region_coord region) {
     auto body = test::empty_region(region);
     auto& plane = body.planes.front();
     plane.heights.emplace(region_tiles, std::int16_t{25});
@@ -112,7 +112,7 @@ class region_patch {
         desc.region_count = static_cast<std::uint32_t>(regions_.size());
     }
 
-    void put(const region_block& body) { put(body.coord, encode_region_rows(body)); }
+    void put(const test::region_draft& body) { put(body.coord, encode_region_rows(test::store_region(body))); }
 
     void clear() {
         regions_.clear();
@@ -156,16 +156,16 @@ class region_patch {
     std::vector<khaoz_tiles_patch_region> regions_;
 };
 
-using body_change = std::function<void(region_block&)>;
+using body_change = std::function<void(test::region_draft&)>;
 
 struct body_pair {
     std::string name;
-    region_block lhs, rhs;
+    test::region_draft lhs, rhs;
     bool same = false;
 };
 
 /// Every field of the rows holds something: two planes with six layers, and null slots among the objects and markers.
-region_block rich_body() {
+test::region_draft rich_body() {
     auto body = test::empty_region({2, 3}, 2);
     std::size_t length = 3;
     for (auto& plane : body.planes) {
@@ -196,10 +196,10 @@ region_block rich_body() {
 /// Pairs that differ in one thing, or in one thing that their rows leave out.
 class pair_list {
   public:
-    void differ(std::string name, const body_change& change, const body_change& before = [](region_block&) {}) {
+    void differ(std::string name, const body_change& change, const body_change& before = [](test::region_draft&) {}) {
         add(std::move(name), change, false, before);
     }
-    void agree(std::string name, const body_change& change, const body_change& before = [](region_block&) {}) {
+    void agree(std::string name, const body_change& change, const body_change& before = [](test::region_draft&) {}) {
         add(std::move(name), change, true, before);
     }
 
@@ -219,9 +219,9 @@ void add_layer_pairs(pair_list& list) {
         for (const std::size_t plane : {0U, 1U}) {
             const auto of = std::string(name) + " of plane " + std::to_string(plane) + ", ";
             const auto change = [=](auto edit) {
-                return [=](region_block& body) { edit(body.planes.at(plane).*values); };
+                return [=](test::region_draft& body) { edit(body.planes.at(plane).*values); };
             };
-            const auto uncover = [=](region_block& body) {
+            const auto uncover = [=](test::region_draft& body) {
                 body.planes.at(plane).coverage = static_cast<std::uint8_t>(region_plane::full & ~bit);
             };
             const auto other_value =
@@ -253,11 +253,11 @@ void add_layer_pairs(pair_list& list) {
 void add_item_pairs(pair_list& list, const std::string& kind, auto items, auto text, auto covered) {
     const auto of = [&](std::string_view what) { return kind + ", " + std::string(what); };
     const auto first = [=](const auto& edit) {
-        return [=](region_block& body) { edit(writable((body.*items).front())); };
+        return [=](test::region_draft& body) { edit(writable((body.*items).front())); };
     };
-    const auto uncover = [=](region_block& body) { body.*covered = false; };
+    const auto uncover = [=](test::region_draft& body) { body.*covered = false; };
     const std::u16string_view same_text = kind == "objects" ? u"oak" : u"gate";
-    const auto one_less = [=](region_block& body) { (body.*items).pop_back(); };
+    const auto one_less = [=](test::region_draft& body) { (body.*items).pop_back(); };
     list.differ(of("x"), first([](auto& item) { ++item.x; }));
     list.differ(of("z"), first([](auto& item) { ++item.z; }));
     list.differ(of("plane"), first([](auto& item) { ++item.plane; }));
@@ -273,27 +273,28 @@ void add_item_pairs(pair_list& list, const std::string& kind, auto items, auto t
     list.differ(of("a tag"), first([](auto& item) { writable(item.tags).front() = std::string("bush"); }));
     list.differ(of("a null tag"), first([](auto& item) { writable(item.tags).front().reset(); }));
     list.differ(of("the order of the tags"), first([](auto& item) { std::ranges::reverse(writable(item.tags)); }));
-    list.differ(of("a null slot"), [=](region_block& body) { (body.*items).front().reset(); });
+    list.differ(of("a null slot"), [=](test::region_draft& body) { (body.*items).front().reset(); });
     list.differ(of("one slot less"), one_less);
-    list.differ(of("the order"), [=](region_block& body) { std::swap((body.*items)[0], (body.*items)[1]); });
+    list.differ(of("the order"), [=](test::region_draft& body) { std::swap((body.*items)[0], (body.*items)[1]); });
     list.differ(of("not covered"), uncover);
     list.agree(of("a slot that is not covered"), one_less, uncover);
 }
 
 std::vector<body_pair> body_pairs() {
     pair_list list;
-    list.agree("nothing", [](region_block&) {});
-    list.differ("region x", [](region_block& body) { ++body.coord.rx; });
-    list.differ("region z", [](region_block& body) { ++body.coord.rz; });
-    list.differ("one plane less", [](region_block& body) { body.planes.pop_back(); });
-    list.differ("the order of the planes", [](region_block& body) { std::ranges::reverse(body.planes); });
+    list.agree("nothing", [](test::region_draft&) {});
+    list.differ("region x", [](test::region_draft& body) { ++body.coord.rx; });
+    list.differ("region z", [](test::region_draft& body) { ++body.coord.rz; });
+    list.differ("one plane less", [](test::region_draft& body) { body.planes.pop_back(); });
+    list.differ("the order of the planes", [](test::region_draft& body) { std::ranges::reverse(body.planes); });
     add_layer_pairs(list);
-    add_item_pairs(list, "objects", &region_block::objects, &region_object::archetype_id,
-                   &region_block::objects_covered);
-    add_item_pairs(list, "markers", &region_block::markers, &manifest_marker::name, &region_block::markers_covered);
-    list.differ("object id", [](region_block& body) { ++writable(body.objects.front()).id; });
+    add_item_pairs(list, "objects", &test::region_draft::objects, &region_object::archetype_id,
+                   &test::region_draft::objects_covered);
+    add_item_pairs(list, "markers", &test::region_draft::markers, &manifest_marker::name,
+                   &test::region_draft::markers_covered);
+    list.differ("object id", [](test::region_draft& body) { ++writable(body.objects.front()).id; });
     // A turn is compared as it is stored, not as the quarter that it means.
-    list.differ("object rotation", [](region_block& body) { writable(body.objects.front()).rotation += 4; });
+    list.differ("object rotation", [](test::region_draft& body) { writable(body.objects.front()).rotation += 4; });
     return std::move(list.pairs);
 }
 
@@ -334,9 +335,8 @@ template <class T> void check_lengths() {
 }
 
 /// Whether two bodies had the same rows when each of them was encoded.
-bool same_encoding(const region_block& lhs, const region_block& rhs) {
-    // A copy starts with generation zero, which the rows hold too.
-    return encode_region_rows(region_block(lhs)) == encode_region_rows(region_block(rhs));
+bool same_encoding(const test::region_draft& lhs, const test::region_draft& rhs) {
+    return encode_region_rows(test::store_region(lhs)) == encode_region_rows(test::store_region(rhs));
 }
 
 struct broken_body {
@@ -347,14 +347,15 @@ struct broken_body {
 /// Every body that has no rows and fits in the memory of a test.
 std::vector<broken_body> broken_bodies() {
     const auto bad = [] { return std::string("\xff"); };
-    return {{"no planes", [](region_block& body) { body.planes.clear(); }},
-            {"a seventh layer", [](region_block& body) { body.planes.back().coverage = 0x40; }},
-            {"the key of an object", [=](region_block& body) { writable(body.objects.front()).archetype_id = bad(); }},
+    return {{"no planes", [](test::region_draft& body) { body.planes.clear(); }},
+            {"a seventh layer", [](test::region_draft& body) { body.planes.back().coverage = 0x40; }},
+            {"the key of an object",
+             [=](test::region_draft& body) { writable(body.objects.front()).archetype_id = bad(); }},
             {"the tag of an object",
-             [=](region_block& body) { writable(body.objects.front()).tags = manifest_text_rows{bad()}; }},
-            {"the name of a marker", [=](region_block& body) { writable(body.markers.front()).name = bad(); }},
+             [=](test::region_draft& body) { writable(body.objects.front()).tags = manifest_text_rows{bad()}; }},
+            {"the name of a marker", [=](test::region_draft& body) { writable(body.markers.front()).name = bad(); }},
             {"the tag of a marker",
-             [=](region_block& body) { writable(body.markers.front()).tags = manifest_text_rows{bad()}; }}};
+             [=](test::region_draft& body) { writable(body.markers.front()).tags = manifest_text_rows{bad()}; }}};
 }
 
 } // namespace
@@ -431,7 +432,7 @@ TEST_SUITE("tiles_layer") {
         const auto start = measure_blocks();
         {
             document owner;
-            owner.draft<region_block>(key, change_cause::edit) = ground(home);
+            owner.draft<region_block>(key, change_cause::edit) = test::store_region(ground(home));
             const auto first = owner.publish();
             const auto held = measure_blocks();
             test::set_tile(owner.draft<region_block>(key, change_cause::edit).planes.front().settings, 3, 1);
@@ -511,7 +512,7 @@ TEST_SUITE("tiles_layer") {
 
             auto changed = ground(east);
             test::set_tile(changed.planes.front().heights, 7, 99);
-            const auto rows = encode_region_rows(changed);
+            const auto rows = encode_region_rows(test::store_region(changed));
             changed.planes.clear();
             const auto left_alone = [&] {
                 CHECK((measure_blocks() == held));
@@ -565,15 +566,16 @@ TEST_SUITE("tiles_layer") {
         for (const auto& [name, lhs, rhs, same] : body_pairs()) {
             CAPTURE(name);
             CHECK(same_encoding(lhs, rhs) == same);
-            CHECK(same_region_rows(lhs, rhs) == same);
-            CHECK(same_region_rows(rhs, lhs) == same);
+            const auto left = test::store_region(lhs), right = test::store_region(rhs);
+            CHECK(same_region_rows(left, right) == same);
+            CHECK(same_region_rows(right, left) == same);
         }
         document owner;
-        owner.draft<region_block>(tile_key(region_kind, home), change_cause::edit) = ground(home);
+        owner.draft<region_block>(tile_key(region_kind, home), change_cause::edit) = test::store_region(ground(home));
         const auto published = owner.publish();
         const auto* body = find_region(*published, home);
         REQUIRE((body != nullptr && body->generation() != 0));
-        CHECK(same_region_rows(*body, ground(home)));
+        CHECK(same_region_rows(*body, test::store_region(ground(home))));
     }
 
     TEST_CASE("ABodyWithoutRowsIsRefusedAsBefore") {
@@ -585,8 +587,10 @@ TEST_SUITE("tiles_layer") {
             // Another region as well, so a comparison that stops at the first difference would miss the fault.
             broken.coord.rx = 9;
             CHECK_THROWS_AS(static_cast<void>(same_encoding(broken, whole)), invalid_manifest_row);
-            CHECK_THROWS_AS(static_cast<void>(same_region_rows(broken, whole)), invalid_manifest_row);
-            CHECK_THROWS_AS(static_cast<void>(same_region_rows(whole, broken)), invalid_manifest_row);
+            CHECK_THROWS_AS(static_cast<void>(same_region_rows(test::store_region(broken), test::store_region(whole))),
+                            invalid_manifest_row);
+            CHECK_THROWS_AS(static_cast<void>(same_region_rows(test::store_region(whole), test::store_region(broken))),
+                            invalid_manifest_row);
 
             // Only a caller inside the library can store one. The next patch of its region then fails.
             region_patch patch;
@@ -594,9 +598,10 @@ TEST_SUITE("tiles_layer") {
             REQUIRE(patch.send() == KHAOZ_OK);
             const auto writer = patch.writer();
             auto& stored = writer->draft<region_block>(tile_key(region_kind, home), change_cause::edit);
-            stored = whole;
-            stored.coord = home;
-            change(stored);
+            auto damaged = whole;
+            damaged.coord = home;
+            change(damaged);
+            stored = test::store_region(std::move(damaged));
             patch.desc.expected_base = writer->publish()->generation();
             CHECK(patch.send() == KHAOZ_ERROR_INTERNAL);
             CHECK(patch.generation() == patch.desc.expected_base);
@@ -605,7 +610,8 @@ TEST_SUITE("tiles_layer") {
         auto quiet = rich_body();
         writable(quiet.objects.front()).archetype_id = std::string("\xff");
         quiet.objects_covered = false;
-        CHECK(same_region_rows(quiet, quiet));
+        const auto hidden = test::store_region(quiet);
+        CHECK(same_region_rows(hidden, hidden));
         CHECK(same_encoding(quiet, quiet));
     }
 
@@ -648,7 +654,7 @@ TEST_SUITE("tiles_layer") {
     }
 
     TEST_CASE("AChangedCopyOfAFixtureLeavesItsSourceAlone") {
-        const auto source = ground(home);
+        const auto source = test::store_region(ground(home));
         auto copy = source;
         const auto& heights = required_row(source.planes.front().heights);
         CHECK(required_row(copy.planes.front().heights).data() == heights.data());

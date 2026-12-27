@@ -104,7 +104,7 @@ void add_plan(manifest_frame& rows, const clearance_plan& plan) {
     const auto add_side = [&](std::uint32_t id, const std::vector<std::size_t>& side) {
         add_number(rows, id, side.size());
         for (const auto place : side)
-            rows.number(id + 1, field_type::i64, std::optional(plan.objects.at(place).object->id));
+            rows.number(id + 1, field_type::i64, std::optional(borrowed(plan.objects.at(place).object).id));
     };
     for (const auto& rule : plan.rules) {
         rows.present_row(8, rule.subject_missing);
@@ -283,7 +283,7 @@ TEST_SUITE("tiles_plan") {
             CAPTURE(i);
             const auto& [region, slot, object, piece] = plan.objects[i];
             CHECK((region == sources.at(i).region && slot == sources.at(i).slot && piece == sources.at(i).piece));
-            CHECK(object == &required_row(view.resident(region)->objects.at(slot)));
+            CHECK((object && object == object_in(*view.resident(region), slot)));
         }
 
         REQUIRE(plan.rules.size() == 1);
@@ -293,6 +293,26 @@ TEST_SUITE("tiles_plan") {
     }
 
     TEST_CASE("TextsMatchByTheirUnitsInEitherEncoding") {
+        struct comparison {
+            std::string_view name;
+            nullable_manifest_text bytes, units;
+            bool equal;
+        };
+        const std::array comparisons{
+            comparison{"equal", std::string("oak"), std::u16string(u"oak"), true},
+            comparison{"different", std::string("oak"), std::u16string(u"elm"), false},
+            comparison{"longer UTF-8", std::string("oaks"), std::u16string(u"oak"), false},
+            comparison{"longer UTF-16", std::string("oak"), std::u16string(u"oaks"), false},
+            comparison{"surrogate pair", std::string("\xf0\x9f\x98\x80"), std::u16string{u'\xd83d', u'\xde00'}, true},
+            comparison{"null and empty", std::nullopt, std::u16string{}, false},
+            comparison{"overlong UTF-8", std::string("\xc0\xaf"), std::u16string(u"/"), false},
+        };
+        for (const auto& [label, bytes, units, equal] : comparisons) {
+            CAPTURE(label);
+            CHECK(same_text(text_ref(bytes), text_ref(units)) == equal);
+            CHECK(same_text(text_ref(units), text_ref(bytes)) == equal);
+        }
+
         auto raw = archetype_with("raw", "k", {std::u16string(u"s")});
         raw.id = std::u16string(u"b");
         raw.mesh_ref = std::u16string(u"k");

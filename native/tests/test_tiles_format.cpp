@@ -1,6 +1,7 @@
 #include "common/fp_scope.hpp"
 #include "fp_test_environment.hpp"
 #include "tiles_manifest_frame.hpp"
+#include "tiles_region_draft.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
@@ -406,11 +407,11 @@ TEST_CASE("WholeCopyRejectsPartialAndKeepsUnchangedRevisionAfterDestruction" * d
         lineage = file.info.lineage;
         file.load(second, 2);
         CHECK(file.retain(held) > revision);
-        region_block partial;
+        khaoz::test::region_draft partial;
         partial.coord.rx = -1;
         partial.planes.emplace_back().coverage = 1;
         partial.objects_covered = partial.markers_covered = false;
-        const auto encoded = encode_region_rows(partial);
+        const auto encoded = encode_region_rows(khaoz::test::store_region(partial));
         khaoz_tiles_patch_region row{};
         row.rx = -1;
         row.action = KHAOZ_TILES_UPSERT;

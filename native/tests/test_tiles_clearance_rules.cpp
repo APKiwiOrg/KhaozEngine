@@ -87,8 +87,8 @@ class issue_rows {
     }
 
     void operator()(const overlap_issue& issue) const {
-        const auto &subject = *plan_.objects.at(issue.subject).object,
-                   &obstacle = *plan_.objects.at(issue.obstacle).object;
+        const auto subject = borrowed(plan_.objects.at(issue.subject).object);
+        const auto obstacle = borrowed(plan_.objects.at(issue.obstacle).object);
         add_kind(3);
         add_text(rows_, 3, rule(issue.rule).name);
         rows_.signed_word(11, issue.region.rx);
@@ -121,8 +121,9 @@ void add_result(manifest_frame& rows, const clearance_plan& plan, const clearanc
         rows.signed_word(19, region.rx);
         rows.signed_word(20, region.rz);
         add_count(rows, 21, slot);
-        add_id(rows, 22, object->id);
-        rows.signed_word(23, object->plane);
+        const auto row = borrowed(object);
+        add_id(rows, 22, row.id);
+        rows.signed_word(23, row.plane);
         return;
     }
     add_count(rows, 1, result.issues.size());

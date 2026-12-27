@@ -83,7 +83,7 @@ inline void add_result(manifest_frame& rows, const collision_result& baked) {
 namespace khaoz::test {
 
 /// Soil at 25 cm on every tile of every plane, with settings that allow walking.
-inline tiles::region_block soil(tiles::region_coord coord, std::size_t planes = 1) {
+inline region_draft soil(tiles::region_coord coord, std::size_t planes = 1) {
     auto body = empty_region(coord, planes);
     for (auto& ground : body.planes) {
         ground.heights.emplace(tiles::plane_tiles, std::int16_t{25});
@@ -104,13 +104,12 @@ inline tiles::region_object oak(tiles::tile_coord anchor, std::int32_t rotation 
     return object;
 }
 
-inline tiles::region_block with_objects(tiles::region_block body,
-                                        std::vector<std::optional<tiles::region_object>> objects) {
+inline region_draft with_objects(region_draft body, std::vector<std::optional<tiles::region_object>> objects) {
     body.objects = std::move(objects);
     return body;
 }
 
-inline product_input world_of(std::vector<tiles::region_block> residents, std::int32_t plane_count = 1) {
+inline product_input world_of(std::vector<region_draft> residents, std::int32_t plane_count = 1) {
     auto input = empty_world(plane_count);
     input.residents = std::move(residents);
     input.catalog = world_catalog();

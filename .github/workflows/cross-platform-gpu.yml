@@ -214,7 +214,7 @@ on:
         description: 'One backend leg, or "all". A merge group that reuses a PR run asks for metal-native alone.'
         type: string
         default: all
-  # Weekly full suite on all backends, including both Vulkan validation tiers.
+  # Weekly full suites, paired and required native renderer rows, and both Vulkan validation tiers.
   schedule:
     - cron: '0 18 * * 0'
   workflow_dispatch:

@@ -41,7 +41,7 @@ wide_integer power_of_five(unsigned exponent) noexcept {
     while (exponent != 0) {
         if ((exponent & 1U) != 0)
             result = result * factor;
-        exponent >>= 1;
+        exponent >>= 1U;
         if (exponent != 0)
             factor = factor * factor;
     }

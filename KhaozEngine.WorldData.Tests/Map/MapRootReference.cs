@@ -322,6 +322,9 @@ internal static class MapRootReference
         Text("actual_hash", ex.ActualHash);
         Text("expected_hash", ex.ExpectedHash);
         Text("subject_kind", ex.SubjectKind);
+        Text("child_kind", ex.ChildKind?.ToString());
+        Text("child_key", ex.Child?.Key);
+        Text("child_key_kind", ex.Child?.Kind.ToString());
         Integer("actual_byte_count", ex.ActualByteCount);
         Integer("expected_byte_count", ex.ExpectedByteCount);
         Integer("actual_count", ex.ActualCount);

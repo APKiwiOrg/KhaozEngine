@@ -105,6 +105,13 @@ void form_writer::mark_unwritable() {
     null();
 }
 
+void form_writer::encoded(std::string_view bytes) {
+    if (order_ == member_order::written)
+        literal(bytes);
+    else
+        copy(json_value::document(bytes));
+}
+
 // The reader bounds the depth of a checked text, so this recursion is bounded too.
 void form_writer::copy(const json_value& value) {
     switch (value.kind()) {

@@ -29,7 +29,7 @@ standalone_transform read_row(const fp::FpScope& scope, texts& storage, const js
     standalone_transform result{};
     read_fields(value, path, [&](std::string_view name, const json_value& field, std::string_view at) {
         if (name == "kind")
-            result.kind = child_kind(field);
+            result.kind = child_kind(field, at);
         else if (name == "ownerId")
             result.owner_id = text(storage, field, at);
         else if (name == "transform")
@@ -83,10 +83,10 @@ void prefab_wire::write_effective_transform(form_writer& out, const effective_tr
                 {"scale", [&] { out.number(pose.scale); }}});
 }
 
-std::string_view prefab_wire::child_kind(const json_value& value) {
+std::string_view prefab_wire::child_kind(const json_value& value, std::string_view path) {
     constexpr std::array<std::string_view, 10> kinds{"Placement", "Surface", "Record", "Storey",   "WaterMedium",
                                                      "WaterBody", "Light",   "Marker", "RoofLink", "RoofGroup"};
-    return exact_enum(value, kinds, "MapPrefabChildKind");
+    return exact_enum(value, kinds, "MapPrefabChildKind", path);
 }
 
 struct resource_transforms_block::storage {

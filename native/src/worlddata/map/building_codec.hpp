@@ -16,9 +16,9 @@ template <> struct converter<prefab_marker_binding> {
     static void write(form_writer& out, const prefab_marker_binding& value);
 };
 
-[[nodiscard]] std::string_view reference_scope(const json_value& value);
-[[nodiscard]] std::string_view shadow_kind(const json_value& value);
-[[nodiscard]] std::string_view height_mode(const json_value& value);
+[[nodiscard]] std::string_view reference_scope(const json_value& value, std::string_view path);
+[[nodiscard]] std::string_view shadow_kind(const json_value& value, std::string_view path);
+[[nodiscard]] std::string_view height_mode(const json_value& value, std::string_view path);
 
 inline constexpr auto reference_order = [](const prefab_reference& row) {
     return std::array{row.scope, row.kind, row.id};
@@ -55,10 +55,10 @@ template <> struct dto<prefab_roof_group> {
 template <> struct dto<prefab_shadow_exclusion> {
     static constexpr auto fields = std::tuple{
         dto_field{"kind", &prefab_shadow_exclusion::kind, true, omit_member::never, &shadow_kind},
-        dto_field{"radius", &prefab_shadow_exclusion::radius, false, omit_member::absent},
-        dto_field{"min", &prefab_shadow_exclusion::min, false, omit_member::absent},
-        dto_field{"max", &prefab_shadow_exclusion::max, false, omit_member::absent},
-        dto_field{"margin", &prefab_shadow_exclusion::margin, false, omit_member::absent},
+        dto_field{"radius", &prefab_shadow_exclusion::radius, false, omit_member::absent, nullptr, nullptr, true},
+        dto_field{"min", &prefab_shadow_exclusion::min, false, omit_member::absent, nullptr, nullptr, true},
+        dto_field{"max", &prefab_shadow_exclusion::max, false, omit_member::absent, nullptr, nullptr, true},
+        dto_field{"margin", &prefab_shadow_exclusion::margin, false, omit_member::absent, nullptr, nullptr, true},
     };
 };
 
@@ -72,7 +72,8 @@ template <> struct dto<prefab_light> {
         dto_field{"intensity", &prefab_light::intensity},
         dto_field{"radius", &prefab_light::radius},
         dto_field{"castShadows", &prefab_light::cast_shadows},
-        dto_field{"shadowExclusion", &prefab_light::shadow_exclusion, false, omit_member::absent},
+        dto_field{"shadowExclusion", &prefab_light::shadow_exclusion, false, omit_member::absent, nullptr, nullptr,
+                  true},
     };
 };
 
@@ -86,9 +87,10 @@ template <> struct dto<prefab_marker> {
         dto_field{"role", &prefab_marker::role},
         dto_field{"enabled", &prefab_marker::enabled},
         dto_field{"tags", &prefab_marker::tags},
-        dto_field{"heightMode", &prefab_marker::height_mode, false, omit_member::absent, &height_mode},
-        dto_field{"supportBinding", &prefab_marker::support_binding, false, omit_member::absent},
-        dto_field{"archetypeId", &prefab_marker::archetype_id, false, omit_member::absent},
+        dto_field{"heightMode", &prefab_marker::height_mode, false, omit_member::absent, &height_mode, nullptr, true},
+        dto_field{"supportBinding", &prefab_marker::support_binding, false, omit_member::absent, nullptr, nullptr,
+                  true},
+        dto_field{"archetypeId", &prefab_marker::archetype_id, false, omit_member::absent, nullptr, nullptr, true},
     };
 };
 

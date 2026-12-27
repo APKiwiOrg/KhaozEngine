@@ -44,7 +44,7 @@ void require_effective_transform(const json_value& value, std::string_view path)
 [[nodiscard]] effective_transform read_effective_transform(const fp::FpScope& scope, const json_value& value,
                                                            std::string_view path);
 void write_effective_transform(form_writer& out, const effective_transform& pose);
-[[nodiscard]] std::string_view child_kind(const json_value& value);
+[[nodiscard]] std::string_view child_kind(const json_value& value, std::string_view path);
 } // namespace prefab_wire
 
 } // namespace khaoz::worlddata::map

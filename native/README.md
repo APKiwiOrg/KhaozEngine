@@ -3395,6 +3395,20 @@ sorts each collection by ID, except references, which sort by scope, kind and ID
 authored order. Tags retain authored order, empty optional roof and storey collections are omitted,
 and marker bindings write the members of their submitted kind.
 
+**Prefabs**
+
+The root retains authored instances, bindings, overrides and transfers. The writer orders instances
+by ID, bindings and overrides by child kind and key, binding transfers by instance and bound child,
+and attachments by placement, kind and resource ID. Attached children sort by local child key.
+Overrides retain their authored payloads. Children supply identity local transforms and empty
+reference lists when omitted. The shared patch codec reads and writes embedded patches and the
+one-cell envelope used for standalone topology records.
+
+The prefab block trace compares all three compact block digests and both root digests with the
+managed document and manifest readers. Each form covers 1,000 valid inputs, 2,000 with one to three
+member edits, and 1,000 with one to three byte edits. Five directed roots exercise each block and
+the two embedded patch codec routes.
+
 **Map number traces**
 
 The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.

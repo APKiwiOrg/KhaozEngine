@@ -161,8 +161,8 @@ void preflight(const json_value& value) {
 }
 
 std::string_view exact_enum(const json_value& value, std::span<const std::string_view> names,
-                            std::string_view enum_type) {
-    auto error = refusal(reason::schema_enum_unsupported).enum_type(enum_type);
+                            std::string_view enum_type, std::string_view path) {
+    auto error = refusal(reason::schema_enum_unsupported).enum_type(enum_type).field_path(path);
     if (value.kind() == json_kind::string) {
         const auto decoded = readable_text(value.string());
         const auto at = std::ranges::find(names, decoded);

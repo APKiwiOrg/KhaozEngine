@@ -41,6 +41,9 @@ class water_block final : public root_block {
     std::span<const water_body> bodies_;
 };
 
+void write_water_body(form_writer& out, const water_body& body);
+void write_water_medium(form_writer& out, const water_medium& medium);
+
 [[nodiscard]] std::unique_ptr<const root_block> read_water(const json_value& value, std::string_view path);
 
 } // namespace khaoz::worlddata::map

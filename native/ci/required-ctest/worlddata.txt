@@ -9,6 +9,7 @@ worlddata.MapRoot
 worlddata.MapRootAllocations
 worlddata.MapWater
 worlddata.MapPrefabBlocks
+worlddata.MapPrefabAllocations
 worlddata.MapWaterAllocations
 worlddata.MapNumbers
 worlddata.MapWideNumbers

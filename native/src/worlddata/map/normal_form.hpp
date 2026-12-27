@@ -51,6 +51,8 @@ class form_writer {
     void number_text(std::string_view text) { literal(text); }
     /// A checked value as JsonElement.WriteTo copies it.
     void copy(const json_value& value);
+    /// A canonical raw value embedded by a converter. The ordinal form sorts its members as usual.
+    void encoded(std::string_view bytes);
 
   private:
     void begin_value();

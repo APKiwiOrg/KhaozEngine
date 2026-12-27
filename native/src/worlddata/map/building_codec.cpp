@@ -108,19 +108,19 @@ void converter<prefab_marker_binding>::write(form_writer& out, const prefab_mark
     }
 }
 
-std::string_view reference_scope(const json_value& value) {
+std::string_view reference_scope(const json_value& value, std::string_view path) {
     constexpr std::array<std::string_view, 2> names{"Local", "World"};
-    return exact_enum(value, names, "MapPrefabReferenceScope");
+    return exact_enum(value, names, "MapPrefabReferenceScope", path);
 }
 
-std::string_view shadow_kind(const json_value& value) {
+std::string_view shadow_kind(const json_value& value, std::string_view path) {
     constexpr std::array<std::string_view, 3> names{"None", "NearSphere", "FixtureBox"};
-    return exact_enum(value, names, "MapLightShadowExclusionKind");
+    return exact_enum(value, names, "MapLightShadowExclusionKind", path);
 }
 
-std::string_view height_mode(const json_value& value) {
+std::string_view height_mode(const json_value& value, std::string_view path) {
     constexpr std::array<std::string_view, 2> names{"Explicit", "Support"};
-    return exact_enum(value, names, "MapMarkerHeightMode");
+    return exact_enum(value, names, "MapMarkerHeightMode", path);
 }
 
 } // namespace khaoz::worlddata::map::prefab_wire

@@ -1,6 +1,7 @@
 #include "root_block.hpp"
 
 #include "building_intent.hpp"
+#include "prefab_set.hpp"
 #include "resource_transforms.hpp"
 #include "water_block.hpp"
 
@@ -12,7 +13,7 @@ namespace {
 constexpr std::array<root_block_slot, 6> slots{{
     {"supportRecipe", "\"LegacyXzCallbackV1\"", &read_support_recipe},
     {"water", "", &read_water},
-    {"prefabs", "", nullptr},
+    {"prefabs", "", &read_prefab_set},
     {"buildingIntent", "", &read_building_intent},
     {"nativeResourceTransforms", "", &read_resource_transforms},
     {"foliage", "", nullptr},

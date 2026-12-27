@@ -61,7 +61,7 @@ template <std::size_t Count> class object_fields {
 };
 
 [[nodiscard]] std::string_view exact_enum(const json_value& value, std::span<const std::string_view> names,
-                                          std::string_view enum_type);
+                                          std::string_view enum_type, std::string_view path);
 void check_kind(const json_value& value, json_kind kind, std::string_view path);
 void preflight(const json_value& value);
 

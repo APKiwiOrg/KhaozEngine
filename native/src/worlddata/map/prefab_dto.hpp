@@ -20,8 +20,9 @@ template <typename Record, typename Value> struct dto_field {
     Value Record::* value;
     bool required = true;
     omit_member omit = omit_member::never;
-    std::string_view (*read_text)(const json_value&) = nullptr;
-    void (*write_value)(form_writer&, const Value&) = nullptr;
+    std::string_view (*read_text)(const json_value&, std::string_view) = nullptr;
+    void (*write_value)(form_writer&, const std::type_identity_t<Value>&) = nullptr;
+    bool deferred = false;
 };
 
 template <typename T> struct dto;
@@ -75,7 +76,7 @@ Value read_dto_field(dto_reading& reading, const json_value& value, std::string_
                      const dto_field<T, Value>& field) {
     if constexpr (std::is_same_v<Value, std::string_view> || std::is_same_v<Value, std::optional<std::string_view>>) {
         if (field.read_text != nullptr && value.kind() != json_kind::null)
-            return field.read_text(value);
+            return field.read_text(value, path);
     }
     return read_dto<Value>(reading, value, path);
 }
@@ -102,16 +103,25 @@ template <typename T> T read_dto(dto_reading& reading, const json_value& value, 
         return number<T>(reading.scope, value, path);
     } else {
         T row{};
-        read_fields(value, path, [&](std::string_view name, const json_value& child, std::string_view at) {
-            bool known = false;
-            each_field(dto<T>::fields, [&](const auto& field) {
-                if (name == field.name) {
-                    row.*field.value = read_dto_field(reading, child, at, field);
-                    known = true;
-                }
+        bool pending = false;
+        const auto pass = [&](bool deferred) {
+            read_fields(value, path, [&](std::string_view name, const json_value& child, std::string_view at) {
+                bool known = false;
+                each_field(dto<T>::fields, [&](const auto& field) {
+                    if (name == field.name) {
+                        if (field.deferred == deferred)
+                            row.*field.value = read_dto_field(reading, child, at, field);
+                        else if (field.deferred)
+                            pending = true;
+                        known = true;
+                    }
+                });
+                return known;
             });
-            return known;
-        });
+        };
+        pass(false);
+        if (pending)
+            pass(true);
         return row;
     }
 }

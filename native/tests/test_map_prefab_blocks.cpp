@@ -1,6 +1,11 @@
+#include "map_prefab_cases.hpp"
+#include "map_root_trace.hpp"
+#include "worlddata/common/sha256.hpp"
 #include "worlddata/map/building_intent.hpp"
 #include "worlddata/map/map_root.hpp"
+#include "worlddata/map/prefab_set.hpp"
 #include "worlddata/map/resource_transforms.hpp"
+#include "worlddata/map/root_surfaces.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -8,8 +13,12 @@
 
 #include <array>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <ostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -33,6 +42,34 @@ std::string written(const root_block& block) {
     form_writer writer(scope, bytes, member_order::written);
     block.write(writer);
     return bytes;
+}
+
+std::string block_digest(const root_block* block) {
+    if (block == nullptr)
+        return "-";
+    const auto bytes = written(*block);
+    return hex_text(khaoz::worlddata::sha256(std::as_bytes(std::span(bytes))));
+}
+
+std::string answer(std::string_view bytes, root_form form) {
+    const auto read = read_map_root(bytes, {form, {}});
+    if (const auto* error = std::get_if<refusal>(&read))
+        return map_root_trace::refusal_row(*error);
+    const auto& root = **std::get_if<std::shared_ptr<const map_root>>(&read);
+    const auto digest = [](const root_digest& value) {
+        const auto* hex = std::get_if<std::string>(&value);
+        return hex == nullptr ? std::string("-") : *hex;
+    };
+    return std::string("D|")
+        .append(block_digest(root.prefabs()))
+        .append("|")
+        .append(block_digest(root.building_intent()))
+        .append("|")
+        .append(block_digest(root.resource_transforms()))
+        .append("|")
+        .append(digest(root.manifest_digest()))
+        .append("|")
+        .append(digest(root.native_digest()));
 }
 
 } // namespace
@@ -71,7 +108,7 @@ TEST_CASE("standalone transform refusals keep the path of the reader that found 
             refusal_reason::schema_member_missing, "$.nativeResourceTransforms[0].transform.x"},
         sample{
             R"([{"kind":"record","ownerId":"a","transform":{"x":0,"y":0,"z":0,"yawRadians":0,"scale":1},"sourceDigest":"x"}])",
-            refusal_reason::schema_enum_unsupported, ""},
+            refusal_reason::schema_enum_unsupported, "$[0].kind"},
         sample{
             R"([{"kind":"Record","ownerId":"a","transform":{"x":"0","y":0,"z":0,"yawRadians":0,"scale":1},"sourceDigest":"x"}])",
             refusal_reason::schema_malformed, "$[0].transform.x"},
@@ -118,6 +155,81 @@ TEST_CASE("marker binding refusal is rooted at the converted binding") {
     CHECK(error.enum_type().view() == "MapSupportBindingKind");
     CHECK(error.field_path().view() == "$.kind");
     CHECK(error.actual_text().view() == "surface");
+}
+
+TEST_CASE("prefab blocks and both root digests match the managed answers") {
+    std::ifstream roots("fixtures/map/prefab-roots.tsv");
+    std::ifstream answers("fixtures/map/prefab-answers.tsv");
+    REQUIRE(roots.is_open());
+    REQUIRE(answers.is_open());
+    std::size_t cases = 0;
+    for (std::string line; std::getline(roots, line);) {
+        const auto tab = line.find('\t');
+        REQUIRE(tab != std::string::npos);
+        const auto name = line.substr(0, tab);
+        const std::string_view input(line.data() + tab + 1, line.size() - tab - 1);
+        for (const auto form : {root_form::document, root_form::manifest}) {
+            std::string expected;
+            REQUIRE(static_cast<bool>(std::getline(answers, expected)));
+            if (expected.ends_with('\r'))
+                expected.pop_back();
+            const auto label = form == root_form::manifest ? "manifest" : "document";
+            CAPTURE(name);
+            CAPTURE(label);
+            CHECK((name + '\t' + label + '\t' + answer(input, form)) == expected);
+            ++cases;
+        }
+    }
+    CHECK(cases > 0);
+    CHECK(answers.peek() == std::char_traits<char>::eof());
+}
+
+TEST_CASE("seeded prefab blocks match managed root reads") {
+    const auto roots = map_prefab_cases::bases();
+    REQUIRE_FALSE(roots.empty());
+    std::ifstream groups("fixtures/map/prefab-groups.tsv");
+    std::ifstream rows("fixtures/map/prefab-rows.tsv");
+    REQUIRE(groups.is_open());
+    REQUIRE(rows.is_open());
+    for (const auto form : {root_form::document, root_form::manifest}) {
+        for (const std::string_view kind : {"valid", "member", "byte"}) {
+            const auto label = form == root_form::manifest ? "manifest" : "document";
+            const auto group = std::string(label).append("/").append(kind);
+            CAPTURE(group);
+            const std::uint32_t count = kind == "member" ? 2000 : 1000;
+            std::uint32_t accepted = 0;
+            std::string all;
+            for (std::uint32_t i = 0; i < count; ++i) {
+                const auto input = map_prefab_cases::input(roots[i % roots.size()], kind, i);
+                const auto result = answer(input, form);
+                if (result.starts_with("D|"))
+                    ++accepted;
+                const auto line = std::to_string(i) + '\t' + result;
+                all.append(line).push_back('\n');
+                if (i % 37 == 0) {
+                    std::string expected;
+                    REQUIRE(static_cast<bool>(std::getline(rows, expected)));
+                    if (expected.ends_with('\r'))
+                        expected.pop_back();
+                    CAPTURE(i);
+                    CHECK((group + '\t' + line) == expected);
+                }
+            }
+            if (const char* trace = std::getenv("KE_MAP_PREFAB_TRACE")) {
+                std::ofstream dump(std::filesystem::path(trace) /
+                                   (std::string(label) + "-" + std::string(kind) + ".native"));
+                dump << all;
+            }
+            const auto hash = hex_text(khaoz::worlddata::sha256(std::as_bytes(std::span(all))));
+            std::string expected;
+            REQUIRE(static_cast<bool>(std::getline(groups, expected)));
+            if (expected.ends_with('\r'))
+                expected.pop_back();
+            CHECK((group + '\t' + std::to_string(count) + '\t' + std::to_string(accepted) + '\t' + hash) == expected);
+        }
+    }
+    CHECK(groups.peek() == std::char_traits<char>::eof());
+    CHECK(rows.peek() == std::char_traits<char>::eof());
 }
 
 TEST_SUITE_END();

@@ -18,9 +18,9 @@ template <> struct dto<building_intent_records> {
         dto_field{"markers", &intent::markers, true, omit_member::never, nullptr,
                   &write_dto_sorted<prefab_marker, by_id>},
         dto_field{"roofs", &intent::roofs, false, omit_member::empty, nullptr,
-                  &write_dto_sorted<prefab_reference, reference_order>},
+                  &write_dto_sorted<prefab_reference, reference_order>, true},
         dto_field{"storeys", &intent::storeys, false, omit_member::empty, nullptr,
-                  &write_dto_sorted<prefab_storey, by_id>},
+                  &write_dto_sorted<prefab_storey, by_id>, true},
     };
 };
 

@@ -88,6 +88,7 @@ using root_digest = std::variant<std::string, no_digest>;
 class water_block;
 class resource_transforms_block;
 class building_intent_block;
+class prefab_set_block;
 
 /// The root of a map, read but not checked as a whole document.
 class map_root {
@@ -109,6 +110,7 @@ class map_root {
     [[nodiscard]] const water_block* water() const noexcept;
     [[nodiscard]] const resource_transforms_block* resource_transforms() const noexcept;
     [[nodiscard]] const building_intent_block* building_intent() const noexcept;
+    [[nodiscard]] const prefab_set_block* prefabs() const noexcept;
     /// The place of a root member in the text, found as C# finds a property.
     [[nodiscard]] std::optional<json_value> member(std::string_view name) const;
     /// C#'s OfManifest.

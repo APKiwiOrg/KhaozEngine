@@ -101,10 +101,10 @@ public sealed unsafe class TileLowestParityTests
         }
 
         // The loaded corners have no C export, so a held read repeats those of the document that it was published from.
-        List<TileRow> Answer(in TileNativeRead read, TileWorldDocument? live)
+        List<TileRow[]> Answer(in TileNativeRead read, TileWorldDocument? live)
         {
             if (live is not null) bounds.Add(read.Generation, TileLoadedCorners.Of(live));
-            var rows = new List<TileRow>();
+            var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
             {
                 var query = LowestOracle.ReadQuery(command, ref at);
@@ -113,7 +113,7 @@ public sealed unsafe class TileLowestParityTests
                     bounds[read.Generation].Under(query.Metres.MinX, query.Metres.MaxX, query.Metres.MinZ, query.Metres.MaxZ,
                         out x0, out x1, out z0, out z1);
                 var (lowest, corners) = Lowest(read, live, new(query.Plane, x0, x1, z0, z1), out var outcome);
-                rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) :
+                rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) :
                 [
                     Edge(1, x0), Edge(2, x1), Edge(3, z0), Edge(4, z1),
                     new(5, TileFieldType.I16, (ushort)lowest), new(6, TileFieldType.I64, (ulong)corners),

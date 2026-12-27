@@ -214,14 +214,14 @@ public sealed unsafe class TileBoxParityTests
             SetShapes(catalogs, scene.Placed.Archetypes, scene.Shapes);
         }
 
-        List<TileRow> Answer(in TileNativeRead read, TileWorldDocument? live)
+        List<TileRow[]> Answer(in TileNativeRead read, TileWorldDocument? live)
         {
-            var rows = new List<TileRow>();
+            var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
             {
                 var query = BoxesOracle.ReadQuery(command, ref at);
                 var region = new RegionCoord(query.Region.Rx, query.Region.Rz);
-                List<TileRow> answer;
+                TileRow[] answer;
                 khaoz_tiles_product_outcome outcome;
                 if (query.Mode == BoxesOracle.RegionQuery)
                 {
@@ -235,7 +235,7 @@ public sealed unsafe class TileBoxParityTests
                         attached ? Attached(region, (uint)query.ObjectSlot, (uint)query.BoxSlot) : Supplied(query), out outcome);
                     answer = [new(2, TileFieldType.Bool, box.found), .. Fields(box, attached)];
                 }
-                rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : answer);
+                rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : answer);
             }
             return rows;
         }

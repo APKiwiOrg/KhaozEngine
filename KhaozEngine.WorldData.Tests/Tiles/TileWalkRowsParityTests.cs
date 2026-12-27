@@ -161,21 +161,21 @@ public sealed unsafe class TileWalkRowsParityTests
         return TileWorldReplay.Run(command, scenes, (document, scene) => catalogs = Apply(document, scene, catalogs), Answer, () => catalogs);
 
         // The reach has no C export, so a held read repeats what the live catalog gave when it was published.
-        List<TileRow> Answer(in TileNativeRead read, TileWorldDocument? live)
+        List<TileRow[]> Answer(in TileNativeRead read, TileWorldDocument? live)
         {
             if (live is not null) reaches.Add(read.Generation, TileWalkSurfaces.ReachTiles(catalogs, live.TileSize));
-            var rows = new List<TileRow>();
+            var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
             {
                 if (LatticeOracle.Next(command, ref at) == WalkRowsOracle.ReachQuery)
                 {
-                    rows.Add(new(1, TileFieldType.I32, (uint)reaches[read.Generation]));
+                    rows.Add([new(1, TileFieldType.I32, (uint)reaches[read.Generation])]);
                     continue;
                 }
                 var region = new RegionCoord(LatticeOracle.Next(command, ref at), LatticeOracle.Next(command, ref at));
                 var table = Walk(read, live, live is null ? null : catalogs, region, LatticeOracle.Next(command, ref at), out var outcome);
-                if (TileProductOutcome.Read(outcome).ToException() is { } error) rows.AddRange(TileOutcomeRows.Failure(error));
-                else rows.AddRange([new(2, TileFieldType.U32, (uint)table.Length), .. table.SelectMany(Fields)]);
+                if (TileProductOutcome.Read(outcome).ToException() is { } error) rows.Add(TileOutcomeRows.Failure(error));
+                else rows.Add([new(2, TileFieldType.U32, (uint)table.Length), .. table.SelectMany(Fields)]);
             }
             return rows;
         }

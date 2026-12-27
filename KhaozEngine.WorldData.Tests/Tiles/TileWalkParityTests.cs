@@ -101,7 +101,7 @@ public sealed unsafe class TileWalkParityTests
             (in read, live) => Answer(read, command, queries, live, catalogs), () => catalogs);
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
+    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
     {
         bool sample = command.Word(0) switch
         {
@@ -109,13 +109,13 @@ public sealed unsafe class TileWalkParityTests
             WalkOracle.RaycastOperation => false,
             var unknown => throw new InvalidDataException($"Unknown walk operation {unknown}."),
         };
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             khaoz_tiles_product_outcome outcome;
             var answer = sample ? HeightRows(Sample(read, live, catalogs, ReadPoint(command, ref at), out outcome))
                 : HitRows(Cast(read, live, catalogs, ReadRay(command, ref at), out outcome));
-            rows.AddRange(TileLatticeParityTests.Failure(outcome) ?? answer);
+            rows.Add(TileLatticeParityTests.Failure(outcome) ?? answer);
         }
         return rows;
     }

@@ -65,19 +65,19 @@ public sealed unsafe class TileWaterParityTests
             catalogs = Edited(catalogs, scene.Materials);
         }
 
-        List<TileRow> Answer(in TileNativeRead read, TileWorldDocument? live)
+        List<TileRow[]> Answer(in TileNativeRead read, TileWorldDocument? live)
         {
-            var rows = new List<TileRow>();
+            var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
             {
                 int x = LatticeOracle.Next(command, ref at), z = LatticeOracle.Next(command, ref at), plane = LatticeOracle.Next(command, ref at);
-                IEnumerable<TileRow> answer;
+                TileRow[] answer;
                 khaoz_tiles_product_outcome outcome;
                 if (command.Word(0) == WaterOracle.TileOperation)
                     answer = [new(1, TileFieldType.Bool, IsWater(read, live, catalogs, new(x, z, plane), out outcome) ? 1u : 0u)];
                 else
-                    answer = Rows(Collect(read, live, catalogs, new(x, z), plane, out outcome));
-                rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : answer);
+                    answer = [.. Rows(Collect(read, live, catalogs, new(x, z), plane, out outcome))];
+                rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : answer);
             }
             return rows;
         }

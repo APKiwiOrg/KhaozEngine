@@ -105,16 +105,16 @@ public sealed unsafe class TilePhysicsRowsParityTests
             TileBoxParityTests.SetShapes(catalogs, scene.Walk.Placed.Archetypes, scene.Shapes);
         }
 
-        List<TileRow> Answer(in TileNativeRead read, TileWorldDocument? live)
+        List<TileRow[]> Answer(in TileNativeRead read, TileWorldDocument? live)
         {
-            var rows = new List<TileRow>();
+            var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
             {
                 var query = PhysicsRowsOracle.ReadQuery(command, ref at);
                 Assert.Equal(0, query.Plane);
                 var (boxes, decks) = Project(read, live, catalogs, new(query.Region.Rx, query.Region.Rz), query.Thickness, out var outcome);
-                if (TileProductOutcome.Read(outcome).ToException() is { } error) rows.AddRange(TileOutcomeRows.Failure(error));
-                else rows.AddRange([new(1, TileFieldType.U32, (uint)boxes.Length), new(2, TileFieldType.U32, (uint)decks.Length),
+                if (TileProductOutcome.Read(outcome).ToException() is { } error) rows.Add(TileOutcomeRows.Failure(error));
+                else rows.Add([new(1, TileFieldType.U32, (uint)boxes.Length), new(2, TileFieldType.U32, (uint)decks.Length),
                     .. boxes.Concat(decks).SelectMany(Fields)]);
             }
             return rows;

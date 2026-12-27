@@ -87,9 +87,9 @@ public sealed unsafe class TileCellsParityTests
         return TileWorldReplay.Run(command, worlds, Apply, (in read, live) => Answer(read, command, queries, live));
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
+    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
     {
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             khaoz_tiles_product_outcome outcome;
@@ -111,7 +111,7 @@ public sealed unsafe class TileCellsParityTests
                 default:
                     throw new InvalidDataException($"Unknown cell operation {command.Word(0)}.");
             }
-            rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : product);
+            rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : product);
         }
         return rows;
 
@@ -236,7 +236,7 @@ public sealed unsafe class TileCellsParityTests
             Assert.Equal(ground.Length, planes.Length);
             for (int i = 0; i < planes.Length; i++)
             {
-                planes[i].Heights = region.Planes[i].Heights is { } heights ? new(heights) : null;
+                planes[i].Heights = TileUnbuildableSteps.Layer(region.Planes[i].Heights);
                 planes[i].Underlay = Layer(ground[i].Underlay, value => (ushort)value);
                 planes[i].Overlay = Layer(ground[i].Overlay, value => (ushort)value);
                 planes[i].OverlayShape = Layer(ground[i].Shape, value => (byte)value);
@@ -249,7 +249,7 @@ public sealed unsafe class TileCellsParityTests
         document.TileSize = world.Heights.TileSize;
 
         static TileLayer<T>? Layer<T>(int[]? values, Converter<int, T> narrow) where T : unmanaged, IEquatable<T> =>
-            values is null ? null : new(Array.ConvertAll(values, narrow));
+            TileUnbuildableSteps.Layer(values is null ? null : Array.ConvertAll(values, narrow));
         static RegionCoord Key(LatticeOracle.Key key) => new(key.Rx, key.Rz);
     }
 }

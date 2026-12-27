@@ -19,7 +19,7 @@ public sealed class TileLiveProjectionTests
     private static readonly TileReadScope HeightOnly = new([default], Layers: 1, Plane: 0);
 
     public static IEnumerable<object[]> Steps() =>
-        LiveOracle.Cases().Where(c => !TileUnbuildableSteps.Contains(c.Step)).Select(c => new object[] { c.Step });
+        LiveOracle.Cases().Where(c => !TileUnbuildableSteps.Whole(c.Step)).Select(c => new object[] { c.Step });
 
     [Theory]
     [MemberData(nameof(Steps))]

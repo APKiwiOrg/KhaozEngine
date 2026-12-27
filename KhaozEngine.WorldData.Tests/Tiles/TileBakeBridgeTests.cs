@@ -124,8 +124,7 @@ public sealed class TileBakeBridgeTests
     [NativeFact]
     public void BothBakesInstallEveryStepAsTheOracle()
     {
-        TileCommand[] steps = [.. BakeOracle.Cases(), .. RebakeOracle.Cases()];
-        foreach (var command in steps.Where(step => !TileUnbuildableSteps.Contains(step.Step)))
+        foreach (var command in (TileCommand[])[.. BakeOracle.Cases(), .. RebakeOracle.Cases()])
         {
             bool full = command.Word(0) == BakeOracle.BakeOperation;
             int at = 1, end = command.Payload.Length / sizeof(uint);
@@ -134,15 +133,15 @@ public sealed class TileBakeBridgeTests
             var document = new TileWorldDocument();
             var catalogs = new TileWorldCatalogs();
             using var worldMirror = document.StartNativeMirror();
-            List<TileRow> rows = [];
+            List<TileRow[]> answers = [];
             foreach (var scene in scenes)
             {
                 catalogs = Apply(document, catalogs, scene);
                 using var read = Read(document, catalogs);
-                if (full) rows.AddRange(Baked(read, scene.World.Heights.PlaneCount));
-                for (int query = full ? end : at; query < end;) rows.AddRange(Rebaked(read, stored, RebakeOracle.ReadQuery(command, ref query)));
+                if (full) answers.Add([.. Baked(read, scene.World.Heights.PlaneCount)]);
+                for (int query = full ? end : at; query < end;) answers.Add([.. Rebaked(read, stored, RebakeOracle.ReadQuery(command, ref query))]);
             }
-            TileOracleTests.AssertRows(command, [.. rows]);
+            TileOracleTests.AssertRows(command, TileUnbuildableSteps.Rows(command, answers));
         }
 
         static IReadOnlyList<TileRow> Baked(in TileNativeRead read, int planes)

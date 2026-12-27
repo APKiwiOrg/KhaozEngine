@@ -172,8 +172,8 @@ public sealed unsafe class TilePlanParityTests
                 }
 
             // Every plan is read after the later publications and without its document.
-            return TileOracleTests.AssertRows(command, [.. scenes.Zip(plans).SelectMany(pair => pair.Second.Held is { } held
-                ? Fields(pair.First, held.Copy()) : TileOutcomeRows.Failure(TileProductOutcome.Read(pair.Second.Outcome).ToException()!))]);
+            return TileOracleTests.AssertRows(command, TileUnbuildableSteps.Rows(command, scenes.Zip(plans).Select(pair => pair.Second.Held is { } held
+                ? [.. Fields(pair.First, held.Copy())] : TileOutcomeRows.Failure(TileProductOutcome.Read(pair.Second.Outcome).ToException()!))));
         }
         finally
         {
@@ -201,7 +201,7 @@ public sealed unsafe class TilePlanParityTests
             foreach (var slot in region.Slots)
             {
                 id++;
-                objects.Add(new() { Id = id, ArchetypeId = Id(slot.Key)!, X = key.Rx, Z = key.Rz, Tags = slot.Tags?.ToList()! });
+                objects.Add(slot.Words is null ? TileUnbuildableSteps.EmptySlot(id) : new() { Id = id, ArchetypeId = Id(slot.Key)!, X = key.Rx, Z = key.Rz, Tags = slot.Tags?.ToList()! });
             }
         }
         catalogs = KeepOrLoad(catalogs, [.. scene.Kinds.Select(kind => kind.Key), .. others]);

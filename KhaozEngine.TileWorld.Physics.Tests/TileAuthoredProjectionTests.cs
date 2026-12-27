@@ -48,7 +48,8 @@ public sealed class TileAuthoredProjectionTests
             {
                 // A failure of an empty object slot or a short layer is test_tiles_trace's alone, since no C# world holds either.
                 var split = queries.Select(query => (Query: query, Answer: ReadAnswer(answers, query.Region))).ToArray()
-                    .ToLookup(row => row.Answer.Failure is not null && broken.Contains(row.Query.Region));
+                    .ToLookup(row => broken.Contains(row.Query.Region) && row.Answer.Failure?.Type is { } type &&
+                        (type == typeof(IndexOutOfRangeException) || type == typeof(NullReferenceException)));
                 skipped.AddRange(split[true].Select(row => (step, row.Query.Region.Rx, row.Query.Region.Rz)));
                 var asked = split[false].ToArray();
                 for (int at = 0, end; at < asked.Length; at = end, call++)
@@ -139,8 +140,13 @@ public sealed class TileAuthoredProjectionTests
             foreach (var plane in regions[i].Planes)
             {
                 var heights = words.Layer();
-                if (heights is { Length: not TileRegion.TileCount }) broken.Add(regions[i].Coord);
-                else plane.Heights = heights is null ? null : new(heights);
+                if (heights is not null && heights.Length != TileRegion.TileCount)
+                {
+                    // A layer of the length of a region stands in, padded with what an absent one reads as.
+                    broken.Add(regions[i].Coord);
+                    Array.Resize(ref heights, TileRegion.TileCount);
+                }
+                plane.Heights = heights is null ? null : new(heights);
                 for (int layer = 0; layer < 5; layer++) Assert.Null(words.Layer());
             }
         }
@@ -154,11 +160,15 @@ public sealed class TileAuthoredProjectionTests
         }), "keyed");
         foreach (var region in regions)
             for (int left = words.Word(); left > 0; left--)
-                if (words.Word() == 0) broken.Add(region.Coord);
-                else region.Objects.Add(new()
+            {
+                bool empty = words.Word() == 0;
+                // An object with a key that no catalog has stands in an empty slot, so the slots behind it keep their numbers.
+                if (empty) broken.Add(region.Coord);
+                region.Objects.Add(empty ? new TileObject { ArchetypeId = "no such archetype" } : new()
                 {
                     Id = words.Word(), ArchetypeId = words.Key()!, X = words.Word(), Z = words.Word(), Plane = words.Word(), Rotation = words.Word(),
                 });
+            }
         var archetypes = listed.Select(row => catalogs.Archetypes[row.Id]).ToArray();
         foreach (var (row, archetype) in listed.Zip(archetypes))
         {

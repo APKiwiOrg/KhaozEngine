@@ -175,7 +175,7 @@ public sealed unsafe class TilePlacementParityTests
         {
             var objects = document.GetRegion(new(region.Coord.Rx, region.Coord.Rz))!.Objects;
             objects.Clear();
-            objects.AddRange(placed.Select(item => new TileObject
+            objects.AddRange(placed.Select(item => item.Words is null ? TileUnbuildableSteps.EmptySlot() : new TileObject
             {
                 Id = item.Id, ArchetypeId = Id(item.Key)!, X = item.X, Z = item.Z, Plane = item.Plane, Rotation = item.Rotation,
             }));
@@ -190,9 +190,9 @@ public sealed unsafe class TilePlacementParityTests
         return catalogs;
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
+    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
     {
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             var query = PlacementOracle.ReadQuery(command, ref at);
@@ -201,8 +201,8 @@ public sealed unsafe class TilePlacementParityTests
                 ? Attached(new(query.Region.Rx, query.Region.Rz), (uint)query.Slot, origin)
                 : Supplied(archetype.SizeX, archetype.SizeZ, archetype.YawOffset, new(placed.X, placed.Z, placed.Plane), placed.Rotation, origin);
             var row = Place(read, live, catalogs, asked, out var outcome);
-            rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error
-                ? TileOutcomeRows.Failure(error) : Fields(row, query.Attached));
+            rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error
+                ? TileOutcomeRows.Failure(error) : [.. Fields(row, query.Attached)]);
         }
         return rows;
     }

@@ -75,7 +75,7 @@ public sealed unsafe class TileDrawnParityTests
         return TileWorldReplay.Run(command, worlds, TileCellsParityTests.Apply, (in read, live) => Answer(read, command, queries, live));
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
+    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
     {
         bool both = command.Word(0) switch
         {
@@ -83,15 +83,15 @@ public sealed unsafe class TileDrawnParityTests
             DrawnOracle.BothOperation => true,
             var unknown => throw new InvalidDataException($"Unknown drawn operation {unknown}."),
         };
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             var point = ReadPoint(command, ref at);
             float? drawn = Sample(read, live, point, out var outcome);
-            rows.AddRange(TileLatticeParityTests.Failure(outcome) ?? HeightRows(drawn));
+            rows.Add(TileLatticeParityTests.Failure(outcome) ?? HeightRows(drawn));
             if (!both) continue;
             float? bilinear = TileLatticeParityTests.Compare(read, live, point.X, point.Z, point.Plane, out outcome);
-            rows.AddRange(TileLatticeParityTests.Failure(outcome) ?? [TileRow.Float(3, bilinear.GetValueOrDefault())]);
+            rows.Add(TileLatticeParityTests.Failure(outcome) ?? [TileRow.Float(3, bilinear.GetValueOrDefault())]);
         }
         return rows;
     }

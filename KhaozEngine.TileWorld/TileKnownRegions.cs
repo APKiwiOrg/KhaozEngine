@@ -11,7 +11,10 @@ internal readonly record struct TileDeparture(ulong At, bool Known, string? File
 /// <summary>The known region hashes in arrival order and the history of regions that left.</summary>
 internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDictionary<RegionCoord, string>
 {
-    private readonly OrderedDictionary<RegionCoord, TileDeparture> _known = [];
+    // A world that loads takes these out from the front, for which an OrderedDictionary moves all the others each time.
+    private readonly LinkedList<KeyValuePair<RegionCoord, TileDeparture>> _order = [];
+    private readonly Dictionary<RegionCoord, LinkedListNode<KeyValuePair<RegionCoord, TileDeparture>>> _known = [];
+    private LinkedListNode<KeyValuePair<RegionCoord, TileDeparture>>? _spare;
     private readonly Dictionary<RegionCoord, ulong> _departed = [];
     private readonly Dictionary<RegionCoord, ulong> _edits = [];
     private ulong _forgottenThrough;
@@ -21,25 +24,21 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
     {
         get
         {
-            foreach (var entry in _known) yield return entry.Key;
+            foreach (var entry in _order) yield return entry.Key;
         }
     }
     public IEnumerable<string> Values
     {
         get
         {
-            foreach (var entry in _known) yield return entry.Value.FileHash!;
+            foreach (var entry in _order) yield return entry.Value.FileHash!;
         }
     }
 
     public string this[RegionCoord key]
     {
-        get => _known[key].FileHash!;
-        set
-        {
-            if (!_known.ContainsKey(key)) ReserveKnown();
-            WriteKnown(key, value);
-        }
+        get => _known[key].Value.Value.FileHash!;
+        set => WriteKnown(key, value);
     }
 
     public bool ContainsKey(RegionCoord key) => _known.ContainsKey(key);
@@ -47,19 +46,19 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
     public bool TryGetValue(RegionCoord key, [MaybeNullWhen(false)] out string value)
     {
         bool found = _known.TryGetValue(key, out var row);
-        value = row.FileHash!;
+        value = row?.Value.Value.FileHash!;
         return found;
     }
 
-    public Enumerator GetEnumerator() => new(_known.GetEnumerator());
+    public Enumerator GetEnumerator() => new(_order.GetEnumerator());
 
     IEnumerator<KeyValuePair<RegionCoord, string>> IEnumerable<KeyValuePair<RegionCoord, string>>.GetEnumerator() => GetEnumerator();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    internal struct Enumerator(OrderedDictionary<RegionCoord, TileDeparture>.Enumerator rows) :
+    internal struct Enumerator(LinkedList<KeyValuePair<RegionCoord, TileDeparture>>.Enumerator rows) :
         IEnumerator<KeyValuePair<RegionCoord, string>>
     {
-        private OrderedDictionary<RegionCoord, TileDeparture>.Enumerator _rows = rows;
+        private LinkedList<KeyValuePair<RegionCoord, TileDeparture>>.Enumerator _rows = rows;
 
         public KeyValuePair<RegionCoord, string> Current
         {
@@ -78,7 +77,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
 
     internal void Add(RegionCoord key, string hash)
     {
-        _known.Add(key, default);
+        if (_known.ContainsKey(key)) throw new ArgumentException("The region is known already.", nameof(key));
         WriteKnown(key, hash);
     }
 
@@ -86,7 +85,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
     {
         if (!_known.ContainsKey(key)) return false;
         _departed.EnsureCapacity(checked(_departed.Count + 1));
-        _known.Remove(key);
+        TakeOut(key);
         _departed[key] = world.Tick();
         return true;
     }
@@ -96,11 +95,16 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
         if (Count == 0) return;
         _departed.EnsureCapacity(checked(_departed.Count + Count));
         ulong at = world.Tick();
-        foreach (var entry in _known) _departed[entry.Key] = at;
+        foreach (var entry in _order) _departed[entry.Key] = at;
         _known.Clear();
+        _order.Clear();
     }
 
-    internal void ReserveKnown() => _known.EnsureCapacity(checked(Count + 1));
+    internal void ReserveKnown()
+    {
+        _known.EnsureCapacity(checked(Count + 1));
+        _spare ??= new(default);
+    }
 
     internal void ReserveDeparture()
     {
@@ -111,24 +115,24 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
     internal void Arrived(RegionCoord key)
     {
         _departed.Remove(key);
-        if (_known.Remove(key)) world.Tick();
+        if (TakeOut(key)) world.Tick();
     }
 
-    internal void Left(TileRegion region)
+    internal void Left(TileRegion region, bool edited)
     {
         ReserveDeparture();
         RegionCoord key = region.Coord;
         ulong at = world.Tick();
-        if (_known.TryGetValue(key, out var known)) _known[key] = known with { At = at };
+        if (_known.TryGetValue(key, out var known)) known.Value = new(key, known.Value.Value with { At = at });
         else _departed[key] = at;
-        if (region.EditedAt > _forgottenThrough && region.EditedAt > _edits.GetValueOrDefault(key))
-            _edits[key] = region.EditedAt;
+        ulong edit = edited ? at : region.EditedAt;
+        if (edit > _forgottenThrough && edit > _edits.GetValueOrDefault(key)) _edits[key] = edit;
     }
 
     internal void Deleted(RegionCoord key)
     {
         ReserveDeparture();
-        _known.Remove(key);
+        TakeOut(key);
         ulong at = world.Tick();
         _departed[key] = at;
         _edits[key] = at;
@@ -137,7 +141,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
     internal IReadOnlyDictionary<RegionCoord, TileDeparture> Since(ulong time)
     {
         var result = new Dictionary<RegionCoord, TileDeparture>();
-        foreach (var (key, row) in _known)
+        foreach (var (key, row) in _order)
             if (row.At > time) result.Add(key, row);
         foreach (var (key, at) in _departed)
             if (at > time && world.GetRegion(key) is null)
@@ -159,7 +163,21 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
 
     private void WriteKnown(RegionCoord key, string? hash)
     {
-        _known[key] = new(world.Tick(), true, hash);
+        if (!_known.TryGetValue(key, out var node))
+        {
+            ReserveKnown();
+            (node, _spare) = (_spare!, null);
+            _known.Add(key, node);
+            _order.AddLast(node);
+        }
+        node.Value = new(key, new(world.Tick(), true, hash));
         _departed.Remove(key);
+    }
+
+    private bool TakeOut(RegionCoord key)
+    {
+        if (!_known.Remove(key, out var node)) return false;
+        _order.Remove(node);
+        return true;
     }
 }

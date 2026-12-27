@@ -171,14 +171,16 @@ public sealed partial class TileWorldDocument
     internal bool DetachRegion(RegionCoord c, bool deleted = false)
     {
         if (_regions.Find(c) is not { } r) return false;
+        // Without a source nothing can bring the region back, so its removal is an edit.
+        bool edited = deleted || Source is null;
         UnloadedRegionHashes.ReserveDeparture();
         TileTracking?.ReserveRecord(c, 1);
         _regions.Remove(c, out _);
         if (deleted) UnloadedRegionHashes.Deleted(c);
-        else UnloadedRegionHashes.Left(r);
+        else UnloadedRegionHashes.Left(r, edited);
         r.SetWorld(null, default);
         foreach (TileObject o in r.Objects) _objectIndex.Remove(o.Id);
-        TileTracking?.Record(c, deleted || Source is null ? TileTransition.Delete : TileTransition.Detach);
+        TileTracking?.Record(c, edited ? TileTransition.Delete : TileTransition.Detach);
         return true;
     }
 

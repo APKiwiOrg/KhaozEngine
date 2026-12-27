@@ -135,6 +135,21 @@ public sealed class TileRegionDepartureTests
     }
 
     [Fact]
+    public void RemovingARegionThatNoSourceCanBringBackIsAnEdit()
+    {
+        var document = new TileWorldDocument();
+        RegionCoord key = default;
+        document.AttachRegion(new TileRegion(key, document.PlaneCount));
+        ulong before = document.Now;
+        Assert.False(document.UnloadedRegionHashes.EditedSince(key, 0));
+
+        Assert.True(document.RemoveRegion(key));
+
+        Assert.Equal(new TileDeparture(document.Now, false, null), document.UnloadedRegionHashes.Since(before)[key]);
+        Assert.True(document.UnloadedRegionHashes.EditedSince(key, before));
+    }
+
+    [Fact]
     public void KnownHashWritesRetainOrderAndReportEvenAnOverlapWithAResident()
     {
         var document = new TileWorldDocument();
@@ -156,7 +171,9 @@ public sealed class TileRegionDepartureTests
         Assert.True(hashes.Remove(first));
         hashes.Add(first, "another");
         Assert.Equal(new[] { second, first }, hashes.Keys);
+        Assert.Equal(new[] { "hash", "another" }, hashes.Values);
         hashes.Clear();
+        Assert.Empty(hashes);
         before = document.Now;
         Assert.False(hashes.Remove(first));
         hashes.Clear();

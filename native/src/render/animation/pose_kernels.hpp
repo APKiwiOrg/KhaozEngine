@@ -15,26 +15,28 @@ struct pose_lanes {
     four scale;
 };
 
-KHAOZ_ANIMATION_INLINE pose_lanes load_pose(const pose& value) noexcept {
+static KHAOZ_ANIMATION_INLINE pose_lanes load_pose(const pose& value) noexcept {
     return {load3(value.translation.data()), load(value.rotation.data()), load3(value.scale.data())};
 }
 
-KHAOZ_ANIMATION_INLINE void store_pose(pose& to, const pose_lanes& value) noexcept {
+static KHAOZ_ANIMATION_INLINE void store_pose(pose& to, const pose_lanes& value) noexcept {
     store3(to.translation.data(), value.translation);
     store(to.rotation.data(), value.rotation);
     store3(to.scale.data(), value.scale);
 }
 
-KHAOZ_ANIMATION_INLINE four normalize(four value) noexcept { return div(value, sqrt_broadcast(dot(value, value))); }
+static KHAOZ_ANIMATION_INLINE four normalize(four value) noexcept {
+    return div(value, sqrt_broadcast(dot(value, value)));
+}
 
-KHAOZ_ANIMATION_INLINE four multiply(four a, four b) noexcept {
+static KHAOZ_ANIMATION_INLINE four multiply(four a, four b) noexcept {
     four result = mul(b, broadcast<3>(a));
     result = add(mul(mul(reversed(b), broadcast<0>(a)), set(1.0F, -1.0F, 1.0F, -1.0F)), result);
     result = add(mul(mul(halves_swapped(b), broadcast<1>(a)), set(1.0F, 1.0F, -1.0F, -1.0F)), result);
     return add(mul(mul(pairs_swapped(b), broadcast<2>(a)), set(-1.0F, 1.0F, 1.0F, -1.0F)), result);
 }
 
-KHAOZ_ANIMATION_INLINE four inverse(four value) noexcept {
+static KHAOZ_ANIMATION_INLINE four inverse(four value) noexcept {
     const float length_squared = dot(value, value);
     if (length_squared <= 1.192092896e-7F)
         return splat(0.0F);
@@ -42,7 +44,7 @@ KHAOZ_ANIMATION_INLINE four inverse(four value) noexcept {
 }
 
 template <form Form>
-KHAOZ_ANIMATION_INLINE four slerp(four from, four to, float amount, slerp_trig::sine_kernel sine) noexcept {
+static KHAOZ_ANIMATION_INLINE four slerp(four from, four to, float amount, slerp_trig::sine_kernel sine) noexcept {
     float cos_omega = dot(from, to);
     float sign = 1.0F;
     if (cos_omega < 0.0F) {
@@ -72,17 +74,17 @@ KHAOZ_ANIMATION_INLINE four slerp(four from, four to, float amount, slerp_trig::
 }
 
 template <form Form>
-KHAOZ_ANIMATION_INLINE pose_lanes blend(const pose_lanes& from, const pose_lanes& to, float amount,
-                                        slerp_trig::sine_kernel sine) noexcept {
+static KHAOZ_ANIMATION_INLINE pose_lanes blend(const pose_lanes& from, const pose_lanes& to, float amount,
+                                               slerp_trig::sine_kernel sine) noexcept {
     return {lanes::lerp<Form>(from.translation, to.translation, amount),
             normalize(slerp<Form>(from.rotation, to.rotation, amount, sine)),
             lanes::lerp<Form>(from.scale, to.scale, amount)};
 }
 
 template <form Form>
-KHAOZ_ANIMATION_INLINE pose_lanes additive(const pose_lanes& base, const pose_lanes& sample,
-                                           const pose_lanes& reference, float weight,
-                                           slerp_trig::sine_kernel sine) noexcept {
+static KHAOZ_ANIMATION_INLINE pose_lanes additive(const pose_lanes& base, const pose_lanes& sample,
+                                                  const pose_lanes& reference, float weight,
+                                                  slerp_trig::sine_kernel sine) noexcept {
     const four translation = sub(sample.translation, reference.translation);
     const four scale = sub(sample.scale, reference.scale);
     const four full = normalize(multiply(inverse(reference.rotation), sample.rotation));
@@ -93,7 +95,7 @@ KHAOZ_ANIMATION_INLINE pose_lanes additive(const pose_lanes& base, const pose_la
 }
 
 // CreateFromQuaternion without the identity column and row.
-KHAOZ_ANIMATION_INLINE std::array<float, 9> rotation_rows(four rotation) noexcept {
+static KHAOZ_ANIMATION_INLINE std::array<float, 9> rotation_rows(four rotation) noexcept {
     const float x = get<0>(rotation);
     const float y = get<1>(rotation);
     const float z = get<2>(rotation);
@@ -112,7 +114,7 @@ KHAOZ_ANIMATION_INLINE std::array<float, 9> rotation_rows(four rotation) noexcep
             2.0F * (xz + wy),        2.0F * (yz - wx),        1.0F - 2.0F * (yy + xx)};
 }
 
-KHAOZ_ANIMATION_INLINE matrix_rows local_matrix(const pose& local, bool fused) noexcept {
+static KHAOZ_ANIMATION_INLINE matrix_rows local_matrix(const pose& local, bool fused) noexcept {
     const auto [xx, xy, xz, yx, yy, yz, zx, zy, zz] = rotation_rows(load(local.rotation.data()));
     const four x = mul(set(xx, xy, xz, 0.0F), splat(local.scale[0]));
     const four y = mul(set(yx, yy, yz, 0.0F), splat(local.scale[1]));

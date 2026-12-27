@@ -29,7 +29,7 @@ struct arc_cosine_result {
 };
 
 // Chebyshev truncation of sin(x)/x in x*x on [0, 5/2]. The relative guard also covers binary64 evaluation.
-KHAOZ_ANIMATION_FMA_TARGET KHAOZ_ANIMATION_INLINE lanes::sine_block evaluate_sine(lanes::sine_block x) noexcept {
+KHAOZ_ANIMATION_FMA_TARGET static KHAOZ_ANIMATION_INLINE lanes::sine_block evaluate_sine(lanes::sine_block x) noexcept {
     using namespace lanes;
     const auto z = mul(x, x);
     const auto z2 = mul(z, z);
@@ -46,7 +46,7 @@ __declspec(noinline)
 #else
 [[gnu::noinline, gnu::cold]]
 #endif
-inline lanes::four sine_fallback(lanes::four input, lanes::four estimate, unsigned mask) noexcept {
+static inline lanes::four sine_fallback(lanes::four input, lanes::four estimate, unsigned mask) noexcept {
     float arguments[4];
     float rounded[4];
     lanes::store(arguments, input);
@@ -59,7 +59,7 @@ inline lanes::four sine_fallback(lanes::four input, lanes::four estimate, unsign
     return lanes::load(rounded);
 }
 
-KHAOZ_ANIMATION_FMA_TARGET KHAOZ_ANIMATION_INLINE sine_result sine(lanes::four input) noexcept {
+KHAOZ_ANIMATION_FMA_TARGET static KHAOZ_ANIMATION_INLINE sine_result sine(lanes::four input) noexcept {
     using namespace lanes;
     const four in_range = bits_at_most(input, sine_last);
     const four safe = and_bits(input, in_range);
@@ -82,7 +82,7 @@ KHAOZ_ANIMATION_FMA_TARGET KHAOZ_ANIMATION_INLINE sine_result sine(lanes::four i
 }
 
 // Chebyshev truncation of (asin(x) - x)/x^3 in x*x on [0, 1/4].
-KHAOZ_ANIMATION_INLINE double arc_sine_small(double x) noexcept {
+static KHAOZ_ANIMATION_INLINE double arc_sine_small(double x) noexcept {
     using lanes::fused_add;
     const double z = x * x;
     const double z2 = z * z;
@@ -97,7 +97,7 @@ KHAOZ_ANIMATION_INLINE double arc_sine_small(double x) noexcept {
     return fused_add(x * z, p, x);
 }
 
-KHAOZ_ANIMATION_INLINE arc_cosine_result arc_cosine(float input) noexcept {
+static KHAOZ_ANIMATION_INLINE arc_cosine_result arc_cosine(float input) noexcept {
     if (std::bit_cast<std::uint32_t>(input) > arc_cosine_last) [[unlikely]]
         return {cr_acosf(input), true};
     const double x = input;

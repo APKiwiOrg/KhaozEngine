@@ -142,6 +142,8 @@ add_library(khaoz_render_objects OBJECT
     animation/clocks.cpp
     animation/evaluate.cpp
     animation/pose_math.cpp
+    animation/pose_passes.cpp
+    animation/pose_passes_fma.cpp
     animation/registry.cpp
     animation/step.cpp
     animation/storage.cpp)
@@ -158,6 +160,7 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     beam_images.cpp billboard_images.cpp trail_images.cpp overlay_mesh_images.cpp textured_billboard_images.cpp particle_images.cpp
     silhouette_images.cpp outline_images.cpp foliage_anchors.cpp foliage_images.cpp cascade_foliage.cpp point_shadow_foliage.cpp
     animation/clocks.cpp animation/evaluate.cpp animation/pose_math.cpp animation/storage.cpp animation/step.cpp
+    animation/pose_passes.cpp animation/pose_passes_fma.cpp "${PROJECT_SOURCE_DIR}/tests/render_animation_trig_probe.cpp"
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
@@ -217,6 +220,7 @@ if(BUILD_TESTING)
     add_executable(khaoz_render_animation_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp"
         "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/render_animation_trig_probe.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_animation.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_animation_trig.cpp")
     set_target_properties(khaoz_render_animation_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")

@@ -53,6 +53,8 @@ public sealed class MapRootTests
         var skips = new StringBuilder();
         string? folder = Environment.GetEnvironmentVariable("KE_MAP_ROOT_PLACES");
         var places = string.IsNullOrEmpty(folder) ? null : new Dictionary<string, int>(StringComparer.Ordinal);
+        string? tracePath = Environment.GetEnvironmentVariable("KE_MAP_ROOT_FULL_TRACE");
+        using var trace = string.IsNullOrEmpty(tracePath) ? null : File.CreateText(tracePath);
         for (int index = 0; index < Documents + Manifests + DamagedDocuments + DamagedManifests; index++)
         {
             bool damaged = index >= Documents + Manifests;
@@ -72,7 +74,9 @@ public sealed class MapRootTests
             group.Count++;
             if (answer[0] == 'D') group.Accepted++;
             if (group.Answers.Count < 1000) group.Answers.Add(answer);
-            group.Hash.AppendData(Encoding.UTF8.GetBytes(FormattableString.Invariant($"{index}\t{answer}\n")));
+            string row = FormattableString.Invariant($"{index}\t{answer}\n");
+            group.Hash.AppendData(Encoding.UTF8.GetBytes(row));
+            trace?.Write(row);
             if (index % RowStep == 0)
                 rows.Append(index).Append('\t').Append(name).Append('\t').Append(answer).Append('\n');
         }

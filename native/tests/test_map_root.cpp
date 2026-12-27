@@ -12,6 +12,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -101,6 +102,51 @@ struct trace_group {
     khaoz::worlddata::sha256_stream hash;
 };
 
+class trace_differences {
+  public:
+    trace_differences() {
+        const auto* expected = std::getenv("KE_MAP_ROOT_FULL_TRACE");
+        const auto* differences = std::getenv("KE_MAP_ROOT_DIFFERENCES");
+        if (expected == nullptr || differences == nullptr)
+            return;
+        expected_.open(expected, std::ios::binary);
+        differences_.open(differences, std::ios::binary);
+        REQUIRE(expected_.is_open());
+        REQUIRE(differences_.is_open());
+    }
+
+    void compare(const std::string& group, std::string_view row, std::string_view input) {
+        if (!expected_.is_open())
+            return;
+        REQUIRE(static_cast<bool>(std::getline(expected_, expected_row_)));
+        if (expected_row_ == row || ++counts_[group] > 40)
+            return;
+
+        differences_ << group << '\t' << expected_row_ << '\t' << row.substr(row.find('\t') + 1) << '\t';
+        constexpr std::string_view hex = "0123456789abcdef";
+        for (const auto byte : input) {
+            const auto value = static_cast<unsigned char>(byte);
+            differences_.put(hex[value >> 4U]);
+            differences_.put(hex[value & 15U]);
+        }
+        differences_.put('\n');
+    }
+
+    void finish() {
+        if (!expected_.is_open())
+            return;
+        REQUIRE_FALSE(static_cast<bool>(std::getline(expected_, expected_row_)));
+        for (const auto& [group, count] : counts_)
+            MESSAGE(group, ": ", count, " differing rows");
+    }
+
+  private:
+    std::ifstream expected_;
+    std::ofstream differences_;
+    std::string expected_row_;
+    std::map<std::string, std::size_t> counts_;
+};
+
 std::string joined(const std::vector<std::string>& lines) {
     std::string text;
     for (const auto& line : lines)
@@ -188,6 +234,7 @@ TEST_CASE("generated roots answer as C# does") {
         skips.insert(static_cast<std::uint32_t>(std::stoul(line)));
     std::map<std::string, trace_group> groups;
     std::vector<std::string> rows;
+    trace_differences differences;
     for (std::uint32_t index = 0; index < documents + manifests + damaged_documents + damaged_manifests; ++index) {
         // C#'s check of the whole document refused these manifests, which the reader does not make.
         if (skips.contains(index))
@@ -206,9 +253,11 @@ TEST_CASE("generated roots answer as C# does") {
             group.answers.insert(answer);
         const auto row = std::to_string(index) + '\t' + answer + '\n';
         group.hash.append(std::as_bytes(std::span(row)));
+        differences.compare(name, std::string_view(row).substr(0, row.size() - 1), made.bytes);
         if (index % row_step == 0)
             rows.push_back(std::to_string(index) + '\t' + name + '\t' + answer);
     }
+    differences.finish();
 
     const auto expected_rows = lines_of("root-rows.tsv");
     CHECK(rows.size() == expected_rows.size());

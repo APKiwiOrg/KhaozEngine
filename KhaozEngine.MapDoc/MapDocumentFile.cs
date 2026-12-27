@@ -156,6 +156,17 @@ public static class MapDocumentFile
 
     static MapDocument LoadTextCore(string json, MapDocumentLoadOptions options, string where)
     {
+        MapDocument doc = ReadTextContents(json, options, where);
+        IReadOnlyList<MapDocumentFinding> findings = MapDocumentValidator.ValidateFindings(doc, options.Registry);
+        if (findings.Count > 0)
+            throw MapDocumentRefusalFactory.FromFinding(findings[0] with { SourceName = where }, $"{where}: invalid map document:\n  " + string.Join("\n  ", findings.Select(f => f.Message)), findings: findings);
+        return doc;
+    }
+
+    /// <summary>Reads the document through deserialization before checking its authored relationships.</summary>
+    internal static MapDocument ReadTextContents(string json, MapDocumentLoadOptions options, string where,
+        JsonSerializerOptions? serializer = null)
+    {
         JsonObject root;
         try
         {
@@ -180,7 +191,7 @@ public static class MapDocumentFile
         MapDocument doc;
         try
         {
-            doc = MapDocumentJsonErrors.RequireDeserializedValue(root.Deserialize<MapDocument>(CreateOptions(options.Registry, write: false)),
+            doc = MapDocumentJsonErrors.RequireDeserializedValue(root.Deserialize<MapDocument>(serializer ?? CreateOptions(options.Registry, write: false)),
                 $"{where}: document deserialized to null.", where);
         }
         catch (JsonException ex)
@@ -189,9 +200,6 @@ public static class MapDocumentFile
         }
         foreach (var patch in patches.Patches) doc.Surfaces.Patches.Add(patch.Key, patch.Value);
 
-        IReadOnlyList<MapDocumentFinding> findings = MapDocumentValidator.ValidateFindings(doc, options.Registry);
-        if (findings.Count > 0)
-            throw MapDocumentRefusalFactory.FromFinding(findings[0] with { SourceName = where }, $"{where}: invalid map document:\n  " + string.Join("\n  ", findings.Select(f => f.Message)), findings: findings);
         return doc;
     }
 

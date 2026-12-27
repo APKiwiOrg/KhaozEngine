@@ -18,7 +18,8 @@ namespace {
 constexpr std::array<std::string_view, 3> set_names{"payloadVersion", "layers", "packs"};
 constexpr std::array<std::string_view, 3> chunk_names{"x", "z", "density"};
 
-void read_chunk(layer& result, const json_value& value, location at, const values& read, std::size_t index) {
+void read_chunk(layer& result, const json_value& value, location at, const values& read, std::size_t index,
+                section_text input) {
     const object fields(value, at, chunk_names);
     const coord key{read.integer(fields[0], at.property("x")), read.integer(fields[1], at.property("z"))};
     at.key = key;
@@ -27,7 +28,7 @@ void read_chunk(layer& result, const json_value& value, location at, const value
         at.reject(reason::schema_value_required);
     const auto raw = fields[2].string();
     constexpr auto max_token_bytes = 6 * max_density_token_chars + 2;
-    const auto bytes = encoded_text_size(raw);
+    const auto bytes = input == section_text::compact ? encoded_text_size(raw) : raw.raw.size() + 2;
     if (bytes > max_token_bytes)
         khaoz::worlddata::map::reject(at.error(reason::work_capacity_exceeded)
                                           .budget("density token UTF-8 bytes")
@@ -54,6 +55,16 @@ void read_chunk(layer& result, const json_value& value, location at, const value
     std::ranges::copy(density_data, result.densities.emplace_back().begin());
 }
 
+std::size_t original_object_size(const json_value& value) {
+    auto reader = value.tokens();
+    const auto depth = reader.depth();
+    reader.read();
+    const auto start = reader.position() - 1;
+    while (reader.depth() > depth)
+        reader.read();
+    return reader.position() - start;
+}
+
 } // namespace
 
 bool before(coord left, coord right) noexcept { return std::tie(left.z, left.x) < std::tie(right.z, right.x); }
@@ -72,10 +83,10 @@ std::string_view block::intern(std::string_view value) {
 }
 
 void read_inline_chunks(layer& result, const json_value& array, std::size_t count, const location& at,
-                        const values& read) {
+                        const values& read, section_text text) {
     result.chunks.reserve(count);
     array.for_each_element([&](std::size_t index, const json_value& value) {
-        read_chunk(result, value, at.item("chunks", index), read, index);
+        read_chunk(result, value, at.item("chunks", index), read, index, text);
     });
     std::ranges::sort(result.chunks, [](const chunk& left, const chunk& right) {
         if (left.key == right.key)
@@ -84,13 +95,16 @@ void read_inline_chunks(layer& result, const json_value& array, std::size_t coun
     });
 }
 
-std::unique_ptr<const block> read(const json_value& value, bool stored, std::size_t section_ceiling) {
+std::unique_ptr<const block> read(const json_value& value, bool stored, std::size_t section_ceiling,
+                                  section_text text) {
     const location at;
     if (stored)
         require_object(value, at);
     else if (value.kind() == json_kind::null)
         at.reject(reason::foliage_section_null);
-    const auto bytes = compact_byte_count(value);
+    if (text == section_text::original)
+        require_object(value, at);
+    const auto bytes = text == section_text::compact ? compact_byte_count(value) : original_object_size(value);
     if (bytes > section_ceiling)
         khaoz::worlddata::map::reject(at.error(reason::foliage_section_byte_limit_exceeded)
                                           .actual_byte_count(static_cast<std::int64_t>(bytes))
@@ -125,7 +139,7 @@ std::unique_ptr<const block> read(const json_value& value, bool stored, std::siz
             auto row = read_layer(layer_fields, counts[index], here, load);
             if (!stored) {
                 here.layer_id = row.id;
-                read_inline_chunks(row, layer_fields[layer_field::chunks], counts[index].chunks, here, load);
+                read_inline_chunks(row, layer_fields[layer_field::chunks], counts[index].chunks, here, load, text);
             }
             result->layers.push_back(std::move(row));
         });
@@ -143,8 +157,12 @@ std::unique_ptr<const block> read(const json_value& value, bool stored, std::siz
 
 namespace khaoz::worlddata::map {
 
-std::unique_ptr<const root_block> read_foliage(const json_value& value, std::string_view) { return foliage::read(value, false); }
+std::unique_ptr<const root_block> read_foliage(const json_value& value, std::string_view) {
+    return foliage::read(value, false);
+}
 
-std::unique_ptr<const root_block> read_stored_foliage(const json_value& value, std::string_view) { return foliage::read(value, true); }
+std::unique_ptr<const root_block> read_stored_foliage(const json_value& value, std::string_view) {
+    return foliage::read(value, true);
+}
 
 } // namespace khaoz::worlddata::map

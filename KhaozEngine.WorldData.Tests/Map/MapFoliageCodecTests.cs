@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -7,7 +8,6 @@ using System.Text;
 using System.Text.Json;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Foliage;
-using KhaozEngine.MapDoc.Surfaces;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
@@ -15,6 +15,8 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 public sealed class MapFoliageCodecTests
 {
     static readonly JsonDocumentOptions JsonOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+    static readonly MapDocumentLoadOptions LoadOptions = new();
+    static readonly JsonSerializerOptions RootSerializer = MapDocumentFile.CreateOptions(LoadOptions.Registry, write: false);
     static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", name);
 
     [Fact]
@@ -34,25 +36,33 @@ public sealed class MapFoliageCodecTests
             {
                 string form = stored ? "stored" : "inline";
                 if (recipe.Form != "both" && recipe.Form != form) continue;
-                string name = recipe.Name + "/" + form;
-                var all = new StringBuilder();
-                int accepted = 0;
-                for (uint seed = 0; seed < recipe.Places; seed++)
+                foreach (bool throughRoot in new[] { false, true })
                 {
-                    string json = corpus.Make(recipe, seed, stored);
-                    bool whole = recipe.Name is "valid" or "empty-set" or "inline-duplicate-stable";
-                    string answer = Answer(json, stored, whole, recipe.Name == "section-limit");
-                    if (answer.StartsWith('D')) accepted++;
-                    string line = FormattableString.Invariant($"{seed}\t{answer}\n");
-                    all.Append(line);
-                    if (seed == 0 || (recipe.Name == "valid" && seed % 8 == 0))
-                        rows.Append(name).Append('\t').Append(line);
+                    if (throughRoot && recipe.Name.StartsWith("section-limit", StringComparison.Ordinal)) continue;
+                    string name = recipe.Name + "/" + form + (throughRoot ? "/root" : "/direct");
+                    var all = new StringBuilder();
+                    int accepted = 0;
+                    for (uint seed = 0; seed < recipe.Places; seed++)
+                    {
+                        string json = corpus.Make(recipe, seed, stored);
+                        byte[] bytes = Bytes(json);
+                        int? ceiling = recipe.Name == "section-limit" ? 31 : recipe.Name == "section-limit-exact" ? 32 : null;
+                        string answer = throughRoot ? RootAnswer(WholeRoot(bytes, stored), stored) : DirectAnswer(bytes, stored, ceiling);
+                        if (answer.StartsWith('D')) accepted++;
+                        string line = FormattableString.Invariant($"{seed}\t{answer}\n");
+                        all.Append(line);
+                        if (seed == 0 || (recipe.Name == "valid" && seed % 8 == 0))
+                            rows.Append(name).Append('\t').Append(line);
+                    }
+                    groups.Append(FormattableString.Invariant($"{name}\t{recipe.Places}\t{accepted}\t{Hash(Encoding.UTF8.GetBytes(all.ToString()))}\n"));
                 }
-                groups.Append(FormattableString.Invariant($"{name}\t{recipe.Places}\t{accepted}\t{Hash(Encoding.UTF8.GetBytes(all.ToString()))}\n"));
             }
         }
         Compare("foliage-rows.tsv", rows.ToString());
         Compare("foliage-groups.tsv", groups.ToString());
+        if (Environment.GetEnvironmentVariable("KE_FOLIAGE_PLACES") is { } path && Places is not null)
+            File.WriteAllLines(path, Places.OrderByDescending(row => row.Value)
+                .Select(row => FormattableString.Invariant($"{row.Value}\t{row.Key}")));
     }
 
     static (MapFoliageSet Set, MapFoliageStorageIndex? Index) Read(JsonElement value, bool stored)
@@ -63,69 +73,87 @@ public sealed class MapFoliageCodecTests
         return (MapFoliageJson.Read(value), null);
     }
 
-    static string Answer(string text, bool stored, bool whole, bool checkSection)
+    static byte[] Bytes(string text)
+    {
+        byte[] json = Encoding.UTF8.GetBytes(text);
+        const string marker = "@BADUTF8@";
+        int position = text.IndexOf(marker, StringComparison.Ordinal);
+        if (position < 0) return json;
+        int offset = Encoding.UTF8.GetByteCount(text.AsSpan(0, position));
+        return [..json.AsSpan(0, offset), 0xc0, 0xaf, ..json.AsSpan(offset + marker.Length)];
+    }
+
+    static byte[] WholeRoot(byte[] block, bool stored) =>
+        [.."""{"formatVersion":9,"id":"fixture","bounds":{"minX":0,"minZ":0,"maxX":512,"maxZ":512},"terrain":{},"""u8,
+         ..(stored ? "\"schemeVersion\":1,\"tiles\":[],"u8 : ReadOnlySpan<byte>.Empty),
+         .."\"foliage\":"u8, ..block, (byte)'}'];
+
+    static string BlockHashes(MapFoliageSet? set, MapFoliageStorageIndex? index) =>
+        set is null ? "-|-" : Storage(set, index) + "|" + Write(w => MapFoliageProjection.Write(w, set));
+
+    static string RootAnswer(byte[] bytes, bool stored)
     {
         try
         {
-            byte[] json = Encoding.UTF8.GetBytes(text);
-            if (text.Contains("@BADUTF8@", StringComparison.Ordinal))
+            MapDocument document;
+            MapFoliageStorageIndex? index = null;
+            if (stored)
             {
-                byte[] before = Encoding.UTF8.GetBytes(text[..text.IndexOf("@BADUTF8@", StringComparison.Ordinal)]);
-                int tail = before.Length + "@BADUTF8@".Length;
-                json = [..before, 0xc0, 0xaf, ..json.AsSpan(tail)];
+                MapTiledFile.ManifestContents result = MapTiledFile.ReadManifestContents(bytes, LoadOptions, "fixture", RootSerializer);
+                document = result.Document;
+                index = result.Foliage;
             }
+            else document = MapDocumentFile.ReadTextContents(MapRootReference.Text(bytes), LoadOptions, "fixture", RootSerializer);
+
+            string prefix = "D|" + BlockHashes(document.Foliage, index) + "|" + MapRootReference.ManifestDigest(document) + "|";
+            try { return prefix + MapRootReference.NativeDigest(document); }
+            catch (MapDocumentException error) when (error.Reason == MapDocumentRefusal.IdentityDuplicate &&
+                error.SubjectKind == "advertised foliage chunk")
+            {
+                return prefix + "-";
+            }
+        }
+        catch (MapDocumentException error) { return Refused(error); }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException or FormatException)
+        {
+            return Refused(error, new MapDocumentException(MapDocumentRefusal.SchemaMalformed, ""));
+        }
+    }
+
+    static string DirectAnswer(byte[] json, bool stored, int? sectionCeiling)
+    {
+        try
+        {
             using JsonDocument document = JsonDocument.Parse(json, JsonOptions);
-            if (checkSection)
+            if (sectionCeiling is int limit)
             {
                 using var compact = new MemoryStream();
                 using (var writer = new Utf8JsonWriter(compact)) document.RootElement.WriteTo(writer);
                 using var normalized = JsonDocument.Parse(compact.GetBuffer().AsMemory(0, checked((int)compact.Length)));
-                _ = MapFoliageJson.Read(normalized.RootElement, 31);
+                return "D|" + BlockHashes(MapFoliageJson.Read(normalized.RootElement, limit), null);
             }
             (MapFoliageSet set, MapFoliageStorageIndex? index) = Read(document.RootElement, stored);
-            string row = "D|" + Storage(set, index) + "|" + Write(w => MapFoliageProjection.Write(w, set));
-            if (!whole) return row;
-            var root = new MapDocument { Id = "fixture", Bounds = new MapBounds { MaxX = 512, MaxZ = 512 }, Foliage = set };
-            string manifest = MapDocumentHash.OfManifest(root);
-            try { return row + "|" + manifest + "|" + MapSurfaceSemantics.RootDigest(root); }
-            catch (MapDocumentException error) when (error.Reason == MapDocumentRefusal.IdentityDuplicate &&
-                error.SubjectKind == "advertised foliage chunk")
-            {
-                return row + "|" + manifest + "|-";
-            }
+            return "D|" + BlockHashes(set, index);
         }
-        catch (MapDocumentException error)
-        {
-            error = error.FieldPath is not null ? error : WithBlockPath(error);
-            return MapRootReference.Refused(error, foliage: true);
-        }
+        catch (MapDocumentException error) { return Refused(error); }
         catch (MapFoliageJsonException error)
         {
-            return MapRootReference.Refused(error.ToDocument(null, "", null, null, null), foliage: true);
+            return Refused(error, error.ToDocument(null, "", null, null, null));
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
-            return MapRootReference.Refused(new MapDocumentException(MapDocumentRefusal.SchemaMalformed, ""));
+            return Refused(error, new MapDocumentException(MapDocumentRefusal.SchemaMalformed, ""));
         }
     }
 
-    static MapDocumentException WithBlockPath(MapDocumentException error) => new(error.Reason!.Value, error.Message)
+    static readonly Dictionary<string, int>? Places =
+        Environment.GetEnvironmentVariable("KE_FOLIAGE_PLACES") is not null ? new(StringComparer.Ordinal) : null;
+
+    static string Refused(Exception source, MapDocumentException? answer = null)
     {
-        FieldPath = "$.foliage",
-        ActualHash = error.ActualHash,
-        ActualNumber = error.ActualNumber,
-        ActualInteger = error.ActualInteger,
-        MinimumInteger = error.MinimumInteger,
-        MaximumInteger = error.MaximumInteger,
-        ActualCount = error.ActualCount,
-        ActualByteCount = error.ActualByteCount,
-        ExpectedByteCount = error.ExpectedByteCount,
-        Limit = error.Limit,
-        Budget = error.Budget,
-        LayerId = error.LayerId,
-        FoliageChunk = error.FoliageChunk,
-        SubjectKind = error.SubjectKind,
-    };
+        MapRootReference.Count(source, Places);
+        return MapRootReference.Refused(answer ?? (MapDocumentException)source, foliage: true);
+    }
 
     static string Storage(MapFoliageSet set, MapFoliageStorageIndex? index) => index is null
         ? Write(w => MapFoliageJson.Write(w, set))

@@ -50,7 +50,8 @@ location location::item(std::string_view name, std::size_t position) const {
 
 refusal location::error(reason code) const noexcept {
     refusal result(code);
-    result.field_path(std::string_view(path));
+    if (track_members)
+        result.field_path(std::string_view(path));
     if (index)
         result.index(*index);
     if (layer_id)
@@ -168,9 +169,7 @@ digest256 parse_digest(std::string_view text) {
             return value - 'a' + 10;
         return -1;
     };
-    const auto reject = [&] {
-        khaoz::worlddata::map::reject(refusal(reason::digest_malformed).actual_hash(text).field_path("$.foliage"));
-    };
+    const auto reject = [&] { khaoz::worlddata::map::reject(refusal(reason::digest_malformed).actual_hash(text)); };
     digest256 result{};
     if (text.size() != result.size() * 2)
         reject();

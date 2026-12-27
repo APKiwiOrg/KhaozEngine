@@ -205,8 +205,11 @@ class block final : public root_block {
     std::set<std::string, std::less<>> text_;
 };
 
+enum class section_text : std::uint8_t { compact, original };
+
 [[nodiscard]] std::unique_ptr<const block> read(const json_value& value, bool stored,
-                                                std::size_t section_ceiling = max_section_bytes);
+                                                std::size_t section_ceiling = max_section_bytes,
+                                                section_text text = section_text::compact);
 
 } // namespace foliage
 

@@ -3381,9 +3381,10 @@ across the layers and checks the decoded density budget before reserving any lay
 The allocation suite holds the codec under 64 times the input bytes plus 32 KiB for valid blocks and
 tiny invalid chunk rows. Its fault injection checks that each failed allocation leaves the root unpublished.
 
-The Release codec suites compare storage bytes, authored projection, both root digests and typed refusals.
-The shared recipes cover 190 form and mutation kinds across 274 inputs, including two valid form groups
-with 32 seeded inputs each. The row fixture shows 196 inputs, and the group fixture covers every input by digest.
+The Release fixtures compare the pre-validation document and manifest loaders on both sides.
+The direct codec rows separately exercise refusals that the root reader handles first. Each trace compares
+canonical storage and authored bytes, any root digests, and the refusal fields supplied by C#. The absence
+of a field remains part of the comparison.
 
 **Map number traces**
 

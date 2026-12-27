@@ -70,7 +70,6 @@ void read_advertised(layer& row, const json_value& array, std::size_t count, con
                                               .layer_id(row.id)
                                               .foliage_chunk_x(advertised.key.x)
                                               .foliage_chunk_z(advertised.key.z)
-                                              .field_path("$.foliage")
                                               .subject_kind("advertised foliage chunk"));
         row.chunks.push_back({advertised.key, hash, row.chunks.size()});
     }
@@ -210,7 +209,7 @@ void check_storage(block& result) {
 } // namespace
 
 void read_stored(stored_members members, std::span<const layer_counts> counts, block& result, const values& read) {
-    const location at{"$.foliage", {}, {}, {}, false};
+    const location at{"", {}, {}, {}, false};
     const auto pack_count = count_array(members.packs, "packs", max_document_chunks, at);
     result.packs = read_rows(members.packs, pack_count, [&](const json_value& value, std::size_t index) {
         return read_pack(value, at, read, index);

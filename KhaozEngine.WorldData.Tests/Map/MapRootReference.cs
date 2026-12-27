@@ -18,7 +18,7 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 /// <summary>C#'s reading of a map root as one answer row, without the check of the whole document.</summary>
 internal static class MapRootReference
 {
-    static void Count(Exception ex, Dictionary<string, int>? places)
+    internal static void Count(Exception ex, Dictionary<string, int>? places)
     {
         if (places is null) return;
         string? place = null;
@@ -76,7 +76,7 @@ internal static class MapRootReference
         }
     }
 
-    static string Text(byte[] bytes)
+    internal static string Text(byte[] bytes)
     {
         using var reader = new StreamReader(new MemoryStream(bytes), detectEncodingFromByteOrderMarks: true);
         return reader.ReadToEnd();
@@ -185,7 +185,7 @@ internal static class MapRootReference
     }
 
     // MapDocumentHash.OfManifest with the kept options.
-    static string ManifestDigest(MapDocument doc) => MapCanonical.HashHex(w =>
+    internal static string ManifestDigest(MapDocument doc) => MapCanonical.HashHex(w =>
     {
         w.WriteStartObject();
         w.WriteNumber("formatVersion", doc.FormatVersion);
@@ -196,7 +196,7 @@ internal static class MapRootReference
     });
 
     // MapSurfaceSemantics.RootDigest and MapSurfaceRootProjection.Digest with the kept options.
-    static string NativeDigest(MapDocument document)
+    internal static string NativeDigest(MapDocument document)
     {
         MapDocument root = MapTiledFile.GlobalsOnly(document);
         root.Surfaces = new MapSurfaceSet();
@@ -248,7 +248,7 @@ internal static class MapRootReference
         else row.Text(null);
         row.Text(doc.Id);
         bool blocks = doc.Water is not null || doc.Prefabs is not null || doc.BuildingIntent is not null ||
-            doc.NativeResourceTransforms is not null || doc.Foliage is not null;
+            doc.NativeResourceTransforms is not null;
         row.Text(blocks ? "?" : Digest(() => library ? MapDocumentHash.OfManifest(doc, registry) : ManifestDigest(doc)));
         row.Text(blocks ? "?" : Digest(() => library ? MapSurfaceSemantics.RootDigest(doc) : NativeDigest(doc)));
         row.Number(doc.Surfaces.Patches.Count);

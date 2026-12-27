@@ -83,7 +83,7 @@ struct layer_counts {
 [[nodiscard]] layer_counts check_lists(const layer_object& fields, const location& at);
 [[nodiscard]] layer read_layer(const layer_object& fields, const layer_counts& count, location at, const values& read);
 void read_inline_chunks(layer& result, const json_value& array, std::size_t count, const location& at,
-                        const values& read);
+                        const values& read, section_text text);
 struct stored_members {
     const json_value& layers;
     const json_value& packs;

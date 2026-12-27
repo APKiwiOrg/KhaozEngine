@@ -208,7 +208,7 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
     static MapSurfaceScope LocalScope(MapSurfaceScope scope, MapEffectiveTransform pose)
     {
         var rectangle = scope.WorldRectangle();
-        var (sin, cos) = Math.SinCos(pose.YawRadians);
+        var (sin, cos) = MapYawMath.SinCos(pose.YawRadians);
         var points = new[] { (rectangle.MinX, rectangle.MinZ), (rectangle.MinX, rectangle.MaxZ),
             (rectangle.MaxX, rectangle.MinZ), (rectangle.MaxX, rectangle.MaxZ) }.Select(p =>
         {

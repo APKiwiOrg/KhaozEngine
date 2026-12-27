@@ -88,7 +88,7 @@ public static class MapPrefabSupportBounds
             {
                 if (!Meets(floor.Bounds, placement.ColliderBounds!.Value)) continue;
                 var transform = placement.EffectiveTransform;
-                var (sin, cos) = Math.SinCos(transform.YawRadians * 0.5);
+                var (sin, cos) = MapYawMath.SinCos(transform.YawRadians * 0.5);
                 var pose = new MapDoublePose(new(transform.X, transform.Y, transform.Z), 0, sin, 0, cos);
                 double scale = transform.Scale * placement.SourceUnitsToMetres;
                 foreach (var collider in ColliderFaces(placement.SourceCollider!, pose, scale))

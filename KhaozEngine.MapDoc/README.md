@@ -366,7 +366,9 @@ another limit.
 
 `MapFrameLocal.ToFrame` converts a compiled patch or strip into a `MapFrameMesh` in one `WorldFrame` with
 world-datum heights, and `MapFrameLocal.CompileInFrame` places an exact local patch by a `MapTransform`,
-composing in double before the one frame-local float rounding. Neither takes an absolute world-float round
+composing in double before the one frame-local float rounding. Yaw uses the native correctly rounded world math at
+the precision of the pose, and support selection uses its binary32 slope angle. A yaw of zero needs no native library,
+every other yaw throws when the library is missing or outdated. Neither takes an absolute world-float round
 trip. They are new in 20.30.0, and R5 consumes them.
 `ToFrame` reports `FrameRadiusExceeded` with `Limit`, the patch when available and the checked local
 `PositionX`/`PositionZ` when anchor subtraction succeeded. Nonfinite positions instead report

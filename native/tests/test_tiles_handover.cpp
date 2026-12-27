@@ -1,0 +1,232 @@
+#include "tiles_cover_fixture.hpp"
+#include "tiles_handover_fixture.hpp"
+#include "tiles_product_reads.hpp"
+#include "worlddata/tiles/format_copy.hpp"
+#include "worlddata/tiles/region_source.hpp"
+
+#include <array>
+#include <ostream>
+#include <span>
+
+namespace {
+
+using namespace khaoz::worlddata;
+using namespace khaoz::worlddata::tiles;
+namespace test = khaoz::test;
+namespace channels = test::channels;
+
+constexpr region_coord near_region{0, 0}, far_region{10, 0}, adjacent_region{1, 0};
+
+auto generations_at(const test::product_publication& read, region_coord coord) {
+    region_generations generations{};
+    region_read_refusal refusal{};
+    REQUIRE(read_region_generations(version_lease(read.snapshot),
+                                    channels::request_of(read.context, coord, 0, channels::every_channel), generations,
+                                    refusal) == KHAOZ_OK);
+    return channels::generations_of(generations);
+}
+
+void check_channels(const channels::slot_values<std::uint64_t>& before,
+                    const channels::slot_values<std::uint64_t>& after, std::uint32_t changed) {
+    for (std::size_t i = 0; i < before.size(); ++i) {
+        CAPTURE(channels::region_channels.at(i));
+        CHECK((before.at(i) != after.at(i)) == ((channels::region_channels.at(i) & changed) != 0));
+    }
+}
+
+auto ordered_members(const test::product_publication& world) {
+    khaoz_tiles_refusal refusal{};
+    khaoz_tiles_manifest_counts counts{};
+    khaoz_tiles_manifest_buffers buffers{};
+    REQUIRE(khaoz_tiles_copy_manifest(world.lease.token, &buffers, &counts, &refusal) ==
+            KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+    std::string bytes(counts.rows_required, '\0');
+    std::vector<std::uint8_t> flags(counts.loaded_required);
+    void* data = bytes.data();
+    buffers = {static_cast<std::uint8_t*>(data), flags.data(), counts.rows_required, counts.loaded_required};
+    REQUIRE(khaoz_tiles_copy_manifest(world.lease.token, &buffers, &counts, &refusal) == KHAOZ_OK);
+    manifest read;
+    REQUIRE(decode_manifest_rows(bytes, read));
+    const auto& rows = required_row(read.regions);
+    REQUIRE(rows.size() == flags.size());
+    std::vector<std::pair<region_coord, bool>> members;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto& region = required_row(rows.at(i));
+        const bool loaded = flags.at(i) != 0;
+        if (loaded)
+            CHECK_FALSE(region.hash);
+        members.emplace_back(region_coord{region.rx, region.rz}, loaded);
+    }
+    return members;
+}
+
+} // namespace
+
+TEST_SUITE("tiles_handover") {
+    TEST_CASE("PartsOnlyInvalidateChannelsThatUseThem") {
+        auto input = test::catalog_world(
+            {test::empty_region(near_region), test::empty_region(far_region), test::empty_region(adjacent_region)});
+        input.catalog = test::world_catalog();
+        test::handover_document document;
+        const auto base = document.prepare_world(input);
+        auto near_stamps = generations_at(base, near_region);
+        auto far_stamps = generations_at(base, far_region);
+        auto binding = base.context.expected_binding;
+        const auto step = [&](std::string_view name, const test::handover_rows& rows, std::uint32_t loaded,
+                              std::uint32_t near_changes, std::uint32_t far_changes, bool catalog_changes = false) {
+            CAPTURE(name);
+            const auto next = document.prepare(rows, loaded);
+            const auto next_near = generations_at(next, near_region), next_far = generations_at(next, far_region);
+            check_channels(near_stamps, next_near, near_changes);
+            check_channels(far_stamps, next_far, far_changes);
+            CHECK((next.context.expected_binding != binding) == catalog_changes);
+            near_stamps = next_near;
+            far_stamps = next_far;
+            binding = next.context.expected_binding;
+        };
+        constexpr auto local = channels::every_channel & ~channels::catalog_channels;
+        constexpr auto uses_catalog = channels::every_channel & ~(tile_channel::Height | tile_channel::Ground);
+        auto& near = input.residents.front();
+        SUBCASE("A tile, object, marker and next object id") {
+            test::set_tile(near.planes.front().underlay, 13, 4);
+            test::handover_rows tiles;
+            tiles.add_loaded(near, false);
+            step("tile", tiles, 3, local, 0);
+            near.objects.push_back(test::stored_object("oak", {3, 2, 0}));
+            ++input.header.next_object_id;
+            test::handover_rows objects;
+            objects.add_loaded(near, false);
+            objects.set_header(input.header);
+            step("object and next id", objects, 3, local, 0);
+            near.markers.push_back({std::string("gate"), 4, 2, 0, std::nullopt});
+            test::handover_rows markers;
+            markers.add_loaded(near, false);
+            step("marker", markers, 3, local, 0);
+        }
+        SUBCASE("Names, equal headers, foliage, clearance and catalog bindings") {
+            input.header.display_name = std::string("new name");
+            test::handover_rows metadata;
+            metadata.set_header(input.header);
+            step("name", metadata, 3, 0, 0);
+            const auto header = tile_part<manifest>(*document.writer().lease_newest(), manifest_kind);
+            step("equal header", metadata, 3, 0, 0);
+            CHECK(tile_part<manifest>(*document.writer().lease_newest(), manifest_kind) == header);
+            ++input.header.next_object_id;
+            metadata.set_header(input.header);
+            step("next id alone", metadata, 3, 0, 0);
+            input.header.foliage_layers = {test::cover::grass_on()};
+            input.header.foliage_action = block_action::replace;
+            test::handover_rows foliage;
+            foliage.set_parts(input);
+            step("foliage and equal catalog", foliage, 3, channels::cover_channels, channels::cover_channels);
+            input.header.clearance.emplace().mesh_root = std::string("mesh");
+            input.header.clearance_action = block_action::replace;
+            test::handover_rows clearance;
+            clearance.set_parts(input);
+            step("clearance", clearance, 3, 0, 0);
+            input.catalog->materials.front().name = std::string("other soil");
+            test::handover_rows catalogs;
+            catalogs.set_catalog(input.catalog);
+            step("different catalog", catalogs, 3, uses_catalog, uses_catalog, true);
+        }
+        SUBCASE("Unload, reload and removal") {
+            test::handover_rows unload;
+            unload.add_known({adjacent_region.rx, adjacent_region.rz, std::string("hash")}, KHAOZ_WORLDSTORE_RESIDENCY);
+            step("unload", unload, 2, local, 0);
+            test::handover_rows load;
+            load.add_loaded(input.residents.back(), true, KHAOZ_WORLDSTORE_RESIDENCY);
+            step("load", load, 3, local, 0);
+            test::handover_rows remove;
+            remove.add_state(adjacent_region, KHAOZ_TILES_REGION_GONE);
+            step("remove", remove, 2, local, 0);
+        }
+    }
+
+    TEST_CASE("ManifestCopiesExposeMembershipAndArrivalOrder") {
+        const auto input = test::catalog_world(
+            {test::empty_region(near_region), test::empty_region(far_region), test::empty_region(adjacent_region)});
+        test::handover_document document;
+        const auto first = document.prepare_world(input);
+        const auto loaded = [](region_coord coord) { return std::pair(coord, true); };
+        test::handover_rows move;
+        move.add_loaded(input.residents.front());
+        auto moved = document.prepare(move, 3);
+        CHECK(ordered_members(moved) == std::vector{loaded(far_region), loaded(adjacent_region), loaded(near_region)});
+        auto stays = document.prepare(move, 3);
+        CHECK(ordered_members(stays) == ordered_members(moved));
+        test::handover_rows depart;
+        depart.add_known({adjacent_region.rx, adjacent_region.rz, std::string("hash")}, KHAOZ_WORLDSTORE_RESIDENCY);
+        depart.add_state(far_region, KHAOZ_TILES_REGION_GONE);
+        const auto left = document.prepare(depart, 1);
+        CHECK(ordered_members(left) == std::vector{std::pair(adjacent_region, false), loaded(near_region)});
+        test::handover_rows return_home;
+        return_home.add_loaded(input.residents.back());
+        const auto back = document.prepare(return_home, 2);
+        CHECK(ordered_members(back) == std::vector{loaded(near_region), loaded(adjacent_region)});
+        CHECK(ordered_members(first) == std::vector{loaded(near_region), loaded(far_region), loaded(adjacent_region)});
+    }
+
+    TEST_CASE("AnIndexOnlyChangeTakesTheCauseOfItsRegionRows") {
+        auto input = test::empty_world();
+        input.residents = {test::empty_region(near_region), test::empty_region(adjacent_region)};
+        test::handover_document document;
+        const auto first = document.prepare_world(input);
+        REQUIRE(document.writer().publish(*first.snapshot));
+        test::handover_rows rows;
+        rows.add_known({near_region.rx, near_region.rz, std::string("hash")}, KHAOZ_WORLDSTORE_RESIDENCY);
+        auto& markers = input.header.markers.emplace();
+        markers.emplace_back(manifest_marker{std::string("carried"), 0, 1, 0, std::nullopt});
+        rows.set_index(input.header);
+        const auto next = document.prepare(rows, 1);
+        const auto changed = diff(*first.snapshot, *next.snapshot);
+        const auto by_key = [&](tile_kind kind) {
+            return std::ranges::find(changed, tile_key(kind), &change_entry::key);
+        };
+        const auto index = by_key(manifest_kind), order = by_key(order_kind);
+        REQUIRE(index != changed.end());
+        REQUIRE(order != changed.end());
+        CHECK(index->cause == change_cause::residency);
+        CHECK(order->cause == change_cause::residency);
+        REQUIRE(document.writer().publish(*next.snapshot));
+        test::handover_rows mixed;
+        mixed.add_loaded(input.residents.front(), true, KHAOZ_WORLDSTORE_RESIDENCY);
+        mixed.add_state(adjacent_region, KHAOZ_TILES_REGION_GONE);
+        input.header.markers->clear();
+        mixed.set_index(input.header);
+        const auto edited = document.prepare(mixed, 1);
+        const auto edits = diff(*next.snapshot, *edited.snapshot);
+        for (const auto kind : {manifest_kind, order_kind}) {
+            const auto change = std::ranges::find(edits, tile_key(kind), &change_entry::key);
+            REQUIRE(change != edits.end());
+            CHECK(change->cause == change_cause::edit);
+        }
+    }
+
+    TEST_CASE("SharedBlocksKeepTheirDigestAndLosingTheLastStrayChangesReach") {
+        auto input = test::catalog_world({test::empty_region(near_region), test::empty_region(far_region)});
+        auto& near = input.residents.front();
+        near.objects.push_back(test::stored_object("oak", {64, 2, 0}));
+        test::handover_document document;
+        test::handover_rows start;
+        start.set_parts(input);
+        start.add_loaded(near);
+        start.add_loaded(input.residents.back());
+        const auto first = document.prepare(start, 2);
+        const auto digest = region_digest(*first.snapshot, near_region);
+        start.regions.front().arrived = 0;
+        start.regions.pop_back();
+        start.desc.header = nullptr;
+        const auto repeat = document.prepare(start, 2);
+        CHECK(diff(*first.snapshot, *repeat.snapshot).empty());
+        CHECK(region_digest(*repeat.snapshot, near_region) == digest);
+        test::handover_rows home;
+        near.objects.front().x = 63;
+        home.add_loaded(near, false);
+        const auto fixed = document.prepare(home, 2);
+        const auto changes = diff(*repeat.snapshot, *fixed.snapshot);
+        const auto stray = std::ranges::find(changes, tile_key(strays_kind), &change_entry::key);
+        REQUIRE(stray != changes.end());
+        CHECK(stray->kind == change_kind::removed);
+        CHECK(region_digest(*fixed.snapshot, near_region) != digest);
+    }
+}

@@ -27,15 +27,13 @@
   <ItemGroup>
     <ProjectReference Include="../KhaozEngine.Gpu/KhaozEngine.Gpu.csproj" />
     <!-- The engine logger, for the lines the interop spike writes when it records what a real device answered.
-         Declared explicitly rather than ridden transitively through KhaozEngine.Gpu, the same way Gpu.D3D11 and
-         Gpu.Vulkan declare it: a backend that logs should say so in its own project file. -->
+         Declared explicitly rather than ridden transitively through KhaozEngine.Gpu, the same way Gpu.Vulkan
+         declares it: a backend that logs should say so in its own project file. -->
     <ProjectReference Include="../KhaozEngine.Diagnostics/KhaozEngine.Diagnostics.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- NO PackageReference, deliberately, and this is decision M-P3. Phase 2 took Vortice.Direct3D11 and phase 3
-         took Silk.NET.Vulkan on the reasoning that owning the BACKEND and owning the BINDING are different
-         things. That reasoning is unchanged and it has nothing to point at here: Silk.NET ships no Metal,
-         Vortice ships no Metal, and Apple ships no managed binding of any kind. Vendoring
+    <!-- NO PackageReference, deliberately, and this is decision M-P3. Silk.NET ships no Metal and Apple ships no
+         managed binding of any kind. Vendoring
          Veldrid.MetalBindings is rejected by name (section 3.1), so the interop is hand-rolled and this package
          is the only backend in the program whose ArchitectureTests.ThirdPartyHomes row is empty. Do not add one
          for symmetry. -->

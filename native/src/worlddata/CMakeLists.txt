@@ -49,6 +49,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/json_value.cpp
     map/lattice_values.cpp
     map/map_root.cpp
+    map/map_tile_file.cpp
+    map/map_tile_read.cpp
     map/member_check.cpp
     map/member_name.cpp
     map/normal_form.cpp
@@ -191,6 +193,8 @@ target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_opt
 set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
     map/wide_rational_float.cpp
     map/map_root.cpp
+    map/map_tile_file.cpp
+    map/map_tile_read.cpp
     map/water_block.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
@@ -363,6 +367,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_json_damage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_water_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_water.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_tile.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_wide_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_wide_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_wide_evaluate.cpp"
@@ -453,6 +458,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapRoot 5 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapWater 3 --test-suite=map_water)
+    khaoz_add_doctest(worlddata.MapTiles 2 --test-suite=map_tiles)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot

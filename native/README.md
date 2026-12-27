@@ -3366,6 +3366,15 @@ The root retains the decoded blocks after computing both digests.
 
 `supportRecipe` has a reader and is the example. A block without one leaves the root without a digest.
 
+**Map tile files**
+
+The internal tile codec reads placements, NPC and player spawns, and sculpt tiles into typed
+lists in file order. Record strings occupy one UTF-8 buffer. The byte order mark selects the
+input encoding, and ill-formed byte sequences become U+FFFD, as with `File.ReadAllText`.
+The reader checks JSON syntax, duplicate members, the closed schema, DTO values, and sculpt
+delta counts in that order. It keeps binary32 values as read, including negative zero and
+subnormals.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.

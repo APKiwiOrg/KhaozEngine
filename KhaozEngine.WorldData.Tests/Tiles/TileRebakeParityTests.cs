@@ -31,7 +31,7 @@ public sealed class TileRebakeParityTests
         catalogs.Archetypes["oak"].SizeX = 4;
         foreach (int rx in (int[])[0, -1])
             foreach (var plane in document.GetOrCreateRegion(new(rx, 0)).Planes)
-                Array.Fill(plane.UnderlayOrAlloc(), (ushort)9);
+                plane.UnderlayOrAlloc().Fill((ushort)9);
         document.AddObject("oak", -3, 10, 0, rotation: 0);
         using var worldMirror = document.StartNativeMirror();
         using var read = Read(document, catalogs);

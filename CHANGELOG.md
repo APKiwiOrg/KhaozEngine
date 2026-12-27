@@ -56,14 +56,40 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   coverage on a retained lease. It reads format 1 manifests, hash-checked region bytes and ordered
   catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows
   and compare scheme 2 identities using canonical resident digests bound to their block revisions.
-  Only comparison tests use the tiles ABI, and no TileWorld read routes through it yet.
+  Comparison tests call this part of the tiles ABI, and TileWorld still loads and saves in C#.
 - The `tiles` ABI also answers what TileWorld derives from a published world: corner, bilinear and drawn heights,
   ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
   placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
   each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
+- **Breaking.** The layers of a tile region are `TileLayer<T>` instead of arrays. `TilePlaneData.Heights`, `Underlay`,
+  `Overlay`, `OverlayShape`, `OverlayRotation` and `Settings` keep their values in native memory. Compile a game again,
+  because an assembly built against the arrays does not load. Reading and writing by index, `foreach` and LINQ stay.
+  Array functions, spans, ranges and `ref` do not work on a layer. `new TileLayer<short>(values)` makes a layer from a
+  copy of an array and `ToArray()` gives an array back. A type test such as `value is short[]` still compiles and is
+  false now. Files, hashes, identities and answers are the same. The first layer of a document needs the native library.
+  See [the migration](docs/USING-KHAOZENGINE.md#migrate-tile-layers-from-arrays).
+  - No other thread may read a layer while the document's thread writes it, not even one value, because a write can move
+    the layer to other memory. Several threads may read a document that nobody writes, trims or saves.
+  - Reading one tile value takes up to 1 ns longer and the ground build of a region 2 to 5%. A bake without a
+    ground rule of its own takes about a third of the time.
+  - Movement and build snapshots share the layers with the document. A write copies only the layer that it changes.
+  - Making or moving a layer throws `OutOfMemoryException` when there is no memory, and the layer keeps its values.
+- The internal native copy of a tile document publishes only what changed. After an edit of one corner that takes 0.6 ms
+  instead of 33 ms in a world of 30 regions. Public queries still answer in C#. The `tiles` ABI adds
+  `khaoz_tiles_layer_create`, `khaoz_tiles_layer_release` and `khaoz_tiles_layer_usage`, the patch kind
+  `KHAOZ_TILES_SHARED_LIVE` that names layers by token, and `KHAOZ_TILES_RETAIN` for a region that did not change.
+- `TileEditHistory.Undo` and `Redo` keep a step that throws, so it can be tried again. A `CompositeCommand` goes on at the
+  command that threw, and a failed undo drops the redo stack. A `TileEditingDocument` counts such a failure as a change,
+  so `IsDirty` stays true until the next save.
+- A tile setter that throws no longer marks its region as changed.
 - Native code can read a tile region as prepared tables: heights, ground, walk surfaces, reach, water, objects, materials,
   archetypes and ground cover, kept until their inputs change. It can also read the rooms and roofs of the whole world
   and the room around a tile. The interface is internal, for the native renderer, and only tests use it yet.
+- Native code can write the files of a tile world: `world.json`, regions and prefabs, with the bytes that the C# save
+  writes. Only tests call it, and TileWorld still saves in C#. The `tiles` ABI adds `khaoz_tiles_write_region`,
+  `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` with their refusals.
+- World data hashes with the SHA-256 instructions of the processor where it has them. Reading and writing Base64 and
+  JSON text in native code is faster too. No output changes.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
   ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
 - `MapScopedSurfaces.Acquire` and the scene, foliage and water work built on it visit only the space footprint cells near
@@ -151,7 +177,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   and skinned motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
   material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views),
   dissolving rigid instances and their shadows, props, splat terrain and its shadow rule, tile ground with and without
-  relief, foliage batches that cast no shadow, the interior cut, skinned meshes with GPU or CPU skinning, their key and
+  relief, foliage with its shadows, the interior cut, skinned meshes with GPU or CPU skinning, their key and
   point shadows and their motion, silhouettes and target outlines of rigid and skinned meshes, water planes with
   procedural waves or the FFT ocean on the flat, focused and clipmap grids and bounded water surfaces, with
   bound optics fields, bathymetry, column light, the refracted light on rigid and skinned receivers below
@@ -207,14 +233,16 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   outline of a mesh the native renderer does not hold refuses the frame, as a draw of that mesh does.
 - Splat and tile ground materials, `Scene3D.InteriorCut` and foliage batches load natively on a native scene.
   `NativeRendererAssetKind.TextureArray`, `GroundMaterial`, `InteriorField` and `FoliageBatch` name a refused one. A
-  foliage batch goes up when the first view that submits it is prepared, and `Scene3D.LastFoliageStats` names its bytes
-  in the first recorded view that draws it. A batch the device has no room for stays out of the frame with a logged
-  error and is tried again. Plants that cast draw into the cascades and the faces of point lights. A batch published with
-  a scene resource still refuses the frame as `NativeRendererFeature.Foliage`.
-- `Scene3D.PrepareResourceUpload` makes a rigid mesh with its maps and its water domain in the native renderer alone on a
-  native scene, with the updates and the bytes of the managed renderer. A texture unloaded while a mesh still names it
-  returns its reservation with that mesh. An upload with ground or foliage of its own keeps the managed copy, and drawing
-  it refuses the frame.
+  batch of `Scene3D.CreateFoliageBatch` goes up when the first view that submits it is prepared, and
+  `Scene3D.LastFoliageStats` names its bytes in the first recorded view that draws it. If the device has no room for it,
+  it stays out of the frame with a logged error and is tried again. Plants that cast draw into the cascades and the faces
+  of point lights.
+- `Scene3D.PrepareResourceUpload` makes everything of an upload in the native renderer alone on a native scene, with the
+  updates and the bytes of the managed renderer. That is rigid meshes with their maps, ground and water domains, and
+  foliage, which `DrawPreparedFoliage` draws at its anchor. `Advance` returns the bytes of that foliage, and
+  `LastFoliageStats` does not name them again. An upload the device refuses throws from the call that asked, returns its
+  reservation and is for the host to prepare again. A texture unloaded while a mesh still names it returns its
+  reservation with that mesh. `NativeRendererFeature.ProgressiveUpload` keeps its number and no frame is refused for it.
 - A native frame asks the camera for its position and direction and the screen transition for its state once, before its
   view is captured, and draws what the scene held then, also when the camera changes the scene as it gets its render
   origin back, or a synchronous log sink when it hears of a failed upload. A camera cut requested that late applies to
@@ -282,17 +310,19 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   change for raw callers.
 - The native render ABI adds blocks for the interior cut (62) and foliage uniforms, draws and casters (70 to 72), packed
   images for foliage slots and draws (88 and 89), diagnostics for ground runs (64), the scene color before a temporal
-  resolve (65) and foliage (68 to 75, of which 69, 70 and 72 to 75 need `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`), and four
-  refusal reasons (98 to 101). The assets ABI adds
+  resolve (65) and foliage (68 to 76, of which 69, 70 and 72 to 76 need `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`), and five
+  refusal reasons (98 to 102). The assets ABI adds
   `khaoz_assets_interior_field_create`, `_read` and `_unpublish`, `khaoz_assets_texture_array_create` and `_read_level`,
   `khaoz_assets_ground_material_create` and `_unpublish`, `khaoz_assets_ground_read`, and
-  `khaoz_assets_foliage_batch_create` and `_unpublish`. The casting patches of a batch ascend and share no plant.
+  `khaoz_assets_foliage_batch_create` and `_unpublish`. The casting patches of a batch ascend and share no plant, and a
+  batch with the flag `KHAOZ_ASSETS_FOLIAGE_ANCHORED` holds its plants relative to its anchor.
   `khaoz_assets_mesh_desc` grows by the program of its mesh and a reserved word that has to be zero, a breaking size
   change for raw callers.
-- The assets ABI makes a texture, a material or a rigid mesh over many calls with `khaoz_assets_staged_begin`, `_write`,
-  `_submit`, `_ready` and `_publish`. `khaoz_assets_stream_read` reads a texture or a rigid mesh back. Reasons 57 and 58 are
-  `NativeRendererRefusal.AssetIncomplete` and `AssetSubmitted`. `NativeRendererAssetKind.Transfer`, seven values of
-  `NativeRendererAssetField` from `Kind` to `WaterDomainBytes` and `NativeRendererException.AssetStream` name what was refused.
+- The assets ABI makes a texture, a texture array, a material of either kind, a rigid mesh or a foliage batch over many
+  calls with `khaoz_assets_staged_begin`, `_write`, `_submit`, `_ready` and `_publish`. `khaoz_assets_stream_read` reads a
+  texture, a rigid mesh or the plants of a foliage batch back. Reasons 57 and 58 are
+  `NativeRendererRefusal.AssetIncomplete` and `AssetSubmitted`. `NativeRendererAssetKind.Transfer`, nine values of
+  `NativeRendererAssetField` from `Kind` to `Anchor` and `NativeRendererException.AssetStream` name what was refused.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.
@@ -360,7 +390,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 48 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 51 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

@@ -29,7 +29,7 @@ public sealed unsafe class TileBoxParityTests
     {
         var document = new TileWorldDocument { PlaneCount = 1 };
         using var mirror = document.StartNativeMirror();
-        Array.Fill(document.GetOrCreateRegion(default).Planes[0].HeightsOrAlloc(), (short)200);
+        document.GetOrCreateRegion(default).Planes[0].HeightsOrAlloc().Fill((short)200);
         document.SetCornerHeightCm(13, 10, 0, 50);
         document.GetRegion(default)!.Objects.Add(new() { Id = 9, ArchetypeId = "p", X = 10, Z = 10 });
         var catalogs = Load(['p']);
@@ -112,9 +112,9 @@ public sealed unsafe class TileBoxParityTests
         float below = MathF.BitDecrement(most);
         var document = new TileWorldDocument { PlaneCount = 1 };
         using var mirror = document.StartNativeMirror();
-        Array.Fill(document.GetOrCreateRegion(default).Planes[0].HeightsOrAlloc(), (short)100);
+        document.GetOrCreateRegion(default).Planes[0].HeightsOrAlloc().Fill((short)100);
         // The last corner is missing, so a plan that covers the whole region fails.
-        document.GetOrCreateRegion(new(1, 0)).Planes[0].Heights = new short[TileRegion.TileCount - 1];
+        document.GetOrCreateRegion(new(1, 0)).Planes[0].Heights = new(TileRegion.TileCount - 1);
         (float Min, float Max)[] spans =
         [
             (-0.5f, 0.5f), (0f, float.Epsilon), (0f, 3 * float.Epsilon), (-below, below), (-most, most), (3e38f, 3.4e38f), (-3.35e38f, 3.35e38f),

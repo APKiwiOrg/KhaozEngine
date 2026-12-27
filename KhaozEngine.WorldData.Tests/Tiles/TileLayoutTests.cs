@@ -27,8 +27,8 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_byte_view.bytes), 8), (nameof(khaoz_tiles_byte_view.count), 16),
             (nameof(khaoz_tiles_byte_view.reserved), 20));
         CheckLayout<khaoz_tiles_digest256>(32, 1, (nameof(khaoz_tiles_digest256.bytes), 0));
-        CheckVocabulary<khaoz_tiles_action>(3, "41cd208fac2c412a1dc18b5de636476c3a219d604fe9ad37b920f766724dc1f5");
-        CheckVocabulary<khaoz_tiles_patch_tag>(1, "24daddf1b78aa4a642375fe54e3e86d5831e4338dcec884f79e4a8caceb013d5");
+        CheckVocabulary<khaoz_tiles_action>(4, "a0cd649b962013ba8e2d77dbe70599ee8937dfbc8095086ab488859b1feb26b2");
+        CheckVocabulary<khaoz_tiles_patch_tag>(2, "47764cb83cf8db0a511e303002936c66e88fac53aad44d010ad40cdfad048b0f");
         CheckVocabulary<khaoz_tiles_selection>(3, "78803fdd71d7a732c8f0418fc1094cd7506f8bfebaa5cd387845a760c70e424e");
         CheckVocabulary<khaoz_tiles_membership>(4, "93b59b4f2ddd4051ac791da1c1be0e3b9d20df710d7710ef7378a9d026788061");
         CheckVocabulary<khaoz_tiles_operation>(8, "e357b9b34042e658cf2b8ef8ae2e01c27d39b28f50abc1e735954f57af8e62cf");
@@ -117,12 +117,26 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_region_counts.hash_required), 36),
             (nameof(khaoz_tiles_region_counts.canonical_valid), 40),
             (nameof(khaoz_tiles_region_counts.verified_original), 44));
+        CheckLayout<khaoz_tiles_file_info>(48, 8,
+            (nameof(khaoz_tiles_file_info.lineage), 0),
+            (nameof(khaoz_tiles_file_info.written), 8),
+            (nameof(khaoz_tiles_file_info.required), 12),
+            (nameof(khaoz_tiles_file_info.sha256), 16));
         CheckLayout<khaoz_tiles_read_context>(24, 8,
             (nameof(khaoz_tiles_read_context.byte_size), 0),
             (nameof(khaoz_tiles_read_context.abi_version), 4),
             (nameof(khaoz_tiles_read_context.expected_lineage), 8),
             (nameof(khaoz_tiles_read_context.expected_binding), 16));
-        CheckLayout<khaoz_tiles_patch_region>(40, 8,
+        CheckLayout<khaoz_tiles_shared_plane>(56, 8,
+            (nameof(khaoz_tiles_shared_plane.layers), 0),
+            (nameof(khaoz_tiles_shared_plane.coverage), 48),
+            (nameof(khaoz_tiles_shared_plane.presence), 49),
+            (nameof(khaoz_tiles_shared_plane.reserved), 50));
+        CheckLayout<khaoz_tiles_layer_counts>(24, 8,
+            (nameof(khaoz_tiles_layer_counts.buffers), 0),
+            (nameof(khaoz_tiles_layer_counts.bytes), 8),
+            (nameof(khaoz_tiles_layer_counts.holders), 16));
+        CheckLayout<khaoz_tiles_patch_region>(56, 8,
             (nameof(khaoz_tiles_patch_region.rx), 0),
             (nameof(khaoz_tiles_patch_region.rz), 4),
             (nameof(khaoz_tiles_patch_region.rows), 8),
@@ -133,7 +147,10 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_patch_region.action), 36),
             (nameof(khaoz_tiles_patch_region.source_action), 37),
             (nameof(khaoz_tiles_patch_region.cause), 38),
-            (nameof(khaoz_tiles_patch_region.reserved), 39));
+            (nameof(khaoz_tiles_patch_region.reserved), 39),
+            (nameof(khaoz_tiles_patch_region.planes), 40),
+            (nameof(khaoz_tiles_patch_region.plane_count), 48),
+            (nameof(khaoz_tiles_patch_region.reserved2), 52));
         CheckLayout<khaoz_tiles_patch_desc>(80, 8,
             (nameof(khaoz_tiles_patch_desc.byte_size), 0),
             (nameof(khaoz_tiles_patch_desc.abi_version), 4),
@@ -669,7 +686,8 @@ public sealed unsafe class TileLayoutTests
     [Fact]
     public void RefusalNumbersStayFrozen()
     {
-        CheckVocabulary<khaoz_tiles_refusal_family>(5, "85a47536303d3e2d62b89dbf885ad1a4c17f50701f93129a74da0aafce30b915");
+        CheckVocabulary<khaoz_tiles_refusal_family>(6, "d90af26548191b87edb305b410b611e52b2e03b829b1b92198cfed714a0123bb");
+        CheckVocabulary<khaoz_tiles_write_reason>(6, "3ca04d7c0bd097043e63d11d9316ff732949f20eb1ed3954c8ec72aec9c4fde7");
         CheckVocabulary<khaoz_tiles_scalar_presence>(3, "45a5d44c004723c0e3394e000917418c31a4fc3e0a06d7e0c026d9bc4ca38f2e");
         CheckVocabulary<khaoz_tiles_refusal_reason>(146, "26d2745a5bc990614e387ae2bb8328b51649837aeb4493b9deb16b5c847886fa");
         CheckVocabulary<khaoz_tiles_wire_type>(11, "8cf772ec9985be1fdc2da02ec969a857ba8c0fd1f8fc6499ed232ad2bd33f061");

@@ -86,7 +86,7 @@ TEST_SUITE("tiles_drawn") {
     TEST_CASE("DrawnHeightDoesNotInterpolateAcrossTheSplit") {
         auto input = test::empty_world();
         auto& plane = input.residents.emplace_back(level_soil()).planes.front();
-        auto& heights = plane.heights.emplace(tile_count, std::int16_t{25});
+        std::vector<std::int16_t> heights(tile_count, 25);
         // Tile (2, 2) ties, which cuts it from southwest to northeast. Tile (6, 2) is cut the other way.
         for (const std::size_t x : {2U, 6U}) {
             heights[tile_index(x, 2)] = 0;
@@ -94,6 +94,7 @@ TEST_SUITE("tiles_drawn") {
             heights[tile_index(x, 3)] = 100;
             heights[tile_index(x + 1, 3)] = x == 2 ? std::int16_t{0} : std::int16_t{-100};
         }
+        plane.heights.emplace(heights);
         test::product_document document;
         const auto world = document.publish(input);
         struct sample {
@@ -134,7 +135,7 @@ TEST_SUITE("tiles_drawn") {
         auto input = test::empty_world();
         // Tile (0, 0) has its four corners. Tile (1, 0) misses its northeast one.
         auto& plane = input.residents.emplace_back(level_soil(tile_index(2, 1))).planes.front();
-        plane.underlay.emplace(tile_count, std::uint16_t{9})[tile_index(0, 1)] = 0;
+        test::set_tile(plane.underlay, tile_index(0, 1), 0);
         test::product_document document;
         auto world = document.publish(input);
         auto context = world.context;

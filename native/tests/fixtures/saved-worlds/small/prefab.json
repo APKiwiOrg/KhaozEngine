@@ -1,0 +1,34 @@
+{
+  "name": "corner",
+  "width": 4,
+  "height": 3,
+  "planeCount": 1,
+  "planes": [
+    {}
+  ],
+  "objects": [
+    {
+      "archetypeId": "crate",
+      "x": 2,
+      "z": 1,
+      "plane": 0,
+      "rotation": 1,
+      "sizeX": 1,
+      "sizeZ": 1,
+      "tags": [
+        "loot",
+        "tier \u00222\u0022"
+      ]
+    },
+    {
+      "archetypeId": "wall",
+      "x": 1,
+      "z": 1,
+      "plane": 0,
+      "rotation": 0,
+      "sizeX": 1,
+      "sizeZ": 1
+    }
+  ],
+  "markers": []
+}

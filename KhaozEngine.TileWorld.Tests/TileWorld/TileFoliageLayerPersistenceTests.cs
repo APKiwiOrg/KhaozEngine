@@ -1,4 +1,6 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json.Nodes;
 using KhaozEngine.TileWorld;
@@ -40,6 +42,50 @@ public class TileFoliageLayerPersistenceTests
         string json = File.ReadAllText(tmp.Sub("world/world.json"));
         Assert.DoesNotContain("foliageLayers", json, StringComparison.Ordinal);
         Assert.Equal(before, TileWorldHash.OfWorld(TileWorldFile.Load(tmp.Sub("world"))));
+    }
+
+    // A published header keeps the layer object, so a rule that could change would never reach the native copy.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_rules_of_a_layer_hand_out_nothing_that_can_be_written(bool loaded)
+    {
+        TileFoliageLayer layer = loaded ? new(TileWorldFile.FoliageToDto(Layer())) : Layer();
+        // Every collection type of the framework, read-only ones included, has a way back to its array.
+        Assert.False(layer.Archetypes is ICollection);
+        Assert.False(layer.AllowedUnderlays is ICollection);
+    }
+
+    [Fact]
+    public void A_layer_keeps_its_rules_when_the_collection_it_came_from_holds_on_to_the_copy()
+    {
+        var kept = new KeepsItsCopies { new TileFoliageArchetype("tree", 1f) };
+        var layer = new TileFoliageLayer("meadow", 0, 0f, 0f, 1f, 1, 1, [1], 1, 1f, 1f, 1f, 0f, kept, Underlays());
+        Clear();
+        Assert.Equal([new TileFoliageArchetype("tree", 1f)], layer.Archetypes);
+
+        // Runs inside the constructor, behind the checks of the archetypes.
+        IEnumerable<ushort> Underlays()
+        {
+            Clear();
+            yield return 1;
+        }
+
+        void Clear()
+        {
+            foreach (TileFoliageArchetype[] copy in kept.Copies) Array.Clear(copy);
+        }
+    }
+
+    sealed class KeepsItsCopies : List<TileFoliageArchetype>, ICollection<TileFoliageArchetype>
+    {
+        public List<TileFoliageArchetype[]> Copies { get; } = [];
+
+        void ICollection<TileFoliageArchetype>.CopyTo(TileFoliageArchetype[] array, int index)
+        {
+            CopyTo(array, index);
+            Copies.Add(array);
+        }
     }
 
     [Fact]

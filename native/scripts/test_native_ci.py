@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import textwrap
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -25,6 +26,8 @@ WORKFLOW = SCRIPTS.parents[1] / ".github/workflows/product-ci.yml"
 SANITIZER_IMAGE = SCRIPTS.parent / "ci/sanitizer.Dockerfile"
 REQUIRED_TEST_GATE = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))
 CHECK_RESULTS = REQUIRED_TEST_GATE["check_results"]
+RENDER_FAULT_SUITE = "managed-gpu-render-faults"
+RENDER_FAULT_PARTS = ("1", "2", "3")
 LOADER_NAMES = [
     "KhaozEngine.Tests.Native.NativeLoaderTests." + name for name in (
         "LoaderRefusesUninstalledLibrary", "LoaderRefusesWhenHostResolutionFails", "LoaderRefusesStaleAbi",
@@ -54,6 +57,12 @@ TILEWORLD_TRIG_NAMES = (
     "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
     "KhaozEngine.Tests.TileWorld.TileObjectPlacementTests.Local_to_world_uses_the_correctly_rounded_yaw_basis",
 )
+TILEWORLD_JUDGE_NAMES = tuple(
+    f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldJudgeTests.Every_save_leaves_the_files_that_the_frozen_engine_leaves(group: "{group}")'
+    for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped"))
+TILEWORLD_WRITER_NAMES = tuple(
+    f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldWriterTests.Native_code_writes_every_file_that_a_save_writes(group: "{group}")'
+    for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped"))
 RENDER_STEEP_NAMES = (
     "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
     "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
@@ -75,6 +84,18 @@ def results(suite, names, skipped=None):
             if name == skipped:
                 ET.SubElement(case, "skipped")
     return root
+
+
+def renderer_fault_rows():
+    planner = str(WORKFLOW.parents[2] / "scripts/gpu-test-shards.py")
+    parse_filter = runpy.run_path(planner)["parse_filter"]
+    required = REQUIRED_TEST_GATE["REQUIRED"][RENDER_FAULT_SUITE]
+    rows = {}
+    for part in RENDER_FAULT_PARTS:
+        emitted = subprocess.check_output([sys.executable, "-B", planner, "fault-filter", part], text=True)
+        selected = parse_filter(emitted.strip())
+        rows[part] = sorted(row for row in required if selected(row.split("(", 1)[0]))
+    return rows
 
 
 DROPPED_COMPANION = "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase"
@@ -626,7 +647,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 925), ("vulkan-native-renderer", 926)):
+        for suite, expected_count in (("metal-native-renderer", 976), ("vulkan-native-renderer", 977)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -677,14 +698,21 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
-                f'AnAdmittedMeshIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
-                f"managedSets: {managed})"
-                for name, images, buffers, managed in (("model", 4, 4, 3), ("pool", 0, 4, 0))
+                f'AnAdmittedPayloadIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
+                f"sets: {sets}, managedSets: {managed}, managedSamplers: {samplers})"
+                for name, images, buffers, sets, managed, samplers in (
+                    ("model", 4, 4, 1, 3, 0), ("pool", 0, 4, 1, 0, 0), ("ground", 1, 4, 1, 1, 1), ("plants", 0, 2, 1, 1, 0))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
-                f"ARefusedUploadLeavesNothingAndItsRetryPublishes(kind: {kind}, fault: {fault})"
-                for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 122))
+                f'ARefusedUploadLeavesNothingAndItsRetryPublishes(input: "{name}", kind: {kind}, fault: {fault})'
+                for name, kinds in (("model", (0, 1, 2, 3)), ("ground", (0, 1, 2, 3)), ("plants", (1, 2, 3)))
+                for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 122)) if kind in kinds
+            ),
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ARefusedGroundSamplerLeavesNothingAndItsRetryPublishes(mipLodBias: 3)",
+            *(
+                f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.AMapUploadLeavesNothingWhereverItIsCancelled(input: "{name}", step: {step})'
+                for name, step in (("ground", 1511), ("plants", 487))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
@@ -692,7 +720,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 for unloaded in ("skin", "texture", "upload", "burst")
             ),
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
-            "PlantsThatCastGiveTheImagesOfTheirMeshBackWithItsReservation(images: 4)",
+            "WhatAFrameDrewGivesItsMemoryBackWithItsReservation(images: 5)",
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALargeArrayTakesTheSecondPlaceAndIsRefusedWithoutOne(side: 1024)",
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
             *(
                 "KhaozEngine.Tests.Gpu.NativeGradeFaultTests."
@@ -874,10 +903,12 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "ARefusedGroundSetKeepsTheShadowMapsOfTheOthers(held: 256, wanted: 512)",
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedFoliageFrameLeavesTheRecordedOneForTheRetry"
-                f"(motion: {motion}, held: {held}, wanted: {wanted}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})"
-                for motion, held, wanted, buffers, sets, pipelines in (
-                    ("False", 0, 2, 1, 3, 2), ("True", 0, 2, 1, 5, 2), ("False", 0, 513, 2, 3, 2),
-                    ("False", 4, 5, 1, 2, 0), ("True", 4, 5, 1, 2, 0))
+                f"(motion: {motion}, held: {held}, wanted: {wanted}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines}, "
+                f"anchored: {anchored})"
+                for motion, held, wanted, buffers, sets, pipelines, anchored in (
+                    ("False", 0, 2, 1, 3, 2, "False"), ("True", 0, 2, 1, 5, 2, "False"), ("False", 0, 513, 2, 3, 2, "False"),
+                    ("False", 4, 5, 1, 2, 0, "False"), ("True", 4, 5, 1, 2, 0, "False"), ("True", 0, 2, 1, 5, 2, "True"),
+                    ("False", 0, 513, 2, 3, 2, "True"))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
@@ -886,8 +917,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedCastingBatchIsTriedOnceInAFrame(extent: 48)",
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedCastingPlantLeavesTheMapsForTheRetry"
-                f"(lamp: {lamp}, buffers: 1, sets: {sets}, pipelines: {pipelines})"
-                for lamp, sets, pipelines in (("False", 5, 2), ("True", 0, 0))
+                f"(lamp: {lamp}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines}, anchored: {anchored})"
+                for lamp, buffers, sets, pipelines, anchored in (
+                    ("False", 1, 5, 2, "False"), ("True", 1, 0, 0, "False"), ("False", 1, 5, 2, "True"), ("True", 0, 0, 1, "True"))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"
@@ -1247,10 +1279,10 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             REQUIRED_TEST_GATE["tile_products"](header, ())
 
-    def test_portable_trig_witnesses_must_appear_in_the_registered_project_results(self):
+    def test_named_witnesses_must_appear_in_the_registered_project_results(self):
         runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
         cases_by_project = {
-            "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": TILEWORLD_TRIG_NAMES,
+            "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": TILEWORLD_TRIG_NAMES + TILEWORLD_JUDGE_NAMES + TILEWORLD_WRITER_NAMES,
             "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj": RENDER_STEEP_NAMES,
         }
 
@@ -1461,27 +1493,77 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
     def test_linux_renderer_faults_use_the_staged_render_assembly_and_wait_fixture(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         linux = self.workflow_job(workflow, "native-gpu-linux-x64")
+        faults = self.workflow_job(workflow, "native-gpu-faults-linux-x64")
         name = "- name: 'Test: native GPU renderer faults'"
-        self.assertEqual(linux.count(name), 1)
+        self.assertNotIn(name, linux)
         self.assertEqual(workflow.count(name), 1)
-        step = linux.split(name, 1)[1].split("\n      - ", 1)[0]
-        self.assertIn("if: needs.scope.outputs.native == 'true'", step)
+        self.assertIn("fail-fast: false", faults)
+        self.assertIn("name: khaoz-native-stage-linux-x64", faults)
+        self.assertIn("name: native-gpu-fixtures-linux-x64", faults)
+        self.assertIn("name: native-gpu-managed", faults)
+        self.assertIn("-target:StageNativeAssets", faults)
+        step = faults.split(name, 1)[1].split("\n      - ", 1)[0]
         self.assertIn("KE_NATIVE_RENDER_FAULT_TESTS: '1'", step)
         self.assertIn("KE_GRAPHICS_BACKEND: vulkan-native", step)
         self.assertIn("KE_VULKAN_TEST_PROVIDER: candidate", step)
         self.assertIn("KE_VULKAN_VALIDATION: sync", step)
         self.assertIn('KHAOZ_NATIVE_VULKAN_LOADER="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_wait_fixture.so"', step)
-        self.assertIn('dotnet vstest "$render/KhaozEngine.Render.Tests.dll"', step)
-        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeGradeFaultTests.", step)
-        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.", step)
-        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests.", step)
-        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.", step)
-        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.", step)
-        self.assertIn('"/TestCaseFilter:$grade|$shadow|$atmosphere|$effects|$residency"', step)
+        self.assertIn('dotnet vstest "$render/KhaozEngine.Render.Tests.dll" "/TestCaseFilter:$filter"', step)
+        self.assertIn('gpu-test-shards.py fault-filter "$FAULT_PART"', step)
         self.assertIn("'/Logger:trx;LogFileName=render-faults.trx'", step)
-        self.assertIn('"$results/render-faults.trx" --suite managed-gpu-render-faults', step)
-        self.assertIn("${{ runner.temp }}/gpu-results/render-*.trx", linux.split("name: vulkan-textured-results", 1)[1])
-        self.assertLess(linux.index("- name: 'Test: native GPU scene preflight'"), linux.index(name))
+        self.assertIn('--suite managed-gpu-render-faults --fault-part "$FAULT_PART"', step)
+        self.assertIn("name: vulkan-render-faults-${{ matrix.part }}", faults)
+
+    def test_renderer_fault_filters_cover_each_required_row_once(self):
+        rows = renderer_fault_rows()
+        self.assertEqual(Counter(REQUIRED_TEST_GATE["REQUIRED"][RENDER_FAULT_SUITE]),
+                         Counter(row for part in rows.values() for row in part))
+        for part, names in rows.items():
+            with self.subTest(part=part):
+                self.assertEqual(len(names), CHECK_RESULTS(
+                    results(RENDER_FAULT_SUITE, names), RENDER_FAULT_SUITE, fault_part=part))
+
+    def test_renderer_fault_part_rejects_missing_repeated_foreign_and_skipped_rows(self):
+        rows = renderer_fault_rows()
+        part = "1"
+        selected = rows[part]
+        foreign = rows["2"][0]
+        for label, names, skipped in (
+            ("missing row", selected[1:], None),
+            ("repeated row", [*selected, selected[0]], None),
+            ("row also run by another part", [*selected, foreign], None),
+            ("skipped row", selected, selected[0]),
+        ):
+            with self.subTest(label=label):
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(RENDER_FAULT_SUITE, names, skipped), RENDER_FAULT_SUITE, fault_part=part)
+
+    def test_ci_passed_requires_three_nonempty_successful_renderer_fault_parts(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        verdict = self.workflow_job(workflow, "ci-passed")
+        self.assertIn("pattern: vulkan-render-faults-*", verdict)
+        verify = verdict.split("      - name: Verify renderer fault parts\n", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("FAULT_JOB_RESULT: ${{ needs.native-gpu-faults-linux-x64.result }}", verify)
+        command = textwrap.dedent(verify.split("        run: |\n", 1)[1])
+        rows = renderer_fault_rows()
+        for label, job_result, missing, empty, status in (
+            ("complete", "success", None, None, 0),
+            ("missing part", "success", "2", None, 1),
+            ("cancelled matrix with complete prior artifacts", "cancelled", None, None, 1),
+            ("empty part", "success", None, "2", 1),
+        ):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:
+                for part, names in rows.items():
+                    if part == missing:
+                        continue
+                    folder = Path(directory) / "render-faults" / f"vulkan-render-faults-{part}"
+                    folder.mkdir(parents=True)
+                    trx = results(RENDER_FAULT_SUITE, [] if part == empty else names)
+                    ET.ElementTree(trx).write(folder / "render-faults.trx")
+                env = {**os.environ, "RUNNER_TEMP": directory, "FAULT_JOB_RESULT": job_result}
+                run = subprocess.run(["bash", "-e", "-c", command], cwd=WORKFLOW.parents[2],
+                                     env=env, capture_output=True, text=True)
+                self.assertEqual(status, run.returncode, run.stderr)
 
     def test_metal_renderer_programs_run_in_the_metal_gpu_job_on_native_runs(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
@@ -1790,7 +1872,7 @@ class NativeHandoffTests(unittest.TestCase):
 
     def test_native_gpu_workflow_restores_the_manifest_keyed_cache_before_install(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        for job in ("native-gpu-linux-x64", "native-gpu-sanitized-linux-x64"):
+        for job in ("native-gpu-linux-x64", "native-gpu-faults-linux-x64", "native-gpu-sanitized-linux-x64"):
             with self.subTest(job):
                 gpu = re.split(r"\n  [a-z0-9-]+:\n", workflow.split(f"\n  {job}:\n", 1)[1], maxsplit=1)[0]
                 before, install, after = gpu.partition("      - name: Install pinned driver and validation layer")
@@ -1800,9 +1882,11 @@ class NativeHandoffTests(unittest.TestCase):
                 self.assertIn("run: sh native/scripts/ci-install-lavapipe.sh", after)
 
     def test_sync_validation_on_ubuntu_24_loads_the_pinned_layer(self):
-        product = WORKFLOW.read_text(encoding="utf-8").split("\n  native-gpu-linux-x64:\n", 1)[1]
-        product = re.split(r"\n  [a-z0-9-]+:\n", product, maxsplit=1)[0]
-        for name, job in (("product", product), ("sync", WORKFLOW.with_name("gpu-vulkan-sync.yml").read_text(encoding="utf-8"))):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        jobs = [(name, re.split(r"\n  [a-z0-9-]+:\n", workflow.split(f"\n  {name}:\n", 1)[1], maxsplit=1)[0])
+                for name in ("native-gpu-linux-x64", "native-gpu-faults-linux-x64")]
+        jobs.append(("sync", WORKFLOW.with_name("gpu-vulkan-sync.yml").read_text(encoding="utf-8")))
+        for name, job in jobs:
             self.assertIn("ci_sync_validation_layer.py install", job)
             steps = [step for step in job.split("\n      - ") if "KE_VULKAN_VALIDATION: sync" in step]
             self.assertTrue(steps)

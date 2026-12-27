@@ -58,7 +58,7 @@ public sealed unsafe class TileGroundRayParityTests
                 plane.SettingsOrAlloc()[i] = (byte)(i % 13 == 0 ? TileSettings.NoDraw : TileSettings.Blocked);
             }
         }
-        Array.Fill(document.GetRegion(default)!.Planes[1].UnderlayOrAlloc(), (ushort)4);
+        document.GetRegion(default)!.Planes[1].UnderlayOrAlloc().Fill((ushort)4);
 
         const int rays = 8192, eighth = 8;
         using var read = Read(document, null);

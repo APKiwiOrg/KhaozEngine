@@ -20,6 +20,7 @@ using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Terrain;
+using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Tests.MapDoc.Scene;
 using Xunit;
 
@@ -54,6 +55,7 @@ public sealed class NativeMapGoldenScene : IDisposable
             GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         _framebuffer = device.Factory.CreateFramebuffer(null, _target); _commands = device.Factory.CreateCommandList();
         _scene = new(device, _framebuffer.Outputs, Shadows());
+        SkinnedFixturePreview.Follow(_scene);
         // Keep the native map goldens on the display-grid history.
         _scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
     }
@@ -102,7 +104,7 @@ public sealed class NativeMapGoldenScene : IDisposable
         Assert.Equal(uploads, residency.Lifetime.UploadBytes); Assert.Equal(created, residency.Lifetime.Created);
         Assert.Equal(0, Scene.LastFoliageStats.InstanceUploadBytes);
         RendererSelection.RequireManagedForGoldenBake(Scene.LastFrameRenderer);
-        byte[] rgba = GpuReadback.ToRgba(_gpu.GpuDevice, _target!, Width, Height);
+        byte[] rgba = Readback();
         var inventory = SnapshotInventory(residency, frame);
         int actualLights = Scene.PointLightClusters.SubmittedLightCount;
         Assert.Equal(Scene.LightCount, actualLights);
@@ -124,6 +126,9 @@ public sealed class NativeMapGoldenScene : IDisposable
         };
         return new(rgba, Width, Height, _gpu.GpuDevice.Backend);
     }
+
+    byte[] Readback() => SkinnedFixturePreview.Observe(_gpu!.GpuDevice, Scene, Width, Height,
+        () => GpuReadback.ToRgba(_gpu.GpuDevice, _target!, Width, Height));
 
     // Native takes the size of a frame with its preparation.
     void Prepare()
@@ -197,6 +202,7 @@ public sealed class NativeMapGoldenScene : IDisposable
         Assert.True(residency.TryGetHandle(resource.Reference, out var handle));
         var product = Scene.ResourceOf(new(handle.Value)).PreparedFoliage;
         Render3DCapture? first = null, firstBare = null; int[]? firstLods = null;
+        var backdrop = new FixtureBackdrop(_gpu!.GpuDevice, Scene);
         foreach (float x in new[] { 0f, 5f })
         {
             var frame = setup.Frame with { Focus = new(WorldFrame.Origin, new(x, 0, 6)) };
@@ -222,13 +228,14 @@ public sealed class NativeMapGoldenScene : IDisposable
                 var filter = new NativeMapGoldenSubmission(sink, "foliage", omitFoliage, false);
                 for (int i = 0; i <= Warmup; i++)
                 {
-                    Scene.Begin(); sink.BeginFrame(); view.Update(frame); filter.Reset(); residency.Record(frame, filter); Prepare();
+                    Scene.Begin(); backdrop.Draw(setup.Framing.Target.Local, setup.Framing.Camera.Forward);
+                    sink.BeginFrame(); view.Update(frame); filter.Reset(); residency.Record(frame, filter); Prepare();
                     using (GpuRecording.Open(_gpu!.GpuDevice, _commands!, "NativeMapGoldenScene.Focus"))
                         Scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
                     _gpu.GpuDevice.Submit(_commands!);
                 }
                 _gpu!.GpuDevice.WaitForIdle();
-                return new(GpuReadback.ToRgba(_gpu.GpuDevice, _target!, Width, Height), Width, Height, _gpu.GpuDevice.Backend);
+                return new(Readback(), Width, Height, _gpu.GpuDevice.Backend);
             }
         }
     }

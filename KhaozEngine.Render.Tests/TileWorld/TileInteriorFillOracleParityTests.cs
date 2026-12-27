@@ -41,7 +41,7 @@ public sealed class TileInteriorFillOracleParityTests
         live.Rebuild(document, seed, (document.GetSettings(x, z, plane) & TileSettings.Indoors) != 0);
 
         var frozen = Rebuild([.. document.Regions.Values.Select(region =>
-            new Rooms(region.Coord.Rx, region.Coord.Rz, [.. region.Planes.Select(layers => layers.Settings)]))], document.PlaneCount, x, z, plane);
+            new Rooms(region.Coord.Rx, region.Coord.Rz, [.. region.Planes.Select(layers => layers.Settings?.ToArray())]))], document.PlaneCount, x, z, plane);
         Assert.Equal(Stop.None, frozen.Stopped);
         Assert.Equal(live.Count, frozen.Tiles.Length);
         Assert.All(frozen.Tiles, tile => Assert.True(live.Contains(tile.X, tile.Z)));

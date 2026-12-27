@@ -35,6 +35,9 @@ internal abstract class SceneUploadStage : IDisposable
 {
     internal abstract SceneUploadTarget Create(SceneUploadStream stream, int bytes);
     internal abstract void CreateGroundAlbedo(int width, int height, int layers);
+
+    /// <summary>Names the plants before their streams are created.</summary>
+    internal virtual void OpenFoliage(ScenePreparedFoliage prepared) { }
     internal abstract SceneUploadTarget GroundLevel(int width, uint level, uint layer);
 
     /// <summary>The GPU objects this upload holds, without its shared textures and its completion.</summary>

@@ -1080,8 +1080,8 @@ shipping binary, native test binaries from the qualified Linux build and managed
 tests from the product build. The tests run with the Khronos validation layer armed and check
 for zero validation errors. The pump's lines would otherwise be discarded, so an armed candidate test
 process prints warnings and errors to the console and a failed zero-error check lists the latest ones.
-The screen effects fault tests list them the same way, and the job uploads every render TRX, so a
-hosted failure keeps its messages. The timeout fixture holds work behind a real timeline semaphore
+The screen effects fault tests list them the same way. The render jobs upload their TRX files to
+keep the failure messages. The timeout fixture holds work behind a real timeline semaphore
 so the first wait is inconclusive regardless of driver speed.
 
 The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion
@@ -1095,7 +1095,13 @@ in `Gpu/`, and Render.Tests is the only selected native test or project. The gat
 the current managed scene and trace tests. `Test: native-gpu-linux-x64` keeps both TRX results in
 `vulkan-textured-results`.
 
-When the run also builds native code, `Test: native-gpu-sanitized-linux-x64` runs beside it. It builds its
+When the run also builds native code, `Test: native-gpu-faults-linux-x64` runs the renderer fault
+suite beside it in three parallel parts. Each part uses the staged library and the wait fixture
+under lavapipe with sync validation. Each validates its exact required rows and uploads
+`vulkan-render-faults-<part>`. `CI passed` requires a successful matrix and checks the TRX from all
+three parts. Candidate runs that reuse a native stage skip this matrix.
+
+`Test: native-gpu-sanitized-linux-x64` also runs when native code is built. It builds its
 own ASan and UBSan library, repeats the C++ backend test against it and keeps its results in
 `vulkan-sanitized-results`. With strict validation the same library then draws real `Scene3D` packets
 through both renderers: the paired parity controls, the six combined rows that resolve with ambient
@@ -1588,18 +1594,20 @@ and depth writes off, and reads the resolved scene depth. `water.clipmap` does t
 vertex. Both read the scene depth or a bilinear optics field. `water.triangle` and `water.clipmap-triangle`
 have the same vertices and read a triangle field. Each program is created for the first frame that draws a
 plane through it. Planes draw in queue order, and the slot is a dynamic uniform, so planes share one set for
-each program and optics field. A field's set leaves with the first record in which no queued plane names the
-field, and all sets are replaced when a row they share changes. The sets take the frame, cascade and atmosphere
-rows of the rigid set once every pass has published them. They bind the bathymetry when the view has one, the ocean
-map when it has ocean water, and black one-texel textures for the parts that are off.
+each program and optics field. A field's set leaves with the release of the field, or before that with the first
+record in which no queued plane names it, and all sets are replaced when a row they share changes. The sets take the
+frame, cascade and atmosphere rows of the rigid set once every pass has published them. They bind the bathymetry when
+the view has one, the ocean map when it has ocean water, and black one-texel textures for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
 `recorded_draw_count` by one per plane the view reaches. Both rise by one per bounded surface.
 
 Bounded surfaces draw after every plane, in queue order, through `water.bounded`. It reads the position of the 64-byte
 model vertex and discards what lies outside the triangles of the domain. Nothing culls them. Set 1 names the buffer of
-the transforms and the domain, once per mesh, and the slot of the surface is its dynamic offset. That set leaves with
-the first record in which no surface names the mesh. A surface whose key has no live mesh or whose mesh has no domain is
-not drawn, and the ones behind it keep their slots.
+the transforms and the domain, once per mesh, and the slot of the surface is its dynamic offset. A frame looks the set up
+once for each mesh, because that search passes every set of the renderer, however many surfaces show the mesh. The set
+leaves with the release of the mesh, or before that with the first record in which no surface names it. So a pool that
+was drawn gives its domain back with its reservation, also when no view follows. A surface whose key has no live mesh or
+whose mesh has no domain is not drawn, and the ones behind it keep their slots.
 
 A look that lights the column composites the bed itself, so it reads scene color while it draws into it.
 Directly before the water pass, a frame with such a plane or bounded surface copies the scene color, whether or not
@@ -1768,11 +1776,11 @@ holds the 288 bytes of one submission: its fades, wind and interactors, the pixe
 Render3D finishes all of it, because that state rolls with the submissions and views that Render3D counts. Caster rows
 (kind 72) look like draw rows and name the patches that cast, in view or not. Prepare refuses a uniform row that is missing
 with `FOLIAGE_SLOT`, a patch past the table of its batch with `FOLIAGE_PATCH`, a count of zero or past its patch with
-`FOLIAGE_COUNT`, and a caster row whose patch casts nothing with `FOLIAGE_CASTER`, and names the row. It skips a row whose
-batch is gone, which can happen after the submission.
+`FOLIAGE_COUNT`, a caster row whose patch casts nothing with `FOLIAGE_CASTER`, and a row whose anchored flag says otherwise
+than its batch with `FOLIAGE_ANCHOR`, and names the row. It skips a row whose batch is gone, which can happen after the
+submission.
 
-Foliage (36) is refused while the packet holds a row with the anchored flag of a prepared batch, because that has no
-producer yet. Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
+Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
 under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
 offsets in 256.
 
@@ -1785,9 +1793,17 @@ material out, and any other takes `foliage.lit`. Both have a form that writes mo
 set 2, and forms for the ambient target. `foliage.lit` declares the interior field and never cuts by it, so plants stand
 inside a cut in both renderers.
 
-Recorded diagnostic 68 counts the patches, plants, triangles and uploaded bytes. A batch goes up while the first view that
-submits it is prepared, and the first record with a row of it in view or casting names its bytes, because the managed
-renderer uploads it there. A refused record leaves them to the next one. Diagnostics 69 and 70 hold the uploaded slots and
+The plants of a batch with an anchor are relative to it and draw with `foliage.prepared-opaque` and
+`foliage.prepared-lit`, which take the block of the anchor behind the sets of the plain ones. Batches of both kinds can
+follow each other in any order. The block holds the anchor from the render origin, subtracted in double and rounded once,
+and then the anchor itself. A record writes it once for each batch it draws or casts, before the first pass that reads it.
+Every record writes its own, a later view of the same frame included, because a uniform buffer has a segment for each
+submission in flight and a second one would read an old one. Diagnostic 76 holds the blocks a record wrote.
+
+Recorded diagnostic 68 counts the patches, plants, triangles and uploaded bytes. A batch placed in the scene goes up while
+the first view that submits it is prepared, and the first record with a row of it in view or casting names its bytes,
+because the managed renderer uploads it there. A refused record leaves them to the next one. A staged batch counts none
+there, because its host counted the bytes of every write. Diagnostics 69 and 70 hold the uploaded slots and
 one row a draw.
 
 The casting patches draw into the cascades after the rigid casters of all cascades and before the skins the vertex shader
@@ -1796,6 +1812,8 @@ The near plane does not count, because a caster in front of it is clamped onto i
 `foliage.cascade-cutout` culls nothing and takes the albedo of a mesh that cuts out its shadow. Both read the submission,
 so a blade casts with the wind, lean and thinning it is drawn with, and a slot per cascade with 144 bytes: the light, the
 camera and the render origin. The camera is in there because it decides how small a blade has to be for its wind to stop.
+Anchored plants cast with `foliage.prepared-cascade` and its cutout form, with the anchor at set 3. The solid form has no
+binding at set 2, and the pass empties that slot for it.
 
 Wind changes plants without a trace in the caster signature. The atlas is therefore drawn again in every view with a
 casting patch, and once more in the view after the last one left. As with skins, only a successful record moves that state.
@@ -1811,12 +1829,14 @@ They never count as movers, so a transient row holds none.
 The plants of a batch take 128 bytes each in one buffer of their own, relative to the render origin. It is made and
 written in the first record that draws a point row while the batch casts, and dropped with the batch. It is written again
 when the origin moved, when a mesh came after its batch and its plants take their room, and after a record that wrote it
-was refused. A plant whose mesh is not there yet takes no room. Refusing the buffer, like any other resource of the casting
+was refused. A plant whose mesh is not there yet takes no room. Anchored plants need none of this. `foliage.prepared-point` draws them
+from the buffer of their batch, with the anchor at set 1, so their runs count plants of the batch. Their still rows are
+keyed by the transform from the anchor and the anchor, never by the sum, and a render origin that moves changes neither. Refusing the buffer, like any other resource of the casting
 plants, refuses the record as the managed renderer does, and the maps and what is known about them stay. The index that finds the casters near a light holds plants and rigid casters. It buckets them by the 8 metre column
 they stand in, in one pass over all of them, and a light only looks into the columns it reaches.
 
 Recorded diagnostic 71 counts what cast. 72 and 73 hold the cascade slots and one row a draw, 74 the plants written for
-the lamps and 75 the runs they drew.
+the lamps and 75 the runs they drew. A batch with an anchor adds nothing to 74.
 
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
@@ -1855,7 +1875,7 @@ use identity clip correction, with Vulkan's negative-height viewport matching Me
 creating thread. A null destination and zero capacity query the size. A known kind with no payload
 in that record has size zero. The kinds that copy an upload have none unless the description of the renderer asks for
 them with `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`. These are the shadow uploads (2, 3, 8, 9 and 10), the clipmap grids
-(22 and 23), the skin slots (25 and 26), the last poses (28 and 29) and the foliage (69, 70 and 72 to 75). Render3D asks
+(22 and 23), the skin slots (25 and 26), the last poses (28 and 29) and the foliage (69, 70 and 72 to 76). Render3D asks
 for its paired tests only, so a frame of a game copies none of them. The other values have a fixed size, and a record
 allocates nothing for them.
 Before any successful record the call reports `FRAME_NOT_RECORDED`.
@@ -2018,30 +2038,39 @@ range of plants, their bounds, the range of their roots, the heights their motio
 call hands over the whole batch, and nothing in it says who packed the bytes. Native keeps the order and refuses a range
 past the plants, an empty patch, a value that is not finite, and casting patches that share a plant or do not ascend.
 The key is a number the scene gives its batches in turn.
-Render3D creates the batch while it prepares the first view that submits it, and lets its own copy go then. The GPU
+A batch can stand at an anchor of three whole coordinates in metres. A flag says so, its plants are then relative to the
+anchor, and a batch without the flag that states one is refused. The block of 256 bytes that tells the anchor to the
+shaders and the set that binds it leave with the batch.
+Render3D creates a placed batch while it prepares the first view that submits it, and lets its own copy go then. The GPU
 buffer and the rest transforms of the casting plants are the only copies from there. The spheres of the casting plants and
-their rows for the lamps come from those transforms in a later record, once their meshes are there. A batch
+their rows for the lamps come from those transforms in a later record, once their meshes are there. A placed batch
 the device has no room for keeps the copy of Render3D, stays out of the frame with a logged error and is tried again by
 the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A record
 finds only meshes, skins and foliage batches that stood when its frame was prepared, so a key that moved to another one
-in between draws nothing. A staged mesh stands from its publication, however long ago it was begun.
+in between draws nothing. What was staged stands from its publication, however long ago it was begun, and draws as what a
+create call made, so features 36 (foliage) and 47 (progressive upload) refuse no frame.
 
 A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
 beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header
 and the triangle count, and Render3D checks the points. A second domain is refused with `DUPLICATE_KEY`, and a domain
 the device refuses leaves the mesh as it was.
 
-A texture, a material that glows and a rigid mesh can also be made over many frames. `khaoz_assets_staged_begin` takes the
+A texture, a texture array, a material that glows, a ground material, a rigid mesh of any program and a foliage batch can
+also be made over many frames. `khaoz_assets_staged_begin` takes the
 descriptor of the create call with null streams and makes every buffer and image at once, so a device without room refuses
 there. `khaoz_assets_staged_write` writes the next bytes of one stream, front to back, and refuses a range that starts
 anywhere else. The host keeps the budgets and picks the size of each range. A texture without smaller levels is an ordinary
 one after its last texel. The levels of the others come from a transfer: `khaoz_assets_staged_submit` generates them for a
 list of written textures and signals a fence, and `khaoz_assets_staged_ready` polls it without waiting.
-`khaoz_assets_staged_publish` gives a mesh its key and its material, and a material its textures. A stream that is not finished is
+A texture array takes its layers in turn, each with every level from the base down, and is an ordinary one after its last texel.
+`khaoz_assets_staged_publish` gives a mesh its key and its material, a material its textures, a ground material its key
+and its arrays, and a foliage batch its key. What is refused there keeps its written bytes for the next try. A foliage batch
+hands over its patches at the start, takes its plants as they come, each held to finite values, and counts no instance
+upload in a frame, because the host already counted the bytes of each update. A stream that is not finished is
 refused with `INCOMPLETE`, which names the stream and both byte counts. The bounds of a mesh come from its written
 vertices, bit for bit as in the create call. Until then no frame, material or mesh can name the asset. A cancel is an
 ordinary release, which the host defers past the submissions that wrote it. `khaoz_assets_stream_read` copies a stream of a
-rigid mesh or the levels of a texture back, whichever way it was made.
+rigid mesh, the plants of a published foliage batch or the levels of a texture back, whichever way it was made.
 
 A texture array holds RGBA8 layers of one size with a level count of its own. The caller supplies every level of
 every layer, layer by layer from the base level down, or the base level of each alone, and then a setup list generates the
@@ -2443,8 +2472,9 @@ exception types and rethrows any other. The native replay uses
 [tiles_outcome_rows.hpp](tests/tiles_outcome_rows.hpp).
 
 The [digest list](tests/fixtures/tiles/tiles.sha256) covers each result frame, each family's frames
-and the whole ordered sequence, excluding file headers. World data uses the scalar HACL* SHA-256
-implementation. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
+and the whole ordered sequence, excluding file headers. World data uses ARMv8 SHA-2 on macOS arm64 and
+supported Linux arm64 processors, and the x86 SHA extensions on supported Windows and Linux x64 processors.
+The scalar HACL* implementation handles other processors. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
 identify the source. The [worlddata notices](notices/worlddata.json) include the attribution and
 both licence files.
 
@@ -3250,21 +3280,29 @@ tile read beside its native counterpart, on a generated world or on the world fo
 with `DOTNET_TieredCompilation=0`. Its rows go to the test output, or to the folder that `M5_WORKLOAD_OUT` names, which
 must not hold a finished run. There they get the name `tile-reads.tsv` only after every answer of both sides has matched,
 so a failed run leaves `tile-reads.tsv.partial`. The columns are the case, the side, the part, the calls, the total
-microseconds, the nanoseconds per call, the managed bytes that the calling thread allocated, and the microseconds of an
-equal measurement just before, which also compiled the code. The two times show how far a row can be trusted. The part is
-`open` for opening a read, `kernel` for the native call and its public answer on a read that is already open, and `whole`
-for the public operation, which on the native side also opens the read. A native `whole` finds a current copy of the
-world, with two exceptions. The rebake opens the first read after an edit, so it copies the world again. The clearance
-check starts without a copy, makes one and ends it. Any other operation that finds no copy also pays the `open` row for
-the first of a document. A case that managed code cannot call says `not there`.
+microseconds and the nanoseconds per call of the fastest of seven equal measurements, the managed bytes that the calling
+thread allocated in it, and the microseconds of the measurement before the seven, which also compiled the code. A busy
+machine slows whole runs, so compare two builds in turn and over several runs. The part is `open` for opening a read,
+`kernel` for the native call and its public answer on a read that is already open, and `whole` for the public operation,
+which on the native side also opens the read. With thousands of questions such a native `whole` row asks each eighth of
+them. It finds a current copy of the world, with two exceptions. The rebake opens the first read after an edit, so it
+publishes the edited region. The clearance check starts without a copy, makes one and ends it. Any other operation that
+finds no copy also pays the `open` row for the first of a document. A case that managed code cannot call says `not there`.
+
+The rows after the clearance check come from [TileEditWorkload](../KhaozEngine.WorldData.Tests/Tiles/TileEditWorkload.cs) and
+have no counterpart to compare with. They are what a change costs: a value of a layer by index and through `foreach`, the
+first write to a layer that the last publication shares and the writes after it, one step of an editor stroke with its
+rebakes, without and with a publication, the interiors of the world, a region from its file, and the opens after a region
+came or went and beside the largest foliage raster. A world without a room gets its lowest storeys made indoors for the
+interiors.
 
 The folder also gets the measured world, so that a native program can load the same one. A world without a clearance rule
 is measured with a made-up one, and the exported header holds it. `header.rows`, `catalog.rows` and one `region-NNN.rows`
-for each region hold the bytes that `TilePatchWriter` sends as the header, the catalog and the rows of a full patch. The
-canonical region text is left out, because only identity reads need it. The index `world.tsv` has one tab-separated
-record per line: `tile_size`, `plane_height` and `planes` with their value, `header` and `catalog` with file and byte
-count, and one `region` per resident, in the order of the patch, with file, byte count, x and z. The folder is as private
-as its world.
+for each region hold the header, the catalog and the rows of a full `KHAOZ_TILES_TRUSTED_LIVE` patch. The rows have the
+layers in them, which `TilePatchWriter` names by token instead. The canonical region text is left out, because only
+identity reads need it. The index `world.tsv` has one tab-separated record per line: `tile_size`, `plane_height` and
+`planes` with their value, `header` and `catalog` with file and byte count, and one `region` per resident, in the order of
+the patch, with file, byte count, x and z. The folder is as private as its world.
 
 The program `khaoz_native_tiles_channel_costs` from [measure_tiles_channels.cpp](tests/measure_tiles_channels.cpp) loads
 that folder and builds every channel of one region on plane 0, the world description, the interiors of the world and an
@@ -3426,9 +3464,58 @@ lease. A null hash reports the region before hashing. Catalog identity needs the
 exact completed selection and an empty hash span. Combined identity checks both
 requirements. The scheme spells nonfinite numbers independently of the JSON writer.
 
+`khaoz_tiles_write_region`, `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` make the
+files of a tile world and of a prefab. Region writes also return the SHA-256 of the bytes.
+Manifest and prefab writes leave that field zero. They open no file, and only tests call them.
+A game saves with the managed `TileWorldFile` and `TilePrefabFile`, whose files these are to the byte.
+A change to one side needs the same change to the other. Ask with capacity zero for the size, then
+again on the same lease.
+
+A region and a manifest come from a leased version. A manifest needs two more things that no
+version holds, as rows with the field numbers of the manifest rows: the hashes of regions
+(count 9, fields 12 to 15) and the markers of the manifest that the save replaces (count 10,
+fields 16 to 22).
+
+- A region that is not loaded needs a hash. A loaded one can have one, because a save that leaves
+  its file alone keeps the hash of the last manifest. The writer checks every resident region in
+  publication order, including regions with a supplied hash. Without a row it gets the hash of the
+  file that `khaoz_tiles_write_region` makes. Manifest region rows go by Z and then X. The hash text
+  goes into the file as it is, and a null one is left out. A row of an unknown region or a second one
+  of the same region is an invalid argument.
+- A carried marker counts only when its region is known and not loaded, and a marker of a loaded
+  region takes its name. Among loaded regions the last one by Z and then X wins, and names go by
+  their UTF-16 units. A null carried marker or a missing name on a carried marker that counts
+  gives `KHAOZ_TILES_WRITE_SLOT_EMPTY` with the field of that row.
+
+A prefab has no version, so all of it comes as rows, whose layers are little-endian elements.
+Every list and every entry of one can be null, and a null entry has no rows after its presence.
+
+| Fields | Rows |
+|---|---|
+| 180 to 183 | Name, width, height, plane count |
+| 184, 185, 186 | Whether the planes are there, their count, then for each whether it is |
+| 187 to 192 | The layers of a plane: relative heights, underlay, overlay, its shape, its rotation, settings |
+| 193, 194, 195 | The same for the objects |
+| 196 to 204 | Archetype id, x, z, plane, rotation, size x, size z, tag count, tag |
+| 205, 206, 207 | The same for the markers |
+| 208 to 213 | Name, x, z, plane, tag count, tag |
+
+What a managed save refuses is refused before any byte. `KHAOZ_TILES_FAMILY_WRITE` has the reasons
+for what no file can hold, such as a number that is not finite, whose field names the place. What
+the next load would refuse, such as an object outside its region, has the reason and the
+identifiers of that load. A refused write leaves the sizes zero.
+
+[SavedWorldWriterTests](../KhaozEngine.TileWorld.Tests/TileWorld/Saves/SavedWorldWriterTests.cs)
+publishes the document after every save of the judge's scripts, writes each region, the manifest
+and each prefab, and compares them with the files of the save. Its diagnostic does the same with
+every world below the folders in `M5_WORLD`. [test_tiles_write.cpp](tests/test_tiles_write.cpp)
+holds the rules one by one on every platform. `tests/fixtures/saved-worlds` is a copy of the small
+world of those tests, because native builds do not see the managed fixtures. A managed test keeps
+both equal.
+
 Every tiles export checks each output against the other outputs and all input storage
 before writing. This includes descriptors, read contexts, arrays and nested spans such as
-file names, source bytes, patch rows, canonical bytes, map flags and hash text. Destination buffers
+file names, source bytes, patch rows, plane tables, canonical bytes, map flags and hash text. Destination buffers
 must also be disjoint from one another. An overlap returns `KHAOZ_ERROR_INVALID_ARGUMENT`
 and leaves the shared storage untouched. Disjoint valid output records are still cleared,
 including counts, digests and refusals.
@@ -4216,7 +4303,7 @@ load. The native writer takes the new publication's lineage from the registered 
 Replaying a patch with both fields zero after a live publication returns
 `KHAOZ_TILES_STALE_BASE`. A current nonzero base with missing lineage, or a foreign
 lineage, returns `KHAOZ_TILES_WRONG_LINEAGE`.
-Region ordinals count resident upserts in enumeration order.
+Region ordinals count upserted and retained residents in enumeration order.
 The live header lists hashes only for unloaded regions and carries a copy of the
 streaming source's marker index. Reloading a region requires a resident upsert
 and an explicit removal of its source hash in the same patch. A source-only deletion
@@ -4253,7 +4340,8 @@ without a row is published as an edit. A staged row or listed hash the batch lea
 or a resident row whose projection keeps instead of upserting, gets the same refusal and
 coordinate, and the generation stays where it was. An acknowledged entry that keeps both
 actions, or any action that clears a resident the image still holds, is an invalid entry and
-fails with an argument error instead.
+fails with an argument error instead. A resident that the batch names without an entry goes as
+retained when [nothing in it changed](../KhaozEngine.TileWorld/README.md#what-a-publication-sends).
 The journal and the adopted image share one immutable comparison index.
 [Managed comparison reads](../KhaozEngine.TileWorld/README.md#managed-comparison-reads)
 retain the committed version through lease capture and repair.
@@ -4267,6 +4355,43 @@ new batch.
 The native writer stages the complete patch before creating drafts and publishes data,
 canonical overrides and read coverage in one worldstore version. Complete canonical
 content is bound to its resident block revision. A partial replacement drops that override.
+
+A layer can be in native memory before a patch names it. `khaoz_tiles_layer_create` makes a buffer of elements with one
+or two bytes, zeroed or with a copy of the given values, and returns its token and the address of its values. Every
+length is allowed whose bytes fit 32 bits, and a layer without elements has an address as well. The caller may write
+through the address until the first patch that names the token. After that nobody may write it, not even while the token
+lives. Every version that shares the buffer would show the write, and the next patch with that token would count as
+unchanged. A changed layer needs a new buffer. The address is good for as long as the token lives, and a token that nobody
+released lives through the exit handlers of the process. A thread that still reads then reads the values.
+Every layer of a managed tile document is such a buffer, see the [TileWorld README](../KhaozEngine.TileWorld/README.md#layers).
+
+`khaoz_tiles_layer_release` lets a token go, once and on any thread, a finalizer included. It waits for no patch. The
+buffer stays with the versions that share it and goes with its last holder. A token that is zero, was released or was
+never handed out is `KHAOZ_ERROR_STALE_HANDLE`, and a token of another kind is `KHAOZ_ERROR_WRONG_KIND`.
+`khaoz_tiles_layer_usage` counts the living buffers of the process, their bytes and their holders. A token is one holder,
+and so is each layer of a stored region. Versions that share the whole region count once.
+
+The tag of a patch says how the layers of its regions travel. In a `KHAOZ_TILES_TRUSTED_LIVE` patch the rows of a region
+hold them as bytes. In a `KHAOZ_TILES_SHARED_LIVE` patch every upserted region has a table with one record for each plane
+instead: six tokens in the bit order of the coverage, the coverage, the presence and reserved zeros. The rows leave the
+fields 6 to 11 out and count their fields without them. Their plane count and the coverage of each plane match the table.
+A present layer lies inside the coverage and names a living token with its element size. Every other token is zero. A
+layer can have any length, as in rows. With its layers written out, a region has to fit the 32 bits that count rows. No
+other row of a patch has a table. The managed writer of a live document always sends the second kind.
+
+A patch takes its own share of each buffer while it reads the records, before it stages anything. A release beside a
+running patch is safe, but one that comes before that moment makes the patch `KHAOZ_ERROR_STALE_HANDLE`. So keep every
+token that a patch names until the call returns. An invalid record makes the patch `KHAOZ_ERROR_INVALID_ARGUMENT`, even
+beside a stale token. Only a patch that is otherwise valid is stale. Another family, lineage or base is refused before the
+records are read, and a contradiction with the base after them.
+
+`KHAOZ_TILES_RETAIN` says that a region is resident in the base and has not changed. Only a patch of all residents on a
+nonzero base can say it, in either kind of patch. The row has its ordinal and a cause that counts for nothing. It has no
+rows, no canonical bytes, no table and no source action. The base has to cover the whole region. A scoped patch covers
+only the regions it names, so no other region can be retained on top of it. A region that the base does not cover returns
+`KHAOZ_TILES_INCOMPLETE_SCOPE` with the coordinate. A retained region counts as a resident in the order, against a header
+that lists it as unloaded and against a source hash that nobody removed. Its body, its canonical digest and their
+generations stay, and its coverage is what a full copy of the same content would get.
 
 `khaoz_tiles_check_admission` checks a single lease against the document's read lineage
 and the operation's dependencies. A scoped refresh withdraws global access even if
@@ -4300,6 +4425,17 @@ Acquiring a lease and swapping the current version share a mutex. Building a ver
 and releasing retired blocks take place outside that mutex. The internal
 `khaoz/worlddata/read.hpp` interface exposes the leased snapshot, changes and product
 stamps to native consumers.
+
+A tile region keeps each layer of a plane in a counted [buffer](src/worlddata/tiles/layer.hpp). Versions between which the
+region did not change hold the same buffers, and a draft of a region starts with those of the stored one. No version
+changes one. An edited layer is a new buffer, so an older version keeps the values it was published with. The last holder
+frees a buffer, on whichever thread it runs. An absent layer, an empty one and one outside the coverage are three
+different things.
+
+A patch that sends the layers of a region as bytes brings all of them in new buffers, and one that names tokens shares the
+buffers of the tokens. The region counts as changed when any row would differ from the stored ones, apart from the
+generation. Two layers in one buffer are equal without a look at their values. When the region is unchanged or nothing is
+published, the patch leaves no holder behind.
 
 Change sets report net changes in block key order. Each row carries the kind in the
 requested direction and the generation and cause of the latest change to that key.
@@ -4510,7 +4646,7 @@ The region and generation reads check this before any build, for every region th
 If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
 So one bad region never hides behind a partial result, and nothing of that read is cached. The managed read is less
 strict and throws only when it reaches the bad value. No load produces such a region. Only code that changes the
-managed document directly can make one, with a layer array that is too short, a null object or a higher `PlaneCount`
+managed document directly can make one, with a layer that is too short, a null object or a higher `PlaneCount`
 after the regions exist.
 
 `KHAOZ_OK` means every requested slot in the caller's fixed `tile_region_products` aggregate
@@ -5116,10 +5252,11 @@ that block, and it is listed as resident only.
 
 #### When to open a read
 
-Opening a read of a live document compares the whole world with the last native copy. After any change it copies the
-whole world again, which costs more than a frame can spare in a large world. So a renderer opens a read when its view
-already marks something dirty, on load, unload and `MarkDirty`, and never once per frame. The copy is needed as long
-as TileWorld stores its data in managed arrays.
+Opening a read of a live document compares the whole world with the last native copy. After a change it publishes
+[what changed](../KhaozEngine.TileWorld/README.md#what-a-publication-sends). Each comparison goes over all objects and
+markers of the world. So a renderer opens a read when its view already marks something dirty, on load, unload and
+`MarkDirty`, and never once per frame. The copy is needed as long as TileWorld keeps its regions, objects and markers in
+managed objects.
 
 #### Taking a lease into native code
 
@@ -5166,7 +5303,8 @@ separate reference to the checked module so the runtime can release a losing con
 Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
 `[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. `[WindowsNativeFact]` is a
 `[NativeFact]` that only a Windows host collects, because a skipped case fails the native suites. An unset
-`KE_NATIVE_TESTS` skips them. Source test runs with no staged library use the explicit managed
+`KE_NATIVE_TESTS` skips them. A test that also has to run without it, such as `SavedWorldJudgeTests`,
+has the trait on a plain `[Theory]`. Source test runs with no staged library use the explicit managed
 image comparator. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
 the test. The loader's typed refusal fails the case if the library is unavailable. Other variable
 values fail the case as invalid configuration. A deferred theory with no data rows fails the case.

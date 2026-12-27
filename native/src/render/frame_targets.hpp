@@ -60,6 +60,7 @@ class frame_target_cache {
   public:
     [[nodiscard]] frame_targets& ensure(gfx::device gpu, frame_target_key key);
     [[nodiscard]] const frame_targets* active() const noexcept { return active_ ? &*active_ : nullptr; }
+    void release_sets_naming(uint64_t resource);
     // The images held here that a record over these targets leaves behind.
     [[nodiscard]] std::vector<uint64_t> replaced_by(const frame_targets& targets) const;
     void abandon() noexcept;

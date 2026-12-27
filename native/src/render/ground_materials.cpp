@@ -111,9 +111,9 @@ gfx::sampler_handle ground_material_store::sampler(const khaoz_assets_ground_mat
     return samplers_.emplace(wanted, std::move(created)).first->second.borrow();
 }
 
-ground_material_store::set_owner ground_material_store::create_set(const entry& material, const shadow_rows& rows,
-                                                                   ground_set shape) {
-    std::vector<gfx::resource_binding> bindings{{material.params.borrow().id(), 0, material.params_bytes},
+ground_material_store::set_owner ground_material_store::create_set(const entry& material, gfx::buffer_handle params,
+                                                                   const shadow_rows& rows, ground_set shape) {
+    std::vector<gfx::resource_binding> bindings{{params.id(), 0, material.params_bytes},
                                                 {arrays_.image(material.arrays[0]).id()}};
     bindings.reserve(paired_kinds.size());
     if (shape != ground_set::tile)
@@ -123,20 +123,25 @@ ground_material_store::set_owner ground_material_store::create_set(const entry& 
     return gpu_.create_set(layout(shape), bindings);
 }
 
-ground_material_store::material_sets ground_material_store::create_sets(const entry& material,
-                                                                        const shadow_rows& rows) {
+ground_material_store::material_sets
+ground_material_store::create_sets(const entry& material, gfx::buffer_handle params, const shadow_rows& rows) {
     material_sets sets;
     for (const auto shape : family_of(material.family).shapes)
-        sets.at(place(shape)) = create_set(material, rows, shape);
+        sets.at(place(shape)) = create_set(material, params, rows, shape);
     return sets;
 }
 
-resource_token ground_material_store::create(const khaoz_assets_ground_material_desc& desc,
-                                             const rigid_binding_table& bindings) {
-    require_field(desc.caller_key != 0, KHAOZ_ASSETS_CALLER_KEY, 1, desc.caller_key);
+void ground_material_store::require_params(const khaoz_assets_ground_material_desc& desc, stream_source source) {
     require_field(desc.family != 0 && desc.family <= ground_families.size(), KHAOZ_ASSETS_FAMILY,
                   ground_families.size(), desc.family);
     require_field(desc.reserved == 0, KHAOZ_ASSETS_RESERVED, 0, desc.reserved);
+    require_stream(desc.params, desc.params_bytes, family_of(desc.family).params_bytes, KHAOZ_ASSETS_PARAMS,
+                   KHAOZ_ASSETS_PARAMS_BYTES, source);
+    require_field(desc.sampler_filter <= KHAOZ_GPU_FILTER_ANISOTROPIC, KHAOZ_ASSETS_SAMPLER_FILTER,
+                  KHAOZ_GPU_FILTER_ANISOTROPIC, desc.sampler_filter);
+}
+
+void ground_material_store::require_arrays(const khaoz_assets_ground_material_desc& desc) const {
     const auto& family = family_of(desc.family);
     require_field((desc.surface != 0) == family.has_surface, KHAOZ_ASSETS_SURFACE, uint64_t{family.has_surface},
                   desc.surface);
@@ -149,29 +154,35 @@ resource_token ground_material_store::create(const khaoz_assets_ground_material_
         require_field(surfaces >= family.least_layers && surfaces <= layers, KHAOZ_ASSETS_LAYER_COUNT, layers,
                       surfaces);
     }
-    require_stream(desc.params, desc.params_bytes, family.params_bytes, KHAOZ_ASSETS_PARAMS, KHAOZ_ASSETS_PARAMS_BYTES);
-    require_field(desc.sampler_filter <= KHAOZ_GPU_FILTER_ANISOTROPIC, KHAOZ_ASSETS_SAMPLER_FILTER,
-                  KHAOZ_GPU_FILTER_ANISOTROPIC, desc.sampler_filter);
+}
 
+resource_token ground_material_store::create(const khaoz_assets_ground_material_desc& desc,
+                                             const rigid_binding_table& bindings) {
     const auto token = next_asset_token(KHAOZ_ASSETS_GROUND_MATERIAL);
+    auto params = gpu_.create_buffer(desc.params_bytes, gfx::buffer_usage::uniform);
+    gpu_.upload_buffer(params.borrow(), 0, byte_span(desc.params, desc.params_bytes));
+    publish(token, desc, params, bindings);
+    return token;
+}
+
+void ground_material_store::publish(resource_token token, const khaoz_assets_ground_material_desc& desc,
+                                    buffer_owner& params, const rigid_binding_table& bindings) {
     const auto [name, inserted] = names_.try_emplace(desc.caller_key, token);
     if (!inserted)
         throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
                             KHAOZ_ASSETS_REASON_DUPLICATE_KEY,
                             "The caller key already names a live ground material",
                             {0, desc.caller_key}};
+    entry material;
+    material.caller_key = desc.caller_key;
+    material.family = desc.family;
+    material.arrays = {desc.albedo, desc.surface};
+    material.rows = shadow_rows_of(bindings);
+    material.params_bytes = desc.params_bytes;
     try {
-        entry material;
-        material.caller_key = desc.caller_key;
-        material.family = desc.family;
-        material.arrays = {desc.albedo, desc.surface};
-        material.rows = shadow_rows_of(bindings);
-        material.params_bytes = desc.params_bytes;
-        material.params = gpu_.create_buffer(desc.params_bytes, gfx::buffer_usage::uniform);
-        gpu_.upload_buffer(material.params.borrow(), 0, byte_span(desc.params, desc.params_bytes));
         material.sampler = sampler(desc);
-        material.sets = create_sets(material, material.rows);
-        materials_.emplace(token, std::move(material));
+        material.sets = create_sets(material, params.borrow(), material.rows);
+        materials_.emplace(token, std::move(material)).first->second.params = std::move(params);
     } catch (...) {
         names_.erase(name);
         throw;
@@ -179,7 +190,6 @@ resource_token ground_material_store::create(const khaoz_assets_ground_material_
     for (const auto array : {desc.albedo, desc.surface})
         if (array != 0)
             arrays_.retain(array);
-    return token;
 }
 
 void ground_material_store::forget_name(const entry& material, resource_token token) {
@@ -220,7 +230,7 @@ ground_material_store::rebinding ground_material_store::rebind(const rigid_bindi
     rebinding next{.rows = shadow_rows_of(bindings), .sets = {}};
     for (const auto& [token, material] : materials_)
         if (material.rows != next.rows)
-            next.sets.emplace_back(token, create_sets(material, next.rows));
+            next.sets.emplace_back(token, create_sets(material, material.params.borrow(), next.rows));
     return next;
 }
 

@@ -309,7 +309,7 @@ public sealed partial class NativeRendererGroundTests(ITestOutputHelper output)
     };
 
     /// <summary>The ground runs native recorded, after holding them to the ones managed draws.</summary>
-    static khaoz_render_ground_draw[] CompareDraws(Scene3D managed, Scene3D native)
+    internal static khaoz_render_ground_draw[] CompareDraws(Scene3D managed, Scene3D native)
     {
         const uint kind = (uint)khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_GROUND_DRAWS;
         var actual = new khaoz_render_ground_draw[native.CopyNativeRecordedDiagnostics(kind, []) / Marshal.SizeOf<khaoz_render_ground_draw>()];

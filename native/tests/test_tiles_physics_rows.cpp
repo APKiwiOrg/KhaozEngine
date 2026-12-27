@@ -235,7 +235,7 @@ TEST_SUITE("tiles_physics_rows") {
         constexpr region_coord remote{4, 0};
         const auto cut = [](region_coord coord, std::vector<std::optional<region_object>> objects) {
             auto body = level(coord, 100, std::move(objects), 2);
-            body.planes.front().heights->resize(66);
+            body.planes.front().heights.emplace(66, std::int16_t{100});
             return body;
         };
         // The heights end at corner 1 1, so both objects at x 1 of their region read past the end.
@@ -333,7 +333,7 @@ TEST_SUITE("tiles_physics_rows") {
         const auto cut = [] {
             // The heights end at corner 1 1, so an object at x 1 reads past the end.
             auto body = level(broken, 100, {numbered(1, "pier", {128, 0, 0}), numbered(2, "ramp", {129, 0, 0})});
-            body.planes.front().heights->resize(66);
+            body.planes.front().heights.emplace(66, std::int16_t{100});
             return body;
         }();
         test::product_document document;

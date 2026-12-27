@@ -79,9 +79,15 @@ the whole accumulated set on every step of a long drag.
 
 The undo/redo stack with gesture coalescing. `Execute(doc, command)` applies the command and pushes it,
 clearing redo, unless the command on top absorbs it through `TryMerge`, in which case no second step is pushed.
-`Undo(doc)` and `Redo(doc)` move one step and return false when the matching stack is empty. `CanUndo`,
-`CanRedo`, `UndoLabel`, `RedoLabel`, `UndoDepth` and `RedoDepth` report the state, and a coalesced gesture
-counts as one step in `UndoDepth`.
+`Undo(doc)` and `Redo(doc)` move one step and return false when the matching stack is empty. A step whose
+command throws stays where it is, so the same call can be tried again, for example after a layer found no
+memory or after an unloaded region is back. The undo of a `CompositeCommand` then goes on at the command that
+threw. A failed undo drops the redo stack, because its steps were recorded over the whole step. The retry that goes
+through drops what was undone in between, which was recorded over the part that was left. A step that can never
+succeed stays too, and the older ones cannot be undone past it.
+
+`CanUndo`, `CanRedo`, `UndoLabel`, `RedoLabel`, `UndoDepth` and `RedoDepth` report the state, and a coalesced
+gesture counts as one step in `UndoDepth`.
 
 A merge barrier is raised after any undo or redo, so the next edit starts a fresh step instead of coalescing
 into a reactivated one. `SealGesture()` raises the same barrier at an explicit boundary (a drag release, focus
@@ -109,6 +115,9 @@ The open world plus its editing state, and the one mutation path a frontend uses
   it. `MarkSaved()` seals the current gesture first, so a later same-gesture edit can never merge into the
   saved command and hide itself. If a fresh edit discards the history branch that held the saved point, that
   state is unreachable and `IsDirty` stays true until the next save.
+- An `Undo()` or `Redo()` that throws can have written a part of its step. It counts as a change, and the collision
+  map and `PendingRebuilds` take the rects of the step. No event is raised. From then on a history position no longer
+  names one state of the world, so `IsDirty` turns true with every later change and only a save clears it.
 - `SealGesture()` forwards to the history.
 - `CommandApplied`, `CommandUndone` and `CommandRedone` fire after the collision map is up to date, carrying
   the command. `CommandApplied` fires on EVERY execute, including one that coalesced into the current undo
@@ -187,7 +196,7 @@ rather than blocked. The plane count comes from the document, so the rects can o
 apply. `CreateRegionCommand.Created` reports whether that apply actually created the region, and an apply over
 one that was already there is a no-op with a no-op revert. `DeleteRegionCommand` captures the region OBJECT
 itself rather than a copy: `DeleteRegion` detaches the instance untouched, so what the command holds IS the
-pre-delete state, with no clone that could fall out of step and no 64x64 array copy per layer per plane, and a
+pre-delete state, with no clone that could fall out of step and no copy of every layer of every plane, and a
 caller that took a reference before the delete still holds the live region after the undo. Delete and the undo
 of create use the permanent path, so a source-backed world drops its known hash and marker rows instead of
 turning the operation into a safe unload.

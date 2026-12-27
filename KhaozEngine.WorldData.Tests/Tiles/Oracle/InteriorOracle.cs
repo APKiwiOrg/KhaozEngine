@@ -454,8 +454,8 @@ internal static class InteriorOracle
             TileRegion region = live.GetOrCreateRegion(new RegionCoord(from.Coord.Rx, from.Coord.Rz));
             for (int plane = 0; plane < from.Planes.Length; plane++)
             {
-                region.Plane(plane).Heights = from.Planes[plane].Heights;
-                region.Plane(plane).Settings = Bytes(scene.World.Planes[i][plane].Settings);
+                region.Plane(plane).Heights = from.Planes[plane].Heights is { } heights ? new(heights) : null;
+                region.Plane(plane).Settings = Bytes(scene.World.Planes[i][plane].Settings) is { } settings ? new(settings) : null;
             }
             for (int slot = 0; slot < scene.Objects[i].Length; slot++)
             {

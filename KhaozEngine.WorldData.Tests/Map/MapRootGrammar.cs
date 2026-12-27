@@ -168,9 +168,11 @@ internal sealed class MapRootGrammar
         return end < 0 ? (0, 0) : (start + 1, end);
     }
 
+    // A piece with an escape stays, since no JSON writes its letter large.
     static string Recased(string text)
     {
         (int start, int end) = Quoted(text);
+        if (text.AsSpan(start, end - start).Contains('\\')) return text;
         char[] result = text.ToCharArray();
         for (int i = start; i < end; i++)
             if (result[i] is >= 'a' and <= 'z') result[i] = (char)(result[i] - 32);

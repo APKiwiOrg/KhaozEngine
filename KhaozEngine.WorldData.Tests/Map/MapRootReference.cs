@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Serialization;
@@ -28,18 +29,27 @@ internal static class MapRootReference
         Places[name] = Places.GetValueOrDefault(name) + 1;
     }
 
+    // C# makes new serializer options for every call it takes them in, and building their metadata costs
+    // milliseconds. The trace keeps one of each and leaves the files out, and compares a sample with the library.
+    static readonly MapDocRegistry Shared = MapDocRegistry.CreateDefault();
+    static readonly JsonSerializerOptions Indented = MapDocumentFile.CreateOptions(Shared, write: false);
+    static readonly JsonSerializerOptions Compact = MapDocumentFile.CreateCompactOptions(Shared);
+
     /// <summary>The forms are document, manifest and custom, a document of a game with a feature of its own.</summary>
-    internal static string Answer(byte[] bytes, string form) => Answer(bytes, form, out _);
+    internal static string Answer(byte[] bytes, string form) => Answer(bytes, form, library: true, out _);
 
     /// <summary>Also says whether C#'s check of the whole document refused, which the reader does not make.</summary>
-    internal static string Answer(byte[] bytes, string form, out bool wholeCheck)
+    internal static string Answer(byte[] bytes, string form, bool library, out bool wholeCheck)
     {
         wholeCheck = false;
-        try { return form == "manifest" ? Manifest(bytes) : Document(bytes, form == "custom"); }
+        try
+        {
+            if (form != "manifest") return Document(bytes, form == "custom", library);
+            return library ? Manifest(bytes) : ManifestWithoutFiles(bytes, out wholeCheck);
+        }
         catch (MapDocumentException ex)
         {
             Count(ex);
-            wholeCheck = ex.StackTrace?.Contains(nameof(MapDocumentValidator), StringComparison.Ordinal) == true;
             return Refused(ex);
         }
         // Errors of C# that are no document refusal. The native reader refuses such a file as malformed.
@@ -59,7 +69,7 @@ internal static class MapRootReference
     }
 
     // MapDocumentFile.LoadTextCore up to the validator, with no migration registered.
-    static string Document(byte[] bytes, bool custom)
+    static string Document(byte[] bytes, bool custom, bool library)
     {
         JsonObject root = Parse(Text(bytes));
         var options = new MapDocumentLoadOptions();
@@ -72,10 +82,10 @@ internal static class MapRootReference
         foreach (string name in root.Select(p => p.Key).Where(n => string.Equals(n, "surfacePatches", StringComparison.OrdinalIgnoreCase)).ToArray())
             root.Remove(name);
         MapDocument doc;
-        try { doc = root.Deserialize<MapDocument>(MapDocumentFile.CreateOptions(options.Registry, write: false))!; }
+        try { doc = root.Deserialize<MapDocument>(custom ? MapDocumentFile.CreateOptions(options.Registry, write: false) : Indented)!; }
         catch (JsonException ex) { throw MapDocumentJsonErrors.Wrap(ex, "x", ex.Message); }
         foreach (var patch in patches.Patches) doc.Surfaces.Patches.Add(patch.Key, patch.Value);
-        return Accepted(doc, manifest: false, options.Registry);
+        return Accepted(doc, manifest: false, options.Registry, library || custom);
     }
 
     static JsonObject Parse(string text)
@@ -99,9 +109,111 @@ internal static class MapRootReference
             File.WriteAllBytes(Path.Combine(folder, "map.json"), bytes);
             var options = new MapDocumentLoadOptions();
             options.Migrations.Clear();
-            return Accepted(MapTiledFile.ReadManifest(folder, options, out _), manifest: true, options.Registry);
+            return Accepted(MapTiledFile.ReadManifest(folder, options, out _), manifest: true, options.Registry, library: true);
         }
         finally { System.IO.Directory.Delete(folder, recursive: true); }
+    }
+
+    // MapTiledFile.ReadManifest step by step, with the check of the whole document told apart.
+    static string ManifestWithoutFiles(byte[] bytes, out bool wholeCheck)
+    {
+        wholeCheck = false;
+        JsonObject root = Parse(Text(bytes));
+        var options = new MapDocumentLoadOptions();
+        options.Migrations.Clear();
+        root = MapDocumentFile.Migrate(root, options, "x");
+        MapDocumentMembers.ValidateManifest(root, "x");
+        if (MapDocumentMembers.TryGetProperty(root, "foliage", out _)) return Manifest(bytes);
+        int scheme = root["schemeVersion"] is JsonValue version && version.TryGetValue(out int number)
+            ? number : MapDocumentHash.SchemeVersion;
+        float sculpt = root["sculptCellSize"] is JsonValue size && size.TryGetValue(out float metres)
+            ? metres : MapTerrainOverrides.DefaultCellSize;
+        List<MapTileEntry> entries = Tiles(root);
+        IReadOnlyList<MapDirectoryPageRef> pages = MapSurfaceTiledStore.ReadDirectory(root);
+        foreach (string name in new[] { "schemeVersion", "sculptCellSize", "tiles", "surfaceStorage", "$schema" })
+            root.Remove(name);
+        MapDocument doc;
+        try { doc = root.Deserialize<MapDocument>(Indented)!; }
+        catch (JsonException ex) { throw MapDocumentJsonErrors.Wrap(ex, "x", ex.Message); }
+        try { doc.TerrainOverrides = new MapTerrainOverrides(sculpt); }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            throw new MapDocumentException(float.IsFinite(sculpt) ? MapDocumentRefusal.ValueOutsideRange
+                : MapDocumentRefusal.ValueNonfinite, "sculptCellSize", ex) { FieldPath = "$.sculptCellSize", ActualNumber = sculpt };
+        }
+        bool sound;
+        try { sound = MapDocumentValidator.ValidateFindings(doc, options.Registry).Count == 0; }
+        // The check of the whole document fails on some null lists with an error of its own.
+        catch (Exception) { sound = false; }
+        if (!sound)
+        {
+            wholeCheck = true;
+            return "";
+        }
+        doc.Tiles = new MapTileIndex(doc.TileSize, scheme, "x", entries, "", new MapSurfaceStorageIndex(pages, doc.Surfaces.Refs));
+        return Accepted(doc, manifest: true, options.Registry, library: false);
+    }
+
+    static List<MapTileEntry> Tiles(JsonObject root)
+    {
+        var entries = new List<MapTileEntry>();
+        if (root["tiles"] is not JsonArray array) return entries;
+        foreach (JsonNode? node in array)
+        {
+            string path = FormattableString.Invariant($"$.tiles[{entries.Count}]");
+            if (node is not JsonObject tile)
+                throw new MapDocumentException(MapDocumentRefusal.SchemaObjectRequired, "tile") { Index = entries.Count, FieldPath = path };
+            int? x = tile["x"] is JsonValue first && first.TryGetValue(out int column) ? column : null;
+            int? z = tile["z"] is JsonValue second && second.TryGetValue(out int line) ? line : null;
+            string? hash = tile["hash"]?.GetValue<string>();
+            if (x is null || z is null || string.IsNullOrEmpty(hash))
+                throw new MapDocumentException(MapDocumentRefusal.SchemaValueRequired, "tile")
+                { Index = entries.Count, FieldPath = path + (x is null ? ".x" : z is null ? ".z" : ".hash") };
+            entries.Add(new MapTileEntry(new MapTileCoord(x.Value, z.Value), hash, Loaded: false));
+        }
+        return entries;
+    }
+
+    // MapDocumentHash.OfManifest with the kept options.
+    static string ManifestDigest(MapDocument doc) => MapCanonical.HashHex(w =>
+    {
+        w.WriteStartObject();
+        w.WriteNumber("formatVersion", doc.FormatVersion);
+        w.WriteString("id", doc.Id);
+        MapCanonical.WriteGlobals(w, doc, Compact);
+        MapFoliageProjection.WriteProperty(w, doc.Foliage);
+        w.WriteEndObject();
+    });
+
+    // MapSurfaceSemantics.RootDigest and MapSurfaceRootProjection.Digest with the kept options.
+    static string NativeDigest(MapDocument document)
+    {
+        MapDocument root = MapTiledFile.GlobalsOnly(document);
+        root.Surfaces = new MapSurfaceSet();
+        foreach (MapSurfaceRef surface in document.Surfaces.Refs.OrderBy(s => s.Id, StringComparer.Ordinal))
+        {
+            bool unknown = document.Tiles?.Surfaces is { } index && index.Directory.Any(d => d.SurfaceId == surface.Id);
+            var digests = new SortedDictionary<MapPatchKey, string>();
+            foreach (var patch in document.Surfaces.Patches.Where(p => p.Key.SurfaceId == surface.Id))
+                digests[patch.Key] = MapSurfaceSemantics.PatchDigest(patch.Value);
+            root.Surfaces.Refs.Add(surface with { SemanticSha256 = unknown ? surface.SemanticSha256 : MapSurfaceSemantics.SurfaceDigest(surface, digests) });
+        }
+        root.NativeAssets = root.NativeAssets.OrderBy(a => a.Id, StringComparer.Ordinal).ToList();
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("formatVersion", root.FormatVersion);
+            writer.WriteString("id", root.Id);
+            MapCanonical.WriteGlobals(writer, root, Compact);
+            MapCanonical.WriteNativeGlobals(writer, root, Compact);
+            writer.WriteEndObject();
+        }
+        JsonNode node = JsonNode.Parse(stream.ToArray())!;
+        using var sink = new MapCanonical.HashingBufferWriter();
+        sink.Append("kemap/native-root/2\0"u8);
+        using (var writer = new Utf8JsonWriter(sink)) MapSurfaceRootProjection.WriteNormalized(writer, node);
+        return Convert.ToHexStringLower(sink.GetHashAndReset());
     }
 
     sealed class CustomFeatureDoc : MapFeature
@@ -111,7 +223,7 @@ internal static class MapRootReference
         public string? Label { get; set; }
     }
 
-    static string Accepted(MapDocument doc, bool manifest, MapDocRegistry registry)
+    static string Accepted(MapDocument doc, bool manifest, MapDocRegistry registry, bool library)
     {
         var row = new Row("D");
         row.Number(Bits(doc.TileSize));
@@ -127,8 +239,8 @@ internal static class MapRootReference
         row.Text(doc.Id);
         bool blocks = doc.Water is not null || doc.Prefabs is not null || doc.BuildingIntent is not null ||
             doc.NativeResourceTransforms is not null || doc.Foliage is not null;
-        row.Text(blocks ? "?" : Digest(() => MapDocumentHash.OfManifest(doc, registry)));
-        row.Text(blocks ? "?" : Digest(() => MapSurfaceSemantics.RootDigest(doc)));
+        row.Text(blocks ? "?" : Digest(() => library ? MapDocumentHash.OfManifest(doc, registry) : ManifestDigest(doc)));
+        row.Text(blocks ? "?" : Digest(() => library ? MapSurfaceSemantics.RootDigest(doc) : NativeDigest(doc)));
         row.Number(doc.Surfaces.Patches.Count);
         foreach (MapPatchKey key in doc.Surfaces.Patches.Keys.Order())
         {

@@ -18,8 +18,11 @@ std::pair<std::size_t, std::size_t> quoted(std::string_view text) noexcept {
     return {start + 1, end};
 }
 
+// A piece with an escape stays, since no JSON writes its letter large.
 std::string recased(std::string text) {
     const auto [start, end] = quoted(text);
+    if (std::string_view(text).substr(start, end - start).find('\\') != std::string_view::npos)
+        return text;
     for (auto at = start; at < end; ++at)
         if (text[at] >= 'a' && text[at] <= 'z')
             text[at] = static_cast<char>(text[at] - ('a' - 'A'));

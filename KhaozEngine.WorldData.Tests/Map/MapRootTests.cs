@@ -25,11 +25,13 @@ public sealed class MapRootTests
         Compare("root-answers.tsv", answers.ToString());
     }
 
-    const int Documents = 16_000;
-    const int Manifests = 4_000;
-    const int DamagedDocuments = 180_000;
+    const int Documents = 18_000;
+    const int Manifests = 5_000;
+    const int DamagedDocuments = 182_000;
     const int DamagedManifests = 20_000;
     const int RowStep = 499;
+    // Every so many cases the library's own loader and digests answer too.
+    const int LibraryStep = 1009;
 
     sealed class Group
     {
@@ -54,7 +56,9 @@ public sealed class MapRootTests
             bool manifest = damaged ? index >= Documents + Manifests + DamagedDocuments : index >= Documents;
             string form = manifest ? "manifest" : "document";
             (byte[] bytes, string made) = grammar.Case((uint)index, form, damaged);
-            string answer = MapRootReference.Answer(bytes, form, out bool wholeCheck);
+            string answer = MapRootReference.Answer(bytes, form, library: false, out bool wholeCheck);
+            if (!wholeCheck && index % LibraryStep == 0)
+                Assert.Equal(MapRootReference.Answer(bytes, form), answer);
             if (wholeCheck)
             {
                 skips.Append(index).Append('\n');

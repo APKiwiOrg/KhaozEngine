@@ -173,9 +173,9 @@ TEST_CASE("every hand-written root has C#'s answer") {
 
 // The counts of the managed GeneratedRootsMatchNativeFixtures.
 TEST_CASE("generated roots answer as C# does") {
-    constexpr std::uint32_t documents = 16'000;
-    constexpr std::uint32_t manifests = 4'000;
-    constexpr std::uint32_t damaged_documents = 180'000;
+    constexpr std::uint32_t documents = 18'000;
+    constexpr std::uint32_t manifests = 5'000;
+    constexpr std::uint32_t damaged_documents = 182'000;
     constexpr std::uint32_t damaged_manifests = 20'000;
     constexpr std::uint32_t row_step = 499;
     constexpr std::size_t answers_kept = 1'000;

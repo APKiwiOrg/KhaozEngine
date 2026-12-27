@@ -1394,6 +1394,9 @@ shows and resizes such a window, takes it through both fullscreen modes, minimiz
 shown frame after each step but the minimize. It runs in the Windows native build of Product CI, on the software adapter
 that the job log names. No packed window cell and no hardware run covers this pair.
 
+`VulkanNative_follows_an_SDL_window_through_its_life` takes a `vulkan-native` window through the same steps. It runs
+on Windows when the GPU tests are on and select that backend, and returns at once everywhere else.
+
 Stage the branch in Product CI before dispatching the probe. Each hosted application job resolves its verified
 RID part for the committed native inputs. Both receipts must match the expected checkout, ABI, loaded library digest
 and pinned driver. A local diagnostic build can exercise the same path. Qualification requires the verified stage.

@@ -3375,6 +3375,10 @@ The reader checks JSON syntax, duplicate members, the closed schema, DTO values,
 delta counts in that order. It keeps binary32 values as read, including negative zero and
 subnormals.
 
+In a whole-map file the same record codec reads the members retained by `map_root`.
+The terrain override converter recognizes exact member names and keeps the last sculpt
+tile at a repeated coordinate. The list exposes those tiles in ascending (Z, X) order.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.

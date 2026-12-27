@@ -49,6 +49,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/json_value.cpp
     map/lattice_values.cpp
     map/map_root.cpp
+    map/map_tile_document.cpp
     map/map_tile_file.cpp
     map/map_tile_read.cpp
     map/member_check.cpp
@@ -193,6 +194,7 @@ target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_opt
 set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
     map/wide_rational_float.cpp
     map/map_root.cpp
+    map/map_tile_document.cpp
     map/map_tile_file.cpp
     map/map_tile_read.cpp
     map/water_block.cpp
@@ -458,7 +460,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapRoot 5 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapWater 3 --test-suite=map_water)
-    khaoz_add_doctest(worlddata.MapTiles 2 --test-suite=map_tiles)
+    khaoz_add_doctest(worlddata.MapTiles 3 --test-suite=map_tiles)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot

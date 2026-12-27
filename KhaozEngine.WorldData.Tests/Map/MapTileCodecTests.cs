@@ -107,5 +107,29 @@ public sealed class MapTileCodecTests
         Assert.Throws<NullReferenceException>(() => Parse("""{"sculpt":[null,{"deltas":[]}]}"""));
     }
 
+    [Fact]
+    public void Whole_map_preserves_entity_order_and_keeps_the_last_sculpt_at_a_coordinate()
+    {
+        string deltas = string.Concat(Enumerable.Repeat(",0", 1023));
+        string json = """
+            {"formatVersion":9,"id":"example","bounds":{"minX":-100,"minZ":-100,"maxX":100,"maxZ":100},
+            "placements":[{"id":"b","kind":"kit"},{"id":"a","kind":"kit"}],
+            "spawns":[{"id":"s","archetypeId":"arch"}],"playerSpawns":[{"id":"p"}],
+            "terrainOverrides":{"cellSize":0.5,"tiles":[
+            """ + Sculpt(-1, 1, "1") + "," + Sculpt(2, -1, "-0") + "," + Sculpt(-1, 1, "2") + "]}}";
+        MapDocument map = MapDocumentFile.LoadText(json);
+
+        Assert.Equal(new[] { "b", "a" }, map.Placements.Select(row => row.Id));
+        Assert.Equal("s", Assert.Single(map.Spawns).Id);
+        Assert.Equal("p", Assert.Single(map.PlayerSpawns).Id);
+        var tiles = map.TerrainOverrides!.Tiles;
+        Assert.Equal(new[] { (2, -1), (-1, 1) }, tiles.Select(row => (row.TileX, row.TileZ)));
+        Assert.Equal(0x80000000u, BitConverter.SingleToUInt32Bits(tiles[0].Deltas[0]));
+        Assert.Equal(2f, tiles[1].Deltas[0]);
+
+        string Sculpt(int x, int z, string first) => FormattableString.Invariant(
+            $"{{\"tileX\":{x},\"tileZ\":{z},\"deltas\":[{first}{deltas}]}}");
+    }
+
     static MapTileContent Parse(string input) => MapTileFile.Parse(input, "test", Coord, "hash", Registry);
 }

@@ -1,9 +1,11 @@
 #include "worlddata/map/map_tile_content.hpp"
+#include "worlddata/map/map_root.hpp"
 
 #include <doctest/doctest.h>
 
 #include <bit>
 #include <cstdint>
+#include <memory>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -132,6 +134,43 @@ TEST_CASE("a tile reports the first refusal from its syntax schema value and scu
         CHECK(error.tile_x() == coord.x);
         CHECK(error.tile_z() == coord.z);
     }
+}
+
+TEST_CASE("the whole-map route keeps entity order and replaces repeated sculpt coordinates") {
+    std::string root_text = R"({"formatVersion":9,"id":"example",
+        "bounds":{"minX":-100,"minZ":-100,"maxX":100,"maxZ":100},
+        "placements":[{"id":"b","kind":"kit"},{"id":"a","kind":"kit"}],
+        "spawns":[{"id":"s","archetypeId":"arch"}],"playerSpawns":[{"id":"p"}],
+        "terrainOverrides":{"cellSize":0.5,"tiles":[)";
+    const auto sculpt = [&](std::string_view coords, std::string_view first) {
+        root_text.append(coords).append(first);
+        for (int i = 1; i < 1024; ++i)
+            root_text.append(",0");
+        root_text.append("]}");
+    };
+    sculpt(R"({"tileX":-1,"tileZ":1,"deltas":[)", "1");
+    root_text.append(",");
+    sculpt(R"({"tileX":2,"tileZ":-1,"deltas":[)", "-0");
+    root_text.append(",");
+    sculpt(R"({"tileX":-1,"tileZ":1,"deltas":[)", "2");
+    root_text.append("]}}");
+    const auto root = read_map_root(root_text);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(root));
+    const auto read = read_map_document_lists(*std::get<std::shared_ptr<const map_root>>(root));
+    REQUIRE(std::holds_alternative<map_tile_lists>(read));
+    const auto& lists = std::get<map_tile_lists>(read);
+    REQUIRE(lists.placements->size() == 2);
+    CHECK(lists.view(lists.placements->at(0)->id).value() == "b");
+    CHECK(lists.view(lists.placements->at(1)->id).value() == "a");
+    REQUIRE(lists.spawns->size() == 1);
+    CHECK(lists.view(lists.spawns->front()->id).value() == "s");
+    REQUIRE(lists.player_spawns->size() == 1);
+    CHECK(lists.view(lists.player_spawns->front()->id).value() == "p");
+    REQUIRE(lists.sculpt.size() == 2);
+    CHECK(lists.sculpt[0].coord == map_tile_coord{2, -1});
+    CHECK(lists.sculpt[1].coord == map_tile_coord{-1, 1});
+    CHECK(std::bit_cast<std::uint32_t>(lists.deltas[lists.sculpt[0].delta_start]) == 0x80000000U);
+    CHECK(lists.deltas[lists.sculpt[1].delta_start] == 2.0F);
 }
 
 TEST_SUITE_END();

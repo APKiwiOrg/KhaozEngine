@@ -7,7 +7,8 @@ namespace khaoz::worlddata::map {
 
 class map_tile_reader {
   public:
-    explicit map_tile_reader(value_reading& reading) noexcept : reading_(reading) {}
+    explicit map_tile_reader(value_reading& reading, bool root_checked = false) noexcept
+        : reading_(reading), root_checked_(root_checked) {}
 
     void placements(const json_value& value);
     void spawns(const json_value& value);
@@ -30,6 +31,7 @@ class map_tile_reader {
     [[nodiscard]] bool entity_field(std::string_view name, const json_value& value, map_tile_entity& row);
 
     value_reading& reading_;
+    bool root_checked_;
     std::optional<std::size_t> invalid_sculpt_;
     bool unreadable_sculpt_ = false;
 };

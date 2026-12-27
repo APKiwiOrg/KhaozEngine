@@ -145,7 +145,8 @@ void map_tile_reader::placements(const json_value& value) {
             } else if (same_member_name(name, "supportBinding")) {
                 row.support_binding = binding(field);
             } else if (same_member_name(name, "numericId") && field.kind() != json_kind::null) {
-                check_numeric_id(field, false);
+                if (!root_checked_)
+                    check_numeric_id(field, false);
                 const auto id = readable_text(field.string());
                 std::int64_t parsed = 0;
                 (void)std::from_chars(id.data(), id.data() + id.size(), parsed);

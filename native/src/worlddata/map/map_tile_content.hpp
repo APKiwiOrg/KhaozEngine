@@ -17,7 +17,13 @@ struct map_tile_coord {
     std::int32_t x = 0;
     std::int32_t z = 0;
 
-    auto operator<=>(const map_tile_coord&) const = default;
+    bool operator==(const map_tile_coord&) const = default;
+
+    auto operator<=>(const map_tile_coord& other) const noexcept {
+        if (auto by_z = z <=> other.z; by_z != 0)
+            return by_z;
+        return x <=> other.x;
+    }
 };
 
 struct map_tile_text {
@@ -101,5 +107,11 @@ using map_tile_result = std::variant<map_tile_content, refusal>;
 /// Reads the four DTO lists from a tile file, with the context supplied by its caller.
 [[nodiscard]] map_tile_result parse_map_tile(std::string_view bytes, map_tile_coord coord,
                                              std::string_view source, std::string_view path) noexcept;
+
+class map_root;
+using map_document_lists_result = std::variant<map_tile_lists, refusal>;
+
+/// Reads lists from an already checked whole-map root.
+[[nodiscard]] map_document_lists_result read_map_document_lists(const map_root& root) noexcept;
 
 } // namespace khaoz::worlddata::map

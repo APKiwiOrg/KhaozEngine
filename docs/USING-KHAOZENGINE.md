@@ -14886,7 +14886,8 @@ scheme 2 world, catalog and combined identities, and the
 water and clearance.
 Games continue to read and edit the managed document, and every public query answers from it. The
 [layers](../KhaozEngine.TileWorld/README.md#layers) of its regions are memory of that library, so the first tile that is
-written or loaded needs it. [Migrating from arrays](#migrate-tile-layers-from-arrays) is at the end of this section.
+written or loaded needs it. See [placement and collection migration](#migrate-tile-world-placements-and-collections)
+and [migration from arrays](#migrate-tile-layers-from-arrays).
 [Native tile world reads](design/TILEWORLD-NATIVE-READS.md) gives the reason and the costs.
 
 ```csharp
@@ -15292,12 +15293,52 @@ the opted-in union and the scene's current frame automatically, so cut branches 
 applies the same field to opted-in object intervals after inflating their boxes by its sphere radius, including
 a start inside that inflated box, so invisible branches do not shorten the camera boom.
 
+### Migrate tile world placements and collections
+
+Valid world saves, canonical hashes and tile query results retain their existing format and values.
+
+| Change | What to do |
+| --- | --- |
+| Fixed plane and layer slots | Read `region.Planes[p]` through `TilePlanes`. Keep indexing and `Length`, use `Planes.FindIndex` for a search, and use `Copy()` for a second placement of a plane or a fixed-length `TileLayer<T>` |
+| Object, marker and tag containers | Use `TileList<T>` or a read-only interface. Assigning an array, `List<T>` or a list owned by another property copies the list. Edit the placed tag list through its property |
+| List callbacks and range operations | Move writes outside the list's own sort comparer, removal predicate or range source. A throwing range source adds nothing. Use indexed removals for `RemoveRange`, `foreach` for `ForEach`, and LINQ's `ToList()` for a detached container |
+| Catalog paths and region order | Edit paths through `TileList<string>`. Use document methods to change the read-only `Regions` view. A removal leaves the remaining order intact, and a restored or reloaded region arrives last |
+| Placement refusal | Free the original slot before moving a plane, layer, object or marker, or copy it. Read `PlaneAlreadyPlaced`, `LayerAlreadyPlaced`, `ObjectAlreadyPlaced` or `MarkerAlreadyPlaced` from `TileWorldException.Reason`. Each document needs its own region instance |
+| Archetype lists and catalog membership | Use nullable `TileList<T>` for `Tags`, `WalkSurfaces` and `CollisionBoxes`. Their entries remain editable. Populate membership through the catalog loader or `Merge` and read `Materials` and `Archetypes` as read-only views |
+| Nulls and layer length | Put an empty `TilePlaneData` in an empty plane slot, skip null objects or markers, and assign layers with exactly `TileRegion.TileCount` values. A null layer still means the layer is unauthored |
+
+A tag list assigned from a `List<string>` is independent of the original. The same applies when assigning
+another object's placed tag list.
+
+```csharp
+var tags = new List<string> { "spawn" };
+marker.Tags = tags;
+tags.Add("preview");         // Only tags changes.
+marker.Tags!.Add("active");  // The placed marker changes.
+```
+
+Region enumeration follows arrival order even when the same coordinates leave and return.
+
+```csharp
+var world = new TileWorldDocument();
+var west = new RegionCoord(0, 0);
+var east = new RegionCoord(1, 0);
+world.GetOrCreateRegion(east);
+world.GetOrCreateRegion(west);
+world.RemoveRegion(east);
+world.GetOrCreateRegion(east);
+RegionCoord[] arrivals = world.Regions.Keys.ToArray(); // west, east
+```
+
+See the [TileWorld package reference](../KhaozEngine.TileWorld/README.md#the-document) and its
+[refusal reasons](../KhaozEngine.TileWorld/README.md#refusals).
+
 ### Migrate tile layers from arrays
 
 The six layers of a `TilePlaneData` (`Heights`, `Underlay`, `Overlay`, `OverlayShape`, `OverlayRotation` and `Settings`)
-are `TileLayer<T>` instead of arrays. Their values live in native memory. Files, hashes, identities and answers stay the
-same, and so does everything about objects and markers. A prefab keeps its arrays. A game that only uses the
-document's getters and setters has nothing to change, apart from the rows on other threads and on the native library.
+are `TileLayer<T>` instead of arrays. Their values live in native memory. A prefab keeps its arrays. A game that
+uses the document's tile getters and setters can keep using them and should follow the threading and native
+library requirements below.
 
 | Change | What to do |
 | --- | --- |

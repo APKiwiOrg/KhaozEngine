@@ -4,6 +4,20 @@ All notable changes to KhaozEngine. One shared version line `<KhaozEngineVersion
 governs every package, including the four umbrella metapackages. Planned work lives in the repo's GitHub
 Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
+Unreleased
+----------
+
+**TileWorld migration**
+
+- Use `TilePlanes` for `region.Planes` and fixed-length `TileLayer<T>` for its layers. Use `Copy()` to place a plane or layer in a second slot.
+- Use `TileList<T>` for region `Objects` and `Markers` and for `Tags`. A placed list has one owner. After assigning a list from another owner, an array, or a `List<T>`, edit the assigned property.
+- Move edits out of a list's own comparer, removal predicate or range source. A throwing range source adds nothing. Replace `RemoveRange` with indexed removals and `ForEach` with `foreach`. Use `ToList()` for a detached container.
+- Use `TileList<string>` for `CatalogPaths`. Read `Regions` through its read-only view in arrival order. Removal preserves the order of the remaining regions and a returning region arrives last.
+- Move an already placed plane, layer, object or marker by freeing its slot first, or use `Copy()`. Read the placement reason from `TileWorldException.Reason`. Create a separate region in the destination document when both worlds need one.
+- Use nullable `TileList<T>` for archetype `Tags`, `WalkSurfaces` and `CollisionBoxes`. Build catalog membership through loaders or `Merge`. Replace dictionary casts of `Materials` and `Archetypes` with their read-only views.
+- Replace null plane slots with empty planes, omit null objects and markers, and use `TileRegion.TileCount` values for each layer assigned to a plane.
+- Valid world files, canonical hashes and tile query results retain their existing format and values. Migration examples are in the [TileWorld guide](docs/USING-KHAOZENGINE.md#migrate-tile-world-placements-and-collections).
+
 ## 25.0.0
 
 2026-12-10

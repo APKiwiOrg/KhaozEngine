@@ -3430,7 +3430,7 @@ direct and the captured build of the renderer.
 | --- | --- | --- |
 | 2 `build-cover` | The counted worlds, then the queries that each of them answers. A world is one of steps 24001 to 24020, then for each layer the seed, spacing, scale range, root offset and counted models as key and weight, then a flag that is one when the captured build of the managed side has other rows. A query is region x and z, a flag for smooth normals and a quality | 1 to 3, then 10 to 21 for each instance, 30 to 33 for each layer and 40 for each model |
 | 3 `lay-lattice` | Counted rows of region x and z, tile size and spacing | 50 to 54 for each |
-| 4 `transform-cover` | Counted rows of position, normal, scale and yaw, then the 16 elements that .NET 10 made of them on macOS with ARM64 | 60 to 75 for each |
+| 4 `transform-cover` | Counted rows of position, normal, scale and yaw, then the 16 elements that the managed evaluator made of them | 60 to 75 for each |
 
 | Fields | Value |
 | --- | --- |
@@ -5335,20 +5335,8 @@ sample allocates nothing.
 
 `cover_transform` scales, turns about Y, tilts the Y axis onto the normal and moves to the position, for row vectors.
 It has to equal `SurfaceTransform` of the [managed evaluator](../KhaozEngine.Terrain/GroundCoverCandidateEvaluator.cs)
-in every bit.
-
-Portable arithmetic cannot do that, because the managed matrix differs between platforms. `Matrix4x4.CreateRotationY`
-takes sine and cosine from the C library of the platform, and .NET fuses the sums of a matrix product where the
-processor can. The native function takes the portable sine and cosine, so that all platforms draw the same matrix, and
-fuses the same sums. The cross products and the normalisation of the two side axes stay plain, as in .NET. Where .NET
-fuses too, few matrices then differ. On a processor without fused sums about a third do. Both differ only in the last
-bits, within this bound:
-
-- M11, M12, M13, M31, M32 and M33 differ by at most four times the distance from `scale` to the next larger float.
-- Every other element has equal bits.
-
-The distance belongs to the scale and not to the element, because the two products of an element can cancel and leave
-a value whose own last place is far smaller.
+in every bit. Both take the portable sine and cosine and add the terms of each product with exact fused steps on every
+processor. The cross products and the normalisation of the two side axes stay plain, as in .NET.
 
 ##### What refuses a batch
 

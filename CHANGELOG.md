@@ -16,6 +16,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     throws `NativeRendererException`, `PassObserver` reports only the scene begin and equipment coverage answers
     `UnsupportedAdapter`. [Moving to the native renderer](docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer)
     lists the rest.
+- Map yaw rotations, support slopes and the turn of a terrain package plant use correctly rounded math across platforms.
+  Placement, rendering and collision answers and the matrices of plants can move by the last bit where the platform math
+  library rounded differently. A plant is now the same on every system.
+
 - **Breaking.** The C++ backends in `khaoz_native` are the default graphics backends. Windows runs Vulkan instead
   of Direct3D 11, Linux runs the C++ Vulkan backend and macOS the C++ Metal backend. Backend kinds, tokens,
   `KE_GRAPHICS_BACKEND`, `Register()` and package names stay. The managed Vulkan and Objective-C Metal backends

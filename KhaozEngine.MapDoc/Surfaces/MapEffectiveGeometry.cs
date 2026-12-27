@@ -134,7 +134,7 @@ internal static class MapEffectiveGeometry
     }
     static (long X, long Z) InverseCell(MapLatticeFrame frame, MapEffectiveTransform pose, double worldX, double worldZ)
     {
-        var (s, c) = Math.SinCos(pose.YawRadians);
+        var (s, c) = MapYawMath.SinCos(pose.YawRadians);
         double dx = worldX - pose.X, dz = worldZ - pose.Z;
         double x = (c * dx - s * dz) / pose.Scale / frame.CellUnitMetres.Exact().ToDouble();
         double z = (s * dx + c * dz) / pose.Scale / frame.CellUnitMetres.Exact().ToDouble();

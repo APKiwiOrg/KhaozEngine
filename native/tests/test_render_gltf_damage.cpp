@@ -1,6 +1,10 @@
 #include "gltf_test_models.hpp"
+#include "render/gltf/animations.hpp"
+#include "render/gltf/coverage_source.hpp"
 #include "render/gltf/geometry.hpp"
 #include "render/gltf/limits.hpp"
+#include "render/gltf/skeleton.hpp"
+#include "render/gltf/skinned_geometry.hpp"
 #include "render/gltf/world_matrices.hpp"
 
 #include <doctest/doctest.h>
@@ -30,7 +34,7 @@ constexpr std::uint32_t seed = 20261227;
 
 // The reasons no damaged copy meets. Each has a row of its own in the test case named above it, and a reason that is
 // in neither place fails the run.
-constexpr std::array<refusal_reason, 35> rows_elsewhere{
+constexpr std::array<refusal_reason, 42> rows_elsewhere{
     // geometry: ComposedParentMustStillInvert, InstancingAndDegenerateIndexTriplesConsumeTheCornerBudget,
     // AnAdversarialBucketStopsAtItsProbeLimit
     refusal_reason::invalid_world_transform,
@@ -83,6 +87,13 @@ constexpr std::array<refusal_reason, 35> rows_elsewhere{
     refusal_reason::node_scale_not_finite,
     refusal_reason::morph_weights_without_mesh,
     refusal_reason::inverse_binds_view_target,
+    refusal_reason::vertices_over_budget,
+    refusal_reason::keys_over_budget,
+    refusal_reason::no_skinned_mesh,
+    refusal_reason::skin_joint_limit,
+    refusal_reason::skin_joint_index,
+    refusal_reason::animation_sparse_rotation,
+    refusal_reason::incompatible_skin,
 };
 constexpr std::size_t least_cases = 20'000;
 
@@ -171,12 +182,39 @@ void check_geometry(const loaded_document& document, work_count initial, tally& 
             mesh_is_valid(mesh);
     });
     attempt([&](work_count& work) {
-        const auto parts = load_material_parts(document, math, work);
+        coverage_source source;
+        const auto parts = load_material_parts(document, math, work, {}, &source);
         REQUIRE_FALSE(parts.empty());
         for (const auto& part : parts)
             mesh_is_valid(part.mesh);
     });
     attempt([&](work_count&) { static_cast<void>(load_named_nodes(document, math)); });
+    const auto check_skin = [](const skinned_part& part) {
+        REQUIRE(part.indices.size() % 3 == 0);
+        CHECK(std::ranges::all_of(part.indices, [&](const auto vertex) { return vertex < part.vertices.size(); }));
+    };
+    attempt([&](work_count& work) { check_skin(load_skinned(document, math, work).geometry); });
+    attempt([&](work_count& work) {
+        const auto result = load_skinned_part_geometry(document, math, work);
+        for (const auto& part : result.parts)
+            check_skin(part);
+    });
+    attempt([&](work_count& work) {
+        coverage_source source;
+        static_cast<void>(load_skinned_part_geometry(document, math, work, {}, &source));
+    });
+    attempt([&](work_count& work) {
+        for (const auto& part : load_skinned_part_indices(document, work))
+            CHECK(part.size() % 3 == 0);
+    });
+    attempt([&](work_count& work) {
+        const auto rig = load_attachment_skeleton(document, math, work);
+        CHECK(std::ranges::all_of(rig.joint_to_node, [&](const auto node) { return node < rig.rest_local.size(); }));
+    });
+    attempt([&](work_count& work) {
+        const auto clips = read_animations(document, work);
+        CHECK(clips.size() == document.tables.animations.size());
+    });
 }
 
 void answer(const std::vector<std::byte>& file, tally& counts) {
@@ -352,7 +390,7 @@ void damage_at_random(const std::string& model, const std::vector<std::byte>& bi
 }
 
 void check_reasons_met(const tally& counts) {
-    for (int value = 0; value <= static_cast<int>(refusal_reason::weld_probes_over_budget); ++value) {
+    for (int value = 0; value <= static_cast<int>(refusal_reason::incompatible_skin); ++value) {
         const auto reason = static_cast<refusal_reason>(value);
         if (counts.met.contains(reason))
             continue;

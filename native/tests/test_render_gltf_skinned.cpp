@@ -84,7 +84,6 @@ TEST_SUITE("RenderGltfSkinned") {
     TEST_CASE("SkinnedTangentNormalDoesNotReplaceTheAuthoredNormal") {
         skinned_triangle source;
         source.put(source.normal, 2, 1.002F);
-        source.put(source.weights, 0, 0.50000012F);
         const auto uv = source.floats(element_type::vec2, {0, 0, 1, 0, 0, 1}, view_target::vertices);
         source.primitive().attributes.emplace_back(attribute_semantic::texcoord_0, uv);
         SUBCASE("An authored tangent takes precedence over the UV directions") {
@@ -97,7 +96,6 @@ TEST_SUITE("RenderGltfSkinned") {
             const auto& vertex = mesh.vertices.at(0);
             CHECK(vertex.normal == frame_vec3{0, 0, 1.002F});
             CHECK(vertex.tangent == frame_vec4{0, 1, 0, -1});
-            CHECK(vertex.weights == frame_vec4{0x1.000002p-1F, 0x1.fffffcp-2F, 0, 0});
         }
         SUBCASE("A missing normal is up, and a missing tangent uses the indexed UVs") {
             std::erase_if(source.primitive().attributes, [](const auto& attr) {
@@ -112,6 +110,15 @@ TEST_SUITE("RenderGltfSkinned") {
             CHECK(vertex.tangent == frame_vec4{1, 0, 0, 1});
             CHECK(vertex.weights == frame_vec4{});
         }
+    }
+
+    TEST_CASE("SkinnedWeightsAreDividedByTheirFloatSum") {
+        skinned_triangle source;
+        source.put(source.weights, 0, 0.50000012F);
+        const auto document = source.load();
+        work_count work;
+        const auto mesh = load_skinned(document, math, work).geometry;
+        CHECK(mesh.vertices.at(0).weights == frame_vec4{0x1.000002p-1F, 0x1.fffffcp-2F, 0, 0});
     }
 
     TEST_CASE("JointChecksUseTheFirstMeshSkinAndReportTheFirstBadVertex") {

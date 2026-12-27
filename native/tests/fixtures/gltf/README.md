@@ -30,3 +30,9 @@ tests read all three committed lists on each platform, with distinct required ca
 The repository case compares all listed assets when any is present and reports a skip when none is available.
 The `geometry-*.glb` models add placement and mirrors, triangle strips and fans, colour encodings, quantized
 positions, an unused collapsed node and VEC3 tangents with dense and sparse data.
+
+The `skin-*.txt` files record the managed skinned import, attachment skeletons, animation channels and coverage
+source arrays for the `skin-models/` fixtures and the repository's Player.glb. Each list uses one System.Numerics
+arithmetic form. The native tests compare all three forms on every platform. Each model records one row for every
+entry point, including refusals. Hashes use FNV-1a over the field bytes in managed order. The coverage comparison
+rebuilds the collector's original arrays from the native occurrence, primitive, material and influence records.

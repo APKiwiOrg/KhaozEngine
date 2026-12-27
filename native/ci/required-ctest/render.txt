@@ -52,4 +52,6 @@ render.Cpu.GltfParity
 render.Cpu.GltfRepositoryModels
 render.Cpu.GltfSkeleton
 render.Cpu.GltfSkinBudget
+render.Cpu.GltfSkinParity
+render.Cpu.GltfSkinRepositoryModels
 render.Cpu.GltfSkinned

@@ -213,6 +213,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_geometry.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_parity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skin_budget.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skin_parity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skeleton.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skinned.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_decals.cpp"
@@ -283,8 +284,10 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfGeometry 16 --test-suite=RenderGltfGeometry)
     khaoz_add_doctest(render.Cpu.GltfAnimations 5 --test-suite=RenderGltfAnimations)
     khaoz_add_doctest(render.Cpu.GltfSkinBudget 2 --test-suite=RenderGltfSkinBudget)
+    khaoz_add_doctest(render.Cpu.GltfSkinParity 1 --test-suite=RenderGltfSkinParity)
+    khaoz_add_doctest(render.Cpu.GltfSkinRepositoryModels 1 --test-suite=RenderGltfSkinRepositoryModels)
     khaoz_add_doctest(render.Cpu.GltfSkeleton 5 --test-suite=RenderGltfSkeleton)
-    khaoz_add_doctest(render.Cpu.GltfSkinned 4 --test-suite=RenderGltfSkinned)
+    khaoz_add_doctest(render.Cpu.GltfSkinned 5 --test-suite=RenderGltfSkinned)
     khaoz_add_doctest(render.Cpu.GltfGeometryParity 1 --test-suite=RenderGltfGeometryParity)
     khaoz_add_doctest(render.Cpu.GltfGeometryRepositoryModels 1 --test-suite=RenderGltfGeometryRepositoryModels)
 
@@ -303,18 +306,26 @@ if(BUILD_TESTING)
                     models/external-image.glb models/indices-u32.glb models/normalised.glb models/numbers.glb
                     models/sparse.glb models/geometry-colors.glb models/geometry-modes.glb
                     models/geometry-placement.glb models/geometry-quantized.glb models/geometry-unused-node.glb
-                    models/geometry-vec3-tangents.glb)
+                    models/geometry-vec3-tangents.glb
+                    skin-arm-fused.txt skin-sse-fused.txt skin-sse-plain.txt
+                    skin-models/clips.glb skin-models/skeleton-17.glb skin-models/skeleton-300.glb
+                    skin-models/skeleton-40.glb skin-models/skeleton-fallback.glb skin-models/skeleton-heap.glb
+                    skin-models/skin-different-skins.glb skin-models/skin-float.glb skin-models/skin-no-node-skin.glb
+                    skin-models/skin-u16.glb skin-models/skin-u8.glb skin-models/skin-zero.glb)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/gltf/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/gltf/${fixture}" COPYONLY)
     endforeach()
     khaoz_add_doctest(render.Cpu.GltfParity 1 --test-suite=RenderGltfParity)
     khaoz_add_doctest(render.Cpu.GltfRepositoryModels 1 --test-suite=RenderGltfRepositoryModels)
     set_tests_properties(render.Cpu.GltfGeometryParity render.Cpu.GltfGeometryRepositoryModels
+                         render.Cpu.GltfSkinParity render.Cpu.GltfSkinRepositoryModels
                          render.Cpu.GltfParity render.Cpu.GltfRepositoryModels PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     # A build without the models skips, which the required tests refuse on a hosted job.
     set_tests_properties(render.Cpu.GltfRepositoryModels render.Cpu.GltfGeometryRepositoryModels
+                         render.Cpu.GltfSkinRepositoryModels
                          PROPERTIES SKIP_RETURN_CODE 77)
     set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/test_render_gltf_parity.cpp"
+                                "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skin_parity.cpp"
         TARGET_DIRECTORY khaoz_native_tests PROPERTIES COMPILE_DEFINITIONS "KHAOZ_REPOSITORY_ROOT=\"${PROJECT_SOURCE_DIR}/..\"")
 
     function(khaoz_add_render_driver_tests)

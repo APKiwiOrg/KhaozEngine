@@ -1,6 +1,7 @@
 #pragma once
 
 #include "map_root.hpp"
+#include "map_tile_findings.hpp"
 #include "map_tile_hash.hpp"
 
 #include <cstdint>
@@ -24,6 +25,7 @@ struct authored_patch_fact {
 };
 
 using authored_identity_result = std::variant<std::string, no_digest, refusal>;
+using pinned_authored_identity_result = std::variant<std::string, no_digest, map_tile_failure>;
 
 [[nodiscard]] map_hash_result project_authored_identity(std::string_view root_digest, std::string_view content_digest,
                                                         std::span<const authored_patch_fact> patches,
@@ -33,9 +35,9 @@ using authored_identity_result = std::variant<std::string, no_digest, refusal>;
                                                                 const authored_options& options) noexcept;
 [[nodiscard]] authored_identity_result hash_map_document_identity(const map_root& root, std::string_view closure,
                                                                   const authored_options& options) noexcept;
-[[nodiscard]] authored_identity_result hash_pinned_map_identity(const map_root& root, std::string_view directory,
-                                                                std::span<const authored_patch_fact> patches,
-                                                                std::string_view closure,
-                                                                const authored_options& options) noexcept;
+[[nodiscard]] pinned_authored_identity_result hash_pinned_map_identity(const map_root& root, std::string_view directory,
+                                                                       std::span<const authored_patch_fact> patches,
+                                                                       std::string_view closure,
+                                                                       const authored_options& options) noexcept;
 
 } // namespace khaoz::worlddata::map

@@ -13,11 +13,6 @@ inline constexpr std::size_t max_map_tile_bytes = 64 * 1024 * 1024;
 
 enum class map_tile_read_mode { checked, checked_with_hash, pinned };
 
-struct map_tile_failure {
-    refusal first;
-    map_tile_findings findings;
-};
-
 using map_tile_storage_result = std::variant<map_tile_content, map_tile_failure>;
 using map_tile_path_result = std::variant<std::filesystem::path, refusal>;
 

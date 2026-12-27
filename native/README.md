@@ -3394,6 +3394,8 @@ Tiles use signed decimal coordinates under `tiles/s_<x >> 4>_<z >> 4>/`. The loa
 a file once and checks the size on that handle against the 64 MiB budget.
 A checked read validates the tile and can opt into canonical digest verification.
 A pinned read always verifies the canonical digest before the identity checks.
+Pinned content and identity retain the ordered tile findings. Only the outer
+refusal adds the expected hash and corrupt status.
 
 The world hash composes the manifest digest and one coordinate-and-hash row per occupied
 tile, strictly ascending by (Z, X). A tiled world uses the pinned index without opening

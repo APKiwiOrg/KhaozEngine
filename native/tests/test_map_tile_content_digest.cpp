@@ -1,4 +1,5 @@
 #include "map_test_folder.hpp"
+#include "worlddata/map/authored_identity.hpp"
 #include "worlddata/map/content_digest.hpp"
 #include "worlddata/map/map_root.hpp"
 #include "worlddata/map/map_tile_storage.hpp"
@@ -94,6 +95,42 @@ TEST_CASE("authored content refuses the first duplicate in traversal order and r
     CHECK(error->subject_kind().view() == "placement");
     CHECK(error->entity_id().view() == "z");
     CHECK(std::holds_alternative<refusal>(digest.finish()));
+}
+
+TEST_CASE("pinned digest and identity wrap the first diagnostic and retain all tile findings") {
+    map_trace::scratch_folder folder;
+    const auto path = folder.path.u8string();
+    const std::string_view directory(reinterpret_cast<const char*>(path.data()), path.size());
+    const std::string stored = save_row(directory, {1, 0}, R"({"spawns":[{"id":"n","archetypeId":"npc","x":1}],
+                                                               "playerSpawns":[{"id":"p","z":-1}]})");
+    const std::string manifest = R"({"formatVersion":9,"id":"example","tileSize":17,"sculptCellSize":0.5,
+        "resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2","tiles":[)" +
+                                 stored + "]}";
+    const auto loaded = read_map_root(manifest, {.form = root_form::manifest, .feature_types = {}});
+    REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(loaded));
+    const auto& root = *std::get<std::shared_ptr<const map_root>>(loaded);
+    const auto content = hash_pinned_map_content(root, directory);
+    const auto identity = hash_pinned_map_identity(root, directory, {}, "closure", {"test", 1, "options", 2});
+
+    REQUIRE(std::holds_alternative<map_tile_failure>(content));
+    REQUIRE(std::holds_alternative<map_tile_failure>(identity));
+    for (const auto* failure : {&std::get<map_tile_failure>(content), &std::get<map_tile_failure>(identity)}) {
+        CHECK(failure->first.reason == refusal_reason::document_tile_ownership_mismatch);
+        CHECK(failure->first.field_path().view() == "$.spawns[0]");
+        CHECK(failure->first.expected_hash().view() == root.tiles()[0].hash);
+        CHECK(failure->first.has(refusal_field::patch_status));
+        CHECK(failure->first.patch_status() == 4);
+        REQUIRE(failure->findings.size() == 2);
+        const auto first = failure->findings[0];
+        const auto second = failure->findings[1];
+        CHECK(first.field_path().view() == "$.spawns[0]");
+        CHECK(second.field_path().view() == "$.playerSpawns[0]");
+        CHECK(first.position_x() == 1.0);
+        CHECK(second.position_z() == -1.0);
+        CHECK(second.source_name().view() == "pinned tile");
+        CHECK_FALSE(first.has(refusal_field::patch_status));
+        CHECK_FALSE(second.has(refusal_field::expected_hash));
+    }
 }
 
 TEST_SUITE_END();

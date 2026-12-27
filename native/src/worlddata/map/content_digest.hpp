@@ -1,6 +1,7 @@
 #pragma once
 
 #include "map_text.hpp"
+#include "map_tile_findings.hpp"
 #include "map_tile_hash.hpp"
 
 #include "../common/sha256.hpp"
@@ -9,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 
 namespace khaoz::worlddata::map {
 
@@ -34,6 +36,8 @@ class map_content_digest {
 };
 
 [[nodiscard]] map_hash_result hash_map_document_content(const map_root& root) noexcept;
-[[nodiscard]] map_hash_result hash_pinned_map_content(const map_root& root, std::string_view directory) noexcept;
+using pinned_map_content_result = std::variant<std::string, map_tile_failure>;
+[[nodiscard]] pinned_map_content_result hash_pinned_map_content(const map_root& root,
+                                                                std::string_view directory) noexcept;
 
 } // namespace khaoz::worlddata::map

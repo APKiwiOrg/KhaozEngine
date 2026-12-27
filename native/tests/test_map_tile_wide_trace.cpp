@@ -155,8 +155,8 @@ std::string wide_answer(unsigned count, bool duplicate, const std::string& sourc
     line.append("|").append(world_hash);
     const auto content = hash_pinned_map_content(*index, source);
     if (duplicate) {
-        REQUIRE(std::holds_alternative<refusal>(content));
-        const auto& error = std::get<refusal>(content);
+        REQUIRE(std::holds_alternative<map_tile_failure>(content));
+        const auto& error = std::get<map_tile_failure>(content).first;
         REQUIRE(error.reason == refusal_reason::identity_duplicate);
         return line + "|E|" + std::string(error.entity_id().view());
     }

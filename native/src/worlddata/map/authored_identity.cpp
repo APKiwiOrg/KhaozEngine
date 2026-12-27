@@ -124,15 +124,15 @@ std::optional<refusal> validate(const map_root& root, const authored_options& op
     return validate_options(options);
 }
 
-template <typename Result, typename Work> Result guarded(Work work) noexcept {
+template <typename Result, typename Failure = refusal, typename Work> Result guarded(Work work) noexcept {
     try {
         return work();
     } catch (const refusal_error& error) {
-        return error.detail;
+        return Failure(error.detail);
     } catch (const std::bad_alloc&) {
-        return refusal(reason::out_of_memory);
+        return Failure(refusal(reason::out_of_memory));
     } catch (const std::length_error&) {
-        return refusal(reason::out_of_memory);
+        return Failure(refusal(reason::out_of_memory));
     }
 }
 
@@ -177,20 +177,21 @@ authored_identity_result hash_map_document_identity(const map_root& root, std::s
     });
 }
 
-authored_identity_result hash_pinned_map_identity(const map_root& root, std::string_view directory,
-                                                  std::span<const authored_patch_fact> patches,
-                                                  std::string_view closure, const authored_options& options) noexcept {
-    return guarded<authored_identity_result>([&]() -> authored_identity_result {
+pinned_authored_identity_result hash_pinned_map_identity(const map_root& root, std::string_view directory,
+                                                         std::span<const authored_patch_fact> patches,
+                                                         std::string_view closure,
+                                                         const authored_options& options) noexcept {
+    return guarded<pinned_authored_identity_result, map_tile_failure>([&]() -> pinned_authored_identity_result {
         if (auto invalid = validate(root, options))
-            return *invalid;
+            return map_tile_failure{std::move(*invalid)};
         const auto& digest = root.native_digest();
         if (const auto* missing = std::get_if<no_digest>(&digest))
             return *missing;
         if (const auto* error = std::get_if<digest_refusal>(&digest))
-            return *error->detail;
-        const auto content = hash_pinned_map_content(root, directory);
-        if (const auto* error = std::get_if<refusal>(&content))
-            return *error;
+            return map_tile_failure{*error->detail};
+        auto content = hash_pinned_map_content(root, directory);
+        if (auto* error = std::get_if<map_tile_failure>(&content))
+            return std::move(*error);
         return project(std::get<std::string>(digest), std::get<std::string>(content), patches, closure, options);
     });
 }

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace khaoz::worlddata::map {
@@ -55,6 +56,14 @@ class map_tile_findings {
     map_tile_coord coord_;
     refusal_text source_;
     refusal_text path_;
+};
+
+struct map_tile_failure {
+    explicit map_tile_failure(refusal error, map_tile_findings details = {}) noexcept
+        : first(std::move(error)), findings(std::move(details)) {}
+
+    refusal first;
+    map_tile_findings findings;
 };
 
 } // namespace khaoz::worlddata::map

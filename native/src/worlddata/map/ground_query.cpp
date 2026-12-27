@@ -1,5 +1,6 @@
 #include "ground_query.hpp"
 
+#include "bounded_exact.hpp"
 #include "common/fp_scope.hpp"
 #include "exact_affine.hpp"
 #include "wide_rational.hpp"
@@ -22,8 +23,8 @@ triangle corners_of(const ground_shape_view& shape, std::uint32_t face) noexcept
 }
 
 // Seen from above, floor faces turn one way and ceiling faces the other.
-bool holds(const fp::FpScope& scope, const ground_shape_view& shape, const triangle& t, exact_xz point) noexcept {
-    const int outside = shape.role == surface_role::ceiling ? -1 : 1;
+bool holds(const fp::FpScope& scope, surface_role role, const triangle& t, exact_xz point) noexcept {
+    const int outside = role == surface_role::ceiling ? -1 : 1;
     const exact_xz a{t.a.x, t.a.z}, b{t.b.x, t.b.z}, c{t.c.x, t.c.z};
     return exact_affine::orientation(scope, a, b, point).sign != outside &&
            exact_affine::orientation(scope, b, c, point).sign != outside &&
@@ -161,6 +162,29 @@ struct candidates {
     }
 };
 
+ground_answer query_face(const fp::FpScope& scope, const ground_shape_view& shape, std::uint32_t face,
+                         exact_xz point) noexcept {
+    const auto t = corners_of(shape, face);
+    const int outside = shape.role == surface_role::ceiling ? -1 : 1;
+    const auto small = bounded_exact::face(
+        t.a, t.b, t.c, point, outside, static_cast<std::uint64_t>(shape.frame.lattice.height_unit_metres.denominator));
+    switch (small.status) {
+    case bounded_exact::face_status::outside:
+        return {answer_status::none, 0, {}};
+    case bounded_exact::face_status::hit:
+        return {answer_status::hit, face, small.height};
+    case bounded_exact::face_status::not_representable:
+        return {answer_status::not_representable, face, {}};
+    case bounded_exact::face_status::fallback:
+        break;
+    }
+
+    auto wide = ground_face_reference(scope, t.a, t.b, t.c, point, shape.role);
+    if (wide.status != answer_status::none)
+        wide.face = face;
+    return wide;
+}
+
 template <bool unit_metres>
 ground_answer first_hit(const fp::FpScope& scope, const ground_shape_view& shape, const query_lattice& lattice,
                         exact_xz point) noexcept {
@@ -171,13 +195,9 @@ ground_answer first_hit(const fp::FpScope& scope, const ground_shape_view& shape
         for (std::size_t i = 0; i < columns.count; ++i) {
             const auto cell = static_cast<std::size_t>(std::int64_t{rows.at[j]} * r.width + columns.at[i]);
             for (auto face = shape.first_face[cell]; face < shape.first_face[cell + 1]; ++face) {
-                const auto t = corners_of(shape, face);
-                if (!holds(scope, shape, t, point))
-                    continue;
-                exact_value height;
-                if (!height_at(t, point, height))
-                    return {answer_status::not_representable, face, {}};
-                return {answer_status::hit, face, height};
+                const auto answer = query_face(scope, shape, face, point);
+                if (answer.status != answer_status::none)
+                    return answer;
             }
         }
     }
@@ -199,6 +219,18 @@ face_range faces_of(const ground_shape_view& shape, std::int32_t cell) noexcept 
 }
 
 } // namespace
+
+ground_answer ground_face_reference(const fp::FpScope& scope, const exact_point& a, const exact_point& b,
+                                    const exact_point& c, exact_xz point, surface_role role) noexcept {
+    const triangle t{a, b, c};
+    if (!holds(scope, role, t, point))
+        return {answer_status::none, 0, {}};
+
+    exact_value height;
+    if (!height_at(t, point, height))
+        return {answer_status::not_representable, 0, {}};
+    return {answer_status::hit, 0, height};
+}
 
 refusal ground_height_refusal(const ground_shape_view& shape) noexcept {
     return refusal(refusal_reason::geometry_not_representable)
@@ -228,14 +260,13 @@ cell_answer ground_cell_heights(const ground_shape_view& shape, std::int32_t cel
     const auto range = faces_of(shape, cell);
     std::size_t count = 0;
     for (auto face = range.first; face < range.last; ++face) {
-        const auto t = corners_of(shape, face);
-        if (!holds(scope, shape, t, point))
+        const auto answer = query_face(scope, shape, face, point);
+        if (answer.status == answer_status::none)
             continue;
-        exact_value height;
-        if (!height_at(t, point, height))
+        if (answer.status == answer_status::not_representable)
             return {answer_status::not_representable, count};
         if (count < into.size())
-            into[count] = {face, height};
+            into[count] = {answer.face, answer.height};
         ++count;
     }
     return {count == 0 ? answer_status::none : answer_status::hit, count};
@@ -254,12 +285,9 @@ face_answer ground_parent_face(const ground_shape_view& shape, parent_triangle w
         return {answer_status::none, 0};
     if (end - first > 1) {
         for (auto face = first; face < end; ++face) {
-            const auto t = corners_of(shape, face);
-            if (!holds(scope, shape, t, point))
-                continue;
-            exact_value height;
-            const bool fits = height_at(t, point, height);
-            return {fits ? answer_status::hit : answer_status::not_representable, face};
+            const auto answer = query_face(scope, shape, face, point);
+            if (answer.status != answer_status::none)
+                return {answer.status, answer.face};
         }
     }
     return {answer_status::hit, first};

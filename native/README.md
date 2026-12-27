@@ -3494,14 +3494,20 @@ the bitwise reference, including one and two corrections in the half-word estima
 
 `map/ground_query.hpp` answers points against one shape. It looks in the cells whose closed square holds the point,
 lowest cell first, which gives the first face in key order. Each batch computes the patch origin once. Metre cells
-use the coordinate directly, including a shift and mask for a power-of-two denominator. The interval filter decides the inside
-test, and the exact path only the cases near a border. A height is exact and only its reduced value has to fit 64-bit
-parts, so no intermediate step can refuse. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
+use the coordinate directly, including a shift and mask for a power-of-two denominator. The first-face, cell, and
+parent queries share one evaluator. It uses the same integer areas for containment and height when dyadic coordinates and a common height scale pass
+the 126-bit bound before multiplication. Otherwise it uses the interval predicate and wide height arithmetic.
+A height is exact and only its reduced value has to fit 64-bit parts. Affine sides and exact values also use
+bounded arithmetic for inline coefficients when their operand lengths prove the sums fit.
+Split-parent faces whose centres have non-dyadic horizontal coordinates use the wide evaluator. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
 of the foliage support grid. Turned and scaled surfaces are not covered.
 
 The float results follow the managed order of operations. Normals use the tile vector math, which rounds where
 `Vector3` does, and the old tile ground keeps its float offsets beside the exact place. The files with float work
-build with the world data FP options.
+build with the world data FP options. Interval arithmetic is inline at its predicate callers so their float
+options apply to the bound calculations. Directed rows compare the resulting endpoint bits with the original interval
+operations for NaNs, infinities, signed zeros, subnormals, and finite bounds.
+Pairwise interval bounds keep the first of equal candidates, including their zero sign.
 
 `ground-cases.tsv` holds single cases with their surface, payload, queries and reply: one for each check and border of
 the shape, the queries, the frame functions and the old tile height, and the first cases of the seeded themes.

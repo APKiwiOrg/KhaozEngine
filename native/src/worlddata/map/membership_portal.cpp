@@ -176,7 +176,7 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
 
 bool membership_portal_segment::contains(const fp::FpScope& scope, exact_xz point) const noexcept {
     return start != end && between(point.x, start.x, end.x) && between(point.z, start.z, end.z) &&
-           line.sign(scope, point).sign == 0;
+           line.side(scope, point) == 0;
 }
 
 bool membership_prepared_portal::incident(const fp::FpScope& scope, exact_xz point) const noexcept {

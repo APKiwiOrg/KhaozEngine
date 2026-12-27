@@ -37,6 +37,7 @@ class exact_value {
     constexpr bool operator==(const exact_value&) const noexcept = default;
 
   private:
+    friend class bounded_exact;
     static exact_status normalize(int128 numerator, int128 denominator, exact_value& out) noexcept;
     static exact_status bounded(uint128 numerator, uint128 denominator, bool negative, exact_value& out) noexcept;
 

@@ -56,6 +56,7 @@ internal static class TileUnbuildableSteps
         21105 => [0, 2, 3],
         22300 => [2, 3],
         22406 => [3],
+        22505 => [1],
         24018 => [8],
         _ => [],
     };

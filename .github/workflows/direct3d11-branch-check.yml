@@ -1,0 +1,200 @@
+name: Direct3D 11 merge check
+
+on:
+  push:
+    branches: [feature/native-core-task11-direct3d11-check]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: direct3d11-branch-check
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Retirement and managed renderer on Linux
+    if: ${{ !contains(github.event.head_commit.message, '[windows-only]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      GITHUB_PACKAGES_PAT: ${{ github.token }}
+      RID: linux-x64
+      PRESET: linux-x64
+      BUILD_DIR: native/out/build/linux-x64
+      DOMAINS: gpu;render;platform;worlddata
+      KE_GPU_TESTS: '1'
+      KE_GRAPHICS_BACKEND: vulkan-native
+      KE_VULKAN_DEVICE: llvmpipe
+      KE_VULKAN_VALIDATION: strict
+      KE_RENDERER: managed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: 'Test: conventions'
+        run: |
+          sh scripts/check-dashes.sh --tree
+          sh scripts/check-prose.sh --tree
+          sh scripts/check-home-paths.sh --tree
+          sh scripts/check-file-size.sh --tree
+          sh scripts/check-agent-instructions.sh --tree
+          sh scripts/check-scratch.sh --tree
+          bash scripts/check-doc-versions.sh
+      - uses: ./.github/actions/slangc-cache
+        with:
+          save: 'false'
+      - uses: ./.github/actions/shader-stage-cache
+      - name: Restore recipe build tool archives
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-build-tool-archives
+          key: native-build-tool-archives-linux-x64-${{ hashFiles('native/ci/build-recipe.json') }}
+      - id: tools
+        name: Install and verify recipe build tools
+        run: |
+          python3 -B native/scripts/install-build-tools.py "$RID" "$RUNNER_TEMP/native-build-tools" \
+            --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
+      - id: native
+        name: Build the native library and its tests
+        env:
+          BUILD_TOOLS: ${{ runner.temp }}/native-build-tools
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+        run: |
+          row=$(python3 -B native/scripts/native_build_recipe.py shipping | jq -c '.include[] | select(.rid == "linux-x64")')
+          image=$(jq -r .image <<< "$row")
+          docker build --build-arg BASE_IMAGE="$image" --build-arg DOMAINS \
+            --tag khaoz-native-manylinux --file native/ci/manylinux.Dockerfile native
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
+            -e RID -e PRESET -e DOMAINS -e BUILD_PYTHON="$(jq -r .python <<< "$row")" -e CMAKE_EXE -e NINJA_EXE \
+            khaoz-native-manylinux bash -euxo pipefail -s <<'OFFLINE'
+          build="$PWD/out/build/$PRESET"
+          "$BUILD_PYTHON" -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS" \
+            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
+          cd "$build/source/native"
+          "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$build/compile_commands.json" "--domains=$DOMAINS" --tests
+          "$BUILD_PYTHON" -B scripts/check-native-build-flags.py "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS" \
+            --test-compile-commands "$build/compile_commands.json"
+          OFFLINE
+          sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$image"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lavapipe-debs
+          key: lavapipe-noble-amd64-${{ hashFiles('native/scripts/lavapipe-packages.txt') }}
+      - name: Install pinned driver and validation layer
+        run: sh native/scripts/ci-install-lavapipe.sh
+      - name: Check out the Product CI scope matcher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: APKiwiOrg/ci-workflows
+          ref: 7bc449e39fa54008b237ba5f2018ba494e4f4045
+          path: obj/ci-workflows
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/ci-scope
+            .github/actions/_shared
+      - name: 'Test: workflow and receipt scripts'
+        run: |
+          bash scripts/tests/gpu-test-shards.test.sh
+          python3 -B native/scripts/test_native_ci.py
+          python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/.github/actions/ci-scope/scope.py
+          python3 -B scripts/tests/native-renderer-leg.test.py
+          python3 -B scripts/tests/tests-without-a-run.test.py
+          python3 -B scripts/tests/vulkan-suite-evidence.test.py
+          python3 -B scripts/tests/packed-gpu-gate-roster.test.py
+          python3 -B scripts/tests/packed-gpu-gate.test.py
+          python3 -B scripts/tests/metal-suite-evidence.test.py
+      - name: 'Test: managed merge'
+        run: |
+          mkdir -p local-feed
+          python3 -B .github/direct3d11-check/verify-merge.py
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: direct3d11-results
+          path: ${{ runner.temp }}/results
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: APKiwiOrg/ci-workflows/.github/actions/ci-secret-scan@f976db62de5f33425430f53d5bac92b369ef7a0b
+        timeout-minutes: 20
+
+  windows:
+    name: Windows SDL contracts
+    runs-on: windows-2025
+    timeout-minutes: 75
+    env:
+      RID: win-x64
+      PRESET: windows-x64
+      BUILD_DIR: native/out/build/windows-x64
+      CC: cl
+      CXX: cl
+      KE_NATIVE_TESTS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: ./.github/actions/slangc-cache
+        with:
+          save: 'false'
+      - uses: ./.github/actions/shader-stage-cache
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-build-tool-archives
+          key: native-build-tool-archives-win-x64-${{ hashFiles('native/ci/build-recipe.json') }}
+      - id: tools
+        name: Install and verify recipe build tools
+        shell: bash
+        run: |
+          python -B native/scripts/install-build-tools.py "$RID" "$RUNNER_TEMP/native-build-tools" \
+            --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
+      - name: Resolve native build domains
+        shell: bash
+        run: |
+          domains=$(python -B native/scripts/check-native-abi.py --list-domains)
+          echo "DOMAINS=$domains" >> "$GITHUB_ENV"
+      - name: Build and stage the qualified Windows library
+        shell: pwsh
+        env:
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+          BUILD_TOOL_ARCHIVE_CACHE: ${{ runner.temp }}/native-build-tool-archives
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $row = (python -B native/scripts/native_build_recipe.py shipping | ConvertFrom-Json).include | Where-Object rid -eq $env:RID
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires $row.msvc_component -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=$($row.msvc_arch) -host_arch=$($row.msvc_arch) -vcvars_ver=$($row.msvc_toolset)"
+          python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS" --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE --archive-cache $env:BUILD_TOOL_ARCHIVE_CACHE
+          $env:KhaozNativePython = 'python'
+          $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
+          & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh $env:BUILD_DIR $env:RID $stage "${env:ImageOS} ${env:ImageVersion}"
+      - name: Prepare the Windows Vulkan provider
+        shell: pwsh
+        run: |
+          scripts/tests/windows-vulkan-drivers.test.ps1
+          $env:KhaozNativeLibPath = "$env:RUNNER_TEMP/native-stage/lib/$env:RID"
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          scripts/setup-windows-vulkan-leg.ps1 "$env:RUNNER_TEMP/windows-vulkan" -SkipTestHostStage
+          Write-Host ("::notice title=Windows Vulkan setup::{0:N1} seconds" -f $timer.Elapsed.TotalSeconds)
+      - name: 'Test: managed native'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-results"
+          python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR" \
+            --results "$RUNNER_TEMP/native-results"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: direct3d11-windows-results
+          path: ${{ runner.temp }}/native-results
+          if-no-files-found: ignore
+          retention-days: 3

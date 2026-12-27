@@ -26,14 +26,6 @@ void nullable(writer& json, std::string_view name, std::optional<std::string_vie
         value(json, name, nullptr);
 }
 
-int key_order(patch_key_view a, patch_key_view b) noexcept {
-    if (const auto order = ordinal_compare(a.surface_id, b.surface_id); order != 0)
-        return order;
-    if (const auto order = compare(a.slot_z, b.slot_z); order != 0)
-        return order;
-    return compare(a.slot_x, b.slot_x);
-}
-
 int address_order(lattice_address a, lattice_address b) noexcept {
     const auto coordinate = [&](std::int64_t x, std::int64_t y) {
         if ((x < 0) != (y < 0))
@@ -62,7 +54,7 @@ int pair_order(const vertex_pair& a, const vertex_pair& b) noexcept {
 int ref_order(const record_ref& a, const record_ref& b) noexcept {
     if (const auto order = ordinal_compare(a.id, b.id); order != 0)
         return order;
-    return key_order(a.anchor, b.anchor);
+    return key_compare(a.anchor, b.anchor);
 }
 
 int boundary_order(const boundary_ref& a, const boundary_ref& b) noexcept {

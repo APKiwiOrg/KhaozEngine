@@ -165,8 +165,8 @@ patch_result decode_surface_patch(std::string_view bytes, patch_key_view expecte
                                },
                                {.strict = true, .max_depth = max_patch_json_depth}))
             return decoded;
-    } catch (const refusal_failure& failure) {
-        return patch_error{failure.error, {}};
+    } catch (const refusal_error& failure) {
+        return patch_error{failure.detail, {}};
     } catch (const std::bad_alloc&) {
         return patch_error{refusal(refusal_reason::out_of_memory), {}};
     } catch (...) {

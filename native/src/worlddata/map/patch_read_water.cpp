@@ -52,23 +52,23 @@ water_domain read_water_domain(patch_storage& storage, node value) {
     const auto rects_node = property(value, "rects");
     const auto rects =
         read_array(storage, rects_node, water_array_count(rects_node, "$.rects"), [&](node item, std::size_t index) {
-            const auto path = path_item("$.rects", index);
+            const auto path = item_path("$.rects", index);
             members(item, {"minX", "minZ", "maxX", "maxZ"}, path);
             const auto read = [&](std::string_view name) {
-                return signed_decimal(property(item, name), path_member(path, name), true);
+                return signed_decimal(property(item, name), member_path(path, name), true);
             };
             return water_rect{read("minX"), read("minZ"), read("maxX"), read("maxZ")};
         });
     const auto rings_node = property(value, "rings");
     const auto rings =
         read_array(storage, rings_node, water_array_count(rings_node, "$.rings"), [&](node item, std::size_t index) {
-            const auto path = path_item("$.rings", index);
+            const auto path = item_path("$.rings", index);
             members(item, {"vertices"}, path);
             const auto vertices = property(item, "vertices");
-            const auto vertex_path = path_member(path, "vertices");
+            const auto vertex_path = member_path(path, "vertices");
             return read_array(storage, vertices, water_array_count(vertices, vertex_path),
                               [&](node address, std::size_t vertex) {
-                                  return read_address(address, path_item(vertex_path, vertex));
+                                  return read_address(address, item_path(vertex_path, vertex));
                               });
         });
     return {read_frame(property(value, "frame")), rects, rings};

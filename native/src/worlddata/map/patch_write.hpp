@@ -1,9 +1,9 @@
 #pragma once
 
 #include "../json/json_writer.hpp"
+#include "map_text.hpp"
 #include "patch_limits.hpp"
-#include "patch_refuse.hpp"
-#include "patch_text.hpp"
+#include "refusal_error.hpp"
 #include "surface_patch.hpp"
 
 #include <charconv>

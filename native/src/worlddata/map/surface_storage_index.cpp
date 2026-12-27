@@ -1,7 +1,7 @@
 #include "surface_storage_index.hpp"
 
+#include "refusal_error.hpp"
 #include "surface_manifest_overlap.hpp"
-#include "surface_refusal_error.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -24,20 +24,20 @@ void validate_manifest(std::span<const manifest_row> manifest, std::span<const s
     const std::set<std::string_view> known(surfaces.begin(), surfaces.end());
     for (const auto& row : manifest) {
         const auto& page = row.ref;
-        if (whitespace(page.surface_id))
-            reject_surface(refusal(reason::schema_value_required)
-                               .field_path("$.surfaceId")
-                               .surface_id(std::string_view(page.surface_id)));
+        if (blank(page.surface_id))
+            reject(refusal(reason::schema_value_required)
+                       .field_path("$.surfaceId")
+                       .surface_id(std::string_view(page.surface_id)));
         if (!page.covers.valid())
-            reject_surface(refusal(reason::bounds_invalid).field_path("$.covers"));
+            reject(refusal(reason::bounds_invalid).field_path("$.covers"));
         if (auto failure = validate_surface_digest(page.sha256))
-            reject_surface(*failure);
+            reject(*failure);
         if (!known.contains(page.surface_id))
-            reject_surface(refusal(reason::reference_missing)
-                               .field_path("surfaceStorage")
-                               .surface_id(std::string_view(page.surface_id))
-                               .expected_hash(std::string_view(page.sha256))
-                               .subject_kind("surface"));
+            reject(refusal(reason::reference_missing)
+                       .field_path("surfaceStorage")
+                       .surface_id(std::string_view(page.surface_id))
+                       .expected_hash(std::string_view(page.sha256))
+                       .subject_kind("surface"));
     }
 
     std::vector<ordered_page_rect> rectangles;
@@ -49,7 +49,7 @@ void validate_manifest(std::span<const manifest_row> manifest, std::span<const s
             ++end;
         } while (end < manifest.size() && manifest[end].ref.surface_id == manifest[first].ref.surface_id);
         if (auto overlap = first_directory_overlap(manifest[first].ref.surface_id, rectangles))
-            reject_surface(*overlap);
+            reject(*overlap);
         first = end;
     }
 }
@@ -57,7 +57,7 @@ void validate_manifest(std::span<const manifest_row> manifest, std::span<const s
 std::vector<directory_page_ref> build_manifest(std::vector<directory_page_ref> refs,
                                                std::span<const std::string_view> surfaces) {
     if (std::cmp_greater(refs.size(), std::numeric_limits<std::int32_t>::max()))
-        reject_surface(refusal(reason::work_capacity_exceeded).field_path("surfaceStorage"));
+        reject(refusal(reason::work_capacity_exceeded).field_path("surfaceStorage"));
 
     std::vector<manifest_row> ordered;
     ordered.reserve(refs.size());
@@ -101,7 +101,7 @@ surface_storage_index::make(std::vector<directory_page_ref> manifest, std::span<
             }
         }
         return result;
-    } catch (const surface_refusal_error& failure) {
+    } catch (const refusal_error& failure) {
         return failure.detail;
     } catch (const std::bad_alloc&) {
         return refusal(reason::out_of_memory);

@@ -78,8 +78,8 @@ patch_bytes_result encode(const surface_patch_view& patch) noexcept {
         if (const auto limit = check_patch_encoded_size(bytes.size()))
             return *limit;
         return bytes;
-    } catch (const refusal_failure& failure) {
-        return failure.error;
+    } catch (const refusal_error& failure) {
+        return failure.detail;
     } catch (const std::bad_alloc&) {
         return refusal(refusal_reason::out_of_memory);
     } catch (const std::invalid_argument&) {

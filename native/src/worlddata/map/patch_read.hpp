@@ -1,12 +1,11 @@
 #pragma once
 
-#include "../json/json_reader.hpp"
+#include "map_json.hpp"
+#include "map_text.hpp"
 #include "patch_limits.hpp"
-#include "patch_refuse.hpp"
 #include "patch_storage.hpp"
-#include "patch_text.hpp"
+#include "refusal_error.hpp"
 
-#include <charconv>
 #include <initializer_list>
 #include <new>
 
@@ -15,22 +14,18 @@ namespace khaoz::worlddata::map::patch_wire {
 using json::node;
 using json::value_kind;
 
+struct malformed final : std::exception {};
+
 [[nodiscard]] node property(node value, std::string_view name);
 void members(node value, std::initializer_list<std::string_view> names, std::string_view path = {});
-[[nodiscard]] std::string path_member(std::string_view path, std::string_view name);
-[[nodiscard]] std::string path_item(std::string_view path, std::size_t index);
 [[nodiscard]] std::size_t array_count(node array, std::size_t max_count, std::string_view name);
 [[nodiscard]] std::size_t water_array_count(node array, std::string_view path);
 
 template <typename T> [[nodiscard]] T number(node value) {
     if (value.kind() != value_kind::number)
         throw malformed{};
-    const auto text = value.number_text();
-    const auto* begin = text.data();
-    const auto* end = begin + text.size();
     T result{};
-    const auto parsed = std::from_chars(begin, end, result);
-    if (parsed.ec != std::errc{} || parsed.ptr != end)
+    if (!parse_integer(value.number_text(), result))
         throw malformed{};
     return result;
 }

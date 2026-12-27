@@ -5,24 +5,10 @@
 namespace khaoz::worlddata::map::patch_wire {
 
 node property(node value, std::string_view name) {
-    const auto found = value.find(name, json::duplicate_policy::last_wins, json::name_matching::exact);
-    if (found.status != json::lookup_status::found)
+    const auto found = member(value, name);
+    if (found.kind() == value_kind::missing)
         throw malformed{};
-    return found.value;
-}
-
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): JSON paths take the parent path before the member segment.
-std::string path_member(std::string_view path, std::string_view name) {
-    std::string result(path);
-    if (name.find_first_of(". '/\"[]()\t\n\r\f\b\\") != std::string_view::npos ||
-        name.find("\xc2\x85") != std::string_view::npos || name.find("\xe2\x80\xa8") != std::string_view::npos ||
-        name.find("\xe2\x80\xa9") != std::string_view::npos)
-        return result.append("['").append(name).append("']");
-    return result.append(".").append(name);
-}
-
-std::string path_item(std::string_view path, std::size_t index) {
-    return std::string(path).append("[").append(std::to_string(index)).append("]");
+    return found;
 }
 
 void members(node value, std::initializer_list<std::string_view> names, std::string_view path) {
@@ -33,7 +19,7 @@ void members(node value, std::initializer_list<std::string_view> names, std::str
             if (reason == schema_object_required)
                 error.field_path(path);
             else {
-                const auto field = path_member(path, name);
+                const auto field = member_path(path, name);
                 error.field_path(std::string_view(field));
             }
         } else if (reason != schema_object_required) {
@@ -105,14 +91,9 @@ std::int64_t signed_decimal(node value, std::string_view field, bool water) {
     if (water && value.kind() != value_kind::string)
         reject(refusal(refusal_reason::schema_value_required).field_path(field));
     const auto text = nullable_string(value);
-    if (text && !text->empty() && text->size() <= 20 && !text->starts_with("-0") &&
-        !(text->size() > 1 && text->front() == '0')) {
-        std::int64_t result = 0;
-        const auto* begin = text->data();
-        const auto* end = begin + text->size();
-        const auto parsed = std::from_chars(begin, end, result);
-        if (parsed.ec == std::errc{} && parsed.ptr == end)
-            return result;
+    if (text) {
+        if (const auto result = canonical_int64(*text))
+            return *result;
     }
     auto error = refusal(refusal_reason::schema_int64_malformed)
                      .field_path(field)
@@ -132,8 +113,8 @@ patch_key_view read_key(node value) {
 lattice_address read_address(node value, std::string_view path) {
     const auto water = !path.empty();
     members(value, {"x", "z", "d"}, path);
-    const auto x = signed_decimal(property(value, "x"), water ? path_member(path, "x") : std::string("x"), water);
-    const auto z = signed_decimal(property(value, "z"), water ? path_member(path, "z") : std::string("z"), water);
+    const auto x = signed_decimal(property(value, "x"), water ? member_path(path, "x") : std::string("x"), water);
+    const auto z = signed_decimal(property(value, "z"), water ? member_path(path, "z") : std::string("z"), water);
     auto denominator = number<std::int32_t>(property(value, "d"));
     if (denominator < 1)
         reject(refusal(refusal_reason::value_outside_range)

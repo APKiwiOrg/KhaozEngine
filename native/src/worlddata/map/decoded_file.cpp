@@ -5,6 +5,7 @@
 #include "abi/utf8.hpp"
 
 #include <cstddef>
+#include <cstdint>
 
 namespace khaoz::worlddata::map {
 namespace {

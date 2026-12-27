@@ -23,6 +23,8 @@ struct root_options {
     root_form form = root_form::document;
     /// The feature types the game registers, empty for the four of the engine.
     std::span<const std::string_view> feature_types;
+    /// The folder of a manifest, normalized as C#'s MapTiledFile does it, which C# names for a tile listed twice.
+    std::string_view source_directory{};
 };
 
 struct root_bounds {

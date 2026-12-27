@@ -156,7 +156,7 @@ struct root_reader {
                 result->surfaces_.push_back(*row.surface);
 
         if (manifest) {
-            check_manifest_index(index, result->surfaces_);
+            check_manifest_index(index, result->surfaces_, options.source_directory);
             source.sculpt_cell_size = index.sculpt_cell_size;
             for (const auto& page : index.directory)
                 source.stored_surfaces.emplace_back(page.surface_id);

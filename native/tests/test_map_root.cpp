@@ -295,6 +295,19 @@ TEST_CASE("generated roots answer as C# does") {
     CHECK(joined(summary) == joined(lines_of("root-groups.tsv")));
 }
 
+TEST_CASE("a tile that stands twice is named with the folder of its manifest") {
+    constexpr std::string_view text =
+        R"({"formatVersion":9,"id":"m","terrain":{},"tiles":[{"x":1,"z":2,"hash":"a"},{"x":1,"z":2,"hash":"b"}]})";
+    const auto named = read_map_root(text, {root_form::manifest, {}, "/maps/one"});
+    const auto* const refused = std::get_if<refusal>(&named);
+    REQUIRE(refused != nullptr);
+    CHECK(refused->reason == refusal_reason::identity_duplicate);
+    CHECK(refused->source_name().view() == "/maps/one");
+    const auto unnamed = read_map_root(text, {root_form::manifest, {}, {}});
+    REQUIRE(std::holds_alternative<refusal>(unnamed));
+    CHECK_FALSE(std::get<refusal>(unnamed).has(refusal_field::source_name));
+}
+
 TEST_SUITE_END();
 
 // Not in the default run: --test-suite=map_root_diagnostic --no-skip.

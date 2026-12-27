@@ -130,16 +130,26 @@ TEST_SUITE("map_spaces") {
         constexpr std::array extra_seeds{2, 6, 1, 1, 1, 6, 6, 2, 1};
         constexpr std::array extra_faults{"alias-chain", "equal-floor", "floor-hole", "floor-hole", "", "", "",
                                           "competing",   "short-band"};
-        for (int scenario = 0; scenario < seeds + 14; ++scenario) {
-            const auto seed = scenario < seeds       ? scenario
-                              : scenario < seeds + 9 ? extra_seeds[static_cast<std::size_t>(scenario - seeds)]
-                                                     : 1;
-            const std::string_view fault = scenario < seeds ? ""
-                                           : scenario < seeds + 9
-                                               ? extra_faults[static_cast<std::size_t>(scenario - seeds)]
-                                               : "ceiling-named-opening";
+        constexpr std::array shape_seeds{2, 6, 6, 6, 6, 6, 6};
+        constexpr std::array shape_faults{"wide-border",  "twin-rooms",  "alias-twins", "prism-cycle",
+                                          "concave-room", "nested-room", "deep-rooms"};
+        for (int scenario = 0; scenario < seeds + 21; ++scenario) {
+            const auto at = static_cast<std::size_t>(scenario < seeds ? 0 : scenario - seeds);
+            int seed = scenario;
+            std::string_view fault;
+            if (at >= 14) {
+                seed = shape_seeds[at - 14];
+                fault = shape_faults[at - 14];
+            } else if (at >= 9) {
+                seed = 1;
+                fault = "ceiling-named-opening";
+            } else if (scenario >= seeds) {
+                seed = extra_seeds[at];
+                fault = extra_faults[at];
+            }
             std::optional<map::space_query_limits> limits;
-            if ((scenario >= 67 && scenario <= 70) || scenario >= seeds + 9)
+            const bool allowance = scenario >= seeds + 9 && scenario < seeds + 14;
+            if ((scenario >= 67 && scenario <= 70) || allowance || fault == "deep-rooms")
                 limits.emplace();
             switch (scenario) {
             case 67:
@@ -155,7 +165,9 @@ TEST_SUITE("map_spaces") {
                 limits->inspected_faces = 3;
                 break;
             default:
-                if (scenario >= seeds + 9)
+                if (fault == "deep-rooms")
+                    limits->record_depth = 0;
+                else if (allowance)
                     limits->inspected_faces = 4 + 2 * (scenario - seeds - 9);
                 break;
             }
@@ -186,7 +198,7 @@ TEST_SUITE("map_spaces") {
                     rows.push_back(std::move(row));
             }
         }
-        groups.push_back(group.row("observer", seeds + 14));
+        groups.push_back(group.row("observer", seeds + 21));
         compare("space-observation-cases.tsv", rows);
         compare("space-observation-groups.tsv", groups);
     }
@@ -278,7 +290,8 @@ std::string result_text(const map::membership_cold_result& a) {
 }
 
 struct kept_scene {
-    kept_scene(int seed, std::string_view fault) : fixture(seed, fault) {}
+    kept_scene(int seed, std::string_view fault, std::optional<map::space_query_limits> limits)
+        : fixture(seed, fault, limits) {}
 
     map_space_tests::prepared_fixture fixture;
     std::array<std::string, 11> fields;
@@ -326,8 +339,8 @@ TEST_SUITE("map_support") {
         std::ofstream details;
         if (dump)
             details.open(std::filesystem::path(*dump) / "cold.native.tsv");
-        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6,
-                                         6, 6, 6, 2, 2, 2, 2, 2, 2, 2, 2, 6, 2, 1, 1};
+        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6, 6, 2, 2,
+                                         2, 2, 2, 2, 2, 2, 6, 2, 1, 1, 2, 2, 2, 2, 2, 2, 6, 6, 6, 6};
         constexpr std::array extra_faults{"alias-chain",
                                           "equal-floor",
                                           "floor-hole",
@@ -358,7 +371,17 @@ TEST_SUITE("map_support") {
                                           "null-instance",
                                           "outside-scope",
                                           "ceiling-named-opening",
-                                          "ceiling-unnamed-opening"};
+                                          "ceiling-unnamed-opening",
+                                          "far-known-empty",
+                                          "far-unloaded",
+                                          "far-missing",
+                                          "far-corrupt",
+                                          "ceiling-corrupt",
+                                          "wide-border",
+                                          "twin-rooms",
+                                          "alias-twins",
+                                          "prism-cycle",
+                                          "deep-rooms"};
         const khaoz::fp::FpScope fp;
         warm_worker worker;
         std::vector<std::unique_ptr<kept_scene>> scenes;
@@ -367,7 +390,12 @@ TEST_SUITE("map_support") {
                 scenario < cold_seeds ? scenario : extra_seeds[static_cast<std::size_t>(scenario - cold_seeds)];
             const std::string_view fault =
                 scenario < cold_seeds ? "" : extra_faults[static_cast<std::size_t>(scenario - cold_seeds)];
-            auto& scene = *scenes.emplace_back(std::make_unique<kept_scene>(seed, fault));
+            std::optional<map::space_query_limits> limits;
+            if (fault == "deep-rooms") {
+                limits.emplace();
+                limits->record_depth = 0;
+            }
+            auto& scene = *scenes.emplace_back(std::make_unique<kept_scene>(seed, fault, limits));
             auto& fixture = scene.fixture;
             auto& fields = scene.fields;
             fields = load_scope(scopes);
@@ -448,6 +476,18 @@ TEST_SUITE("map_support") {
                 auto named = request;
                 named.surface = "floor";
                 emit("named:" + support_text(map::select_support(cold, named, true, world)));
+            }
+            // Below the twins the part around them ends where the first of the two begins.
+            if (fault == "twin-rooms" || fault == "alias-twins") {
+                map::exact_value low;
+                REQUIRE(map::exact_value::make(1, 2, low) == map::exact_status::ok);
+                for (const auto centre : fixture.centres) {
+                    const map::exact_point world{centre.x, low, centre.z};
+                    const auto frame = map::cold_presentation(fp, fixture.view.scope, world);
+                    const auto below = map::query_cold_membership(cold, frame, world);
+                    emit("low:" + cold_text(below.observation, true));
+                    worker.repeat(cold, below, frame, world, nullptr, false);
+                }
             }
             const auto at = [&](std::size_t centre) {
                 return map::exact_point{fixture.centres[centre].x, height, fixture.centres[centre].z};

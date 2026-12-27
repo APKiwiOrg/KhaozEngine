@@ -66,13 +66,14 @@ void compare(std::string_view file, const std::vector<std::string>& rows) {
     CHECK(!std::getline(from, expected));
 }
 
-void record_trace(int index, const auto& emit) {
+void record_trace(int seed, std::string_view fault, const auto& emit) {
     const khaoz::fp::FpScope scope;
-    const map_space_tests::prepared_fixture fixture(index);
+    const map_space_tests::prepared_fixture fixture(seed, fault);
     const auto& view = fixture.view;
     auto built = map::membership_prepared_view::build(view);
     const auto* failure = std::get_if<map::membership_prepare_failure>(&built);
-    INFO("seed " << index << ", setup status " << (failure == nullptr ? 0 : static_cast<int>(failure->status)));
+    INFO("seed " << seed << " " << fault << ", setup status "
+                 << (failure == nullptr ? 0 : static_cast<int>(failure->status)));
     REQUIRE(failure == nullptr);
     const auto& scene = std::get<map::membership_prepared_view>(built);
     const auto indexed = scene.indexed_view();
@@ -147,10 +148,15 @@ TEST_SUITE("map_spaces") {
         if (dump)
             details.open(std::filesystem::path(*dump) / "prepared.native.tsv");
         constexpr int count = 64;
-        for (int index = 0; index < count; ++index)
-            record_trace(index, [&](const std::string& answer) {
+        constexpr std::array<std::pair<int, std::string_view>, 4> shapes{
+            {{2, "wide-border"}, {6, "twin-rooms"}, {6, "alias-twins"}, {6, "concave-room"}}};
+        constexpr int total = count + static_cast<int>(shapes.size());
+        for (int index = 0; index < total; ++index) {
+            const auto [seed, fault] =
+                index < count ? std::pair{index, std::string_view{}} : shapes[static_cast<std::size_t>(index - count)];
+            record_trace(seed, fault, [&](const std::string& answer) {
                 auto row = std::to_string(index) + "\t" + answer;
-                if (index < 3)
+                if (index < 3 || index >= count)
                     rows.push_back(row);
                 if (details.is_open())
                     details << row << '\n';
@@ -158,32 +164,21 @@ TEST_SUITE("map_spaces") {
                 words.text(row);
                 group.add(words.digest());
             });
-        summary.push_back(group.row("prepared", count));
+        }
+        summary.push_back(group.row("prepared", total));
         compare("space-prepared-cases.tsv", rows);
         compare("space-prepared-groups.tsv", summary);
     }
 
     TEST_CASE("prepared-scene refusals match C# preflight") {
-        constexpr std::array<std::pair<int, std::string_view>, 19> cases{{
-            {0, "incomplete"},
-            {1, "present-opening"},
-            {2, "missing-space"},
-            {3, "missing-storey"},
-            {6, "wrong-parent"},
-            {9, "prism-precision"},
-            {12, "pair-capacity"},
-            {6, "null-instance"},
-            {1, "ceiling-unnamed-opening"},
-            {1, "chain-vertical"},
-            {2, "chain-twice"},
-            {2, "crowded-then-bad"},
-            {2, "bad-then-crowded"},
-            {1, "opening-wrong-kind"},
-            {1, "opening-missing"},
-            {1, "opening-unreferenced"},
-            {2, "chain-mid"},
-            {2, "chain-other-surface"},
-            {2, "chain-twice-mid"},
+        constexpr std::array<std::pair<int, std::string_view>, 20> cases{{
+            {0, "incomplete"},           {1, "present-opening"},    {2, "missing-space"},
+            {3, "missing-storey"},       {6, "wrong-parent"},       {9, "prism-precision"},
+            {12, "pair-capacity"},       {6, "null-instance"},      {1, "ceiling-unnamed-opening"},
+            {1, "chain-vertical"},       {2, "chain-twice"},        {2, "crowded-then-bad"},
+            {2, "bad-then-crowded"},     {1, "opening-wrong-kind"}, {1, "opening-missing"},
+            {1, "opening-unreferenced"}, {2, "chain-mid"},          {2, "chain-other-surface"},
+            {2, "chain-twice-mid"},      {2, "far-unloaded"},
         }};
         std::vector<std::string> rows{"case\tseed\tstatus\trefusal"};
         for (const auto& [seed, fault] : cases) {

@@ -18,3 +18,4 @@ opening-unreferenced	1	Thrown	refused|31|field_path=55707065722e4f70656e696e67|r
 chain-mid	2	Thrown	refused|169|patch=666c6f6f72,-7,-18|record_id=626f74746f6d
 chain-other-surface	2	Thrown	refused|169|patch=666c6f6f72,-7,-18|record_id=626f74746f6d
 chain-twice-mid	2	Thrown	refused|169|patch=666c6f6f72,-7,-18|record_id=626f74746f6d
+far-unloaded	2	Invalid	-

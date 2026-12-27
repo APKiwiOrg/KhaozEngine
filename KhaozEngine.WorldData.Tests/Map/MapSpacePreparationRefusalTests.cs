@@ -24,7 +24,7 @@ public sealed class MapSpacePreparationRefusalTests
             (6, "wrong-parent"), (9, "prism-precision"), (12, "pair-capacity"), (6, "null-instance"),
             (1, "ceiling-unnamed-opening"), (1, "chain-vertical"), (2, "chain-twice"), (2, "crowded-then-bad"), (2, "bad-then-crowded"),
             (1, "opening-wrong-kind"), (1, "opening-missing"), (1, "opening-unreferenced"),
-            (2, "chain-mid"), (2, "chain-other-surface"), (2, "chain-twice-mid"),
+            (2, "chain-mid"), (2, "chain-other-surface"), (2, "chain-twice-mid"), (2, "far-unloaded"),
         ];
         var rows = new List<string> { "case\tseed\tstatus\trefusal" };
         // The real preparation names its source in the identity of each footprint. No asset is read.
@@ -34,6 +34,8 @@ public sealed class MapSpacePreparationRefusalTests
         foreach (var (seed, fault) in cases)
         {
             var view = MapPreparedSpaceFixture.Make(seed, fault).View;
+            if (fault == "far-unloaded")
+                view = MapScopedSurfaces.Acquire(new MapSpacePatchStateSource(view, MapPatchStatus.Unloaded, far: true), view.Scope, []);
             var empty = new MapSurfaceSet();
             var source = MapDocumentSurfaceSource.Capture(new MapDocument());
             var context = view.EffectiveContext ?? new MapEffectiveContext(empty, new Dictionary<string, MapEffectiveTransform>(), new string('0', 64));

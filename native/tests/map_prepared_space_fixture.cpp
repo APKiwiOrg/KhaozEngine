@@ -89,7 +89,12 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     map_ground_tests::random_source dice(0x6d656d626572ULL, index);
     const auto x = static_cast<std::int64_t>(dice.below(129) - 64);
     const auto z = static_cast<std::int64_t>(dice.below(129) - 64);
-    const auto column = dice.below(57) + 2, row = dice.below(57) + 2, drift = dice.below(31) - 15;
+    auto column = dice.below(57) + 2;
+    const auto row = dice.below(57) + 2, drift = dice.below(31) - 15;
+    // The footprint over a patch border sits at the last column, with flat ground on both sides.
+    const bool wide = fault == "wide-border";
+    if (wide)
+        column = 61;
     const bool legacy = index % 4 == 0, room = index % 3 == 0;
     const bool face_miss = fault == "portal-over-face-miss";
     const bool opening = !legacy && index % 2 == 1 && !face_miss;
@@ -104,9 +109,16 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     auto floor = patch_of(floor_key, column, row, 30 + drift, legacy, false, crowded ? std::size_t{1} << 20 : 4096);
     if (fault == "floor-hole")
         *const_cast<std::uint64_t*>(floor->view.presence.data()) = 62;
+    const auto flatten = [](map::patch_storage& patch, int height) {
+        std::fill_n(const_cast<std::int32_t*>(patch.view.heights.data()), 12, height);
+    };
+    if (wide)
+        flatten(*floor, 30);
     if (fault == "equal-floor")
         std::fill_n(const_cast<std::int32_t*>(floor->view.heights.data()), 12, 100);
     auto ceiling = patch_of(ceiling_key, column, row, 320 + drift, false, opening && fault != "present-opening");
+    if (wide)
+        flatten(*ceiling, 320);
     if (face_miss)
         std::fill_n(const_cast<map::surface_cell*>(ceiling->view.cells.data()), 6, map::surface_cell{});
     const auto floor_ref = [floor_key](std::string_view id) { return map::record_ref{id, floor_key}; };
@@ -183,6 +195,29 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     const map::patch_key_view crowd_key{"floor", x + 1, z};
     if (crowded_cells)
         patches_[2] = map::patch_storage::finish(crowded_patch(crowd_key, fault == "bad-then-crowded" ? 0 : 639));
+    const map::patch_key_view next_floor{"floor", x + 1, z}, next_ceiling{"ceiling", x + 1, z},
+        far_floor{"floor", x + 5, z};
+    const bool far = fault.starts_with("far-") && fault != "far-footprints";
+    std::unique_ptr<map::patch_storage> beyond, above;
+    if (wide) {
+        beyond = patch_of(next_floor, 0, row, 30, false, false);
+        flatten(*beyond, 30);
+        above = patch_of(next_ceiling, 0, row, 320, false, false);
+        flatten(*above, 320);
+        surfaces_[2] = {{"wide", {{{5, 1}, frame.lattice.height_unit_metres, frame.lattice.rows}}, 0, 0}, {}, {}};
+        const auto down = [](std::int64_t value, std::int64_t size) {
+            return value / size - (value % size < 0 ? 1 : 0);
+        };
+        const auto wx = down(x * 64 + 63, 5), wz = down(lz, 5);
+        const map::patch_key_view wide_key{"wide", down(wx, 64), down(wz, 64)};
+        wide_slots_ = {static_cast<std::int32_t>((wz - 64 * wide_key.slot_z) * 64 + wx - 64 * wide_key.slot_x)};
+        auto& footprint = std::get<map::space_footprint>(
+            std::ranges::find(floor->records, std::string_view{"footprint"}, &map::topology_record::id)->value);
+        footprint.lattice = wide_key;
+        footprint.slot_cells = wide_slots_;
+    }
+    if (far)
+        beyond = patch_of(far_floor, column, row, 30 + drift, false, false);
     if (fault == "competing") {
         auto peer = floor->records.back();
         peer.id = "peer";
@@ -233,14 +268,36 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         const auto rings = std::span<const map::water_ring>{rings_}.first(ring_count);
         floor->records.push_back(
             {"room-prism", map::prism_domain{room_ref,
-                                             fault == "wrong-parent" ? outside : cave,
+                                             fault == "wrong-parent"  ? outside
+                                             : fault == "prism-cycle" ? floor_ref("g-alias")
+                                                                      : cave,
                                              fault == "null-instance" ? std::optional<std::string_view>{}
                                                                       : std::optional<std::string_view>{""},
                                              fault == "missing-storey" ? "missing" : "storey",
                                              {frame.lattice, rectangles, rings},
                                              fault == "prism-precision" ? 1e-25F : 1.0F,
                                              2}});
-        if (fault == "nested-room") {
+        const auto other_room = [&](std::string_view space, std::string_view prism, float top,
+                                    std::optional<map::record_ref> alias_of) {
+            floor->records.push_back({space, map::space_record{map::space_kind::room, cave, alias_of, {}, {}, {}, {}}});
+            floor->records.push_back({prism, map::prism_domain{floor_ref(space),
+                                                               cave,
+                                                               "",
+                                                               "storey",
+                                                               {frame.lattice, {}, std::span{rings_}.subspan(1, 1)},
+                                                               1.25F,
+                                                               top}});
+        };
+        if (fault == "alias-twins" || fault == "twin-rooms")
+            strip(1, 4, 1, 7, 3);
+        if (fault == "alias-twins")
+            other_room("g-room", "b-prism", 1.75F, room_ref);
+        if (fault == "twin-rooms") {
+            // The prism ids run against the space ids: the first prism belongs to the later room.
+            other_room("e-room", "z-prism", 1.75F, {});
+            other_room("f-room", "a-prism", 1.6F, {});
+        }
+        if (fault == "nested-room" || fault == "deep-rooms") {
             const auto inner = floor_ref("e-room");
             static constexpr std::array<std::string_view, 1> tags{"inner"};
             floor->records.push_back(
@@ -261,6 +318,11 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         auto row = std::ranges::find(floor->records, id, &map::topology_record::id);
         std::get<map::space_record>(row->value).parent = parent;
     };
+    // The parent space is an alias of the room itself, so only the prisms go round.
+    if (fault == "prism-cycle") {
+        floor->records.push_back({"g-alias", map::space_record{map::space_kind::room, {}, room_ref, {}, {}, {}, {}}});
+        parent_of(room_ref.id, floor_ref("g-alias"));
+    }
     if (fault == "parent-cycle") {
         parent_of(cave.id, outside);
         parent_of(outside.id, cave);
@@ -329,26 +391,56 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
 
     patches_[0] = map::patch_storage::finish(std::move(ceiling));
     patches_[1] = map::patch_storage::finish(std::move(floor));
-    reads_ = {map::space_patch_read{ceiling_key, map::surface_patch_status::present, &*patches_[0], {}},
-              map::space_patch_read{floor_key, map::surface_patch_status::present, &*patches_[1], {}}};
-    const std::size_t read_count = second_floor || crowded_cells ? 3 : 2;
-    if (read_count == 3)
-        reads_[2] = {second_floor ? peer_key : crowd_key, map::surface_patch_status::present, &*patches_[2], {}};
+    if (beyond)
+        patches_[2] = map::patch_storage::finish(std::move(beyond));
+    if (above)
+        patches_[3] = map::patch_storage::finish(std::move(above));
+    // Reads stand in key order, each beside the patch that holds it.
+    std::size_t read_count = 0;
+    const auto present = [&](map::patch_key_view key, std::size_t patch) {
+        reads_[read_count++] = {key, map::surface_patch_status::present, &*patches_[patch], {}};
+    };
+    present(ceiling_key, 0);
+    if (wide)
+        present(next_ceiling, 3);
+    present(floor_key, 1);
+    if (wide || far)
+        present(far ? far_floor : next_floor, 2);
+    if (second_floor || crowded_cells)
+        present(second_floor ? peer_key : crowd_key, 2);
     for (std::size_t i = 0; i < read_count; ++i) {
-        const auto digest = map::surface_patch_digest(*patches_[i]);
+        const auto digest = map::surface_patch_digest(*reads_[i].payload);
         REQUIRE(std::holds_alternative<khaoz::worlddata::digest256>(digest));
         digests_[i] = map::hex_text(std::get<khaoz::worlddata::digest256>(digest));
         reads_[i].digest = digests_[i];
     }
-    for (const auto& patch : std::span{patches_}.first(read_count))
-        for (const auto& record : patch->data().records)
-            records_.push_back({{record.id, patch->data().key}, {}});
+    for (std::size_t i = 0; i < read_count; ++i)
+        for (const auto& record : reads_[i].payload->data().records)
+            records_.push_back({{record.id, reads_[i].payload->data().key}, {}});
     std::ranges::sort(
         records_, [](const auto& a, const auto& b) { return map::compare_record_ref(a.reference, b.reference) < 0; });
-    view.surfaces = std::span{surfaces_}.first(second_floor ? 3 : 2);
+    view.surfaces = std::span{surfaces_}.first(second_floor || wide ? 3 : 2);
     view.reads = std::span{reads_}.first(read_count);
     view.records = records_;
     view.witness.complete = true;
+    // A patch in another state has no payload. A far one changes nothing that the footprint needs.
+    constexpr std::array<std::pair<std::string_view, map::surface_patch_status>, 5> states{{
+        {"far-known-empty", map::surface_patch_status::known_empty},
+        {"far-unloaded", map::surface_patch_status::unloaded},
+        {"far-missing", map::surface_patch_status::missing},
+        {"far-corrupt", map::surface_patch_status::corrupt},
+        {"ceiling-corrupt", map::surface_patch_status::corrupt},
+    }};
+    for (const auto& [name, status] : states) {
+        if (fault != name)
+            continue;
+        auto& read = reads_[far ? 2 : 0];
+        read.status = status;
+        read.payload = nullptr;
+        read.digest = {};
+        if (status != map::surface_patch_status::known_empty)
+            view.status = map::space_acquire_status::incomplete;
+    }
     const bool effective =
         room || limits || fault == "parent-cycle" || fault == "broken-parent" || fault == "child-cave";
     view.has_effective_context = effective;
@@ -357,11 +449,12 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     view.lists_every_surface = true;
     if (effective)
         view.building.storeys = storeys_;
+    const std::int64_t shift = wide ? 4 : 0;
     for (std::size_t i = 0; i < centres.size(); ++i)
-        REQUIRE(map::frame_world(frame, {2 * (lx + static_cast<std::int64_t>(i)) + 1, 2 * lz + 1, 2}, centres[i]) ==
-                map::exact_status::ok);
+        REQUIRE(map::frame_world(frame, {2 * (lx + static_cast<std::int64_t>(i)) + shift + 1, 2 * lz + 1, 2},
+                                 centres[i]) == map::exact_status::ok);
     for (std::size_t i = 0; i < portal_points.size(); ++i)
-        REQUIRE(map::frame_world(frame, {2 * lx + static_cast<std::int64_t>(i), 2 * lz, 2}, portal_points[i]) ==
+        REQUIRE(map::frame_world(frame, {2 * lx + shift + static_cast<std::int64_t>(i), 2 * lz, 2}, portal_points[i]) ==
                 map::exact_status::ok);
 }
 

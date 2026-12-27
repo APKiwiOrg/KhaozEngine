@@ -18,6 +18,9 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         long x = dice.Below(129) - 64, z = dice.Below(129) - 64;
         int column = dice.Below(57) + 2, row = dice.Below(57) + 2;
         int drift = dice.Below(31) - 15;
+        // The footprint over a patch border sits at the last column, with flat ground on both sides.
+        bool wide = fault == "wide-border";
+        if (wide) column = 61;
         bool legacy = index % 4 == 0, room = index % 3 == 0;
         bool opening = !legacy && index % 2 == 1 && fault != "portal-over-face-miss";
         bool faceMiss = fault == "portal-over-face-miss";
@@ -27,10 +30,12 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         var floorKey = new MapPatchKey("floor", x, z);
         var ceilingKey = new MapPatchKey("ceiling", x, z);
         var floor = Patch(floorKey, column, row, 30 + drift, legacy, false);
+        if (wide) Array.Fill(floor.Heights, 30);
         if (fault == "floor-hole") floor.Presence = [62];
         if (fault == "equal-floor") Array.Fill(floor.Heights, 100);
         var ceiling = Patch(ceilingKey, column, row, 320 + drift, false, opening && fault != "present-opening");
         if (faceMiss) Array.Fill(ceiling.Cells, default);
+        if (wide) Array.Fill(ceiling.Heights, 320);
         var surfaces = new MapSurfaceSet();
         MapRecordRef FloorRef(string id) => new(id, floorKey);
         MapRecordRef CeilingRef(string id) => new(id, ceilingKey);
@@ -96,6 +101,29 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             floor.Records.Add(((MapSpaceFootprint)floor.Records.Single(r => r.Id == "footprint")) with { Id = "peer", Space = outside });
         if (fault == "alias-chain")
             floor.Records.Add(new MapSpaceDoc(fartherAlias.Id, MapSpaceKind.Cave, null, alias, [], [], [], []));
+        if (wide)
+        {
+            var nextFloor = new MapPatchKey("floor", x + 1, z);
+            var nextCeiling = new MapPatchKey("ceiling", x + 1, z);
+            var beyond = Patch(nextFloor, 0, row, 30, false, false);
+            var above = Patch(nextCeiling, 0, row, 320, false, false);
+            Array.Fill(beyond.Heights, 30);
+            Array.Fill(above.Heights, 320);
+            surfaces.Patches.Add(nextFloor, beyond);
+            surfaces.Patches.Add(nextCeiling, above);
+            surfaces.Refs.Add(new("wide", frame with { CellUnitMetres = new(5, 1) }, MapSurfaceRole.SupportFloor,
+                MapPresencePolicy.Native, null, null, ""));
+            long wx = Floor(x * 64 + 63, 5), wz = Floor(lz, 5);
+            var wideKey = new MapPatchKey("wide", Floor(wx, 64), Floor(wz, 64));
+            int at = floor.Records.FindIndex(r => r.Id == "footprint");
+            floor.Records[at] = (MapSpaceFootprint)floor.Records[at] with
+            { Lattice = wideKey, SlotCells = [(int)((wz - 64 * wideKey.SlotZ) * 64 + wx - 64 * wideKey.SlotX)] };
+        }
+        if (fault.StartsWith("far-", StringComparison.Ordinal))
+        {
+            var far = new MapPatchKey("floor", x + 5, z);
+            surfaces.Patches.Add(far, Patch(far, column, row, 30 + drift, false, false));
+        }
         if (opening)
             ceiling.Records.Add(new MapHorizontalOpening("opening", ceilingKey, [slot + 1]));
         if (room)
@@ -115,9 +143,35 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             };
             MapWaterRect[] rects = fault is "concave-room" or "room-hole" or "self-cross-room" ? [] : [new(lx, lz, lx + 1, lz + 1)];
             var domain = new MapWaterDomainDoc(frame, rects, rings);
-            floor.Records.Add(new MapPrismDomain("room-prism", 1, roomRef, fault == "wrong-parent" ? outside : cave,
+            var back = FloorRef("g-alias");
+            floor.Records.Add(new MapPrismDomain("room-prism", 1, roomRef,
+                fault == "wrong-parent" ? outside : fault == "prism-cycle" ? back : cave,
                 fault == "null-instance" ? null! : "", fault == "missing-storey" ? "missing" : "storey", domain, fault == "prism-precision" ? 1e-25f : 1, 2));
-            if (fault == "nested-room")
+            if (fault == "prism-cycle")
+            {
+                // The parent space is an alias of the room itself, so only the prisms go round.
+                floor.Records.Add(new MapSpaceDoc(back.Id, MapSpaceKind.Room, null, roomRef, [], [], [], []));
+                Parent(roomRef.Id, back);
+            }
+            if (fault == "alias-twins")
+            {
+                var second = FloorRef("g-room");
+                floor.Records.Add(new MapSpaceDoc(second.Id, MapSpaceKind.Room, cave, roomRef, [], [], [], []));
+                floor.Records.Add(new MapPrismDomain("b-prism", 1, second, cave, "", "storey",
+                    new(frame, [], [Strip(4, 1, 7, 3)]), 1.25f, 1.75f));
+            }
+            if (fault == "twin-rooms")
+            {
+                // The prism ids run against the space ids: the first prism belongs to the later room.
+                foreach (var (space, prism, top) in new[] { ("e-room", "z-prism", 1.75f), ("f-room", "a-prism", 1.6f) })
+                {
+                    var twin = FloorRef(space);
+                    floor.Records.Add(new MapSpaceDoc(twin.Id, MapSpaceKind.Room, cave, null, [], [], [], []));
+                    floor.Records.Add(new MapPrismDomain(prism, 1, twin, cave, "", "storey",
+                        new(frame, [], [Strip(4, 1, 7, 3)]), 1.25f, top));
+                }
+            }
+            if (fault is "nested-room" or "deep-rooms")
             {
                 var inner = FloorRef("e-room");
                 floor.Records.Add(new MapSpaceDoc(inner.Id, MapSpaceKind.Room, roomRef, null, ["inner"], [], [], []));
@@ -187,10 +241,13 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 new string('0', 64), [new MapStoreyDoc(1, "storey", "Storey", null)]), limits)
             : MapScopedSurfaces.CompleteView(surfaces);
         var points = new MapExactXz[5];
+        long shift = wide ? 4 : 0;
         for (int i = 0; i < points.Length; ++i)
-            points[i] = frame.WorldXz(MapLatticeAddress.Create(2 * lx + i, 2 * lz, 2));
+            points[i] = frame.WorldXz(MapLatticeAddress.Create(2 * lx + shift + i, 2 * lz, 2));
         return new(view, points);
     }
+
+    private static long Floor(long value, long size) => value / size - (value % size < 0 ? 1 : 0);
 
     private const int CrowdWidth = 40, CrowdDepth = 16;
 

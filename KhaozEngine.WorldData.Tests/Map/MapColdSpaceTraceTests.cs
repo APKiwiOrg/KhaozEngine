@@ -27,6 +27,9 @@ public sealed class MapColdSpaceTraceTests
             (2, "child-cave"), (2, "chain-mid"), (2, "chain-height"), (2, "chain-top-height"),
             (2, "chain-edge-unsourced"), (2, "chain-authored-sourced"), (6, "null-instance"), (2, "outside-scope"),
             (1, "ceiling-named-opening"), (1, "ceiling-unnamed-opening"),
+            (2, "far-known-empty"), (2, "far-unloaded"), (2, "far-missing"), (2, "far-corrupt"),
+            (2, "ceiling-corrupt"), (2, "wide-border"), (6, "twin-rooms"), (6, "alias-twins"),
+            (6, "prism-cycle"), (6, "deep-rooms"),
         ];
         int cases = seeds + extra.Length;
         var groups = new List<string> { "group\tcount\titems\tkinds\tsha256" };
@@ -39,8 +42,18 @@ public sealed class MapColdSpaceTraceTests
         for (int scenario = 0; scenario < cases; scenario++)
         {
             var (seed, fault) = scenario < seeds ? (scenario, "") : extra[scenario - seeds];
-            var fixture = MapPreparedSpaceFixture.Make(seed, fault, scenario == 49 ? new(MaxRecordDepth: 0) : null);
+            var fixture = MapPreparedSpaceFixture.Make(seed, fault,
+                scenario == 49 || fault == "deep-rooms" ? new(MaxRecordDepth: 0) : null);
             var view = fixture.View;
+            MapPatchStatus? changed = fault switch
+            {
+                "far-known-empty" => MapPatchStatus.KnownEmpty, "far-unloaded" => MapPatchStatus.Unloaded,
+                "far-missing" => MapPatchStatus.Missing, "far-corrupt" or "ceiling-corrupt" => MapPatchStatus.Corrupt,
+                _ => null,
+            };
+            if (changed is { } state)
+                view = MapScopedSurfaces.Acquire(new MapSpacePatchStateSource(view, state,
+                    fault.StartsWith("far-", StringComparison.Ordinal)), view.Scope, []);
             if (scenario is >= 40 and <= 45)
             {
                 MapPatchStatus[] states = [MapPatchStatus.KnownEmpty, MapPatchStatus.Unloaded, MapPatchStatus.Missing];
@@ -89,6 +102,14 @@ public sealed class MapColdSpaceTraceTests
                 var named = MapSupportSelection.Compute(support, request with { SurfaceId = "floor" }, null, true, world);
                 Emit("named:" + Support(named.Result) + ":" + string.Join('|', named.Candidates.Select(Candidate)));
             }
+
+            // Below the twins the part around them ends where the first of the two begins.
+            if (fault is "twin-rooms" or "alias-twins")
+                foreach (var point in Points(fixture).Skip(3))
+                {
+                    var low = membership.QueryExact(new MapExactPoint(point.X, new(1, 2), point.Z), out var below);
+                    Emit("low:" + Membership(low, below));
+                }
 
             var centres = Points(fixture).Skip(3).Select(p => new MapExactPoint(p.X, new(3, 2), p.Z)).ToArray();
             membership.QueryExact(centres[0], [], null, out var first);

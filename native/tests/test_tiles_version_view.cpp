@@ -162,7 +162,7 @@ void compare_public_admission(const paired_versions& worlds) {
                     request.byte_size = sizeof(request);
                     request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
                     request.context = world.context;
-                    request.operation = static_cast<std::uint32_t>(operation);
+                    request.operation = static_cast<std::uint8_t>(operation);
                     request.rx = coord.rx;
                     request.rz = coord.rz;
                     if (operation == KHAOZ_TILES_FIELDS) {

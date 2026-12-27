@@ -4,6 +4,7 @@
 
 #include <array>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace map_space_tests {
@@ -21,9 +22,10 @@ class prepared_fixture {
     std::array<map::exact_xz, 2> centres{};
 
   private:
-    std::array<map::effective_surface, 2> surfaces_;
-    std::array<std::optional<map::surface_patch>, 2> patches_;
-    std::array<map::space_patch_read, 2> reads_;
+    std::array<map::effective_surface, 3> surfaces_;
+    std::array<std::optional<map::surface_patch>, 3> patches_;
+    std::array<map::space_patch_read, 3> reads_;
+    std::array<std::string, 3> digests_;
     std::vector<map::space_record_read> records_;
     std::array<map::space_storey, 1> storeys_{{{"storey", {}, 1}}};
     std::array<std::int32_t, 2> footprint_slots_{};
@@ -32,8 +34,10 @@ class prepared_fixture {
     std::array<map::chain_vertex, 3> bottom_{};
     std::array<map::chain_vertex, 2> top_{};
     std::array<map::water_rect, 1> room_rect_{};
+    std::array<map::vertex_pair, 2> seam_vertices_{};
     std::vector<map::lattice_address> long_ring_;
-    std::array<map::water_ring, 1> rings_{};
+    std::array<map::water_ring, 4> rings_{};
+    std::array<std::vector<map::lattice_address>, 4> ring_vertices_;
     std::array<std::string_view, 1> cave_tags_{"cave-tag"}, outside_tags_{"outside-tag"}, span_tags_{"span-tag"};
 };
 

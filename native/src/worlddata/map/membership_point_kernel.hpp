@@ -29,6 +29,7 @@ struct membership_part {
     std::size_t prism = no_space;
     std::optional<space_legacy_tag> compatibility;
     std::size_t occupied = no_space;
+    std::size_t provenance = no_space;
 };
 
 struct membership_selection {
@@ -73,17 +74,8 @@ template <typename Input> class membership_point_kernel {
                 return {membership_status::resolved, band};
         }
         const bool nested = input_.prism_count() != 0;
-        for (std::size_t i = 0; i < input_.candidate_count(); ++i) {
-            const auto part = input_.candidate(i);
-            if (input_.status() != membership_status::resolved)
-                return {input_.status(), {}};
-            if (part && (nested ? !part->upper || part->lower < *part->upper : membership_contains(*part, y)) &&
-                !add(*part))
-                return {status_, {}};
-        }
-        for (std::size_t i = 0; i < input_.prism_count(); ++i)
-            if (!add_prism(i, 0))
-                return {status_, {}};
+        if (!build_raw(y))
+            return {status_, {}};
         for (std::size_t i = 0; i < raw_; ++i) {
             const auto& part = work_.raw[i];
             if (!membership_contains(part, y))
@@ -117,7 +109,39 @@ template <typename Input> class membership_point_kernel {
         return {found ? membership_status::resolved : membership_status::outside, found};
     }
 
+    [[nodiscard]] membership_status column() {
+        raw_ = 0;
+        status_ = membership_status::outside;
+        std::ranges::fill(work_.visits, 0);
+        return build_raw(std::nullopt) ? membership_status::resolved : status_;
+    }
+
+    [[nodiscard]] std::span<const membership_part> raw_parts() const noexcept {
+        return std::span{work_.raw}.first(raw_);
+    }
+
   private:
+    [[nodiscard]] bool build_raw(std::optional<exact_value> y) {
+        const bool nested = input_.prism_count() != 0;
+        for (std::size_t i = 0; i < input_.candidate_count(); ++i) {
+            const auto part = input_.candidate(i);
+            if (input_.status() != membership_status::resolved) {
+                status_ = input_.status();
+                return false;
+            }
+            if (!part)
+                continue;
+            const bool active =
+                nested || !y ? !part->upper || part->lower < *part->upper : membership_contains(*part, *y);
+            if (active && !add(*part))
+                return false;
+        }
+        for (std::size_t i = 0; i < input_.prism_count(); ++i)
+            if (!add_prism(i, 0))
+                return false;
+        return true;
+    }
+
     [[nodiscard]] static std::size_t occupied_space(const membership_part& value) noexcept {
         return value.occupied == no_space ? value.space : value.occupied;
     }

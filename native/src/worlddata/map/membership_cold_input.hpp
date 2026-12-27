@@ -1,0 +1,89 @@
+#pragma once
+
+#include "membership_bound_context.hpp"
+#include "membership_point_kernel.hpp"
+#include "membership_prepared_view.hpp"
+
+#include <optional>
+#include <span>
+#include <variant>
+#include <vector>
+
+namespace khaoz::worlddata::map {
+
+class membership_cold_view {
+  public:
+    explicit membership_cold_view(const map_effective_view& view);
+    membership_cold_view(const membership_cold_view&) = delete;
+    membership_cold_view& operator=(const membership_cold_view&) = delete;
+
+    [[nodiscard]] const map_effective_view& source() const noexcept { return source_; }
+    [[nodiscard]] const map_effective_view& indexed() const noexcept { return indexed_; }
+    [[nodiscard]] const membership_space_index& spaces() const noexcept { return spaces_; }
+    [[nodiscard]] std::span<const topology_record* const> ordered() const noexcept { return ordered_; }
+    [[nodiscard]] std::span<const topology_record* const> footprints() const noexcept { return footprints_; }
+    [[nodiscard]] std::span<const topology_record* const> portals() const noexcept { return portals_; }
+    [[nodiscard]] std::span<const topology_record* const> prisms() const noexcept { return prisms_; }
+    [[nodiscard]] std::size_t prism_vertices() const noexcept { return prism_vertices_; }
+    [[nodiscard]] membership_room_failure room_failure() const noexcept { return room_failure_; }
+    [[nodiscard]] std::size_t part_limit() const noexcept;
+
+  private:
+    const map_effective_view& source_;
+    membership_record_index records_;
+    map_effective_view indexed_;
+    membership_space_index spaces_;
+    std::vector<const topology_record*> ordered_;
+    std::vector<const topology_record*> footprints_;
+    std::vector<const topology_record*> portals_;
+    std::vector<const topology_record*> prisms_;
+    std::size_t prism_vertices_ = 0;
+    membership_room_failure room_failure_ = membership_room_failure::none;
+};
+
+struct membership_cold_candidate {
+    const topology_record* footprint;
+    std::size_t space;
+    std::array<membership_context_bound, 2> bounds;
+};
+
+struct membership_cold_chain {
+    record_ref reference;
+    const topology_record* source;
+    std::span<const chain_vertex> ends;
+    std::vector<membership_cell_demand> cells;
+};
+
+struct membership_cold_portal {
+    const topology_record* record;
+    std::size_t lower;
+    std::optional<std::size_t> upper;
+};
+
+struct membership_cold_plan {
+    membership_patch_validation validated;
+    std::vector<membership_cold_candidate> candidates;
+    std::vector<membership_cold_portal> portals;
+    std::vector<membership_cold_chain> chains;
+    std::vector<membership_bound_request> demands;
+};
+
+using membership_vertex_result = std::variant<exact_xz, membership_cold_failure>;
+using membership_cold_plan_result = std::variant<membership_cold_plan, membership_cold_failure>;
+using membership_incidence = std::variant<bool, membership_cold_failure>;
+
+[[nodiscard]] membership_vertex_result cold_vertex(const map_effective_view& view,
+                                                   const lattice_vertex& vertex) noexcept;
+[[nodiscard]] membership_incidence cold_portal_incident(const fp::FpScope& fp, const map_effective_view& view,
+                                                        const cave_portal& portal, exact_xz point) noexcept;
+[[nodiscard]] membership_cold_plan_result plan_cold_membership(const fp::FpScope& fp, const membership_cold_view& view,
+                                                               exact_xz point,
+                                                               std::span<const membership_bound_request> extra,
+                                                               const membership_bound_context* shared);
+
+[[nodiscard]] std::variant<lattice_cell, membership_cold_failure> cold_cell(const effective_surface& surface,
+                                                                            exact_xz point) noexcept;
+[[nodiscard]] std::variant<const topology_record*, membership_cold_failure>
+cold_record(const map_effective_view& view, record_ref reference, std::string_view type) noexcept;
+
+} // namespace khaoz::worlddata::map

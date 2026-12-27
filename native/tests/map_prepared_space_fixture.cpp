@@ -3,12 +3,14 @@
 #include "map_ground_trace.hpp"
 #include "worlddata/map/map_text.hpp"
 #include "worlddata/map/patch_storage.hpp"
+#include "worlddata/map/root_surfaces.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <memory>
 #include <memory_resource>
+#include <numeric>
 
 namespace map_space_tests {
 namespace {
@@ -40,7 +42,10 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     const auto x = static_cast<std::int64_t>(dice.below(129) - 64);
     const auto z = static_cast<std::int64_t>(dice.below(129) - 64);
     const auto column = dice.below(57) + 2, row = dice.below(57) + 2, drift = dice.below(31) - 15;
-    const bool legacy = index % 4 == 0, room = index % 3 == 0, opening = !legacy && index % 2 == 1;
+    const bool legacy = index % 4 == 0, room = index % 3 == 0;
+    const bool face_miss = fault == "portal-over-face-miss";
+    const bool opening = !legacy && index % 2 == 1 && !face_miss;
+    const bool second_floor = fault == "seam-tie" || fault == "independent-tie";
     const auto frame =
         legacy ? map::imported_metre_centimetre
                : map::ground_frame{{index % 5 == 0 ? map::lattice_unit{3, 2} : map::lattice_unit{1, 1},
@@ -53,11 +58,13 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     if (fault == "equal-floor")
         std::fill_n(const_cast<std::int32_t*>(floor->view.heights.data()), 12, 100);
     auto ceiling = patch_of(ceiling_key, column, row, 320 + drift, false, opening && fault != "present-opening");
+    if (face_miss)
+        std::fill_n(const_cast<map::surface_cell*>(ceiling->view.cells.data()), 6, map::surface_cell{});
     const auto floor_ref = [floor_key](std::string_view id) { return map::record_ref{id, floor_key}; };
     const auto ceiling_ref = [ceiling_key](std::string_view id) { return map::record_ref{id, ceiling_key}; };
     const auto cave = floor_ref("a-cave"), outside = floor_ref("c-outside"), room_ref = floor_ref("d-room"),
                alias = floor_ref("b-alias");
-    surfaces_[0] = {{"ceiling", frame, 1, 0}, {}, {}};
+    surfaces_[0] = {{"ceiling", frame, 1, static_cast<std::uint8_t>(face_miss)}, {}, {}};
     surfaces_[1] = {{"floor", frame, 0, static_cast<std::uint8_t>(legacy)}, {}, {}};
     if (index % 3 == 1 && !legacy)
         surfaces_[1].indoor = map::space_indoor_span{"span", cave, 3, 9, span_tags_};
@@ -89,6 +96,7 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         {"footprint",
          map::space_footprint{
              fault == "missing-space" ? floor_ref("missing")
+             : fault == "alias-chain" ? floor_ref("b-second")
              : legacy                 ? cave
                                       : alias,
              floor_key,
@@ -98,6 +106,23 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
              : opening ? map::bound_ref{map::bound_kind::horizontal_opening, {}, ceiling_ref("opening")}
                        : map::bound_ref{map::bound_kind::ceiling, "ceiling", {}}}},
     };
+    const map::patch_key_view peer_key{"peer-floor", x, z};
+    if (second_floor) {
+        auto peer = patch_of(peer_key, column, row, 30 + drift, false, false);
+        surfaces_[2] = {{"peer-floor", frame, 0, 0}, {}, {}};
+        auto peer_footprint = std::get<map::space_footprint>(floor->records.back().value);
+        peer_footprint.lattice = peer_key;
+        peer_footprint.lower = {map::bound_kind::support_floor, "peer-floor", {}};
+        peer->records.push_back({"peer-footprint", peer_footprint});
+        if (fault == "seam-tie") {
+            const auto peer_at = [&](int dx) { return map::lattice_vertex{"peer-floor", vertex(dx).address}; };
+            seam_vertices_ = {map::vertex_pair{vertex(0), peer_at(0)}, {vertex(2), peer_at(2)}};
+            floor->records.push_back({"floor-seam", map::surface_seam{{floor_key, vertex(0), vertex(2)},
+                                                                      {peer_key, peer_at(0), peer_at(2)},
+                                                                      seam_vertices_}});
+        }
+        patches_[2] = map::patch_storage::finish(std::move(peer));
+    }
     if (fault == "competing") {
         auto peer = floor->records.back();
         peer.id = "peer";
@@ -111,18 +136,64 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     if (room) {
         floor->records.push_back({room_ref.id, map::space_record{map::space_kind::room, cave, {}, {}, {}, {}, {}}});
         room_rect_[0] = {lx, lz, lx + 1, lz + 1};
+        const auto make_ring = [&](std::size_t i, std::initializer_list<std::pair<int, int>> corners) {
+            for (const auto& [dx, dz] : corners) {
+                const auto vx = 4 * lx + dx, vz = 4 * lz + dz;
+                const auto gcd = std::gcd(std::gcd(vx, vz), std::int64_t{4});
+                ring_vertices_[i].push_back({vx / gcd, vz / gcd, static_cast<std::int32_t>(4 / gcd)});
+            }
+            rings_[i] = ring_vertices_[i];
+        };
+        const auto strip = [&](std::size_t i, int min_x, int min_z, int max_x, int max_z) {
+            make_ring(i, {{min_x, min_z}, {max_x, min_z}, {max_x, max_z}, {min_x, max_z}});
+        };
+        std::size_t ring_count = 0;
+        bool rectangle = true;
         if (fault == "pair-capacity") {
             long_ring_.resize(4097, {lx, lz, 1});
             rings_[0] = long_ring_;
+            ring_count = 1;
+        } else if (fault == "concave-room") {
+            make_ring(0, {{0, 0}, {4, 0}, {4, 4}, {2, 2}, {0, 4}});
+            ring_count = 1;
+            rectangle = false;
+        } else if (fault == "room-hole") {
+            strip(0, 0, 0, 4, 1);
+            strip(1, 0, 3, 4, 4);
+            strip(2, 0, 1, 1, 3);
+            strip(3, 3, 1, 4, 3);
+            ring_count = 4;
+            rectangle = false;
+        } else if (fault == "self-cross-room") {
+            make_ring(0, {{0, 0}, {4, 4}, {4, 0}, {0, 4}});
+            ring_count = 1;
+            rectangle = false;
         }
-        const std::span<const map::water_ring> rings = long_ring_.empty() ? std::span<const map::water_ring>{} : rings_;
+        const auto rectangles = std::span<const map::water_rect>{room_rect_}.first(rectangle ? 1 : 0);
+        const auto rings = std::span<const map::water_ring>{rings_}.first(ring_count);
         floor->records.push_back({"room-prism", map::prism_domain{room_ref,
                                                                   fault == "wrong-parent" ? outside : cave,
                                                                   "",
                                                                   fault == "missing-storey" ? "missing" : "storey",
-                                                                  {frame.lattice, room_rect_, rings},
+                                                                  {frame.lattice, rectangles, rings},
                                                                   fault == "prism-precision" ? 1e-25F : 1.0F,
                                                                   2}});
+        if (fault == "nested-room") {
+            const auto inner = floor_ref("e-room");
+            static constexpr std::array<std::string_view, 1> tags{"inner"};
+            floor->records.push_back(
+                {inner.id, map::space_record{map::space_kind::room, room_ref, {}, tags, {}, {}, {}}});
+            strip(0, 1, 1, 3, 3);
+            floor->records.push_back(
+                {"inner-prism",
+                 map::prism_domain{inner,
+                                   room_ref,
+                                   "",
+                                   "storey",
+                                   {frame.lattice, {}, std::span<const map::water_ring>{rings_}.first(1)},
+                                   1.25F,
+                                   1.75F}});
+        }
     }
     if (linked_floor)
         std::ranges::reverse(floor->records);
@@ -131,13 +202,22 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     patches_[1] = map::patch_storage::finish(std::move(floor));
     reads_ = {map::space_patch_read{ceiling_key, map::surface_patch_status::present, &*patches_[0], {}},
               map::space_patch_read{floor_key, map::surface_patch_status::present, &*patches_[1], {}}};
-    for (const auto& patch : patches_)
+    const std::size_t read_count = second_floor ? 3 : 2;
+    if (second_floor)
+        reads_[2] = {peer_key, map::surface_patch_status::present, &*patches_[2], {}};
+    for (std::size_t i = 0; i < read_count; ++i) {
+        const auto digest = map::surface_patch_digest(*patches_[i]);
+        REQUIRE(std::holds_alternative<khaoz::worlddata::digest256>(digest));
+        digests_[i] = map::hex_text(std::get<khaoz::worlddata::digest256>(digest));
+        reads_[i].digest = digests_[i];
+    }
+    for (const auto& patch : std::span{patches_}.first(read_count))
         for (const auto& record : patch->data().records)
             records_.push_back({{record.id, patch->data().key}, {}});
     std::ranges::sort(
         records_, [](const auto& a, const auto& b) { return map::compare_record_ref(a.reference, b.reference) < 0; });
-    view.surfaces = surfaces_;
-    view.reads = reads_;
+    view.surfaces = std::span{surfaces_}.first(read_count);
+    view.reads = std::span{reads_}.first(read_count);
     view.records = records_;
     view.witness.complete = true;
     view.has_effective_context = room || limits.has_value();

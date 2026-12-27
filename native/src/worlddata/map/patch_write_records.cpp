@@ -332,6 +332,12 @@ void write_address(writer& json, lattice_address address) {
     emit_address(json, address);
 }
 
+void write_record(writer& json, const topology_record& record) {
+    json.begin_object();
+    std::visit(record_writer(json, record.id), record.value);
+    json.end_object();
+}
+
 void write_records(writer& json, std::span<const topology_record> records) {
     if (records.size() > max_patch_encoded_bytes / 24)
         reject(patch_payload_limit().field_path("records").actual_count(static_cast<std::int64_t>(records.size())));
@@ -352,9 +358,7 @@ void write_records(writer& json, std::span<const topology_record> records) {
         json, "records", records,
         [](const topology_record& a, const topology_record& b) { return ordinal_compare(a.id, b.id); },
         [](writer& w, const topology_record& record) {
-            w.begin_object();
-            std::visit(record_writer(w, record.id), record.value);
-            w.end_object();
+            write_record(w, record);
             checkpoint(w);
         });
 }

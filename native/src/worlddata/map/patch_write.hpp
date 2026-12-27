@@ -75,6 +75,7 @@ void wire_count(std::size_t count, std::size_t minimum_item_bytes);
 void write_key(writer& json, patch_key_view key);
 void write_address(writer& json, lattice_address address);
 void write_water_domain(writer& json, const water_domain& domain);
+void write_record(writer& json, const topology_record& record);
 void write_records(writer& json, std::span<const topology_record> records);
 
 } // namespace khaoz::worlddata::map::patch_wire

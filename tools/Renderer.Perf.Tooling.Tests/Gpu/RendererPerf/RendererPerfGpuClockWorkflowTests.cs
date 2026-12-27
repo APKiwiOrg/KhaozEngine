@@ -6,7 +6,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
-[Collection("NativeDeviceLifecycle")]
 public sealed class RendererPerfGpuClockWorkflowTests
 {
     [Fact]
@@ -71,7 +70,7 @@ public sealed class RendererPerfGpuClockWorkflowTests
         using var fixture = Fixture("Linux", "ok");
         fixture.Environment["RENDERER_PERF_LOCKED_GRAPHICS_CLOCK_MHZ"] = clock;
         var result = fixture.Execute("pwsh", ["-NoProfile", "-File", Path.Combine(fixture.Directory, "clock-test.ps1"), "Lock"]);
-        Assert.NotEqual(0, result.Code);
+        RendererPerfWorkflowContractTests.WorkflowFixture.AssertRefused(result, "renderer-perf-gpu-clock.ps1");
         Assert.Contains("GpuClockNotLocked", result.Output, StringComparison.Ordinal);
         Assert.False(File.Exists(Path.Combine(fixture.Reports, "commands.txt")));
     }
@@ -82,7 +81,7 @@ public sealed class RendererPerfGpuClockWorkflowTests
         using var fixture = Fixture("Linux", "ok");
         fixture.Environment["RENDERER_PERF_EXECUTION_CLASS"] = "rehearsal";
         var result = fixture.Execute("pwsh", ["-NoProfile", "-File", Path.Combine(fixture.Directory, "clock-test.ps1"), "Lock"]);
-        Assert.NotEqual(0, result.Code);
+        RendererPerfWorkflowContractTests.WorkflowFixture.AssertRefused(result, "renderer-perf-gpu-clock.ps1");
         Assert.False(File.Exists(Path.Combine(fixture.Reports, "commands.txt")));
     }
 

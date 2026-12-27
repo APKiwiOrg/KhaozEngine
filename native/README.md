@@ -2281,6 +2281,9 @@ The limits are constants in `limits.hpp`, with no option. Each has its own reaso
 | Elements of one accessor, with or without a view | 16,777,216 |
 | Bytes all accessors decode, at 32 bits for each component and 4 bytes more for each element of a sparse one | 1 GiB |
 | Elements all checks visit, counted for each use | 268,435,456 |
+| Potential triangle corners of one geometry call | 8,388,608 |
+| Vertices copied by one skinned geometry call | 4,194,304 |
+| Keys read by one animation call | 8,388,608 |
 | Entries of a sparse part | the accessor's count |
 | One string | 4,096 bytes |
 
@@ -2321,6 +2324,11 @@ Each geometry call admits up to 8,388,608 potential corners before allocating ou
 includes those corners, even when repeated indices later remove a triangle. A primitive with no candidate triangle
 is left out of the instance and material walks. Modes 4, 5 and 6 produce triangles. A geometry call with no remaining
 triangles returns `no_triangles`.
+
+Skinned geometry budgets count every vertex of each eligible primitive, including unindexed vertices. Index-only
+reads charge corners without charging vertices. Animation budgets count the keys of each translation, rotation and
+scale channel with a target node, even when a later channel replaces it. Reusing an accessor or sampler charges
+each use to the output and reader visit budgets.
 
 The geometry calls compose each world matrix once, parents first. A failed transform check is reported when the
 call uses the affected matrix. Geometry uses every mesh node, including one with no triangle candidates. Named-node

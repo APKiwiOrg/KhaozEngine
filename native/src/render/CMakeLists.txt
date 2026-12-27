@@ -60,6 +60,7 @@ add_library(khaoz_render_objects OBJECT
     gltf/read_scene.cpp
     gltf/read_surfaces.cpp
     gltf/rig_checks.cpp
+    gltf/skin_budget.cpp
     gltf/uri.cpp
     gltf/weld_key.cpp
     gltf/weld_mesh.cpp
@@ -203,6 +204,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_document.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_geometry.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_parity.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skin_budget.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_decals.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_materials.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_highlights.cpp"
@@ -268,6 +270,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfDamage 3 --test-suite=RenderGltfDamage)
     khaoz_add_doctest(render.Cpu.GltfDocument 8 --test-suite=RenderGltfDocument)
     khaoz_add_doctest(render.Cpu.GltfGeometry 16 --test-suite=RenderGltfGeometry)
+    khaoz_add_doctest(render.Cpu.GltfSkinBudget 2 --test-suite=RenderGltfSkinBudget)
     khaoz_add_doctest(render.Cpu.GltfGeometryParity 1 --test-suite=RenderGltfGeometryParity)
     khaoz_add_doctest(render.Cpu.GltfGeometryRepositoryModels 1 --test-suite=RenderGltfGeometryRepositoryModels)
 

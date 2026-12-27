@@ -128,7 +128,9 @@ enum class refusal_reason : std::uint8_t {
     corners_over_budget,
     invalid_world_transform,
     no_triangles,
-    weld_probes_over_budget
+    weld_probes_over_budget,
+    vertices_over_budget,
+    keys_over_budget
 };
 
 enum class gltf_table : std::uint8_t {

@@ -24,12 +24,11 @@ void blend(form math, const pose* from, float amount, pose* composited, std::siz
         loops::blend<form::fused_slow>(nullptr, from, amount, composited, nodes);
 }
 
-void compose(form math, const int32_t* parents, const int32_t* joint_nodes, const pose* locals, matrix* world,
-             matrix* joints, std::size_t nodes, std::size_t joint_count) noexcept {
+void compose(form math, const hierarchy_view& skeleton, const pose* locals, matrix* world, matrix* joints) noexcept {
     if (math == form::two_step)
-        loops::compose<form::two_step>(parents, joint_nodes, locals, world, joints, nodes, joint_count);
+        loops::compose<form::two_step>(skeleton, locals, world, joints);
     else
-        loops::compose<form::fused_slow>(parents, joint_nodes, locals, world, joints, nodes, joint_count);
+        loops::compose<form::fused_slow>(skeleton, locals, world, joints);
 }
 
 } // namespace khaoz::render::animation::passes

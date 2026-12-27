@@ -41,12 +41,12 @@ void compose(const skeleton_data& skeleton, std::span<const pose> locals, form m
              std::span<matrix> joints) noexcept {
     assert(locals.size() == skeleton.parents.size() && world.size() == locals.size());
     assert(joints.size() == skeleton.joints.size());
+    const passes::hierarchy_view hierarchy{skeleton.parents.data(), locals.size(), skeleton.joints.data(),
+                                           joints.size()};
     if (math == form::fused_fast)
-        passes::compose_fast(skeleton.parents.data(), skeleton.joints.data(), locals.data(), world.data(),
-                             joints.data(), locals.size(), joints.size());
+        passes::compose_fast(hierarchy, locals.data(), world.data(), joints.data());
     else
-        passes::compose(math, skeleton.parents.data(), skeleton.joints.data(), locals.data(), world.data(),
-                        joints.data(), locals.size(), joints.size());
+        passes::compose(math, hierarchy, locals.data(), world.data(), joints.data());
 }
 
 } // namespace khaoz::render::animation

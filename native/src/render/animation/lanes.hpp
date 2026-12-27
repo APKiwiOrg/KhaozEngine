@@ -34,7 +34,7 @@ namespace khaoz::render::animation::lanes {
 
 // How a * b + c is computed: rounded twice, or once by the processor's instruction, or once by std::fma where the
 // processor has no such instruction. The last two give the same bits.
-enum class form { two_step, fused_fast, fused_slow };
+enum class form : std::uint8_t { two_step, fused_fast, fused_slow };
 
 #if defined(KHAOZ_ANIMATION_NEON)
 
@@ -141,6 +141,7 @@ KHAOZ_ANIMATION_FMA_TARGET static KHAOZ_ANIMATION_INLINE sine_block fused_add(si
     return _mm256_fmadd_pd(a, b, c);
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): a * b + c, in the order of std::fma.
 static KHAOZ_ANIMATION_INLINE double fused_add(double a, double b, double c) noexcept {
 #if defined(_MSC_VER) && !defined(__clang__)
     return _mm_cvtsd_f64(_mm_fmadd_sd(_mm_set_sd(a), _mm_set_sd(b), _mm_set_sd(c)));

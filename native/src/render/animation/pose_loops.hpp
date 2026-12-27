@@ -120,8 +120,10 @@ static KHAOZ_ANIMATION_INLINE void blend(sine_kernel sine, const pose* from, flo
 }
 
 template <form Form>
-static KHAOZ_ANIMATION_INLINE void compose(const int32_t* parents, const int32_t* joint_nodes, const pose* locals,
-                                           matrix* world, matrix* joints, size_t nodes, size_t joint_count) noexcept {
+static KHAOZ_ANIMATION_INLINE void compose(const passes::hierarchy_view& skeleton, const pose* locals, matrix* world,
+                                           matrix* joints) noexcept {
+    const int32_t* parents = skeleton.parents;
+    const size_t nodes = skeleton.nodes;
     for (size_t node = 0; node < nodes; ++node) {
         auto local = kernels::local_matrix(locals[node], Form != form::two_step);
         const int32_t parent = parents[node];
@@ -129,6 +131,8 @@ static KHAOZ_ANIMATION_INLINE void compose(const int32_t* parents, const int32_t
             local = lanes::multiply_matrix<Form>(local, lanes::load_matrix(world[static_cast<size_t>(parent)].data()));
         lanes::store_matrix(world[node].data(), local);
     }
+    const int32_t* joint_nodes = skeleton.joints;
+    const size_t joint_count = skeleton.joint_count;
     for (size_t joint = 0; joint < joint_count; ++joint)
         joints[joint] = world[static_cast<size_t>(joint_nodes[joint])];
 }

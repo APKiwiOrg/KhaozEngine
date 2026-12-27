@@ -20,10 +20,9 @@ KHAOZ_ANIMATION_FMA_TARGET void blend_fast(const pose* from, float amount, pose*
     loops::blend<form::fused_fast>(slerp_trig::sine, from, amount, composited, nodes);
 }
 
-KHAOZ_ANIMATION_FMA_TARGET void compose_fast(const int32_t* parents, const int32_t* joint_nodes, const pose* locals,
-                                             matrix* world, matrix* joints, std::size_t nodes,
-                                             std::size_t joint_count) noexcept {
-    loops::compose<form::fused_fast>(parents, joint_nodes, locals, world, joints, nodes, joint_count);
+KHAOZ_ANIMATION_FMA_TARGET void compose_fast(const hierarchy_view& skeleton, const pose* locals, matrix* world,
+                                             matrix* joints) noexcept {
+    loops::compose<form::fused_fast>(skeleton, locals, world, joints);
 }
 
 } // namespace khaoz::render::animation::passes

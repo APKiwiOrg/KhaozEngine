@@ -1,4 +1,5 @@
 #include "membership_prepared_view.hpp"
+#include "common/fp_scope.hpp"
 
 #include "map_text.hpp"
 #include "membership_point_kernel.hpp"

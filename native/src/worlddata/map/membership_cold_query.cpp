@@ -1,4 +1,5 @@
 #include "membership_cold_query.hpp"
+#include "common/fp_scope.hpp"
 
 #include "map_text.hpp"
 #include "membership_cold_geometry.hpp"

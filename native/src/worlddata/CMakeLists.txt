@@ -229,7 +229,7 @@ target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_opt
 set_property(SOURCE map/exact_affine.cpp map/exact_geometry.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
     map/wide_rational_float.cpp map/ground_compile.cpp map/ground_lattice.cpp map/ground_legacy.cpp
     map/ground_query.cpp map/ground_vertices.cpp map/map_root.cpp map/water_block.cpp
-    map/membership_patch_geometry.cpp map/membership_preflight.cpp map/membership_prepared_view.cpp
+    map/membership_prepared_view.cpp
     map/membership_observer.cpp map/membership_cold_query.cpp map/membership_bound_context.cpp map/support_selection.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
@@ -352,6 +352,9 @@ set_property(SOURCE map/exact_affine.cpp map/exact_geometry.cpp map/exact_interv
     "${PROJECT_SOURCE_DIR}/tests/test_map_root.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_water.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_space_primitives.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_space_observations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_intervals.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_bounded.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp" "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"

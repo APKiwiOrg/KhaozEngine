@@ -1,3 +1,4 @@
+#include "common/fp_scope.hpp"
 #include "counted_allocations.hpp"
 #include "map_prepared_space_fixture.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"

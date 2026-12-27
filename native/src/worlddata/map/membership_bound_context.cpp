@@ -1,4 +1,5 @@
 #include "membership_bound_context.hpp"
+#include "common/fp_scope.hpp"
 
 #include "membership_patch_geometry.hpp"
 #include "space_links.hpp"

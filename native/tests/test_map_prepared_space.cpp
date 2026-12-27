@@ -1,3 +1,4 @@
+#include "common/fp_scope.hpp"
 #include "map_prepared_space_fixture.hpp"
 #include "map_trace_environment.hpp"
 

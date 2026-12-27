@@ -1,3 +1,4 @@
+#include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
 #include "map_trace_environment.hpp"
 

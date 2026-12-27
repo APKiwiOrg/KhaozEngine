@@ -1,4 +1,5 @@
 #include "membership_observer.hpp"
+#include "common/fp_scope.hpp"
 
 #include "membership_observer_input.hpp"
 #include "space_geometry.hpp"

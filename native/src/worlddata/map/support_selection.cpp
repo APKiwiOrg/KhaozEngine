@@ -1,4 +1,5 @@
 #include "support_selection.hpp"
+#include "common/fp_scope.hpp"
 
 #include "ground_query.hpp"
 #include "membership_cold_geometry.hpp"

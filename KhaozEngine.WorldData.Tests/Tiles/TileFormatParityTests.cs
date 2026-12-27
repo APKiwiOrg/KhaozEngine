@@ -466,9 +466,10 @@ public sealed partial class TileFormatParityTests
     public void PartialRegionRowsOmitUnexaminedLayersAndLists()
     {
         var region = new TileRegion(new(-1, 0), 1);
-        region.Planes[0].Overlay = [42];
+        region.Planes[0].Overlay = new(TileRegion.TileCount);
+        region.Planes[0].Overlay![0] = 42;
         region.Objects.Add(new() { Rotation = -9, Tags = ["\ud800"] });
-        region.Markers.Add(null!);
+        region.Markers.Add(new() { Name = "gate" });
         var rows = new TileRegionRows(region, ulong.MaxValue, [1], true, false);
         var bytes = rows.Encode();
         var copy = TileRegionRows.Decode(bytes);

@@ -100,7 +100,8 @@ public sealed partial class TileFormatParityTests
         var doc = new TileWorldDocument { PlaneCount = 1 };
         var key = new RegionCoord(1, 2);
         var region = doc.GetOrCreateRegion(key);
-        region.Planes[0].Heights = [13];
+        region.Planes[0].Heights = new(TileRegion.TileCount);
+        region.Planes[0].Heights![0] = 13;
         region.Objects.Add(new() { Id = 1, Rotation = 5, X = -1 });
         string World() => store.Read(KHAOZ_TILES_IDENTITY_WORLD);
         string Full()

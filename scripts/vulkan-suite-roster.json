@@ -437,6 +437,7 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ADynamicOffsetIsAdmittedOnBuffersOnly",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AFencedTextureReadRefusesAnUnsignaledFenceAndANonStagingTexture",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AReadbackNamingAnotherDevicesResourceIsRefused",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ARecordingRefusesAnotherProvidersBinding",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AnotherProvidersResourceIsRefusedAsForeign",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AnotherProvidersResourceOfTheDeclaredKindIsRefusedFromASet",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.RecordingWithoutABoundFramebufferNamesTheRefusedCommand",

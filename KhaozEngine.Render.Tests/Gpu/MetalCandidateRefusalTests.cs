@@ -126,12 +126,19 @@ public sealed partial class MetalCandidateRefusalTests
         using var pool = device.Factory.CreateTimestampPool(2);
         using var unused = device.Factory.CreateTimestampPool(2);
         using var commands = device.Factory.CreateCommandList();
+        using var otherCommands = device.Factory.CreateCommandList();
         using var fence = device.Factory.CreateFence();
         var tail = Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(commands);
         Assert.Equal(GpuRecordingStateRefusal.CommandOutsideRecording,
             Assert.Throws<GpuRecordingStateException>(() => tail.FinishTimestampsOnEnd(pool, 1)).Reason);
         commands.Begin();
         commands.BeginTimestamps(pool, 2);
+        otherCommands.Begin();
+        var otherTail = Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(otherCommands);
+        var wrongRecording = Assert.Throws<GpuTimestampStateException>(() => otherTail.FinishTimestampsOnEnd(pool, 1));
+        Assert.Equal((GpuTimestampRefusal.WrongRecording, device.Backend, nameof(IGpuCommandListTimestampEnd.FinishTimestampsOnEnd)),
+            (wrongRecording.Reason, wrongRecording.Backend, wrongRecording.Command));
+        otherCommands.End();
         var finalIndex = Assert.Throws<GpuTimestampRangeException>(() => tail.FinishTimestampsOnEnd(pool, 0));
         Assert.Equal(GpuTimestampRefusal.FinalIndexRequired, finalIndex.Reason);
         Assert.Equal(1u, finalIndex.FinalIndex);
@@ -145,6 +152,9 @@ public sealed partial class MetalCandidateRefusalTests
             Assert.Throws<GpuTimestampStateException>(() => tail.FinishTimestampsOnEnd(unused, 1)).Reason);
         Assert.Equal(GpuTimestampRefusal.ManualFinalizationWhileArmed,
             Assert.Throws<GpuTimestampStateException>(() => commands.EndTimestamps(pool)).Reason);
+        var writeWhileArmed = Assert.Throws<GpuTimestampStateException>(() => commands.WriteTimestamp(pool, 1));
+        Assert.Equal((GpuTimestampRefusal.ManualFinalizationWhileArmed, device.Backend, nameof(IGpuCommandList.WriteTimestamp)),
+            (writeWhileArmed.Reason, writeWhileArmed.Backend, writeWhileArmed.Command));
         commands.End();
         var refused = Assert.Throws<GpuTimestampArgumentException>(() => pool.TryResolve(fence, new ulong[1], out _));
         Assert.Equal((GpuTimestampRefusal.OutputTooSmall, 1, 2u), (refused.Reason, refused.SuppliedCount, refused.RequiredCount));

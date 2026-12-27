@@ -1139,6 +1139,14 @@ REQUIRED = {
             'AnotherProvidersTextureIsRefusedAsForeign(operation: "unmap")',
             'AnotherProvidersTextureIsRefusedAsForeign(operation: "update")',
             "APipelineWithAMissingLayoutSlotIsRefused",
+            'ARecordingRefusesAnotherProvidersBinding(operation: "framebuffer", parameter: "framebuffer", kind: "framebuffer", context: "a native Vulkan framebuffer bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "vertex", parameter: "buffer", kind: "buffer", context: "a native Vulkan vertex buffer bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "index", parameter: "buffer", kind: "buffer", context: "a native Vulkan index buffer bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "set", parameter: "set", kind: "resource set", context: "a native Vulkan bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "graphics", parameter: "pipeline", kind: "graphics pipeline", context: "a native Vulkan graphics pipeline bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "compute", parameter: "pipeline", kind: "compute pipeline", context: "a native Vulkan compute pipeline bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "copy-source", parameter: "src", kind: null, context: "CopyBuffer")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "copy-destination", parameter: "dst", kind: null, context: "CopyBuffer")',
             "TimestampTailRefusalsLeaveTheRecordingAdmitted",
             "DisposingAnArmedRecordingLeavesItsPoolUnresolved",
             "CubeAttachmentWritesTheFirstFaceOnly",
@@ -1401,7 +1409,8 @@ REQUIRED = {
             "OrdinaryTextureReadMapDrainsSubmittedWork",
             "IdleTextureWriteMapDoesNotDrainUnrelatedWork",
             "InUseTextureWriteMapWaitsOnlyForItsLastSubmission",
-            "SignaledTextureFenceMapsWhileAnotherDrainWaits",
+            "SignaledFenceAllowsReadbackWhileAnotherDrainWaits(texture: True)",
+            "SignaledFenceAllowsReadbackWhileAnotherDrainWaits(texture: False)",
             "TextureRemapReportsBothModesWhileSubmissionOwnsDevice",
             'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "foreign")',
             'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "stale")',
@@ -1951,9 +1960,11 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
-REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
+REQUIRED["managed-render-windows-window-life"] = {
     "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",
+    "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life",
 }
+REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | REQUIRED["managed-render-windows-window-life"]
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
 

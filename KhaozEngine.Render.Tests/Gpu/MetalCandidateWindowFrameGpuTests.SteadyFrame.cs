@@ -1,8 +1,6 @@
 using System;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
-using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -32,7 +30,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
     {
         using var device = host.Open(vsync: false, width: FrameHistoryRecorderGpuTests.Width,
             height: FrameHistoryRecorderGpuTests.Height);
-        FrameHistoryRecorderGpuTests.RecordClipAndScreenshot(device,
-            Assert.IsAssignableFrom<IGpuSwapchainCapture>(device), () => device.Counters.DrainCount, Console.WriteLine);
+        var tracked = new RecorderDrainTrackingDevice(device);
+        FrameHistoryRecorderGpuTests.RecordClipAndScreenshot(tracked, tracked, () => tracked.WaitForIdleCalls, Console.WriteLine);
     }
 }

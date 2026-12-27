@@ -5,6 +5,10 @@
 
 #include <set>
 
+namespace khaoz::worlddata {
+class document;
+}
+
 namespace khaoz::worlddata::tiles {
 
 struct region_change {
@@ -29,5 +33,9 @@ struct world_changes {
 /// Validates the records and shares their immutable blocks without inspecting their values.
 [[nodiscard]] khaoz_status read_handover(const version& base, const khaoz_tiles_handover& handover,
                                          world_changes& changes, refusal_detail& refusal);
+
+[[nodiscard]] khaoz_status prepare_world(document& owner, std::uint64_t lineage, const khaoz_tiles_handover& handover,
+                                         khaoz_tiles_publication_info& info, khaoz_worldstore_lease_info& lease,
+                                         refusal_detail& refusal);
 
 } // namespace khaoz::worlddata::tiles

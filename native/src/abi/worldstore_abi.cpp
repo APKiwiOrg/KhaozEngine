@@ -55,6 +55,16 @@ khaoz_status khaoz::worlddata::acquire_leased_version(khaoz_worldstore_token tok
     return KHAOZ_OK;
 }
 
+khaoz_status khaoz::worlddata::prepare_leased_version(document& owner, std::uint64_t lineage,
+                                                      khaoz_worldstore_lease_info& info) {
+    auto pending = std::make_shared<leased_version>(lineage, version_lease{});
+    // Reserve the entry before prepare changes the head, and expose it only with its snapshot installed.
+    return leases().insert_ready(pending, info.lease, [&] {
+        pending->snapshot = owner.prepare();
+        info.generation = pending->snapshot->generation();
+    });
+}
+
 khaoz_status KHAOZ_CALL khaoz_worldstore_create_document(const khaoz_worldstore_document_desc* desc,
                                                          khaoz_worldstore_token* token) {
     const khaoz::fp::FpScope fp;

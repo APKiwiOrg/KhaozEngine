@@ -8,6 +8,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_format_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_height_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_ground_ray_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_handover_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_identity_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lattice_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_layer_abi.cpp"
@@ -75,6 +76,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/ground_ray.cpp
     tiles/ground_triangles.cpp
     tiles/patch.cpp
+    tiles/handover_prepare.cpp
     tiles/handover_read.cpp
     tiles/product_read.cpp
     tiles/version_facts.cpp
@@ -159,6 +161,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_format_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_height_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_ground_ray_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_handover_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_identity_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lattice_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_layer_abi.cpp"

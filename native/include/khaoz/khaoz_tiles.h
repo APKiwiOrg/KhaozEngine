@@ -1608,6 +1608,15 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_block_release(khaoz_worldstore_tok
 /* Counts the living blocks of the process, their bytes and their holders. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_block_usage(khaoz_tiles_layer_counts* counts);
 
+/* Prepares a hidden version and returns its lease. The version shares the caller's blocks. */
+/* On STALE_BASE, info names the newest version. A refusal leaves the document and input tokens intact. */
+/* The binding in info is the generation of the catalog block, or zero without one. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_prepare_version(khaoz_worldstore_token document,
+                                                              const khaoz_tiles_handover* handover,
+                                                              khaoz_tiles_publication_info* info,
+                                                              khaoz_worldstore_lease_info* lease,
+                                                              khaoz_tiles_refusal* refusal);
+
 /* Region rows carry layer and list coverage. Ordinals count upserted and retained residents in enumeration order. */
 /* Source upserts resolve against the indexed header. Causes are khaoz_worldstore_change_cause values. */
 /* A shared patch with a token that no longer lives is KHAOZ_ERROR_STALE_HANDLE, unless its records are invalid. */

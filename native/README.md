@@ -3397,6 +3397,10 @@ The world hash composes the manifest digest and one coordinate-and-hash row per 
 tile, strictly ascending by (Z, X). A tiled world uses the pinned index without opening
 files. The whole-map path buckets authored records by tile and hashes the same tile bodies.
 
+The authored content digest keeps IDs and per-record digests while processing one pinned tile
+at a time. It covers the four content lists independently of the tile size, with placement
+display names omitted, and refuses the first duplicate within each record kind.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.

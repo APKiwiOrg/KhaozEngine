@@ -1,0 +1,39 @@
+#pragma once
+
+#include "map_text.hpp"
+#include "map_tile_hash.hpp"
+
+#include "../common/sha256.hpp"
+
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace khaoz::worlddata::map {
+
+class map_root;
+
+/// An incremental projection of records into their ordered IDs and SHA-256 facts.
+class map_content_digest {
+  public:
+    [[nodiscard]] std::optional<refusal> add(const map_tile_lists& lists) noexcept;
+    [[nodiscard]] map_hash_result finish() const noexcept;
+
+  private:
+    using entries = std::map<std::string, digest256, ordinal_less>;
+    template <typename Row>
+    void add_entities(const map_tile_lists& lists, const map_tile_rows<Row>& rows, std::string_view kind,
+                      std::string_view subject, entries& into);
+
+    entries placements_;
+    entries spawns_;
+    entries players_;
+    std::map<map_tile_coord, digest256> sculpt_;
+    std::optional<refusal> failed_;
+};
+
+[[nodiscard]] map_hash_result hash_map_document_content(const map_root& root) noexcept;
+[[nodiscard]] map_hash_result hash_pinned_map_content(const map_root& root, std::string_view directory) noexcept;
+
+} // namespace khaoz::worlddata::map

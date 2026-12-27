@@ -72,7 +72,8 @@ inline exact_interval exact_interval::multiply(const fp::FpScope&, exact_interva
     const auto a = low * other.low, b = low * other.high, c = high * other.low, d = high * other.high;
     if (std::isnan(a) || std::isnan(b) || std::isnan(c) || std::isnan(d))
         return uncertain();
-    return interval_detail::enclose(std::min({a, b, c, d}), std::max({a, b, c, d}));
+    return interval_detail::enclose(std::min(std::min(a, b), std::min(c, d)),
+                                     std::max(std::max(a, b), std::max(c, d)));
 }
 
 } // namespace khaoz::worlddata::map

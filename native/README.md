@@ -3355,6 +3355,7 @@ The float results follow the managed order of operations. Normals use the tile v
 build with the world data FP options. Interval arithmetic is inline at its predicate callers so their float
 options apply to the bound calculations. Directed rows compare the resulting endpoint bits with the original interval
 operations for NaNs, infinities, signed zeros, subnormals, and finite bounds.
+Pairwise interval bounds keep the first of equal candidates, including their zero sign.
 
 `ground-cases.tsv` holds single cases with their surface, payload, queries and reply: one for each check and border of
 the shape, the queries, the frame functions and the old tile height, and the first cases of the seeded themes.

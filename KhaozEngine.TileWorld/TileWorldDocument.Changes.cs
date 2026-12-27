@@ -1,3 +1,5 @@
+using System;
+
 namespace KhaozEngine.TileWorld;
 
 /// <summary>The parts of a world beside its regions.</summary>
@@ -26,6 +28,64 @@ public sealed partial class TileWorldDocument
 
     /// <summary>The time of the last change of a part.</summary>
     internal ulong ChangedAt(TileWorldPart part) => _partChangedAt[(int)part];
+
+    /// <summary>Collects and marks the changed regions and parts for one native version.</summary>
+    internal TileHandover Collect(TileVersion? from, TileVersion? shown, TileRowWriter writer)
+    {
+        ulong at = Now;
+        ulong since = from?.At ?? 0;
+        ulong editedSince = shown?.At ?? 0;
+        int parts = 0;
+        for (int i = 0; i < _partChangedAt.Length; i++)
+            if (from is null || _partChangedAt[i] > since) parts |= 1 << i;
+
+        int count = 0;
+        int layerCount = 0;
+        foreach (TileRegion region in LoadedRegions)
+        {
+            if (from is not null && region.ChangedAt <= since) continue;
+            count++;
+            layerCount = checked(layerCount + region.Planes.Length * TilePlaneData.LayerCount);
+        }
+
+        TileHandedRegion[] loaded = [];
+        TileNativeBlock?[] layers = [];
+        if (count != 0)
+        {
+            TileHandover.BeforeAllocationForTests?.Invoke(TileHandover.Storage.Loaded);
+            loaded = new TileHandedRegion[count];
+            TileHandover.BeforeAllocationForTests?.Invoke(TileHandover.Storage.Layers);
+            layers = new TileNativeBlock?[layerCount];
+        }
+        TileHandover.BeforeAllocationForTests?.Invoke(TileHandover.Storage.Departed);
+        var departed = UnloadedRegionHashes.Since(from?.At);
+        TileHandover.BeforeAllocationForTests?.Invoke(TileHandover.Storage.Result);
+        var handover = new TileHandover { Base = from, At = at, Loaded = loaded, Departed = departed, Parts = parts };
+
+        if (count == 0) return handover;
+        int index = 0;
+        int offset = 0;
+        foreach (TileRegion region in LoadedRegions)
+        {
+            if (from is not null && region.ChangedAt <= since) continue;
+            var objects = region.ObjectRows.Lend(writer);
+            var markers = region.MarkerRows.Lend(writer);
+            int length = region.Planes.Length * TilePlaneData.LayerCount;
+            ReadOnlyMemory<TileNativeBlock?> regionLayers = layers.AsMemory(offset, length);
+            foreach (TilePlaneData plane in region.Planes)
+            {
+                plane.MarkLayers(layers.AsSpan(offset, TilePlaneData.LayerCount));
+                offset += TilePlaneData.LayerCount;
+            }
+            loaded[index++] = new(region, region.JoinedAt > since, UnloadedRegionHashes.EditedSince(region.Coord, editedSince))
+            {
+                Objects = objects,
+                Markers = markers,
+                Layers = regionLayers,
+            };
+        }
+        return handover;
+    }
 
     /// <summary>Drops old departures and remembered edits without dropping any known hash.</summary>
     internal void Forget(ulong upTo) => UnloadedRegionHashes.Forget(upTo);

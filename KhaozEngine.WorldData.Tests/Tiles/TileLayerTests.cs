@@ -556,11 +556,33 @@ public sealed class TileLayerTests
         Assert.Empty(streamed.Document.Regions);
         Assert.Equal((true, false), (streamed.IsKnown(default), streamed.IsLoaded(default)));
         CheckEditsWithoutLibrary();
+        CheckRowsWithoutLibrary(empty);
 
         // A creation that failed has nothing to end, and its finalizer must not end the process either.
         GC.Collect();
         GC.WaitForPendingFinalizers();
         Assert.Equal(0, TileNativeBlock.RefusedReleasesForTests);
+    }
+
+    private static void CheckRowsWithoutLibrary(string output)
+    {
+        var doc = new TileWorldDocument { Id = "rows" };
+        var region = doc.GetOrCreateRegion(default);
+        doc.AddObject("tree", 1, 2, 0, 0);
+        doc.SetMarker("spawn", 3, 4, 0);
+        region.Objects[0].ArchetypeId = "shrub";
+        region.Markers[0].Tags = ["entry"];
+        ulong at = doc.Now;
+
+        var refusal = Assert.Throws<NativeLibraryUnavailableException>(() => doc.Collect(null, null, new TileRowWriter()));
+        Assert.Equal(NativeProbeStatus.LoadFailed, refusal.Reason);
+        Assert.Equal(at, doc.Now);
+        Assert.False(region.ObjectRows.IsMarked);
+        Assert.False(region.MarkerRows.IsMarked);
+        TileWorldFile.Save(doc, output);
+        var loaded = TileWorldFile.Load(output);
+        Assert.Equal("shrub", Assert.Single(loaded.AllObjects()).ArchetypeId);
+        Assert.Equal(new[] { "entry" }, Assert.Single(loaded.AllMarkers()).Tags);
     }
 
     // An edit whose first layer is refused after its first object comes back whole, and an undo needs no layer.

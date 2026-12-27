@@ -34,6 +34,8 @@ public enum TileOverlayShape : byte
 /// <summary>The six dense layers of one plane, which belongs to at most one region at a time.</summary>
 public sealed class TilePlaneData
 {
+    internal const int LayerCount = 6;
+
     private TileLayer<short>? _heights;
     private TileLayer<ushort>? _underlay, _overlay;
     private TileLayer<byte>? _overlayShape, _overlayRotation, _settings;
@@ -129,14 +131,21 @@ public sealed class TilePlaneData
         return "settings";
     }
 
-    internal void MarkLayers()
+    internal void MarkLayers(Span<TileNativeBlock?> blocks = default)
     {
-        _heights?.Lend();
-        _underlay?.Lend();
-        _overlay?.Lend();
-        _overlayShape?.Lend();
-        _overlayRotation?.Lend();
-        _settings?.Lend();
+        var heights = _heights?.Lend();
+        var underlay = _underlay?.Lend();
+        var overlay = _overlay?.Lend();
+        var shape = _overlayShape?.Lend();
+        var rotation = _overlayRotation?.Lend();
+        var settings = _settings?.Lend();
+        if (blocks.IsEmpty) return;
+        blocks[0] = heights;
+        blocks[1] = underlay;
+        blocks[2] = overlay;
+        blocks[3] = shape;
+        blocks[4] = rotation;
+        blocks[5] = settings;
     }
 
     internal TileLayer<short> HeightsOrAlloc() => Heights ??= new(TileRegion.TileCount);

@@ -6,10 +6,10 @@ namespace KhaozEngine.TileWorld;
 
 public sealed partial class TileWorldDocument
 {
-    /// <summary>Takes the next free object id and advances the allocator.</summary>
+    /// <summary>Takes the current value of the allocator, which a file can have left at a used id, and advances it.</summary>
     public long AllocateObjectId() => NextObjectId++;
 
-    /// <summary>Places a new object in the region holding (x, z) and advances the id allocator on success.</summary>
+    /// <summary>Places a new object in the region holding (x, z). It takes the next id, and an id in use is refused and passed over.</summary>
     public TileObject AddObject(string archetypeId, int x, int z, int plane, int rotation, IEnumerable<string>? tags = null) =>
         AddObjectCore(null, archetypeId, x, z, plane, rotation, tags);
 
@@ -63,9 +63,10 @@ public sealed partial class TileWorldDocument
     private void RequireFreeObjectId(long id, bool allocated)
     {
         if (!_objectIndex.ContainsKey(id)) return;
+        var refusal = new TileWorldException(TileWorldRefusal.ObjectIdDuplicate, $"object {id} already exists") { ObjectId = id };
         // A file can carry an allocator that stands behind its ids. It has to move on, or it refuses for ever.
         if (allocated) NextObjectId = id + 1;
-        throw new TileWorldException(TileWorldRefusal.ObjectIdDuplicate, $"object {id} already exists") { ObjectId = id };
+        throw refusal;
     }
 
     /// <summary>The object with this id, or null when no such object is indexed.</summary>

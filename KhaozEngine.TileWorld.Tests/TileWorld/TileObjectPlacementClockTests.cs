@@ -160,7 +160,7 @@ public sealed class TileObjectPlacementClockTests
     }
 
     [Fact]
-    public void BorrowingAnotherObjectsTagsCopiesThemAndReassignmentKeepsTheOwners()
+    public void BorrowingAnotherItemsTagsCopiesThemAndReassignmentKeepsTheOwners()
     {
         var document = new TileWorldDocument();
         var first = document.GetOrCreateRegion(default);
@@ -189,6 +189,17 @@ public sealed class TileObjectPlacementClockTests
         Assert.Equal(before + 1, first.EditedAt);
         Assert.Equal(targetEdit, second.EditedAt);
         Assert.Equal("shared", Assert.Single(target.Tags!));
+
+        var gate = new TileMarker { Tags = target.Tags };
+        second.Markers.Add(gate);
+        first.ObjectRows.Mark();
+        second.MarkerRows.Mark();
+        var edits = (first.EditedAt, document.Now);
+        gate.Tags!.Add("of the marker");
+        Assert.Equal((edits.EditedAt, edits.Now + 1), (first.EditedAt, second.EditedAt));
+        Assert.Equal("shared", Assert.Single(target.Tags!));
+        target.Tags!.Add("of the borrower");
+        Assert.Equal((edits.EditedAt, edits.Now + 2), (first.EditedAt, second.EditedAt));
     }
 
     [Fact]

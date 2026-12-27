@@ -33,7 +33,8 @@ public sealed class TileObjectTransactionTests
         var placed = document.AddObject("crate", 0, 0, 0, 0);
         Assert.Equal(before.NextObjectId, placed.Id);
         Assert.Same(placed, document.FindObject(placed.Id));
-        Assert.Equal(before.Now + 1, region.EditedAt);
+        Assert.True(region.EditedAt > before.Now);
+        Assert.Equal((document.Now, document.Now), (region.ChangedAt, region.EditedAt));
     }
 
     [Fact]

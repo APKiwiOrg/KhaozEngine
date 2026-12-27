@@ -397,8 +397,9 @@ a null height layer derives heights from plane 0, so a trim keeps authored all-z
 `TileRegion.Objects` and `TileRegion.Markers` are ordered `TileList<T>` collections. Each object or marker occupies
 one slot at a time. Remove it before moving it to a different list, or use `Copy()` for a free instance with the
 same values and independent tags. Copies keep the object id or marker name. Give them distinct identifiers
-when using document APIs that require uniqueness. Lists reject null entries and changes from inside their own
-predicates or comparers. Updating an item's fields during a walk leaves that walk open.
+when using document APIs that require uniqueness. Lists reject null entries. They also refuse to be changed by the
+code that `RemoveAll`, `Sort` and `AddRange` run, while `Find`, `FindIndex` and `Exists` allow it. Updating an
+item's fields during a walk leaves that walk open.
 
 The `Tags` property takes a free `TileList<string>` as its own. Assigning an already placed list, a `List<string>`
 or an array copies its items. Mutate the property to edit the placed tags. A replaced tag list stays readable and

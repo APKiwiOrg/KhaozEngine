@@ -360,11 +360,13 @@ public class TileWorldDocumentTests
         var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
         doc.GetOrCreateRegion(new RegionCoord(0, 0));
         TileObject first = doc.AddObject("tree", 3, 4, 0, 0);
+        doc.NextObjectId = 9;
 
         var ex = Assert.Throws<TileWorldException>(() => doc.AddObjectWithId(first.Id, "tree", 9, 9, 0, 0, null));
 
         Assert.Equal(TileWorldRefusal.ObjectIdDuplicate, ex.Reason);
         Assert.Equal(first.Id, ex.ObjectId);
+        Assert.Equal(9, doc.NextObjectId);
         Assert.Single(doc.AllObjects());
         Assert.Same(first, doc.FindObject(first.Id));
 

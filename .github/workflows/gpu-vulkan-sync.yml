@@ -156,7 +156,7 @@ jobs:
             filter=$(python3 scripts/gpu-test-shards.py comparison-filter "$filter")
             sh scripts/vulkan-suite-discover.sh TestResults/vulkan-discovery.jsonl "$filter" || exit $?
           else
-            filter=$(python3 scripts/gpu-test-shards.py managed-renderer-filter "$filter") || exit $?
+            filter=$(python3 scripts/gpu-test-shards.py ordinary-filter "$filter") || exit $?
           fi
           blame=(--blame)
           if [ "$CPP_PROVIDER" = 1 ]; then

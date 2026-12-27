@@ -130,7 +130,7 @@ class StageTests(unittest.TestCase):
         outputs = subprocess.run([sys.executable, repo / "scripts/gpu-test-shards.py", "expand"],
                                  env={**os.environ, "EVENT": "workflow_dispatch", "WANT": "metal-native",
                                       "METAL_IMPLEMENTATION": "both", "BAKE": "false", "RENDER_FILTER": "",
-                                      "RENDERER": "managed", "PHYSICS_STAGE_AVAILABLE": "false"},
+                                      "RENDERER": "ordinary", "PHYSICS_STAGE_AVAILABLE": "false"},
                                  input=json.dumps(legs), text=True, check=True, capture_output=True).stdout
         plan = dict(line.split("=", 1) for line in outputs.splitlines())
         self.assertEqual("true", plan["metal_window_contracts"])

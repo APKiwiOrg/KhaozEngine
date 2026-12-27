@@ -706,7 +706,7 @@ A test names the managed renderer only when it reads managed objects, is one arm
 `scripts/managed-renderer-tests.txt` lists each such file with its number of mentions, and
 `scripts/check-managed-renderer-tests.py` fails CI on a mention that is not listed.
 
-The workflow's `renderer` input adds to or replaces the ordinary suite. `managed`, its default, runs the ordinary
+The workflow's `renderer` input adds to or replaces the ordinary suite. `ordinary`, its default, runs the ordinary
 suite alone. `native` runs the focused renderer tests on the selected Metal, Linux Vulkan and Windows Vulkan legs,
 all on the C++ providers. `both` runs the two, and the weekly schedule runs `both`. `vulkanImplementation`,
 `metalImplementation` and `renderTestFilter` still apply to the ordinary suite's selection.
@@ -1206,8 +1206,8 @@ and must differ from it when the render origin is switched off. `NativeRendererR
 every golden 3D snapshot scene has a native row. Its refusal rows cover the asset gap and lit visibility,
 which refuse the first recording attempt with the specific `NativeRendererRefusal.FeatureUnported` feature
 and report zero recorded passes and draws. The candidate roster also verifies main-pass culling parity and
-the final-frame snapshot's two-frame minimum. Golden bakes use
-`renderer=managed`. A 3D bake with the native
+the final-frame snapshot's two-frame minimum. A golden bake is drawn by the managed
+renderer, because the workflow sets `KE_RENDERER=managed` for it. A 3D bake with the native
 renderer selected raises `NativeRendererRefusal.GoldenBakeRequiresManaged`.
 
 ### Metal provider comparison
@@ -2117,7 +2117,7 @@ are retained. A new commit needs a fresh set.
 
 | `legs` | Other inputs and evidence |
 | --- | --- |
-| `all` | Set `bake=false`, `renderer=managed`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP and Windows Vulkan rows. |
+| `all` | Set `bake=false`, `renderer=ordinary`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP and Windows Vulkan rows. |
 | `vulkan-headless-linux-arm64` and `vulkan-headless-windows` | Supply `productCiRunId`. Keep each managed reference, grid inventory, full pair and summary. |
 | `metal-packed-macos-15` | The resolver must select the same Product CI package and stage. |
 | `vulkan-window-system-probe` | Require both providers on all six profiles with verified stages and present fences. |

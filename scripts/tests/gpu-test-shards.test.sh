@@ -177,7 +177,7 @@ subprocess.run(["bash", "-c", script], cwd=root, check=True, stdout=subprocess.D
 PYTHON
 }
 called_legs() { # legs input, event. Echoes "<entries> <backends> <sharded> <rids>"
-  run_picker "$1" "$2" managed false || { cat "$OUTFILE"; return; }
+  run_picker "$1" "$2" ordinary false || { cat "$OUTFILE"; return; }
   python3 - "$PICKED" > "$OUTFILE" 2>&1 <<'PYTHON'
 import json, sys
 lines = dict(line.split("=", 1) for line in open(sys.argv[1]).read().splitlines())
@@ -225,11 +225,13 @@ print(len(rows) - len(native), ",".join(f"{leg}:{count}" for leg, count in jobs.
       outputs["candidate"], outputs["metal_candidate"], len(json.loads(outputs["sync"])))
 PYTHON
 }
-check "managed uses only the existing managed legs" "4 none false false 1" "$(renderer_rows managed)"
-check "native splits each Vulkan leg into parts, with no managed or sync rows" \
+check "ordinary uses only the ordinary suite legs" "4 none false false 1" "$(renderer_rows ordinary)"
+check "native splits each Vulkan leg into parts, with no ordinary or sync rows" \
   "0 metal-native:1,vulkan-native:8,windows-vulkan-native:8 true true 0" "$(renderer_rows native)"
-check "both keeps the managed legs and adds the native renderer jobs" \
+check "both keeps the ordinary legs and adds the native renderer jobs" \
   "4 metal-native:1,vulkan-native:8,windows-vulkan-native:8 true true 1" "$(renderer_rows both)"
+check "the retired managed choice is refused, not run on the default renderer" 1 \
+  "$(rc=0; native_matrix managed false "$renderer_legs" || rc=$?; echo "$rc")"
 check "native mode refuses bake selection" 1 "$(rc=0; native_matrix native true "$renderer_legs" || rc=$?; echo "$rc")"
 check "native mode refuses a selection without a renderer leg" 1 \
   "$(rc=0; native_matrix native false "$d3d11_leg" || rc=$?; echo "$rc")"
@@ -262,8 +264,8 @@ for legs in windows-vulkan-native all; do
       "$(windows_native "$legs" "$renderer" false)"
   done
 done
-check "a managed dispatch has no Windows renderer entry" none "$(windows_native all managed false)"
-check "a bake has no Windows renderer entry" none "$(windows_native all managed true)"
+check "an ordinary dispatch has no Windows renderer entry" none "$(windows_native all ordinary false)"
+check "a bake has no Windows renderer entry" none "$(windows_native all ordinary true)"
 
 check "Metal has no renderer parts" 1 "$(run native-renderer-filter metal-native vulkan-1)"
 check "an unknown renderer part is refused" 1 "$(run native-renderer-filter vulkan-native vulkan-9)"
@@ -290,9 +292,9 @@ echo "renderer filters"
 check "Vulkan comparison excludes driver fixtures and opt-in renderer rows" \
   '(Category!=Diagnostic)&VulkanFixture!=Required&NativeRendererGpu!=Required' \
   "$(python3 "$PLAN" comparison-filter 'Category!=Diagnostic' 2>/dev/null || true)"
-check "managed selection excludes opt-in renderer rows" \
+check "the ordinary suite excludes opt-in renderer rows" \
   '(Category!=Diagnostic)&NativeRendererGpu!=Required' \
-  "$(python3 "$PLAN" managed-renderer-filter 'Category!=Diagnostic' 2>/dev/null || true)"
+  "$(python3 "$PLAN" ordinary-filter 'Category!=Diagnostic' 2>/dev/null || true)"
 check "native selection includes the opt-in renderer trait" 1 \
   "$(python3 "$PLAN" native-renderer-filter vulkan-native 2>/dev/null | grep -c 'NativeRendererGpu=Required' || true)"
 check "Metal native selection excludes the Vulkan-only frame facts" 1 \

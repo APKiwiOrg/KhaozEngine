@@ -938,7 +938,7 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
         output.write_text('')
         subprocess.run(
             ['bash', '-c', pick],
-            env={**os.environ, 'WANT': 'all', 'EVENT': event, 'RENDERER': 'managed', 'BAKE': 'false',
+            env={**os.environ, 'WANT': 'all', 'EVENT': event, 'RENDERER': 'ordinary', 'BAKE': 'false',
                  'RENDER_FILTER': '', 'GITHUB_OUTPUT': str(output)},
             cwd=ROOT, check=True, capture_output=True,
         )

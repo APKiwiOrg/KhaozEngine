@@ -249,10 +249,10 @@ on:
         type: string
         default: ''
       renderer:
-        description: 'managed: the ordinary suite, which draws with the default renderer. native: the headless native renderer tests. Or both.'
+        description: 'ordinary: the ordinary suite, which draws with the default renderer. native: the headless native renderer tests. Or both.'
         type: choice
-        default: managed
-        options: [managed, native, both]
+        default: ordinary
+        options: [ordinary, native, both]
       vulkanImplementation:
         description: 'Vulkan provider. "stock" (default) runs what the engine registers, with no provider variable. "control" (managed), "candidate" (C++) and "both" compare and write receipts. windows-vulkan-native runs both only when it is selected alone.'
         type: choice
@@ -449,7 +449,7 @@ jobs:
       - name: Record full desktop qualification
         if: >-
           github.event_name == 'workflow_dispatch' && inputs.legs == 'all' && !inputs.bake &&
-          inputs.renderer == 'managed' && inputs.tier == 'push' && inputs.vulkanImplementation == 'both' &&
+          inputs.renderer == 'ordinary' && inputs.tier == 'push' && inputs.vulkanImplementation == 'both' &&
           inputs.metalImplementation == 'both' && !inputs.renderTestFilter && !inputs.vulkanHeapDiagnostic &&
           !inputs.dumpDxbc && inputs.planFor == 'workflow_dispatch'
         run: echo "Full desktop provider comparison"
@@ -459,7 +459,7 @@ jobs:
         env:
           # A dispatch or a Product CI call can choose. The schedule gets the whole matrix.
           WANT: ${{ inputs.legs || 'all' }}
-          RENDERER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderer || 'managed' }}
+          RENDERER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderer || 'ordinary' }}
           METAL_IMPLEMENTATION: ${{ github.event_name == 'workflow_dispatch' && inputs.metalImplementation || 'stock' }}
           VULKAN_IMPLEMENTATION: ${{ github.event_name == 'workflow_dispatch' && inputs.vulkanImplementation || 'stock' }}
           # What decides whether a full suite is sharded (#1438). See scripts/gpu-test-shards.py `expand`.
@@ -1665,7 +1665,7 @@ jobs:
               filter=$(python3 scripts/gpu-test-shards.py comparison-filter "$suite_filter") || return
               sh scripts/vulkan-suite-discover.sh TestResults/vulkan-discovery.jsonl "$filter" "$@" "${build_args[@]}" || return
             else
-              filter=$(python3 scripts/gpu-test-shards.py managed-renderer-filter "$suite_filter") || return
+              filter=$(python3 scripts/gpu-test-shards.py ordinary-filter "$suite_filter") || return
             fi
             if [ -n "$KE_METAL_SUITE_EVIDENCE" ]; then
               if [ "$KE_METAL_TEST_PROVIDER" = candidate ]; then

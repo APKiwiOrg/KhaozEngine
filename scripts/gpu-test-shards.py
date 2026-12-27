@@ -475,7 +475,7 @@ def planned_event():
         return event
     if event != "workflow_dispatch" or plan_for not in ("pull_request", "merge_group"):
         fail(f"a {event} run cannot plan the jobs of {plan_for}")
-    defaults = {"BAKE": "false", "RENDERER": "managed", "RENDER_FILTER": "", "VULKAN_IMPLEMENTATION": "stock",
+    defaults = {"BAKE": "false", "RENDERER": "ordinary", "RENDER_FILTER": "", "VULKAN_IMPLEMENTATION": "stock",
                 "METAL_IMPLEMENTATION": "stock"}
     changed = [name for name, value in defaults.items() if os.environ.get(name, value) != value]
     if changed:
@@ -496,12 +496,12 @@ def cmd_expand(_args):
     event = planned_event()
     bake = os.environ.get("BAKE", "") == "true"
     # The ordinary suite draws with the engine default, so the schedule adds the paired rows and the native roster.
-    renderer = (os.environ.get("RENDERER", "managed") if event == "workflow_dispatch"
-                else "both" if event == "schedule" else "managed")
-    if renderer not in ("managed", "native", "both"):
+    renderer = (os.environ.get("RENDERER", "ordinary") if event == "workflow_dispatch"
+                else "both" if event == "schedule" else "ordinary")
+    if renderer not in ("ordinary", "native", "both"):
         fail(f"unsupported renderer: {renderer}")
-    if bake and renderer != "managed":
-        fail("Golden bakes require the managed renderer")
+    if bake and renderer != "ordinary":
+        fail("A golden bake takes the ordinary suite, which it draws with the managed renderer")
     render_filter = os.environ.get("RENDER_FILTER", "")
     selection = implementation("VULKAN_IMPLEMENTATION", event)
     metal_selection = implementation("METAL_IMPLEMENTATION", event)
@@ -525,7 +525,7 @@ def cmd_expand(_args):
         full = full_suite_trigger(leg, event)
         full_filter = WINDOWS_FULL_FILTER if leg["os"] == "windows-latest" else FULL_FILTER
         leg = dict(leg, full=full, testFilter=render_filter or (full_filter if full else GOLDEN_FILTER))
-        if renderer != "managed" and (vulkan or windows_vulkan or metal):
+        if renderer != "ordinary" and (vulkan or windows_vulkan or metal):
             entry = dict(leg, provider="stock" if windows_vulkan else "candidate", vulkanEvidence=vulkan,
                          metalEvidence=metal, providerSuffix="-native-renderer", nativeRenderer=True,
                          primary="", nativeContracts=False)
@@ -569,7 +569,7 @@ def cmd_expand(_args):
                     row, shard=shard, primary="1" if shard == REST else "",
                     nativeContracts=vulkan and provider == "candidate" and shard == REST,
                     metalWindowContracts=window_contracts and shard == "render-2")))
-    if renderer != "managed" and not native_renderers:
+    if renderer != "ordinary" and not native_renderers:
         fail("Select a Vulkan or Metal leg to run native renderer tests")
     entries.extend(native_renderers)
     if not entries:
@@ -872,17 +872,17 @@ def cmd_summarize(args):
         sys.exit(1)
 
 
-MANAGED_RENDERER = "NativeRendererGpu!=Required"
+ORDINARY_ROWS = "NativeRendererGpu!=Required"
 
 
-def cmd_managed_renderer_filter(args):
+def cmd_ordinary_filter(args):
     [selection] = args
-    print(f"({selection})&{MANAGED_RENDERER}")
+    print(f"({selection})&{ORDINARY_ROWS}")
 
 
 def cmd_comparison_filter(args):
     [selection] = args
-    print(f"({selection})&VulkanFixture!=Required&{MANAGED_RENDERER}")
+    print(f"({selection})&VulkanFixture!=Required&{ORDINARY_ROWS}")
 
 
 def native_renderer_part(name):
@@ -946,7 +946,7 @@ COMMANDS = {
     "comparison-filter": cmd_comparison_filter,
     "diagnostic-scopes": cmd_diagnostic_scopes,
     "headless-scopes": cmd_headless_scopes,
-    "managed-renderer-filter": cmd_managed_renderer_filter,
+    "ordinary-filter": cmd_ordinary_filter,
     "native-renderer-filter": cmd_native_renderer_filter,
     "expand": cmd_expand,
     "filter": cmd_filter,

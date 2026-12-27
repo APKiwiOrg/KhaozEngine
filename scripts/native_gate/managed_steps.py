@@ -87,9 +87,8 @@ class ManagedTests(ManagedStep):
         environment = dict(self.details["environment"])
         if self.details.get("vulkan"):
             vulkan = self.gate.vulkan
-            environment = {**vulkan.environment, **environment}
+            environment = {**vulkan.environment, "KE_GPU_FIXTURE_SYSTEM_LOADER": vulkan.loader, **environment}
             if fixture := self.details.get("loader"):
-                environment["KE_GPU_FIXTURE_SYSTEM_LOADER"] = vulkan.loader
                 environment["KHAOZ_NATIVE_VULKAN_LOADER"] = self.gate.build.product(fixture)
         libraries = self.details.get("libraries", {})
         return environment | {name: self.gate.build.product(fixture) for name, fixture in libraries.items()}

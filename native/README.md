@@ -3422,9 +3422,12 @@ checks full invalid tiles and injects failure in tile parsing, validation and di
 The seeded trace compares authored-order fields, tile and world hashes, the content
 digest and the authored identity projection. For each file form it covers 1,000 valid
 inputs, seven member-edit kinds over 2,000 inputs, and two byte-edit kinds over 1,000
-inputs, including 500 that decode with replacement. The directed tests exercise actual
-tile files, signed shard names, binary32 ownership, the ordered findings, and the
-whole-map and indexed routes with multiple tiles.
+inputs, including 500 that decode with replacement. The wide trace compares 12 maps
+with one to 12 occupied tiles, a cross-tile duplicate, and 50 member-edit kinds across
+150 inputs. It compares every finding's authored identifiers and each accepted
+record snapshot, tile and world hash, content digest and identity. The 12-tile map
+runs through whole, fully loaded and pinned storage at the same grid size. The
+directed tests cover signed shard names, binary32 ownership and wrong hashes.
 
 **Water**
 

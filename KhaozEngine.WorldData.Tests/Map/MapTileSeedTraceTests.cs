@@ -141,6 +141,11 @@ public sealed class MapTileSeedTraceTests
         string identity = document.Tiles is null && lists.Placements.Count == 0
             ? MapAuthoredIdentityV2.Compute(document, Closure, Identity)
             : MapAuthoredIdentityProjection.Compute(MapSurfaceSemantics.RootDigest(document), content, [], Closure, Identity);
+        return $"D|{Snapshot(lists)}|{hash}|{content}|{world}|{identity}";
+    }
+
+    internal static string Snapshot(MapTileLists lists)
+    {
         var snapshots = new MapTileFileDoc
         {
             Placements = lists.Placements.ToList(),
@@ -148,8 +153,7 @@ public sealed class MapTileSeedTraceTests
             PlayerSpawns = lists.PlayerSpawns.ToList(),
             Sculpt = lists.SculptTiles.Select(row => new MapSculptTileDoc { TileX = row.TileX, TileZ = row.TileZ, Deltas = row.Deltas }).ToList(),
         };
-        string snapshot = MapCanonical.HashHex(writer => JsonSerializer.Serialize(writer, snapshots, Compact));
-        return $"D|{snapshot}|{hash}|{content}|{world}|{identity}";
+        return MapCanonical.HashHex(writer => JsonSerializer.Serialize(writer, snapshots, Compact));
     }
 
     static string Error(MapDocumentRefusal reason, string? field, int? index) =>

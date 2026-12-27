@@ -388,6 +388,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_authored_identity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_tile_cases.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_tile_wide_cases.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_tile_wide_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_storage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_world_hash.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_validation.cpp"
@@ -481,12 +483,12 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapRoot 5 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapWater 3 --test-suite=map_water)
-    khaoz_add_doctest(worlddata.MapTiles 15 --test-suite=map_tiles)
+    khaoz_add_doctest(worlddata.MapTiles 16 --test-suite=map_tiles)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture map-tile-trace.tsv refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
+    foreach(fixture map-tile-trace.tsv map-tile-wide.tsv map-tile-member-edits.tsv refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
             root-grammar.txt root-groups.tsv root-rows.tsv root-skips.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"

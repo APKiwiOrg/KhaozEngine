@@ -52,7 +52,7 @@ void authored_rows(form_writer& out, const map_tile_lists& lists, const Rows& ro
     });
 }
 
-std::string snapshot(const map_tile_lists& lists) {
+std::string snapshot_rows(const map_tile_lists& lists) {
     const khaoz::fp::FpScope scope;
     std::string buffer;
     sha256_stream hash;
@@ -92,7 +92,7 @@ std::string accepted(const map_tile_lists& lists, const map_root* document) {
                               ? std::get<std::string>(project_authored_identity(
                                     std::get<std::string>(index->native_digest()), content, {}, closure, options))
                               : std::get<std::string>(hash_map_document_identity(*document, closure, options));
-    return "D|" + snapshot(lists) + "|" + hash + "|" + content + "|" + std::get<std::string>(world) + "|" + identity;
+    return "D|" + snapshot_rows(lists) + "|" + hash + "|" + content + "|" + std::get<std::string>(world) + "|" + identity;
 }
 
 std::string answer(std::string_view text, bool document) {
@@ -124,6 +124,8 @@ std::string answer(std::string_view text, bool document) {
 }
 
 } // namespace
+
+std::string map_tile_cases::snapshot(const map_tile_lists& lists) { return snapshot_rows(lists); }
 
 TEST_SUITE_BEGIN("map_tiles");
 

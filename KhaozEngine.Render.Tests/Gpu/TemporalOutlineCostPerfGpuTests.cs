@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using Xunit;
@@ -76,7 +77,8 @@ namespace KhaozEngine.Tests.Gpu
                 }
 
             var paired = on.Zip(off, (a, b) => a - b).ToList();
-            string entry = scene.TemporalResolveRendererForTests is { } resolve ? $", {resolve.LastEntry} entry" : "";
+            string entry = scene.SelectedRenderer != RendererKind.Native && scene.TemporalResolveRendererForTests is { } resolve
+                ? $", {resolve.LastEntry} entry" : "";
             output.WriteLine($"  {w}x{h} {preset}, internal {iw}x{ih}{entry}: {Rounds} rounds of {Block} frames after {Warm}, "
                 + "one block each way a round, the order alternating");
             output.WriteLine($"  outline off: {F(Median(off))} ms a frame, blocks {Join(off)}");

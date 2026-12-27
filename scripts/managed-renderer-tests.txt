@@ -82,6 +82,7 @@
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalDetailCostPerfGpuTests.cs managed temporal pass timings and resolve entry
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalResolveCostPerfGpuTests.cs managed temporal resolve entry timings
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalShadowedFrameCostPerfGpuTests.cs managed shadowed temporal resolve entry timings
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalBilinearShadowControl.cs invalidates managed visibility history and reads its uniforms
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalCountProbeAllocationGpuTests.cs count probe counters
 2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalCountProbeGpuTests.cs count probe counters
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalDebugViewAllocationGpuTests.cs debug view and post targets
@@ -91,6 +92,7 @@
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalEntryFlipMemoryGpuTests.cs the managed resolve ran
 4 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalEntryIdentityGpuTests.cs managed resolve entries and programs
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalFollowStopRuns.cs history targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalHeldBackgroundGpuTests.cs diagnostic reads the managed confidence texture
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalMaterialLodGpuTests.cs the bias lane of the frame block
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalMipBiasGoldenTests.cs the bias lane of the frame block
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalMotionClarityScene.cs resolve resource sets

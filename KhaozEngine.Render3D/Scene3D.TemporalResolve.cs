@@ -105,7 +105,7 @@ namespace KhaozEngine.Render3D
         internal bool LaterRenderPostCreatedForTests => ManagedOnly()._laterRenderPost is not null;
 
         /// <summary>Whether the last render ran the resolve. Internal, for the tests.</summary>
-        internal bool ResolvedLastRenderForTests => ManagedOnly()._resolveThisRender;
+        internal bool ResolvedLastRenderForTests => _resolveThisRender;
 
         /// <summary>Whether the internal targets carry the post chain's ping pair. Internal, for the tests.</summary>
         internal bool InternalPingsAllocatedForTests => ManagedOnly()._res.PingsAllocated;

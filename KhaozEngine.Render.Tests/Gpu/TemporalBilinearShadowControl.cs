@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Rendering;
 using Xunit;
@@ -11,7 +12,7 @@ internal static class TemporalBilinearShadowControl
     internal static byte[][] Sequence(int width, int height, Action<Scene3D> setup,
         Action<Scene3D, int> draw, int warm, int count)
     {
-        using var fx = new TemporalFixture(width, height, setup);
+        using var fx = new TemporalFixture(width, height, setup, renderer: RendererKind.Managed);
         void Control(Scene3D scene, int n)
         {
             draw(scene, n);

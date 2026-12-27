@@ -2325,8 +2325,10 @@ triangles returns `no_triangles`.
 The geometry calls compose each world matrix once, parents first. A failed transform check is reported when the
 call uses the affected matrix. Geometry uses every mesh node, including one with no triangle candidates. Named-node
 loading uses every named node. The caller supplies the managed arithmetic flags for the fused steps and inverse form.
-Positions use the world transform. Normals and tangent directions use the transposed inverse. Identity transforms preserve the source bits. Welding preserves the first corner for each key,
-smooths missing normals and derives missing tangents in triangle order. Probing uses a per-process seed and stops
+Positions use the world transform. Normals and tangent directions use the transposed inverse, or the world matrix
+when inversion fails. Identity placements skip the transform step. Welding preserves the first corner for each key.
+Finalization still normalizes usable normals and tangent directions, smooths missing normals and derives missing
+tangents from sums accumulated in triangle order. Probing uses a per-process seed and stops
 with a refusal after 256 probes for a single lookup or insertion.
 
 `render.Cpu.GltfDamage` answers more than 20,000 damaged copies of two models built from a constant seed, reads all
@@ -2336,7 +2338,9 @@ undefined behaviour sanitizers.
 compare the reader with lists written through SharpGLTF, described in
 [`tests/fixtures/gltf/README.md`](tests/fixtures/gltf/README.md). The repository case takes the checkout from
 `KHAOZ_REPOSITORY_ROOT`, by default the one it was built from, and skips when no model is there.
-`render.Cpu.GltfGeometryParity` compares the managed geometry and named-node bits across all three arithmetic forms.
+`render.Cpu.GltfGeometryParity` compares the built models with managed geometry and named-node bits across all three
+arithmetic forms. `render.Cpu.GltfGeometryRepositoryModels` checks all 24 repository models once any is present.
+It reports a skip when the root has none. Hosted checks require it to pass.
 
 ## Audio and image domains
 

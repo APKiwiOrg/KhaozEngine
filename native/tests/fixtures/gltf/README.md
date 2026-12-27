@@ -23,8 +23,10 @@ repository root as `dotnet KhaozEngine.Render.Tests.dll "$PWD" FORM OUTPUT`, usi
 | `sse-fused` | x64 with SSE and FMA enabled. Vector multiply-add is fused and the inverse uses SSE. |
 | `sse-plain` | x64 with `DOTNET_EnableAVX=0`. Vector multiplication and addition round separately and the inverse uses SSE. |
 
-The tool writes the eleven built and 24 repository models in each list. It records the vertex count, index
+The tool writes the twelve built and 24 repository models in each list. It records the vertex count, index
 count and two FNV-1a hashes over their packed bytes for the scene, each group and each material part. For
 named nodes it records the count and one hash over length-prefixed UTF-8 names and world matrices. Native
-tests read all three committed lists on each platform. The `geometry-*.glb` models add placement and mirrors,
-triangle strips and fans, colour encodings, quantized positions and an unused collapsed node.
+tests read all three committed lists on each platform, with distinct required cases for built and repository models.
+The repository case compares all listed assets when any is present and reports a skip when none is available.
+The `geometry-*.glb` models add placement and mirrors, triangle strips and fans, colour encodings, quantized
+positions, an unused collapsed node and VEC3 tangents with dense and sparse data.

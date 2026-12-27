@@ -2,6 +2,7 @@
 #include "gltf_test_tables.hpp"
 #include "render/gltf/document.hpp"
 #include "render/gltf/geometry.hpp"
+#include "render/gltf/geometry_streams.hpp"
 #include "render/gltf/geometry_vertex.hpp"
 #include "render/gltf/weld_key.hpp"
 #include "render/gltf/weld_mesh.hpp"
@@ -10,6 +11,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -318,16 +320,23 @@ TEST_SUITE("RenderGltfGeometry") {
         const auto primitive = primitives.front();
         primitives.assign(count, primitive);
         source.tables.materials.resize(count);
-        for (std::uint32_t i = 0; i < count; ++i)
+        std::vector<frame_vec4> colors(count);
+        for (std::uint32_t i = 0; i < count; ++i) {
             primitives[i].material = material_index::check(count - 1 - i, count, {});
-        std::vector<frame_vec4> colors(count, frame_vec4{0.42F, 0.09F, 0.1F, 0.8F});
+            colors[i] = {static_cast<float>(i) / static_cast<float>(count), 0.09F, 0.1F, 0.8F};
+        }
         work_count work;
         const auto parts = load_material_parts(source.load(work), math, work, colors);
         REQUIRE(parts.size() == count);
-        CHECK(parts.front().material == material_index::check(count - 1, count, {}));
-        CHECK(parts.back().material == material_index::check(0, count, {}));
-        REQUIRE(!parts.back().mesh.vertices.empty());
-        CHECK(parts.back().mesh.vertices.front().color == colors.front());
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const std::uint32_t material = count - 1 - i;
+            const auto& part = parts[i];
+            CAPTURE(material);
+            REQUIRE(part.material == material_index::check(material, count, {}));
+            REQUIRE(!part.mesh.vertices.empty());
+            REQUIRE(std::ranges::all_of(part.mesh.vertices,
+                                        [&](const auto& vertex) { return vertex.color == colors[material]; }));
+        }
         CHECK(work.primitive_uses() == count);
     }
 

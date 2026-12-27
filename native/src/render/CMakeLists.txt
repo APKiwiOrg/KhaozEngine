@@ -269,7 +269,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfDocument 8 --test-suite=RenderGltfDocument)
     khaoz_add_doctest(render.Cpu.GltfGeometry 16 --test-suite=RenderGltfGeometry)
     khaoz_add_doctest(render.Cpu.GltfGeometryParity 1 --test-suite=RenderGltfGeometryParity)
-    set_tests_properties(render.Cpu.GltfGeometryParity PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    khaoz_add_doctest(render.Cpu.GltfGeometryRepositoryModels 1 --test-suite=RenderGltfGeometryRepositoryModels)
 
     # Its own program, because it replaces operator new to make allocations fail.
     add_executable(khaoz_render_gltf_memory_tests
@@ -292,10 +292,11 @@ if(BUILD_TESTING)
     endforeach()
     khaoz_add_doctest(render.Cpu.GltfParity 1 --test-suite=RenderGltfParity)
     khaoz_add_doctest(render.Cpu.GltfRepositoryModels 1 --test-suite=RenderGltfRepositoryModels)
-    set_tests_properties(render.Cpu.GltfParity render.Cpu.GltfRepositoryModels
-                         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    set_tests_properties(render.Cpu.GltfGeometryParity render.Cpu.GltfGeometryRepositoryModels
+                         render.Cpu.GltfParity render.Cpu.GltfRepositoryModels PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     # A build without the models skips, which the required tests refuse on a hosted job.
-    set_tests_properties(render.Cpu.GltfRepositoryModels PROPERTIES SKIP_RETURN_CODE 77)
+    set_tests_properties(render.Cpu.GltfRepositoryModels render.Cpu.GltfGeometryRepositoryModels
+                         PROPERTIES SKIP_RETURN_CODE 77)
     set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/test_render_gltf_parity.cpp"
         TARGET_DIRECTORY khaoz_native_tests PROPERTIES COMPILE_DEFINITIONS "KHAOZ_REPOSITORY_ROOT=\"${PROJECT_SOURCE_DIR}/..\"")
 

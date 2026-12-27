@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string>
@@ -311,30 +312,54 @@ struct arithmetic_case {
     khaoz::fp::runtime_math math;
 };
 
-void compare_geometry(const arithmetic_case& arithmetic, const std::filesystem::path& root) {
-    const std::filesystem::path fixtures = "fixtures/gltf";
-    const auto expected = lines_of(read_text(fixtures / (std::string{arithmetic.tag} + ".txt")));
+constexpr std::array arithmetic_forms{
+    arithmetic_case{"arm-fused", {true, false}},
+    arithmetic_case{"sse-fused", {true, true}},
+    arithmetic_case{"sse-plain", {false, true}},
+};
+
+constexpr char geometry_fixtures[] = "fixtures/gltf";
+constexpr char repository_list[] = "fixtures/gltf/repository-models.txt";
+
+std::filesystem::path repository_root() {
+    const auto given = khaoz::test::env_value("KHAOZ_REPOSITORY_ROOT");
+    return given.empty() ? KHAOZ_REPOSITORY_ROOT : given;
+}
+
+std::set<std::string> repository_models() {
+    std::set<std::string> models;
+    for (const auto& row : lines_of(read_text(repository_list))) {
+        if (row.starts_with("model "))
+            REQUIRE(models.insert(row.substr(6)).second);
+    }
+    REQUIRE(models.size() == 24);
+    return models;
+}
+
+bool has_repository_models(const std::filesystem::path& root, const std::set<std::string>& models) {
+    return std::ranges::any_of(models, [&](const auto& path) { return std::filesystem::exists(root / path); });
+}
+
+void compare_geometry(const arithmetic_case& arithmetic, const std::filesystem::path& root, std::string_view prefix,
+                      std::set<std::string> remaining) {
+    INFO(arithmetic.tag);
+    const auto expected =
+        lines_of(read_text(std::filesystem::path{geometry_fixtures} / (std::string{arithmetic.tag} + ".txt")));
     REQUIRE_FALSE(expected.empty());
     REQUIRE(expected.front() == arithmetic.tag);
-    const bool repo_available = std::filesystem::is_regular_file(root / "KhaozEngine.slnx");
-    std::size_t built_count = 0, repo_count = 0;
     for (auto line = expected.begin() + 1; line != expected.end();) {
         const std::string& header = *line++;
-        const bool is_built = header.starts_with("built ");
-        REQUIRE((is_built || header.starts_with("repo ")));
+        REQUIRE((header.starts_with("built ") || header.starts_with("repo ")));
         const auto end = std::find_if(line, expected.end(), [](const auto& row) {
             return row.starts_with("built ") || row.starts_with("repo ");
         });
-        if (is_built)
-            ++built_count;
-        else
-            ++repo_count;
-        if (is_built || repo_available) {
-            INFO(arithmetic.tag);
+        if (header.starts_with(prefix)) {
             INFO(header);
-            const std::string actual = read_model(
-                is_built ? fixtures : root, header.substr(is_built ? 6 : 5),
-                [&](const auto& model, const auto& work) { return geometry_facts(model, work, arithmetic.math); });
+            const auto path = header.substr(prefix.size());
+            REQUIRE(remaining.erase(path) == 1);
+            const auto actual = read_model(root, path, [&](const auto& model, const auto& work) {
+                return geometry_facts(model, work, arithmetic.math);
+            });
             const auto rows = lines_of(actual);
             const auto [left, right] = std::mismatch(line, end, rows.begin(), rows.end());
             INFO("managed: " << (left == end ? "" : *left));
@@ -343,8 +368,7 @@ void compare_geometry(const arithmetic_case& arithmetic, const std::filesystem::
         }
         line = end;
     }
-    CHECK(built_count == 11);
-    CHECK(repo_count == 24);
+    CHECK(remaining.empty());
 }
 
 void measure_geometry(const std::filesystem::path& root, const std::string& model) {
@@ -369,16 +393,28 @@ void measure_geometry(const std::filesystem::path& root, const std::string& mode
 } // namespace
 
 TEST_SUITE("RenderGltfGeometryParity") {
-    TEST_CASE("ManagedAndNativeGeometryAndNamedNodesHaveTheSameBits") {
-        const auto given = khaoz::test::env_value("KHAOZ_REPOSITORY_ROOT");
-        const std::filesystem::path root = given.empty() ? KHAOZ_REPOSITORY_ROOT : given;
-        constexpr std::array cases{
-            arithmetic_case{"arm-fused", {true, false}},
-            arithmetic_case{"sse-fused", {true, true}},
-            arithmetic_case{"sse-plain", {false, true}},
-        };
-        for (const auto& arithmetic : cases)
-            compare_geometry(arithmetic, root);
+    TEST_CASE("BuiltModelsMatchManagedGeometryAndNamedNodes") {
+        std::set<std::string> models;
+        for (const auto& entry :
+             std::filesystem::directory_iterator(std::filesystem::path{geometry_fixtures} / "models"))
+            if (entry.is_regular_file() && entry.path().extension() == ".glb")
+                models.insert("models/" + entry.path().filename().generic_string());
+        REQUIRE(models.size() == 12);
+        for (const auto& arithmetic : arithmetic_forms)
+            compare_geometry(arithmetic, geometry_fixtures, "built ", models);
+    }
+}
+
+TEST_SUITE("RenderGltfGeometryRepositoryModels") {
+    TEST_CASE("RepositoryModelsMatchManagedGeometryAndNamedNodes") {
+        const auto root = repository_root();
+        const auto models = repository_models();
+        if (!has_repository_models(root, models)) {
+            khaoz::test::skip_case("no model of the repository stands under the root");
+            return;
+        }
+        for (const auto& arithmetic : arithmetic_forms)
+            compare_geometry(arithmetic, root, "repo ", models);
 
         const auto bench = khaoz::test::env_value("KHAOZ_GLTF_GEOMETRY_BENCH");
         if (!bench.empty())
@@ -396,18 +432,12 @@ TEST_SUITE("RenderGltfParity") {
 // The models stand outside native/. A job that builds the exported tree names the checkout in the environment.
 TEST_SUITE("RenderGltfRepositoryModels") {
     TEST_CASE("EveryModelOfTheRepositoryReadsAsSharpGltfReadsIt") {
-        const std::string given = khaoz::test::env_value("KHAOZ_REPOSITORY_ROOT");
-        const std::filesystem::path root =
-            given.empty() ? std::filesystem::path{KHAOZ_REPOSITORY_ROOT} : std::filesystem::path{given};
-        const std::filesystem::path list = "fixtures/gltf/repository-models.txt";
-        const std::vector<std::string> lines = lines_of(read_text(list));
-        const bool any = std::any_of(lines.begin(), lines.end(), [&](const std::string& line) {
-            return line.starts_with("model ") && std::filesystem::exists(root / line.substr(6));
-        });
-        if (!any) {
+        const auto root = repository_root();
+        const auto models = repository_models();
+        if (!has_repository_models(root, models)) {
             khaoz::test::skip_case("no model of the repository stands under the root");
             return;
         }
-        compare({list, root, 24});
+        compare({repository_list, root, models.size()});
     }
 }

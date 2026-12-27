@@ -1,10 +1,12 @@
 #include "skinned_geometry.hpp"
 
 #include "common/fp_scope.hpp"
+#include "common/matrix_inverse.hpp"
 #include "document.hpp"
 #include "geometry_streams.hpp"
 #include "refusal.hpp"
 #include "render/frame_math.hpp"
+#include "skeleton.hpp"
 #include "skinned_plan.hpp"
 #include "tables.hpp"
 #include "tangent_directions.hpp"
@@ -112,8 +114,8 @@ void finish_tangents(skinned_part& part, const skinned_plan& plan, const skinned
     }
 }
 
-std::vector<skinned_part> decode_skinned(const loaded_document& document, work_count& work,
-                                         std::span<const frame_vec4> base_colors, bool split_material) {
+skinned_parts decode_skinned(const loaded_document& document, fp::runtime_math math, work_count& work,
+                             std::span<const frame_vec4> base_colors, bool split_material) {
     if (!base_colors.empty() && base_colors.size() != document.tables.materials.size())
         throw std::invalid_argument("Base colours must cover the material table");
 
@@ -143,19 +145,20 @@ std::vector<skinned_part> decode_skinned(const loaded_document& document, work_c
         validate_joints(parts[part], part, skin, joint_count);
         finish_tangents(parts[part], plan, plan.parts[part], source_tangents);
     }
-    return parts;
+    return {std::move(parts), load_skin_rig(scope, document, skin, math, work)};
 }
 
 } // namespace
 
-skinned_part load_skinned(const loaded_document& document, work_count& work, std::span<const frame_vec4> base_colors) {
-    auto parts = decode_skinned(document, work, base_colors, false);
-    return std::move(parts.front());
+skinned_mesh load_skinned(const loaded_document& document, fp::runtime_math math, work_count& work,
+                          std::span<const frame_vec4> base_colors) {
+    auto result = decode_skinned(document, math, work, base_colors, false);
+    return {std::move(result.parts.front()), std::move(result.rig)};
 }
 
-std::vector<skinned_part> load_skinned_part_geometry(const loaded_document& document, work_count& work,
-                                                     std::span<const frame_vec4> base_colors) {
-    return decode_skinned(document, work, base_colors, true);
+skinned_parts load_skinned_part_geometry(const loaded_document& document, fp::runtime_math math, work_count& work,
+                                         std::span<const frame_vec4> base_colors) {
+    return decode_skinned(document, math, work, base_colors, true);
 }
 
 std::vector<std::vector<std::uint32_t>> load_skinned_part_indices(const loaded_document& document, work_count& work) {

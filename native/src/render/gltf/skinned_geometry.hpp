@@ -1,8 +1,10 @@
 #pragma once
 
+#include "common/matrix_inverse.hpp"
 #include "document.hpp"
 #include "geometry_vertex.hpp"
 #include "render/frame_math.hpp"
+#include "skeleton.hpp"
 #include "tables.hpp"
 #include "work.hpp"
 
@@ -31,10 +33,20 @@ struct skinned_part {
     std::vector<std::uint32_t> indices;
 };
 
-[[nodiscard]] skinned_part load_skinned(const loaded_document& document, work_count& work,
+struct skinned_mesh {
+    skinned_part geometry;
+    skin_rig rig;
+};
+
+struct skinned_parts {
+    std::vector<skinned_part> parts;
+    skin_rig rig;
+};
+
+[[nodiscard]] skinned_mesh load_skinned(const loaded_document& document, fp::runtime_math math, work_count& work,
                                         std::span<const frame_vec4> base_colors = {});
-[[nodiscard]] std::vector<skinned_part> load_skinned_part_geometry(const loaded_document& document, work_count& work,
-                                                                   std::span<const frame_vec4> base_colors = {});
+[[nodiscard]] skinned_parts load_skinned_part_geometry(const loaded_document& document, fp::runtime_math math,
+                                                       work_count& work, std::span<const frame_vec4> base_colors = {});
 [[nodiscard]] std::vector<std::vector<std::uint32_t>> load_skinned_part_indices(const loaded_document& document,
                                                                                 work_count& work);
 

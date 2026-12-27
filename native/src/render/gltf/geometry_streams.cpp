@@ -49,6 +49,18 @@ accessor_stream attribute_of(const primitive_row& primitive, attribute_semantic 
 
 } // namespace
 
+matrix_values accessor_stream::matrix_at(std::uint32_t index) const {
+    matrix_values value{};
+    if (!shape->view)
+        return value;
+    const auto offset = std::uint64_t{index} * shape->stride;
+    const auto width = component_bytes(shape->component);
+    for (std::uint32_t lane = 0; lane < value.size(); ++lane)
+        value[lane] = decode(load_component(shape->base, offset + std::uint64_t{lane} * width, shape->component),
+                             shape->component, shape->normalized);
+    return value;
+}
+
 frame_vec4 accessor_stream::vector_at(std::uint32_t index) const {
     if (!shape)
         return {};

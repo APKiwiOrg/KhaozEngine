@@ -2,6 +2,7 @@
 
 #include "gltf_test_support.hpp"
 #include "render/gltf/content_checks.hpp"
+#include "render/gltf/document.hpp"
 
 #include <array>
 #include <cstddef>
@@ -63,6 +64,14 @@ struct built_document {
     checked_content check(work_count& work) const {
         const std::array<byte_view, 1> buffers{byte_view{bytes, {gltf_table::buffers, 0}}};
         return check_content(tables, buffers, work);
+    }
+
+    loaded_document load() {
+        work_count admission;
+        loaded_document document;
+        document.content = check(admission);
+        document.tables = std::move(tables);
+        return document;
     }
 
     [[nodiscard]] std::optional<refusal> refused() const {

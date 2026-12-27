@@ -2341,6 +2341,13 @@ Skinned vertices retain their local positions and authored normals. Missing norm
 weights are divided by their sum unless it is below 1e-8, when all four are zero. Tangents accumulate in triangle
 order. An authored tangent takes precedence, and tangent calculation never changes the stored normal.
 
+All skinned parts share one skeleton and one pair of inverse-bind and rest-world matrix arrays in joint order.
+Missing inverse binds use identity. Supplied matrices keep their stored fourth column. Only the joint nodes ask
+for a world matrix. `load_attachment_skeleton` builds the first skin's skeleton without decoding geometry or
+applying the draw joint cap. The joint set includes every ancestor and follows the managed depth sort, including
+its ordering of ties. Rest poses decompose the local matrix. A decomposition failure retains the translation and
+uses identity rotation and unit scale.
+
 The geometry calls compose each world matrix once, parents first. A failed transform check is reported when the
 call uses the affected matrix. Geometry uses every mesh node, including one with no triangle candidates. Named-node
 loading uses every named node. The caller supplies the managed arithmetic flags for the fused steps and inverse form.

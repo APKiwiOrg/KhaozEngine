@@ -1,6 +1,9 @@
 #include "matrix_checks.hpp"
 
+#include "render/frame_math.hpp"
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -9,7 +12,7 @@
 namespace khaoz::render::gltf {
 namespace {
 
-using axis = std::array<float, 3>;
+using axis = frame_vec3;
 
 constexpr float small_scale = 0.0001F;
 
@@ -20,11 +23,6 @@ float length_of(const axis& value) noexcept {
 axis normalized(const axis& value) noexcept {
     const float length = length_of(value);
     return {value[0] / length, value[1] / length, value[2] / length};
-}
-
-axis cross(const axis& left, const axis& right) noexcept {
-    return {left[1] * right[2] - left[2] * right[1], left[2] * right[0] - left[0] * right[2],
-            left[0] * right[1] - left[1] * right[0]};
 }
 
 float determinant(const std::array<axis, 3>& m) noexcept {
@@ -54,10 +52,18 @@ bool invertible(const matrix_values& m) noexcept {
     return !(std::fabs(det) < std::numeric_limits<float>::denorm_min());
 }
 
-bool decomposable(const matrix_values& m) noexcept {
+namespace {
+
+struct decomposition {
+    std::array<axis, 3> basis;
+    frame_vec3 scales;
+    bool succeeded;
+};
+
+decomposition split_basis(const matrix_values& m) noexcept {
     constexpr std::array<axis, 3> unit{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
     std::array<axis, 3> rows{{{m[0], m[1], m[2]}, {m[4], m[5], m[6]}, {m[8], m[9], m[10]}}};
-    const std::array<float, 3> scales{length_of(rows[0]), length_of(rows[1]), length_of(rows[2])};
+    frame_vec3 scales{length_of(rows[0]), length_of(rows[1]), length_of(rows[2])};
     // The largest scale first, then the next.
     std::array<std::size_t, 3> order{};
     const float x = scales[0];
@@ -88,10 +94,48 @@ bool decomposable(const matrix_values& m) noexcept {
     float det = determinant(rows);
     if (det < 0) {
         rows[largest] = {-rows[largest][0], -rows[largest][1], -rows[largest][2]};
+        scales[largest] = -scales[largest];
         det = -det;
     }
     const float off = det - 1;
-    return !(0.0001F < off * off);
+    return {rows, scales, !(small_scale < off * off)};
+}
+
+frame_vec4 quaternion_from_basis(const std::array<axis, 3>& basis) noexcept {
+    const auto& [x, y, z] = basis;
+    const float trace = (x[0] + y[1]) + z[2];
+    if (trace > 0.0F) {
+        const float root = std::sqrt(trace + 1.0F);
+        const float inverse = 0.5F / root;
+        return {(y[2] - z[1]) * inverse, (z[0] - x[2]) * inverse, (x[1] - y[0]) * inverse, root * 0.5F};
+    }
+    if (x[0] >= y[1] && x[0] >= z[2]) {
+        const float root = std::sqrt(((1.0F + x[0]) - y[1]) - z[2]);
+        const float inverse = 0.5F / root;
+        return {0.5F * root, (x[1] + y[0]) * inverse, (x[2] + z[0]) * inverse, (y[2] - z[1]) * inverse};
+    }
+    if (y[1] > z[2]) {
+        const float root = std::sqrt(((1.0F + y[1]) - x[0]) - z[2]);
+        const float inverse = 0.5F / root;
+        return {(y[0] + x[1]) * inverse, 0.5F * root, (z[1] + y[2]) * inverse, (z[0] - x[2]) * inverse};
+    }
+    const float root = std::sqrt(((1.0F + z[2]) - x[0]) - y[1]);
+    const float inverse = 0.5F / root;
+    return {(z[0] + x[2]) * inverse, (z[1] + y[2]) * inverse, 0.5F * root, (x[1] - y[0]) * inverse};
+}
+
+} // namespace
+
+bool decomposable(const matrix_values& m) noexcept { return split_basis(m).succeeded; }
+
+joint_pose pose_from_matrix(const matrix_values& m) noexcept {
+    joint_pose pose{.translation = {m[12], m[13], m[14]}};
+    const auto basis = split_basis(m);
+    if (basis.succeeded) {
+        pose.scale = basis.scales;
+        pose.rotation = quaternion_from_basis(basis.basis);
+    }
+    return pose;
 }
 
 } // namespace khaoz::render::gltf

@@ -10,8 +10,9 @@
 namespace khaoz::render::gltf {
 
 struct node_forest {
-    std::vector<std::uint32_t> root; // of each node
-    std::vector<bool> child;         // whether the node has a parent
+    std::vector<std::uint32_t> root;  // of each node
+    std::vector<std::int32_t> parent; // -1 at a root
+    std::vector<std::uint16_t> depth;
 };
 
 // Refuses a node with two parents, a cycle and a tree deeper than its limit. Walks with a list, never by recursion.

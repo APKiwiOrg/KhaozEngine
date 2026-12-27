@@ -60,6 +60,8 @@ add_library(khaoz_render_objects OBJECT
     gltf/read_scene.cpp
     gltf/read_surfaces.cpp
     gltf/rig_checks.cpp
+    gltf/skeleton.cpp
+    gltf/skeleton_sort.cpp
     gltf/skin_budget.cpp
     gltf/skinned_geometry.cpp
     gltf/skinned_plan.cpp
@@ -184,7 +186,7 @@ if(MSVC)
 else()
     set(gltf_geometry_fp -ffp-contract=off -frounding-math)
 endif()
-set_source_files_properties(gltf/geometry.cpp gltf/skinned_geometry.cpp gltf/world_matrices.cpp PROPERTIES COMPILE_OPTIONS "${gltf_geometry_fp}")
+set_source_files_properties(gltf/geometry.cpp gltf/skeleton.cpp gltf/skinned_geometry.cpp gltf/world_matrices.cpp PROPERTIES COMPILE_OPTIONS "${gltf_geometry_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)
@@ -208,6 +210,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_geometry.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_parity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skin_budget.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skeleton.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skinned.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_decals.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_materials.cpp"
@@ -275,6 +278,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfDocument 8 --test-suite=RenderGltfDocument)
     khaoz_add_doctest(render.Cpu.GltfGeometry 16 --test-suite=RenderGltfGeometry)
     khaoz_add_doctest(render.Cpu.GltfSkinBudget 2 --test-suite=RenderGltfSkinBudget)
+    khaoz_add_doctest(render.Cpu.GltfSkeleton 5 --test-suite=RenderGltfSkeleton)
     khaoz_add_doctest(render.Cpu.GltfSkinned 4 --test-suite=RenderGltfSkinned)
     khaoz_add_doctest(render.Cpu.GltfGeometryParity 1 --test-suite=RenderGltfGeometryParity)
     khaoz_add_doctest(render.Cpu.GltfGeometryRepositoryModels 1 --test-suite=RenderGltfGeometryRepositoryModels)

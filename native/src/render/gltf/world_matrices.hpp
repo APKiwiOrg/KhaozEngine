@@ -25,6 +25,7 @@ struct node_world {
     [[nodiscard]] const matrix_values& get() const;
 };
 
+[[nodiscard]] matrix_values local_matrix(const node_row& node, bool fused) noexcept;
 [[nodiscard]] std::vector<node_world> world_matrices(const fp::FpScope& scope, const loaded_document& document,
                                                      fp::runtime_math math);
 [[nodiscard]] std::vector<named_node> load_named_nodes(const loaded_document& document, fp::runtime_math math);

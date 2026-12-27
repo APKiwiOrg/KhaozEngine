@@ -22,6 +22,7 @@ struct accessor_stream {
     const checked_accessor* shape = nullptr;
     std::span<const std::uint32_t> sparse;
 
+    [[nodiscard]] matrix_values matrix_at(std::uint32_t index) const;
     [[nodiscard]] frame_vec4 vector_at(std::uint32_t index) const;
     [[nodiscard]] std::uint32_t index_at(std::uint32_t index) const;
 };

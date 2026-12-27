@@ -1,5 +1,5 @@
+#include "common/matrix_inverse.hpp"
 #include "gltf_test_tables.hpp"
-#include "render/gltf/document.hpp"
 #include "render/gltf/skinned_geometry.hpp"
 
 #include <doctest/doctest.h>
@@ -14,16 +14,11 @@
 namespace {
 
 using namespace khaoz::test::gltf;
+using khaoz::fp::runtime_math;
 using khaoz::render::frame_vec3;
 using khaoz::render::frame_vec4;
 
-loaded_document load(skinned_triangle& source) {
-    work_count admission;
-    loaded_document document;
-    document.content = source.check(admission);
-    document.tables = std::move(source.tables);
-    return document;
-}
+constexpr runtime_math math{true, false};
 
 void set_joints(primitive_row& primitive, accessor_index joints) {
     std::ranges::find(primitive.attributes, attribute_semantic::joints_0, &attribute_row::semantic)->accessor = joints;
@@ -68,9 +63,9 @@ TEST_SUITE("RenderGltfSkinned") {
         tables.nodes[1].mesh = mesh_index::check(1, 3, {});
         tables.nodes[1].translation = frame_vec3{20, 0, 0};
 
-        const auto document = load(source);
+        const auto document = source.load();
         work_count work;
-        const auto parts = load_skinned_part_geometry(document, work);
+        const auto parts = load_skinned_part_geometry(document, math, work).parts;
         REQUIRE(parts.size() == 2);
         CHECK(parts[0].material.value().get() == 1);
         CHECK(parts[1].material.value().get() == 0);
@@ -81,7 +76,7 @@ TEST_SUITE("RenderGltfSkinned") {
         CHECK(indices[0] == std::vector<std::uint32_t>{0, 1, 2, 3, 4, 5});
         CHECK(indices[0] == parts[0].indices);
         CHECK(indices[1] == parts[1].indices);
-        const auto flat = load_skinned(document, work);
+        const auto flat = load_skinned(document, math, work).geometry;
         CHECK(flat.vertices.size() == 9);
         CHECK(flat.indices == std::vector<std::uint32_t>{0, 1, 2, 3, 4, 5, 6, 7, 8});
     }
@@ -96,9 +91,9 @@ TEST_SUITE("RenderGltfSkinned") {
             source.put(source.tangent, 0, 0.0F);
             source.put(source.tangent, 1, 1.0F);
             source.put(source.tangent, 3, -1.0F);
-            const auto document = load(source);
+            const auto document = source.load();
             work_count work;
-            const auto mesh = load_skinned(document, work);
+            const auto mesh = load_skinned(document, math, work).geometry;
             const auto& vertex = mesh.vertices.at(0);
             CHECK(vertex.normal == frame_vec3{0, 0, 1.002F});
             CHECK(vertex.tangent == frame_vec4{0, 1, 0, -1});
@@ -109,9 +104,9 @@ TEST_SUITE("RenderGltfSkinned") {
                 return attr.semantic == attribute_semantic::normal || attr.semantic == attribute_semantic::tangent;
             });
             source.row(source.weights).view.reset();
-            const auto document = load(source);
+            const auto document = source.load();
             work_count work;
-            const auto mesh = load_skinned(document, work);
+            const auto mesh = load_skinned(document, math, work).geometry;
             const auto& vertex = mesh.vertices.at(0);
             CHECK(vertex.normal == frame_vec3{0, 1, 0});
             CHECK(vertex.tangent == frame_vec4{1, 0, 0, 1});
@@ -131,10 +126,10 @@ TEST_SUITE("RenderGltfSkinned") {
         source.primitive().material = material_index::check(1, 2, {});
         source.tables.meshes[1].primitives[0].material = material_index::check(0, 2, {});
 
-        const auto document = load(source);
+        const auto document = source.load();
         work_count work;
         try {
-            static_cast<void>(load_skinned_part_geometry(document, work));
+            static_cast<void>(load_skinned_part_geometry(document, math, work).parts);
             FAIL("The first skin cannot address the second mesh's joint");
         } catch (const refused& error) {
             CHECK_REFUSAL(std::optional{error.record()},
@@ -152,12 +147,12 @@ TEST_SUITE("RenderGltfSkinned") {
         SUBCASE("Index-only import does not require a skin") {
             source.tables.skins.clear();
             source.tables.nodes[1].skin.reset();
-            const auto document = load(source);
+            const auto document = source.load();
             work_count work;
             const auto indices = load_skinned_part_indices(document, work);
             REQUIRE(indices.size() == 1);
             CHECK(indices[0] == std::vector<std::uint32_t>{0, 1, 2});
-            CHECK_REFUSAL(refusal_of([&] { static_cast<void>(load_skinned(document, work)); }),
+            CHECK_REFUSAL(refusal_of([&] { static_cast<void>(load_skinned(document, math, work).geometry); }),
                           (refusal{refusal_reason::no_skinned_mesh, gltf_table::meshes, 0, 0, 0}));
         }
         SUBCASE("An oversized first skin wins over a bad index against that skin") {
@@ -167,9 +162,9 @@ TEST_SUITE("RenderGltfSkinned") {
             const auto joints = source.of(component_type::u16, element_type::vec4,
                                           std::vector<std::uint16_t>{129, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
             set_joints(source.tables.meshes[1].primitives[0], joints);
-            const auto document = load(source);
+            const auto document = source.load();
             work_count work;
-            CHECK_REFUSAL(refusal_of([&] { static_cast<void>(load_skinned(document, work)); }),
+            CHECK_REFUSAL(refusal_of([&] { static_cast<void>(load_skinned(document, math, work).geometry); }),
                           (refusal{refusal_reason::skin_joint_limit, gltf_table::skins, 0, 129, 128}));
         }
     }

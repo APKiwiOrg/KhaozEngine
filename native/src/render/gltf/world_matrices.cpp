@@ -45,6 +45,8 @@ matrix_values rotation_matrix(frame_vec4 q) noexcept {
             1};
 }
 
+} // namespace
+
 matrix_values local_matrix(const node_row& node, bool fused) noexcept {
     if (node.matrix) {
         auto result = *node.matrix;
@@ -65,6 +67,8 @@ matrix_values local_matrix(const node_row& node, bool fused) noexcept {
     local[14] = translation[2];
     return local;
 }
+
+namespace {
 
 bool can_invert(const fp::FpScope& scope, const matrix_values& matrix, fp::runtime_math math) noexcept {
     return fp::invert_matrix(scope, std::bit_cast<fp::matrix_rows>(matrix), math).has_value();
@@ -90,7 +94,7 @@ std::vector<node_world> world_matrices(const fp::FpScope& scope, const loaded_do
     std::vector<node_world> result(nodes.size());
     std::vector<pending_node> pending;
     for (std::uint32_t index = 0; index < nodes.size(); ++index)
-        if (!forest.child[index])
+        if (forest.parent[index] < 0)
             pending.push_back({index, index});
 
     for (std::size_t next = 0; next < pending.size(); ++next) {

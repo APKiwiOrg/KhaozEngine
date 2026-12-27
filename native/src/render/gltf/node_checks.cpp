@@ -51,18 +51,19 @@ bool has_joints(const primitive_row& primitive) noexcept {
 
 node_forest check_node_graph(std::span<const node_row> nodes) {
     const auto count = static_cast<std::uint32_t>(nodes.size());
-    node_forest forest{std::vector<std::uint32_t>(count, 0), std::vector<bool>(count, false)};
+    node_forest forest{std::vector<std::uint32_t>(count), std::vector<std::int32_t>(count, -1),
+                       std::vector<std::uint16_t>(count)};
     for (std::uint32_t node = 0; node < count; ++node) {
         for (const node_index child : nodes[node].children) {
-            if (forest.child[child.get()])
+            if (forest.parent[child.get()] >= 0)
                 refuse(refusal_reason::node_two_parents, {gltf_table::nodes, child.get()}, node);
-            forest.child[child.get()] = true;
+            forest.parent[child.get()] = static_cast<std::int32_t>(node);
         }
     }
     std::vector<bool> seen(count, false);
     std::vector<std::pair<std::uint32_t, std::uint32_t>> open; // node and its depth
     for (std::uint32_t root = 0; root < count; ++root) {
-        if (forest.child[root])
+        if (forest.parent[root] >= 0)
             continue;
         open.emplace_back(root, 1U);
         while (!open.empty()) {
@@ -71,6 +72,7 @@ node_forest check_node_graph(std::span<const node_row> nodes) {
             require_within(limits::node_depth, depth, {gltf_table::nodes, node});
             seen[node] = true;
             forest.root[node] = root;
+            forest.depth[node] = static_cast<std::uint16_t>(depth - 1);
             for (const node_index child : nodes[node].children)
                 open.emplace_back(child.get(), depth + 1);
         }
@@ -85,7 +87,7 @@ node_forest check_node_graph(std::span<const node_row> nodes) {
 void check_scene_roots(std::span<const scene_row> scenes, const node_forest& forest) {
     for (std::uint32_t scene = 0; scene < scenes.size(); ++scene) {
         for (const node_index node : scenes[scene].roots) {
-            if (forest.child[node.get()])
+            if (forest.parent[node.get()] >= 0)
                 refuse(refusal_reason::scene_root_has_parent, {gltf_table::scenes, scene}, node.get());
         }
     }

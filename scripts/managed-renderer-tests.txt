@@ -113,7 +113,7 @@
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/UniformRewriteGuardGpuTests.cs uniform writes seen by a wrapped device
 2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/VulkanShippedVertexLayoutTests.cs managed pipeline layouts
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/WaterCausticsScenes.cs caustic maps and lit visibility
-1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/WaterColumnRiverScene.cs linear colour targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/WaterColumnRiverScene.cs LDR colour copied water and temporal history targets
 1 reads-managed-objects KhaozEngine.Render.Tests/MapDoc/NativeMapWaterTests.cs water renderer state
 1 reads-managed-objects KhaozEngine.Render.Tests/MapDoc/NativeUploadTestScene.cs a fake device counts managed uploads
 1 reads-managed-objects KhaozEngine.Render.Tests/MapDoc/NativeWaterOpticsMergeTests.cs water optics resources

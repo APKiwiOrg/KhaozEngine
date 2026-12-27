@@ -189,7 +189,7 @@ namespace KhaozEngine.Showcase
             // match on the resolved room title, so "3D" or "mini" is enough.
             _autoRoom = ShowcaseRoomSelection.Resolve(Rooms, Environment.GetEnvironmentVariable("KE_SHOWCASE_ROOM"));
 
-            // A fixed cap waits between two frames, so the next present blocks less. A present-pacing capture is
+            // A fixed cap waits between two frames, so the next present can block less. A present-pacing capture is
             // taken with "uncapped" or "auto", which adds no software cap.
             if (ParseFrameCap(System.Environment.GetEnvironmentVariable("KE_SHOWCASE_FRAME_CAP")) is { } cap)
                 FrameCap = cap;

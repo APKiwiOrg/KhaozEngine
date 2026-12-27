@@ -190,9 +190,11 @@ TEST_SUITE("tiles_handover_abi") {
                     CHECK(std::ranges::count(required_row(plane.heights), x) == 4096);
                     CHECK(std::ranges::count(required_row(plane.settings), x) == 4096);
                 }
-                const auto wanted = static_cast<std::uint64_t>(arrivals) * 2;
-                CHECK((measure_blocks() == block_usage{start.blocks + wanted, start.bytes + arrivals * 4096U * 3U,
-                                                       start.holders + wanted}));
+                const auto count = static_cast<std::size_t>(arrivals);
+                const auto blocks = count * 2;
+                const auto bytes = count * 4096U * 3U;
+                CHECK((measure_blocks() ==
+                       block_usage{start.blocks + blocks, start.bytes + bytes, start.holders + blocks}));
             } else {
                 CHECK(response.lease.lease == 0);
                 CHECK(response.publication.generation == 0);

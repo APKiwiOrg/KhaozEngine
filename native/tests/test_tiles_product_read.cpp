@@ -131,8 +131,10 @@ TEST_SUITE("tiles_product_read") {
         auto input = test::complete_world();
         const auto first = world->publish(input);
         check_admitted(first, product_need::clearance);
-        REQUIRE(input.catalog);
-        input.catalog->materials.front().name = std::string("edited");
+        if (auto& selected = input.catalog)
+            selected->materials.front().name = std::string("edited");
+        else
+            FAIL("The fixture requires a catalog");
         const auto reselected = world->publish(input);
         CHECK(reselected.context.expected_binding != first.context.expected_binding);
         check_admitted(reselected, product_need::catalog);

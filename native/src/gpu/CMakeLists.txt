@@ -389,6 +389,7 @@ if(BUILD_TESTING)
             ../../tests/test_gpu_metal_graphics.cpp ../../tests/test_gpu_metal_transfers.cpp
             ../../tests/test_gpu_metal_compute.cpp ../../tests/test_gpu_metal_uniform_writes.cpp
             ../../tests/test_gpu_metal_uniform_front.cpp
+            ../../tests/test_gpu_metal_sampler_lifetime.cpp
             ../../tests/gpu_metal_command_witness.mm)
         target_include_directories(khaoz_native_tests SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset
@@ -434,7 +435,7 @@ if(BUILD_TESTING)
             MetalRawAndBudgetedReadsNameTheSameFrozenHardwareSchema
             MetalSetupOnlyFlushRetiresThePreviousCompletedUpload
             MetalAbandonsPendingTextureSetupOnDeviceDisposal MetalPendingTextureUploadSurvivesLateResourceRelease
-            MetalOneLayerArrayKeepsItsArrayType)
+            MetalOneLayerArrayKeepsItsArrayType MetalDeviceTeardownReleasesPointAndLinearSamplers)
             khaoz_add_doctest("gpu.Metal.${case}" 1
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
         endforeach()

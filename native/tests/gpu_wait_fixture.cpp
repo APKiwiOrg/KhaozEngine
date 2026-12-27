@@ -107,13 +107,15 @@ enum class readback_state : uint8_t { unseen, copied, host_ordered };
 
 struct readback_observer {
     VkCommandBuffer command{};
+    VkBuffer destination{};
     readback_state state{};
     bool armed{};
 
-    void copied(VkCommandBuffer recorded) {
+    void copied(VkCommandBuffer recorded, VkBuffer target) {
         if (!armed)
             return;
         command = recorded;
+        destination = target;
         state = readback_state::copied;
     }
 
@@ -122,6 +124,10 @@ struct readback_observer {
             return;
         constexpr auto stages = VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
         for (const auto& barrier : barriers) {
+            if constexpr (requires { barrier.buffer; }) {
+                if (barrier.buffer != destination)
+                    continue;
+            }
             if ((barrier.srcStageMask & stages) != 0 && (barrier.srcAccessMask & VK_ACCESS_2_TRANSFER_WRITE_BIT) != 0 &&
                 (barrier.dstStageMask & VK_PIPELINE_STAGE_2_HOST_BIT) != 0 &&
                 (barrier.dstAccessMask & VK_ACCESS_2_HOST_READ_BIT) != 0)
@@ -1232,7 +1238,8 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source,
         std::lock_guard lock(control);
         if (!recorded_commands.forwards_transfer())
             return;
-        readback.copied(command);
+        if (count != 0)
+            readback.copied(command, target);
         releases.use(command, source, target);
         if (count != 0) {
             transfer_source.observe(source);
@@ -1274,8 +1281,11 @@ template <witnessed Command, class... Args> VKAPI_ATTR void VKAPI_CALL witnessed
         std::lock_guard lock(control);
         if (!recorded_commands.forwards_transfer())
             return;
-        if constexpr (Command == witnessed::copy_image_to_buffer)
-            readback.copied(std::get<0>(std::forward_as_tuple(args...)));
+        if constexpr (Command == witnessed::copy_image_to_buffer) {
+            const auto copy = std::forward_as_tuple(args...);
+            if (std::get<4>(copy) != 0)
+                readback.copied(std::get<0>(copy), std::get<3>(copy));
+        }
         releases.use(args...);
     }
     const auto* name = witnessed_names.at(static_cast<size_t>(Command));

@@ -55,8 +55,10 @@ mkdir -p local-feed
 ```
 
 The library lands in `native/out/build/$preset`. Pass that folder as `KhaozNativeLibPath` to `dotnet build` or
-`dotnet run`, which copies the library into the output. Without the property a clean checkout has no native
-library, so it opens neither a window nor a GPU device. Configuring the same folder with fewer domains later replaces the library.
+`dotnet run`, which copies the library into the output. Staging skips native libraries and test fixtures whose size and
+modification time match the destination so that MSBuild can confirm a finished build without copying them again.
+Without the property a clean checkout has no native library, so it opens neither a window nor a GPU device.
+Configuring the same folder with fewer domains later replaces the library.
 
 ### Local development build
 
@@ -99,7 +101,8 @@ the lint database below.
 [`check-native-dev-sources.py`](scripts/check-native-dev-sources.py) finds a missing include before a shipping build
 does. Run it after a dev build that succeeded, because it refuses a build folder in which Ninja still has an object to
 build. It takes every path under `native/` that changed since the merge base with `origin/main`, and every other
-changed file that the build reads. A path passes only when the script can show that everything that reads it was parsed
+changed file that the build reads. An ignored input outside this build folder is `UNCHECKED` because a clean checkout
+lacks it. A path passes only when the script can show that everything that reads it was parsed
 or compiled without the precompiled header:
 
 - Ninja's dependency log names the units that read a file, whatever kind of file it is.
@@ -131,6 +134,65 @@ clang-tidy -quiet -p out/build/macos-arm64-dev/lint --config-file=.clang-tidy sr
 
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.
+
+### Deliberate faults
+
+Use [the break runner](../docs/CONTRIBUTOR-RULES.md#writing-tests) to check a deliberate fault. It tries the
+named tests in order, one CTest name or xUnit v2 entry per command. A catch needs one entry to give
+`pass, fail, pass, fail` in clean, fault, clean, fault order. Other entries can show `did not fail` or `[not run]`.
+C++ stops after a catch. C# checks the remaining entries too, so a missing case or failed clean test still matters.
+Both failures must match. The runner prints and compares the failing cases when doctest reports their names.
+For a command without case information it compares exit statuses. An expected hang needs two timeouts and both
+clean runs must finish within a third of the limit. Four passes mean the fault survived if the
+test reached it. A failed clean test or inconsistent result is `unclear`. A dash marks a step left out once it can
+no longer prove a catch.
+
+Tests run serially at a fixed path. Before each command the runner checks inode, change time and size, restores
+modified or missing files, removes additions and installs the selected outputs. Home, cache and temporary directories
+are private. The time limit covers the command even if a child keeps its output open. Each finished verdict prints
+immediately. A change to the source tree or original build during testing invalidates the run and names a changed file.
+The checkout comparison excludes its top-level `.worktrees/` folder. Check any reported change before rebuilding,
+since the runner cannot safely undo it. The xUnit host uses the test project's dependency manifest to load native
+packages and exits after writing the results, even if a foreground thread is still running.
+
+Limits on the evidence include the following.
+
+- A guard shows entry into a function. Separate C++ builds show that the changed object loaded. C# shows which
+  test cases ran. None of these guarantees that a particular line executed.
+- Fixed ports, external services, absolute paths and processes that escape the test can still share state.
+- Tests that search parent directories of the output for the repository can fail on the clean run and give
+  `unclear` because the working folder is outside the checkout.
+- A flaky test can reproduce the four expected outcomes by chance.
+
+#### C# example
+
+From the repository root, save this as `bounds.toml` to check the radius test against a full diagonal.
+
+```toml
+project = "KhaozEngine.Render.Tests"
+
+[[fault]]
+name = "full-diagonal"
+file = "KhaozEngine.Render3D/Culling/MeshBounds.cs"
+old = "Radius = (max - min).Length() * 0.5f;"
+new = "Radius = (max - min).Length();"
+tests = ["KhaozEngine.Tests.Render3D.MeshBoundsTests.FromVertices_computes_aabb_center_and_radius"]
+```
+
+Use a finished native build with the domains the test project needs. This project reaches world data, so the
+library needs `worlddata` even for this CPU test. The [local development build](#local-development-build)
+above includes it. Keep both variables set for the Release build and the runner.
+
+```sh
+export KhaozNativeLibPath="$PWD/native/out/build/macos-arm64-dev"
+export KhaozNativeLibraryOnly=true
+sh scripts/build-release-tests.sh KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+python3 -B scripts/native-break.py bounds.toml
+```
+
+The runner reuses the finished build's embedded resources, including its shader bundles. It refuses a missing
+resource or a fault in a source that is also embedded. A failed clean test reports its exception type, message
+and first stack frame when available.
 
 ### Test runners and sanitizers
 

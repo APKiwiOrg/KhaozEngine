@@ -264,6 +264,30 @@ In this repository:
   value from prose, so a rule 9 value moves onto a structured member of the thrown exception (the refusal
   bullet under "Engine code and test contracts") and the test asserts that member. It is never a deleted
   assertion and never an exemption.
+- Rule 10 for CTest cases that guard C++ and for C# tests that guard C# is shown with
+  `python3 -B scripts/native-break.py LIST.toml` on macOS or Linux, not by editing a source, building it and restoring
+  it by hand. Give each fault a name, a file, the old and new text and a list of tests. The runner tries them in
+  order. One of the named tests must fail. The top of the script describes its keys. It exits with 0 only when every
+  fault was caught, with 1 when one was not, and with 2 for a list or build it refuses.
+  - A [catch](../native/README.md#deliberate-faults) requires the same entry to pass twice without the fault
+    and fail twice with it, alternating clean and faulty runs. Unexpected hangs, crashes, missing results and
+    failures before reaching the fault are inconclusive. Set `expect = "hang"` or `expect = "crash"` to require
+    that specific outcome. Disabled CTest cases and unsupported setup or result rules are refused.
+  - C++ faults read the finished [development build](../native/README.md#local-development-build), or another Clang
+    build given with `--build`. C# faults read the Release output of their test project. The tool refuses either one
+    when a build of the tree would still change it, so build it first, and again after a commit.
+  - A fault inside an ordinary function is compiled once with the others, behind a guard. Everything else gets a build
+    of its own, `constexpr` functions included. Set `own-build = true` for a fault about floating point contraction,
+    inlining or data layout, because a guard can hide it.
+  - C# constants, default arguments and signatures are compiled into the projects that use them. When a fault changes
+    one, the tool compiles those projects again too. It uses xUnit v2 from the test output and applies the managed
+    codec settings unless native tests are enabled.
+  - `--list` names the faults and their build types. `--jobs` controls compiler concurrency only.
+  - A run is never evidence for a gate, and neither is any other build with precompiled headers. The tests still have
+    to pass in a shipping build.
+  - Run `scripts/tests/native-break.test.py` for validation and cleanup and `scripts/tests/native-break-verdicts.test.py`
+    for C++ verdicts. Both need Clang, CMake and Ninja. The C# checks in `scripts/tests/native-break-csharp.test.py`
+    need the .NET 10 SDK and NuGet.
 - Rule 12's category is excluded by every default filter (`product-ci.yml`, `ci.yml`,
   `cross-platform-gpu.yml`). Run it on demand with the cross-platform-gpu `renderTestFilter` input set to
   `Category=Diagnostic`. Issue #491 is the precedent: a wall-clock bound that flaked on a loaded shared runner.

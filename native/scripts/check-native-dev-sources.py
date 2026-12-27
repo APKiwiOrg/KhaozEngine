@@ -184,20 +184,28 @@ class Changes:
         self.objects = {unit.object for unit in self.units}
         self.manifest = set(manifest_inputs(build))
         self.commands = (build / "build.ninja").read_text(encoding="utf-8")
-        self.paths = sorted(path for path in changed_paths(self.root, self.fork, [str(NATIVE), *self.read_elsewhere()])
-                            if not never_read(path))
+        read = self.inputs()
+        elsewhere = [str(path) for path in read if not path.is_relative_to(NATIVE)]
+        changed = changed_paths(self.root, self.fork, [str(NATIVE), *elsewhere])
+        names = "".join(f"{path.relative_to(self.root)}\0" for path in read)
+        ignored = subprocess.run(["git", "-C", self.root, "check-ignore", "--stdin", "-z"], input=names,
+                                 capture_output=True, text=True)
+        if ignored.returncode not in (0, 1):
+            raise ValueError(ignored.stderr)
+        self.ignored = {self.root / name for name in ignored.stdout.split("\0") if name}
+        self.paths = sorted(self.ignored | {path for path in changed if not never_read(path)})
         vendored = NATIVE / "third_party"
         places = [str(NATIVE.relative_to(self.root)) or "."]
         if not any(path.is_relative_to(vendored) for path in self.paths):
             places.append(f":(exclude){vendored.relative_to(self.root)}")
         self.readers = FileReaders(self.root, places, set(self.paths), self.manifest) if self.paths else None
 
-    def read_elsewhere(self):
-        """Return the files of the repository outside the native folder that the build reads."""
+    def inputs(self):
+        """Return the repository inputs, excluding generated files in this build."""
         named = re.findall(re.escape(f"{self.root}/") + r"[^\s:|$\"']+", self.commands)
         read = self.manifest.union(map(Path, named), *(unit.files or () for unit in self.units))
-        return sorted(str(path) for path in read
-                      if path.is_relative_to(self.root) and not path.is_relative_to(NATIVE) and path.is_file())
+        return {path for path in read if path.is_relative_to(self.root) and not path.is_relative_to(self.build)
+                and path.is_file()}
 
     def shorter(self, paths, most=8):
         names = sorted(str(path.relative_to(self.root)) for path in paths)
@@ -212,6 +220,8 @@ class Changes:
 
     def judge(self, path):
         """Return the units that have to parse for this path, and why that does not show enough."""
+        if path in self.ignored:
+            return [], "the build reads an ignored file missing from a clean checkout"
         if path in self.manifest:
             return self.units, ""
         named_by = self.readers.all_of(path)

@@ -1702,17 +1702,18 @@ the result as diagnostic only. Qualification still requires the normal dispatch 
 its paired receipts.
 
 Each shard runs the managed control twice, each time on its own runner, with the page heap armed
-for `testhost.exe` through Image File Execution Options. The `full` job puts an inaccessible page
-at the allocation boundary. A memory access faults when it reaches a protected page. The
-`standard` job checks each block when the block is freed, so it reports an overrun late and can miss
-a read of freed memory. Both collect a full crash dump with `--blame-crash`.
+for `testhost.exe` through Image File Execution Options. Windows Server 2025 gives each block its own
+pages in the `standard` job as in the `full` one. A memory access faults when it reaches a protected
+page, and a smaller overrun is found when the block is freed. Both collect a full crash dump with
+`--blame-crash`. The dumps stay on the runner.
 
 `scripts/windows-page-heap.ps1` then reads each dump with `cdb` and writes the report to the
 `vulkan-headless-page-heap-<heap>-<scope>` artifact and the job log. A .NET crash dump has no
 exception stream, so the script takes the fault context from the `KiUserExceptionDispatch` frame.
-The report holds the exception record, the registers and the native stack of the fault, then every
-thread and the loaded modules. A dump with no such frame gets the debugger's automatic analysis
-instead. Read the native stack before the managed one. The runtime's fatal error text can name an
+The report holds the exception record, the heap block it is about with the stack that allocated or
+released it, the native stack of the fault, then every thread and the loaded modules. It leaves out
+registers and memory, because the log and the artifact are public. A dump with neither an exception
+nor such a frame has only its threads and modules. Read the native stack before the managed one. The runtime's fatal error text can name an
 earlier P/Invoke than the native call that faulted. It named `malloc` for the fault this route
 found, which was the managed provider resolving an entry point through a destroyed device inside
 the Vulkan loader.
@@ -2189,7 +2190,8 @@ out on macOS to save macOS time, so the gate takes it from this run. The collect
 Check that it is green yourself.
 
 The list has the full suite of every backend. A landing can run a test on one backend and skip it on
-another, and this set is where the other backend runs it.
+another, and this set is where the other backend runs it. The
+[check of a landing](design/CI-SELECTIVE-TESTS.md#a-landing-names-every-test-that-no-job-runs) counts such a test as run.
 
 The required rows name their jobs, steps, archives and some runners exactly, in
 [`packed_gpu_gate_routes.py`](../scripts/packed_gpu_gate_routes.py). The offline
@@ -2977,7 +2979,7 @@ golden, HLSL and crash evidence. On Metal that includes `metal-validation-debug-
 device-loss detector over its own log. Each artifact holds that shard's tests alone, so a full reading is every
 shard's artifact for the backend. `vulkan-device-limits-vulkan-native` comes from the `rest` shard alone and keeps
 its name. Each shard also uploads a small `shard-report-<backend>-<shard>` for the `full suite` job and its TRX
-files as `shard-trx-<backend>-<shard>`, kept a week, which carry the per-test durations the slice tables are
+files as `shard-trx-<backend>-<shard>`, or `shard-trx-<backend>` without shards, kept a week, which carry the per-test durations the slice tables are
 balanced from. Unsharded runs keep the names below unchanged.
 
 Six artifacts carry no pixels at all and upload on `always()`, because each of them is read off a run that
@@ -3060,7 +3062,7 @@ PASSED:
   default, including on this tier. An explicit diagnostic run can also set `KE_POOL_WATCH_DUMP=1` to request
   one heap dump on the first still-queued probe or episode that reaches ten seconds. Dumping suspends the
   process and can take minutes, so logging must not opt a test host into that operation. The armed line records
-  whether dumping is enabled. An armed line with nothing after it is a clean run. The same tier adds a trx logger,
+  whether dumping is enabled. An armed line with nothing after it is a clean run. Every leg writes TRX files,
   so an episode's timestamps can be laid against every test that was running beside it. An unsharded run's
   artifact carries those files from both passes. A shard's are in its `shard-trx-direct3d11-native-<shard>`
   artifact instead, kept a week ([#1461](https://github.com/APKiwiOrg/KhaozEngine/issues/1461)). Retention is three days. Explicit dumps use the same directory and can be read
@@ -3068,9 +3070,18 @@ PASSED:
 
 A sync job on the C++ Vulkan provider retains `vulkan-sync-crash-stock` or `vulkan-sync-crash-candidate` for
 seven days on failure. It
-contains VSTest process diagnostics, any mini crash dumps, and the host's OOM-kill counter before
-and after the suite. A kernel kill can leave no dump, so use the VSTest exit code and the counter
-alongside the existing blame sequence to investigate a missing test host.
+contains VSTest process diagnostics, the native stack of each crashed process as text, and the host's
+OOM-kill counter before and after the suite. The suite runs under `scripts/vulkan_crash_stack.py`, which
+reads each core dump on the runner and deletes it, under the rules of
+[No memory in the evidence](#c-vulkan-run-on-a-real-nvidia-driver). A crash also leaves a notice in the job. The
+step ends with 1 for every failure. The exit code of VSTest is `code` in `crash.json`, and `how` says whether the suite
+finished, was killed by the kernel or was stopped as hung after 25 minutes. A kernel kill leaves no core dump, so use
+`crash.json` and the counter alongside the existing blame sequence to investigate a missing test host.
+
+No workflow may upload a process dump. `scripts/tests/dump-uploads.test.py` reads every workflow and refuses an
+upload path that can take one, by its own name or with a folder that a dump option writes to. In a job that makes dumps
+it also refuses a path or a dump folder that only a run can resolve. `actions/upload-artifact` is the one upload action it
+can read, so it refuses every other.
 
 [Product CI](../.github/workflows/product-ci.yml) selects dependency-based builds and headless tests and calls
 the native GPU, terrain and tooling workflows for pull requests, merge groups and untested pushes.

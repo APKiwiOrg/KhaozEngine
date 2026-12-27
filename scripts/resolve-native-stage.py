@@ -34,6 +34,8 @@ WORKFLOW = "product-ci.yml"
 PACKAGE_JOB = "Package: native"
 PACKAGE_ARTIFACT = "khaoz-native-package"
 RID_ARTIFACTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}
+# The step name that scripts/tests-without-a-run.py looks for. The job listing shows it instead of the upload action.
+KEEPS_RESULTS = "Keep test results: "
 INVALID_INVENTORY = (OSError, ValueError, TypeError, KeyError, AttributeError)
 GITHUB_REQUEST_SECONDS = 60
 GITHUB_RETRY_SECONDS = 180
@@ -399,10 +401,12 @@ def verified_checkout(run, origin, *, observed_checkout=None, native=NATIVE):
 def logged_upload(job, rows, name):
     action = r"Run actions/upload-artifact@[0-9a-f]{40}"
     successful = [step["name"] for step in sorted(job["steps"], key=lambda step: step["number"])
-                  if re.fullmatch(action, step["name"])
+                  if (re.fullmatch(action, step["name"]) or step["name"].startswith(KEEPS_RESULTS))
                   and step.get("status") == "completed" and step.get("conclusion") == "success"]
     starts = [index for index, row in enumerate(rows) if re.fullmatch(r"##\[group\]" + action, row)]
-    if [rows[index].removeprefix("##[group]") for index in starts] != successful:
+    logged = [rows[index].removeprefix("##[group]") for index in starts]
+    if len(logged) != len(successful) or any(step != row and not step.startswith(KEEPS_RESULTS)
+                                             for step, row in zip(successful, logged)):
         raise ValueError(f"Upload steps and job log disagree for {name}")
 
     matches = []

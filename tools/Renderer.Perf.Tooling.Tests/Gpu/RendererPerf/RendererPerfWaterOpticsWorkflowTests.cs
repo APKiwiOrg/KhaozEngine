@@ -52,11 +52,11 @@ public sealed class RendererPerfWaterOpticsWorkflowTests
         Assert.Equal(leg == "windows-d3d11" ? "warp" : "", row["d3dAdapter"]!.GetValue<string>());
         workspace.Fixture.Manifest["execution"]!["adapterPolicy"] = "nvidia-t4-hardware";
         workspace.Fixture.SaveManifest();
-        Assert.NotEqual(0, workspace.Fixture.Run("Select").Code);
+        workspace.Fixture.Refuse("Select");
         workspace.Fixture.Manifest["execution"]!["adapterPolicy"] = adapter;
         workspace.Fixture.Manifest["limits"]!["unitSeconds"] = 5400;
         workspace.Fixture.SaveManifest();
-        Assert.NotEqual(0, workspace.Fixture.Run("Select").Code);
+        workspace.Fixture.Refuse("Select");
     }
 
     [Theory]

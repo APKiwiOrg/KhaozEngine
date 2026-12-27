@@ -12,12 +12,25 @@ using static KhaozEngine.Tests.Windowing.PlatformReplayProcess;
 
 namespace KhaozEngine.Tests.Windowing;
 
-public sealed partial class AppWindowDisposalTests
+public sealed partial class AppWindowReplayTests
 {
     [NativeFact]
     [Trait("Issue", "2151")]
     public Task Native_disposal_retries_the_drain_before_releasing_window_resources() => Run("disposal-drain-retry");
 
+    [NativeTheory]
+    [InlineData("game-disposal-drain-retry")]
+    [InlineData("game-disposal-drain-reentry")]
+    [Trait("Issue", "2151")]
+    public Task GameApp_keeps_resources_until_the_window_drain_finishes(string scenario) => Run(scenario);
+
+    [NativeFact]
+    [Trait("Issue", "2151")]
+    public Task GameApp_reports_the_terminal_drain_failure_after_the_window_closes() => Run("game-disposal-drain-failure");
+}
+
+public sealed partial class AppWindowDisposalTests
+{
     internal static void ReplayNativeDrainRetry()
     {
         const string title = "GPU drain replay";
@@ -50,12 +63,6 @@ public sealed partial class AppWindowDisposalTests
         Assert.Equal(0u, FindWindow(title));
         Assert.Equal(0u, Initialized());
     }
-
-    [NativeTheory]
-    [InlineData("game-disposal-drain-retry")]
-    [InlineData("game-disposal-drain-reentry")]
-    [Trait("Issue", "2151")]
-    public Task GameApp_keeps_resources_until_the_window_drain_finishes(string scenario) => Run(scenario);
 
     internal static void ReplayGameDrainRetry(bool directWindowClose)
     {
@@ -90,10 +97,6 @@ public sealed partial class AppWindowDisposalTests
         Assert.True(pipeline.Disposed);
         Assert.Equal(0u, FindWindow(title));
     }
-
-    [NativeFact]
-    [Trait("Issue", "2151")]
-    public Task GameApp_reports_the_terminal_drain_failure_after_the_window_closes() => Run("game-disposal-drain-failure");
 
     internal static void ReplayGameDrainFailure()
     {

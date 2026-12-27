@@ -4,20 +4,6 @@ All notable changes to KhaozEngine. One shared version line `<KhaozEngineVersion
 governs every package, including the four umbrella metapackages. Planned work lives in the repo's GitHub
 Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
-Unreleased
-----------
-
-**TileWorld migration**
-
-- Use `TilePlanes` for `region.Planes` and fixed-length `TileLayer<T>` for its layers. Use `Copy()` to place a plane or layer in a second slot.
-- Use `TileList<T>` for region `Objects` and `Markers` and for `Tags`. A placed list has one owner. After assigning a list from another owner, an array, or a `List<T>`, edit the assigned property.
-- Move edits out of a list's own comparer, removal predicate or range source. A throwing range source adds nothing. Replace `RemoveRange` with indexed removals and `ForEach` with `foreach`. Use `ToList()` for a detached container.
-- Use `TileList<string>` for `CatalogPaths`. Read `Regions` through its read-only view in arrival order. Removal preserves the order of the remaining regions and a returning region arrives last.
-- Move an already placed plane, layer, object or marker by freeing its slot first, or use `Copy()`. Read the placement reason from `TileWorldException.Reason`. Create a separate region in the destination document when both worlds need one.
-- Use nullable `TileList<T>` for archetype `Tags`, `WalkSurfaces` and `CollisionBoxes`. Build catalog membership through loaders or `Merge`. Replace dictionary casts of `Materials` and `Archetypes` with their read-only views.
-- Replace null plane slots with empty planes, omit null objects and markers, and use `TileRegion.TileCount` values for each layer assigned to a plane.
-- Valid world files, canonical hashes and tile query results retain their existing format and values. Migration examples are in the [TileWorld guide](docs/USING-KHAOZENGINE.md#migrate-tile-world-placements-and-collections).
-
 ## 25.0.0
 
 2026-12-10
@@ -73,7 +59,7 @@ Unreleased
 - The native `tiles` ABI can publish detached TileWorld snapshots and check region, field and catalog
   coverage on a retained lease. It reads format 1 manifests, hash-checked region bytes and ordered
   catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows
-  and compare scheme 2 identities using canonical resident digests bound to their block revisions.
+  and compare scheme 2 identities.
   Comparison tests call this part of the tiles ABI, and TileWorld still loads and saves in C#.
 - The `tiles` ABI also answers what TileWorld derives from a published world: corner, bilinear and drawn heights,
   ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
@@ -86,16 +72,35 @@ Unreleased
   copy of an array and `ToArray()` gives an array back. A type test such as `value is short[]` still compiles and is
   false now. Files, hashes, identities and answers are the same. The first layer of a document needs the native library.
   See [the migration](docs/USING-KHAOZENGINE.md#migrate-tile-layers-from-arrays).
-  - No other thread may read a layer while the document's thread writes it, not even one value, because a write can move
-    the layer to other memory. Several threads may read a document that nobody writes, trims or saves.
+  - A thread that reads one layer value while the document's thread writes sees the old or the new value. Take `Copy()` or
+    `ToArray()` on the writing thread for a whole layer. Several threads may read a document that nobody writes, trims or
+    saves.
   - Reading one tile value takes up to 1 ns longer and the ground build of a region 2 to 5%. A bake without a
     ground rule of its own takes about a third of the time.
   - Movement and build snapshots share the layers with the document. A write copies only the layer that it changes.
   - Making or moving a layer throws `OutOfMemoryException` when there is no memory, and the layer keeps its values.
-- The internal native copy of a tile document publishes only what changed. After an edit of one corner that takes 0.6 ms
-  instead of 33 ms in a world of 30 regions. Public queries still answer in C#. The `tiles` ABI adds
-  `khaoz_tiles_layer_create`, `khaoz_tiles_layer_release` and `khaoz_tiles_layer_usage`, the patch kind
-  `KHAOZ_TILES_SHARED_LIVE` that names layers by token, and `KHAOZ_TILES_RETAIN` for a region that did not change.
+- **Breaking.** The planes, objects, markers, tags and catalog paths of a tile world are in collections that belong to one
+  owner. World files, hashes and the answers of queries are the same. See
+  [the migration](docs/USING-KHAOZENGINE.md#migrate-tile-world-placements-and-collections).
+  - `region.Planes` is `TilePlanes`. `Objects`, `Markers`, `Tags` and `CatalogPaths` are `TileList<T>`. Assigning an array,
+    a `List<T>` or a list of another owner copies it, so edit the assigned property afterwards.
+  - A plane, layer, object or marker has one place. A second one throws `TileWorldException` with the reason
+    `PlaneAlreadyPlaced`, `LayerAlreadyPlaced`, `ObjectAlreadyPlaced` or `MarkerAlreadyPlaced`. Free the first place or
+    use `Copy()`.
+  - An empty plane is an empty `TilePlaneData`, objects and markers are never null, and a layer in a plane has
+    `TileRegion.TileCount` values.
+  - `Regions` is a read-only view in the order of arrival. A region that returns comes last.
+  - `Tags`, `WalkSurfaces` and `CollisionBoxes` of an archetype are nullable `TileList<T>`. `Materials` and `Archetypes`
+    are read-only views, and a loader or `Merge` fills them.
+  - The comparer, removal predicate or range source of a list cannot edit that list. A range source that throws adds
+    nothing. These lists have no `RemoveRange` and no `ForEach`.
+  - Writing one tag or one catalog path takes longer, up to 0.15 us and 4 us. Reading costs the same, and `FindObject` is
+    faster.
+- The internal native copy of a tile document takes over only what changed and shares the memory of the C# document. In a
+  world of 30 regions the next native read takes less than 0.05 ms after an edit of one tile, about 1 ms after a load and
+  next to nothing when nothing changed. Public queries still answer in C#. The `tiles` ABI has
+  `khaoz_tiles_block_create`, `khaoz_tiles_block_release`, `khaoz_tiles_block_usage`, `khaoz_tiles_prepare_version`,
+  `khaoz_tiles_publish_version` and `khaoz_tiles_abandon_versions` for it.
 - `TileEditHistory.Undo` and `Redo` keep a step that throws, so it can be tried again. A `CompositeCommand` goes on at the
   command that threw, and a failed undo drops the redo stack. A `TileEditingDocument` counts such a failure as a change,
   so `IsDirty` stays true until the next save.

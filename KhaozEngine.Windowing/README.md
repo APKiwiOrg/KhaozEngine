@@ -489,7 +489,11 @@ The GPU can be a moment late when a window closes. macOS gives the last picture 
 events are processed. If a close is inconclusive, disposal attempts to hide the window, processes the system's
 events and repeats the close for up to two seconds. On macOS that usually takes a few hundredths of a second. No
 input filter, frame or resize of the game runs in that time. A GPU that is ready at the first attempt costs no
-wait. A window whose constructor fails closes the same way.
+wait. Each attempt can take the backend's own budget on top, a second for the C++ Metal backend, so a GPU that never
+finishes can block `Dispose` for about four seconds.
+
+A window whose constructor fails closes the same way, and the error of the constructor surfaces. Nobody holds that
+window, so if its GPU never finishes, it stays hidden with its device until the process ends.
 
 Two steps can be inconclusive. When the backend supports a bounded close drain, disposal waits for submitted GPU
 commands before releasing resources. After the managed teardown, the GPU close confirms that presentation has

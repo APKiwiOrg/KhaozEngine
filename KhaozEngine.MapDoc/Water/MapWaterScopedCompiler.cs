@@ -23,6 +23,9 @@ public static class MapWaterScopedCompiler
     readonly record struct Cell(MapTileCoord Owner, long X, long Z, MapWideXz Min, MapWideXz Max);
 
     public static MapScopedWaterResult Compile(MapScopedScene scene, float cellMetres = 2f, MapWaterCompileLimits? limits = null)
+        => Compile(scene, cellMetres, limits, reuseDependencies: true);
+
+    internal static MapScopedWaterResult Compile(MapScopedScene scene, float cellMetres, MapWaterCompileLimits? limits, bool reuseDependencies)
     {
         ArgumentNullException.ThrowIfNull(scene);
         if (!float.IsFinite(cellMetres) || cellMetres <= 0 || cellMetres > 2) throw new ArgumentOutOfRangeException(nameof(cellMetres));
@@ -30,6 +33,7 @@ public static class MapWaterScopedCompiler
         var admission = MapSceneAdmission.Current ?? new MapSceneAdmission(scene.Source.Data.Limits);
         using var admitted = admission.Enter();
         using var preparation = admission.BeginPreparation();
+        using var dependencies = reuseDependencies ? MapWaterDependencyStore.Begin(scene.Source.Data.Surfaces, admission) : null;
         var pairs = new MapWaterWorkBudget(limits.MaxPairChecks, compile: true);
         var witnesses = new List<MapSceneWitness>();
         var cellKeys = new List<MapSceneResourceKey>();
@@ -105,7 +109,7 @@ public static class MapWaterScopedCompiler
                     admission.ReserveBytes(checked(256L + 128L * clipped.Count));
                     var domain = new MapWaterDomain(clipped.ToArray(), Enumerable.Repeat("canonical cell", clipped.Count).ToArray());
                     var scope = DependencyScope(scene, cell);
-                    var acquired = scene.AcquireDependencies(scope);
+                    var acquired = scene.AcquireDependencies(scope, dependencies);
                     witnesses.Add(acquired.Witness);
                     if (!acquired.Witness.CompleteForScope || acquired.Scene is null)
                         return Refuse(acquired.Status is MapSceneStatus.Missing ? MapSceneStatus.Incomplete : acquired.Status,

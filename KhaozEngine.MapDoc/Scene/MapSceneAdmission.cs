@@ -35,6 +35,7 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
     internal Action<decimal>? RequestingBytes { get => _bytes.RequestingBytes; set => _bytes.RequestingBytes = value; }
     internal Action<long>? AllocationAdmitted { get => _bytes.AllocationAdmitted; set => _bytes.AllocationAdmitted = value; }
     internal MapAcquisitionDiagnostics? AcquisitionDiagnostics { get; private set; }
+    internal MapPayloadReadStamps? PayloadReadStamps { get; set; }
     internal MapAcquisitionDiagnostics ObserveAcquisition()
     {
         if (AcquisitionDiagnostics is not null) return AcquisitionDiagnostics;

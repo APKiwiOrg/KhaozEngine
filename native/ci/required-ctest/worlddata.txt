@@ -2,6 +2,7 @@ worlddata.Store
 worlddata.Layout
 worlddata.Math
 worlddata.MapRefusals
+worlddata.MapPatch
 worlddata.MapPages
 worlddata.MapRoot
 worlddata.MapNumbers

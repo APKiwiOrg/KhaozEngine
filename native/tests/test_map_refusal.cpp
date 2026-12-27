@@ -4,6 +4,7 @@
 
 #include <array>
 #include <fstream>
+#include <ostream>
 #include <string>
 
 using namespace khaoz::worlddata::map;
@@ -65,13 +66,16 @@ TEST_SUITE("map_refusals") {
     }
 
     TEST_CASE("encoded patch size limit includes the boundary byte") {
-        CHECK_FALSE(check_patch_encoded_size(max_patch_encoded_bytes).has_value());
-        const auto error = check_patch_encoded_size(max_patch_encoded_bytes + 1);
-        REQUIRE(error.has_value());
-        CHECK(error->reason == refusal_reason::work_capacity_exceeded);
-        CHECK(error->has(refusal_field::actual_byte_count));
-        CHECK(error->actual_byte_count() == max_patch_encoded_bytes + 1);
-        CHECK(error->budget().view() == "SurfacePatchEncodedBytes");
-        CHECK(error->limit() == max_patch_encoded_bytes);
+        constexpr auto limit = 1'048'576;
+        CHECK_FALSE(check_patch_encoded_size(limit).has_value());
+        if (const auto error = check_patch_encoded_size(limit + 1)) {
+            CHECK(error->reason == refusal_reason::work_capacity_exceeded);
+            CHECK(error->has(refusal_field::actual_byte_count));
+            CHECK(error->actual_byte_count() == limit + 1);
+            CHECK(error->budget().view() == "SurfacePatchEncodedBytes");
+            CHECK(error->limit() == limit);
+        } else {
+            FAIL("Oversized patch was accepted");
+        }
     }
 }

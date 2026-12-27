@@ -2,18 +2,15 @@
 
 #include "map_json.hpp"
 #include "typed_value.hpp"
-#include "wide_integer.hpp"
 
 #include "../json/js_escape.hpp"
 #include "../json/json_reader.hpp"
 
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <string_view>
-#include <type_traits>
 
 namespace khaoz::worlddata::map::foliage {
 namespace {
@@ -33,111 +30,6 @@ std::size_t scalar_width(std::string_view text) {
 bool writes_plain(char ch) {
     return static_cast<unsigned char>(ch) >= 0x20U && static_cast<unsigned char>(ch) < 0x7FU &&
            std::string_view("\"&'+<>`\\").find(ch) == std::string_view::npos;
-}
-
-wide_integer power_of_five(unsigned exponent) noexcept {
-    wide_integer result(1);
-    wide_integer factor(5);
-    while (exponent != 0) {
-        if ((exponent & 1U) != 0)
-            result = result * factor;
-        exponent >>= 1U;
-        if (exponent != 0)
-            factor = factor * factor;
-    }
-    return result;
-}
-
-struct decimal_midpoint {
-    wide_integer digits;
-    int exponent;
-};
-
-decimal_midpoint midpoint_of(std::int64_t odd_mantissa, int binary_exponent) noexcept {
-    if (binary_exponent < 0)
-        return {wide_integer(odd_mantissa) * power_of_five(static_cast<unsigned>(-binary_exponent)), binary_exponent};
-    int exponent = 0;
-    while (binary_exponent > 0 && odd_mantissa % 5 == 0) {
-        odd_mantissa /= 5;
-        --binary_exponent;
-        ++exponent;
-    }
-    wide_integer digits(odd_mantissa);
-    digits.shift_left(binary_exponent);
-    return {digits, exponent};
-}
-
-wide_integer decimal_digits(std::string_view significant) noexcept {
-    constexpr std::int64_t batch_base = 1'000'000'000;
-    wide_integer result;
-    std::int64_t batch = 0;
-    std::int64_t scale = 1;
-    for (const char digit : significant) {
-        if (digit == '.')
-            continue;
-        batch = batch * 10 + (digit - '0');
-        scale *= 10;
-        if (scale == batch_base) {
-            result = result * wide_integer(scale) + wide_integer(batch);
-            batch = 0;
-            scale = 1;
-        }
-    }
-    return result * wide_integer(scale) + wide_integer(batch);
-}
-
-// Utf8Parser counts fractional leading zeros when marking its digit buffer's discarded tail.
-// https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/System.Private.CoreLib/src/System/Buffers/Text/Utf8Parser/Utf8Parser.Number.cs
-template <typename Float> Float managed_midpoint(std::string_view token, Float nearest) {
-    constexpr bool single = std::is_same_v<Float, float>;
-    constexpr std::size_t buffer_digits = single ? 113 : 768;
-    constexpr unsigned fraction_bits = single ? 23U : 52U;
-    constexpr int exponent_bias = single ? 127 : 1023;
-    using bit_type = std::conditional_t<single, std::uint32_t, std::uint64_t>;
-    constexpr auto sign_bit = bit_type{1} << (sizeof(bit_type) * 8 - 1);
-    constexpr auto implicit_bit = bit_type{1} << fraction_bits;
-    const auto bits = std::bit_cast<bit_type>(nearest);
-    if ((bits & bit_type{1}) != 0 || token.size() <= buffer_digits)
-        return nearest;
-    if (token.starts_with('-'))
-        token.remove_prefix(1);
-    const auto marker = token.find_first_of("eE");
-    const auto mantissa = token.substr(0, marker);
-    const auto first = mantissa.find_first_not_of("0.");
-    const auto last = mantissa.find_last_not_of("0.");
-    if (first == std::string_view::npos)
-        return nearest;
-    const auto point = mantissa.find('.');
-    const auto counted_digits = last + 1 - (point < last) - mantissa.starts_with('0');
-    const auto significant_digits = last - first + 1 - (first < point && point < last);
-    if (counted_digits < buffer_digits || significant_digits > buffer_digits)
-        return nearest;
-
-    const auto magnitude = bits & ~sign_bit;
-    const int exponent_field = static_cast<int>(magnitude >> fraction_bits);
-    const auto fraction = magnitude & (implicit_bit - 1);
-    const auto significand = exponent_field == 0 ? fraction : fraction + implicit_bit;
-    const auto odd = 2 * static_cast<std::int64_t>(significand) + 1;
-    const auto midpoint =
-        midpoint_of(odd, std::max(exponent_field, 1) - exponent_bias - static_cast<int>(fraction_bits) - 1);
-
-    const auto fraction_places = point == std::string_view::npos ? 0 : mantissa.size() - point - 1;
-    const auto trailing_zeros = mantissa.size() - last - 1 - (point != std::string_view::npos && point > last);
-    const auto implicit_exponent =
-        static_cast<std::int64_t>(trailing_zeros) - static_cast<std::int64_t>(fraction_places);
-    const auto expected_exponent = midpoint.exponent - implicit_exponent;
-    std::int64_t exponent = 0;
-    if (marker != std::string_view::npos) {
-        auto spelling = token.substr(marker + 1);
-        if (spelling.starts_with('+'))
-            spelling.remove_prefix(1);
-        if (!parse_integer(spelling, exponent))
-            return nearest;
-    }
-    if (exponent != expected_exponent ||
-        decimal_digits(mantissa.substr(first, last - first + 1)).compare(midpoint.digits) != 0)
-        return nearest;
-    return std::bit_cast<Float>(static_cast<bit_type>(bits + 1));
 }
 
 } // namespace
@@ -302,18 +194,16 @@ std::optional<double> values::number(const json_value& value) const {
     if (value.kind() != json_kind::number)
         return std::nullopt;
     double result = 0;
-    const auto token = value.number();
-    if (json::parse_number(fp_, token, result) == json::number_status::parsed && std::isfinite(result))
-        return managed_midpoint(token, result);
+    if (json::parse_number(fp_, value.number(), result) == json::number_status::parsed && std::isfinite(result))
+        return result;
     return std::nullopt;
 }
 
 float values::finite(const json_value& value, const location& at) const {
     if (value.kind() == json_kind::number) {
         float result = 0;
-        const auto token = value.number();
-        if (json::parse_number(fp_, token, result) == json::number_status::parsed && std::isfinite(result))
-            return managed_midpoint(token, result);
+        if (json::parse_number(fp_, value.number(), result) == json::number_status::parsed && std::isfinite(result))
+            return result;
     }
     auto detail = at.error(reason::value_nonfinite);
     if (const auto actual = number(value))

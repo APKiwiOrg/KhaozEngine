@@ -258,6 +258,22 @@ TEST_CASE("seeded foliage roots and shared damages agree with the managed loader
     compare("foliage-rich-groups.tsv", groups);
 }
 
+TEST_CASE("5 * 2^-150 reads as the even binary32 neighbour, not as Utf8JsonReader reads it (#2373)") {
+    const auto input = map_foliage_cases::load();
+    const auto origin = [&](std::string value) {
+        const map_foliage_cases::recipe row{"origin", "inline", 1, {R"("originX":0)", R"("originX":)" + value}};
+        return direct_answer(map_foliage_cases::make(input, row, 0, false), false, foliage::max_section_bytes);
+    };
+    // -3.503246160812042677e-45 written out, which .NET rounds to -4.2e-45.
+    const auto half = origin(
+        "-0."
+        "000000000000000000000000000000000000000000003503246160812042677309323958224790328200654854691289429392670709"
+        "724477706714651503716595470905303955078125");
+    REQUIRE(half.starts_with('D'));
+    CHECK(half == origin("-2.8025969e-45"));
+    CHECK(half != origin("-4.2038954e-45"));
+}
+
 TEST_CASE("the production foliage byte ceiling admits its exact size") {
     if (map_trace::environment("KE_FOLIAGE_PRIVATE"))
         return;

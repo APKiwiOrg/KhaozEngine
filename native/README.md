@@ -3385,8 +3385,7 @@ injection checks that each failed allocation leaves the root unpublished.
 The Release fixtures compare the pre-validation document and manifest loaders on both sides.
 The direct codec rows separately exercise refusals that the root reader handles first. Each trace compares
 canonical storage and authored bytes, any root digests, and the refusal fields supplied by C#. The absence
-of a field remains part of the comparison. Exact binary midpoints also preserve the rounding effect of
-the managed JSON parser counting fractional leading zeros toward its digit buffer. Each form has 1,000 valid roots, 4,000 roots with one to
+of a field remains part of the comparison. Each form has 1,000 valid roots, 4,000 roots with one to
 three member edits and 2,000 roots with one to three byte edits. The generated trace covers 14,000 inputs across 38 form and edit groups.
 
 **Map number traces**
@@ -3571,8 +3570,11 @@ of its own.
 Nodes and their text views borrow the document during the read callback.
 Number nodes preserve their original tokens. Within that callback, fast_float rounds complete
 JSON numbers directly to the requested IEEE width on every RID, including signed zero,
-subnormals and signed infinity. Malformed tokens and valid numeric prefixes followed by extra
-input have distinct statuses and leave the destination unchanged. Object and array traversal
+subnormals and signed infinity. `Utf8JsonReader` rounds some exact halves near zero away from the
+even neighbour when they are written with more than a hundred digits. The core keeps the correct
+rounding everywhere, so such a hand-written number can differ from C# in its last bit
+([#2373](https://github.com/APKiwiOrg/KhaozEngine/issues/2373)). Malformed tokens and valid numeric
+prefixes followed by extra input have distinct statuses and leave the destination unchanged. Object and array traversal
 visit each member or element in source order.
 Use the array visitor for a full pass because indexed access can walk from the first element.
 Lookup chooses last-wins or duplicate refusal and uses either exact names or .NET ordinal

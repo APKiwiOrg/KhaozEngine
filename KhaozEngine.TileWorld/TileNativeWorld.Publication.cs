@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
@@ -29,6 +30,25 @@ internal sealed unsafe partial class TileNativeWorld
     /// <summary>Shows the current world with the supplied catalogs.</summary>
     internal TileVersion Publish(TileWorldCatalogs catalogs)
     {
+        PrepareCatalogSelection(catalogs);
+        return Show(AskCurrent(catalogs));
+    }
+
+    /// <summary>Shows the current world on the document thread and gives the renderer its own lease, or returns false for a null catalog entry.</summary>
+    internal bool TryPublishForRenderer(TileWorldCatalogs catalogs, [NotNullWhen(true)] out TileRendererLease? lease)
+    {
+        PrepareCatalogSelection(catalogs);
+        if (!TryAskCurrent(catalogs, out var version))
+        {
+            lease = null;
+            return false;
+        }
+        lease = Show(version).LeaseForRenderer();
+        return true;
+    }
+
+    private void PrepareCatalogSelection(TileWorldCatalogs catalogs)
+    {
         ArgumentNullException.ThrowIfNull(catalogs);
         ResetClosedOwner();
         var shown = Shown;
@@ -45,7 +65,6 @@ internal sealed unsafe partial class TileNativeWorld
                 }
             }
         }
-        return Show(AskCurrent(catalogs));
     }
 
     private TileVersion Show(TileVersion version)

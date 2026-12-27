@@ -75,7 +75,7 @@ public sealed partial class TileNativeWorldTests
             if (foliage) doc.SetFoliageLayer(new("grass", 0, 2, 3, 0.5f, 1, 1, [72], 91, 1, 0.5f, 3, 0.1f,
                 [new("grass", 2)], allowedUnderlays: [1, 2], excludeIndoors: false, excludeSolidObjects: false, doorClearance: 1, edgeFade: 2));
             else doc.SetClearance(new("mesh", 0.25f, "waived", [new("rule", ["one"], ["two"], 0.12f)]));
-            AssertManifest(TileManifestRows.Stage(doc, TileReadScope.Full).Manifest, Manifest(world.Ask()).Manifest);
+            AssertManifest(TileVersionReads.StageManifest(doc).Manifest, Manifest(world.Ask()).Manifest);
             if (foliage) Assert.True(doc.RemoveFoliageLayer("grass"));
             else doc.SetClearance(null);
             var cleared = Manifest(world.Ask()).Manifest;

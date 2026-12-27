@@ -37,8 +37,8 @@ public sealed class TileNativeOwnerTests
         var document = Complete();
         var catalogs = Catalogs();
         using var owner = document.StartNativeMirror();
-        using var first = Read(document, catalogs);
-        using var last = Read(document, catalogs);
+        using var first = TileNativeMirror.Read(document, catalogs, TileReadScope.Full);
+        using var last = TileNativeMirror.Read(document, catalogs, TileReadScope.Full);
         ulong writer = owner.WriterForTests, lease = first.ProductLease(out var context);
 
         owner.Dispose();
@@ -60,19 +60,19 @@ public sealed class TileNativeOwnerTests
         TileWorldDocument document = Complete(), fresh = Complete();
         var catalogs = Catalogs();
         using var earlier = document.StartNativeMirror();
-        using var held = Read(document, catalogs);
+        using var held = TileNativeMirror.Read(document, catalogs, TileReadScope.Full);
         ulong lease = held.ProductLease(out var context);
         var journal = document.TileTracking;
         document.SetCornerHeightCm(0, 0, 0, 40);
         earlier.FailNextCaptureForTests();
-        Assert.Throws<InvalidOperationException>(() => Read(document, catalogs).Dispose());
+        Assert.Throws<InvalidOperationException>(() => TileNativeMirror.Read(document, catalogs, TileReadScope.Full).Dispose());
         Assert.NotEqual(0UL, earlier.PendingForTests.generation);
         earlier.Dispose();
 
         document.SetCornerHeightCm(0, 0, 0, 70);
         fresh.SetCornerHeightCm(0, 0, 0, 70);
         using var owner = document.StartNativeMirror();
-        using var read = Read(document, catalogs);
+        using var read = TileNativeMirror.Read(document, catalogs, TileReadScope.Full);
         Assert.False(read.SharesLineageForTests(held));
         held.Dispose();
         Assert.Equal((int)KHAOZ_ERROR_STALE_HANDLE, Ask(lease, context));
@@ -84,7 +84,7 @@ public sealed class TileNativeOwnerTests
         document.GetOrCreateRegion(added);
         ulong edit = document.TileTracking!.PendingSerialForTests(added);
         Assert.NotEqual(0UL, edit);
-        using var next = Read(document, catalogs);
+        using var next = TileNativeMirror.Read(document, catalogs, TileReadScope.Full);
         Assert.Equal(edit, next.IncludedForTests(added));
     }
 
@@ -115,7 +115,7 @@ public sealed class TileNativeOwnerTests
         document.SetCornerHeightCm(0, 0, 0, 70);
         document.GetOrCreateRegion(new(1, 0));
         TileWorldFile.Save(document, files.Directory);
-        Assert.Throws<InvalidOperationException>(() => Read(document, null).Dispose());
+        Assert.Throws<InvalidOperationException>(() => TileNativeMirror.Read(document, null, TileReadScope.Full).Dispose());
         Assert.Null(document.NativeMirror);
         Assert.Null(document.TileTracking);
     }

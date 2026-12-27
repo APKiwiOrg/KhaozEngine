@@ -26,7 +26,7 @@ public sealed unsafe class TileWalkParityTests
     public void WalkRayKeepsTheNearestCoveredPoint()
     {
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         var region = document.GetOrCreateRegion(default);
         region.Planes[0].HeightsOrAlloc().Fill((short)50);
         region.Objects.AddRange([Deck(9, "l", 10), Deck(2, "h", 10), Deck(7, "h", 14), Deck(3, "l", 14), Deck(5, "l", 18), Deck(8, "l", 22), Deck(4, "l", 22)]);
@@ -51,7 +51,7 @@ public sealed unsafe class TileWalkParityTests
     public void QueriesFollowTheLiveSurfacesAcrossTurnsAndSeams()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         RegionCoord[] regions = [default, new(-1, 0), new(0, -1), new(-1, -1)];
         foreach (var key in regions)
         {
@@ -102,7 +102,7 @@ public sealed unsafe class TileWalkParityTests
             (in read, live) => Answer(read, command, queries, live, catalogs), () => catalogs);
     }
 
-    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
+    private static List<TileRow[]> Answer(in TileVersionHold read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
     {
         bool sample = command.Word(0) switch
         {
@@ -122,7 +122,7 @@ public sealed unsafe class TileWalkParityTests
     }
 
     /// <summary>The native height or null for a miss, compared with the live query unless there is no document.</summary>
-    internal static float? Sample(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs catalogs, Point point, out khaoz_tiles_product_outcome outcome)
+    internal static float? Sample(in TileVersionHold read, TileWorldDocument? live, TileWorldCatalogs catalogs, Point point, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
         var request = Request(point);
@@ -142,7 +142,7 @@ public sealed unsafe class TileWalkParityTests
     }
 
     /// <summary>The native hit, compared with the live query unless there is no document.</summary>
-    internal static khaoz_tiles_ray_hit Cast(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs catalogs, Ray ray, out khaoz_tiles_product_outcome outcome)
+    internal static khaoz_tiles_ray_hit Cast(in TileVersionHold read, TileWorldDocument? live, TileWorldCatalogs catalogs, Ray ray, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
         var request = Request(ray);

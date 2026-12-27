@@ -36,6 +36,10 @@ internal sealed class TileVersion(ulong at)
     internal TileVersionHold Hold() => _lease is not null && _lease.TryBorrow(out var borrow)
         ? new(this, borrow, TileNativeWriter.ContextOf(_info))
         : throw new ObjectDisposedException(nameof(TileVersion));
+
+    internal TileRendererLease LeaseForRenderer() => _lease is not null && _lease.TryBorrow(out var borrow)
+        ? TileRendererLease.Take(borrow, _info)
+        : throw new ObjectDisposedException(nameof(TileVersion));
 }
 
 /// <summary>A stack-only hold that keeps a version readable after its owner retires it.</summary>

@@ -27,9 +27,9 @@ public sealed class TilePathWireParityTests
         {
             _live.EnsureRegion(Start.Region);
             foreach ((int x, int z) in blocked) _live.Or(x, z, 0, TileCollisionFlags.Blocked);
-            _owner = TilePatchTests.Create(out ulong writer);
+            _owner = TileVersionReads.Create(out ulong writer);
             _context = TileMapParityTests.Context(TileMapParityTests.Send(writer, TileMapParityTests.Capture(_live), [], default));
-            _lease = TilePatchTests.Lease(writer, out _);
+            _lease = TileVersionReads.Lease(writer, out _);
         }
 
         /// <summary>Searches with the live search as the control.</summary>

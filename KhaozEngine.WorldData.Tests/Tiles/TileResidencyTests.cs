@@ -13,6 +13,7 @@ using static KhaozEngine.Native.Interop.khaoz_tiles_operation;
 using static KhaozEngine.Native.Interop.khaoz_worldstore_change_cause;
 using static KhaozEngine.Native.Interop.khaoz_worldstore_change_kind;
 using static KhaozEngine.Tests.WorldData.TilePatchTests;
+using static KhaozEngine.Tests.WorldData.TileVersionReads;
 using static KhaozEngine.Tests.WorldData.TileResidencyReplay;
 using static KhaozEngine.Tests.WorldData.Tiles.Oracle.ResidencyOracle;
 using static KhaozEngine.TileWorld.TileBlockAction;
@@ -283,7 +284,7 @@ public sealed class TileResidencyTests
         var scoped = TilePatchWriter.Apply(token, image, captured, 0);
         using var held = Lease(token, out var current);
         Assert.Equal(scoped.Info.generation, current.generation);
-        var net = TileBridgeTests.Changes(start.lease, current.lease);
+        var net = TileVersionReads.Changes(start.lease, current.lease);
         var added = Assert.Single(net, change => change.key.kind == 1 && change.key.x == A.Rx && change.key.z == A.Rz);
         Assert.Equal(((byte)KHAOZ_WORLDSTORE_ADDED, (byte)KHAOZ_WORLDSTORE_RESIDENCY), (added.kind, added.cause));
         Assert.Equal((uint)KHAOZ_TILES_RESIDENT, Check(current.lease, Request(scoped, KHAOZ_TILES_MEMBERSHIP)).membership);
@@ -325,7 +326,7 @@ public sealed class TileResidencyTests
         var scoped = TilePatchWriter.Apply(token, image, journal.CaptureImage(image) with { Previous = initial }, old.generation);
         using var held = Lease(token, out var current);
         Assert.Equal(scoped.Info.generation, current.generation);
-        var net = TileBridgeTests.Changes(old.lease, current.lease);
+        var net = TileVersionReads.Changes(old.lease, current.lease);
         var removed = Assert.Single(net, change => change.key.kind == 6 && change.key.x == A.Rx && change.key.z == A.Rz);
         Assert.Equal(((byte)KHAOZ_WORLDSTORE_REMOVED, (byte)KHAOZ_WORLDSTORE_RESIDENCY), (removed.kind, removed.cause));
         Assert.Equal((byte)KHAOZ_WORLDSTORE_RESIDENCY, Assert.Single(net, change => change.key.kind == 1).cause);
@@ -341,7 +342,7 @@ public sealed class TileResidencyTests
             repair with { Previous = scoped }, current.generation);
         using var latest = Lease(token, out var adopted);
         Assert.Equal(full.Info.generation, Check(adopted.lease, Request(full, KHAOZ_TILES_RESIDENTS)).generation);
-        var ordered = Assert.Single(TileBridgeTests.Changes(current.lease, adopted.lease), change => change.key.kind == 3);
+        var ordered = Assert.Single(TileVersionReads.Changes(current.lease, adopted.lease), change => change.key.kind == 3);
         Assert.Equal(((byte)KHAOZ_WORLDSTORE_CHANGED, (byte)KHAOZ_WORLDSTORE_RESIDENCY), (ordered.kind, ordered.cause));
         journal.Acknowledge(fullImage, full.Included.AsSpan());
         Assert.True(journal.SharesBaselineForTests(fullImage));
@@ -435,7 +436,7 @@ public sealed class TileResidencyTests
                 _before.generation);
             _journal.Acknowledge(image, Commit.Included.AsSpan());
             var next = Lease(_token, out var after);
-            Changes = TileBridgeTests.Changes(_before.lease, after.lease);
+            Changes = TileVersionReads.Changes(_before.lease, after.lease);
             var order = Changes.Where(change => change.key.kind == 3).ToArray();
             _held.Dispose();
             (_held, _before) = (next, after);

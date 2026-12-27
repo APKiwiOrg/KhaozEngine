@@ -15,6 +15,9 @@ using Xunit;
 
 namespace KhaozEngine.Tests.WorldData;
 
+[CollectionDefinition("AllocSensitive", DisableParallelization = true)]
+public sealed class AllocSensitiveCollection;
+
 /// <summary>Who owns a layer's values and for how long. Runs alone, because the native counts cover the whole process.</summary>
 // Everything that has to be collected is made in a method that is not inlined, so no frame of a test still holds it.
 [Collection("AllocSensitive")]
@@ -76,7 +79,7 @@ public sealed class TileLayerTests
         var start = Settle();
         // Only the number of a native lease is left, and nothing managed knows it.
         ulong lease = PublishAndLease(kept, edited);
-        // The region that was sent with its bytes has one layer, the shared one has two.
+        // The untouched region has one layer and the edited region has two.
         var usage = Settle();
         Assert.Equal((start.Buffers + 3, start.Bytes + (2 + 2 + 1) * Count, start.Holders + 3), usage);
         CheckPublished(lease, edited);
@@ -87,43 +90,32 @@ public sealed class TileLayerTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static unsafe ulong PublishAndLease(RegionCoord kept, RegionCoord edited)
     {
-        using var owner = TilePatchTests.Create(out var token);
-        Publish(token, kept, edited);
-        khaoz_worldstore_lease_info lease;
-        Assert.Equal((int)khaoz_status_code.KHAOZ_OK, KhaozNative.khaoz_worldstore_lease_current(token, &lease));
-        return lease.lease;
+        var document = new TileWorldDocument { PlaneCount = 1 };
+        foreach (var key in (RegionCoord[])[kept, edited])
+            document.GetOrCreateRegion(key).Planes[0].Heights = new(Ramp(Count));
+        var owner = TileNativeWorld.Of(document);
+        try
+        {
+            owner.Publish();
+            var ground = document.GetRegion(edited)!.Planes[0];
+            ground.SettingsOrAlloc().Fill((byte)TileSettings.Indoors);
+            owner.Publish();
+            khaoz_worldstore_lease_info lease;
+            Assert.Equal((int)khaoz_status_code.KHAOZ_OK, KhaozNative.khaoz_worldstore_lease_current(owner.WriterForTests, &lease));
+            ground.Heights![0] = -1;
+            ground.Settings![0] = 0;
+            return lease.lease;
+        }
+        finally { owner.End(); }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void CheckPublished(ulong lease, RegionCoord edited)
     {
-        var plane = TilePatchTests.ReadRows(lease, edited).Region.Planes[0];
+        var plane = TileVersionReads.ReadRows(lease, edited).Region.Planes[0];
         Assert.Equal(Ramp(Count), plane.Heights);
         Assert.Equal(Enumerable.Repeat((byte)TileSettings.Indoors, Count), plane.Settings);
         Assert.Null(plane.Underlay);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static unsafe void Publish(ulong token, RegionCoord kept, RegionCoord edited)
-    {
-        var document = new TileWorldDocument { PlaneCount = 1 };
-        foreach (var key in (RegionCoord[])[kept, edited])
-            document.GetOrCreateRegion(key).Planes[0].Heights = new(Ramp(Count));
-        var image = TileLiveImage.Capture(document, null, TileReadScope.Full);
-        var first = TilePatchWriter.Apply(token, image, TilePatchTests.Standalone(image), 0);
-
-        var ground = document.GetRegion(edited)!.Planes[0];
-        ground.SettingsOrAlloc().Fill((byte)TileSettings.Indoors);
-        TileNativeBlock heights = ground.Heights!.Lend(), settings = ground.Settings!.Lend();
-        var shared = new khaoz_tiles_shared_plane { coverage = TileRegionRows.AllLayers, presence = 1 | 32 };
-        shared.layers[0] = heights.Token;
-        shared.layers[5] = settings.Token;
-        TilePatchTests.SendRetainedAndShared(token, first.Info, image.Header, kept, edited, &shared);
-        GC.KeepAlive(heights);
-        GC.KeepAlive(settings);
-        // Published values stay. The document writes into buffers of its own from here on.
-        ground.Heights[0] = -1;
-        ground.Settings[0] = 0;
     }
 
     [NativeFact]

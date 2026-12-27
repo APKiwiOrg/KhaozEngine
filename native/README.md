@@ -5359,11 +5359,9 @@ that block, and it is listed as resident only.
 
 #### When to open a read
 
-Opening a read of a live document compares the whole world with the last native copy. After a change it publishes
-[what changed](../KhaozEngine.TileWorld/README.md#what-a-publication-sends). Each comparison goes over all objects and
-markers of the world. So a renderer opens a read when its view already marks something dirty, on load, unload and
-`MarkDirty`, and never once per frame. The copy is needed as long as TileWorld keeps its regions, objects and markers in
-managed objects.
+Opening a renderer lease checks the document and catalog clocks. After a change it hands over the affected regions
+and document parts and shows the version. An unchanged world with the same catalog selection reuses the shown version.
+Open a lease on load, unload and `MarkDirty`, when the renderer has dirty work to process.
 
 #### Taking a lease into native code
 
@@ -5378,10 +5376,9 @@ Before native code queues any work, it turns the token into a version of its own
    caller's step 2 is what finds a wrong version. A cache that has served one terrain document does refuse another.
 4. Let the token go. From here on the managed lease may end.
 
-A bare token never goes into a queue. It names one native lease, which all managed leases and reads of a version share,
-and the managed side holds the one of the newest version. So a kept token can still work after its own lease has ended.
-It answers `KHAOZ_ERROR_STALE_HANDLE` once the last of those holders is gone, which can be at once or much later. A
-worker that owns the version does not keep the token alive. The owning version itself stays valid through edits, later
+A bare token never goes into a queue. It names the native lease shared by the managed holders of that version.
+The managed document holds both the shown and newest versions. The token answers `KHAOZ_ERROR_STALE_HANDLE` once
+its last managed holder is gone. Native workers keep their own version alive through edits, later
 publications and the end of the document. Tiles and terrain are separate documents, so work that reads both takes one
 lease of each. [test_tiles_read.cpp](tests/test_tiles_read.cpp) shows the whole path with both.
 

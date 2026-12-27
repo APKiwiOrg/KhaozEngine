@@ -28,7 +28,7 @@ public sealed unsafe class TileBoxParityTests
     public void RaisedBoxSkipsGroundLowering()
     {
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         document.GetOrCreateRegion(default).Planes[0].HeightsOrAlloc().Fill((short)200);
         document.SetCornerHeightCm(13, 10, 0, 50);
         document.GetRegion(default)!.Objects.Add(new() { Id = 9, ArchetypeId = "p", X = 10, Z = 10 });
@@ -55,7 +55,7 @@ public sealed unsafe class TileBoxParityTests
     public void BoxesFollowTheLivePlacementOfEverySlot()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         RegionCoord[] regions = [new(-1, -1), new(0, -1), default, new(2, 0)];
         foreach (var key in regions)
         {
@@ -111,7 +111,7 @@ public sealed unsafe class TileBoxParityTests
         const float most = float.MaxValue, endless = float.PositiveInfinity;
         float below = MathF.BitDecrement(most);
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         document.GetOrCreateRegion(default).Planes[0].HeightsOrAlloc().Fill((short)100);
         document.GetOrCreateRegion(new(1, 0)).Planes[0].HeightsOrAlloc().Fill((short)50);
         (float Min, float Max)[] spans =
@@ -149,7 +149,7 @@ public sealed unsafe class TileBoxParityTests
     {
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         var objects = document.GetRegion(default)!.Objects;
         objects[0].Rotation = 0;
         var oak = catalogs.Archetypes["oak"];
@@ -188,12 +188,13 @@ public sealed unsafe class TileBoxParityTests
             { Region = default(RegionCoord), Index = boxSlot }, null);
         }
 
+        TileNativeWorld.Of(document).End();
         using var bare = Read(document, null);
         Assert.Equal(1, Place(bare, document, null, Supplied(new(), new() { X = 3, Z = 4 }, trunk), out _).found);
         Assert.Equal(KHAOZ_TILES_CATALOG_UNAVAILABLE,
             Refused<TileAdmissionException>(bare, read => Placed(read, null, null, default, 0, out _)).Reason);
 
-        void Fails(in TileNativeRead read, uint objectSlot, uint boxSlot, TileProductOutcome expected, TileWorldDocument? live)
+        void Fails(in TileVersionHold read, uint objectSlot, uint boxSlot, TileProductOutcome expected, TileWorldDocument? live)
         {
             Assert.Equal(Bytes(default), Bytes(Place(read, live, catalogs, Attached(default, objectSlot, boxSlot), out var failure)));
             Assert.Equal(expected, TileProductOutcome.Read(failure));
@@ -214,7 +215,7 @@ public sealed unsafe class TileBoxParityTests
             SetShapes(catalogs, scene.Placed.Archetypes, scene.Shapes);
         }
 
-        List<TileRow[]> Answer(in TileNativeRead read, TileWorldDocument? live)
+        List<TileRow[]> Answer(in TileVersionHold read, TileWorldDocument? live)
         {
             var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
@@ -284,7 +285,7 @@ public sealed unsafe class TileBoxParityTests
     }
 
     /// <summary>The native box, compared with the live placement unless there is no document.</summary>
-    internal static khaoz_tiles_placed_box Place(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs,
+    internal static khaoz_tiles_placed_box Place(in TileVersionHold read, TileWorldDocument? live, TileWorldCatalogs? catalogs,
         khaoz_tiles_box_request asked, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -301,7 +302,7 @@ public sealed unsafe class TileBoxParityTests
     }
 
     /// <summary>Sizes and fills on one lease, and compares with the live loops unless there is no document.</summary>
-    internal static khaoz_tiles_placed_box[] Placed(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region,
+    internal static khaoz_tiles_placed_box[] Placed(in TileVersionHold read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region,
         int plane, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);

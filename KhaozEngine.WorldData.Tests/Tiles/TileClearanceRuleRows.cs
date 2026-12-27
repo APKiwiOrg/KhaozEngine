@@ -54,7 +54,7 @@ internal static class TileClearanceRuleRows
         var results = new List<(TileStoreHandle Held, bool Report)>();
         try
         {
-            using (document.StartNativeMirror())
+            using (TileVersionReads.Open(document))
                 foreach (var scene in ClearanceRulesOracle.Scenes(command))
                 {
                     catalogs = Apply(document, scene, catalogs);
@@ -62,7 +62,7 @@ internal static class TileClearanceRuleRows
                     results.Add(result);
                     // A world that the frozen check fails on has the engine's own answer to compare the shipping code with.
                     var frozen = ClearanceRulesOracle.Check(scene);
-                    var expected = TileUnbuildableSteps.Skips(command.Step, frozen) ? Answered(result.Held, result.Report) : frozen;
+                    var expected = TileUnbuildableSteps.Skips(command.Step, results.Count - 1, frozen) ? Answered(result.Held, result.Report) : frozen;
                     AssertBothChecks(expected, document, catalogs, scene.Sources);
                 }
 

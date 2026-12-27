@@ -69,7 +69,7 @@ public sealed class TileRepublishTests
         internal TileRegion Region(RegionCoord key) => Document.GetRegion(key)!;
         internal TilePlaneData Ground(RegionCoord key) => Region(key).Planes[0];
         internal void Save() => TileWorldFile.Save(Document, _files.Directory);
-        internal TileNativeRead Read() => TileProductFixture.Read(Document, Catalogs);
+        internal TileNativeRead Read() => TileNativeMirror.Read(Document, Catalogs, TileReadScope.Full);
 
         /// <summary>Opens the next full read and says what its patch held, or null when there was none.</summary>
         internal TileNativeRead Read(out TilePatchBytes? patch)
@@ -211,7 +211,7 @@ public sealed class TileRepublishTests
         {
             TilePatchBytes? seen = null;
             mirror.Gates.WatchNextPatch(sent => seen = TilePatchBytes.Of(sent));
-            Read(document, world.Catalogs).Dispose();
+            TileNativeMirror.Read(document, world.Catalogs, TileReadScope.Full).Dispose();
             Assert.NotNull(seen);
             return patch = seen;
         }
@@ -235,7 +235,7 @@ public sealed class TileRepublishTests
             var fresh = Scratch(subject.Document);
             CompareProducts(fresh, subject.Document, subject.Catalogs, subject.Catalogs);
             using var mirror = fresh.StartNativeMirror();
-            using var expected = TileProductFixture.Read(fresh, subject.Catalogs);
+            using var expected = TileNativeMirror.Read(fresh, subject.Catalogs, TileReadScope.Full);
             AssertSameBlocks(expected, read, subject);
         }
     }
@@ -305,7 +305,7 @@ public sealed class TileRepublishTests
         {
             using var read = subject.Read(out patch);
             Assert.True(subject.Mirror.TryAcquireRendererLease(subject.Catalogs, out var next, out _));
-            var changes = _last is null || _last.Generation == next.Generation ? [] : TileBridgeTests.Changes(_last.Token, next.Token).Select(change =>
+            var changes = _last is null || _last.Generation == next.Generation ? [] : TileVersionReads.Changes(_last.Token, next.Token).Select(change =>
                 (change.key.area, change.key.kind, change.key.x, change.key.z, Change: change.kind, change.cause, change.generation));
             var receipt = new Receipt(step, read.Generation, string.Join(' ', read.AcknowledgedForTests),
                 string.Join(' ', changes), Order(read));
@@ -317,7 +317,8 @@ public sealed class TileRepublishTests
         /// <summary>A bake lists its regions in the stored order of the residents.</summary>
         private static string Order(in TileNativeRead read)
         {
-            using var baked = new TileBakeParityTests.Baked(TileBakeParityTests.Bake(read, out _));
+            ulong lease = read.ProductLease(out var context);
+            using var baked = new TileBakeParityTests.Baked(TileBakeParityTests.Bake(lease, context, out _));
             return Name(baked.Copy().Map.Keys);
         }
 
@@ -344,12 +345,12 @@ public sealed class TileRepublishTests
         object?[] before = Layers();
         region.Dirty = false;
         using var mirror = document.StartNativeMirror();
-        using var read = Read(document, null);
+        using var read = TileNativeMirror.Read(document, null, TileReadScope.Full);
         Assert.All(before.Zip(Layers()), pair => Assert.Same(pair.First, pair.Second));
         Assert.False(region.Dirty);
         Assert.Equal(TileFormatCorpus.Body(region), TileFormatCorpus.Body(read.CopyRegion(A)));
         Assert.Equal(TileWorldHash.OfWorld(Scratch(document)), read.ReadIdentity(KHAOZ_TILES_IDENTITY_WORLD));
-        using var again = Read(document, null);
+        using var again = TileNativeMirror.Read(document, null, TileReadScope.Full);
         Assert.True(read.SharesPublicationForTests(again));
     }
 
@@ -436,8 +437,8 @@ public sealed class TileRepublishTests
         if (ending == "disposed while it was pending") return;
 
         // Native code can already read what is committed, whether the document has adopted it or not.
-        using var current = TilePatchTests.Lease(subject.Mirror.WriterForTests, out var lease);
-        Assert.Equal(committed ? 500 : 0, TilePatchTests.ReadRows(lease.lease, A).Region.Planes[0].Heights![0]);
+        using var current = TileVersionReads.Lease(subject.Mirror.WriterForTests, out var lease);
+        Assert.Equal(committed ? 500 : 0, TileVersionReads.ReadRows(lease.lease, A).Region.Planes[0].Heights![0]);
     }
 
     [NativeFact]
@@ -455,7 +456,7 @@ public sealed class TileRepublishTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (short Height, ushort Underlay) FirstTile(TileRendererLease lease)
     {
-        var plane = TilePatchTests.ReadRows(lease.Token, A).Region.Planes[0];
+        var plane = TileVersionReads.ReadRows(lease.Token, A).Region.Planes[0];
         return (plane.Heights![7], plane.Underlay![7]);
     }
 

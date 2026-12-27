@@ -23,7 +23,7 @@ public sealed unsafe class TileGroundRayParityTests
     public void EqualCrossingVisitsZFirst()
     {
         var document = new TileWorldDocument();
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         var underlay = document.GetOrCreateRegion(default).Planes[0].UnderlayOrAlloc();
         foreach (var (x, z) in new[] { (10, 11), (21, 10), (30, 10) }) underlay[z * TileRegion.Size + x] = 9;
 
@@ -44,7 +44,7 @@ public sealed unsafe class TileGroundRayParityTests
     public void RaysFollowTheLivePickAcrossCutsAndSeams()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         foreach (var key in (RegionCoord[])[new(-1, 0), default])
         {
             var plane = document.GetOrCreateRegion(key).Planes[0];
@@ -117,7 +117,7 @@ public sealed unsafe class TileGroundRayParityTests
         return TileWorldReplay.Run(command, worlds, TileCellsParityTests.Apply, (in read, live) => Answer(read, command, queries, live));
     }
 
-    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
+    private static List<TileRow[]> Answer(in TileVersionHold read, TileCommand command, int at, TileWorldDocument? live)
     {
         Assert.Equal(GroundRayOracle.RaycastOperation, command.Word(0));
         var rows = new List<TileRow[]>();
@@ -152,7 +152,7 @@ public sealed unsafe class TileGroundRayParityTests
     }
 
     /// <summary>The native hit, compared with the live pick unless there is no document.</summary>
-    internal static khaoz_tiles_ray_hit Cast(in TileNativeRead read, TileWorldDocument? live, Ray ray, out khaoz_tiles_product_outcome outcome)
+    internal static khaoz_tiles_ray_hit Cast(in TileVersionHold read, TileWorldDocument? live, Ray ray, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
         var request = Request(ray);

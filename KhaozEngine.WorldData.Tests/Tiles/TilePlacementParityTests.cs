@@ -29,7 +29,7 @@ public sealed unsafe class TilePlacementParityTests
     {
         const uint one = 0x3f800000;
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         document.GetOrCreateRegion(default);
         document.SetCornerHeightCm(5, 8, 0, 200);
         document.SetCornerHeightCm(5, 9, 0, 200);
@@ -41,7 +41,7 @@ public sealed unsafe class TilePlacementParityTests
         AssertTurn(read, 0, W0cOffset, 0x3f18bea6, 0x3f4d704d, 0xbf4d704d, [0, 0x3ee5ed78, 0, 0x3f64bbf3]);
         AssertTurn(read, 0, 106.7380142211914f, 0xbe937436, 0xbf752758, 0x3f752758, [0x80000000, 0xbf4d704d, 0x80000000, 0x3f18bea6]);
 
-        void AssertTurn(in TileNativeRead world, int rotation, float offset, uint cos, uint sin, uint minusSin, uint[] orientation)
+        void AssertTurn(in TileVersionHold world, int rotation, float offset, uint cos, uint sin, uint minusSin, uint[] orientation)
         {
             var row = Place(world, document, null, Supplied(1, 1, offset, new(4, 8, 0), rotation, default), out _);
             Assert.Equal([cos, 0, minusSin, 0, 0, one, 0, 0, sin, 0, cos, 0, Bits(4.5f), one, Bits(-8.5f), one], AllBits(row.local_to_world));
@@ -54,7 +54,7 @@ public sealed unsafe class TilePlacementParityTests
     {
         const float limit = 90f * 1e15f;
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         foreach (var key in (RegionCoord[])[new(-1, -1), new(0, -1), new(-1, 0), default])
         {
             var plane = document.GetOrCreateRegion(key).Planes[0];
@@ -107,7 +107,7 @@ public sealed unsafe class TilePlacementParityTests
         const int rawTurn = -7;
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = document.StartNativeMirror();
+        using var mirror = TileVersionReads.Open(document);
         var objects = document.GetRegion(default)!.Objects;
         objects[0].Rotation = rawTurn;
         objects.AddRange([new() { Id = long.MinValue, ArchetypeId = "Oak", X = 3, Z = 4 }, new() { ArchetypeId = "oak", Plane = 2 }]);
@@ -145,12 +145,13 @@ public sealed unsafe class TilePlacementParityTests
             Fails(edited, slot, new(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
             { Region = default(RegionCoord), Index = slot }, null);
 
+        TileNativeWorld.Of(document).End();
         using var bare = Read(document, null);
         Assert.Equal(1, Place(bare, document, null, Supplied(2, 1, 0f, default, 0, default), out _).resolved);
         Assert.Equal(KHAOZ_TILES_CATALOG_UNAVAILABLE,
             Refused<TileAdmissionException>(bare, read => Place(read, null, null, first, out _)).Reason);
 
-        void Fails(in TileNativeRead read, uint slot, TileProductOutcome expected, TileWorldDocument? live)
+        void Fails(in TileVersionHold read, uint slot, TileProductOutcome expected, TileWorldDocument? live)
         {
             Assert.Equal(Bytes(default), Bytes(Place(read, live, catalogs, Attached(default, slot, default), out var outcome)));
             Assert.Equal(expected, TileProductOutcome.Read(outcome));
@@ -190,7 +191,7 @@ public sealed unsafe class TilePlacementParityTests
         return catalogs;
     }
 
-    private static List<TileRow[]> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
+    private static List<TileRow[]> Answer(in TileVersionHold read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
     {
         var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
@@ -231,7 +232,7 @@ public sealed unsafe class TilePlacementParityTests
     }
 
     /// <summary>The native row, compared with the live placement unless there is no document. Its yaw also comes from the yaw call.</summary>
-    internal static khaoz_tiles_placement_row Place(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs,
+    internal static khaoz_tiles_placement_row Place(in TileVersionHold read, TileWorldDocument? live, TileWorldCatalogs? catalogs,
         khaoz_tiles_placement_desc asked, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);

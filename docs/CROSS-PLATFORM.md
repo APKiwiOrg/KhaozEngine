@@ -2106,7 +2106,8 @@ out on macOS to save macOS time, so the gate takes it from this run. The collect
 Check that it is green yourself.
 
 The list has the full suite of every backend. A landing can run a test on one backend and skip it on
-another, and this set is where the other backend runs it.
+another, and this set is where the other backend runs it. The
+[check of a landing](design/CI-SELECTIVE-TESTS.md#a-landing-names-every-test-that-no-job-runs) counts such a test as run.
 
 The required rows name their jobs, steps, archives and some runners exactly, in
 [`packed_gpu_gate_routes.py`](../scripts/packed_gpu_gate_routes.py). The offline
@@ -2891,7 +2892,7 @@ golden, HLSL and crash evidence. On Metal that includes `metal-validation-debug-
 device-loss detector over its own log. Each artifact holds that shard's tests alone, so a full reading is every
 shard's artifact for the backend. `vulkan-device-limits-vulkan-native` comes from the `rest` shard alone and keeps
 its name. Each shard also uploads a small `shard-report-<backend>-<shard>` for the `full suite` job and its TRX
-files as `shard-trx-<backend>-<shard>`, kept a week, which carry the per-test durations the slice tables are
+files as `shard-trx-<backend>-<shard>`, or `shard-trx-<backend>` without shards, kept a week, which carry the per-test durations the slice tables are
 balanced from. Unsharded runs keep the names below unchanged.
 
 Six artifacts carry no pixels at all and upload on `always()`, because each of them is read off a run that
@@ -2974,7 +2975,7 @@ PASSED:
   default, including on this tier. An explicit diagnostic run can also set `KE_POOL_WATCH_DUMP=1` to request
   one heap dump on the first still-queued probe or episode that reaches ten seconds. Dumping suspends the
   process and can take minutes, so logging must not opt a test host into that operation. The armed line records
-  whether dumping is enabled. An armed line with nothing after it is a clean run. The same tier adds a trx logger,
+  whether dumping is enabled. An armed line with nothing after it is a clean run. Every leg writes TRX files,
   so an episode's timestamps can be laid against every test that was running beside it. An unsharded run's
   artifact carries those files from both passes. A shard's are in its `shard-trx-direct3d11-native-<shard>`
   artifact instead, kept a week ([#1461](https://github.com/APKiwiOrg/KhaozEngine/issues/1461)). Retention is three days. Explicit dumps use the same directory and can be read

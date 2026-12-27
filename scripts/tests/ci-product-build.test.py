@@ -531,7 +531,7 @@ def workflow_job(workflow, job):
 
 def check_carried_skips(finish, needs, scratch):
     """A reused group or unrelated label removal accepts every needed skip but Scope and the extras, new jobs too."""
-    step = finish.split('        id: carried-skips\n', 1)[1].split('\n      - uses: ', 1)[0]
+    step = finish.split('        id: carried-skips\n', 1)[1].split('\n      - ', 1)[0]
     script = step.split('        run: ', 1)[1]
     gate = ' '.join(step.split('        if: >-\n', 1)[1].split('\n        env:', 1)[0].split())
     allow = finish.split('          allow-skipped: >-\n', 1)[1].split('\n          allow-skipped-always:', 1)[0]

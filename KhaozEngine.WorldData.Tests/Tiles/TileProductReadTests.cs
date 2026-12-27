@@ -219,6 +219,7 @@ public sealed class TileProductReadTests
         Assert.Equal(default(RegionCoord), present.Region);
         Assert.Equal(0, present.Plane);
         Assert.Equal(0u, present.Index);
+        Assert.IsType<NullReferenceException>(present.ToException());
     }
 
     [Fact]

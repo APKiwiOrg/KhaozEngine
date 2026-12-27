@@ -85,9 +85,11 @@ public sealed unsafe class TileWalkParityTests
             int plane = i % 2;
             var point = new Vector3(Near(40f), Near(4f) + 3f, Near(40f));
             float? height = Sample(read, document, catalogs, new(point.X, point.Z, plane), out var outcome);
-            seen.Add(("height", plane, outcome.kind != 0 ? "failure" : height is null ? "miss" : "answer"));
+            Assert.Equal(0, outcome.kind);
+            seen.Add(("height", plane, height is null ? "miss" : "answer"));
             var hit = Cast(read, document, catalogs, new(point, new(Near(1f), Near(1f) - 0.8f, Near(1f)), i % 3 == 0 ? 3f : 40f, plane), out outcome);
-            seen.Add(("ray", plane, outcome.kind != 0 ? "failure" : hit.found == 0 ? "miss" : "answer"));
+            Assert.Equal(0, outcome.kind);
+            seen.Add(("ray", plane, hit.found == 0 ? "miss" : "answer"));
         }
         Assert.Equal(8, seen.Count);
     }

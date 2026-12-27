@@ -130,9 +130,6 @@ enum khaoz_assets_reason {
     KHAOZ_ASSETS_REASON_DUPLICATE_KEY = 74
 };
 
-/* Full generates the chain from level zero. None keeps level zero alone. */
-enum khaoz_assets_mip_policy { KHAOZ_ASSETS_MIPS_FULL = 0, KHAOZ_ASSETS_MIPS_NONE = 1 };
-
 /* Descriptor storage and upload bytes are caller-owned and borrowed only for the create call. */
 typedef struct khaoz_assets_texture_desc {
     uint32_t size;        /* sizeof(khaoz_assets_texture_desc), in bytes. */
@@ -140,9 +137,10 @@ typedef struct khaoz_assets_texture_desc {
     uint32_t width;       /* Nonzero width in texels. */
     uint32_t height;      /* Nonzero height in texels. */
     uint32_t format;      /* KHAOZ_GPU_FORMAT_RGBA8_UNORM. */
-    uint32_t mip_policy;  /* khaoz_assets_mip_policy. */
+    uint32_t level_count; /* 1 to the full chain length, including level zero. */
     const void* pixels;   /* Tightly packed row-major RGBA8 bytes for level zero. */
     uint32_t pixel_bytes; /* Exactly width times height times four. */
+    uint32_t caller_key;  /* Nonzero scene texture slot. */
 } khaoz_assets_texture_desc;
 
 /* One packed RGBA8 image. */
@@ -415,6 +413,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_texture_create(khaoz_renderer_tok
                                                               const khaoz_assets_texture_desc* desc,
                                                               khaoz_render_resource_token* texture,
                                                               khaoz_render_refusal* refusal);
+
+/* Stops packet lookup immediately. Release the token separately once its users have retired. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_texture_unpublish(khaoz_renderer_token renderer,
+                                                                 khaoz_render_resource_token texture,
+                                                                 khaoz_render_refusal* refusal);
 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_material_create(khaoz_renderer_token renderer,
                                                                const khaoz_assets_material_desc* desc,

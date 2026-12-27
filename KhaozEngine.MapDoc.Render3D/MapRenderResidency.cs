@@ -3,12 +3,14 @@ using DemandDiagnostics = KhaozEngine.Diagnostics.CapacityDemandDiagnostics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.MapDoc.Render3D;
@@ -20,15 +22,17 @@ public sealed partial class MapRenderResidency : IDisposable
     readonly MapRenderBudgets _budgets;
     readonly MapRenderAdmission _admission;
     readonly MapRenderBuildQueue _queue;
+    readonly MapPreparationResidentOwners _residentOwners = new();
     readonly Dictionary<MapSceneData, MapRenderAdmission.CpuLease> _metadataCharges = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<MapAssetExtentProofSet, MapRenderAdmission.CpuLease> _proofCharges = new(ReferenceEqualityComparer.Instance);
-    readonly Dictionary<MapAssetClosure, MapRenderAdmission.CpuLease> _encodedCharges = new(ReferenceEqualityComparer.Instance);
+    readonly ConditionalWeakTable<MapAssetClosure, MapRenderAdmission.CpuLease> _encodedCharges = new();
     readonly List<Pending> _cancelled = [];
     readonly Queue<Owner> _retired = new();
     readonly Dictionary<Identity, Owner> _owners = new();
     readonly Dictionary<MapResourceReference, Owner> _acceptedReferences = new();
     internal (object Identity, int Capacity)[] RecordingStorageForTests => _recording.StorageForTests;
     internal long RecordingChargeBytesForTests => _recordingCharge?.Bytes ?? 0;
+    internal int RecordingCapacityForTests => _recordingCapacity;
     readonly CompositeSink _recording = new();
     MapRenderAdmission.CpuLease? _recordingCharge;
     int _recordingCapacity;
@@ -42,7 +46,11 @@ public sealed partial class MapRenderResidency : IDisposable
     public MapRenderSourceState DesiredState { get; private set; }
     public MapRenderLifetime Lifetime { get; } = new();
     internal MapRenderTransition CurrentTransition => _transition;
+    internal MapRenderBuildReceipt? LastBuildReceipt { get; private set; }
     internal MapRenderAssetCache AssetCache { get; }
+    internal Action<long, long>? ObserveBuildChargeForTests { get; set; }
+    internal Action<long>? ObserveBuildWorkspaceAtWindowEndForTests { get; set; }
+    internal Action<IReadOnlyList<MapRenderPlan>, long, bool>? ObserveBuildInventoryForTests { get; set; }
     internal IReadOnlyList<MapRenderPlan> AcceptedPlans => _accepted?.Plans ?? [];
     public MapRenderResidency(MapRenderSourceState initial, IMapRenderDevice device, MapRenderBudgets? budgets = null)
         : this(initial, device, budgets, TaskScheduler.Default) { }
@@ -60,18 +68,24 @@ public sealed partial class MapRenderResidency : IDisposable
         {
             RequireLive(); long epoch = checked(_transition.Epoch + 1);
             CancelPending();
+            DrainCancelled(); TrimRetention();
             try
             {
                 Validate(proposal);
                 proposal = proposal with { Windows = Array.AsReadOnly(proposal.Windows.ToArray()) };
                 DesiredState = proposal;
                 var witness = Witness(proposal, epoch, null);
-                _pending = new(proposal, epoch);
+                _pending = new(proposal, epoch, proposal.Windows.Select(scope => scope.Digest).Distinct(StringComparer.Ordinal).Count());
                 _transition = new(epoch, MapSceneStatus.Incomplete, _transition.AcceptedWitness, witness);
                 Schedule();
             }
             catch (Exception error) when (Refusal(error) is not null)
-            { CancelPending(); Refuse(Refusal(error)!.Value, epoch, error); }
+            {
+                if (_pending is null)
+                    LastBuildReceipt = new MapRenderBuildProgress(epoch, proposal.Windows?.Count ?? 0).Finish(MapRenderBuildEnd.Refused);
+                CancelPending(MapRenderBuildEnd.Refused);
+                Refuse(Refusal(error)!.Value, epoch, error);
+            }
             return _transition;
         }
     }
@@ -103,7 +117,8 @@ public sealed partial class MapRenderResidency : IDisposable
             }
             catch (Exception error) when (Refusal(error) is not null)
             {
-                long epoch = _transition.Epoch; CancelPending(); Refuse(Refusal(error)!.Value, epoch, error);
+                long epoch = _transition.Epoch; CancelPending(MapRenderBuildEnd.Refused); Refuse(Refusal(error)!.Value, epoch, error);
+                DrainCancelled();
             }
             DrainRetirement(); AssetCache.TryTrim(); TrimRetention();
             return SnapshotReadiness();
@@ -113,7 +128,7 @@ public sealed partial class MapRenderResidency : IDisposable
     {
         var plans = pending.Job!.Completion.GetAwaiter().GetResult();
         _queue.Remove(pending.Job);
-        pending.Batch = new(plans, pending.Job.Charge, pending.SourceCharge!);
+        pending.Batch = new(plans, pending.SourceCharge!);
         pending.SourceCharge = null;
         pending.Job = null;
         Fence(pending);
@@ -153,15 +168,11 @@ public sealed partial class MapRenderResidency : IDisposable
         if (windows == 0) bytes = 0;
         else if (_budgets.MaxPlanBytes <= bytes / windows) bytes = _budgets.MaxPlanBytes * windows;
         if (!_queue.CanEnqueue(1, bytes)) return;
-        var source = pending.State.Source;
-        var sourceCharge = RetainSource(pending.State);
-        MapRenderAdmission.CpuLease charge;
-        try { charge = _admission.ReserveCpu(bytes); } catch { sourceCharge.Dispose(); throw; }
-        pending.SourceCharge = sourceCharge;
+        pending.SourceCharge = RetainSource(pending.State);
+        var charge = _admission.CreateBuildLease();
         pending.Job = _queue.Enqueue(1, bytes, token => Build(pending, bytes, charge, token), charge);
     }
-    // The build reservation is the smaller of the queue and scene byte ceilings. Its plan-window share never binds before
-    // a window does, because each window reports MaxPlanBytes itself and the build charges only inside windows.
+    // Queue and scene ceilings are separate origins of the build's preparation allowance.
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     void DeriveBuild(MapSceneLimits buildLimits, string name, MapSceneLimits declared)
     {
@@ -170,15 +181,39 @@ public sealed partial class MapRenderResidency : IDisposable
         MapDemandOrigins.Derive(buildLimits, nameof(MapSceneLimits.MaxPreparedBytes), origins);
         if (name != nameof(MapSceneLimits.MaxPreparedBytes)) MapDemandOrigins.Derive(buildLimits, name, origins);
     }
-    MapRenderPlan[] Build(Pending pending, long bytes, MapRenderAdmission.CpuLease charge, CancellationToken token)
+    MapRenderPlan[] Build(Pending pending, long bytes, MapRenderAdmission.CpuLease lease, CancellationToken token)
     {
+        pending.Progress.Start(Lifetime.CpuBytes);
         var plans = new List<MapRenderPlan>();
+        var ordered = new List<(MapRenderPlan? Fresh, string Digest)>();
+        Dictionary<MapSceneScope, string> keep;
+        lock (_gate)
+        {
+            Fence(pending);
+            keep = MapRenderPlanReuse.Select(_acceptedState, AcceptedPlans, pending.State);
+        }
         var seenScopes = new HashSet<string>(StringComparer.Ordinal);
         var source = pending.State.Source;
         var buildLimits = source.Data.Limits with { MaxPreparedBytes = Math.Min(bytes, source.Data.Limits.MaxPreparedBytes) };
         string buildName = bytes < source.Data.Limits.MaxPreparedBytes && bytes == _budgets.MaxQueuedBytes ? nameof(MapRenderBudgets.MaxQueuedBytes) : nameof(MapSceneLimits.MaxPreparedBytes);
         if (DemandDiagnostics.IsObserved) DeriveBuild(buildLimits, buildName, source.Data.Limits);
-        var admission = new MapSceneAdmission(buildLimits, preparationLimitName: buildName);
+        var charge = new MapRenderBuildCharge(lease, AssetCache, token, pending.Progress);
+        var admission = new MapSceneAdmission(buildLimits, preparationLimitName: buildName)
+        { FundResident = charge.Fund, ResidentOwners = _residentOwners };
+        admission.PeakChanged = pending.Progress.Prepared;
+        if (keep.Count > 0) admission.BorrowMembership = (inputs, slots) =>
+        {
+            lock (_gate)
+            {
+                Fence(pending);
+                foreach (var plan in AcceptedPlans)
+                    if (keep.ContainsValue(plan.Key.ScopeDigest) &&
+                        MapMembershipProductCache.Borrow(plan.PreparationOwnership!.Admission, inputs, slots) is { } product)
+                        return product;
+                return null;
+            }
+        };
+        if (ObserveBuildChargeForTests is { } observe) admission.ResidentAllocationObserved = bytes => observe(bytes, lease.Bytes);
         using var buildDemandScope = DemandDiagnostics.Enter(admission, "MapRenderResidency.Build");
         using var activation = admission.Enter();
         try
@@ -186,6 +221,16 @@ public sealed partial class MapRenderResidency : IDisposable
             foreach (var scope in pending.State.Windows)
             {
                 token.ThrowIfCancellationRequested();
+                if (keep.TryGetValue(scope, out string? keptDigest))
+                {
+                    if (seenScopes.Add(keptDigest))
+                    {
+                        ordered.Add((null, keptDigest));
+                        pending.Progress.KeepArea();
+                    }
+                    continue;
+                }
+                if (plans.Count != 0) SettleWindow(final: false);
                 using var demandScope = DemandDiagnostics.Enter(admission, "MapRenderResidency.Window");
                 using var window = admission.LimitPreparation(_budgets.MaxPlanBytes, nameof(MapRenderBudgets.MaxPlanBytes));
                 string scopeDigest = scope.Digest;
@@ -197,9 +242,9 @@ public sealed partial class MapRenderResidency : IDisposable
                     contextOwner = AcceptedPlans.FirstOrDefault(p => ReferenceEquals(p.Scene.Source, source) && p.Key.SourceGeneration == source.SourceGeneration &&
                         p.Key.ClosureHash == source.ClosureHash && p.Key.ScopeDigest == scopeDigest && p.Input.ProofDigest == pending.State.Extents.Digest)?.RetainContext();
                 }
-                long reused = contextOwner?.CpuBytes ?? 0;
                 try
                 {
+                    long reused = contextOwner?.CpuBytes ?? 0;
                     using var reusedContextView = admission.ReferenceWindow(reused);
                     using var attempt = admission.BeginPreparation();
                     var result = MapSceneAcquisition.Run(source, scope, admission);
@@ -208,8 +253,10 @@ public sealed partial class MapRenderResidency : IDisposable
                     {
                         var captured = MapRenderPlan.CaptureFoliage(source, scope);
                         var receipt = captured.PreparationOwnership ?? throw new InvalidOperationException("Captured context has no ownership receipt.");
+                        receipt.TransferResidentDependencies(charge.Split);
+                        contextOwner = new(captured, charge.Split(receipt.OwnedBytes));
+                        receipt.MarkAlreadyResident();
                         attempt.Publish(receipt);
-                        contextOwner = new(captured, charge.Split(receipt.Bytes));
                     }
                     var context = contextOwner.Context;
                     var routing = MapPlacementRouting.Create(scene, pending.State.Policy.Placements, pending.State.Policy.AnimatedAssets).Routing
@@ -220,7 +267,8 @@ public sealed partial class MapRenderResidency : IDisposable
                     lock (_gate) Fence(pending);
                     token.ThrowIfCancellationRequested();
                     var decode = new MapRenderDecodeAllowance(admission, _admission, _budgets, pending.State.DecodeLimits);
-                    var loaded = AssetCache.Acquire(pending.State.Closure, selected, materials, pending.State.Extents, decode.Budget, token, pending.SourceCharge!.Encoded, pending.State.AssetLimits);
+                    var loaded = AssetCache.Acquire(pending.State.Closure, selected, materials, pending.State.Extents, decode.Budget, token,
+                        pending.SourceCharge!.Encoded, pending.State.AssetLimits, charge);
                     if (loaded.Capacity is { } capacity) throw new MapSceneCapacityException(decode.Resolve(capacity));
                     if (loaded.Input is not { } input) throw new MapRenderAssetRefusal(loaded.Status, loaded.Detail ?? "Selected input refused.") { BackendFailure = loaded.BackendFailure };
                     try
@@ -229,18 +277,33 @@ public sealed partial class MapRenderResidency : IDisposable
                         var plan = MapRenderPlan.Prepare(source, scene, input, pending.State.Policy, pending.Epoch, admission, context, contextOwner,
                             retained => contextOwner!.Own(charge.Split(retained)), cells);
                         attempt.Publish(scene.PreparationOwnership!); attempt.Publish(plan.PreparationOwnership!);
-                        plans.Add(plan); contextOwner = null;
+                        plans.Add(plan); ordered.Add((plan, scopeDigest)); contextOwner = null;
                     }
                     catch { if (!plans.Any(p => ReferenceEquals(p.Input, input))) input.Dispose(); throw; }
                 }
                 finally { contextOwner?.Dispose(); }
             }
             token.ThrowIfCancellationRequested();
-            charge.ReduceTo(MapRenderPreparationInventory.Bytes(plans));
+            SettleWindow(final: true);
             admission.ReportRetained();
-            return plans.ToArray();
+            MapMembershipProductCache.FundRoots(admission, charge.Split);
+            return BindPlans(pending, ordered, plans, lease, charge);
         }
         catch { foreach (var plan in plans) plan.Dispose(); throw; }
+        finally
+        {
+            admission.ResidentAllocationObserved = null; admission.FundResident = null;
+            admission.PeakChanged = null; admission.BorrowMembership = null;
+        }
+
+        void SettleWindow(bool final)
+        {
+            long inventory = admission.PreparationBytesForResidency;
+            charge.Settle(final ? MapRenderPreparationInventory.Bytes(plans) : inventory, bytes);
+            if (plans.Count == 0) return;
+            ObserveBuildWorkspaceAtWindowEndForTests?.Invoke(admission.WorkspaceBytes);
+            ObserveBuildInventoryForTests?.Invoke(plans, inventory, final);
+        }
     }
     void Advance(Pending pending)
     {
@@ -266,7 +329,7 @@ public sealed partial class MapRenderResidency : IDisposable
             Fence(pending);
             if (Device is IMapRenderUploadDependencies dependencies && !dependencies.CanBeginUpload(resource)) continue;
             var demand = Device.MeasureUpload(resource);
-            using var reservation = _admission.TryReserve(demand, out var capacity);
+            using var reservation = _admission.TryReserve(demand, out var capacity, pending.Progress);
             if (reservation is null) { PendingCapacity(capacity!); break; }
             // The upload may retain CPU inputs after cancellation until its renderer destruction callback.
             var borrow = pending.Batch!.Plans.First(p => p.Resources.Any(r => r.Reference == resource.Reference)).Input.Retain();
@@ -301,7 +364,7 @@ public sealed partial class MapRenderResidency : IDisposable
         foreach (var plan in pending.Batch!.Plans)
             foreach (var resource in plan.Resources) references.Add(resource.Reference, pending.Owners[Identity.Of(resource)]);
         PrepareRecording(references.Count);
-        foreach (var plan in pending.Batch.Plans) plan.Inventory.Placements.AcceptPublishedClusters();
+        foreach (var plan in pending.Batch.Plans) plan.AcceptClusters();
         var old = _accepted;
         var oldOwners = _owners.Values.ToArray(); _owners.Clear();
         foreach (var pair in pending.Owners) _owners.Add(pair.Key, pair.Value);
@@ -309,8 +372,11 @@ public sealed partial class MapRenderResidency : IDisposable
         if (Device is MapScene3DSink sink) sink.AcceptReferences(_acceptedReferences.Keys);
         _accepted = pending.Batch; pending.Batch = null; _acceptedState = pending.State;
         _transition = new(pending.Epoch, MapSceneStatus.CompleteForScope, _transition.PendingWitness! with { CompleteForScope = true }, null);
+        LastBuildReceipt = pending.Progress.Finish(MapRenderBuildEnd.Published);
         _pending = null;
         foreach (var upload in pending.Uploads.Values) upload.Dispose();
+        pending.Uploads.Clear(); pending.Resources.Clear();
+        foreach (var plan in _accepted.Plans) plan.ReleaseBindingRows();
         foreach (var owner in oldOwners) if (!_owners.ContainsKey(owner.Identity)) _retired.Enqueue(owner);
         old?.Dispose();
     }
@@ -338,7 +404,7 @@ public sealed partial class MapRenderResidency : IDisposable
             _recording.Reset(sink, _acceptedReferences);
             var plans = _accepted?.Plans;
             if (plans is null) return;
-            foreach (var plan in plans) plan.RegisterResident(_recording);
+            foreach (var plan in plans) _recording.Register(plan);
             foreach (var plan in plans) plan.Record(frame, _recording);
         }
     }
@@ -347,12 +413,15 @@ public sealed partial class MapRenderResidency : IDisposable
         if (_disposed || !ReferenceEquals(pending, _pending) || pending.Epoch != _transition.Epoch)
             throw new OperationCanceledException("Scene generation was superseded.");
     }
-    void CancelPending()
+    void CancelPending(MapRenderBuildEnd end = MapRenderBuildEnd.Superseded)
     {
         if (_pending is not { } pending) return;
         pending.Job?.Cancellation.Cancel(); _cancelled.Add(pending); _pending = null;
+        LastBuildReceipt = pending.Progress.Finish(end);
         foreach (var upload in pending.Uploads.Values) upload.Dispose(); pending.Uploads.Clear();
         foreach (var owner in pending.Created) _retired.Enqueue(owner); pending.Created.Clear();
+        pending.Resources.Clear();
+        if (pending.Batch is not null && Device is MapScene3DSink sink) sink.AcceptReferences(_acceptedReferences.Keys);
     }
     void DrainCancelled()
     {
@@ -362,9 +431,11 @@ public sealed partial class MapRenderResidency : IDisposable
             if (pending.Job is { } job)
             {
                 if (!job.Completion.IsCompleted) continue;
+                if (LastBuildReceipt is { } last && last.Epoch == pending.Epoch)
+                    LastBuildReceipt = pending.Progress.Finish(last.End);
                 if (job.Completion.IsCompletedSuccessfully) foreach (var plan in job.Completion.Result) plan.Dispose();
-                else _ = job.Completion.Exception;
-                _queue.Remove(job); job.Charge.Dispose();
+                else { _ = job.Completion.Exception; job.Charge.Dispose(); }
+                _queue.Remove(job);
             }
             pending.Batch?.Dispose(); pending.SourceCharge?.Dispose(); _cancelled.RemoveAt(i);
         }
@@ -428,7 +499,7 @@ public sealed partial class MapRenderResidency : IDisposable
             _accepted?.Dispose(); _accepted = null;
             _recording.Clear(); _recordingCharge?.Dispose(); _recordingCharge = null; _recordingCapacity = 0;
             if (_cancelled.Count == 0) AssetCache.Dispose(); else AssetCache.TryTrim();
-            foreach (var lease in _metadataCharges.Values.Concat(_proofCharges.Values).Concat(_encodedCharges.Values)) lease.Dispose();
+            foreach (var lease in _metadataCharges.Values.Concat(_proofCharges.Values)) lease.Dispose();
             _metadataCharges.Clear(); _proofCharges.Clear(); _encodedCharges.Clear();
         }
     }
@@ -439,7 +510,7 @@ public sealed partial class MapRenderResidency : IDisposable
         {
             metadata = Retain(_metadataCharges, state.Source.Data, state.Source.Data.CaptureWork.RetainedBytes);
             proof = Retain(_proofCharges, state.Extents, state.Extents.MetadataBytes);
-            encoded = Retain(_encodedCharges, state.Closure, state.Closure.CapturedResources.Sum(r => (long)r.ByteLength));
+            encoded = RetainEncoded(state.Closure);
             return new(metadata, proof, encoded);
         }
         catch { metadata?.Dispose(); proof?.Dispose(); encoded?.Dispose(); TrimRetention(); throw; }
@@ -447,15 +518,30 @@ public sealed partial class MapRenderResidency : IDisposable
         {
             if (!entries.TryGetValue(key, out var lease))
             {
-                lease = _admission.ReserveCpu(bytes);
+                lease = ReserveSourceCpu(bytes);
                 entries.Add(key, lease);
             }
             return lease.Retain();
         }
     }
+    MapRenderAdmission.CpuLease RetainEncoded(MapAssetClosure closure)
+    {
+        // The index must not keep encoded credit alive after the last source or cache reader releases it.
+        if (_encodedCharges.TryGetValue(closure, out var previous) && previous.TryRetainLive() is { } retained)
+            return retained;
+        var lease = ReserveSourceCpu(closure.CapturedResources.Sum(r => (long)r.ByteLength));
+        _encodedCharges.AddOrUpdate(closure, lease);
+        return lease;
+    }
+    MapRenderAdmission.CpuLease ReserveSourceCpu(long bytes)
+    {
+        if (_admission.TryReserveCpu(bytes, out _, reportRefusal: false) is { } lease) return lease;
+        AssetCache.TryTrim();
+        return _admission.ReserveCpu(bytes);
+    }
     void TrimRetention()
     {
-        Trim(_metadataCharges); Trim(_proofCharges); Trim(_encodedCharges);
+        Trim(_metadataCharges); Trim(_proofCharges);
         static void Trim<T>(Dictionary<T, MapRenderAdmission.CpuLease> entries) where T : notnull
         {
             foreach (var pair in entries)
@@ -474,15 +560,16 @@ public sealed partial class MapRenderResidency : IDisposable
             resource.Payload is MapRigidResource && resource.Reference.Key.Kind == MapRenderKind.Foliage ? default : resource.Bounds);
     }
     sealed record Owner(Identity Identity, MapRenderHandle Handle);
-    sealed class Batch(MapRenderPlan[] plans, IDisposable preparation, IDisposable source) : IDisposable
+    sealed class Batch(MapRenderPlan[] plans, IDisposable source) : IDisposable
     {
         internal MapRenderPlan[] Plans => plans;
-        public void Dispose() { foreach (var plan in plans) plan.Dispose(); preparation.Dispose(); source.Dispose(); }
+        public void Dispose() { foreach (var plan in plans) plan.Dispose(); source.Dispose(); }
     }
-    sealed class Pending(MapRenderSourceState state, long epoch)
+    sealed class Pending(MapRenderSourceState state, long epoch, int areas)
     {
         internal MapRenderSourceState State => state;
         internal long Epoch => epoch;
+        internal MapRenderBuildProgress Progress { get; } = new(epoch, areas);
         internal MapRenderBuildQueue.Job? Job;
         internal SourceRetention? SourceCharge;
         internal Batch? Batch;
@@ -516,14 +603,29 @@ public sealed partial class MapRenderResidency : IDisposable
         HashSet<MapResourceReference> _drawn = new();
         Dictionary<MapResourceReference, MapResourceReference> _aliases = new();
         public void Register(MapPreparedResource resource)
+            => Register(resource, resource.Reference, null);
+        internal void Register(MapRenderPlan plan)
         {
-            if (_aliases.ContainsKey(resource.Reference)) return;
-            if (!_owners.TryGetValue(resource.Reference, out var owner)) throw new InvalidOperationException("Only accepted resources can be recorded.");
+            var resources = plan.PayloadResources;
+            for (int i = 0; i < resources.Count; i++)
+            {
+                var resource = resources[i];
+                Register(resource, plan.BoundReference(resource.Reference), plan);
+            }
+        }
+        void Register(MapPreparedResource resource, MapResourceReference bound, MapRenderPlan? plan)
+        {
+            if (_aliases.ContainsKey(bound)) return;
+            if (!_owners.TryGetValue(bound, out var owner)) throw new InvalidOperationException("Only accepted resources can be recorded.");
             if (!_canonical.TryGetValue(owner.Identity, out var reference))
-            { reference = resource.Reference; _canonical.Add(owner.Identity, reference); }
-            if (_sink is MapScene3DSink native) native.RegisterReference(resource.Reference);
-            else _sink.Register(resource.Payload is MapFoliageResource foliage ? resource with { Payload = foliage.Detached() } : resource);
-            _aliases.Add(resource.Reference, reference);
+            { reference = bound; _canonical.Add(owner.Identity, reference); }
+            if (_sink is MapScene3DSink native) native.RegisterReference(bound);
+            else
+            {
+                resource = plan?.BindResource(resource) ?? resource;
+                _sink.Register(resource.Payload is MapFoliageResource foliage ? resource with { Payload = foliage.Detached() } : resource);
+            }
+            _aliases.Add(bound, reference);
         }
         public void Write(in MapDrawRecord draw)
         {

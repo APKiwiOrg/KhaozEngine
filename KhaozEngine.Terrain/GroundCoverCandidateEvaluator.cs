@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native;
 
 namespace KhaozEngine.Terrain;
 
@@ -88,8 +89,26 @@ public sealed class GroundCoverCandidateEvaluator
             normal.X, normal.Y, normal.Z, 0f,
             forward.X, forward.Y, forward.Z, 0f,
             0f, 0f, 0f, 1f);
-        return Matrix4x4.CreateScale(scale) * Matrix4x4.CreateRotationY(yaw) * alignment *
-               Matrix4x4.CreateTranslation(position);
+        // Matrix4x4.CreateRotationY with portable sine and cosine, so every system draws the same plant.
+        float sin = PortableMath.Sin(yaw), cos = PortableMath.Cos(yaw);
+        var turn = new Matrix4x4(
+            cos, 0f, -sin, 0f,
+            0f, 1f, 0f, 0f,
+            sin, 0f, cos, 0f,
+            0f, 0f, 0f, 1f);
+        return FusedProduct(FusedProduct(FusedProduct(Matrix4x4.CreateScale(scale), turn), alignment), Matrix4x4.CreateTranslation(position));
+    }
+
+    // Operator * fuses these sums only where the processor can, cover_transform.cpp does it everywhere.
+    static Matrix4x4 FusedProduct(in Matrix4x4 left, in Matrix4x4 right) => Matrix4x4.Create(
+        FusedRow(left.X, right), FusedRow(left.Y, right), FusedRow(left.Z, right), FusedRow(left.W, right));
+
+    static Vector4 FusedRow(Vector4 row, in Matrix4x4 right)
+    {
+        Vector4 sum = right.X * row.X;
+        sum = Vector4.FusedMultiplyAdd(right.Y, new Vector4(row.Y), sum);
+        sum = Vector4.FusedMultiplyAdd(right.Z, new Vector4(row.Z), sum);
+        return Vector4.FusedMultiplyAdd(right.W, new Vector4(row.W), sum);
     }
 
     internal static void CountChannels(uint mask)

@@ -153,7 +153,7 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             capture("F9", 1920, 1080, "ExclusiveFullscreen")
             capture("F9", 1024, 640)
         return dict(menuSeen=not hosted, roomEntered=True, worldFrames=len(rows), captures=rows, errors=[],
-                    cleanClose=True, ownerVerdict="pending" if hosted else "pass")
+                    cleanClose=True, ownerVerdict="pending" if hosted else "pass", renderers=["Managed"])
 
     def test_hosted_requires_a_rendered_world_capture_and_clean_close(self):
         report = self.activity(True)
@@ -197,10 +197,11 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             startup=self.startup, windowsVulkan=self.images, playerPath=r"C:\player\KhaozEngine.Showcase.exe")
         path = self.root / "showcase.json"
 
-        def check(changed, requested=None, rid="win-x64"):
+        def check(changed, requested=None, rid="win-x64", renderer=None):
             path.write_text(json.dumps(changed))
             with patch.object(checker, "host_rid", return_value=rid):
-                check_receipt(path, player, player_hash, requested=requested, hosted=True, images=self.images, launch="abc")
+                check_receipt(path, player, player_hash, requested=requested, hosted=True, images=self.images, launch="abc",
+                              renderer=renderer)
 
         return report, check
 
@@ -284,6 +285,24 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             with self.subTest(requested=requested, variables=variables):
                 self.assertEqual("PLAYER_ENVIRONMENT", refusal(requested, **variables))
 
+    def test_a_receipt_names_the_renderer_that_drew_and_a_native_run_needs_the_native_one(self):
+        report, check = self.distributed()
+        native = report | dict(environment=dict(KE_RENDERER="native"), renderers=["Native"])
+        check(report)
+        check(native, renderer="native")
+        for reason, changed, renderer in (
+            ("RENDERER", {key: value for key, value in report.items() if key != "renderers"}, None),
+            ("RENDERER", report | dict(renderers=[]), None),
+            ("RENDERER", report | dict(renderers=["Managed", "Native"]), None),
+            ("RENDERER", native | dict(renderers=["Managed"]), "native"),
+            ("PLAYER_ENVIRONMENT", native, None),
+            ("PLAYER_ENVIRONMENT", native | dict(environment={}), "native"),
+        ):
+            with self.subTest(reason=reason, renderers=changed.get("renderers"), requested=renderer):
+                with self.assertRaises(CellRefusal) as error:
+                    check(changed, renderer=renderer)
+                self.assertEqual(reason, error.exception.reason)
+
     def test_receipt_names_the_expected_window_host_on_that_hosts_route(self):
         report, check = self.distributed()
         for host, other in (("silk", "sdl"), ("sdl", "silk")):
@@ -304,12 +323,13 @@ class ShowcaseEvidenceTests(unittest.TestCase):
     def test_hosted_run_needs_a_checked_receipt_from_every_window_host(self):
         self.assertEqual(["silk", "sdl"], list(WINDOW_HOSTS))
         plain = ("showcase.json", "hosted.json", "window.log")
+        native = ("showcase-native.json", "hosted-native.json", "window-native.log")
         for stock, files in (("silk", {"silk": plain, "sdl": ("showcase-sdl.json", "hosted-sdl.json", "window-sdl.log")}),
                              ("sdl", {"silk": ("showcase-silk.json", "hosted-silk.json", "window-silk.log"), "sdl": plain})):
             with patch.object(packed_gpu_window, "STOCK_HOST", stock):
-                self.check_hosted_run(files)
+                self.check_hosted_run(files | {f"{stock}-native": native})
 
-    def test_the_player_starts_once_without_variables_and_once_on_the_other_window_host(self):
+    def test_the_player_starts_on_both_window_hosts_and_once_more_on_the_native_renderer(self):
         evidence, publish, feed = (self.root / name for name in ("evidence", "player", "feed"))
         for directory in (evidence, self.root / "player-cwd", feed):
             directory.mkdir()
@@ -333,22 +353,23 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                 write(Path(command[0]).parent / "checks" / env["KE_PACKED_WINDOW_LAUNCH"] / "showcase.json", {})
                 return SimpleNamespace(returncode=0)
 
-            def accept(*_, requested, **__):
-                checks.append(requested)
-                return {"captures": [{"image": {"sha256": "e" * 64}}]}
+            def accept(*_, requested, renderer, **__):
+                checks.append((requested, renderer))
+                return {"captures": [{"image": {"sha256": "e" * 64}}], "renderers": ["Managed"]}
 
-            for name in ("silk", "sdl"):
+            for name in ("silk", "sdl", f"{stock_host}-native"):
                 shutil.rmtree(self.root / f"run-{name}", ignore_errors=True)
             with (self.subTest(stock=stock_host), patch.object(packed_gpu_window, "STOCK_HOST", stock_host),
                   patch.dict(os.environ, parent), patch.object(RUNNER.subprocess, "run", start),
                   patch.object(RUNNER, "check_receipt", accept), redirect_stdout(StringIO())):
-                for host in WINDOW_HOSTS:
-                    RUNNER.run_host(self.root, feed, manifest_hash, host)
-                variables = {run: (env.get("KE_GRAPHICS_BACKEND"), env.get("KE_WINDOW_PROVIDER"))
+                for host, renderer in RUNNER.launches():
+                    RUNNER.run_host(self.root, feed, manifest_hash, host, renderer)
+                variables = {run: (env.get("KE_GRAPHICS_BACKEND"), env.get("KE_WINDOW_PROVIDER"), env.get("KE_RENDERER"))
                              for run, (_, env) in launches.items()}
-                self.assertEqual({f"run-{stock_host}": (None, None), f"run-{other}": (None, variable)}, variables)
-                self.assertEqual({None, other}, set(checks))
-                self.assertEqual({f"run-{stock_host}": "stock", f"run-{other}": other},
+                self.assertEqual({f"run-{stock_host}": (None, None, None), f"run-{other}": (None, variable, None),
+                                  f"run-{stock_host}-native": (None, None, "native")}, variables)
+                self.assertEqual({(None, None), (other, None), (None, "native")}, set(checks))
+                self.assertEqual({f"run-{stock_host}": "stock", f"run-{other}": other, f"run-{stock_host}-native": "stock"},
                                  {run: command[command.index("--window-host") + 1] for run, (command, _) in launches.items()})
 
     def test_the_build_prints_the_stock_session_with_the_players_own_hashes(self):
@@ -391,12 +412,13 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             shutil.rmtree(evidence, ignore_errors=True)
             evidence.mkdir()
 
-            def player(work, feed, manifest_hash, host):
-                receipt, witness, log = (evidence / name for name in files[host])
+            def player(work, feed, manifest_hash, host, renderer=None):
+                name = RUNNER.run_name(host, renderer)
+                receipt, witness, log = (evidence / entry for entry in files[name])
                 log.touch()
                 receipt.write_text(json.dumps(dict(windowHost=host)))
                 witness.write_text(json.dumps(dict(receiptSha256=sha256(receipt))))
-                changes.get(host, lambda *_: None)(receipt, witness)
+                changes.get(name, lambda *_: None)(receipt, witness)
 
             with patch.object(RUNNER, "run_host", player):
                 RUNNER.hosted(self.root, None, None)

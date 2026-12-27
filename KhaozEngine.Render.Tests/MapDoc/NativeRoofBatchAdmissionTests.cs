@@ -72,11 +72,9 @@ public sealed class NativeRoofBatchAdmissionTests
             snapshot = recorder.Snapshot();
         }
         Assert.Equal(15, snapshot.Resources.Count);
-        long payloads = snapshot.Resources.Sum(r =>
-        {
-            var payload = Assert.IsType<MapRigidResource>(r.Payload);
-            return Mesh(payload.BorrowMesh, payload.BorrowMaps);
-        });
+        long payloads = snapshot.Resources.Select(r => Assert.IsType<MapRigidResource>(r.Payload))
+            .Distinct(ReferenceEqualityComparer.Instance).Cast<MapRigidResource>()
+            .Sum(payload => Mesh(payload.BorrowMesh, payload.BorrowMaps));
         // Two native rows, one tier dictionary, three tier references/objects, six handles,
         // two thresholds, one source dictionary/copy and the request's instance references.
         long request = 2 * 128L + 64 + 3L * IntPtr.Size + 3 * 24L + 6L * Unsafe.SizeOf<MeshHandle>() +

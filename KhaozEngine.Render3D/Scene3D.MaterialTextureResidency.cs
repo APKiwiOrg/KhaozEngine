@@ -88,8 +88,8 @@ public sealed partial class Scene3D
 
         TextureHandle handle = LoadTexture(image.Rgba, image.Width, image.Height);
         image.Source?.ReleaseAfterUpload();
-        IGpuTexture texture = _textures[handle.ListIndex]!;
-        var entry = new ResidentTexture(handle, identity, ChainBytes(texture.Width, texture.Height, texture.MipLevels))
+        uint mips = TextureMipPolicy.Full.LevelsFor(image.Width, image.Height);
+        var entry = new ResidentTexture(handle, identity, ChainBytes((uint)image.Width, (uint)image.Height, mips))
         {
             References = 1,
         };
@@ -159,12 +159,17 @@ public sealed partial class Scene3D
     internal bool ReleaseMaterialTexture(TextureHandle handle)
     {
         if (!handle.IsValid || !_residentByList.TryGetValue(handle.ListIndex, out ResidentTexture? entry)) return false;
-        if (--entry.References > 0) return true;
+        RequireUploadOwnerThread();
+        if (entry.References > 1)
+        {
+            entry.References--;
+            return true;
+        }
+        RetireTexture(handle, entry.Lease);
         _residentByList.Remove(handle.ListIndex);
         if (entry.Identity is not null) _residentByIdentity.Remove(entry.Identity);
         _residentMaterialBytes -= entry.Bytes;
         entry.Fill = null;
-        RetireTexture(handle, entry.Lease);
         return true;
     }
 

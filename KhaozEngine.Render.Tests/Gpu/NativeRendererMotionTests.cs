@@ -153,13 +153,14 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                         {
                             scene.DebugView = SceneDebugView.None;
                             Draw(7, -1);
-                            if (middle == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
                         }
                         if (prepare)
                         {
+                            if (middle == "refused" && scene.LastFrameRenderer == RendererKind.Native)
+                                RefusedNativeView.Request(scene);
                             scene.PrepareFrame(width, height);
                             if (middle == "refused" && scene.LastFrameRenderer == RendererKind.Native)
-                                Refuse(device, scene, width, height, NativeRendererFeature.DisplayBillboards);
+                                RefusedNativeView.Refuse(device, scene, RendererKind.Native, width, height);
                         }
                         if (middle == "late")
                         {
@@ -247,10 +248,10 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                     Draw(1);
                     if (dropped == "hdr-off") scene.Post.Hdr.Enabled = false;
                     else scene.Post.ColorGrade.Look = other;
-                    if (dropped == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                    if (dropped == "refused" && scene.LastFrameRenderer == RendererKind.Native) RefusedNativeView.Request(scene);
                     scene.PrepareFrame(width, height);
                     if (dropped == "refused" && scene.LastFrameRenderer == RendererKind.Native)
-                        Refuse(device, scene, width, height, NativeRendererFeature.DisplayBillboards);
+                        RefusedNativeView.Refuse(device, scene, RendererKind.Native, width, height);
                     scene.Post.Hdr.Enabled = true;
                     scene.Post.ColorGrade.Look = dropped == "replaced" ? next : recorded;
                     scene.Begin();
@@ -375,7 +376,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                     }
                     else
                     {
-                        if (outcome == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                        if (outcome == "refused" && scene.LastFrameRenderer == RendererKind.Native) RefusedNativeView.Request(scene);
                         if (outcome == "throwing")
                         {
                             if (scene.LastFrameRenderer == RendererKind.Native)
@@ -390,7 +391,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                         {
                             scene.PrepareFrame(wide, height);
                             if (outcome == "refused" && scene.LastFrameRenderer == RendererKind.Native)
-                                Refuse(device, scene, wide, height, NativeRendererFeature.DisplayBillboards);
+                                RefusedNativeView.Refuse(device, scene, RendererKind.Native, wide, height);
                         }
                         Assert.Equal(1f, scene.Camera.AspectRatio);
                         Assert.Equal(viewBefore, scene.CurrentFrameView);
@@ -458,7 +459,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                 if (frame == 1)
                 {
                     scene.CameraOverride = alternate;
-                    if (outcome == "refused") scene.DrawBillboard(origin, 1f, Color.White);
+                    if (outcome == "refused" && scene.LastFrameRenderer == RendererKind.Native) RefusedNativeView.Request(scene);
                     if (outcome == "throwing")
                     {
                         if (scene.LastFrameRenderer == RendererKind.Native)
@@ -473,7 +474,7 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                     {
                         scene.PrepareFrame(width, height / 2);
                         if (outcome == "refused" && scene.LastFrameRenderer == RendererKind.Native)
-                            Refuse(device, scene, width, height / 2, NativeRendererFeature.DisplayBillboards);
+                            RefusedNativeView.Refuse(device, scene, RendererKind.Native, width, height / 2);
                     }
                     Assert.Equal(Vector3.Zero, alternate.RenderOrigin);
                     if (outcome == "recorded")

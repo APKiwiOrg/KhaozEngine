@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 
 namespace KhaozEngine.MapDoc.Render3D;
@@ -14,9 +15,14 @@ public sealed class MapRenderLifetime
     public long QueuedBytes => Interlocked.Read(ref _queued);
     public long UploadBytes => Interlocked.Read(ref _upload);
     public long WorkerCount => Interlocked.Read(ref _workers);
+    internal Action<long>? ObserveCpuForTests { get; set; }
     internal void Allocated() { Interlocked.Increment(ref _created); Interlocked.Increment(ref _live); }
     internal void Released() { Interlocked.Increment(ref _disposed); Interlocked.Decrement(ref _live); }
-    internal void Cpu(long delta) => Interlocked.Add(ref _cpu, delta);
+    internal void Cpu(long delta)
+    {
+        long bytes = Interlocked.Add(ref _cpu, delta);
+        ObserveCpuForTests?.Invoke(bytes);
+    }
     internal void Gpu(long delta) => Interlocked.Add(ref _gpu, delta);
     internal void Queued(long delta) => Interlocked.Add(ref _queued, delta);
     internal void Uploaded(long delta) => Interlocked.Add(ref _upload, delta);

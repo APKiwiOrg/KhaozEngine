@@ -97,7 +97,7 @@ public sealed class FoliageAndGroundMotionGpuTests
         {
             s.Post.Quality.AntiAliasing = AntiAliasing.Off;
             s.Camera.OrthoSize = 12f;
-        });
+        }, renderer: RendererKind.Managed);
         var layers = GroundLayerImages.FlatSplatLayers(4);
         for (int p = 0; p < layers[0].NormalRgba.Length; p += 4)
             layers[0].NormalRgba[p] = 205;

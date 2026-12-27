@@ -1,0 +1,377 @@
+{
+  "$schema": "mapdoc.manifest.schema.json",
+  "formatVersion": 9,
+  "id": "rooms",
+  "schemeVersion": 1,
+  "bounds": {
+    "minX": -32128,
+    "minZ": -32128,
+    "maxX": 32128,
+    "maxZ": 32128
+  },
+  "tileSize": 16,
+  "sculptCellSize": 0.5,
+  "terrain": {
+    "seed": 1,
+    "waterLevel": 0,
+    "biomeBlend": 24,
+    "gentleFrequency": 0.02,
+    "gentleAmplitude": 1.5,
+    "detailFrequency": 0.03,
+    "detailOctaves": 4,
+    "biomes": [],
+    "features": []
+  },
+  "scatterLayers": [],
+  "companionLayers": [],
+  "exclusions": [],
+  "scatterOverrides": [],
+  "regions": [],
+  "prefabs": {
+    "payloadVersion": 1,
+    "expansionVersion": 1,
+    "instances": [
+      {
+        "id": "east",
+        "resourceId": "house",
+        "resourceSha256": "080b616f4374aa6157c3a7b6feb4954c322f7b0ac40f14c7634653a66eb5c089",
+        "transform": {
+          "position": {
+            "x": 2.5,
+            "y": 0,
+            "z": 1
+          },
+          "yawRadians": -0.25,
+          "scale": 1
+        },
+        "parentSpace": {
+          "id": "outside",
+          "anchor": {
+            "surfaceId": "floor",
+            "slotX": "0",
+            "slotZ": "0"
+          }
+        },
+        "bindings": {
+          "entries": [
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "roof"
+              },
+              "worldId": "east/roof",
+              "numericId": "2",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Record",
+                "key": "lower"
+              },
+              "worldId": "east/lower",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Record",
+                "key": "lower-domain"
+              },
+              "worldId": "east/lower-domain",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Record",
+                "key": "upper"
+              },
+              "worldId": "east/upper",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Record",
+                "key": "upper-domain"
+              },
+              "worldId": "east/upper-domain",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "RoofGroup",
+                "key": "living"
+              },
+              "worldId": "east/living",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "RoofLink",
+                "key": "main-roof"
+              },
+              "worldId": "east/main-roof",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Storey",
+                "key": "lower-storey"
+              },
+              "worldId": "east/lower-storey",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Storey",
+                "key": "upper-storey"
+              },
+              "worldId": "east/upper-storey",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Surface",
+                "key": "deck"
+              },
+              "worldId": "east/deck",
+              "numericId": null,
+              "removed": false
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "type": "Placement",
+            "child": {
+              "kind": "Placement",
+              "key": "roof"
+            },
+            "tags": [
+              "second-copy"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "west",
+        "resourceId": "house",
+        "resourceSha256": "080b616f4374aa6157c3a7b6feb4954c322f7b0ac40f14c7634653a66eb5c089",
+        "transform": {
+          "position": {
+            "x": -0.5,
+            "y": 0,
+            "z": 0
+          },
+          "yawRadians": 0.375,
+          "scale": 1
+        },
+        "parentSpace": {
+          "id": "outside",
+          "anchor": {
+            "surfaceId": "floor",
+            "slotX": "0",
+            "slotZ": "0"
+          }
+        },
+        "bindings": {
+          "entries": [
+            {
+              "child": {
+                "kind": "Placement",
+                "key": "roof"
+              },
+              "worldId": "west/roof",
+              "numericId": "1",
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Record",
+                "key": "lower"
+              },
+              "worldId": "west/lower",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Record",
+                "key": "lower-domain"
+              },
+              "worldId": "west/lower-domain",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Record",
+                "key": "upper"
+              },
+              "worldId": "west/upper",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Record",
+                "key": "upper-domain"
+              },
+              "worldId": "west/upper-domain",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "RoofGroup",
+                "key": "living"
+              },
+              "worldId": "west/living",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "RoofLink",
+                "key": "main-roof"
+              },
+              "worldId": "west/main-roof",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Storey",
+                "key": "lower-storey"
+              },
+              "worldId": "west/lower-storey",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Storey",
+                "key": "upper-storey"
+              },
+              "worldId": "west/upper-storey",
+              "numericId": null,
+              "removed": false
+            },
+            {
+              "child": {
+                "kind": "Surface",
+                "key": "deck"
+              },
+              "worldId": "west/deck",
+              "numericId": null,
+              "removed": false
+            }
+          ]
+        },
+        "overrides": []
+      }
+    ],
+    "transfers": []
+  },
+  "supportRecipe": "AuthoredBindingsV2",
+  "surfaces": [
+    {
+      "id": "floor",
+      "frame": {
+        "cellUnitMetres": {
+          "numerator": 1,
+          "denominator": 1
+        },
+        "heightUnitMetres": {
+          "numerator": 1,
+          "denominator": 100
+        },
+        "rowDirection": "NegativeZ",
+        "datum": "WorldY0"
+      },
+      "role": "SupportFloor",
+      "presencePolicy": "Native",
+      "semanticSha256": "11ec5fe40dc2ebb2062b0f6fd87271cd0d6ecdcf16173c6db350e6f9c6c9c71e"
+    }
+  ],
+  "playableBounds": {
+    "minX": -32128,
+    "minZ": -32128,
+    "maxX": 32128,
+    "maxZ": 32128
+  },
+  "nativeAssets": [
+    {
+      "id": "root-a",
+      "path": "assets/root-a",
+      "sha256": "0f68a3035a464cb8b1d0026201efb141205ab31f58099adca92d70e2c1e6d35b",
+      "payloadVersion": 1
+    },
+    {
+      "id": "root-b",
+      "path": "assets/root-b",
+      "sha256": "560aa5f234e4c7c6dc07f42c63f1c04c6c5b9add811a1d9411c1bcd334586e34",
+      "payloadVersion": 1
+    },
+    {
+      "id": "root-scene",
+      "path": "assets/root-scene",
+      "sha256": "c30e27d660fda7c10d38272cb11b97ab801a5eec43e57a3e429a3bd2d057e283",
+      "payloadVersion": 1
+    }
+  ],
+  "numericIdHighWaterMark": "2",
+  "resolverIdentity": {
+    "payloadVersion": 1,
+    "resolverVersion": 2
+  },
+  "surfaceStorage": [
+    {
+      "surfaceId": "floor",
+      "covers": {
+        "minX": -256,
+        "minZ": -256,
+        "maxXExclusive": 0,
+        "maxZExclusive": 0
+      },
+      "sha256": "c1db8b69d707e9674ae9530fe3bdcfc68b7c55260ee45051a84b1a0c26206e36"
+    },
+    {
+      "surfaceId": "floor",
+      "covers": {
+        "minX": 0,
+        "minZ": -256,
+        "maxXExclusive": 256,
+        "maxZExclusive": 0
+      },
+      "sha256": "5d2491501b17454593c2b5ecf36c8ba5a66329074ff083f7eaa6a4dcaded925e"
+    },
+    {
+      "surfaceId": "floor",
+      "covers": {
+        "minX": -256,
+        "minZ": 0,
+        "maxXExclusive": 0,
+        "maxZExclusive": 256
+      },
+      "sha256": "fcc2958c32e7a674103b9f48b7e2a3bed8f1442f2cc3eacf420a6424b47322cb"
+    },
+    {
+      "surfaceId": "floor",
+      "covers": {
+        "minX": 0,
+        "minZ": 0,
+        "maxXExclusive": 256,
+        "maxZExclusive": 256
+      },
+      "sha256": "f4ed5496dc94f38922d4a3ce9c7dfc16874c38e6bec7374d823562f7b984950d"
+    }
+  ],
+  "tiles": []
+}

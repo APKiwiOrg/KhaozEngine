@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Root, [switch]$CompareManaged)
+param([Parameter(Mandatory)][string]$Root, [switch]$CompareManaged, [switch]$CompareScene)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -21,6 +21,8 @@ try {
     $layers = $hive.CreateSubKey('SOFTWARE\Khronos\Vulkan\ExplicitLayers')
     foreach ($profile in @('lavapipe', 'swiftshader')) {
         $extra = @()
+        # SwiftShader draws the same scene, but needs over two seconds for a frame.
+        $drawScene = $CompareScene -and $profile -ne 'swiftshader'
         if ($profile -eq 'swiftshader') {
             $manifest = (Resolve-Path -LiteralPath $env:KE_WSI_SWIFTSHADER_ICD).Path
             $extra = @('swiftshader')
@@ -56,9 +58,18 @@ try {
                         Test-DriverManifest (Get-Content -LiteralPath $_.FullName -Raw) $manifest })
                     $receipt.Loader = $receipt.Loader -and $appLogs.Count -eq 4 -and $observed.Count -eq 4
                 }
+                if ($drawScene) {
+                    python -B "$PSScriptRoot/run-managed.py" Win32 "win32-$profile" $Root --scene |
+                        Tee-Object -FilePath (Join-Path $Root "profile-scene-win32-$profile-comparison.txt")
+                    $receipt.Scene = $LASTEXITCODE
+                    $sceneLogs = @(Get-ChildItem -LiteralPath $Root -Filter "profile-scene-win32-$profile-*-app.txt")
+                    $observed = @($sceneLogs | Where-Object {
+                        Test-DriverManifest (Get-Content -LiteralPath $_.FullName -Raw) $manifest })
+                    $receipt.Loader = $receipt.Loader -and $sceneLogs.Count -eq 4 -and $observed.Count -eq 4
+                }
             }
         }
-        "loader-proven=$($receipt.Loader) raw-exit=$($receipt.Raw) candidate-exit=$($receipt.Candidate) comparison-exit=$($receipt.Comparison)" |
+        "loader-proven=$($receipt.Loader) raw-exit=$($receipt.Raw) candidate-exit=$($receipt.Candidate) comparison-exit=$($receipt.Comparison) scene-exit=$($receipt.Scene)" |
             Tee-Object -FilePath $path -Append
         if ($receipt.Candidate -eq 3) {
             'profile=candidate-frame-failed' | Tee-Object -FilePath $path -Append
@@ -67,6 +78,8 @@ try {
         } elseif ($receipt.Raw -eq 0 -and $receipt.Candidate -eq 0) {
             $qualification = if ($CompareManaged -and $receipt.Comparison -ne 0) {
                 'profile=appwindow-comparison-failed'
+            } elseif ($drawScene -and $receipt.Scene -ne 0) {
+                'profile=scene-comparison-failed'
             } else {
                 'profile=qualified'
             }
@@ -78,7 +91,8 @@ try {
             throw "A $profile window probe failed to run"
         }
         if (-not ($receipt.Loader -and $receipt.Raw -eq 0 -and $receipt.Candidate -eq 0) -or
-            ($CompareManaged -and $receipt.Comparison -ne 0)) { $failed += $profile }
+            ($CompareManaged -and $receipt.Comparison -ne 0) -or
+            ($drawScene -and $receipt.Scene -ne 0)) { $failed += $profile }
     }
 } finally {
     if ($layers) { $layers.Dispose() }

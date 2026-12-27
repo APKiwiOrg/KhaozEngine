@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.Imaging;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 
@@ -70,7 +71,7 @@ public sealed class TemporalMotionClarityScene : IDisposable
         bool temporal = arm is not ("R" or "X");
         if (_fixture is null)
         {
-            _fixture = new TemporalFixture(W * factor, H * factor);
+            _fixture = new TemporalFixture(W * factor, H * factor, renderer: RendererKind.Managed);
             TemporalTestResolve.Install(_fixture, TemporalDetailFixturePrograms.ForGate(_gate));
         }
         TemporalFixture fx = _fixture;

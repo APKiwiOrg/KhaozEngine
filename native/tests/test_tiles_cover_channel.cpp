@@ -205,7 +205,7 @@ vec3 read_vector(row_reader& input) {
     return {x, y, z};
 }
 
-/// A sine reaches six elements. They are at most one step of the scale from the held ones, and the others are equal.
+/// The held matrices are the managed ones, so every element is equal.
 void replay_transforms(const tile_command& step, row_reader& input, manifest_frame& rows) {
     constexpr std::array<std::array<std::string_view, 4>, 4> names{{{"m11", "m12", "m13", "m14"},
                                                                     {"m21", "m22", "m23", "m24"},
@@ -224,19 +224,10 @@ void replay_transforms(const tile_command& step, row_reader& input, manifest_fra
             for (auto& element : line)
                 element = single(input);
         const auto matrix = cover_transform(step.scope, row);
-        // Only the last two yaws have another sine in the library of the platform, so the products round alike.
-        CHECK((matrix == managed || answer + 2 >= count));
-        const float bound = std::nextafter(row.scale, std::numeric_limits<float>::infinity()) - row.scale;
+        CHECK(matrix == managed);
         answer_rows(rows, answer).add(table, [&](const auto& visit) {
-            for (std::uint32_t at = 0; at < 16; ++at) {
-                const std::size_t line = at / 4, column = at % 4;
-                const float element = matrix.rows.at(line).at(column);
-                const float difference = std::abs(element - managed.rows.at(line).at(column));
-                if (column != 3 && line % 2 == 0)
-                    visit(60 + at, field_type::u8, names.at(line).at(column), flag(difference <= bound));
-                else
-                    visit(60 + at, field_type::f32, names.at(line).at(column), element);
-            }
+            for (std::uint32_t at = 0; at < 16; ++at)
+                visit(60 + at, field_type::f32, names.at(at / 4).at(at % 4), matrix.rows.at(at / 4).at(at % 4));
         });
     }
 }

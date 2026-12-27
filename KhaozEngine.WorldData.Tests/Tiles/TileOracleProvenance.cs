@@ -731,13 +731,12 @@ internal static class TileOracleProvenance
         {
             "Command payload of build-cover -> u32 operation, then counted worlds: a world of coverOracle, the seed, spacing, scales, root offset and counted models of each layer, and whether the captured build gives other rows. Queries of region x and z, smooth normals and a quality follow, which every world answers",
             "Command payload of lay-lattice -> u32 operation, then counted rows of region x and z, tile size and spacing",
-            "Command payload of transform-cover -> u32 operation, then counted rows of position, normal, scale and yaw with the 16 elements that .NET 10 made of them on macOS with ARM64",
+            "Command payload of transform-cover -> u32 operation, then counted rows of position, normal, scale and yaw with the 16 elements that the managed evaluator made of them",
             "TileCoverBuildInput.Generate -> each layer over the frozen sample of coverOracle, GroundCoverBatch -> the rows of its instances with their layer, model, normal, scale and yaw instead of the matrix",
             "TileCoverBuildInput.Capture -> the objects cut to one tile outside the region, and the doors that reach it",
             "GroundCoverDistribution.Run -> copies of its area, lattice, limit and scan. The observer is left out",
-            "GroundCoverCandidateEvaluator.Decide -> the arithmetic of native/src/worlddata/terrain/cover.cpp, with the managed SurfaceTransform copied",
+            "GroundCoverCandidateEvaluator.Decide -> the arithmetic of native/src/worlddata/terrain/cover.cpp, with the managed SurfaceTransform copied, which turns with portable math and fuses its sums on every processor",
             "ArgumentException of an area, an address or the limit -> state 2, an area without a width or a depth -> state 1",
-            "A turned element of a matrix -> whether it is within three steps of the scale of the held one, and natively within one",
         },
     };
 

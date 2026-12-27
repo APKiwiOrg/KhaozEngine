@@ -36,6 +36,8 @@ public sealed class MapFoliageRenderCache
     // Borrowed for independent graph inspection. Never mutate or dispose the registry.
     internal MapFoliageSharedMetadata MetadataForTests => _metadata ?? throw new InvalidOperationException("No metadata registry.");
     long _generationCalls;
+    long _revision;
+    internal long Revision { get { lock (_gate) return _revision; } }
     MapFoliageRenderCache(MapWindowFoliageContext context) => _context = context;
     public static MapFoliageRenderCache For(MapWindowFoliageContext context)
     { ArgumentNullException.ThrowIfNull(context); return Caches.GetValue(context, static c => new(c)); }
@@ -111,6 +113,7 @@ public sealed class MapFoliageRenderCache
                 {
                     receipt = preparation?.Complete(dataBytes, publishToParent: false, retainDependencies: false);
                     cpu = retainSamples?.Invoke(dataBytes);
+                    if (cpu is not null) receipt?.MarkAlreadyResident();
                     var owner = new MapFoliageColumnOwner(batch, receipt, cpu, _metadata, references, dataBytes);
                     _metadata.AddDirect(dataBytes);
                     _owners!.Add(key, owner);
@@ -146,7 +149,7 @@ public sealed class MapFoliageRenderCache
         bool resize = needed > capacity || 2L * needed < capacity;
         if (!resize) return;
         long oldArrays = capacity == 0 ? 0 : StorageArrays(capacity);
-        long controls = _owners is null ? 248 : 0;
+        long controls = _owners is null ? 256 : 0;
         long upper = StorageArrays(Math.Max(3, checked(needed * 2)));
         long before = _storage.Bytes;
         check(checked(controls + upper)); _storage.Grow(checked(controls + upper), admission, retain);
@@ -178,7 +181,10 @@ public sealed class MapFoliageRenderCache
     internal void Clear()
     {
         lock (_gate)
+        {
+            _revision++;
             while (_owners is { Count: > 0 }) Remove(_owners.First().Key);
+        }
     }
     internal sealed class Readers : IDisposable
     {
@@ -193,6 +199,7 @@ public sealed class MapFoliageRenderCache
         ArgumentNullException.ThrowIfNull(effects);
         lock (_gate)
         {
+            _revision++;
             if (_owners is null) return [];
             var layers = effects.FoliageLayers.Select(l => l.LayerId).ToHashSet(StringComparer.Ordinal);
             var chunks = effects.FoliageChunks.Select(c => new MapFoliageCacheKey(c.LayerId, c.Chunk)).ToHashSet();

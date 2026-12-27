@@ -22,19 +22,25 @@ void require_table(const void* rows, uint32_t count, uint32_t field) {
         refuse(KHAOZ_ANIMATION_REASON_SLICE, {field}, {count, 0}, "An animation table has a count and no rows");
 }
 
-void require_stride(uint32_t stride, size_t size, uint32_t count, uint32_t field) {
+void require_stride(uint32_t stride, size_t size, uint32_t count, where at) {
     if (count != 0 && stride != size)
-        refuse(KHAOZ_ANIMATION_REASON_SLICE, {field}, {size, stride}, "An animation table has the wrong stride");
+        refuse(KHAOZ_ANIMATION_REASON_SLICE, at, {size, stride}, "An animation table has the wrong stride");
 }
 
-void require_range(const khaoz_animation_channel& channel, uint32_t times, uint32_t values, uint32_t track) {
+// The sizes of the two tables a channel points into.
+struct channel_tables {
+    uint32_t times;
+    uint32_t values;
+};
+
+void require_range(const khaoz_animation_channel& channel, channel_tables sizes, uint32_t track) {
     const uint64_t time_end = uint64_t{channel.first_time} + channel.count;
     const uint64_t value_end = uint64_t{channel.first_value} + channel.count;
-    if (time_end > times)
-        refuse(KHAOZ_ANIMATION_REASON_RANGE, {KHAOZ_ANIMATION_FIELD_TIMES, track}, {times, time_end},
+    if (time_end > sizes.times)
+        refuse(KHAOZ_ANIMATION_REASON_RANGE, {KHAOZ_ANIMATION_FIELD_TIMES, track}, {sizes.times, time_end},
                "A channel's times end outside the clip");
-    if (value_end > values)
-        refuse(KHAOZ_ANIMATION_REASON_RANGE, {KHAOZ_ANIMATION_FIELD_TRACKS, track}, {values, value_end},
+    if (value_end > sizes.values)
+        refuse(KHAOZ_ANIMATION_REASON_RANGE, {KHAOZ_ANIMATION_FIELD_TRACKS, track}, {sizes.values, value_end},
                "A channel's values end outside the clip");
 }
 
@@ -43,7 +49,7 @@ void require_range(const khaoz_animation_channel& channel, uint32_t times, uint3
 std::shared_ptr<const skeleton_data> read_skeleton(const khaoz_animation_skeleton_desc& desc) {
     require_header(desc);
     require_table(desc.nodes, desc.node_count, KHAOZ_ANIMATION_FIELD_NODES);
-    require_stride(desc.node_stride, sizeof(khaoz_animation_node), desc.node_count, KHAOZ_ANIMATION_FIELD_NODES);
+    require_stride(desc.node_stride, sizeof(khaoz_animation_node), desc.node_count, {KHAOZ_ANIMATION_FIELD_NODES});
     require_table(desc.joints, desc.joint_count, KHAOZ_ANIMATION_FIELD_JOINTS);
 
     auto data = std::make_shared<skeleton_data>();
@@ -68,7 +74,7 @@ std::shared_ptr<const skeleton_data> read_skeleton(const khaoz_animation_skeleto
 std::shared_ptr<const clip_data> read_clip(const khaoz_animation_clip_desc& desc) {
     require_header(desc);
     require_table(desc.tracks, desc.track_count, KHAOZ_ANIMATION_FIELD_TRACKS);
-    require_stride(desc.track_stride, sizeof(khaoz_animation_track), desc.track_count, KHAOZ_ANIMATION_FIELD_TRACKS);
+    require_stride(desc.track_stride, sizeof(khaoz_animation_track), desc.track_count, {KHAOZ_ANIMATION_FIELD_TRACKS});
     require_table(desc.times, desc.time_count, KHAOZ_ANIMATION_FIELD_TIMES);
     require_table(desc.vectors, desc.vector_count, KHAOZ_ANIMATION_FIELD_VECTORS);
     require_table(desc.quaternions, desc.quaternion_count, KHAOZ_ANIMATION_FIELD_QUATERNIONS);
@@ -86,11 +92,11 @@ std::shared_ptr<const clip_data> read_clip(const khaoz_animation_clip_desc& desc
     for (uint32_t index = 0; index < desc.track_count; ++index) {
         const khaoz_animation_track& track = data->tracks[index];
         if ((track.channels & KHAOZ_ANIMATION_CHANNEL_TRANSLATION) != 0)
-            require_range(track.translation, desc.time_count, desc.vector_count, index);
+            require_range(track.translation, {desc.time_count, desc.vector_count}, index);
         if ((track.channels & KHAOZ_ANIMATION_CHANNEL_ROTATION) != 0)
-            require_range(track.rotation, desc.time_count, desc.quaternion_count, index);
+            require_range(track.rotation, {desc.time_count, desc.quaternion_count}, index);
         if ((track.channels & KHAOZ_ANIMATION_CHANNEL_SCALE) != 0)
-            require_range(track.scale, desc.time_count, desc.vector_count, index);
+            require_range(track.scale, {desc.time_count, desc.vector_count}, index);
         if (track.node >= 0)
             data->node_limit = std::max(data->node_limit, static_cast<uint32_t>(track.node) + 1U);
     }

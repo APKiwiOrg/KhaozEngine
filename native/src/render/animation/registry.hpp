@@ -10,7 +10,7 @@
 
 namespace khaoz::render::animation {
 
-enum class token_kind : uint8_t { skeleton = 1, clip = 2, mask = 3, animator = 4 };
+enum class token_kind : uint8_t { none = 0, skeleton = 1, clip = 2, mask = 3, animator = 4 };
 
 // The process-wide table of animation tokens. A lookup returns a reference of its own, so a release only ends the
 // token.

@@ -6,11 +6,13 @@
 #include "step.hpp"
 
 #include <cstddef>
+#include <cstring>
 #include <memory>
 #include <new>
 #include <span>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -141,7 +143,12 @@ khaoz_status KHAOZ_CALL khaoz_animation_sample(khaoz_animation_token skeleton, k
                    {nodes, poses == nullptr ? 0 : capacity}, "An animation output is too short",
                    KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
         static_assert(sizeof(pose) == sizeof(khaoz_animation_pose) && alignof(pose) == alignof(khaoz_animation_pose));
-        sample(*bones, *keys, time, lanes::form_for(fused != 0), {reinterpret_cast<pose*>(poses), nodes});
+        // The two pose types share a layout but no object, so the result is copied. A warm thread allocates nothing.
+        static thread_local std::vector<pose> sampled;
+        sampled.resize(nodes);
+        sample(*bones, *keys, time, lanes::form_for(fused != 0), sampled);
+        if (nodes != 0)
+            std::memcpy(poses, sampled.data(), nodes * sizeof(pose));
     });
 }
 

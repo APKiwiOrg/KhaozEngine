@@ -54,13 +54,19 @@ void require_table(const void* rows, uint32_t count, uint32_t field) {
         refuse(KHAOZ_ANIMATION_REASON_SLICE, {field}, {count, 0}, "An animation table has a count and no rows");
 }
 
-void require_stride(uint32_t stride, size_t size, uint32_t count, uint32_t field) {
+void require_stride(uint32_t stride, size_t size, uint32_t count, where at) {
     if (count != 0 && stride != size)
-        refuse(KHAOZ_ANIMATION_REASON_SLICE, {field}, {size, stride}, "An animation table has the wrong stride");
+        refuse(KHAOZ_ANIMATION_REASON_SLICE, at, {size, stride}, "An animation table has the wrong stride");
 }
 
-void require_range(uint32_t first, uint32_t count, uint32_t limit, where at) {
-    const uint64_t end = uint64_t{first} + count;
+// The rows one step takes from a table of the batch.
+struct row_range {
+    uint32_t first;
+    uint32_t count;
+};
+
+void require_range(row_range rows, uint32_t limit, where at) {
+    const uint64_t end = uint64_t{rows.first} + rows.count;
     if (end > limit)
         refuse(KHAOZ_ANIMATION_REASON_RANGE, at, {limit, end}, "An animation range ends outside its table");
 }
@@ -80,13 +86,14 @@ void require_batch(const khaoz_animation_batch& batch) {
         refuse(KHAOZ_ANIMATION_REASON_DESCRIPTOR_VERSION, {KHAOZ_ANIMATION_FIELD_DESCRIPTOR},
                {KHAOZ_ANIMATION_DESCRIPTOR_VERSION, batch.version}, "The animation batch has an unknown version");
     require_table(batch.steps, batch.step_count, KHAOZ_ANIMATION_FIELD_STEPS);
-    require_stride(batch.step_stride, sizeof(khaoz_animation_step), batch.step_count, KHAOZ_ANIMATION_FIELD_STEPS);
+    require_stride(batch.step_stride, sizeof(khaoz_animation_step), batch.step_count, {KHAOZ_ANIMATION_FIELD_STEPS});
     require_table(batch.layers, batch.layer_count, KHAOZ_ANIMATION_FIELD_LAYERS);
-    require_stride(batch.layer_stride, sizeof(khaoz_animation_layer), batch.layer_count, KHAOZ_ANIMATION_FIELD_LAYERS);
+    require_stride(batch.layer_stride, sizeof(khaoz_animation_layer), batch.layer_count,
+                   {KHAOZ_ANIMATION_FIELD_LAYERS});
     require_table(batch.order, batch.order_count, KHAOZ_ANIMATION_FIELD_ORDER);
     require_table(batch.actions, batch.action_count, KHAOZ_ANIMATION_FIELD_ACTIONS);
     require_stride(batch.action_stride, sizeof(khaoz_animation_action), batch.action_count,
-                   KHAOZ_ANIMATION_FIELD_ACTIONS);
+                   {KHAOZ_ANIMATION_FIELD_ACTIONS});
     require_table(batch.poses, batch.pose_count, KHAOZ_ANIMATION_FIELD_POSES);
 }
 
@@ -98,11 +105,11 @@ void require_step(const khaoz_animation_batch& batch, const khaoz_animation_step
         refuse(KHAOZ_ANIMATION_REASON_RANGE, at, {output_bits, step.outputs},
                "An animation step asks for no known work");
 
-    require_range(step.first_layer, step.layer_count, batch.layer_count,
+    require_range({step.first_layer, step.layer_count}, batch.layer_count,
                   {KHAOZ_ANIMATION_FIELD_LAYERS, KHAOZ_ANIMATION_NONE, KHAOZ_ANIMATION_NONE, index});
-    require_range(step.first_order, step.order_count, batch.order_count,
+    require_range({step.first_order, step.order_count}, batch.order_count,
                   {KHAOZ_ANIMATION_FIELD_ORDER, KHAOZ_ANIMATION_NONE, KHAOZ_ANIMATION_NONE, index});
-    require_range(step.first_action, step.action_count, batch.action_count,
+    require_range({step.first_action, step.action_count}, batch.action_count,
                   {KHAOZ_ANIMATION_FIELD_ACTIONS, KHAOZ_ANIMATION_NONE, KHAOZ_ANIMATION_NONE, index});
     for (uint32_t place = 0; place < step.order_count; ++place) {
         const uint32_t layer = batch.order[step.first_order + place];
@@ -180,7 +187,8 @@ void pose_stack(const khaoz_animation_batch& batch, const khaoz_animation_step& 
     const auto nodes = static_cast<uint32_t>(skeleton.rest.size());
     static_assert(sizeof(pose) == sizeof(khaoz_animation_pose));
     const auto read_poses = [&](uint32_t first, std::span<pose> out, uint32_t row) {
-        require_range(first, nodes, batch.pose_count, {KHAOZ_ANIMATION_FIELD_POSES, row, KHAOZ_ANIMATION_NONE, index});
+        require_range({first, nodes}, batch.pose_count,
+                      {KHAOZ_ANIMATION_FIELD_POSES, row, KHAOZ_ANIMATION_NONE, index});
         if (nodes != 0)
             std::memcpy(static_cast<void*>(out.data()), batch.poses + first, size_t{nodes} * sizeof(pose));
     };

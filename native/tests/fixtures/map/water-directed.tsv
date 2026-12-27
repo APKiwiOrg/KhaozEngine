@@ -1,0 +1,49 @@
+valid
+name-omitted	,"displayName":"pool"
+name-empty	"displayName":"pool"	"displayName":""
+body-zero	"surfaceY":2.5	"surfaceY":-0
+medium-zero	"wadeSpeedScale":0.25	"wadeSpeedScale":-0
+ordinal-ties	"media":[	"media":[{"key":"\ue000","kind":"Water","wadeSpeedScale":0.5},{"key":"m","kind":"Water","wadeSpeedScale":0.2},{"key":"\ud83d\ude00","kind":"Water","wadeSpeedScale":0.7},
+body-ties	"bodies":[	"bodies":[{"id":"b","surfaceY":1,"medium":"m","renderMaterial":"mat","domain":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":2},"rowDirection":"PositiveZ","datum":"WorldY0"},"rects":[],"rings":[]},"covers":[]},
+int32-max	"numerator":1,"denominator":2	"numerator":2147483647,"denominator":2
+int32-over	"numerator":1,"denominator":2	"numerator":2147483648,"denominator":2
+int32-fraction	"denominator":2	"denominator":2.0
+int32-exponent	"denominator":2	"denominator":2e0
+int32-string	"denominator":2	"denominator":"2"
+int32-uppercase-fallback	"denominator":2	"denominator":2.0	"water":	"Water":
+numerator	"numerator":1,"denominator":2	"numerator":0,"denominator":-1
+denominator	"denominator":2	"denominator":-0
+unreduced-unit	"numerator":1,"denominator":2	"numerator":6,"denominator":4
+d-max	"x":"64","z":"0","d":64	"x":"65","z":"0","d":64
+d-over	"x":"64","z":"0","d":64	"x":"64","z":"0","d":65
+d-reduced-max	"x":"64","z":"0","d":64	"x":"66","z":"0","d":128
+d-before-reduction	"x":"64","z":"0","d":64	"x":"64","z":"0","d":0
+d-exponent	"d":64	"d":64e0
+int64-min	"slotX":"0"	"slotX":"-9223372036854775808"
+int64-max	"slotX":"0"	"slotX":"9223372036854775807"
+int64-under	"slotX":"0"	"slotX":"-9223372036854775809"
+int64-over	"slotX":"0"	"slotX":"9223372036854775808"
+decimal-plus	"slotX":"0"	"slotX":"+1"
+decimal-leading-zero	"slotX":"0"	"slotX":"01"
+decimal-minus-zero	"slotX":"0"	"slotX":"-0"
+decimal-unicode	"slotX":"0"	"slotX":"\u20030"
+decimal-type	"slotX":"0"	"slotX":0
+medium-kind	"kind":"Water"	"kind":"water"
+direction	"rowDirection":"PositiveZ"	"rowDirection":"positivez"
+height-datum	"datum":"WorldY0"	"datum":"1"
+name-null	"displayName":"pool"	"displayName":null
+text-value-type	"medium":"m"	"medium":false
+value-surrogate	"medium":"m"	"medium":"\ud800"
+wade-float-over	"wadeSpeedScale":0.25	"wadeSpeedScale":1e39
+level-float-over-double	"surfaceY":2.5	"surfaceY":1e309
+level-invalid-type	"surfaceY":2.5	"surfaceY":"2.5"
+level-float-under	"surfaceY":2.5	"surfaceY":-1e-999
+level-float-bound	"surfaceY":2.5	"surfaceY":3.4028234663852886e38
+level-float-half	"surfaceY":2.5	"surfaceY":1.00000005960464477539062500000000000000000000000000001
+first-media-before-body	"kind":"Water"	"kind":"ghost"	"surfaceY":2.5	"surfaceY":false
+first-ring-before-frame	"d":64	"d":0	"datum":"WorldY0"	"datum":"bad"
+first-rect-before-ring	"d":64	"d":0	"minX":"-2"	"minX":"oops"
+first-domain-before-covers	"datum":"WorldY0"	"datum":"bad"	"slotX":"0"	"slotX":"oops"
+first-covers-before-level	"slotX":"0"	"slotX":"oops"	"surfaceY":2.5	"surfaceY":null
+unknown-path	"displayName":"pool"	"a.b":"pool"
+duplicate-case	"displayName":"pool"	"displayName":"pool","DisplayName":"else"

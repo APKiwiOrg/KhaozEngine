@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Threading;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
@@ -9,38 +8,6 @@ using static KhaozEngine.Native.Interop.khaoz_tiles_identity_kind;
 using static KhaozEngine.Native.Interop.khaoz_tiles_operation;
 
 namespace KhaozEngine.TileWorld;
-
-internal sealed class TileBorrowSlot
-{
-    private long _stamp;
-    private TileBorrowSlot? _next;
-
-    // Odd stamps are live. A stale struct copy must never release a slot that has since been reused.
-    internal TileBorrowSlot Acquire(out long stamp)
-    {
-        var slot = this;
-        while (true)
-        {
-            long free = Volatile.Read(ref slot._stamp);
-            if ((free & 1) == 0 && free < long.MaxValue - 1 &&
-                Interlocked.CompareExchange(ref slot._stamp, free + 1, free) == free)
-            {
-                stamp = free + 1;
-                return slot;
-            }
-            slot = Volatile.Read(ref slot._next) ?? slot.AddNext();
-        }
-    }
-
-    private TileBorrowSlot AddNext()
-    {
-        var next = new TileBorrowSlot();
-        return Interlocked.CompareExchange(ref _next, next, null) ?? next;
-    }
-
-    internal bool Active(long stamp) => Volatile.Read(ref _stamp) == stamp;
-    internal bool TryRelease(long stamp) => Interlocked.CompareExchange(ref _stamp, stamp + 1, stamp) == stamp;
-}
 
 internal readonly unsafe ref struct TileNativeRead
 {

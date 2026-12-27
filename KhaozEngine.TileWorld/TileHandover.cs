@@ -3,12 +3,6 @@ using System.Collections.Generic;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>The document time captured for one native version.</summary>
-internal sealed class TileVersion(ulong at)
-{
-    internal ulong At { get; } = at;
-}
-
 /// <summary>A loaded region, its cause and the blocks captured for it.</summary>
 internal readonly record struct TileHandedRegion(TileRegion Region, bool Arrived, bool Edited)
 {

@@ -2350,6 +2350,9 @@ and follows the managed depth sort, including its ordering of ties. Rest poses d
 decomposition failure retains the translation and uses identity rotation and unit scale.
 
 `read_animations` returns one clip per animation. Tracks use the file's logical node indices in first channel order.
+A `KHR_animation_pointer` path under `/nodes/` names a node like a `node` member does and counts as a channel. Its
+number is read as `int.Parse` reads it. A pointer to a node that the file does not have loads, and only
+`read_animations` refuses it, with `index_out_of_range`.
 A later channel for the same node and property replaces the earlier one, while both contribute to the duration.
 Morph and other non-pose channels alone produce no track. Clip arrays hold the original times and values, with
 cubic tangents discarded and only step channels marked as step. The duration is the maximum of the last time of

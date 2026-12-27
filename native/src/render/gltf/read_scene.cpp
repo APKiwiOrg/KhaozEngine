@@ -86,6 +86,26 @@ animation_sampler_row read_animation_sampler(json_node entry, const read_context
     return row;
 }
 
+// int.Parse: white space, one sign and digits, then white space and after that null characters.
+std::optional<std::int32_t> parse_as_managed(std::string_view text) {
+    constexpr std::string_view whitespace = " \t\r\n\v\f";
+    text = text.substr(0, text.find_last_not_of('\0') + 1);
+    const auto start = text.find_first_not_of(whitespace);
+    if (start == std::string_view::npos)
+        return std::nullopt;
+    text = text.substr(start, text.find_last_not_of(whitespace) - start + 1);
+    if (text.starts_with('+')) {
+        text.remove_prefix(1);
+        if (text.starts_with('-'))
+            return std::nullopt;
+    }
+    std::int32_t value = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size())
+        return std::nullopt;
+    return value;
+}
+
 void resolve_pointer(channel_row& channel, json_node target, std::size_t nodes, subject at) {
     const auto extensions = member(target, "extensions");
     if (!extensions)
@@ -103,20 +123,16 @@ void resolve_pointer(channel_row& channel, json_node target, std::size_t nodes, 
     pointer.remove_prefix(prefix.size());
 
     const auto slash = pointer.find('/');
-    auto index_text = pointer.substr(0, slash);
-    constexpr std::string_view whitespace = " \t\r\n\v\f";
-    const auto start = index_text.find_first_not_of(whitespace);
-    if (start == std::string_view::npos)
+    const auto index = parse_as_managed(pointer.substr(0, slash));
+    if (!index)
         return;
-    index_text = index_text.substr(start, index_text.find_last_not_of(whitespace) - start + 1);
-    if (index_text.starts_with('+'))
-        index_text.remove_prefix(1);
-    std::int32_t index = 0;
-    const auto [end, error] = std::from_chars(index_text.data(), index_text.data() + index_text.size(), index);
-    if (error != std::errc{} || end != index_text.data() + index_text.size())
-        return;
-    if (!channel.node && index >= 0)
-        channel.node = node_index::check(static_cast<std::uint32_t>(index), nodes, at);
+    if (!channel.node && *index >= 0) {
+        const auto named = static_cast<std::uint32_t>(*index);
+        if (named < nodes)
+            channel.node = node_index::check(named, nodes, at);
+        else
+            channel.missing_node = named;
+    }
     if (slash == std::string_view::npos)
         return;
 

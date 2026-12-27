@@ -62,13 +62,15 @@ clip_channel read_channel(animation_clip& clip, geometry_streams& streams, std::
 }
 
 animation_clip read_clip(const animation_row& animation, const loaded_document& document, geometry_streams& streams,
-                         std::span<std::uint32_t> tracks_of, clip_key_budget budget) {
+                         std::span<std::uint32_t> tracks_of, clip_key_budget budget, subject whole) {
     animation_clip clip{animation.name, 0.0F, {}, {}, {}, {}};
     clip.times.reserve(budget.vector_keys + budget.quaternion_keys);
     clip.vectors.reserve(budget.vector_keys);
     clip.quaternions.reserve(budget.quaternion_keys);
 
     for (const auto& channel : animation.channels) {
+        if (channel.missing_node)
+            refuse(refusal_reason::index_out_of_range, whole, *channel.missing_node, document.tables.nodes.size());
         if (!channel.node)
             continue;
         const auto node = channel.node->get();
@@ -123,8 +125,10 @@ std::vector<animation_clip> read_animations(const loaded_document& document, wor
     std::vector<std::uint32_t> tracks_of(document.tables.nodes.size(), untracked);
     std::vector<animation_clip> clips;
     clips.reserve(animations.size());
-    for (std::size_t index = 0; index < animations.size(); ++index)
-        clips.push_back(read_clip(animations[index], document, streams, tracks_of, budgets[index]));
+    for (std::uint32_t index = 0; index < animations.size(); ++index) {
+        clips.push_back(read_clip(animations[index], document, streams, tracks_of, budgets[index],
+                                  {gltf_table::animations, index}));
+    }
     return clips;
 }
 

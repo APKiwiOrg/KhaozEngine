@@ -165,6 +165,7 @@ struct channel_row {
     std::uint32_t sampler = 0; // counted from the first sampler of its animation
     std::optional<node_index> node;
     animated_property property = animated_property::translation;
+    std::optional<std::uint32_t> missing_node{}; // a pointer's node that is not in the file, refused with the clips
 };
 
 struct animation_row {

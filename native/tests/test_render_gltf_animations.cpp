@@ -6,9 +6,13 @@
 
 #include <array>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -33,6 +37,29 @@ struct clip_fixture : skinned_triangle {
         return tables.animations[0].sampler_count++;
     }
 };
+
+// One channel that names its node by a pointer. Both strings stand in the JSON text as they are.
+struct pointer_row {
+    std::string_view name;
+    std::string_view pointer;
+    std::string_view node_member;
+    std::optional<std::int32_t> node; // of the scale track, nothing when the channel gives none
+};
+
+std::vector<std::byte> pointer_model(const pointer_row& row) {
+    std::string text = R"json({"asset":{"version":"2.0"},"extensionsUsed":["KHR_animation_pointer"],"nodes":[{},{}],
+"accessors":[{"componentType":5126,"count":1,"type":"SCALAR"},{"componentType":5126,"count":1,"type":"VEC3"}],
+"animations":[{"samplers":[{"input":0,"output":1}],"channels":[{"sampler":0,"target":{)json";
+    text += row.node_member;
+    text += R"("path":"pointer","extensions":{"KHR_animation_pointer":{"pointer":")";
+    text += row.pointer;
+    return model_file(text + R"("}}}}]}]})");
+}
+
+loaded_document load_pointer_model(const pointer_row& row, work_count& work) {
+    auto open = open_document(pointer_model(row), file_access::none, work);
+    return load_document(std::move(open), {}, work);
+}
 
 } // namespace
 
@@ -118,24 +145,43 @@ TEST_SUITE("RenderGltfAnimations") {
     }
 
     TEST_CASE("AnimationPointerResolvesOnlyTheNodeTransform") {
-        const auto file = model_file(R"json({
-          "asset":{"version":"2.0"},
-          "extensionsUsed":["KHR_animation_pointer"],
-          "nodes":[{},{}],
-          "accessors":[{"componentType":5126,"count":1,"type":"SCALAR"},
-                       {"componentType":5126,"count":1,"type":"VEC3"}],
-          "animations":[{"samplers":[{"input":0,"output":1}],"channels":[
-              {"sampler":0,"target":{"path":"pointer","extensions":{"KHR_animation_pointer":{"pointer":"/nodes/1/scale"}}}},
-              {"sampler":0,"target":{"path":"pointer","extensions":{"KHR_animation_pointer":{"pointer":"/nodes/0/extras"}}}}
-          ]}]
-        })json");
-        work_count work;
-        auto open = open_document(file, file_access::none, work);
-        const auto document = load_document(std::move(open), {}, work);
-        const auto clip = read_animations(document, work).at(0);
-        REQUIRE(clip.tracks.size() == 1);
-        CHECK(clip.tracks.front().node == 1);
-        CHECK(clip.tracks.front().channels == static_cast<std::uint32_t>(clip_channels::scale));
+        // The number is read as int.Parse reads it, which is what the managed loader calls.
+        constexpr std::array<pointer_row, 10> rows{{
+            {"a node transform", "/nodes/1/scale", "", 1},
+            {"another property of a node", "/nodes/0/extras", "", {}},
+            {"a leading plus", "/nodes/+1/scale", "", 1},
+            {"white space around the number", R"(/nodes/ \t1\n /scale)", "", 1},
+            {"null characters after the number", R"(/nodes/1 \u0000\u0000/scale)", "", 1},
+            {"white space after a null character", R"(/nodes/1\u0000 /scale)", "", {}},
+            {"a second sign after the plus", "/nodes/+-1/scale", R"("node":0,)", {}},
+            {"a second sign before zero", "/nodes/+-0/scale", "", {}},
+            {"a negative index", "/nodes/-1/scale", "", {}},
+            {"a node member ahead of the pointer", "/nodes/99/scale", R"("node":0,)", 0},
+        }};
+        for (const auto& row : rows) {
+            INFO(row.name);
+            work_count work;
+            const auto clip = read_animations(load_pointer_model(row, work), work).at(0);
+            std::vector<std::int32_t> nodes;
+            for (const auto& track : clip.tracks) {
+                CHECK(track.channels == static_cast<std::uint32_t>(clip_channels::scale));
+                nodes.push_back(track.node);
+            }
+            CHECK(nodes == (row.node ? std::vector<std::int32_t>{*row.node} : std::vector<std::int32_t>{}));
+        }
+
+        // Only the clips ask for the node, so the file itself loads.
+        for (const std::string_view pointer : {"/nodes/99/translation", "/nodes/99/extras", "/nodes/99"}) {
+            INFO("a pointer to a node the file does not have: " << pointer);
+            std::optional<refusal> clips;
+            const auto loading = refusal_of([&] {
+                work_count work;
+                const auto document = load_pointer_model({{}, pointer, "", {}}, work);
+                clips = refusal_of([&] { static_cast<void>(read_animations(document, work)); });
+            });
+            CHECK_FALSE(loading);
+            CHECK_REFUSAL(clips, (refusal{refusal_reason::index_out_of_range, gltf_table::animations, 0, 99, 2}));
+        }
     }
 
     TEST_CASE("PresentCubicChannelCanHaveNoCompleteKey") {

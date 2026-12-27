@@ -115,8 +115,8 @@ std::unique_ptr<const block> read(const json_value& value, bool stored, std::siz
                     here.property("chunks")
                         .error(reason::work_capacity_exceeded)
                         .budget("decoded density bytes per document")
-                        .actual_byte_count(static_cast<std::int64_t>(document_chunks * density_bytes))
-                        .limit(max_document_chunks * density_bytes));
+                        .actual_byte_count(static_cast<std::int64_t>(document_chunks) * density_bytes)
+                        .limit(std::int64_t{max_document_chunks} * density_bytes));
         });
         result->layers.reserve(layer_count);
         fields[1].for_each_element([&](std::size_t index, const json_value& layer_value) {
@@ -130,7 +130,7 @@ std::unique_ptr<const block> read(const json_value& value, bool stored, std::siz
             result->layers.push_back(std::move(row));
         });
         if constexpr (std::is_same_v<std::remove_cvref_t<decltype(fields)>, object<set_names.size()>>)
-            read_stored(fields[1], fields[2], std::span(counts).first(layer_count), *result, load);
+            read_stored({.layers = fields[1], .packs = fields[2]}, std::span(counts).first(layer_count), *result, load);
     };
     if (stored)
         decode(object(value, at, set_names));

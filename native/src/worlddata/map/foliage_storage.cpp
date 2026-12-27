@@ -1,7 +1,6 @@
 #include "foliage_read.hpp"
 
 #include "patch_text.hpp"
-#include "root_surfaces.hpp"
 
 #include <algorithm>
 #include <array>
@@ -24,17 +23,16 @@ constexpr std::array<std::string_view, 8> stored_names{"layerId", "x",      "z",
 constexpr std::int32_t pack_header_bytes = 12;
 constexpr std::int32_t pack_record_bytes = 1064;
 constexpr std::int32_t pack_density_offset = 52;
-const location stored_at{"$.foliage", {}, {}, {}, false};
 
-coord read_coord(const json_value& value, const values& read) {
-    const object fields(value, stored_at, coord_names);
-    return {read.integer(fields[0], stored_at), read.integer(fields[1], stored_at)};
+coord read_coord(const json_value& value, const location& at, const values& read) {
+    const object fields(value, at, coord_names);
+    return {read.integer(fields[0], at), read.integer(fields[1], at)};
 }
 
-pack read_pack(const json_value& value, const values& read, std::size_t index) {
-    const object fields(value, stored_at, pack_names);
-    return {read.text(fields[0], stored_at),    read_coord(fields[1], read),        read.text(fields[2], stored_at),
-            read.integer(fields[3], stored_at), read.integer(fields[4], stored_at), index};
+pack read_pack(const json_value& value, const location& at, const values& read, std::size_t index) {
+    const object fields(value, at, pack_names);
+    return {read.text(fields[0], at),    read_coord(fields[1], at, read), read.text(fields[2], at),
+            read.integer(fields[3], at), read.integer(fields[4], at),     index};
 }
 
 struct advertised_chunk {
@@ -42,24 +40,24 @@ struct advertised_chunk {
     std::string_view sha256;
 };
 
-void read_advertised(layer& row, const json_value& array, std::size_t count, const values& read) {
+void read_advertised(layer& row, const json_value& array, std::size_t count, const location& at, const values& read) {
     std::vector<advertised_chunk> digests;
     digests.reserve(count);
     row.stored_chunks.reserve(count);
     row.chunks.reserve(count);
     array.for_each_element([&](std::size_t, const json_value& value) {
-        const object fields(value, stored_at, stored_names);
-        const auto id = read.text(fields[0], stored_at);
+        const object fields(value, at, stored_names);
+        const auto id = read.text(fields[0], at);
         if (id != row.id)
             surface_detail::reject_surface(
                 refusal(reason::authored_value_mismatch).layer_id(row.id).actual_text(id).field_path("layerId"));
-        const coord key{read.integer(fields[1], stored_at), read.integer(fields[2], stored_at)};
-        const auto region_count = count_array(fields[4], "regions", max_regions, stored_at);
+        const coord key{read.integer(fields[1], at), read.integer(fields[2], at)};
+        const auto region_count = count_array(fields[4], "regions", max_regions, at);
         auto regions = read_rows(fields[4], region_count,
-                                 [&](const json_value& item, std::size_t) { return read_coord(item, read); });
-        const auto hash = read.text(fields[5], stored_at);
-        row.stored_chunks.push_back({read_coord(fields[3], read), std::move(regions), read.text(fields[6], stored_at),
-                                     read.integer(fields[7], stored_at)});
+                                 [&](const json_value& item, std::size_t) { return read_coord(item, at, read); });
+        const auto hash = read.text(fields[5], at);
+        row.stored_chunks.push_back({read_coord(fields[3], at, read), std::move(regions), read.text(fields[6], at),
+                                     read.integer(fields[7], at)});
         digests.push_back({key, hash});
     });
 
@@ -213,14 +211,15 @@ void check_storage(block& result) {
 
 } // namespace
 
-void read_stored(const json_value& layers, const json_value& packs, std::span<const layer_counts> counts, block& result,
-                 const values& read) {
-    const auto pack_count = count_array(packs, "packs", max_document_chunks, stored_at);
-    result.packs = read_rows(packs, pack_count,
-                             [&](const json_value& value, std::size_t index) { return read_pack(value, read, index); });
-    layers.for_each_element([&](std::size_t index, const json_value& value) {
+void read_stored(stored_members members, std::span<const layer_counts> counts, block& result, const values& read) {
+    const location at{"$.foliage", {}, {}, {}, false};
+    const auto pack_count = count_array(members.packs, "packs", max_document_chunks, at);
+    result.packs = read_rows(members.packs, pack_count, [&](const json_value& value, std::size_t index) {
+        return read_pack(value, at, read, index);
+    });
+    members.layers.for_each_element([&](std::size_t index, const json_value& value) {
         const layer_object fields(value, location{}.item("layers", index));
-        read_advertised(result.layers[index], fields[layer_field::chunks], counts[index].chunks, read);
+        read_advertised(result.layers[index], fields[layer_field::chunks], counts[index].chunks, at, read);
     });
     validate_stored_layers(result);
     check_storage(result);

@@ -52,18 +52,23 @@ std::string repetitions(std::string_view value, std::size_t count) {
     return list + "]";
 }
 
-void replace_list(std::string& text, std::string_view name, std::string_view list) {
-    const auto key = "\"" + std::string(name) + "\":[";
+struct list_edit {
+    std::string_view name;
+    std::string_view replacement;
+};
+
+void replace_list(std::string& text, list_edit edit) {
+    const auto key = "\"" + std::string(edit.name) + "\":[";
     const auto found = text.find(key);
     if (found == std::string::npos)
-        throw std::runtime_error("foliage list not found: " + std::string(name));
+        throw std::runtime_error("foliage list not found: " + std::string(edit.name));
     const auto start = found + key.size() - 1;
     std::size_t depth = 0;
     for (auto end = start; end < text.size(); ++end) {
         if (text[end] == '[')
             ++depth;
         if (text[end] == ']' && --depth == 0) {
-            text.replace(start, end - start + 1, list);
+            text.replace(start, end - start + 1, edit.replacement);
             return;
         }
     }
@@ -92,10 +97,12 @@ std::string chunks(std::string_view layer, std::size_t shift, bool stored) {
         constexpr std::array regions{R"({"x":0,"z":0})", R"({"x":2,"z":-2})", R"({"x":1,"z":0})"};
         const std::string region = regions[static_cast<std::size_t>(pack)];
         const auto memberships = pack == 0 ? region + R"(,{"x":1,"z":0})" : region;
-        append(rows, R"({"layerId":")" + std::string(layer) + "\"," + coordinates + R"(,"ownerRegion":)" + region +
-                         R"(,"regions":[)" + memberships + R"(],"sha256":"@H)" + std::to_string(at) +
-                         R"(@","packSha256":"@PACK)" + std::to_string(pack) + R"(@","dataOffset":)" +
-                         std::to_string(offset) + "}");
+        std::string row(R"({"layerId":")");
+        row.append(layer).append("\",").append(coordinates).append(R"(,"ownerRegion":)").append(region);
+        row.append(R"(,"regions":[)").append(memberships).append(R"(],"sha256":"@H)").append(std::to_string(at));
+        row.append(R"(@","packSha256":"@PACK)").append(std::to_string(pack));
+        row.append(R"(@","dataOffset":)").append(std::to_string(offset)).push_back('}');
+        append(rows, row);
     }
     return rows + "]";
 }
@@ -173,7 +180,7 @@ std::string make(const corpus& input, const recipe& row, std::uint32_t seed, boo
         replace(text, "@CHUNKS@", row.name == "empty-optionals" ? "[]" : chunks(id, shift, stored));
         if (row.name == "empty-optionals") {
             for (auto list : {"ownerSupports", "exceptionMasks", "clearanceRules", "compatibilityOrdinals"})
-                replace_list(text, list, "[]");
+                replace_list(text, {.name = list, .replacement = "[]"});
         }
         if (row.name == "boundary-models" || row.name == "limit-models")
             replace(text, R"([{"assetId":"model-b","weight":2.5e0},{"assetId":"model-a","weight":@WEIGHT@}])",
@@ -205,16 +212,16 @@ std::string make(const corpus& input, const recipe& row, std::uint32_t seed, boo
         replace(heavy, "@LAYER@", "@L0@");
         for (std::size_t index = 0; index < 4; ++index)
             append(layers, heavy);
-        replace_list(heavy, "chunks", "[0]");
+        replace_list(heavy, {.name = "chunks", .replacement = "[0]"});
         append(layers, heavy);
         layers += ']';
-        replace_list(result, "layers", layers);
+        replace_list(result, {.name = "layers", .replacement = layers});
     } else if (row.name == "semantic-layer-duplicate") {
         replace(result, "@L1@", "@L0@");
     } else if (row.name == "section-limit") {
         return R"({ "payloadVersion": /* compact copy omits trivia */ 1, "layers": [] })";
     } else if (row.edits.size() == 3 && row.edits[0] == "@COUNT@") {
-        replace_list(result, row.edits[1], repetitions("0", std::stoul(row.edits[2])));
+        replace_list(result, {.name = row.edits[1], .replacement = repetitions("0", std::stoul(row.edits[2]))});
     } else {
         for (std::size_t index = 0; index + 1 < row.edits.size(); index += 2)
             replace(result, row.edits[index], row.edits[index + 1] == "@DELETE@" ? "" : row.edits[index + 1], false);

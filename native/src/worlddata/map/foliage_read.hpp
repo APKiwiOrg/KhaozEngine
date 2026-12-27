@@ -33,7 +33,7 @@ inline constexpr std::array<std::string_view, 27> layer_names{"payloadVersion",
                                                               "chunks"};
 
 /// The staged objects can be written only once every layer's list count has been checked.
-enum class layer_field : std::size_t {
+enum class layer_field : std::uint8_t {
     payload_version,
     id,
     support,
@@ -84,8 +84,12 @@ struct layer_counts {
 [[nodiscard]] layer read_layer(const layer_object& fields, const layer_counts& count, location at, const values& read);
 void read_inline_chunks(layer& result, const json_value& array, std::size_t count, const location& at,
                         const values& read);
-void read_stored(const json_value& layers, const json_value& packs, std::span<const layer_counts> counts, block& result,
-                 const values& read);
+struct stored_members {
+    const json_value& layers;
+    const json_value& packs;
+};
+
+void read_stored(stored_members members, std::span<const layer_counts> counts, block& result, const values& read);
 void validate_stored_layers(const block& value);
 
 } // namespace khaoz::worlddata::map::foliage

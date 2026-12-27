@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -29,13 +30,16 @@ std::string rich(bool stored) {
 void check_peak(std::string_view text, bool stored, bool accepted) {
     const auto baseline = counted::live_bytes();
     counted::reset_peak_bytes();
-    bool read = false;
+    std::optional<refusal_reason> failure;
     try {
-        read = foliage::read(json_value::document(text), stored) != nullptr;
-    } catch (const surface_detail::surface_refusal_error&) {
+        (void)foliage::read(json_value::document(text), stored);
+    } catch (const surface_detail::surface_refusal_error& error) {
+        failure = error.detail.reason;
     }
     const auto peak = counted::peak_bytes() - baseline;
-    CHECK(read == accepted);
+    CHECK(failure.has_value() != accepted);
+    if (!accepted)
+        CHECK(failure == refusal_reason::schema_object_required);
     CHECK(counted::live_bytes() == baseline);
     CHECK(static_cast<std::size_t>(peak) <= 64 * text.size() + 32'768);
 }

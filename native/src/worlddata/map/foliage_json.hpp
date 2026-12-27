@@ -6,6 +6,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -62,7 +63,12 @@ template <std::size_t N> class object {
                 at.property(names[index]).reject(reason::schema_value_required);
     }
 
-    [[nodiscard]] const json_value& operator[](std::size_t slot) const { return *values_[slot]; }
+    [[nodiscard]] const json_value& operator[](std::size_t slot) const {
+        const auto& value = values_[slot];
+        if (!value)
+            throw std::logic_error("missing checked foliage member");
+        return *value;
+    }
     [[nodiscard]] bool has(std::size_t slot) const { return values_[slot].has_value(); }
 
   private:

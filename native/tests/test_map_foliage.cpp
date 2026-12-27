@@ -112,7 +112,10 @@ void private_proof(const char* input) {
         if (name.raw == "foliage")
             foliage = child;
     });
-    REQUIRE(foliage.has_value());
+    if (!foliage) {
+        FAIL("private fixture is missing foliage");
+        return;
+    }
     const auto block = foliage::read(*foliage, stored);
     const auto result = hash_text(encode(*block, true)) + "\n" + hash_text(encode(*block, false)) + "\n";
     const char* output = std::getenv("KE_FOLIAGE_PRIVATE_OUTPUT");
@@ -152,7 +155,7 @@ TEST_CASE("foliage storage and authored digest agree with the managed codec") {
                 const auto line = std::to_string(seed) + "\t" + actual + "\n";
                 all += line;
                 if (seed == 0 || (recipe.name == "valid" && seed % 8 == 0))
-                    rows += name + "\t" + line;
+                    rows.append(name).append("\t").append(line);
             }
             groups += name + "\t" + std::to_string(recipe.places) + "\t" + std::to_string(accepted) + "\t" +
                       hash_text(all) + "\n";

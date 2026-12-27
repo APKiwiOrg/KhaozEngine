@@ -2443,8 +2443,10 @@ shipping RIDs.
 
 On each shipping RID, `worlddata.TilesTrace` and [TileTraceMatchesGolden](../KhaozEngine.WorldData.Tests/Tiles/TileTraceTests.cs)
 replay the [same TileWorld commands](tests/fixtures/tiles/inventory.json). Both compare fields before
-hashing the ordered result frames. Resident transitions share membership, live and indexed marker
-positions and unloaded hashes. The managed runner also checks source ownership, dirty state, unload
+hashing the ordered result frames. C# cannot hold a layer of another length than a region or an empty
+object slot, so the managed runner asks those worlds over legal stand-ins, takes each failure that
+needs the broken content from the frozen oracle and leaves live steps 7008 and 7009 out. Resident
+transitions share membership, live and indexed marker positions and unloaded hashes. The managed runner also checks source ownership, dirty state, unload
 refusals and migration callbacks. Native publication and admission contracts have a separate digest
 because they have no managed file-format equivalent. The test gates validate the single `KETT`
 record attached to each runner and the named companion results before printing the verified record.

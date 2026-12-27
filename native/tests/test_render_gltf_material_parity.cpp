@@ -6,7 +6,6 @@
 #include "render/gltf/materials.hpp"
 #include "render/gltf/refusal.hpp"
 #include "render/gltf/skinned_geometry.hpp"
-#include "render/gltf/uri.hpp"
 
 #include <doctest/doctest.h>
 
@@ -32,7 +31,7 @@ using namespace khaoz::test::gltf;
 constexpr char material_fixtures[] = "fixtures/gltf";
 constexpr khaoz::fp::runtime_math math{true, true};
 
-// below is the folder of the model under the root of the list, where an external file is named from.
+// below is the folder of the model under the list's root. The managed identity joins the stated uri to it.
 std::string image_row(const loaded_document& document, std::optional<image_index> image,
                       const std::filesystem::path& below) {
     if (!image)
@@ -40,7 +39,7 @@ std::string image_row(const loaded_document& document, std::optional<image_index
     const auto handout = image_of(document, *image);
     std::string out;
     if (handout.origin == byte_origin::external)
-        out = (below / path_of_uri(handout.uri, {}).path).lexically_normal().generic_string() + ':';
+        out = (below / handout.uri).lexically_normal().generic_string() + ':';
     return out + std::to_string(handout.bytes.size()) + ':' + hexadecimal<16>(hash_bytes(handout.bytes));
 }
 

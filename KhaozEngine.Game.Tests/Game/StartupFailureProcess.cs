@@ -96,9 +96,14 @@ internal static class StartupFailureProcess
                 Start(static (ref GameAppOptions options) => (options.WindowFactory, options.Width) = (null, 0));
                 break;
             case "after-the-window":
-                // An AppWindow without its constructor lets the GameApp constructor fail in a later step.
-                Start(static (ref GameAppOptions options) => options.WindowFactory =
-                    static _ => (AppWindow)RuntimeHelpers.GetUninitializedObject(typeof(AppWindow)));
+                // An AppWindow without its constructor ends a later step in a null reference. Windows gives a process
+                // that dies of one an exit code of its own, so the game throws.
+                try
+                {
+                    Start(static (ref GameAppOptions options) => options.WindowFactory =
+                        static _ => (AppWindow)RuntimeHelpers.GetUninitializedObject(typeof(AppWindow)));
+                }
+                catch (NullReferenceException failure) { throw new InvalidOperationException("boot", failure); }
                 break;
             default:
                 Start();

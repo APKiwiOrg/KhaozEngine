@@ -56,6 +56,29 @@ public sealed partial class MapTileCodecTests
     }
 
     [Fact]
+    public void Authored_identity_takes_embedded_patches_by_surface_Z_then_X()
+    {
+        const string patch = """
+            "slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==",
+            "cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
+            """;
+        var doc = MapDocumentFile.LoadText("""
+            {"formatVersion":9,"id":"test","tileSize":17,
+             "bounds":{"minX":-8,"minZ":-8,"maxX":8,"maxZ":8},
+             "playableBounds":{"minX":-8,"minZ":-8,"maxX":8,"maxZ":8},
+             "resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2",
+             "surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},
+             "heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},
+             "role":"SupportFloor","presencePolicy":"Native",
+             "semanticSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],
+             "surfacePatches":[{"key":{"surfaceId":"a","slotX":"1",
+            """ + patch + """,{"key":{"surfaceId":"a","slotX":"0",""" + patch + "]}");
+        var closure = MapAssetClosure.Load([], new MapDirectoryAssetSource(AppContext.BaseDirectory));
+        Assert.Equal("3b75199a93090895668aee04788b68e6a5232bf091c7ad1ac3da8afb03fccd25",
+            MapAuthoredIdentityV2.Compute(doc, closure, IdentityOptions));
+    }
+
+    [Fact]
     public void Authored_identity_of_one_map_agrees_across_whole_loaded_and_pinned_storage()
     {
         var document = MapDocumentFile.LoadText("""

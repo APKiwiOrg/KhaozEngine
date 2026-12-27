@@ -55,6 +55,26 @@ TEST_CASE("authored identity projects the verified facts in managed key and prop
     CHECK(std::get<std::string>(actual) == std::get<std::string>(expected));
 }
 
+TEST_CASE("authored identity takes embedded patches by surface, Z, then X") {
+    const std::string patch =
+        R"("slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,)"
+        R"("heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=",)"
+        R"("cornerDependencies":[],"edgeSubdivisions":[],"records":[]})";
+    const auto document =
+        root(std::string(R"({"formatVersion":9,"id":"test","tileSize":17,)") +
+             R"("bounds":{"minX":-8,"minZ":-8,"maxX":8,"maxZ":8},)"
+             R"("playableBounds":{"minX":-8,"minZ":-8,"maxX":8,"maxZ":8},)"
+             R"("resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2",)"
+             R"("surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},)"
+             R"("heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},)"
+             R"("role":"SupportFloor","presencePolicy":"Native","semanticSha256":")" +
+             std::string(64, 'a') + R"("}],"surfacePatches":[{"key":{"surfaceId":"a","slotX":"1",)" + patch +
+             R"(,{"key":{"surfaceId":"a","slotX":"0",)" + patch + "]}");
+    const auto identity = hash_map_document_identity(*document, closure, options);
+    REQUIRE(std::holds_alternative<std::string>(identity));
+    CHECK(std::get<std::string>(identity) == "3b75199a93090895668aee04788b68e6a5232bf091c7ad1ac3da8afb03fccd25");
+}
+
 TEST_CASE("authored identity refuses resolver metadata before options and identifies the first invalid option") {
     const auto no_resolver = root(R"({"formatVersion":9})");
     const auto absent = validate_authored_identity(*no_resolver, {});

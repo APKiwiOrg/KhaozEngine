@@ -156,7 +156,7 @@ An unfinished prefix has no final signal, so its ranges and frame slot remain qu
 | Private-texture upload | Copies the CPU payload into fresh setup staging. Setup flushes before the prefix. Later setup writes execute after the prefix on the same tracked queue, rather than mutating shared CPU bytes |
 
 SpriteBatch uploads only the new Begin's 64-byte matrix at its disjoint dynamic slot. The old whole-mirror
-rewrite existed for a retired Veldrid D3D11 staging path and would race even when the overwritten bytes were
+rewrite existed for a retired Veldrid staging path and would race even when the overwritten bytes were
 identical. Sprite vertex runs use disjoint offsets in a dedicated buffer per flush. Render3D packs frame,
 shadow, motion, skinning and post-process uniforms ahead of their readers, and its final-blit uniforms are
 written before the drawable bind. Game.Render3D and GUI use these renderers rather than separate GPU writers.
@@ -170,8 +170,7 @@ rendering pass opened for that binding. The caller must not reopen a pass and lo
 intervening transfer or dispatch. A backend may conservatively retain discarded contents.
 
 Metal maps dead attachments to `MTLStoreAction.DontCare`. Vulkan maps them to `AttachmentStoreOp.DontCare`.
-D3D11 retains them through its ordinary framebuffer bind because its existing pipeline has no per-plane
-store control. Its store-intent entry point retains the recording guard and the caller identifier. There is no live GL backend. The retired OpenGL selection does not construct a device. No GL call
+ There is no live GL backend. The retired OpenGL selection does not construct a device. No GL call
 or backend is introduced by this intent.
 
 The directional cascade pass owns one R32F colour atlas and separate D32FloatS8UInt working storage. With

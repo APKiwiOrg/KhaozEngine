@@ -5,16 +5,16 @@
   <img src="art-assets/brand/KhaozEngine-logo-light.svg" alt="Khaoz Engine" width="708">
 </picture>
 
-KhaozEngine is a 2D and 3D game engine for C# and .NET 10. It renders through its own Metal, Direct3D 11 and
-Vulkan backends and ships as focused NuGet packages, so a game takes only what it needs and a headless server
+KhaozEngine is a 2D and 3D game engine for C# and .NET 10. It renders through its own Metal and Vulkan
+backends and ships as focused NuGet packages, so a game takes only what it needs and a headless server
 takes no renderer at all.
 
 Four games use the engine and share its fixes through their NuGet references.
 
 ## What's in it
 
-- **Rendering.** Engine-owned GPU backends behind one seam: Metal on macOS, Vulkan on Windows and Linux, and
-  Direct3D 11 as a choice on Windows. Shaders are authored in Slang and built for all three. A batched 2D renderer with crisp
+- **Rendering.** Engine-owned GPU backends behind one seam: Metal on macOS and Vulkan on Windows and Linux.
+  Shaders are authored in Slang and built ahead of time. A batched 2D renderer with crisp
   HiDPI text, and a stylized 3D renderer with glTF meshes, skinning, shadows, post effects and particles.
 - **Input you can test.** One window class owns the raw device read. Everything above it reads an immutable
   input snapshot, so every input and routing path runs in unit tests without a window. Rebindable action maps,
@@ -109,7 +109,7 @@ particles room, an in-process networked walk, a generated dungeon and the map ed
 | OS | GPU backend |
 |---|---|
 | macOS | Metal |
-| Windows | Vulkan 1.3, or Direct3D 11 with `KE_GRAPHICS_BACKEND=d3d11-native` |
+| Windows | Vulkan 1.3 |
 | Linux | Vulkan 1.3 |
 
 The window, graphics, audio and image decoding run in one native library for `win-x64`, `linux-x64`, `linux-arm64`

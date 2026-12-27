@@ -78,8 +78,7 @@ decoration, so `Water`'s uniform block at `binding = 6` emitted as `register(b6)
 (`b0`, and `s0`, `s1`, `s2`), which is what `D3D11RegisterScheme` binds against, so the swap left the
 CPU side binding a texture at `t0` that the shader reads at `t1`. Every shader still compiled and the
 Windows leg went black: 165 pixel assertions with no compile error. The historical fix used
-`HlslRegisterRemap` to assign the per-file numbering. Today `D3D11HlslRegisterAgreementTests` checks the
-registers in bundled HLSL against the backend's register scheme.
+`HlslRegisterRemap` to assign the per-file numbering. 
 
 **Layout.** All 86 hashes moved and not one shape did.
 `ShaderCorpusTests.TheLayoutsReflectedByBothToolchains_HaveTheSameShapeOnceNamesAreStripped` asserts

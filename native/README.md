@@ -5363,10 +5363,7 @@ refusal also runs against the staged shipping library. The startup refusals run 
 which has only the core exports, and `khaoz_native_platform_partial_fixture`, which is the platform fixture
 without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
 capture replay uses SDL's headless dummy driver, which supports relative mouse mode. On Windows the host state
-replay and `Direct3D11_follows_an_SDL_window_through_its_life` use SDL's real driver. The second opens the
-Direct3D 11 backend on the staged shipping library. The job pins no adapter, so the engine takes the one DXGI ranks
-first for performance. `run-managed-tests.py` prints that adapter's name when the case passes, and a failure
-includes it.
+replay uses SDL's real driver.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each RID's native build runs the listed projects against its staged shipping
@@ -5383,11 +5380,11 @@ renderer warm-up. The build job requires the WorldData test project
 when the fixture build includes `worlddata`. The physics job requires the TileWorld physics test project and its suite.
 Each listed project must produce a passing, nonempty result
 with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
-case cannot hide an omitted witness. On a Windows host the Render tests must include the Direct3D 11 window case.
+case cannot hide an omitted witness. 
 
 Product CI stages verified host parts before building selected physics or world-data tests.
 Release CI uses verified Product CI artifacts for packaging. Standalone foliage, terrain and tooling
-test jobs and the GPU jobs on Direct3D 11 can qualify an in-job host library when a retained stage is
+test jobs can qualify an in-job host library when a retained stage is
 unavailable. That library has no `gpu` domain. The GPU jobs on Vulkan and Metal test the C++ backends, so
 they fail without a retained stage. Evidence runs that identify a specific GPU producer use its verified
 artifact.

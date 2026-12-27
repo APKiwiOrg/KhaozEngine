@@ -76,7 +76,7 @@ most `2^-20`, and underflow absolute errors at most `2^-126`. Normalization cont
 restriction, not a universal palette, mesh or device guarantee. Cancellation or a small determinant can
 violate that envelope even with NoContraction. In the degenerate band CPU/GPU directions may differ.
 Require finite directions and identical position words there. Wrong normal, tangent and stale-direction
-controls still reject under the tight non-degenerate tolerance. The approved Metal, Direct3D 11 WARP and
+controls still reject under the tight non-degenerate tolerance. The approved Metal and
 Vulkan device units pass these checks. That evidence does not cover other devices. The cost limit is at
 most 1.3 ms added GPU time at 32 actors on a Tesla T4.
 
@@ -337,8 +337,7 @@ inter-dispatch GPU wait. Cold-frame latency has not been measured here.
 The engine validates bundled coverage programs offline and tests them on every backend. A runtime
 source compilation or layout failure exposes a program defect. It propagates with its original
 diagnostics after rollback, so a later frame can retry. Graphics and carry latch `UnsupportedAdapter`
-for capability refusals, rejection of a compiled Metal pipeline, and successful FXC compilation
-that yields no bytecode. Those outcomes prevent the adapter from running the coverage program, so
+for capability refusals and rejection of a compiled Metal pipeline. Those outcomes prevent the adapter from running the coverage program, so
 the scene draws ordinary current skin.
 
 Output storage reserves `K = D + 2` equal slots per actor, where `D` is the resolved frames-in-flight
@@ -403,7 +402,7 @@ compared with the exact CPU reference: positions and other non-direction words m
 normal/tangent XYZ use the conditional `2e-5` non-degenerate component tolerance. Degenerate cases compare
 positions exactly and require finite local directions. Default CI excludes this Diagnostic profile.
 
-G1, G2 and G3 are separately approved Metal, Direct3D 11 WARP and Vulkan correctness units. G3 also
+G1 and G3 are separately approved Metal and Vulkan correctness units. G3 also
 requires Vulkan synchronization validation. The cross-frame read of the slot written by the previous
 submission remains open for G3 because Vulkan hazard tracking resets at Begin. Existing headless
 scheduling evidence does not settle that hazard. Software devices prove output and synchronization,
@@ -531,10 +530,10 @@ or pulled corners multiplied by instances, not distinct vertex shader invocation
 requested handles and dynamic offsets across the recording, not backend encoder state. These counts
 guide a separately approved quiet Metal run. They cannot identify the cause of a GPU cost difference.
 
-All five units have accepted evidence at commit `ea7c9d362`, each run once on 2026-11-10 UTC:
+The units have accepted evidence at commit `ea7c9d362`, each run once on 2026-11-10 UTC:
 
 - G1, hosted Metal: 9 of 9 selected tests passed.
-- G2, Direct3D 11 WARP: 9 of 9 passed.
+
 - G3, lavapipe Vulkan: 10 of 10 passed, including the validation control. The synchronization job
   reported no error-severity message and no hazard.
 - G4, Tesla T4 Vulkan: 1218 microseconds added GPU time at 32 actors against the 1300 limit, and 110

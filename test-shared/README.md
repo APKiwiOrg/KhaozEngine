@@ -109,8 +109,7 @@ assemblies are covered only if explicitly supplied. Invalid IL or metadata fails
 controls. `RefusalConstructorFenceTests` proves private callers of `InvalidDataException(string)`,
 same-assembly base and this constructor chains, and constructed generic exceptions are reported.
 A generic construction after switch, two-byte opcodes and mixed operands remains visible, while
-another constructor overload and an uncalled constructor stay clear. Scanning the D3D11 assembly
-loads no interop off Windows. Existing Metal architecture and tooling fences retain their own
+another constructor overload and an uncalled constructor stay clear. Existing Metal architecture and tooling fences retain their own
 controls and use `IlCallGraph`.
 
 ## Items benchmark fixtures

@@ -509,7 +509,7 @@ The full scene oracle consumes keyed source submissions one-to-one and rejects l
 foliage roster includes expected empty generations and complete per-generation row counts. Missing
 terrain/light/water/foliage writes, all four roof flags and every foliage part material map are checked.
 CPU runs with GPU skips do not certify a backend. Required native facts must execute without skips
-on Metal, Direct3D 11 and Vulkan at the exact integration candidate. These tests do not claim R8b
+on Metal and Vulkan at the exact integration candidate. These tests do not claim R8b
 appearance or R11 import acceptance.
 
 ## Structured document refusals

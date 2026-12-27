@@ -21,7 +21,7 @@ Pre-fold Fine's four roles are composed by `TemporalDetailFrozenPrograms.Program
 
 `temporal-oracles.json.gz` holds the v2 graphics payloads captured from these closures and pre-fold
 Fine through Shaderc and SPIRV-Cross. It uses the Metal current-load policy for pre-fold Fine's
-Metal payloads and the original full precision on Vulkan and Direct3D 11. The Fine half-precision
+Metal payloads and the original full precision on Vulkan. The Fine half-precision
 variant remains distinct. D and D-prime share the prepare and depth store. Their resolve and both
 accumulate roles keep separate precise and ordered lock helpers.
 

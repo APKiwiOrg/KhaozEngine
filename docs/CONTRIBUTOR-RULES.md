@@ -492,8 +492,8 @@ measurement, fixed 3x verdict and deterministic suite split are documented in
 [`RENDERER-PERFORMANCE.md`](RENDERER-PERFORMANCE.md#hosted-physics-rebase-diagnostic).
 
 The engine's GPU matrix uses hosted `metal-native`, `vulkan-native`, `windows-vulkan-native` and
-`direct3d11-native` legs. The first three run on pull requests, merge groups and selected pushes. Direct3D 11
-runs weekly and by dispatch. FXC validation of the shaders runs beside the Windows leg in a job of its own.
+`managed-vulkan-native` legs. The first three run on pull requests, merge groups and selected pushes. The managed
+3D renderer's row runs weekly and by dispatch.
 The Vulkan and Metal legs test the provider that `Register()` seats, on the verified library of a Product CI
 run, and fail without that library. Bakes use the same provider.
 Goldens are backend-family artifacts. A new or changed golden must be baked by the relevant CI leg.

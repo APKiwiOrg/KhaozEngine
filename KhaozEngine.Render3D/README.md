@@ -472,7 +472,7 @@ golden bake requires the managed renderer.
   once per frame, after the frame's `Draw*` calls and BEFORE opening the command list the scene is recorded into.
   Subsystems whose per-frame GPU work cannot go in the frame's list (the FFT ocean's priming dispatch, which needs
   a submit + device wait of its own) run there instead: opening a second command list while the frame's is
-  recording resets the device's immediate context on Direct3D11 and corrupts the frame (issue #423). The
+  recording is a nested recording, which the device refuses (issue #423). The
   viewport-aware `PrepareFrame(width, height)` also fixes the frame's render targets and prepares bound optical
   water. The no-argument form is the legacy form and throws when bound water is queued. `GameApp3D` prepares with
   its frame size. `Render3DPreview.Capture` and the `Render3DSnapshot` captures call `Begin` themselves and
@@ -723,10 +723,9 @@ golden bake requires the managed renderer.
   [resolve design](../docs/design/TEMPORAL-RESOLVE.md#the-still-gate). A still frame runs Display's expressions
   through a different compiled program, so its colour and state are byte for byte Display's wherever the device
   computes the two programs alike.
-  The suite asserts that exactly on every hardware device, except that a certified frame on hardware NVIDIA
-  Direct3D 11 is reported, not asserted. On the software rasterizers it follows the rules Display's own program
-  pairs keep there: llvmpipe's entry pair rules for colour and the shimmer record, and WARP's certificate rule on
-  a certified frame. Fine has run on Apple Metal hardware and on hosted software rasterizers only.
+  The suite asserts that exactly on every hardware device, and on the software rasterizer it follows the rules Display's own program
+  pairs keep there: llvmpipe's entry pair rules for colour and the shimmer record.
+  Fine has run on Apple Metal hardware and on hosted software rasterizers only.
   Both paths present the resolve directly, before
   distortion, bloom and tonemapping. `Scene3D.TemporalHistoryDetailInEffect` reports the selection
   latched on the frame's first render. Fine requires the temporal resolve, at least six colour attachments,
@@ -1051,8 +1050,7 @@ golden bake requires the managed renderer.
   the vertex reads at its dynamic offset, material maps at set 1, and the per-CASTER bone palette at set 2. It was
   one combined buffer with the frame block copied into every draw's slot until issue #604 unfolded it, and it kept
   the palette per draw until issue #407 gave it a buffer of its own that the shadow pass binds too, so a caster's
-  bones upload ONCE a frame instead of once per pass per cascade. All three packed buffers upload whole and once,
-  avoiding D3D11's partial-uniform staging path. It shipped off while a windowed swapchain corruption on the Veldrid
+  bones upload ONCE a frame instead of once per pass per cascade. All three packed buffers upload whole and once. It shipped off while a windowed swapchain corruption on the Veldrid
   Metal backend was open, and that backend was deleted in 18.0.0. The Showcase 3D room's F key flips the path live
   for a windowed A/B. See `docs/USING-KHAOZENGINE.md`.
 - Optional pass tracing: `Scene3D.PassObserver` accepts `IRenderPassObserver` from
@@ -1596,7 +1594,7 @@ golden bake requires the managed renderer.
   for reports below three, with `LitReceiverRefusal.FragmentStorageBufferLimitInsufficient`, `RequiredCount`,
   `AvailableCount` and `CapabilityName` (`maxPerStageDescriptorStorageBuffers`). The buffers are point-light
   records, point-light clusters and water volumes. A buffer joins a layout with its first shader reader:
-  optimization removes unread declarations and would shift Direct3D 11 material registers away from the C#
+  optimization removes unread declarations and would shift the emitted HLSL material registers away from the C#
   layouts. The [shader guide](../docs/SHADERS.md) describes how the bundle preserves the binding contract.
 - Per-plane water look (`WaterPlane.Look`, a `WaterLook`, since 17.7.0, **default `null` = the scene's look, byte-
   identical**): the optional `look` constructor parameter on `WaterPlane`, so every ordinary call written before this

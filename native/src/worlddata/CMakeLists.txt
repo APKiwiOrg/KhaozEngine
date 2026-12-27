@@ -29,6 +29,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     common/base64.cpp
     common/hacl_sha256.c
+    common/ordinal_fold.cpp
     common/sha256.cpp
     common/sha256_arm.cpp
     common/sha256_x86.cpp
@@ -63,6 +64,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     store/change_set.cpp
     store/document.cpp
     store/product_cache.cpp
+    store/product_flight.cpp
     store/version.cpp
     terrain/biomes.cpp
     terrain/chunk_samples.cpp
@@ -103,7 +105,6 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/materials_channel.cpp
     tiles/archetypes_channel.cpp
     tiles/world_description.cpp
-    tiles/channel_flight.cpp
     tiles/channel_cache.cpp
     tiles/read_products.cpp
     tiles/water_channel.cpp
@@ -424,7 +425,7 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
-    khaoz_add_doctest(worlddata.TilesCodecs 9 --test-suite=tiles_codecs)
+    khaoz_add_doctest(worlddata.TilesCodecs 10 --test-suite=tiles_codecs)
     khaoz_add_doctest(worlddata.TilesRows 2 --test-suite=tiles_rows)
     file(GLOB_RECURSE tiles_fixtures CONFIGURE_DEPENDS
         RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/tiles" "${PROJECT_SOURCE_DIR}/tests/fixtures/tiles/*")
@@ -531,7 +532,7 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/json/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/json/${fixture}" COPYONLY)
     endforeach()
-    khaoz_add_doctest(worlddata.Json 17 --test-suite=worlddata_json)
+    khaoz_add_doctest(worlddata.Json 18 --test-suite=worlddata_json)
     set_tests_properties(worlddata.Json PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
     add_executable(khaoz_native_worldstore_layout_fixture "${PROJECT_SOURCE_DIR}/tests/worldstore_layout_fixture.c")
@@ -581,7 +582,7 @@ if(BUILD_TESTING)
     endif()
     khaoz_add_doctest(worlddata.TilesAllocations 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_allocations)
-    khaoz_add_doctest(worlddata.TilesFlights 14 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.TilesFlights 15 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_flights)
     khaoz_add_doctest(worlddata.TilesLayer 12 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_layer)

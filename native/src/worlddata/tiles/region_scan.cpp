@@ -1,7 +1,8 @@
 #include "region_scan.hpp"
 
+#include "../common/ordinal_fold.hpp"
+#include "../json/js_escape.hpp"
 #include "../json/token_reader.hpp"
-#include "manifest_input.hpp"
 
 #include <algorithm>
 #include <array>
@@ -18,62 +19,6 @@ namespace {
 using json::read_error;
 using json::token;
 using json::token_reader;
-
-void append_scalar(std::string& text, std::uint32_t scalar) {
-    const auto unit = [&](std::uint32_t bits) { text.push_back(static_cast<char>(bits)); };
-    if (scalar < 0x80U) {
-        unit(scalar);
-    } else if (scalar < 0x800U) {
-        unit(0xC0U | (scalar >> 6U));
-        unit(0x80U | (scalar & 0x3FU));
-    } else if (scalar < 0x10000U) {
-        unit(0xE0U | (scalar >> 12U));
-        unit(0x80U | ((scalar >> 6U) & 0x3FU));
-        unit(0x80U | (scalar & 0x3FU));
-    } else {
-        unit(0xF0U | (scalar >> 18U));
-        unit(0x80U | ((scalar >> 12U) & 0x3FU));
-        unit(0x80U | ((scalar >> 6U) & 0x3FU));
-        unit(0x80U | (scalar & 0x3FU));
-    }
-}
-
-std::uint32_t hex_unit(std::string_view digits) {
-    std::uint32_t unit = 0;
-    for (const char digit : digits) {
-        const auto code = static_cast<std::uint32_t>(static_cast<unsigned char>(digit));
-        unit = unit * 16U + (digit <= '9' ? code - std::uint32_t{'0'} : (code | 0x20U) - std::uint32_t{'a'} + 10U);
-    }
-    return unit;
-}
-
-// The token reader has checked escape syntax and pairing before a name reaches this point.
-std::string unescape(std::string_view raw) {
-    std::string text;
-    text.reserve(raw.size());
-    for (std::size_t i = 0; i < raw.size(); ++i) {
-        if (raw[i] != '\\') {
-            text.push_back(raw[i]);
-            continue;
-        }
-        const char kind = raw[++i];
-        if (kind != 'u') {
-            constexpr std::string_view names = "bfnrt";
-            const auto control = names.find(kind);
-            text.push_back(control == std::string_view::npos ? kind : "\b\f\n\r\t"[control]);
-            continue;
-        }
-        auto scalar = hex_unit(raw.substr(i + 1, 4));
-        i += 4;
-        if (scalar >= 0xD800U && scalar <= 0xDFFFU) {
-            const auto low = hex_unit(raw.substr(i + 3, 4));
-            scalar = 0x10000U + ((scalar - 0xD800U) << 10U) + (low - 0xDC00U);
-            i += 6;
-        }
-        append_scalar(text, scalar);
-    }
-    return text;
-}
 
 struct utf8_step {
     std::size_t length;
@@ -159,7 +104,7 @@ class region_walk {
         while (reader_.read() != token::end_object) {
             if (reader_.fault() == json::text_fault::surrogate)
                 throw read_error{};
-            const auto name = reader_.escaped() ? unescape(reader_.text()) : std::string(reader_.text());
+            const auto name = reader_.escaped() ? json::unescaped(reader_.text()) : std::string(reader_.text());
             const auto shown = dotnet_text(name);
             const bool quoted = shown.find_first_of(". '/\"[]()\t\n\r\f\b\\") != std::string::npos ||
                                 shown.find("\xC2\x85") != std::string::npos ||

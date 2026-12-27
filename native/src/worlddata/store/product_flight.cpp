@@ -1,16 +1,16 @@
-#include "channel_flight.hpp"
+#include "product_flight.hpp"
 
 #include <utility>
 
-namespace khaoz::worlddata::tiles {
+namespace khaoz::worlddata {
 
-flight_outcome channel_flights::waiter::receive() noexcept {
+product_flights::erased_outcome product_flights::waiter::receive() noexcept {
     std::unique_lock lock(mutex_);
     ready_.wait(lock, [&] { return delivered_; });
     return std::move(outcome_);
 }
 
-void channel_flights::waiter::deliver(const flight_outcome& outcome) noexcept {
+void product_flights::waiter::deliver(const erased_outcome& outcome) noexcept {
     const std::scoped_lock lock(mutex_);
     outcome_ = outcome;
     delivered_ = true;
@@ -18,7 +18,7 @@ void channel_flights::waiter::deliver(const flight_outcome& outcome) noexcept {
     ready_.notify_one();
 }
 
-bool channel_flights::join_or_start(flight& own, waiter& waiting) noexcept {
+bool product_flights::join_or_start(flight& own, waiter& waiting) noexcept {
     const std::scoped_lock lock(mutex_);
     for (auto* running = first_; running; running = running->next)
         if (running->key == own.key && running->snapshot == own.snapshot) {
@@ -29,7 +29,7 @@ bool channel_flights::join_or_start(flight& own, waiter& waiting) noexcept {
     return false;
 }
 
-void channel_flights::mark_retired(const product_key& key) noexcept {
+void product_flights::mark_retired(const typed_key& key) noexcept {
     auto** link = &first_;
     while (auto* running = *link) {
         if (running->key == key) {
@@ -41,7 +41,7 @@ void channel_flights::mark_retired(const product_key& key) noexcept {
     }
 }
 
-void channel_flights::finish(flight& own, const flight_outcome& built) noexcept {
+void product_flights::finish(flight& own, const erased_outcome& built) noexcept {
     {
         // Also after a retire has unlinked the flight: only then has this thread seen every reader that joined.
         const std::scoped_lock lock(mutex_);
@@ -58,4 +58,4 @@ void channel_flights::finish(flight& own, const flight_outcome& built) noexcept 
     }
 }
 
-} // namespace khaoz::worlddata::tiles
+} // namespace khaoz::worlddata

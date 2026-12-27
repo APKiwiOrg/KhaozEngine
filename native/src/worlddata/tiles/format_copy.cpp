@@ -1,5 +1,6 @@
 #include "format_copy.hpp"
 
+#include "../common/ordinal_fold.hpp"
 #include "common/fp_scope.hpp"
 #include "manifest_rows.hpp"
 #include "region_rows.hpp"

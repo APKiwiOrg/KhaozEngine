@@ -2476,7 +2476,8 @@ and the whole ordered sequence, excluding file headers. World data uses ARMv8 SH
 supported Linux arm64 processors, and the x86 SHA extensions on supported Windows and Linux x64 processors.
 The scalar HACL* implementation handles other processors. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
 identify the source. The [worlddata notices](notices/worlddata.json) include the attribution and
-both licence files.
+both licence files. `sha256_stream` in [sha256.hpp](src/worlddata/common/sha256.hpp) takes the same input piece by
+piece, for a reader that never holds a whole file, and gives the digest of everything it has so far.
 
 Before a runner replays a command, and before the CI gate accepts a receipt, a validator compares the
 inventory's declarations with its own registry. The registries are written by hand in
@@ -3437,7 +3438,7 @@ Use the array visitor for a full pass because indexed access can walk from the f
 Lookup chooses last-wins or duplicate refusal and uses either exact names or .NET ordinal
 case-insensitive matching for ASCII keys.
 
-The TileWorld manifest reader uses [ordinal casing from .NET 10 with invariant globalization](src/worlddata/tiles/ordinal_fold_table.inc)
+The TileWorld manifest reader uses [ordinal casing from .NET 10 with invariant globalization](src/worlddata/common/ordinal_fold_table.inc)
 so every native build compares Unicode member names the same way. Original roots reject duplicate
 keys, including unknown extensions. Migrated roots bind in source order. The managed loader uses
 the host's ICU data when ICU is enabled. It can treat a case pair newer than that data as distinct
@@ -3453,6 +3454,8 @@ names. When a document has marks, the [JSON reader](src/worlddata/json/json_read
 yyjson a same-length copy with only the marked spans blanked. In-situ parsing preserves each
 string's byte position, so a checked read can identify a mark even when another string has the
 same spelling. This keeps syntax checks independent of when a managed loader decodes text.
+The token reader gives names and strings as their raw text, and `unescaped` in
+[js_escape.cpp](src/worlddata/json/js_escape.cpp) takes the escapes out for every caller that reads with it.
 
 - Manifest and world metadata reads materialize root names during the format version lookup.
   A duplicate or an invalid name fails there in source order. After version admission,
@@ -4831,12 +4834,13 @@ version then remembers.
 A refused read builds nothing. A read that fails in one channel returns no slot and leaves no entry for that channel, so the
 next read tries again. The channels are built in the order of their mask bits, and those before the failed one stay.
 
-Reads on several threads share their builds, in [channel_flight.cpp](src/worlddata/tiles/channel_flight.cpp). A read takes
+Reads on several threads share their builds, in [product_flight.cpp](src/worlddata/store/product_flight.cpp). A read takes
 its channels one by one. It looks for the finished product, then waits for a running build of the same channel, region,
 plane and version, and otherwise builds. So two reads share exactly the channels that both ask for, and reads of one batch
-from two planes share it too. Reads of two versions
-never wait for each other. When both build a channel with the same generation, the cache keeps one of the two products. A
-read never waits while a build of its own runs, so two reads cannot wait for each other either.
+from two planes share it too. Reads of two versions never wait for each other. A running build is found by its key,
+product type and version, as the cache tells products apart by key and type, so a reader never gets a product of another
+type. When both build a channel with the same generation, the cache keeps one of the two products. A read never waits
+while a build of its own runs, so two reads cannot wait for each other either.
 
 A read that waits gets the same product, or the status of the failed build. It never gets a refusal from another read,
 because it has passed its own check before. The text of an error stays on the thread that built. After a failure the next

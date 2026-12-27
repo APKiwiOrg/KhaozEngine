@@ -21,6 +21,8 @@ internal sealed record MapEffectiveResolutionInput(IReadOnlyList<MapPlacement> P
     MapBuildingIntent? BuildingIntent, IReadOnlyList<MapStandaloneResourceTransform>? NativeResourceTransforms,
     MapSurfaceSet Surfaces, MapWaterSet? Water, string RootDigest)
 {
+    /// <summary>Digests of the patch objects in <see cref="Surfaces"/>, only when the input's builder owns them alone.</summary>
+    internal MapPatchDigests? PatchDigests { get; init; }
     internal static MapEffectiveResolutionInput FromDocument(MapDocument document, string rootDigest = "") => new(document.Placements,
         document.Prefabs, document.BuildingIntent, document.NativeResourceTransforms, document.Surfaces, document.Water,
         rootDigest);
@@ -215,18 +217,24 @@ internal static class MapEffectiveResolutionKernel
         children.Sort((a, b) => { int kind = a.Key.Kind.CompareTo(b.Key.Kind); return kind != 0 ? kind : StringComparer.Ordinal.Compare(a.Key.Key, b.Key.Key); });
         var surfaces = MapEffectiveSupport.Install(assets, children, transforms);
         foreach (var surface in nativeSource?.Surfaces ?? authored.Surfaces.Refs) surfaces.Refs.Add(surface);
-        foreach (var patch in authored.Surfaces.Patches) surfaces.Patches.Add(patch.Key, patch.Value.Clone());
+        var digests = new MapPatchDigests();
+        foreach (var patch in authored.Surfaces.Patches)
+        {
+            MapSurfacePatch copy = patch.Value.Clone();
+            if (authored.PatchDigests?.Find(patch.Value) is { } known) digests.Carry(copy, known);
+            surfaces.Patches.Add(patch.Key, copy);
+        }
         observer?.EnterStage("ExpandedGeometry");
         string Digest() => MapPrefabJson.Digest("kemap/effective-resources/1", new
         {
             Parts = digestParts,
             Transforms = transforms.OrderBy(t => t.Key, StringComparer.Ordinal).ToArray(),
-            Patches = surfaces.Patches.Select(p => new { p.Key, Digest = MapSurfaceSemantics.PatchDigest(p.Value) }).ToArray(),
+            Patches = surfaces.Patches.Select(p => new { p.Key, Digest = digests.Of(p.Value) }).ToArray(),
         });
         MapStoreyDoc[] Storeys() => (authored.BuildingIntent?.Storeys ?? []).Concat(children.OfType<MapPrefabStoreyChild>()
             .Select(c => new MapStoreyDoc(1, c.Key.Key, c.Name, storeyOwners.GetValueOrDefault(c.Key.Key)))).ToArray();
         var localWater = children.OfType<MapPrefabWaterChild>().Select(c => c.Value).ToArray();
-        var context = new MapEffectiveContext(surfaces, transforms, Digest(), Storeys(), localWater);
+        var context = new MapEffectiveContext(surfaces, transforms, Digest(), Storeys(), localWater, digests);
         IMapSurfaceSource Source(MapEffectiveContext value) => nativeSource is null ? new MapEffectiveSurfaceSource(value) : new MapComposedSurfaceSource(value, nativeSource);
         var source = Source(context);
         var placements = MapEffectivePlacementPreparation.Resolve(children, assets, transforms, source, queryLimits,
@@ -242,7 +250,7 @@ internal static class MapEffectiveResolutionKernel
         {
             var previousContext = context;
             var previousSource = source;
-            context = new(surfaces, transforms, Digest(), Storeys(), localWater);
+            context = new(surfaces, transforms, Digest(), Storeys(), localWater, digests);
             source = Source(context);
             previousContext.PreparationOwnership?.Dispose();
             MapEffectiveProductPreparation.SourceOwnership(previousSource)?.Dispose();

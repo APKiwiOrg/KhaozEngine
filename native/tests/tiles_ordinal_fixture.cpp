@@ -1,4 +1,4 @@
-#include "worlddata/tiles/manifest_input.hpp"
+#include "worlddata/common/ordinal_fold.hpp"
 
 #include <cstdlib>
 #include <fstream>
@@ -12,7 +12,7 @@ int main() try {
         return EXIT_FAILURE;
     const std::string scalars{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
     std::ofstream output("folded.utf8", std::ios::binary);
-    output << khaoz::worlddata::tiles::folded_member_name(scalars);
+    output << khaoz::worlddata::folded_member_name(scalars);
     output.close();
     return input.bad() || !output ? EXIT_FAILURE : EXIT_SUCCESS;
 } catch (...) {

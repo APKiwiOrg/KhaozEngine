@@ -56,7 +56,8 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
     }
     public IMapSurfaceAcquisitionSession OpenAcquisition(MapSurfaceScope scope) => new Acquisition(this, scope);
 
-    sealed partial class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations
+    sealed partial class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations,
+        IMapDigestedPayloadSession
     {
         sealed record Part(IMapSurfaceAcquisitionSession Session, IReadOnlySet<string> Ids);
         readonly MapComposedSurfaceSource _source;
@@ -184,6 +185,12 @@ internal sealed partial class MapComposedSurfaceSource : IMapSurfaceAcquisitionS
             { SurfaceId = key.SurfaceId, Patch = key, FieldPath = nameof(key.SurfaceId) };
             var read = part.Session.ReadPatch(key);
             return read with { PagesRead = PagesRead - before };
+        }
+        public string? TakeDigest(MapSurfacePatch payload)
+        {
+            foreach (var part in _parts)
+                if (part.Session is IMapDigestedPayloadSession engine && engine.TakeDigest(payload) is { } digest) return digest;
+            return null;
         }
         public bool TryGetIncidentRecords(MapPatchKey key, out IReadOnlyList<MapRecordRef>? records)
         {

@@ -1,5 +1,6 @@
 #include "catalog.hpp"
 
+#include "../common/ordinal_fold.hpp"
 #include "../json/json_reader.hpp"
 #include "catalog_schema.hpp"
 #include "catalog_validation.hpp"

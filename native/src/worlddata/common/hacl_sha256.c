@@ -26,3 +26,14 @@ void khaoz_hacl_sha256(const void* input, size_t length, void* digest, bool forc
     Hacl_Hash_SHA2_update_last_256(state, (uint64_t)processed, bytes + processed, (uint32_t)(length - processed));
     Hacl_Hash_Core_SHA2_finish_256(state, digest);
 }
+
+void khaoz_hacl_sha256_blocks(uint32_t* state, const void* blocks, size_t count) {
+    // Read only, like the input above.
+    uint8_t* bytes = (uint8_t*)blocks;
+    while (count != 0) {
+        const uint32_t step = count > UINT32_MAX / 64 ? UINT32_MAX / 64 : (uint32_t)count;
+        Hacl_Hash_SHA2_update_multi_256(state, bytes, step);
+        bytes += (size_t)step * 64;
+        count -= step;
+    }
+}

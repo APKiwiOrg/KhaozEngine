@@ -17,6 +17,7 @@
 #include <list>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <thread>
 #include <utility>
@@ -24,13 +25,13 @@
 
 #include <doctest/doctest.h>
 
-namespace khaoz::worlddata::tiles {
+namespace khaoz::worlddata {
 
-struct channel_flights_test_access {
-    static void observe(channel_flights::observer observer) noexcept { channel_flights::observer_ = observer; }
+struct product_flights_test_access {
+    static void observe(product_flights::observer observer) noexcept { product_flights::observer_ = observer; }
 };
 
-} // namespace khaoz::worlddata::tiles
+} // namespace khaoz::worlddata
 
 namespace {
 using namespace khaoz::worlddata;
@@ -64,11 +65,11 @@ class reader_thread {
     reader_thread(std::optional<stop> at, std::function<void()> read)
         : at_(std::move(at)), thread_([this, run = std::move(read)] {
               current_ = this;
-              channel_flights_test_access::observe(
+              product_flights_test_access::observe(
                   // NOLINTNEXTLINE(bugprone-exception-escape): An exception here has to end the test program.
                   [](flight_step step, const product_key& key) noexcept { current_->reach(step, key.kind); });
               run();
-              channel_flights_test_access::observe(nullptr);
+              product_flights_test_access::observe(nullptr);
               arrive(arrival::returned);
           }) {}
 
@@ -302,6 +303,45 @@ TEST_SUITE("tiles_flights") {
         CHECK((elsewhere.answer.products.ground != ground));
         CHECK((upstairs.answer.products.ground != ground));
         CHECK((admitted_products(cache, world.before, world.ask(Ground)).ground == ground));
+    }
+
+    TEST_CASE("TwoProductTypesUnderOneKeyBuildApart") {
+        const renamed_world world;
+        const auto key = cache_key(Height, home);
+        product_flights flights;
+        flight_outcome<std::int32_t> number;
+        flight_outcome<std::string> text;
+        bool number_retired = false, text_retired = true;
+        crew<reader_thread> readers;
+        auto& counter = readers.start(std::nullopt, [&] {
+            number = flights.share<std::int32_t>(key, *world.before, [&](const std::atomic<bool>& retired) {
+                reader_thread::stop_here();
+                number_retired = retired.load();
+                return std::make_shared<const std::int32_t>(7);
+            });
+        });
+        REQUIRE(counter.arrived() == arrival::stopped);
+        auto& writer = readers.start(std::nullopt, [&] {
+            text = flights.share<std::string>(key, *world.before, [&](const std::atomic<bool>& retired) {
+                reader_thread::stop_here();
+                text_retired = retired.load();
+                return std::make_shared<const std::string>("seven");
+            });
+        });
+        // It builds its own product and does not wait for one of the other type.
+        REQUIRE(writer.arrived() == arrival::stopped);
+        // A retire reaches the builds of its own type alone.
+        static_cast<void>(flights.retire<std::int32_t>(key, [] { return 0; }));
+        readers.finish();
+
+        CHECK(number.status == KHAOZ_OK);
+        CHECK(text.status == KHAOZ_OK);
+        REQUIRE((number.product != nullptr));
+        REQUIRE((text.product != nullptr));
+        CHECK(*number.product == 7);
+        CHECK(*text.product == "seven");
+        CHECK(number_retired);
+        CHECK_FALSE(text_retired);
     }
 
     TEST_CASE("TwoPlanesShareTheBuildOfABatch") {

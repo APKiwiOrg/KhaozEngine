@@ -511,6 +511,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   the windowed bounds, whatever their values. The screen's bounds in a snapshot saved by an earlier version are
   recognised only while that screen is connected and unchanged, which on the GLFW host includes the taskbar or Dock.
   [Windowing](KhaozEngine.Windowing/README.md)
+- A game closed in fullscreen on a second display starts in fullscreen there, on the GLFW and the SDL host, in
+  borderless and exclusive fullscreen. `ApplyDisplay` takes a windowed window to the connected display of the
+  snapshot's place as it changes to a fullscreen mode. Before, the fullscreen covered the display the window had
+  opened on. `InitialMonitor` and `KE_WINDOW_MONITOR` still outrank the saved place, now also in exclusive fullscreen.
+  Wayland places windows itself. [Windowing](KhaozEngine.Windowing/README.md) (Closes #2265)
 - A `CurrentDisplay` read from a minimized window on Windows no longer moves the window to the corner of the screen
   when `ApplyDisplay` gets it back, in the session or at the next launch. This was only on the GLFW host.
   [Windowing](KhaozEngine.Windowing/README.md)

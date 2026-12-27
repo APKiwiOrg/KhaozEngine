@@ -584,9 +584,9 @@ the focus.
 
 `InitialMonitor` is applied by `Run`, after `OnLoad`, as the `MoveToMonitor` of a settings screen is, except that
 the SDL host leaves room for the title bar and for the taskbar or Dock. That ordering is the point: a game
-restores its saved position in `OnLoad`, so an explicit `InitialMonitor` wins over it, while the default `Saved`
-takes no engine action at all and leaves the restored placement alone. `Rightmost` and `Leftmost` read the
-greatest and least monitor x origin (`WindowPlacement.RightmostIndex` / `LeftmostIndex`, pure and
+restores its saved position in `OnLoad`, so an explicit `InitialMonitor` wins over it, also over the display a
+restored fullscreen snapshot names, while the default `Saved` takes no engine action at all and leaves the
+restored placement alone. `Rightmost` and `Leftmost` read the greatest and least monitor x origin (`WindowPlacement.RightmostIndex` / `LeftmostIndex`, pure and
 headless-tested), `Primary` is index 0, and `At(i)` names a monitor directly. A request naming a monitor that is
 not connected moves nothing.
 
@@ -602,15 +602,17 @@ A value that matches nothing is ignored with one WARN line naming what was typed
 mistaken for an unset one. `WindowLaunch` holds all of that parsing (`TryParseMonitor`, `TryParseFocus`,
 `Resolve`, the warning bodies), pure and headless-tested, with `AppWindow` still the only class that touches a window.
 
-**How a game remembers its window, and the one flag it must honour.** The engine does no settings IO: a game
-serialises `Display.CurrentDisplay` (mode, size, position) into its own settings file on exit and hands it back
-through `ApplyDisplay` in `OnLoad`, which clamps a stale position on-screen for it. The reference consumer's `MenuController`
-is the reference shape, with `BuildDisplaySnapshot` mapping its persisted settings to a `DisplaySettings` and
-`PositionUnspecified` standing in for "no saved position yet". Do not rebuild any of that. A snapshot saved in
-fullscreen has the windowed bounds, so after the next launch windowed mode returns to them. One saved before 25.0.0 can
-have the screen's bounds instead. `ApplyDisplay` does not take those as the windowed ones while that screen is
-connected and unchanged, and windowed mode then has the size and position the window was created with. On the GLFW host
-a moved taskbar or Dock already changes the screen.
+**How a game remembers its window, and the one flag it must honour.** The engine does no settings IO: a game serialises
+`Display.CurrentDisplay` (mode, size, position) into its own settings file on exit and hands it back through
+`ApplyDisplay` in `OnLoad`, which clamps a stale position on-screen for it and starts a saved fullscreen on the
+connected display it was saved on (Wayland chooses the display itself). Do not hand the saved mode to
+`GameAppOptions.WindowMode` as well, because the window is then in fullscreen before the snapshot is applied and stays
+on that display. The reference consumer's `MenuController` is the reference shape, with `BuildDisplaySnapshot` mapping
+its persisted settings to a `DisplaySettings` and `PositionUnspecified` standing in for "no saved position yet". Do not
+rebuild any of that. A snapshot saved in fullscreen has the windowed bounds, so after the next launch windowed mode
+returns to them. One saved before 25.0.0 can have the screen's bounds instead. `ApplyDisplay` does not take those as the
+windowed ones while that screen is connected and unchanged, and windowed mode then has the size and position the window
+was created with. On the GLFW host a moved taskbar or Dock already changes the screen.
 
 The one thing to add is the override flag:
 

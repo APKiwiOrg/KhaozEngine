@@ -119,13 +119,37 @@ public sealed partial class AppWindow
         // One changed bound restores a maximized window, which then takes both.
         if (NativeShowsOwnBounds && (resizes || moves)) (resizes, moves) = asked;
         bool changesMode = settings.WindowMode != WindowMode || _nativeOutstandingFullscreen.HasValue;
-        if (changesMode) ApplyNativeMode(settings.WindowMode);
+        var display = NativeSnapshotDisplay(settings, asksPlace: (settings.X, settings.Y) != (read.X, read.Y));
+        if (changesMode) ApplyNativeMode(settings.WindowMode, display);
+        // The mode already waits, so only its display changes.
+        else if (display is { } waits) _waiting.Display = new(waits, Centres: false);
 
         Vector2D<int>? size = resizes ? new(settings.Width, settings.Height) : null;
         var position = PlaceFrom(settings, asked, moves);
         // The bounds belong to the same request as the mode.
         if (!changesMode && (size.HasValue || position.HasValue)) _planAnswer.Stop();
         TakeNativeBounds(size, position);
+    }
+
+    /// <summary>The display a snapshot takes the window to before it goes fullscreen, or null when it stays.</summary>
+    uint? NativeSnapshotDisplay(in DisplaySettings settings, bool asksPlace)
+    {
+        var displays = ReadNativeMonitors();
+        int index = FullscreenMonitorFor(settings, displays.ConvertAll(entry => entry.Monitor));
+        if (index < 0) return null;
+        uint id = displays[index].Display;
+        // A place given back as it was read keeps the display that waits, and one on that display keeps its centre.
+        if (_waiting.Display is { } waiting) return !asksPlace || waiting.Id == id ? null : id;
+        // The window's own display is named only when a waiting position would take fullscreen elsewhere.
+        bool positionWaits = NativeRequestWaits && _bounds.OwedPosition is not null;
+        return id == _nativeMetrics.display_id && !positionWaits ? null : id;
+    }
+
+    void GoToNativeDisplay(uint display, WindowMode mode)
+    {
+        // Borderless covers a display from anywhere, and an exclusive window has to be on it first.
+        if (mode == WindowMode.BorderlessFullscreen) _coverDisplay = display;
+        else if (FindNativeMonitor(display) is { } monitor) TryNative(() => PlaceNativeOnMonitor(monitor, centres: false));
     }
 
     // On a MacBook with a notch SDL reports a fullscreen window below its display's origin.
@@ -163,7 +187,12 @@ public sealed partial class AppWindow
         if (_windowMode == WindowMode.BorderlessFullscreen)
             RealizeNativeMode(WindowMode.BorderlessFullscreen, (monitor.X, monitor.Y, monitor.Width, monitor.Height));
         else if (_windowMode == WindowMode.Windowed && centres) SendNativeBounds();
-        else if (_windowMode == WindowMode.Windowed) SetNativeWindowPosition(x, y);
+        else if (_windowMode == WindowMode.Windowed)
+        {
+            // Only fullscreen follows, and its exit goes to the windowed place and not to this centre.
+            _bounds.LeavePlace();
+            SetNativeWindowPosition(x, y);
+        }
     }
 
     void RealizeNativeMode(WindowMode mode, (int X, int Y, int W, int H) monitor)

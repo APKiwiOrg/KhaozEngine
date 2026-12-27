@@ -292,9 +292,7 @@ namespace KhaozEngine.Windowing
             try
             {
                 IMonitor? m = SilkWindow.Monitor ?? Monitor.GetMainMonitor(_window);
-                if (m == null) return (0, 0, 0, 0);
-                var b = m.Bounds;
-                return (b.Origin.X, b.Origin.Y, b.Size.X, b.Size.Y);
+                return m == null ? (0, 0, 0, 0) : WorkArea(m);
             }
             catch
             {

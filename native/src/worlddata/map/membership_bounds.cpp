@@ -2,6 +2,7 @@
 
 #include "membership_patch_geometry.hpp"
 #include "space_geometry.hpp"
+#include "space_links.hpp"
 
 #include <algorithm>
 
@@ -120,10 +121,18 @@ build_bound(const map_effective_view& view, const topology_record& row, const bo
         const auto rank = cells.find(demand);
         if (rank == no_membership_cell)
             return bad;
-        if (bound.kind == bound_kind::horizontal_opening && opening == nullptr)
-            return bad;
-        // Only an opening face may take its surface from the opening. A missing floor is classified below.
         const bool lower = same_bound(footprint.lower, bound);
+        if (bound.kind == bound_kind::horizontal_opening && opening == nullptr) {
+            if (!bound.opening) {
+                space_refusal reason{refusal_reason::schema_value_required};
+                reason.detail.record_id(row.id).field_path(lower ? "Lower.Opening" : "Upper.Opening");
+                reason.space_id = footprint.space.id;
+                return membership_prepare_failure{invalid, reason};
+            }
+            return membership_prepare_failure{
+                invalid, record_refusal(*bound.opening, view.record(*bound.opening), "MapHorizontalOpening")};
+        }
+        // Only an opening face may take its surface from the opening. A missing floor is classified below.
         if (!bound.surface_id && bound.kind != bound_kind::horizontal_opening &&
             !(lower ? floor_kind(bound.kind) : bound.kind == bound_kind::legacy_exterior_v1)) {
             space_refusal reason{refusal_reason::schema_value_required};

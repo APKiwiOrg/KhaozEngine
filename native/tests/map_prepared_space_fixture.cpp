@@ -151,7 +151,11 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
              floor_key,
              footprint_slots_,
              {legacy ? map::bound_kind::legacy_exterior_v1 : map::bound_kind::support_floor, "floor", {}},
-             legacy ? map::bound_ref{map::bound_kind::open_top, {}, {}}
+             legacy                          ? map::bound_ref{map::bound_kind::open_top, {}, {}}
+             : fault == "opening-wrong-kind" ? map::bound_ref{map::bound_kind::horizontal_opening, "ceiling", cave}
+             : fault == "opening-missing"
+                 ? map::bound_ref{map::bound_kind::horizontal_opening, "ceiling", ceiling_ref("missing")}
+             : fault == "opening-unreferenced" ? map::bound_ref{map::bound_kind::horizontal_opening, "ceiling", {}}
              : fault == "ceiling-named-opening"
                  ? map::bound_ref{map::bound_kind::ceiling, "ceiling", ceiling_ref("opening")}
              : fault == "ceiling-unnamed-opening" ? map::bound_ref{map::bound_kind::ceiling, {}, ceiling_ref("opening")}
@@ -305,6 +309,8 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         bottom_[1].height_units = 38;
         chain_of("bottom").source_patch.reset();
     }
+    if (fault == "chain-other-surface")
+        bottom_[1].vertex.surface_id = "ceiling";
     if (fault == "chain-authored-sourced")
         chain_of("bottom").kind = map::chain_kind::authored;
     if (crowded) {

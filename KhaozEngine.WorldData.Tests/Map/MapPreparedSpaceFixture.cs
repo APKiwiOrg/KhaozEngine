@@ -64,6 +64,9 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             new MapSpaceFootprint("footprint", fault == "missing-space" ? FloorRef("missing") : fault == "alias-chain" ? fartherAlias : legacy ? cave : alias, floorKey, [slot, slot + 1],
                 new(legacy ? MapBoundKind.LegacyExteriorV1 : MapBoundKind.SupportFloor, "floor", null),
                 legacy ? new(MapBoundKind.OpenTop, null, null) :
+                fault == "opening-wrong-kind" ? new(MapBoundKind.HorizontalOpening, "ceiling", cave) :
+                fault == "opening-missing" ? new(MapBoundKind.HorizontalOpening, "ceiling", CeilingRef("missing")) :
+                fault == "opening-unreferenced" ? new(MapBoundKind.HorizontalOpening, "ceiling", null) :
                 fault == "ceiling-named-opening" ? new(MapBoundKind.Ceiling, "ceiling", CeilingRef("opening")) :
                 fault == "ceiling-unnamed-opening" ? new(MapBoundKind.Ceiling, null, CeilingRef("opening")) :
                 opening ? new(MapBoundKind.HorizontalOpening, null, CeilingRef("opening")) : new(MapBoundKind.Ceiling, "ceiling", null)),
@@ -171,6 +174,9 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 ? [c.Vertices[0], c.Vertices[0], c.Vertices[1], c.Vertices[2]]
                 : [c.Vertices[0], c.Vertices[0], new(middle, null), c.Vertices[1], c.Vertices[2]] });
         }
+        if (fault == "chain-other-surface")
+            Chain("bottom", c => c with { Vertices =
+                [c.Vertices[0], new(new("ceiling", c.Vertices[1].Vertex.Address), null), c.Vertices[2]] });
         if (fault == "chain-authored-sourced")
             Chain("bottom", c => c with { Kind = MapChainKind.Authored });
         if (index % 2 == 0)

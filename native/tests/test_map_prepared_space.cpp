@@ -164,7 +164,7 @@ TEST_SUITE("map_spaces") {
     }
 
     TEST_CASE("prepared-scene refusals match C# preflight") {
-        constexpr std::array<std::pair<int, std::string_view>, 9> cases{{
+        constexpr std::array<std::pair<int, std::string_view>, 11> cases{{
             {0, "incomplete"},
             {1, "present-opening"},
             {2, "missing-space"},
@@ -174,6 +174,8 @@ TEST_SUITE("map_spaces") {
             {12, "pair-capacity"},
             {6, "null-instance"},
             {1, "ceiling-unnamed-opening"},
+            {1, "chain-vertical"},
+            {2, "chain-twice"},
         }};
         std::vector<std::string> rows{"case\tseed\tstatus\trefusal"};
         for (const auto& [seed, fault] : cases) {

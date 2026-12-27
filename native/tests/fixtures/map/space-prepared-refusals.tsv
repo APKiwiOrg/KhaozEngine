@@ -8,3 +8,5 @@ prism-precision	9	NotRepresentable	-
 pair-capacity	12	CapacityExceeded	-
 null-instance	6	Invalid	-
 ceiling-unnamed-opening	1	Thrown	refused|31|field_path=55707065722e537572666163654964|record_id=666f6f747072696e74|space_id=622d616c696173
+chain-vertical	1	Thrown	refused|121|field_path=44|actual_integer=0|operation=4d656d626572736869702e50726570617265506c616e65
+chain-twice	2	Thrown	refused|121|field_path=44|actual_integer=0|operation=4d656d626572736869702e50726570617265506c616e65

@@ -157,6 +157,15 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             Chain("top", c => c with { Vertices = Heights(c, null, 220) });
         if (fault == "chain-edge-unsourced")
             Chain("bottom", c => c with { SourcePatch = null, Vertices = Heights(c, 25, 38, 25) });
+        if (fault == "chain-vertical")
+            Chain("bottom", c => c with { Vertices = [c.Vertices[0], c.Vertices[0] with { HeightUnits = 38 }, c.Vertices[2]] });
+        if (fault is "chain-twice" or "chain-twice-mid")
+        {
+            var middle = new MapLatticeVertex("floor", MapLatticeAddress.Create(2 * lx + 1, 2 * lz, 2));
+            Chain("bottom", c => c with { Vertices = fault == "chain-twice"
+                ? [c.Vertices[0], c.Vertices[0], c.Vertices[1], c.Vertices[2]]
+                : [c.Vertices[0], c.Vertices[0], new(middle, null), c.Vertices[1], c.Vertices[2]] });
+        }
         if (fault == "chain-authored-sourced")
             Chain("bottom", c => c with { Kind = MapChainKind.Authored });
         if (index % 2 == 0)

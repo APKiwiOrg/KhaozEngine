@@ -247,6 +247,19 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     if (fault == "chain-mid") {
         const map::lattice_vertex middle{"floor", {2 * lx + 1, 2 * lz, 2}};
         bottom_ = {bottom_[0], map::chain_vertex{middle, {}}, bottom_[1], bottom_[2]};
+        chain_of("bottom").vertices = std::span{bottom_}.first(4);
+    }
+    if (fault == "chain-vertical") {
+        bottom_[1] = bottom_[0];
+        bottom_[1].height_units = 38;
+    }
+    if (fault == "chain-twice") {
+        bottom_ = {bottom_[0], bottom_[0], bottom_[1], bottom_[2]};
+        chain_of("bottom").vertices = std::span{bottom_}.first(4);
+    }
+    if (fault == "chain-twice-mid") {
+        const map::lattice_vertex middle{"floor", {2 * lx + 1, 2 * lz, 2}};
+        bottom_ = {bottom_[0], bottom_[0], map::chain_vertex{middle, {}}, bottom_[1], bottom_[2]};
         chain_of("bottom").vertices = bottom_;
     }
     if (fault == "chain-height")

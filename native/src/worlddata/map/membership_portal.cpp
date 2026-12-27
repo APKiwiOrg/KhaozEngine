@@ -157,8 +157,12 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
                 }
             }
         }
-        if (horizontal(a) == horizontal(b))
-            return bad;
+        // The released height plane of a segment with no horizontal run has no divisor.
+        if (horizontal(a) == horizontal(b)) {
+            space_refusal reason{refusal_reason::geometry_not_representable};
+            reason.detail.field_path("D").actual_integer(0).operation("Membership.PreparePlane");
+            return membership_prepare_failure{not_representable, reason};
+        }
         exact_value one;
         exact_value::make(1, 1, one);
         const auto third = a.x != b.x ? exact_point{a.x, a.y, a.z == exact_value{} ? one : exact_value{}}

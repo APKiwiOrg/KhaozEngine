@@ -3328,6 +3328,25 @@ Set `KE_MAP_PATCH_UPDATE` to the fixture directory and run the managed `MapPatch
 Then copy the refreshed fixtures with a managed build, reconfigure the CMake build and run
 `worlddata.MapPatch` and `MapPatchTraceTests` without the update setting.
 
+**Ground shapes and answers**
+
+`map/ground_surface.hpp` checks a surface against its decoded patch and `map/ground_shape.hpp` compiles it, as
+`MapSurfaceCompiler` does. A shape is one block of memory that nothing changes afterwards: the vertices with their
+lattice address, exact place and float offset, the faces in face key order with normal and paint, the fallback cells
+and the anchor. The counting pass sizes that block, so the face budget refuses before anything is allocated. A shared
+corner or cell middle is found by its place in the patch, and a reused vertex must still have the same exact height.
+`map/ground_lattice.hpp` holds the frame math, among it the cell under a world point.
+
+`map/ground_query.hpp` answers points against one shape. It looks in the cells whose closed square holds the point,
+lowest cell first, which gives the first face in key order. The interval filter of the numbers decides the inside
+test, and the exact path only the cases near a border. A height is exact and only its reduced value has to fit 64-bit
+parts, so no intermediate step can refuse. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
+of the foliage support grid. Turned and scaled surfaces are not covered.
+
+The float results follow the managed order of operations. Normals use the tile vector math, which rounds where
+`Vector3` does, and the old tile ground keeps its float offsets beside the exact place. The files with float work
+build with the world data FP options.
+
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded

@@ -42,6 +42,13 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/exact_geometry.cpp
     map/exact_interval.cpp
     map/exact_value.cpp
+    map/ground_compile.cpp
+    map/ground_lattice.cpp
+    map/ground_legacy.cpp
+    map/ground_query.cpp
+    map/ground_surface.cpp
+    map/ground_topology.cpp
+    map/ground_vertices.cpp
     map/patch_local_findings.cpp
     map/patch_read_records.cpp
     map/patch_read_support.cpp
@@ -161,7 +168,7 @@ else()
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
-    map/wide_rational_float.cpp
+    map/wide_rational_float.cpp map/ground_compile.cpp map/ground_legacy.cpp map/ground_vertices.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"

@@ -7,7 +7,6 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
 using KhaozEngine.Gpu;
-using KhaozEngine.Tests.Gpu.CoveragePerf;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;

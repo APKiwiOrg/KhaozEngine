@@ -6,13 +6,7 @@ using Silk.NET.Vulkan;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
-    /// <summary>
-    /// THE CREATION HALF OF THE NATIVE DEVICE: the shared instance lease, the physical-device selection of
-    /// decision V-N3, the selective feature enable of V-N4, the one graphics queue of V-N5, and the first
-    /// controlled point the <c>strict</c> validation rung can throw at. Split from the seam surface because the
-    /// two are different concerns and because a device that must stay under the file-size cap has no room for
-    /// both, which is the same split <c>D3D11GpuDevice</c> takes.
-    /// </summary>
+    /// <summary>The creation half of the device: instance lease, physical device, features and graphics queue.</summary>
     internal sealed unsafe partial class VulkanGpuDevice
     {
         /// <summary>

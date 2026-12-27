@@ -9,13 +9,6 @@ namespace KhaozEngine.Gpu
     /// live-device surface in <c>GpuDeviceContext.cs</c>, which owns the instance state, the boot log and
     /// disposal.
     /// <para>
-    /// A CONCERN BOUNDARY RATHER THAN A LINE COUNT, and it is the same split the three native backends already
-    /// take (<c>VulkanGpuDevice.Create.cs</c>, and <c>D3D11GpuDevice</c> before it). Creation reasons about
-    /// what a machine can do, what a caller asked for, and what to do when those disagree. The other half
-    /// reasons about a device that already exists. Nothing here runs again after construction, and nothing
-    /// there runs before it.
-    /// </para>
-    /// <para>
     /// EVERY BACKEND IS PROVIDER-BACKED SINCE 18.0.0. This package builds no device of its own any more: it
     /// resolves a <see cref="GpuBackendKind"/>, asks <see cref="GpuBackendProviders"/> for the registered
     /// <see cref="IGpuBackendProvider"/>, and adopts what comes back. There is no second creation path beside

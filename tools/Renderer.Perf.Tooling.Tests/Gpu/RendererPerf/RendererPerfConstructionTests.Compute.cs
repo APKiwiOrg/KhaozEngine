@@ -214,7 +214,7 @@ public sealed partial class RendererPerfConstructionTests
     static RendererPerfColdResult CollectReplay(RendererPerfCompilerInventory inventory, RendererPerfConstructionFixture diagnostic,
         IGpuShaderProgramSource? source)
     {
-        using var context = new GpuDeviceContext(diagnostic, null, null,
+        using var context = new GpuDeviceContext(diagnostic,
             new(GpuBackendKind.VulkanNative, GpuBackendSource.UserPreference, null), true);
         return RendererPerfColdCollector.Collect(inventory, RendererPerfSchedules.For("pilot"), context,
             RendererPerfConstructionFixture.Production, new(new(() => 0, 1000), 0, 1000, default),

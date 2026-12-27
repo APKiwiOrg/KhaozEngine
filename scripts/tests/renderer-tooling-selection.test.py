@@ -53,14 +53,15 @@ class SelectionTests(unittest.TestCase):
                     '--platforms', '["macos-15"]', success=False)
 
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
-    def test_only_the_macos_pull_request_headless_step_is_skipped(self):
+    def test_a_renderer_step_is_skipped_only_where_it_has_no_job(self):
         workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
-        for step in ('headless', 'fft', 'controls'):
+        allowed = {'headless': "github.event_name != 'pull_request' || matrix.os != 'macos-26'",
+                   'fft': "runner.os != 'Windows'", 'controls': "runner.os != 'Windows'"}
+        for step, condition in allowed.items():
             with self.subTest(step=step):
                 block = workflow.split(f"      - name: 'Test: renderer-{step}'\n", 1)[1].split('\n      - ', 1)[0]
                 conditions = re.findall(r'^        if: (.+)$', block, re.M)
-                self.assertEqual(conditions, ["github.event_name != 'pull_request' || matrix.os != 'macos-26'"]
-                                 if step == 'headless' else [])
+                self.assertEqual([condition], conditions)
 
     def test_renderer_control_gate_respects_checked_out_authorization_capability(self):
         workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()

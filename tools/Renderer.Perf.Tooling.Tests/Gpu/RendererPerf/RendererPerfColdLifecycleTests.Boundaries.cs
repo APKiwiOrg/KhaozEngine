@@ -169,7 +169,7 @@ public sealed partial class RendererPerfColdLifecycleTests
             CompilerApi = new RendererPerfColdLifecycleFixture.ExecutableApi
             { Stages = Silk.NET.Vulkan.ShaderStageFlags.VertexBit | Silk.NET.Vulkan.ShaderStageFlags.FragmentBit }
         };
-        using var context = new GpuDeviceContext(diagnostic, null, null,
+        using var context = new GpuDeviceContext(diagnostic,
             new(GpuBackendKind.VulkanNative, GpuBackendSource.UserPreference, null), true);
         int commits = 0;
         var cold = RendererPerfColdCollector.Collect(inventory, RendererPerfSchedules.For("pilot"), context, production.Configuration,

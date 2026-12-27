@@ -284,7 +284,7 @@ public sealed partial class CandidateTests
             NativeLibrary.GetExport(fixture, "khaoz_test_complete_window_acquire");
         var released = (delegate* unmanaged[Cdecl]<uint>)
             NativeLibrary.GetExport(fixture, "khaoz_test_window_admission_released");
-        var context = new GpuDeviceContext(device, null, null,
+        var context = new GpuDeviceContext(device,
             new GpuBackendSelection(device.Backend, GpuBackendSource.UserPreference, null), ownsDevice: true);
         try
         {

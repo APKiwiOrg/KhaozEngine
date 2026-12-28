@@ -45,6 +45,7 @@ struct corner_transform {
     matrix_values world;
     matrix_values normal;
     bool identity;
+    std::uint32_t node = 0;
 };
 
 [[nodiscard]] corner_transform transform_for(const fp::FpScope& scope, const matrix_values& world,

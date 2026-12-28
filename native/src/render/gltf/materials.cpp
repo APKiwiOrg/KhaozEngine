@@ -1,6 +1,7 @@
 #include "materials.hpp"
 
 #include "common/fp_scope.hpp"
+#include "finite.hpp"
 #include "image_sniff.hpp"
 
 #include <cstdint>
@@ -66,6 +67,8 @@ material_record material_record_of(const loaded_document& document, std::optiona
     const float strength = row.emissive_strength.value_or(1.0F);
     for (std::size_t lane = 0; lane < record.emissive_factor.size(); ++lane)
         record.emissive_factor[lane] = row.emissive_factor[lane] * strength;
+    if (!finite(record.emissive_factor))
+        refuse(refusal_reason::arithmetic_overflow, {gltf_table::materials, material->get()});
     record.alpha_cutoff = row.alpha == alpha_mode::opaque ? 0.0F : row.alpha_cutoff;
     record.base_color = channel_image(document, row.base_color_texture);
     record.normal = channel_image(document, row.normal_texture);

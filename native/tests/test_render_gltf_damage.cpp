@@ -397,7 +397,7 @@ void damage_at_random(const std::string& model, const std::vector<std::byte>& bi
 }
 
 void check_reasons_met(const tally& counts) {
-    for (int value = 0; value <= static_cast<int>(refusal_reason::incompatible_skin); ++value) {
+    for (int value = 0; value <= static_cast<int>(refusal_reason::accessor_value_not_finite); ++value) {
         const auto reason = static_cast<refusal_reason>(value);
         if (counts.met.contains(reason))
             continue;

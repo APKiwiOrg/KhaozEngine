@@ -4,6 +4,7 @@
 #include "render/gltf/geometry.hpp"
 #include "render/gltf/geometry_streams.hpp"
 #include "render/gltf/geometry_vertex.hpp"
+#include "render/gltf/skinned_geometry.hpp"
 #include "render/gltf/weld_key.hpp"
 #include "render/gltf/weld_mesh.hpp"
 #include "render/gltf/weld_slots.hpp"
@@ -24,6 +25,7 @@ namespace {
 
 using namespace khaoz::test::gltf;
 using khaoz::fp::runtime_math;
+using khaoz::render::frame_vec3;
 using khaoz::render::frame_vec4;
 
 constexpr runtime_math math{true, false};
@@ -127,6 +129,58 @@ TEST_SUITE("RenderGltfGeometry") {
             REQUIRE(names.size() == 2);
             CHECK(names.front().name == "root");
             CHECK(names.front().world[0] == 0.0F);
+        }
+    }
+
+    TEST_CASE("AProductThatIsNotFiniteIsRefusedWhereItArises") {
+        rigid_fixture source;
+        const auto positions = [&](const std::vector<float>& values) {
+            source.tables.meshes[0].primitives[0].attributes[0].accessor = source.floats(element_type::vec3, values);
+        };
+        const auto placed = [&](std::uint32_t nodes) {
+            source.tables.nodes.resize(nodes);
+            source.tables.nodes.back().mesh = mesh_index::check(0, 1, {});
+            source.tables.nodes.back().name = "socket";
+        };
+        const auto geometry_refusal = [&] {
+            work_count work;
+            const auto document = source.load(work);
+            return refusal_of([&] { static_cast<void>(load_geometry(document, math, work)); });
+        };
+
+        SUBCASE("A position that its node scales past every float") {
+            placed(2);
+            positions({0, 0, 0, 1, 0, 0, 0, 3e38F, 0});
+            source.tables.nodes[1].scale = frame_vec3{2, 2, 2};
+            CHECK_REFUSAL(geometry_refusal(),
+                          (refusal{refusal_reason::arithmetic_overflow, gltf_table::nodes, 1, 2, 0}));
+        }
+        SUBCASE("A world matrix without a child to check it") {
+            placed(2);
+            source.tables.nodes[0].children = {node(source, 1)};
+            source.tables.nodes[0].scale = frame_vec3{1e10F, 1e10F, 1e10F};
+            source.tables.nodes[1].translation = frame_vec3{0, 1e30F, 0};
+            constexpr refusal expected{refusal_reason::invalid_world_transform, gltf_table::nodes, 1, 0, 0};
+            work_count work;
+            const auto document = source.load(work);
+            CHECK_REFUSAL(refusal_of([&] { static_cast<void>(load_geometry(document, math, work)); }), expected);
+            CHECK_REFUSAL(refusal_of([&] { static_cast<void>(load_named_nodes(document, math)); }), expected);
+        }
+        SUBCASE("A normal of a face with sides past the square root of every float") {
+            positions({0, 0, 0, 1e20F, 0, 0, 0, 1e20F, 0});
+            CHECK_REFUSAL(geometry_refusal(),
+                          (refusal{refusal_reason::arithmetic_overflow, gltf_table::file, 0, 0, 0}));
+        }
+        SUBCASE("A skinned tangent over an edge that no float can hold") {
+            skinned_triangle skinned;
+            auto& attributes = skinned.primitive().attributes;
+            attributes[2] = {attribute_semantic::texcoord_0, skinned.floats(element_type::vec2, {0, 0, 1, 0, 0, 1})};
+            skinned.put(skinned.position, 0, -3e38F);
+            skinned.put(skinned.position, 3, 3e38F);
+            work_count work;
+            const auto document = skinned.load();
+            CHECK_REFUSAL(refusal_of([&] { static_cast<void>(load_skinned(document, math, work)); }),
+                          (refusal{refusal_reason::arithmetic_overflow, gltf_table::primitives, 0, 0, 0}));
         }
     }
 

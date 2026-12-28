@@ -146,6 +146,13 @@ const accessor_facts& accessor_scans::facts(accessor_index accessor) {
     return kept.emplace(facts);
 }
 
+void accessor_scans::require_finite(accessor_index accessor) {
+    if (accessors_[accessor.get()].component != component_type::f32)
+        return;
+    if (const auto bad = facts(accessor).not_finite)
+        refuse(refusal_reason::accessor_value_not_finite, {gltf_table::accessors, accessor.get()}, *bad);
+}
+
 std::optional<std::uint32_t> accessor_scans::bad_weight_pair(accessor_index first, accessor_index second) {
     const auto pair = std::pair{first.get(), second.get()};
     if (const auto kept = pairs_.find(pair); kept != pairs_.end())

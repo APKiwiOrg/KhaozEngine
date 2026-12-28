@@ -138,7 +138,8 @@ enum class refusal_reason : std::uint8_t {
     skin_joint_limit,
     skin_joint_index,
     animation_sparse_rotation,
-    incompatible_skin
+    incompatible_skin,
+    accessor_value_not_finite
 };
 
 enum class gltf_table : std::uint8_t {

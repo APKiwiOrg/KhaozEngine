@@ -34,6 +34,8 @@ class accessor_scans {
     accessor_scans(std::span<const checked_accessor> accessors, std::span<const accessor_row> rows, work_count& work);
 
     [[nodiscard]] const accessor_facts& facts(accessor_index accessor);
+    // For the accessors of values that a build hands out. The format forbids NaN and infinity in them.
+    void require_finite(accessor_index accessor);
     // The first element whose eight weights of both accessors do not sum to one. Checked once for each pair.
     [[nodiscard]] std::optional<std::uint32_t> bad_weight_pair(accessor_index first, accessor_index second);
     // The first index at or past the bound in the triangles that the mode draws, in drawing order.

@@ -4,6 +4,7 @@
 #include "accessor_values.hpp"
 #include "byte_view.hpp"
 #include "common/matrix_inverse.hpp"
+#include "finite.hpp"
 #include "geometry_vertex.hpp"
 #include "refusal.hpp"
 #include "render/frame_math.hpp"
@@ -156,6 +157,8 @@ mesh_corner primitive_stream::corner(std::uint32_t vertex, const corner_transfor
             t = t / std::sqrt(length);
         value.tangent = {t[0], t[1], t[2], value.tangent[3]};
     }
+    if (!finite(value.position) || !finite(value.normal) || !finite(value.tangent))
+        refuse(refusal_reason::arithmetic_overflow, {gltf_table::nodes, transform.node}, vertex);
     return result;
 }
 

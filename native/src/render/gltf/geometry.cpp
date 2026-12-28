@@ -71,6 +71,7 @@ class geometry_plan {
                 continue;
             plan.nodes.push_back(node);
             transforms[node] = transform_for(scope, world, math);
+            transforms[node].node = node;
         }
     }
 

@@ -1,5 +1,6 @@
 #include "matrix_checks.hpp"
 
+#include "finite.hpp"
 #include "render/frame_math.hpp"
 
 #include <algorithm>
@@ -32,10 +33,7 @@ float determinant(const std::array<axis, 3>& m) noexcept {
 
 } // namespace
 
-bool affine(const matrix_values& m) noexcept {
-    const bool finite = std::all_of(m.begin(), m.end(), [](float value) { return std::isfinite(value); });
-    return finite && m[3] == 0 && m[7] == 0 && m[11] == 0 && m[15] == 1;
-}
+bool affine(const matrix_values& m) noexcept { return finite(m) && m[3] == 0 && m[7] == 0 && m[11] == 0 && m[15] == 1; }
 
 bool invertible(const matrix_values& m) noexcept {
     const float a = m[10] * m[15] - m[11] * m[14];

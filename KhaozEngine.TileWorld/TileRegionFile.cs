@@ -9,30 +9,48 @@ internal static class TileRegionFile
 {
     public static byte[] WriteCanonical(TileRegion region)
     {
-        var dto = new TileRegionFileDto { Rx = region.Coord.Rx, Rz = region.Coord.Rz };
         region.Trim();
-        foreach (TilePlaneData p in region.Planes)
+        return Write(region, omitZeros: false);
+    }
+
+    internal static byte[] PreviewCanonical(TileRegion region) => Write(region, omitZeros: true);
+
+    private static byte[] Write(TileRegion region, bool omitZeros)
+    {
+        var dto = new TileRegionFileDto { Rx = region.Coord.Rx, Rz = region.Coord.Rz };
+        for (int i = 0; i < region.Planes.Length; i++)
         {
-            dto.Planes.Add(p.IsEmpty ? null : new TileRegionPlaneDto
+            TilePlaneData p = region.Planes[i];
+            if (p.IsEmpty)
             {
-                Heights = TileLayerCodec.Encode(p.Heights),
-                Underlay = TileLayerCodec.Encode(p.Underlay),
-                Overlay = TileLayerCodec.Encode(p.Overlay),
-                OverlayShape = TileLayerCodec.Encode(p.OverlayShape),
-                OverlayRotation = TileLayerCodec.Encode(p.OverlayRotation),
-                Settings = TileLayerCodec.Encode(p.Settings),
-            });
+                dto.Planes.Add(null);
+                continue;
+            }
+            var plane = new TileRegionPlaneDto
+            {
+                Heights = TileLayerCodec.Encode(Keep(p.Heights, omitZeros && i == 0)),
+                Underlay = TileLayerCodec.Encode(Keep(p.Underlay, omitZeros)),
+                Overlay = TileLayerCodec.Encode(Keep(p.Overlay, omitZeros)),
+                OverlayShape = TileLayerCodec.Encode(Keep(p.OverlayShape, omitZeros)),
+                OverlayRotation = TileLayerCodec.Encode(Keep(p.OverlayRotation, omitZeros)),
+                Settings = TileLayerCodec.Encode(Keep(p.Settings, omitZeros)),
+            };
+            dto.Planes.Add(plane is { Heights: null, Underlay: null, Overlay: null, OverlayShape: null, OverlayRotation: null, Settings: null }
+                ? null : plane);
         }
         dto.Objects = region.Objects
             .OrderBy(o => o.Plane).ThenBy(o => o.Z).ThenBy(o => o.X).ThenBy(o => o.Id)
-            .Select(o => new TileObjectDto { Id = o.Id, ArchetypeId = o.ArchetypeId, X = o.X, Z = o.Z, Plane = o.Plane, Rotation = o.Rotation & 3, Tags = o.Tags is { Count: > 0 } ? o.Tags : null })
+            .Select(o => new TileObjectDto { Id = o.Id, ArchetypeId = o.ArchetypeId, X = o.X, Z = o.Z, Plane = o.Plane, Rotation = o.Rotation & 3, Tags = o.Tags is { Count: > 0 } tags ? tags.ToList() : null })
             .ToList();
         dto.Markers = region.Markers
             .OrderBy(m => m.Plane).ThenBy(m => m.Z).ThenBy(m => m.X).ThenBy(m => m.Name, StringComparer.Ordinal)
-            .Select(m => new TileMarkerDto { Name = m.Name, X = m.X, Z = m.Z, Plane = m.Plane, Tags = m.Tags is { Count: > 0 } ? m.Tags : null })
+            .Select(m => new TileMarkerDto { Name = m.Name, X = m.X, Z = m.Z, Plane = m.Plane, Tags = m.Tags is { Count: > 0 } tags ? tags.ToList() : null })
             .ToList();
         return JsonSerializer.SerializeToUtf8Bytes(dto, TileWorldJson.Region);
     }
+
+    private static TileLayer<T>? Keep<T>(TileLayer<T>? layer, bool omitZeros) where T : unmanaged, IEquatable<T> =>
+        omitZeros && layer is not null && TilePlaneData.IsAllZero(layer) ? null : layer;
 
     public static TileRegion Parse(ReadOnlySpan<byte> bytes, RegionCoord expected, int planeCount, string sourceName)
     {

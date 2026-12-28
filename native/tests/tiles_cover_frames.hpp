@@ -55,8 +55,7 @@ inline cover_scene read_cover_scene(row_reader& input) {
     }
     for (auto& body : world.residents)
         for (auto& object : body.objects)
-            if (auto tags = read_tags(input); object)
-                object->tags = std::move(tags);
+            object.tags = read_tags(input);
     read_materials(input, catalog);
     read_unloaded(input, world.header);
     for (auto left = input.count(48); left > 0; --left)

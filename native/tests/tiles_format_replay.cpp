@@ -1,23 +1,22 @@
 #include "tiles_format_replay.hpp"
 
 #include "common/fp_scope.hpp"
+#include "tiles_handover_fixture.hpp"
 #include "tiles_manifest_frame.hpp"
+#include "tiles_region_draft.hpp"
+#include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/format_copy.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
 #include "worlddata/tiles/region_rows.hpp"
+#include "worlddata/tiles/region_source.hpp"
 
 #include <ostream>
 
 namespace khaoz::worlddata::tiles::trace {
 namespace {
 
-const uint8_t* data_of(std::string_view value) {
-    const void* data = value.data();
-    return static_cast<const uint8_t*>(data);
-}
-
 std::string residency(const tile_command& step, std::string_view operations) {
-    document owner;
+    test::handover_document owner;
     manifest header;
     header.format_version = 1;
     header.plane_count = 1;
@@ -27,41 +26,25 @@ std::string residency(const tile_command& step, std::string_view operations) {
     const auto moved = step.canonical.edited;
     REQUIRE(decode_region_body(step.scope, {canonical, "gate", {}}, 1, original, error) == KHAOZ_OK);
     REQUIRE(decode_region_body(step.scope, {moved, "gate", {}}, 1, edited, error) == KHAOZ_OK);
-    header.markers = original.markers;
+    header.markers = test::copy_region_markers<std::optional<manifest_marker>>(original);
 
-    khaoz_tiles_publication_info info{};
-    const auto publish = [&](std::string_view live, std::string_view unloaded, uint8_t cause) {
-        header.regions.emplace();
-        if (!unloaded.empty())
-            header.regions->push_back(manifest_region{0, 0, digest_hex(sha256(std::as_bytes(std::span(unloaded))))});
-        const auto metadata = encode_manifest_rows(header);
-        const auto body = live.empty() ? std::string{} : encode_region_rows(live == moved ? edited : original);
-        khaoz_tiles_patch_region row{};
-        row.action = static_cast<uint8_t>(live.empty() ? KHAOZ_TILES_REMOVE : KHAOZ_TILES_UPSERT);
-        row.source_action = static_cast<uint8_t>(unloaded.empty() ? KHAOZ_TILES_REMOVE : KHAOZ_TILES_UPSERT);
-        row.cause = cause;
-        if (!live.empty()) {
-            row.rows = data_of(body);
-            row.row_bytes = static_cast<uint32_t>(body.size());
-            row.canonical = data_of(live);
-            row.canonical_bytes = static_cast<uint32_t>(live.size());
+    std::uint32_t loaded_count = 0;
+    const auto publish = [&](std::string_view live, std::string_view unloaded, khaoz_worldstore_change_cause cause) {
+        test::handover_rows rows;
+        if (!owner.newest().generation)
+            rows.set_header(header);
+        rows.set_index(header);
+        const bool arrived = !loaded_count;
+        loaded_count = live.empty() ? 0U : 1U;
+        if (live.empty()) {
+            if (unloaded.empty())
+                rows.add_state({}, KHAOZ_TILES_REGION_GONE, cause);
+            else
+                rows.add_known({0, 0, digest_hex(sha256(std::as_bytes(std::span(unloaded))))}, cause);
+        } else {
+            rows.add_loaded(live == moved ? edited : original, arrived, cause);
         }
-        khaoz_tiles_patch_desc patch{};
-        patch.byte_size = static_cast<uint32_t>(sizeof(patch));
-        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-        patch.lineage = info.lineage;
-        patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
-        patch.expected_base = owner.lease_current()->generation();
-        patch.header = data_of(metadata);
-        patch.header_bytes = static_cast<uint32_t>(metadata.size());
-        patch.catalog_covered = patch.all_residents = patch.has_order_cause = 1;
-        patch.catalog_action = KHAOZ_TILES_REMOVE;
-        patch.order_cause = cause;
-        patch.regions = &row;
-        patch.region_count = 1;
-        REQUIRE(apply_patch(owner, step.scope, {1, patch, info}, error) == KHAOZ_OK);
-        REQUIRE_FALSE(error.admission_reason.has_value());
-        REQUIRE(info.generation == owner.lease_current()->generation());
+        owner.publish(owner.prepare(rows, loaded_count));
     };
 
     std::string_view live, saved = canonical;
@@ -81,7 +64,8 @@ std::string residency(const tile_command& step, std::string_view operations) {
             break;
         case 'U':
             if (live == saved) {
-                header.markers = (live == moved ? edited : original).markers;
+                header.markers =
+                    test::copy_region_markers<std::optional<manifest_marker>>(live == moved ? edited : original);
                 publish({}, saved, KHAOZ_WORLDSTORE_RESIDENCY);
             }
             break;
@@ -97,9 +81,9 @@ std::string residency(const tile_command& step, std::string_view operations) {
         }
     }
 
-    const auto snapshot = owner.lease_current();
+    const auto snapshot = owner.writer().lease_current();
     requirement req{};
-    req.context.expected_lineage = info.lineage;
+    req.context.expected_lineage = owner.newest().lineage;
     req.operation = KHAOZ_TILES_MEMBERSHIP;
     const auto membership = admit(*snapshot, req);
     REQUIRE_FALSE(membership.reason.has_value());
@@ -119,7 +103,10 @@ std::string residency(const tile_command& step, std::string_view operations) {
     }
     manifest_frame rows;
     rows.present_row(2, membership.value.membership == KHAOZ_TILES_RESIDENT);
-    rows.signed_word(4, body ? std::optional(required_row(body->markers.at(0)).x) : std::nullopt);
+    const auto marker_row = body ? marker_in(*body, 0) : nullptr;
+    if (body && !marker_row)
+        throw invalid_manifest_row{};
+    rows.signed_word(4, marker_row ? std::optional(borrowed(marker_row).x) : std::nullopt);
     rows.signed_word(5, marker ? std::optional(marker->x) : std::nullopt);
     rows.text(6, hash);
     return rows.encode(step.input.step);
@@ -149,17 +136,6 @@ std::string observed(const tile_command& step) {
     case 7:
         return id < 6201 ? replay_schema(step.scope, id, payload, expected)
                          : replay_catalog(step.scope, id, payload, expected);
-    case 8: {
-        REQUIRE(input.payload.size() == 1);
-        REQUIRE(std::to_integer<uint32_t>(input.payload.front()) == id - 7000);
-        const auto canonical = get("liveCanonical");
-        std::string frame_bytes;
-        write_little(frame_bytes, id);
-        return frame_bytes + replay_live(step.scope, id, unhex(get("liveInput").string()),
-                                         canonical.kind() == json::value_kind::missing
-                                             ? std::nullopt
-                                             : std::optional(canonical.string()));
-    }
     case 9:
         return replay_identity(step.expected, payload);
     case 11:

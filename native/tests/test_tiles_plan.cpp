@@ -74,12 +74,14 @@ test::product_input read_plan_world(row_reader& input) {
         for (auto slots = input.count(4); slots > 0; --slots) {
             auto& slot = body.objects.emplace_back();
             ++id;
-            if (input.word() == 0)
+            if (input.word() == 0) {
+                slot = test::unresolved_object(id);
                 continue;
+            }
             slot = test::stored_object(std::string{}, {rx, rz, 0});
-            slot->id = id;
-            slot->archetype_id = read_key(input);
-            slot->tags = read_tags(input);
+            slot.id = id;
+            slot.archetype_id = read_key(input);
+            slot.tags = read_tags(input);
         }
     }
     return world;
@@ -104,7 +106,7 @@ void add_plan(manifest_frame& rows, const clearance_plan& plan) {
     const auto add_side = [&](std::uint32_t id, const std::vector<std::size_t>& side) {
         add_number(rows, id, side.size());
         for (const auto place : side)
-            rows.number(id + 1, field_type::i64, std::optional(plan.objects.at(place).object->id));
+            rows.number(id + 1, field_type::i64, std::optional(borrowed(plan.objects.at(place).object).id));
     };
     for (const auto& rule : plan.rules) {
         rows.present_row(8, rule.subject_missing);
@@ -124,19 +126,32 @@ void replay_plan(const tile_command& step, row_sink& sink) {
         std::optional<clearance_plan> plan;
         product_outcome outcome;
     };
-    std::vector<answer> answers(input.count(12));
+    std::array<std::vector<answer>, 2> modes;
     {
         test::product_document document;
-        for (auto& [plan, outcome] : answers)
-            plan = plan_clearance(step.scope, document.publish(read_plan_world(input)).snapshot, outcome);
+        for (auto left = input.count(12); left > 0; --left) {
+            const auto authored = read_plan_world(input);
+            const auto versions = publish_trace_pair(step, authored, document);
+            for (std::size_t form = 0; form < versions.size(); ++form) {
+                auto& next = modes.at(form).emplace_back();
+                next.plan = plan_clearance(step.scope, versions.at(form).snapshot, next.outcome);
+            }
+        }
     }
     input.end();
-    // Every plan is read after the later publications and without its document.
-    manifest_frame rows;
-    for (const auto& [plan, outcome] : answers)
-        if (!add_failure(rows, outcome))
-            add_plan(rows, required_row(plan));
-    sink.append(step, rows.encode(step.input.step));
+    const auto read = [&](const std::vector<answer>& answers) {
+        packed_answers rows(step);
+        for (const auto& [plan, outcome] : answers)
+            rows.add([&](manifest_frame& frame) {
+                if (!add_failure(frame, outcome))
+                    add_plan(frame, required_row(plan));
+            });
+        return rows.finish();
+    };
+    const auto expected = read(modes.front());
+    for (const auto& form : std::span(modes).subspan(1))
+        CHECK(read(form) == expected);
+    sink.append(step, expected);
 }
 
 } // namespace khaoz::worlddata::tiles::trace
@@ -283,7 +298,7 @@ TEST_SUITE("tiles_plan") {
             CAPTURE(i);
             const auto& [region, slot, object, piece] = plan.objects[i];
             CHECK((region == sources.at(i).region && slot == sources.at(i).slot && piece == sources.at(i).piece));
-            CHECK(object == &required_row(view.resident(region)->objects.at(slot)));
+            CHECK((object && object == object_in(*view.resident(region), slot)));
         }
 
         REQUIRE(plan.rules.size() == 1);
@@ -293,6 +308,28 @@ TEST_SUITE("tiles_plan") {
     }
 
     TEST_CASE("TextsMatchByTheirUnitsInEitherEncoding") {
+        struct comparison {
+            std::string_view name;
+            nullable_manifest_text bytes, units;
+            bool equal;
+        };
+        const std::array comparisons{
+            comparison{"equal", std::string("oak"), std::u16string(u"oak"), true},
+            comparison{"different", std::string("oak"), std::u16string(u"elm"), false},
+            comparison{"longer UTF-8", std::string("oaks"), std::u16string(u"oak"), false},
+            comparison{"longer UTF-16", std::string("oak"), std::u16string(u"oaks"), false},
+            comparison{"surrogate pair", std::string("\xf0\x9f\x98\x80"), std::u16string{u'\xd83d', u'\xde00'}, true},
+            comparison{"both null", std::nullopt, std::nullopt, true},
+            comparison{"null and empty", std::nullopt, std::u16string{}, false},
+            comparison{"overlong UTF-8", std::string("\xc0\xaf"), std::u16string(u"/"), false},
+        };
+        for (const auto& [label, bytes, units, equal] : comparisons) {
+            CAPTURE(label);
+            CHECK(same_text(text_ref(bytes), text_ref(units)) == equal);
+            if (bytes || units)
+                CHECK(same_text(text_ref(units), text_ref(bytes)) == equal);
+        }
+
         auto raw = archetype_with("raw", "k", {std::u16string(u"s")});
         raw.id = std::u16string(u"b");
         raw.mesh_ref = std::u16string(u"k");
@@ -321,7 +358,7 @@ TEST_SUITE("tiles_plan") {
         nameless.id = std::nullopt;
         auto waived = object_named("n");
         waived.tags = tag_list{utf8("w")};
-        const auto input = [&](std::vector<std::optional<region_object>> objects) {
+        const auto input = [&](std::vector<region_object> objects) {
             return ruled({listing(home, std::move(objects))}, {nameless, archetype_with("a", "k", {utf8("o")})},
                          {rule_between("near", {utf8("s")}, {utf8("o")})}, utf8("w"));
         };
@@ -329,19 +366,15 @@ TEST_SUITE("tiles_plan") {
         const auto unread = plan_of(document.publish(input({waived, object_named("a")})));
         CHECK((demands_of(required_row(unread.plan)) == std::vector<demand>{{u"k", solid_product}}));
 
-        const auto reached = document.publish(input({object_named("a"), object_named("n"), std::nullopt}));
+        const auto reached = document.publish(input({object_named("a"), object_named("n")}));
         const auto stopped = plan_of(reached);
         CHECK_FALSE((stopped.plan || stopped.outcome.failed()));
         const auto answer = prepare(reached.lease.token, reached.context);
         CHECK(answer.status == KHAOZ_ERROR_UNSUPPORTED);
         CHECK((answer.token == 0 && all_zero(answer.outcome) && all_zero(answer.refusal)));
-
-        const auto holed = plan_of(document.publish(input({std::nullopt, object_named("n")})));
-        CHECK_FALSE(holed.plan);
-        CHECK(holed.outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
     }
 
-    TEST_CASE("PlanExportKeepsOutcomeRefusalAndTransportApart") {
+    TEST_CASE("PlanExportKeepsRefusalAndTransportApart") {
         test::product_document document, other;
         const auto input = shared_mesh_world();
         auto world = document.publish(input);
@@ -356,26 +389,6 @@ TEST_SUITE("tiles_plan") {
             test::check_reason(answer.refusal, reason);
         };
 
-        auto holed = test::null_slot_world();
-        holed.catalog = input.catalog;
-        holed.header.clearance = input.header.clearance;
-        holed.header.clearance_action = input.header.clearance_action;
-        holed.residents.front().objects.insert(holed.residents.front().objects.begin(), object_named("nowhere"));
-        const auto failing = document.publish(holed);
-        const auto failed = prepare(failing.lease.token, failing.context);
-        CHECK((failed.status == KHAOZ_OK && failed.token == 0 && all_zero(failed.refusal)));
-        khaoz_tiles_product_outcome wanted{};
-        wanted.kind = static_cast<std::uint8_t>(KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
-        wanted.field = static_cast<std::uint8_t>(KHAOZ_TILES_OUTCOME_FIELD_OBJECTS);
-        wanted.presence = static_cast<std::uint8_t>(KHAOZ_TILES_OUTCOME_HAS_KEY | KHAOZ_TILES_OUTCOME_HAS_INDEX);
-        wanted.index = 1;
-        CHECK(test::same_bytes(failed.outcome, wanted));
-
-        auto uncovered = input;
-        uncovered.header.clearance.reset();
-        uncovered.header.clearance_action = block_action::keep;
-        const auto partial = document.publish(uncovered);
-        refused(partial, partial.context, KHAOZ_TILES_INCOMPLETE_SCOPE);
         auto bare = input;
         bare.catalog.reset();
         const auto unselected = document.publish(bare);

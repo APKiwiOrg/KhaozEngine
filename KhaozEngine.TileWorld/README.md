@@ -11,166 +11,78 @@ at run time. A NuGet publish for a supported RID picks it up from `KhaozEngine.N
 TileWorld is a sibling of `KhaozEngine.MapDoc`. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
 
-Only comparison tests use the native tiles ABI to read original manifests, regions and catalogs,
-to publish detached snapshots or to answer the [compared products](#compared-products). The
-comparison reader adopts each region or catalog request after the full readback succeeds. A failure preserves the previously loaded objects and
-catalog selection. Catalogs load separately in caller order. A failed native append requires
-a fresh catalog request, even if allocation failed. The comparison reader can reconstruct
-a streaming source and catalog from a retained lease after file removal. It compares scheme 2
-world, catalog and combined identities on that lease. Preparing a canonical hash trims a
-detached copy and preserves the layers of the published regions. The native calls reject overlapping
-output storage without overwriting the shared bytes.
+Only comparison tests read original manifests, regions and catalogs through the native tiles ABI. The comparison
+reader adopts each region or catalog request after the full readback succeeds, and a failure keeps the previously
+loaded objects and catalog selection. Catalogs load one at a time in caller order. A failed native append needs a
+fresh catalog request, even when an allocation failed. The reader can rebuild a streaming source and its catalog from
+a retained lease after the files are gone, and compares the world, catalog and combined identities of scheme 2 on that
+lease. The native calls reject output storage that overlaps their input.
 
-## Managed comparison reads
+## Native versions
 
-A document has no native copy until an internal caller starts one with `StartNativeMirror`. That caller owns
-the copy, called the document's mirror, and disposes it. A second start while one is open throws
-`InvalidOperationException`, and so does a comparison read without an owner. The first read makes the copy
-and starts the residency journal. Ordinary queries, edits, loads and saves stay on the managed document.
-Without an owner they track nothing, unless a comparison test starts the journal itself.
+A document can have a native counterpart, a native document of its own that is made at the first internal use. Only
+comparison tests ask for one today. The public methods read and edit the managed document, so a document without a
+counterpart hands nothing over. The counterpart needs no owner, its handles are freed with the document.
 
-Starting, reading, editing and disposing happen on the owner's thread. Disposing the mirror frees the
-native writer, drops a commit that is still pending and ends the journal. The published copy stays for the
-borrows that still hold it, and their leases can be read from any thread. It is freed as the last of them
-ends, without waiting for a finalizer. A read that has not finished ends before the mirror, or it lives on
-as such a borrow. The next start makes a new copy with a new journal and a new lineage.
+The counterpart holds versions. A version is the whole world, with what its source knows of the regions that are not
+loaded, at one time of the document. Nothing changes it afterwards.
 
-A comparison borrows one immutable version for admission, copy-out and identity reads. Computing the
-comparison digest leaves the document's layers, tag order and dirty flags alone. A direct layer or
-list edit on a clean region is visible to the next comparison. A normal save can still reuse that region's
-previous file until the region is marked dirty or the save is forced.
+- A question on the writing thread gets the newest version. It stays the same while the document is unchanged and the
+  catalog selection has the same values. Otherwise the world is handed over as a new version that readers do not see.
+- Publishing shows a version. The shown version is one reference, so a reader gets one whole world or the next one. Take
+  the hold on the document's thread, because a later publication may end a version that nobody holds.
+- Versions that were never shown are dropped when native code refuses a publication as stale, when the outcome of a
+  hand-over or a publication is unknown and when a catalog selection goes back to the shown one. The counterpart goes
+  on from the shown version. If the native side then reports a version that the engine does not know, the counterpart
+  closes, and the next use starts a new one with a new lineage.
+- A refusal changes nothing that readers see. The next question hands the same edits over again.
 
-A full publication can serve a narrower request, but that borrow can access only the requested data. Repeating
-an unchanged partial request also avoids the writer lock. For example, a pending unloaded
-region can prevent global resident enumeration while a catalog read remains valid.
-Changing partial coverage requires a fresh comparison. A product call needs the raw lease
-and its context. Only a borrow requested with full coverage hands them out, and each use checks
-that the borrow is still active.
+Edits, hand-overs and publications happen on the document's thread. A hold keeps its version readable after the
+counterpart has moved on, and it can be read from any thread.
 
-The comparison bridge keeps the document token private to its single writer. Reads
-and pending commits share the document's lineage, an ID that grants no write access.
-The writer uses the token to obtain the current lease and checks the lineage on each
-receipt, including when it retries a failed capture.
+### What a hand-over sends
 
-After the first publication, the comparison writer requires the previous commit for the same
-document and generation. It uses the retained catalog reference and frozen rows to keep an
-unchanged binding. A missing commit or missing selection for a complete catalog fails before
-publication. Comparison tests can start tracking without a mirror. The journal takes an initial
-inventory of residents and unloaded hashes, then compares selected bodies even when clean.
-It shares the adopted image's immutable index and keeps separate observations only for
-uncovered rows and changes that no adopted publication covers yet. The shared index changes
-only at adoption. A patch refused before its commit leaves it with the current publication,
-and the retry reuses the pending observations. A keyed publication carries the selected
-region's change cause and source action even while its position in the global order remains
-pending. An edit wins over a load or unload of the same region in one batch.
-The journal also keeps one net cause for the resident order since the last publication that
-covered it. Loads and unloads alone make it a residency change. A creation or a restore makes
-it an edit, and so does a deletion that removes a resident directly. Deleting a loaded region
-of a streaming source detaches it first, which is a residency change for the order, and the
-deletion itself is the edit on that region's row. Published in the same batch, that edit row
-still makes the order an edit. If an earlier keyed patch already published the removal, the
-order keeps the journal's cause.
-A change in the relative order of residents the journal has already seen is always an edit,
-even while another region's load or unload still awaits full coverage. To judge that, the
-journal keeps the resident and unloaded coordinates in the order of its last comparison
-whenever they differ from the adopted order. It keeps coordinates only, never region rows.
-A region that enters or leaves shifts the others without reordering them.
-With no pending order transition the cause is an edit. The first publication of a document
-without residents takes that path, because creating its order block is document creation
-and not a load. The first patch that covers all residents carries the cause, and the journal
-clears it only when that publication is adopted. A patch that covers all residents without an
-order cause fails before publication with `KHAOZ_TILES_INCOMPLETE_SCOPE`.
-The writer stages every row and every unloaded hash the header lists with the action and
-cause its batch names. A row or listed hash the batch leaves unnamed, or a resident row whose
-projection keeps instead of upserting, fails before publication with
-`KHAOZ_TILES_INCOMPLETE_SCOPE` and the region coordinate. An acknowledged entry that keeps both
-actions, or any action that clears a resident the image still holds, is an invalid entry and
-fails with an argument error instead. A comparison that runs without a journal names its own
-comparison actions.
+The document counts the time of each change, on the region that changed or on one of its other parts: the header, the
+foliage layers, the clearance settings and the marker index of the source. Layer writes, list edits and edits of an
+object or a marker count whether or not anything is marked dirty. Dirty flags only say what a save has to write.
 
-If the native commit succeeds but capturing its lease fails, the request fails and the
-commit stays pending. Fresh readers cannot borrow the previous publication. Under the
-writer lock, the next request recaptures the committed generation on the same document
-before publishing any further edits. Adoption cannot half-happen. The journal prepares its new
-baseline, retained observations and order while the commit is still pending, so a failure
-there leaves the commit pending for the next request, with the previous lease still held.
-Swapping in the matching lease, installing the baseline and acknowledging the included region
-and serial pairs then only assign prepared values. The reader then checks current inputs again.
-Existing borrows keep their snapshots through replacement and the end of the mirror. Disposing
-any copy of a borrow ends that acquisition once. Other borrows remain valid.
-
-### What a publication sends
-
-The native copy shares the [layers](#layers) of the document. A capture marks the layers that it covers and takes a share
-of each, and it copies the objects, the markers and their tags. The next write to such a layer goes into new memory, so
-the copy keeps what was published.
-
-**A read that finds nothing changed costs a comparison.** Two layers in the same memory are equal without a look at their
-values. A layer that was replaced by an equal one is compared value by value on each read, until something else in its
-region changes. The same holds for a foliage layer that an equal object replaced, until something else in the header
-changes.
-
-**A full read after a change sends what changed.** Two rules save the rest, and the second one asks for more:
-
-| | Saves | When |
-| --- | --- | --- |
-| A region uses its image again | The copy in C# | It is the same `TileRegion` object as in the publication before, and every field is equal |
-| A region stays in the native copy | Its rows, its canonical text and the native work | The read and the publication before it both cover the whole world, the region uses its image of that publication again, and the journal has no entry for it |
-
-- A region that was detached and restored, or that another order moved, has an entry in the journal. It uses its image
-  again and is still sent, because the journal hands out a receipt for it.
-- A region is sent with its objects, markers and canonical text, and with the tokens of its layers instead of their values.
-- The catalog is sent when another one is selected or when the selected one changed. Two equal catalogs are two selections.
-- **The header is sent with each patch,** with the density of every foliage layer. A patch without it would withdraw the
-  coverage of the header, the foliage and the clearance. Its bytes are made again when something in it changed or when the
-  publication before did not cover all of it.
-- **A scoped publication makes the next full one send every region.** It covers only what it names, so nothing says that
-  the other regions are still current. The full read after that one sends what changed. A scoped read that finds a current
-  full publication uses that one and changes nothing.
-
-A native refusal gets no second try in another form. The next read sends the regions of the refused patch again.
+A hand-over sends the changed parts, each loaded region that changed since the newest version, each region that left
+the document since then and the catalog when the selection has other values. The first one sends everything. A region
+goes with its objects, its markers and the tokens of its layers. The native side shares the [layers](#layers) of the
+document and the packed rows of objects and markers, so no value of an unchanged layer is copied. The next write to a
+shared layer goes into new memory, so a version keeps what it was handed.
 
 ### Renderer lease
 
 A native renderer needs a complete world that stays valid while its workers read it.
-`TileNativeMirror.TryAcquireRendererLease` leases it one, as a `TileRendererLease`. Both types are internal. They are
-there for the tile world view of `KhaozEngine.TileWorld.Render3D`. Only tests take a lease so far, and no game sees one.
+`TileNativeWorld.TryPublishForRenderer` shows the current version and gives the renderer a `TileRendererLease`.
+Both types are internal to the engine. Only tests take a lease so far.
 
-A lease always covers the whole world, with the catalog that the caller names. A partial copy that a comparison left
-behind is published again in full. The lease holds its own share of that copy. Its token, lineage, generation and catalog
-binding are those of exactly this version. A changed catalog gets a new binding, and the version that holds it refuses
-the old one.
+A lease covers the whole world with the catalog selection the caller names. It holds its own share of the shown version.
+Its token, lineage, generation and catalog binding belong to that version. A changed catalog gets a new binding, and the
+version that holds it refuses the old one.
 
-- Acquiring runs on the document's thread, like every use of the mirror. The lease itself may go to any thread.
-- A lease stays valid through edits, later publications and the end of the mirror. Only its `Dispose` ends it, on any
+- Acquiring runs on the document's thread. The lease itself may go to any thread.
+- A lease stays valid through edits, later publications and the end of the native document. Only its `Dispose` ends it, on any
   thread, and a second one does nothing. After that `Token` throws `ObjectDisposedException`.
 - `Token` is a plain number and holds nothing. Keep the lease until the native call that takes the version has returned,
-  and end it on no other thread before that. All managed leases and reads of a version share one native lease, and the
-  mirror holds the one of the newest version. So a kept number can still work after the lease has ended, and it fails
-  once the last of them has ended, for example at the next lease after an edit. A version that native code has taken does
-  not keep the number alive. Do not rely on either.
-- The call returns false only for a world that cannot be copied, with the `TileLiveIssue`: a null plane, an invalid
-  resident or an invalid catalog entry. A lease from before stays valid. A disposed mirror throws
-  `ObjectDisposedException`, and a failed native call throws what a comparison read throws.
+  and end it on no other thread before that. All managed leases and reads of a version share one native lease. The world
+  holds a lease on the shown and newest versions. The token stops working when its last managed holder ends.
+- A null catalog entry returns false. A world refusal throws as it does through `Publish`. An earlier lease stays valid.
 
-Holding a lease that is still the newest version costs no extra copy of the world. The mirror keeps that version anyway,
-and every read and lease of the unchanged document with the same catalog object shares it. An equal catalog in another
-object publishes a new version. Two versions share each block that did not change, and two bodies of a region share each
-layer that nobody wrote. So an older lease keeps in memory what has changed since: the rows of each region that was
-edited with the layers that were written, the whole body of each region that was unloaded or removed, the catalog and
-the world settings if they changed, and its own list of blocks. A comparison that publishes a partial copy in between
-can replace the body of a region that nobody edited, because the body also records what the copy covers. The older lease
-then keeps the old one too.
+An unchanged world and equal catalog selection reuse the same version. Two versions share every unchanged block.
+An older lease retains the layers and row blocks that changed, the bodies of regions that were unloaded or removed,
+the earlier catalog and world settings if they changed, and its own list of blocks.
 
 Acquire once for each batch of dirty regions and hold the lease until the next region is marked dirty, never once per
-frame. Each acquisition compares the whole document with the last copy, and after a change it publishes
-[what changed](#what-a-publication-sends). The native side takes a share of its own before the lease ends, as
+frame. Acquisition checks the document and catalog clocks and hands over only changed data. The native side takes
+a share of its own before the lease ends, as
 [its rule for leases](../native/README.md#taking-a-lease-into-native-code) says.
 
 ### Compared products
 
 The [tiles ABI](../native/README.md#world-data-domain) also computes what this package derives from a document or a collision
-map. Comparison tests ask a borrow for each answer and compare it with the managed one:
+map. Comparison tests ask a hold of a version, or a borrow of a map, for each answer and compare it with the managed one:
 
 | Native answer | Managed counterpart |
 | --- | --- |
@@ -185,12 +97,12 @@ map. Comparison tests ask a borrow for each answer and compare it with the manag
 | Water bodies and mask cuts | `TileWaterBodies` |
 | The clearance check | `TileWorldClearance` |
 
-No game gets any of these native answers. The public methods read the managed document and map and create no mirror, so a
-document without an owner for one tracks nothing. Moving a public method to its native answer is a separate, later
-change.
+No game gets any of these native answers. The public methods read the managed document and map and create no native
+counterpart. Moving a public method to its native answer is a separate, later change.
 
-All answers of one borrow are for the same version of its world or map. An edit, a new publication or a save changes none
-of them, even between the call that counts a result and the call that fills it. The next borrow answers for the edit.
+All answers of one hold or borrow are for the same version of its world or map. An edit, a new publication or a save
+changes none of them, even between the call that counts a result and the call that fills it. The next one answers for
+the edit.
 A comparison leaves the dirty flags, the layers and the order of objects and tags as they were.
 
 The answers differ in these cases, which that later change has to settle:
@@ -200,7 +112,7 @@ The answers differ in these cases, which that later change has to settle:
 | A clearance mesh so tall that it needs more samples than an array holds | `TileClearanceUnsupportedException` | Checks the world |
 | A clearance check with at least one rule, in a world with an object without the waiver tag whose archetype has a null `Id` | `TileClearanceUnsupportedException` | `ArgumentNullException` for `key` |
 | A clearance check whose findings need more than 2^32 - 1 rows, tags or bytes of text | `InvalidOperationException` | Checks the world |
-| A mesh source that edits the document during a clearance check | The world as it was borrowed | Can place an object where the edit moved it |
+| A mesh source that edits the document during a clearance check | The world of its version | Can place an object where the edit moved it |
 | A path search that is refused for its agent size | Leaves the `Capacity` of the scratch alone | Can raise it first |
 | A rebake of a map with another plane count than the world, or a bake whose result passes the 32-bit counts | `NotSupportedException` | Takes the input |
 
@@ -210,8 +122,7 @@ what a failed rebake and a source that writes into its own mesh do.
 ### Collision map comparison reads
 
 A `TileCollisionMap` has a mirror of its own, with its own native document and lineage. Only comparison tests
-make one, nothing in production does. Unlike the mirror of a document it needs no owner. It starts with
-the first internal comparison read of that map. Until then the map holds no mirror, and its methods
+make one, nothing in production does. It starts with the first internal comparison read of that map. Until then the map holds no mirror, and its methods
 make no native call. Every public method keeps reading and writing the managed map. The read borrows
 one immutable copy. It answers `CanStand` and `CanStep` natively, hands out the raw lease and context
 for one native map call, and copies the planes, keys and flags into a detached map. That copy has the
@@ -236,8 +147,9 @@ and a further comparison read throws `ObjectDisposedException`.
 
 ### Collision bake comparison
 
-`TileBakeAdapter` runs the native [bake and rebake](../native/README.md#world-data-domain) and puts the result into a
-managed map. Only comparison tests call it. The public `TileCollisionBaker` stays managed. `Bake` returns a new map.
+`TileBakeAdapter` runs the native [bake and rebake](../native/README.md#world-data-domain) on the version held by the
+caller and puts the result into a managed map. Only comparison tests call it. The public `TileCollisionBaker` stays managed.
+`Bake` returns a new map.
 `Rebake` changes a live one, which it hands to the native side through the mirror above. The native result is copied
 as a whole. Its handle and the borrow of the map are released before the map changes.
 
@@ -251,7 +163,7 @@ it allocates nothing and cannot fail. A `Regions` view taken earlier stays valid
 managed rebake gives it, which can differ from its place in the result, because the live dictionary can have a free slot
 that no copy shows. A region that keeps its flags is not marked.
 
-- An empty rectangle changes nothing on any plane, but the borrow of the world still has to be a full one.
+- An empty rectangle changes nothing on any plane and asks the native side nothing.
 - `NotSupportedException` means that only the managed baker takes the input: a map with another plane count than the
   world, or a result past the 32-bit counts.
 - A plane count that `Bake` gets wrong throws `ArgumentException`.
@@ -292,8 +204,8 @@ that refusal can raise `Capacity`.
 
 ### Clearance check comparison
 
-`TileClearanceAdapter.Check` runs the native [clearance check](../native/README.md#world-data-domain) on a borrowed
-world, with meshes from an `ITileMeshGeometry`. Only comparison tests call it. The public `TileWorldClearance.Check`
+`TileClearanceAdapter.Check` runs the native [clearance check](../native/README.md#world-data-domain) on the version held by
+the caller, with meshes from an `ITileMeshGeometry`. Only comparison tests call it. The public `TileWorldClearance.Check`
 stays managed. As long as the source leaves the world and the meshes it has built alone, both give the same findings in the
 same order, with the same code, region, tile and overlap.
 
@@ -303,8 +215,8 @@ a call. It copies the positions and indices of a mesh before it asks for the nex
 earlier mesh changes nothing. The native check gets all copies at once. The returned list owns its texts. The plan and the
 result are released on every path, before the call returns or throws.
 
-The whole check answers for the world as it was borrowed. A source can edit the document in `TryLoad`, read it again or
-start another check, and only a later borrow sees the edit. This is a planned change from the managed check, which fixes its
+The whole check answers for the version it was given. A source can edit the document in `TryLoad`, read it again or
+start another check, and only a later version has the edit. This is a planned change from the managed check, which fixes its
 rules and its list of objects before the first mesh but places the objects after the last one. There an edit in a call can
 move an object in the same check. The other planned change concerns a source that casts the lists of a `ClearanceMesh` and
 writes an index past its positions into them before it returns. That is a `clearance.mesh` finding here, and the managed
@@ -323,7 +235,7 @@ check throws an `IndexOutOfRangeException`. The public check is not routed, so o
   which that check takes. It is null when the native plan refused the world because an object without the waiver tag has an
   archetype with a null `Id`. The managed check throws an `ArgumentNullException` for `key` there, also before the first
   mesh. The type is its own, so a `NotSupportedException` of the source never looks like it.
-- The check needs a full borrow with catalogs. Another one throws `TileAdmissionException` before the first mesh.
+- The check needs a version with catalogs. One without throws `TileAdmissionException` before the first mesh.
 
 ## Coordinates and rotation
 
@@ -353,7 +265,32 @@ geometry whose edge falls outside that same domain, so a rect cannot include `in
 
 `TileWorldDocument` holds the header (`Id`, `DisplayName`, `TileSize` metres per tile, `PlaneCount`,
 `PlaneHeight`, `CatalogPaths`, `NextObjectId`) plus a sparse map of `TileRegion`s. It is mutable, has no undo
-of its own and raises no events: every mutation marks its region `Dirty`, and the caller tracks the rect.
+of its own and raises no events. Document editing methods track `Dirty` and callers track the touched rectangle.
+The header, foliage, clearance, and source marker index each record their own change time. `CatalogPaths`
+is an ordered `TileList<string>`. Use its list methods, or materialise a separate `List<string>` with `ToList()`.
+
+The native row writer packs objects and markers into one block per list. Text follows the rows as UTF-16.
+Equal text and tag runs share storage. Absent and empty text or tag lists keep distinct encodings.
+Each region keeps packed rows after lending its list. The first list edit clears the mark and the cached
+rows, including while the region is detached. Loading marks both lists without allocating row blocks.
+
+A handover captures the document time before it gathers changed parts, known hashes, departures and
+loaded regions. Loaded regions follow arrival order. The handover holds each captured native block
+until its caller returns from native code. If row allocation fails, earlier regions keep their marks.
+In the affected region, completed lists keep their marks and its layers acquire no new marks.
+
+An internal native question opens the native document before capturing the world. A question reuses
+the newest version when its world time and catalog selection agree. It checks the catalog object and
+process-wide write count first, then compares catalog values if needed. The unchanged path calls no
+native code and allocates nothing. A changed question hands over whole changed regions and parts to
+prepare a hidden version. Versions keep the captured document time, native lineage and catalog binding.
+An explicit hold keeps a version readable after another question or after the document owner ends.
+Ending the owner releases its current version and makes the next question start from the whole document.
+`Publish` makes the current version visible to readers through `Shown`. Without an explicit catalog,
+it keeps the shown catalog selection and abandons any hidden version with a different binding. Departure
+history is forgotten through the time of the confirmed shown version. An uncertain call reconciles with
+the native shown version and closes the native owner if the returned version is unfamiliar. Holds keep
+their versions readable through an abandon, a later publication or an owner close.
 
 - Regions: `GetRegion`, `GetOrCreateRegion`, `RegionAt`, `RequireRegion`, `RemoveRegion`, `DeleteRegion`,
   `RegionsTouching`.
@@ -362,6 +299,9 @@ of its own and raises no events: every mutation marks its region `Dirty`, and th
   (creating it blind would let the next save overwrite authored terrain), so load that one through
   `TileWorldSource` first. Both carry `TileWorldException.Region`, and `RequireRegion` also carries the
   requested planar `TileX` and `TileZ`.
+  `Regions` is a read-only view in arrival order. Use the document's methods to change membership.
+  A restored or reloaded region arrives last. Removing a region during a walk preserves the relative order
+  of the remaining regions and skips none. Adding one ends that walk with `InvalidOperationException`.
 - Tiles: `Get`/`Set` pairs for `Underlay`, `Overlay`, `OverlayShape`, `OverlayRotation` and `Settings`, where
   `TileSettings` is `Blocked`, `Indoors`, `Bridge`, `NoDraw`, `FeatherOverlay` and `TileOverlayShape` is `Full`, `DiagonalHalf`,
   `CornerQuarter`, `CornerThreeQuarter`. Reads outside a loaded region answer the default, writes require it.
@@ -382,10 +322,36 @@ of its own and raises no events: every mutation marks its region `Dirty`, and th
   region that collides once both are loaded. A document with no source checks the loaded regions alone.
 
 `TileRegion` is 64x64 (`Size`, `TileCount`) with one `TilePlaneData` per plane, its own object and marker lists
-and a `Dirty` flag. `TilePlaneData` carries the six dense layers (`Heights` in centimetre shorts, `Underlay`,
-`Overlay`, `OverlayShape`, `OverlayRotation`, `Settings`), each null until first written. `TileRegion.Trim()`
-nulls all-default layers and is the entry point, because it hands each plane its own index: above plane 0 a null
-height layer means "derive from plane 0", so `TilePlaneData.Trim(planeIndex)` keeps an authored all-zero one.
+and a `Dirty` flag. `TilePlanes` holds a fixed number of non-null planes in lowest-first order. It supports indexed
+reads and replacement, `Length`, `FindIndex` and allocation-free `foreach`. A plane belongs to one slot at a time.
+Replace it to free it for another slot, or use `Copy()` to place an independent plane over the same layer memory.
+
+`TilePlaneData` carries six dense layers (`Heights` in centimetre shorts, `Underlay`, `Overlay`, `OverlayShape`,
+`OverlayRotation`, `Settings`), each null until first written. `TileRegion.Trim()` drops all-default layers and
+reports the change without advancing the region's file edit time. A placed plane goes by its own place, whatever index
+`TilePlaneData.Trim(planeIndex)` gets, so a plane that moved up does not lose heights that its file has. Above plane 0
+a null height layer derives heights from plane 0, so a trim keeps authored all-zero heights there.
+
+### Objects, markers and tags
+
+`TileRegion.Objects` and `TileRegion.Markers` are ordered `TileList<T>` collections. Each object or marker occupies
+one slot at a time. Remove it before moving it to a different list, or use `Copy()` for a free instance with the
+same values and independent tags. Copies keep the object id or marker name. Give them distinct identifiers
+when using document APIs that require uniqueness. The region's object and marker lists reject null entries.
+Editing a `TileList<T>` from its own `RemoveAll` predicate, `Sort` comparer or `AddRange` source throws
+`InvalidOperationException`. Make those edits outside the callback. `AddRange` reads all items before inserting
+any, so a range source that throws adds nothing. Replace `RemoveRange` with indexed removals and `ForEach`
+with `foreach`. LINQ's `ToList()` copies the container and retains the same items. Updating an item's fields
+during a walk leaves that walk open. `Find`, `FindIndex` and `Exists` allow callback mutations.
+
+The `Tags` property takes a free `TileList<string>` as its own. Assigning an already placed list, a `List<string>`
+or an array copies its items. Mutate the property to edit the placed tags. A replaced tag list stays readable and
+can be assigned elsewhere. Null tag entries stay valid. The prefab types keep their file-oriented tag lists.
+
+The first edit to an object or marker list after it is marked advances its region's change time. Field writes and
+tag edits count, including assigning a field its current value. Assigning the same tag list back or making a
+list operation with no item or order change leaves the clock alone. A load marks both lists. Direct writes leave
+`Dirty` alone. Use the document's editing methods or set `Dirty` before a normal save.
 
 ### Layers
 
@@ -402,17 +368,17 @@ ushort[] copy = ground.Underlay.ToArray();                    // or CopyTo, fore
 doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
 ```
 
-- `null` still means "not authored". A null array given to the constructor makes a layer of length zero, which is
-  something else, so keep the null outside.
+- `null` means "not authored". A free layer can have any length, including zero. A plane requires
+  `TileRegion.TileCount` values on assignment and throws `ArgumentException` for any other length.
 - An index outside the layer throws `IndexOutOfRangeException`, as an array does.
 - A layer copies what it is made from. Writing to that array afterwards does not change the world.
-- Setting a plane to a layer keeps that layer. Two planes or variables can name the same one, and a write through
-  either shows in both. Two layers are equal only when they are the same object. Compare values with `SequenceEqual`.
-- A write through a layer does not mark its region as changed. Use the document's setters, or set `Dirty` before a
-  normal save. The same holds when you replace a layer.
-- One thread writes a document, and with it every name of its layers. No other thread may read a layer meanwhile, not even
-  one value, because a write can move the layer to other memory. Give that thread a copy, for example `ToArray()`.
-  Several threads may read a document that nobody writes, trims or saves meanwhile.
+- A layer belongs to one slot at a time. Replacing or clearing the slot frees its previous layer. Use `Copy()`
+  to place the same values in another slot. Assigning the same layer or plane to its own slot changes nothing.
+  Layer equality is by reference. Compare values with `SequenceEqual`.
+- Direct writes leave `Dirty` alone. Use the document's setters, or set `Dirty` before a normal save.
+- One thread writes a layer. A reader on another thread may read one value during a write and sees the old or the
+  new value. Use `Copy()` on the writing thread for a stable view of the whole layer, or `ToArray()` for a managed copy.
+  Live document queries still require the document to stay unchanged while they run.
 - `foreach` over a layer reads each value as its turn comes and allocates nothing. LINQ, and a walk through `IEnumerable<T>`
   or another interface, allocates a small enumerator.
 - **A missing library shows at the first layer.** An empty document works without it, also to save and load one. The
@@ -423,17 +389,18 @@ doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
   the same call can be tried again.
 
 The movement snapshot of `KhaozEngine.TileWorld.Physics` and the build snapshots of `KhaozEngine.TileWorld.Render3D`
-share the memory of a layer instead of copying it, and so does the [native copy](#what-a-publication-sends) of a document.
+share the memory of a layer instead of copying it, and so does the [native version](#what-a-hand-over-sends) of a document.
 Three objects keep that safe:
 
 | Object | Rule |
 | --- | --- |
 | The native buffer | Holds the values, counted in native code. It goes with its last holder, on any thread |
-| `TileLayerBuffer`, internal | One native share. It never points to other memory. The share ends when no code can reach the buffer any more, also after the finalizer of another object handed its layer back |
+| `TileNativeBlock`, internal | One native share. It never points to other memory. The share ends when no code can reach the block any more, also after the finalizer of another object handed its layer back |
 | `TileLayer<T>` | The only object that can move to another buffer, and only on the thread that writes the document |
 
-- Whoever hands a buffer out calls `Lend` or `Share` on the document's thread. Both mark it first, and nobody takes the
-  mark off. A write into a marked buffer copies it into a new one and leaves the old one as it was.
+- `Lend` and `Copy()` mark the block on the writing thread. The first write to a marked block takes a new block and
+  records the change on the layer's region. An unmarked block has already been accounted for by placement or an earlier write.
+- A region loaded from a file starts with marked layers so the first edit counts even before a native capture.
 - A snapshot gets layers of its own over the same buffers. So no thread reads a layer that another one can move.
 - A bulk read holds the buffer and not the layer, so it goes on over the old values when the layer moves. It lasts for no
   call into a game, because the next read after such a call has to see what the game wrote.
@@ -490,6 +457,8 @@ only, `EnsureLoaded(coord)`/`EnsureLoaded(rect)` materialise regions on demand h
 `IsLoaded`, `KnownRegions` and `Document` expose the state, and `Unload(coord)` drops a CLEAN region while
 refreshing its known-hash table from that region's current bytes, so a region that was edited and saved is not
 later mistaken for a torn write, and refreshing its marker rows the same way and for the same reason.
+Unloading prepares the hash and marker rows before detaching. It remembers the region's last edit through
+unload and reload. A delete records an edit even when the region was only known by its hash.
 Unsaved changes are refused with `RegionDirty` and the region coordinate in `TileWorldException.Region`.
 `Document.RemoveRegion(coord)` takes that same safe unload path on a source-backed document. Use
 `Document.DeleteRegion(coord)` for permanent deletion: it accepts dirty or unloaded regions and clears the
@@ -520,6 +489,9 @@ at the door. `OfWorld` is unchanged, so moving a gate to the composed digest is 
 `TileWorldException` retains its exact type and both message-only constructors. Use `Reason` and the
 identifiers below to distinguish region residency, content, world-file, manifest-region, object, marker, dense-layer,
 embedded-schema, validation, prefab, catalog, steep-companion, clearance and foliage refusals.
+Placing a plane, layer, object or marker that already has a place throws `TileWorldException`, with
+the corresponding `AlreadyPlaced` reason below. Internally attaching a region that already belongs to a world
+throws `InvalidOperationException`.
 Messages remain developer prose. `Reason` is nullable only for a message-only instance built outside the
 engine. Its reason-taking constructors also accept an original cause through `InnerException`.
 `TileWorldRefusalConstructorFenceTests` guards engine callers against both message-only constructors.
@@ -550,6 +522,10 @@ region file and is null for these in-memory attachment, restoration and save che
 | `RegionMissing` | An operation requiring a region that does not exist | `Region`, plus `TileX` and `TileZ` for a tile lookup |
 | `RegionNotLoaded` | An operation requiring a known region that is not loaded | `Region`, plus `TileX` and `TileZ` for a tile lookup |
 | `RegionDirty` | Unloading a region with unsaved changes | `Region` |
+| `ObjectAlreadyPlaced` | Adding an object that occupies another slot or occurs twice in one batch | `ObjectId`, `Region` of its placement or the target region for a duplicate in the batch |
+| `MarkerAlreadyPlaced` | Adding a marker that occupies another slot or occurs twice in one batch | `MarkerName`, `Region` of its placement or the target region for a duplicate in the batch |
+| `PlaneAlreadyPlaced` | Assigning a plane that already occupies another slot | `Region` and `Plane` of its current placement |
+| `LayerAlreadyPlaced` | Assigning a layer that already occupies another slot | `LayerName` of its current slot and, when its plane is attached, `Region` and `Plane` |
 | `ManifestRegionDuplicate` | A repeated region coordinate in `Open` or `OfManifestRegions` | `Region`, plus `SourceName` for `Open` |
 | `ManifestRegionHashMissing` | A null region hash passed to `OfManifestRegions` | `Region` |
 | `RegionHashMismatch` | Region bytes that disagree with the manifest's hash | `Region`, `SourceName`, `ExpectedHash`, `ActualHash` |
@@ -703,6 +679,15 @@ AntiTiling, Kind, TilesPerMetre, Steep }` (`Ground` or `Water`, id 0 reserved fo
 `{ Id, Name, MeshRef, LodMeshRef, SizeX, SizeZ, CollisionKind, IsRoof, Interactive, YawOffsetDegrees, Tags, WalkSurfaces, CollisionHeight, CollisionBoxes }`, with
 `TileCollisionKind` one of `None`, `Solid`, `Wall`, `WallCorner`, `Diagonal`. `TileFootprint.Rotated` and
 `TileFootprint.Of` give the rotated footprint size and the world rect an instance covers.
+
+`Materials` and `Archetypes` are read-only views of catalog membership. Use catalog loaders or `Merge` to
+populate membership, and edit an entry through its properties.
+Each catalog entry setter and each change to an archetype list advances the process-wide catalog write count
+after storing the new value. Readers can check the count before comparing a catalog with a captured image.
+`Tags`, `WalkSurfaces` and `CollisionBoxes` are nullable `TileList<T>` values. Assigning a `List<T>`, an array
+or another archetype's list copies the container and keeps the entry references. Edit the assigned list
+through the archetype property. Reassigning the same list and list operations that leave its entries and
+order alone do not advance the count. The catalog JSON and canonical hash use the same fields and values.
 
 `LodMeshRef` is the optional authored render LOD for an archetype. A missing or blank value means the archetype
 has no simplified tier. Both mesh references participate in the canonical catalog hash, while collision and

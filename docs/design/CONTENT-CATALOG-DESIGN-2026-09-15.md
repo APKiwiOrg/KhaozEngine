@@ -918,11 +918,9 @@ The boundary is a REFERENCE BY KEY, validated at boot.
 
 The world side is two surfaces, both already string keyed and both already carrying free-form tags:
 
-- `TileObjectArchetype.Id` is a catalog-unique string and `TileObjectArchetype.Tags` is a `List<string>?` of
-  free-form authoring tags (`KhaozEngine.TileWorld/TileWorldCatalogs.cs:55-79`, the only free-form tag surface
-  in the tree, `a-engine.md:328-343`).
-- `TileMarker.Name` is a document-unique string and `TileMarker.Tags` is the same `List<string>?`
-  (`KhaozEngine.TileWorld/TileObject.cs:32-46`).
+- `TileObjectArchetype.Id` is a catalog-unique string and `TileObjectArchetype.Tags` is a `TileList<string>?` of
+  free-form authoring tags.
+- `TileMarker.Name` is a document-unique string and `TileMarker.Tags` is also a `TileList<string>?`.
 
 **The rule.** A world archetype or marker tag that names content does so with a content KEY, resolved once at
 boot against the loaded pack. Concretely: Grimhollow places gathering nodes in the world and

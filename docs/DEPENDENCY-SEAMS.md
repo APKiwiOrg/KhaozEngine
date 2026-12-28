@@ -924,7 +924,7 @@ return owning results.
 KhaozEngine.TileWorld -> KhaozEngine.Primitives      (the foundation leaf, declared like every sibling package)
 KhaozEngine.TileWorld -> KhaozEngine.Serialization   (Jsonc for the JSONC-tolerant manifest and catalog reads)
 KhaozEngine.TileWorld -> KhaozEngine.Content         (JsonSchemaValidator against the embedded catalog schema)
-KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry, the memory of tile layers, comparison-only worldstore and tiles mirror, internal renderer lease)
+KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry, the memory of tile layers, comparison-only worldstore and tiles calls, internal renderer lease)
 KhaozEngine.Foundation -> KhaozEngine.TileWorld      (umbrella ProjectReference, like every other Foundation package)
 ```
 
@@ -1221,9 +1221,9 @@ instructions of the processor where it has them, and else the scalar HACL* imple
 uses the same alphabet, padding and whitespace rules as `Convert.FromBase64String`.
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
 `KhaozEngine.TileWorld` references `KhaozEngine.Native` for correctly rounded `worldmath` trigonometry and for the
-memory of its tile layers, which come from the `tiles` exports `khaoz_tiles_layer_create` and `khaoz_tiles_layer_release`.
-Its internal comparison mirrors of documents and collision maps also call the `worldstore` and `tiles` exports, and so
-do its internal adapters for the collision bake, the path search and the clearance check. Only comparison tests reach them,
+memory of its tile layers, which come from the `tiles` exports `khaoz_tiles_block_create` and `khaoz_tiles_block_release`.
+The internal native versions of its documents and mirrors of its collision maps also call the `worldstore` and `tiles`
+exports, and so do its internal adapters for the collision bake, the path search and the clearance check. Only comparison tests reach them,
 and no TileWorld read, bake, search or check routes through them yet.
 TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
 MapDoc reaches the native worldmath routines through Terrain's existing Native reference. Native grants MapDoc

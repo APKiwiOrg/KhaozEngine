@@ -11,10 +11,8 @@
 #include <cstddef>
 #include <cstdlib>
 #include <limits>
-#include <optional>
 #include <string_view>
 #include <type_traits>
-#include <variant>
 
 namespace khaoz::worlddata::tiles {
 namespace {
@@ -43,16 +41,19 @@ template <class Visit> void visit_part(tile_run window, tile_run run, Visit visi
 
 /// As OrdinalIgnoreCase. Only a small letter and its capital, which differ in one bit, fold to one of these four, so
 /// UTF-8 and raw units compare alike.
-bool is_door(const nullable_manifest_text& tag) {
+bool is_door(const text_ref& tag) {
     constexpr std::uint32_t small_letter = 0x20;
     const auto same = [](auto unit, char letter) {
         using code = std::make_unsigned_t<decltype(unit)>;
         return (static_cast<code>(unit) | small_letter) == static_cast<unsigned char>(letter);
     };
-    return tag && std::visit([&](const auto& units) { return std::ranges::equal(units, door_tag, same); }, *tag);
+    if (const auto* bytes = tag.bytes())
+        return std::ranges::equal(*bytes, door_tag, same);
+    const auto* units = tag.units();
+    return units && std::ranges::equal(*units, door_tag, same);
 }
 
-bool has_door(const std::optional<manifest_text_rows>& tags) { return tags && std::ranges::any_of(*tags, is_door); }
+bool has_door(const tags_ref& tags) { return std::ranges::any_of(tags.texts(), is_door); }
 
 /// Rounding keeps the order of distances, so no point of the area is closer than the one that its edges clamp to.
 bool reaches(const fp::FpScope& scope, planar_point door, float clearance, const cover_area& area) noexcept {
@@ -70,7 +71,7 @@ void add_object(const fp::FpScope& scope, const placement& placed, float tile_si
             continue;
         if (archetype.collision == collision_kind::solid)
             solid.mark(area);
-        if (has_door(object.tags) || has_door(archetype.tags))
+        if (has_door(object.tags) || has_door(tags_ref(archetype.tags)))
             doors.push_back(world_anchor(scope, placed, tile_size));
     }
 }
@@ -171,15 +172,16 @@ cover_objects collect_cover_objects(const fp::FpScope& scope, const product_view
     }
     for (const auto coord : searched) {
         const auto* body = view.resident(coord);
-        for (std::size_t slot = 0; body && slot < body->objects.size(); ++slot) {
-            const auto* object = object_at(*body, slot, outcome);
-            if (!object)
+        for (std::size_t slot = 0; body && slot < object_count(*body); ++slot) {
+            const auto held = object_at(*body, slot, outcome);
+            if (!held)
                 return {};
+            const auto object = borrowed(held);
             // Before the search for the key, which would cost more than the rest when every region is searched.
-            if (!anchors.holds(object->x, object->z))
+            if (!anchors.holds(object.x, object.z))
                 continue;
-            if (const auto* archetype = find_archetype(*view.catalog, object->archetype_id))
-                add_object(scope, {*archetype, *object}, view.geometry.tile_size, found);
+            if (const auto* archetype = find_archetype(*view.catalog, object.archetype_id))
+                add_object(scope, {*archetype, object}, view.geometry.tile_size, found);
         }
     }
     const auto area = area_of(scope, view, region);

@@ -22,7 +22,7 @@ constexpr float farthest_tile = 0x1p28F;
 constexpr float unreachable = std::numeric_limits<float>::infinity();
 
 /// Null for an object whose archetype does not resolve or has no surface slot.
-const catalog_archetype* walkable_archetype(const product_view& view, const region_object& object) {
+const catalog_archetype* walkable_archetype(const product_view& view, const object_ref& object) {
     const auto* archetype = find_archetype(*view.catalog, object.archetype_id);
     return archetype && !slots_of(*archetype).empty() ? archetype : nullptr;
 }
@@ -103,7 +103,7 @@ class standing_surfaces {
 struct anchor_window {
     std::int32_t west, east, south, north;
 
-    [[nodiscard]] bool holds(const region_object& object) const noexcept {
+    [[nodiscard]] bool holds(const object_ref& object) const noexcept {
         return object.x >= west && object.x <= east && object.z >= south && object.z <= north;
     }
 };
@@ -126,16 +126,17 @@ std::optional<anchor_window> window_around(const fp::FpScope& scope, const produ
 /// Raises the height to the highest surface that one region lists over the point.
 void raise(const fp::FpScope& scope, const product_view& view, const region_block& body, const anchor_window& window,
            const height_request& request, height_result& highest, product_outcome& outcome) {
-    for (std::size_t slot = 0; slot < body.objects.size(); ++slot) {
-        const auto* object = object_at(body, slot, outcome);
-        if (!object)
+    for (std::size_t slot = 0; slot < object_count(body); ++slot) {
+        const auto held = object_at(body, slot, outcome);
+        if (!held)
             return;
-        if (object->plane != request.plane || !window.holds(*object))
+        const auto object = borrowed(held);
+        if (object.plane != request.plane || !window.holds(object))
             continue;
-        const auto* archetype = walkable_archetype(view, *object);
+        const auto* archetype = walkable_archetype(view, object);
         if (!archetype)
             continue;
-        const auto top = standing_surfaces(scope, view, {*archetype, *object})
+        const auto top = standing_surfaces(scope, view, {*archetype, object})
                              .highest_over({request.world_x, request.world_z}, outcome);
         if (outcome.failed())
             return;
@@ -193,7 +194,7 @@ class ray_shadow {
     }
 
     /// Measures from the southwest corner of the anchor tile, not from the anchor.
-    [[nodiscard]] bool reaches(const region_object& object) const noexcept {
+    [[nodiscard]] bool reaches(const object_ref& object) const noexcept {
         const auto& [plane, origin, direction, limit] = ray_;
         const float x = world_x(object.x) - origin.x, z = world_z(object.z) - origin.z;
         const float squared = direction.x * direction.x + direction.z * direction.z;
@@ -267,11 +268,13 @@ ray_hit raycast_walk_surface(const fp::FpScope& scope, const version& snapshot, 
     nearest.distance_metres = unreachable;
     for (const auto region : view.order) {
         const auto* body = shadow.reaches(region) ? view.resident(region) : nullptr;
-        for (std::size_t slot = 0; body && slot < body->objects.size(); ++slot) {
-            const auto* object = object_at(*body, slot, outcome);
-            if (object && object->plane == ray->plane && shadow.reaches(*object))
-                if (const auto* archetype = walkable_archetype(view, *object))
-                    standing_surfaces(scope, view, {*archetype, *object}).land(*ray, nearest, outcome);
+        for (std::size_t slot = 0; body && slot < object_count(*body); ++slot) {
+            if (const auto held = object_at(*body, slot, outcome)) {
+                const auto object = borrowed(held);
+                if (object.plane == ray->plane && shadow.reaches(object))
+                    if (const auto* archetype = walkable_archetype(view, object))
+                        standing_surfaces(scope, view, {*archetype, object}).land(*ray, nearest, outcome);
+            }
             if (outcome.failed())
                 return {};
         }

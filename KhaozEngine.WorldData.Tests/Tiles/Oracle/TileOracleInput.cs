@@ -4,8 +4,8 @@ namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
 
 internal enum TileOpcode : uint
 {
-    Protocol = 1, W0c = 2, Manifest = 3, Migration = 4, Metadata = 5, Region = 6, Catalog = 7, Live = 8,
-    Identity = 9, Scope = 10, Edit = 11, Unload = 12, Delete = 13, Reload = 14, Coordinates = 15,
+    Protocol = 1, W0c = 2, Manifest = 3, Migration = 4, Metadata = 5, Region = 6, Catalog = 7,
+    Identity = 9, Edit = 11, Unload = 12, Delete = 13, Reload = 14, Coordinates = 15,
     Ground = 16, Collision = 17, Pathfinder = 18, Placement = 19, Walk = 20, Boxes = 21, Water = 22,
     Clearance = 23, Channels = 24, Cover = 25,
 }
@@ -42,9 +42,7 @@ internal static class TileOracleInput
         return new(id, TileOpcode.Catalog, bytes);
     }
 
-    internal static TileCommand Live(uint id, byte[] bytes) => new(id, TileOpcode.Live, bytes);
     internal static TileCommand Identity(uint id, byte[] bytes) => new(id, TileOpcode.Identity, bytes);
-    internal static TileCommand Scope(uint id, byte[] bytes) => new(id, TileOpcode.Scope, bytes);
     internal static TileCommand Edit(uint id, byte[] bytes) => new(id, TileOpcode.Edit, bytes);
     internal static TileCommand Unload(uint id, byte[] bytes) => new(id, TileOpcode.Unload, bytes);
     internal static TileCommand Delete(uint id, byte[] bytes) => new(id, TileOpcode.Delete, bytes);

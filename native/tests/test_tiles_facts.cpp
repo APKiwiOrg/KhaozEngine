@@ -10,8 +10,8 @@
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/product_cache.hpp"
 #include "worlddata/tiles/catalog_copy.hpp"
-#include "worlddata/tiles/patch.hpp"
 #include "worlddata/tiles/product_read.hpp"
+#include "worlddata/tiles/region_source.hpp"
 
 #include <algorithm>
 #include <array>
@@ -36,8 +36,6 @@ using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
 namespace test = khaoz::test;
 using test::filed_world;
-using test::patch_regions;
-using test::region_change;
 using test::stored_object;
 using test::walk::deck;
 using test::walk::slots;
@@ -48,7 +46,7 @@ constexpr region_coord home{0, 0}, east{4, 0}, unloaded{0, 1};
 constexpr region_coord wrapped{67108864, 0}, wrapped_north{0, 67108864};
 constexpr auto strays = tile_key(strays_kind);
 
-std::shared_ptr<document> writer_of(const test::product_document& world) {
+std::shared_ptr<document> writer_of(const auto& world) {
     std::shared_ptr<document> writer;
     REQUIRE(acquire_document(world.token(), writer) == KHAOZ_OK);
     return writer;
@@ -97,45 +95,36 @@ void check_needs(document& writer, const khaoz_tiles_read_context& context, cons
     }
 }
 
-region_block body_with_post(region_coord region, std::int32_t x) {
+test::region_draft body_with_post(region_coord region, std::int32_t x) {
     auto body = test::empty_region(region);
     body.objects.emplace_back(stored_object("post", {x, 10, 0}));
     return body;
 }
 
 /// An empty region (0, 0), one post at the given X in region (4, 0), which runs from 256 to 319, and region (0, 1),
-/// which is unloaded. The empty slot before the post belongs to no region.
+/// which is unloaded.
 test::product_input post_world(std::int32_t x) {
     auto input = test::catalog_world({test::empty_region(home), body_with_post(east, x)},
                                      {walkable("post", {1, 1}, slots{deck(0.5F)})});
-    auto& objects = input.residents.back().objects;
-    objects.insert(objects.begin(), std::nullopt);
     input.header.regions.emplace().emplace_back(manifest_region{unloaded.rx, unloaded.rz, std::string("AbC")});
     return input;
 }
 
-/// The part of a world that a scoped patch names.
-test::product_input scoped(test::product_input input, std::size_t resident) {
-    input.residents = {input.residents.at(resident)};
-    input.all_residents = input.header_covered = input.catalog_covered = false;
-    return input;
-}
-
-/// The world of one publication and its only document.
 struct lone_world {
     test::product_document document;
     test::product_publication publication;
 
-    explicit lone_world(const test::product_input& input) : publication(document.publish(input)) {}
+    explicit lone_world(const test::product_input& input) : publication(document.publish_drafted(input)) {}
     [[nodiscard]] const version& snapshot() const noexcept { return *publication.snapshot; }
 };
 
 /// Whether a version answers the same way twice and remembers the fact exactly when it holds.
 bool is_proved(const test::product_input& input) {
-    const lone_world world(input);
-    const bool readable = is_readable(world.snapshot());
-    CHECK(is_readable(world.snapshot()) == readable);
-    CHECK(world.snapshot().remembers(version_fact::readable) == readable);
+    test::product_document document;
+    const auto publication = document.publish_drafted(input);
+    const bool readable = is_readable(*publication.snapshot);
+    CHECK(is_readable(*publication.snapshot) == readable);
+    CHECK(publication.snapshot->remembers(version_fact::readable) == readable);
     return readable;
 }
 
@@ -166,28 +155,12 @@ TEST_SUITE("tiles_facts") {
                 test::product_input input;
                 need_gaps expected;
             };
-            const auto changed = [](auto edit) {
-                auto input = test::complete_world();
-                edit(input);
-                return input;
-            };
             constexpr need_gaps no_catalog{admitted, unselected, unselected};
             const std::vector<world_case> worlds{
                 {"empty", test::empty_world(), no_catalog},
                 {"complete", test::complete_world(), every_need(admitted)},
                 {"stray object", post_world(10), every_need(admitted)},
                 {"short layer", test::short_layer_world(), no_catalog},
-                {"null slot", test::null_slot_world(), no_catalog},
-                {"some residents", changed([](auto& input) { input.all_residents = false; }),
-                 every_need(uncovered_scope("residents"))},
-                {"no header", changed([](auto& input) { input.header_covered = false; }),
-                 every_need(uncovered_scope("header"))},
-                {"clearance not captured",
-                 changed([](auto& input) {
-                     input.header.clearance.reset();
-                     input.header.clearance_action = block_action::keep;
-                 }),
-                 {admitted, admitted, uncovered_scope("clearance")}},
             };
             for (const auto& row : worlds) {
                 CAPTURE(row.name);
@@ -199,22 +172,8 @@ TEST_SUITE("tiles_facts") {
             const lone_world world(test::complete_world());
             const auto writer = writer_of(world.document);
             auto context = world.publication.context;
-            const auto state = [&]() -> admission& {
-                return writer->draft<admission_block>(tile_key(admission_kind), change_cause::edit).value;
-            };
-            state().clearance = false;
             ++context.expected_binding;
-            writer->publish();
             check_needs(*writer, context, {admitted, misbound, misbound});
-
-            state().regions.at(tile_key(region_kind, home)).planes.at(1) =
-                static_cast<std::uint8_t>(unsigned{region_plane::full} & ~32U);
-            writer->publish();
-            check_needs(*writer, context, every_need({KHAOZ_TILES_UNCOVERED_FIELD, "settings", home, 1}));
-
-            state().regions[tile_key(region_kind, {-2, 9})].membership = KHAOZ_TILES_UNKNOWN;
-            writer->publish();
-            check_needs(*writer, context, every_need(uncovered_scope("membership", region_coord{-2, 9})));
 
             writer->remove(tile_key(order_kind), change_cause::edit);
             writer->publish();
@@ -260,7 +219,7 @@ TEST_SUITE("tiles_facts") {
     }
 
     TEST_CASE("StraysFollowThePublishedState") {
-        SUBCASE("full patches") {
+        SUBCASE("whole hand-overs") {
             test::product_document world;
             // Another catalog would publish a version of its own.
             const auto publish_post = [&](std::int32_t x) {
@@ -291,45 +250,14 @@ TEST_SUITE("tiles_facts") {
             deleted.residents.pop_back();
             CHECK_FALSE(world.publish(deleted).snapshot->find(strays));
         }
-        SUBCASE("partial patches") {
-            test::product_document world;
-            CHECK_FALSE(world.publish(post_world(256)).snapshot->find(strays));
-            const auto outside = world.publish(scoped(post_world(10), 1)).snapshot;
-            const auto* mark = outside->find(strays);
-            REQUIRE(mark);
-
-            const auto writer = writer_of(world);
-            auto raised = test::empty_region(home);
-            raised.planes.front().heights.emplace(4096, std::int16_t{5});
-            const auto other = patch_regions(*writer, {{home, KHAOZ_TILES_UPSERT, raised}});
-            CHECK(other->generation() != outside->generation());
-            CHECK(other->find(strays) == mark);
-
-            // One named region takes over the only stray, and then both hold one.
-            const region_change home_astray{home, KHAOZ_TILES_UPSERT, body_with_post(home, 100)};
-            const region_change east_astray{east, KHAOZ_TILES_UPSERT, body_with_post(east, 10)};
-            const region_change east_clean{east, KHAOZ_TILES_UPSERT, body_with_post(east, 256)};
-            CHECK(patch_regions(*writer, {home_astray, east_clean})->find(strays) == mark);
-            patch_regions(*writer, {east_astray});
-
-            // A named region loses its stray while a body that is untouched, or named and kept, holds another.
-            const auto untouched = patch_regions(*writer, {{home, KHAOZ_TILES_UPSERT, raised}});
-            CHECK(untouched->find(strays) == mark);
-            patch_regions(*writer, {home_astray});
-            const auto kept = patch_regions(*writer, {{home, KHAOZ_TILES_REMOVE, {}}, {east, KHAOZ_TILES_KEEP, {}}});
-            CHECK(kept->generation() != untouched->generation());
-            CHECK(kept->find(strays) == mark);
-
-            CHECK_FALSE(patch_regions(*writer, {east_clean})->find(strays));
-            patch_regions(*writer, {east_astray});
-            CHECK_FALSE(patch_regions(*writer, {{east, KHAOZ_TILES_REMOVE, {}}})->find(strays));
-        }
         SUBCASE("a load and an edit give the change their cause") {
-            const lone_world world(post_world(256));
-            const auto writer = writer_of(world.document);
-            const auto cause_of = [&](const std::vector<region_change>& changes) {
-                const auto before = writer->lease_current();
-                const auto rows = diff(*before, *patch_regions(*writer, changes));
+            test::handover_document world;
+            const auto start = world.prepare_world(post_world(256));
+            CHECK_FALSE(start.snapshot->find(strays));
+            const auto cause_of = [&](const test::handover_rows& changes, std::uint32_t loaded) {
+                const auto before = world.writer().lease_newest();
+                const auto after = world.prepare(changes, loaded);
+                const auto rows = diff(*before, *after.snapshot);
                 const auto row = std::ranges::find(rows, strays, &change_entry::key);
                 REQUIRE(row != rows.end());
                 return row->cause;
@@ -337,10 +265,13 @@ TEST_SUITE("tiles_facts") {
             const auto astray = body_with_post(home, 10'000);
             auto edited = test::empty_region(east);
             edited.planes.front().heights.emplace(4096, std::int16_t{5});
-            const region_change edit{east, KHAOZ_TILES_UPSERT, edited};
-            CHECK(cause_of({edit, {home, KHAOZ_TILES_UPSERT, astray, KHAOZ_WORLDSTORE_RESIDENCY}}) ==
-                  change_cause::residency);
-            CHECK(cause_of({{home, KHAOZ_TILES_REMOVE, {}, KHAOZ_WORLDSTORE_EDIT}}) == change_cause::edit);
+            test::handover_rows change;
+            change.add_loaded(edited, false);
+            change.add_loaded(astray, false, KHAOZ_WORLDSTORE_RESIDENCY);
+            CHECK(cause_of(change, 2) == change_cause::residency);
+            test::handover_rows remove;
+            remove.add_state(home, KHAOZ_TILES_REGION_GONE);
+            CHECK(cause_of(remove, 1) == change_cause::edit);
         }
         SUBCASE("regions from files") {
             filed_world world({home, wrapped_north, wrapped});
@@ -355,124 +286,52 @@ TEST_SUITE("tiles_facts") {
             world.install(wrapped_north);
             CHECK(world.owner.lease_current()->find(strays) == mark);
 
-            const auto removed = patch_regions(
-                world.owner, {{wrapped_north, KHAOZ_TILES_REMOVE, {}}, {wrapped, KHAOZ_TILES_REMOVE, {}}});
-            CHECK_FALSE(removed->find(strays));
-            CHECK(product_generation(std::span(&strays, 1), *removed) == removed->generation());
+            auto input = world.content();
+            test::product_document live;
+            CHECK(live.publish(input).snapshot->find(strays));
+            std::erase_if(input.residents, [](const auto& row) { return row.coord != home; });
+            const auto removed = live.publish(input);
+            CHECK_FALSE(removed.snapshot->find(strays));
+            CHECK(product_generation(std::span(&strays, 1), *removed.snapshot) == removed.snapshot->generation());
         }
     }
 
-    TEST_CASE("AHandDraftedMismatchIsRefused") {
-        const lone_world world(post_world(258));
-        CHECK_FALSE(first_mismatch(world.snapshot()));
-        const auto writer = writer_of(world.document);
-        const auto post_x = [&]() -> std::int32_t& {
-            auto& body = writer->draft<region_block>(tile_key(region_kind, east), change_cause::edit);
-            auto& post = body.objects.back();
-            REQUIRE(post);
-            return post->x;
-        };
-        const auto regions = [&]() -> auto& {
-            return writer->draft<admission_block>(tile_key(admission_kind), change_cause::edit).value.regions;
-        };
-        const auto check_mismatch = [&](std::optional<block_key> expected) {
-            auto snapshot = writer->publish();
-            CHECK((first_mismatch(*snapshot) == expected));
-            CHECK((first_mismatch(*snapshot) == expected));
-            CHECK(snapshot->remembers(version_fact::consistent) == !expected);
-            return snapshot;
-        };
+    TEST_CASE("AFileVersionRefusesARegionItOnlyKnowsAndDetectsMissingSources") {
+        filed_world world({home, unloaded});
+        world.install(home);
+        const auto base = world.owner.lease_current();
+        REQUIRE_FALSE(first_mismatch(*base));
+        requirement read{};
+        read.context = world.context();
+        read.operation = KHAOZ_TILES_REGION;
+        CHECK(admit(*base, read).value.admitted == 1);
+        read.rx = unloaded.rx;
+        read.rz = unloaded.rz;
+        CHECK(admit(*base, read).reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
+        CHECK(find_region(*base, unloaded) == nullptr);
+
+        auto& owner = world.owner;
+        constexpr auto edit = change_cause::edit;
         constexpr auto source = tile_key(source_kind, unloaded);
-        constexpr auto body = tile_key(region_kind, east);
-
-        SUBCASE("an object that moves in its body alone") {
-            post_x() = 10;
-            const auto moved = check_mismatch(strays);
-            CHECK_FALSE(admit_product(*moved, world.publication.context, product_need::clearance).reason);
-            post_x() = 258;
-            check_mismatch({});
-            writer->draft<tile_block<stray_objects>>(strays, change_cause::edit);
-            check_mismatch(strays);
-            post_x() = 10;
-            check_mismatch({});
-        }
-        SUBCASE("an order that names a region twice") {
-            const auto order = [&]() -> auto& {
-                return writer->draft<tile_block<std::vector<region_coord>>>(tile_key(order_kind), change_cause::edit)
-                    .value;
-            };
-            std::ranges::reverse(order());
-            check_mismatch({});
-            order().front() = order().back();
-            check_mismatch(tile_key(order_kind));
-            writer->draft<region_block>(body, change_cause::edit).coord = home;
-            check_mismatch(body);
-        }
-        SUBCASE("a body that names another region") {
-            writer->draft<region_block>(body, change_cause::edit).coord = home;
-            check_mismatch(body);
-            // The coordinate has to be the key itself, not another one with the same first tile.
-            writer->draft<region_block>(body, change_cause::edit).coord = {east.rx + 67108864, east.rz};
-            check_mismatch(body);
-            writer->draft<region_block>(body, change_cause::edit).coord = east;
-            check_mismatch({});
-        }
-        SUBCASE("an unloaded region that loses its entry") {
-            regions().erase(tile_key(region_kind, unloaded));
+        const auto check_mismatch = [&](std::optional<block_key> expected) {
+            const auto snapshot = owner.publish();
+            CHECK(first_mismatch(*snapshot) == expected);
+            CHECK(first_mismatch(*snapshot) == expected);
+            CHECK(snapshot->remembers(version_fact::consistent) == !expected);
+        };
+        SUBCASE("an unloaded entry loses its source") {
+            owner.remove(source, edit);
             check_mismatch(source);
         }
-        SUBCASE("an unloaded region that loses its source") {
-            writer->remove(source, change_cause::edit);
+        SUBCASE("a source loses its unloaded entry") {
+            owner.draft<admission_block>(tile_key(admission_kind), edit)
+                .value.regions.erase(tile_key(region_kind, unloaded));
             check_mismatch(source);
         }
-        SUBCASE("sources on both sides of an entry without one") {
-            regions()[tile_key(region_kind, {0, 3})].membership = KHAOZ_TILES_UNLOADED;
-            check_mismatch(tile_key(source_kind, {0, 3}));
-            writer->draft<tile_block<source_hash>>(tile_key(source_kind, {0, 2}), change_cause::edit);
-            check_mismatch(tile_key(source_kind, {0, 2}));
-            writer->remove(source, change_cause::edit);
-            check_mismatch(source);
-        }
-        SUBCASE("an entry under a second key") {
-            const auto plain = tile_key(region_kind, unloaded);
-            auto second = plain;
-            second.index = 1;
-            const auto entry = regions().at(plain);
-            regions().emplace(second, entry);
-            check_mismatch(tile_key(admission_kind));
-            regions().erase(second);
-            check_mismatch({});
-            regions().emplace(tile_key(canonical_kind, unloaded), entry);
-            check_mismatch(tile_key(admission_kind));
-            // A source comes before it, the strays block after it.
-            post_x() = 10;
-            check_mismatch(tile_key(admission_kind));
-            writer->remove(source, change_cause::edit);
-            check_mismatch(source);
-        }
-        SUBCASE("a lost source behind an entry under another key") {
-            // The kind of the first key is lower, so the state lists it before every region.
-            regions()[tile_key(geometry_kind, {9, 9})].membership = KHAOZ_TILES_UNLOADED;
-            check_mismatch(tile_key(admission_kind));
-            regions()[tile_key(region_kind, {-2, 0})].membership = KHAOZ_TILES_UNLOADED;
-            check_mismatch(tile_key(source_kind, {-2, 0}));
-        }
-        SUBCASE("a body without a resident comes before every other block") {
-            post_x() = 10;
-            regions().erase(tile_key(region_kind, unloaded));
-            regions().at(body).membership = KHAOZ_TILES_UNLOADED;
-            check_mismatch(body);
-        }
-
-        SUBCASE("the same edits through the writer") {
-            test::product_document written;
-            static_cast<void>(written.publish(post_world(258)));
-            auto edited = post_world(10);
-            edited.header.regions.emplace();
-            const auto snapshot = written.publish(edited).snapshot;
-            CHECK_FALSE(
-                (snapshot->find(source) || admission_of(*snapshot)->regions.contains(tile_key(region_kind, unloaded))));
-            CHECK_FALSE(first_mismatch(*snapshot));
+        SUBCASE("a loaded body disagrees with its slot before any missing source") {
+            owner.remove(source, edit);
+            owner.draft<region_block>(tile_key(region_kind, home), edit).coord = wrapped;
+            check_mismatch(tile_key(region_kind, home));
         }
     }
 
@@ -483,11 +342,9 @@ TEST_SUITE("tiles_facts") {
         const auto order = [&]() -> auto& {
             return writer->draft<tile_block<std::vector<region_coord>>>(tile_key(order_kind), change_cause::edit).value;
         };
-        auto& entries = writer->draft<admission_block>(tile_key(admission_kind), change_cause::edit).value.regions;
         for (std::int32_t x = 0; x < regions; ++x) {
             const region_coord region{x, 0};
             writer->draft<region_block>(tile_key(region_kind, region), change_cause::residency).coord = region;
-            entries[tile_key(region_kind, region)].membership = KHAOZ_TILES_RESIDENT;
             order().push_back(region);
         }
         CHECK_FALSE(first_mismatch(*writer->publish()));
@@ -518,7 +375,6 @@ TEST_SUITE("tiles_facts") {
         shorten(&region_plane::overlay_shape);
         shorten(&region_plane::overlay_rotation);
         shorten(&region_plane::settings);
-        unreadable([](auto&, auto& body) { body.objects.emplace_back(); });
         unreadable([](auto& input, auto&) { input.header.plane_count = 3; });
         unreadable([](auto& input, auto&) { input.header.plane_count = -1; });
     }
@@ -530,12 +386,13 @@ TEST_SUITE("tiles_facts") {
             auto input = test::complete_world();
             input.catalog.emplace(test::world_catalog()).archetypes.front().is_roof = true;
             edit(input, input.residents.back());
-            const lone_world world(input);
-            const auto view = product_view_of(world.snapshot(), product_need::catalog);
+            test::product_document document;
+            const auto publication = document.publish_drafted(input);
+            const auto view = product_view_of(*publication.snapshot, product_need::catalog);
             const auto found = first_without_interiors(view);
             // A version remembers a proof, and a failed one runs again.
             CHECK((first_without_interiors(view) == found));
-            CHECK(world.snapshot().remembers(version_fact::interiors_sound) == !found.has_value());
+            CHECK(publication.snapshot->remembers(version_fact::interiors_sound) == !found.has_value());
             return found;
         };
         const auto check = [&](std::optional<region_coord> expected, auto edit) {
@@ -551,7 +408,6 @@ TEST_SUITE("tiles_facts") {
         check(home, [](auto&, auto& body) { body.planes.back().settings.emplace(tile_count - 1); });
         check(home, [](auto&, auto& body) { body.planes.back().settings.emplace(tile_count + 1); });
         check(home, [](auto&, auto& body) { body.planes.pop_back(); });
-        check(home, [](auto&, auto& body) { body.objects.emplace_back(); });
         check(home, [](auto&, auto& body) { body.objects.emplace_back(stored_object("oak", {5, 5, 2})); });
         check(home, [](auto&, auto& body) { body.objects.emplace_back(stored_object("oak", {5, 5, -1})); });
         // Every region lacks a plane, and the last row of the document comes second by key.
@@ -741,7 +597,6 @@ TEST_SUITE("tiles_facts") {
             sources.emplace_back(manifest_region{region.rx, region.rz, std::string("AbC")});
         const lone_world world(input);
         const auto view = product_view_of(world.snapshot(), product_need::world);
-        const auto& entries = view.state->regions;
 
         std::vector<region_coord> regions;
         for (const std::int32_t rz : {-4, 0, 1, 4})
@@ -752,9 +607,13 @@ TEST_SUITE("tiles_facts") {
             for (const auto region : regions) {
                 CAPTURE(region.rx);
                 CAPTURE(region.rz);
-                const auto entry = entries.find(tile_key(region_kind, region));
-                const std::uint32_t known =
-                    entry == entries.end() ? std::uint32_t{KHAOZ_TILES_ABSENT} : entry->second.membership;
+                const bool resident =
+                    std::ranges::any_of(input.residents, [&](const auto& row) { return row.coord == region; });
+                const bool listed = std::ranges::any_of(
+                    sources, [&](const auto& row) { return row && region == region_coord{row->rx, row->rz}; });
+                const std::uint32_t known = resident ? KHAOZ_TILES_RESIDENT
+                                            : listed ? KHAOZ_TILES_UNLOADED
+                                                     : KHAOZ_TILES_ABSENT;
                 for (int repeat = 0; repeat < 2; ++repeat) {
                     CHECK(view.resident(region) == find_region(world.snapshot(), region));
                     CHECK(view.membership(region) == known);

@@ -37,30 +37,32 @@ public sealed unsafe class TileMapParityTests
     [NativeFact]
     public void MapRejectsWorldAndReaderWriterSubstitution()
     {
-        using var owner = TilePatchTests.Create(out ulong writer);
-        using var otherOwner = TilePatchTests.Create(out ulong other);
-        using var worldOwner = TilePatchTests.Create(out ulong world);
+        using var owner = TileVersionReads.Create(out ulong writer);
+        using var otherOwner = TileVersionReads.Create(out ulong other);
+        var document = new TileWorldDocument();
+        using var worldOwner = TileVersionReads.Open(document);
+        var world = TileNativeWorld.Of(document);
         var live = new TileCollisionMap(2);
         live.EnsureRegion(new(-1, 2));
         live.Or(-64, 128, 1, TileCollisionFlags.Blocked);
         var rows = Capture(live);
         var info = Send(writer, rows, [], default);
         var foreign = Send(other, rows, [], default);
-        var image = TileLiveImage.Capture(new TileWorldDocument(), null, TileReadScope.Full);
-        var commit = TilePatchWriter.Apply(world, image, TilePatchTests.Standalone(image), 0);
-        using var held = TilePatchTests.Lease(writer, out var map);
-        using var worldHeld = TilePatchTests.Lease(world, out var tiles);
+        var version = world.Publish();
+        using var held = TileVersionReads.Lease(writer, out var map);
+        using var worldHeld = version.Hold();
+        ulong tiles = worldHeld.ProductLease(out var tileContext);
         Assert.Equal(info.generation, foreign.generation);
-        Assert.Equal(info.generation, tiles.generation);
-        Assert.Equal(0UL, commit.Context.expected_binding);
+        Assert.Equal(info.generation, version.Generation);
+        Assert.Equal(0UL, tileContext.expected_binding);
         AssertRows(rows, Copy(map.lease, Context(info)));
 
-        Assert.Equal(KHAOZ_TILES_WRONG_FAMILY, Denied(() => Copy(tiles.lease, commit.Context)));
-        Assert.Equal(KHAOZ_TILES_WRONG_FAMILY, Denied(() => Copy(tiles.lease, Context(info))));
+        Assert.Equal(KHAOZ_TILES_WRONG_FAMILY, Denied(() => Copy(tiles, tileContext)));
+        Assert.Equal(KHAOZ_TILES_WRONG_FAMILY, Denied(() => Copy(tiles, Context(info))));
         Assert.Equal(KHAOZ_TILES_WRONG_LINEAGE, Denied(() => Copy(map.lease, Context(foreign))));
         Assert.Equal(KHAOZ_TILES_WRONG_BINDING, Denied(() => Copy(map.lease, Context(info) with { expected_binding = 1 })));
-        Assert.Equal(KHAOZ_TILES_WRONG_FAMILY, Denied(() => TilePatchTests.Check(map.lease,
-            TilePatchTests.Request(commit, KHAOZ_TILES_RESIDENTS) with { context = Context(info) })));
+        Assert.Equal(KHAOZ_TILES_WRONG_FAMILY, Denied(() => TileVersionReads.Check(map.lease,
+            TileVersionReads.Request(Context(info), KHAOZ_TILES_RESIDENTS))));
 
         foreach (ulong reader in (ulong[])[map.lease, info.lineage])
         {
@@ -68,9 +70,9 @@ public sealed unsafe class TileMapParityTests
             Assert.Equal(default, published);
             Assert.Equal(default, refusal);
         }
-        Assert.Equal(KHAOZ_TILES_WRONG_FAMILY, Denied(() => Send(world, rows, [], commit.Info)));
-        Assert.Equal(KHAOZ_TILES_WRONG_FAMILY, Denied(() =>
-            TilePatchWriter.Apply(writer, image, TilePatchTests.Standalone(image, commit with { Info = info }), info.generation)));
+        var expected = new khaoz_tiles_publication_info { lineage = version.Lineage, generation = version.Generation };
+        Assert.Equal(KHAOZ_TILES_WRONG_FAMILY, Denied(() => Send(world.WriterForTests, rows, [], expected)));
+        Assert.Equal(KHAOZ_TILES_WRONG_FAMILY, Denied(() => PrepareWorld(writer, document)));
         Assert.Equal(KHAOZ_TILES_WRONG_LINEAGE, Denied(() => Send(writer, rows, [], foreign)));
 
         live.Or(-1, 191, 0, TileCollisionFlags.Blocked);
@@ -79,19 +81,35 @@ public sealed unsafe class TileMapParityTests
         Assert.Equal(info.lineage, current.lineage);
         Assert.Equal(info.generation + 1, current.generation);
         Assert.Equal(KHAOZ_TILES_STALE_BASE, Denied(() => Send(writer, rows, rows.Keys, info)));
-        using var latest = TilePatchTests.Lease(writer, out var newer);
+        using var latest = TileVersionReads.Lease(writer, out var newer);
         AssertRows(edited, Copy(newer.lease, Context(current)));
         AssertRows(rows, Copy(map.lease, Context(info)));
-        using var unchanged = TilePatchTests.Lease(world, out var untouched);
-        Assert.Equal(commit.Info.generation, untouched.generation);
+        using var unchanged = TileVersionReads.Lease(world.WriterForTests, out var untouched);
+        Assert.Equal(version.Generation, untouched.generation);
 
         static khaoz_tiles_admission_reason Denied(Action attempt) => Assert.Throws<TileAdmissionException>(attempt).Reason;
+    }
+
+    private static void PrepareWorld(ulong writer, TileWorldDocument document)
+    {
+        var handover = document.Collect(null, null, new TileRowWriter());
+        var input = new TileHandoverInput(document, handover, null, null);
+        khaoz_tiles_publication_info info;
+        khaoz_worldstore_lease_info lease = default;
+        khaoz_tiles_refusal refusal;
+        bool invoked = false;
+        try { TileNativeRefusal.ThrowIfFailed(input.Prepare(writer, &info, &lease, &refusal, ref invoked), refusal); }
+        finally
+        {
+            if (invoked && lease.lease != 0) _ = khaoz_worldstore_release_lease(lease.lease);
+            GC.KeepAlive(handover);
+        }
     }
 
     [NativeFact]
     public void CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown()
     {
-        using var owner = TilePatchTests.Create(out ulong writer);
+        using var owner = TileVersionReads.Create(out ulong writer);
         var live = new TileCollisionMap(2);
         var held = new List<(TileStoreHandle Handle, ulong Lease, khaoz_tiles_read_context Context, MapRows Rows)>();
         khaoz_tiles_publication_info info = default;
@@ -127,7 +145,7 @@ public sealed unsafe class TileMapParityTests
         {
             var rows = Capture(live);
             info = Send(writer, rows, held.Count == 0 ? [] : held[^1].Rows.Keys, info);
-            held.Add((TilePatchTests.Lease(writer, out var lease), lease.lease, Context(info), rows));
+            held.Add((TileVersionReads.Lease(writer, out var lease), lease.lease, Context(info), rows));
         }
     }
 
@@ -171,7 +189,7 @@ public sealed unsafe class TileMapParityTests
     /// <summary>Applies and publishes every patch, then reads each version, so an earlier one has to survive the later ones.</summary>
     internal static void PublishPatches(BinaryReader payload, TileCollisionMap map, Action patched, Action<ulong, khaoz_tiles_read_context> read)
     {
-        using var owner = TilePatchTests.Create(out ulong writer);
+        using var owner = TileVersionReads.Create(out ulong writer);
         var held = new List<TileStoreHandle>();
         try
         {
@@ -183,7 +201,7 @@ public sealed unsafe class TileMapParityTests
                 patched();
                 info = Send(writer, Capture(map), keys, info);
                 keys = [.. map.Regions];
-                held.Add(TilePatchTests.Lease(writer, out _));
+                held.Add(TileVersionReads.Lease(writer, out _));
             }
             foreach (var version in held)
                 version.Borrow(token =>

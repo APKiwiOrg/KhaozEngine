@@ -1280,10 +1280,10 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_foliage_pack.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_scene_foliage.cpp")
     khaoz_add_doctest(worlddata.MapFoliagePack 2 --test-suite=map_foliage_pack)
     khaoz_add_doctest(worlddata.MapFoliagePackSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_foliage_pack_seeds)
-    khaoz_add_doctest(worlddata.MapSceneFoliage 2 --test-suite=map_scene_foliage)
+    khaoz_add_doctest(worlddata.MapSceneFoliage 3 --test-suite=map_scene_foliage)
     set_tests_properties(worlddata.MapFoliagePack worlddata.MapFoliagePackSeeds worlddata.MapSceneFoliage
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture foliage-packs.tsv scene-foliage.tsv)
+    foreach(fixture foliage-packs.tsv scene-foliage.tsv foliage-continuation-map.tsv foliage-continuation.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()

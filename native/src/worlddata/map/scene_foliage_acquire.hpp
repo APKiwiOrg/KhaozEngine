@@ -20,6 +20,7 @@ struct scene_foliage_result {
     scene_status status = scene_status::ready;
     std::optional<refusal> detail;
     std::uint64_t file_reads = 0;
+    std::uint64_t payload_reads = 0;
     std::uint64_t source_bytes = 0;
     std::uint64_t prepared_bytes = 0;
     std::vector<scene_dependency_key> required;

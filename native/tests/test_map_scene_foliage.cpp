@@ -74,7 +74,8 @@ std::unique_ptr<open_map> opened(open_map_result result) {
     return std::get<std::unique_ptr<open_map>>(std::move(result));
 }
 
-scene_demand_result demand_for(const open_map& map, scene_demand_limits limits = {}) {
+scene_demand_result demand_for(const open_map& map, scene_demand_limits limits = {},
+                               std::span<const scene_dependency_key> owners = {}) {
     const auto lease = map.lease();
     const auto verified = verify_assets(source(*lease.picture().root, "shore"));
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
@@ -87,7 +88,7 @@ scene_demand_result demand_for(const open_map& map, scene_demand_limits limits =
     scope.surfaces.roles = roles;
     scope.draw = {40, -1, 40, 41, 1, 41};
     return discover_scene(map, std::get<std::shared_ptr<const scene_generation>>(generation), scope, limits,
-                          scene_foliage_demand{}, scene_merge_mode::defer);
+                          scene_foliage_demand{owners, {}}, scene_merge_mode::defer);
 }
 
 } // namespace
@@ -177,7 +178,9 @@ TEST_CASE("a missing advertised pack leaves its foliage chunk unavailable" * doc
     const auto result = acquire_scene_foliage(demand, {}, std::span<const scene_foliage_chunk_request>(requested));
     CHECK(result.status == scene_status::incomplete);
     CHECK(names(result.unavailable) == "bank/" + chunk_text(key));
-    CHECK(result.file_reads == 1);
+    CHECK(names(result.present) == "bank/1/0");
+    CHECK(result.file_reads == 2);
+    CHECK(result.payload_reads == 2);
     CHECK(result.layers.empty());
 
     std::uint64_t reads = 0;
@@ -200,4 +203,76 @@ TEST_CASE("a missing advertised pack leaves its foliage chunk unavailable" * doc
     CHECK(large.status == foliage::density_read_status::capacity_exceeded);
     CHECK(large.detail->limit() == static_cast<std::int64_t>(foliage::pack_max_bytes));
     CHECK(reads == 3);
+}
+
+TEST_CASE("unavailable density preserves later keys and capacity refusals" * doctest::test_suite("map_scene_foliage")) {
+    namespace fs = std::filesystem;
+    std::ifstream setup("fixtures/map/foliage-continuation-map.tsv");
+    std::string line;
+    REQUIRE(static_cast<bool>(std::getline(setup, line)));
+    if (!line.empty() && line.back() == '\r')
+        line.pop_back();
+    const auto fixture = columns<4>(line, '\t');
+    const std::string bank_file(fixture[0]);
+    const std::string deck_file(fixture[1]);
+    const auto bytes = unhex(fixture[2]);
+    const std::string manifest(fixture[3]);
+    std::ifstream input("fixtures/map/foliage-continuation.tsv");
+    REQUIRE(input.good());
+    const std::array wanted{scene_foliage_chunk_request{"bank", {0, 0}}, scene_foliage_chunk_request{"deck", {0, 0}}};
+    constexpr std::array owners{scene_dependency_key{"Placement", "roof"}};
+    const auto rows = [](std::span<const scene_dependency_key> keys) {
+        std::string output;
+        for (const auto key : keys) {
+            if (!output.empty())
+                output.push_back(',');
+            output.append(key.kind).append(":").append(key.id);
+        }
+        return output;
+    };
+    std::size_t cases = 0;
+    while (std::getline(input, line)) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        const auto row = columns<11>(line, '\t');
+        CAPTURE(row[0]);
+        map_trace::scratch_folder work;
+        fs::copy("fixtures/map/maps/shore/tiled", work.path, fs::copy_options::recursive);
+        map_trace::write_bytes(work.path / "map.json", manifest);
+        map_trace::write_bytes(work.path / deck_file, bytes);
+        if (row[0] == "damaged-and-missing") {
+            auto damaged = map_trace::bytes_of(work.path / bank_file);
+            damaged.back() ^= 1;
+            map_trace::write_bytes(work.path / bank_file, damaged);
+        } else {
+            REQUIRE(fs::remove(work.path / bank_file));
+        }
+        REQUIRE(fs::remove(work.path / deck_file));
+        const auto map = opened(open_map::from_folder(map_trace::text_of(work.path)));
+        scene_demand_limits limits;
+        limits.foliage = scene_foliage_limits{.source_bytes = amount(row[1])};
+        const auto demand = demand_for(*map, limits, owners);
+        REQUIRE(demand.status == scene_status::ready);
+        const auto actual = acquire_scene_foliage(demand, limits, std::span<const scene_foliage_chunk_request>(wanted));
+        const auto expected = row[2] == "Incomplete" ? scene_status::incomplete : scene_status::capacity_exceeded;
+        CHECK(actual.status == expected);
+        CHECK(rows(actual.required) == row[3]);
+        CHECK(rows(actual.present) == row[4]);
+        CHECK(rows(actual.unavailable) == row[5]);
+        CHECK(actual.source_bytes == static_cast<std::uint64_t>(amount(row[6])));
+        CHECK(demand.metadata_rows == static_cast<std::uint64_t>(amount(row[7])));
+        CHECK(demand.payload_reads + actual.payload_reads == static_cast<std::uint64_t>(amount(row[8])));
+        CHECK(actual.layers.empty());
+        if (expected == scene_status::incomplete)
+            CHECK(names(actual.empty) == "deck/1/0");
+        if (row[9] != "-") {
+            CHECK(actual.detail.has_value());
+            if (actual.detail) {
+                CHECK(actual.detail->budget().view() == row[9]);
+                CHECK(actual.detail->actual_count() == amount(row[10]));
+            }
+        }
+        ++cases;
+    }
+    CHECK(cases > 0);
 }

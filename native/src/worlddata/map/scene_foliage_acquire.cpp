@@ -97,6 +97,8 @@ class scene_foliage_acquisition {
         const fp::FpScope scope;
         for (const auto& group : groups_)
             resolve(scope, source, group);
+        if (!result_.unavailable.empty())
+            throw scene_refused{scene_status::incomplete, std::move(result_.detail)};
     }
 
     void publish() {
@@ -104,6 +106,7 @@ class scene_foliage_acquisition {
         result_.names = std::move(names_);
         std::ranges::sort(result_.present, scene_key_less{});
         std::ranges::sort(result_.empty, scene_key_less{});
+        std::ranges::sort(result_.unavailable, scene_key_less{});
     }
 
   private:
@@ -159,12 +162,16 @@ class scene_foliage_acquisition {
                                         static_cast<std::uint64_t>(stored->chunk_count) * foliage::density_bytes
                                   : foliage::density_bytes;
         work_.before_input(result_, bytes);
+        ++result_.payload_reads;
         auto read = source.read(description.id, key, result_.file_reads);
+        if (read.status == foliage::density_read_status::out_of_memory)
+            throw scene_refused{scene_status::out_of_memory, std::move(read.detail)};
         if (read.status != foliage::density_read_status::found) {
+            result_.prepared_bytes = initial;
+            if (result_.unavailable.empty())
+                result_.detail = std::move(read.detail);
             result_.unavailable.push_back(required);
-            throw scene_refused{read.status == foliage::density_read_status::out_of_memory ? scene_status::out_of_memory
-                                                                                           : scene_status::incomplete,
-                                std::move(read.detail)};
+            return;
         }
         result_.prepared_bytes = initial + foliage::density_bytes;
         layer.advertised.push_back(named->declared);

@@ -139,6 +139,7 @@ class scene_discovery {
     }
 
     void publish() {
+        result_.metadata_rows = required_.size();
         result_.required.assign(required_.begin(), required_.end());
         result_.native_patches.assign(native_patches_.begin(), native_patches_.end());
     }
@@ -282,11 +283,14 @@ class scene_discovery {
             for (const auto dependency : capture_.contents().rows.find(name)->second.dependencies)
                 add_key(dependency);
         const auto bytes = 512U * owner.resources.size();
+        auto source_bytes = foliage_work_.source_bytes;
         if (limits_.foliage)
-            before_foliage("MaxSourceUtf8Bytes", foliage_work_.source_bytes, bytes, limits_.foliage->source_bytes);
+            before_foliage("MaxSourceUtf8Bytes", source_bytes, bytes, limits_.foliage->source_bytes);
         else
-            foliage_work_.source_bytes += bytes;
+            source_bytes += bytes;
         reserve(bytes);
+        foliage_work_.source_bytes = source_bytes;
+        ++result_.payload_reads;
         for (const auto& attachment : owner.attachments)
             for (const auto& child : attachment.children) {
                 if (child.local_child.kind == "Surface") {

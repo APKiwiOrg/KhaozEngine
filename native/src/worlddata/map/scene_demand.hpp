@@ -50,6 +50,8 @@ struct scene_demand_result {
     std::string scope_digest;
     std::uint64_t nodes_visited = 0;
     std::uint64_t memberships = 0;
+    std::uint64_t metadata_rows = 0;
+    std::uint64_t payload_reads = 0;
     std::vector<scene_dependency_key> required;
     std::vector<scene_dependency_key> unavailable;
     std::vector<std::string_view> foliage_selection;

@@ -230,8 +230,11 @@ density_read foliage_pack_source::read(std::string_view id, coord key, std::uint
             return {density_read_status::unavailable};
         const auto& slot = *data_->packs.find({id, named->stored->region})->second;
         auto loaded = slot.payload.get([&] { return load(data_->lease->picture().folder, slot, reads); });
-        if (auto* failed = std::get_if<density_read>(&loaded))
+        if (auto* failed = std::get_if<density_read>(&loaded)) {
+            if (failed->detail && failed->detail->reason == reason::out_of_memory)
+                failed->status = density_read_status::out_of_memory;
             return std::move(*failed);
+        }
         auto& owner = std::get<pack_cell::content>(loaded);
         const auto index = row_from_offset(raster.stored_chunks[advertised.index].data_offset);
         const auto value = owner->bytes->at(static_cast<std::size_t>(index));

@@ -1,6 +1,7 @@
 #include "plant_paint.hpp"
 
 #include "exact_affine.hpp"
+#include "polygon_half_plane.hpp"
 #include "wide_rational.hpp"
 
 #include <algorithm>
@@ -70,42 +71,28 @@ triangle corners_of(const ground_shape_view& shape, const ground_face& face) noe
 
 /// One side of MapSurfacePaintOverride.Clip.
 bool clip(wide_cross& cross, polygon& kept, int winding, const exact_point& a, const exact_point& b) noexcept {
-    if (kept.count == 0)
-        return true;
     polygon next;
-    auto previous = kept.at[kept.count - 1];
-    exact_value previous_distance;
-    if (!cross(a, b, previous, previous_distance))
-        return false;
-    bool previous_inside = previous_distance.sign() * winding >= 0;
-    for (std::size_t i = 0; i < kept.count; ++i) {
-        const auto current = kept.at[i];
-        exact_value distance;
-        if (!cross(a, b, current, distance))
+    const auto side = [&](const exact_point& point, exact_value& distance) { return cross(a, b, point, distance); };
+    const auto keep = [&](const exact_point& point) {
+        if (next.count == next.at.size())
             return false;
-        const bool inside = distance.sign() * winding >= 0;
-        if (inside != previous_inside) {
-            exact_value span, t, step, x, z;
-            if (previous_distance.subtract(distance, span) != exact_status::ok ||
-                previous_distance.divide_by(span, t) != exact_status::ok ||
-                current.x.subtract(previous.x, step) != exact_status::ok ||
-                step.multiply(t, step) != exact_status::ok || previous.x.add(step, x) != exact_status::ok ||
-                current.z.subtract(previous.z, step) != exact_status::ok ||
-                step.multiply(t, step) != exact_status::ok || previous.z.add(step, z) != exact_status::ok)
-                return false;
-            if (next.count == next.at.size())
-                return false;
-            next.at[next.count++] = {x, {}, z};
-        }
-        if (inside) {
-            if (next.count == next.at.size())
-                return false;
-            next.at[next.count++] = current;
-        }
-        previous = current;
-        previous_distance = distance;
-        previous_inside = inside;
-    }
+        next.at[next.count++] = point;
+        return true;
+    };
+    const auto crossing = [&](const exact_point& previous, const exact_point& current, exact_value previous_distance,
+                              exact_value distance) {
+        exact_value span, t, step, x, z;
+        if (previous_distance.subtract(distance, span) != exact_status::ok ||
+            previous_distance.divide_by(span, t) != exact_status::ok ||
+            current.x.subtract(previous.x, step) != exact_status::ok || step.multiply(t, step) != exact_status::ok ||
+            previous.x.add(step, x) != exact_status::ok || current.z.subtract(previous.z, step) != exact_status::ok ||
+            step.multiply(t, step) != exact_status::ok || previous.z.add(step, z) != exact_status::ok)
+            return false;
+        return keep({x, {}, z});
+    };
+    if (!clip_polygon_side<exact_point, exact_value>(std::span(kept.at).first(kept.count), winding, side, crossing,
+                                                     keep))
+        return false;
     kept = next;
     return true;
 }

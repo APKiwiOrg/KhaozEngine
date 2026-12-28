@@ -1,0 +1,211 @@
+#include "folder_walk.hpp"
+
+#include <iterator>
+#include <utility>
+
+namespace khaoz::worlddata::files {
+namespace {
+
+constexpr std::size_t max_links = 40;
+
+std::filesystem::path trim_separator(std::filesystem::path path) {
+    while (path.has_relative_path() && !path.has_filename())
+        path = path.parent_path();
+    return path;
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The first path is the prefix to strip from the second.
+std::optional<path_components> suffix_under(const std::filesystem::path& prefix, const std::filesystem::path& path) {
+    auto component = path.begin();
+    for (const auto& expected : prefix) {
+        if (component == path.end() || *component != expected)
+            return {};
+        ++component;
+    }
+    return path_components(component, path.end());
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Only an ancestor strictly above the target may be opened.
+std::filesystem::path shared_ancestor(const std::filesystem::path& trusted, const std::filesystem::path& target) {
+    auto component = target.begin();
+    std::filesystem::path common;
+    for (const auto& part : trusted) {
+        if (component == target.end() || *component != part)
+            break;
+        common /= part;
+        ++component;
+    }
+    return component == target.end() ? std::filesystem::path{} : common;
+}
+
+error missing_component(error failure, bool final, bool dangling_leaf) noexcept {
+    if (failure.reason == io_reason::file_missing && !final && !dangling_leaf)
+        failure.reason = io_reason::directory_missing;
+    return failure;
+}
+
+} // namespace
+
+folder_walk::folder_walk(std::filesystem::path spelling, folder_identity identity, opened_file&& root)
+    : spelling_(std::move(spelling)), identity_(identity) {
+    parents_.push_back({std::move(root), {}});
+}
+
+result<folder_walk> folder_walk::open(const std::filesystem::path& path) {
+    if (path.empty())
+        return path_error(operation::open_folder, io_reason::directory_missing);
+    auto spelling = trim_separator(std::filesystem::absolute(path).make_preferred());
+    auto root = open_directory(spelling);
+    if (const auto* failure = std::get_if<error>(&root))
+        return *failure;
+    auto& handle = std::get<opened_file>(root);
+    auto identity = identify_directory(handle);
+    if (const auto* failure = std::get_if<error>(&identity))
+        return *failure;
+    return folder_walk(std::move(spelling), std::get<folder_identity>(identity), std::move(handle));
+}
+
+outcome folder_walk::find_real_root() {
+    if (!real_root_.empty())
+        return {};
+    auto found = real_directory(parents_.front().handle, spelling_);
+    if (const auto* failure = std::get_if<error>(&found))
+        return *failure;
+    real_root_ = trim_separator(std::get<std::filesystem::path>(std::move(found)).make_preferred());
+    return {};
+}
+
+result<path_components> folder_walk::beneath_root(const std::filesystem::path& absolute) {
+    const auto check_prefix = [&](const std::filesystem::path& prefix) -> result<path_components> {
+        auto remainder = suffix_under(prefix, absolute);
+        if (!remainder)
+            return path_error(operation::open_file);
+        auto opened = open_directory(prefix);
+        if (const auto* failure = std::get_if<error>(&opened))
+            return *failure;
+        auto verified = identify_directory(std::get<opened_file>(opened));
+        if (const auto* failure = std::get_if<error>(&verified))
+            return *failure;
+        if (std::get<folder_identity>(verified) != identity_)
+            return path_error(operation::open_file);
+        return std::move(*remainder);
+    };
+    if (suffix_under(spelling_, absolute))
+        return check_prefix(spelling_);
+    const auto found = find_real_root();
+    if (const auto* failure = std::get_if<error>(&found))
+        return *failure;
+    if (suffix_under(real_root_, absolute))
+        return check_prefix(real_root_);
+
+    const auto ancestor = shared_ancestor(spelling_, absolute);
+    if (ancestor.empty())
+        return path_error(operation::open_file);
+    auto opened = open_directory(ancestor);
+    if (const auto* failure = std::get_if<error>(&opened))
+        return *failure;
+    auto real_ancestor = real_directory(std::get<opened_file>(opened), ancestor);
+    if (const auto* failure = std::get_if<error>(&real_ancestor))
+        return *failure;
+    const auto tail = suffix_under(std::get<std::filesystem::path>(real_ancestor), real_root_);
+    if (!tail)
+        return path_error(operation::open_file);
+    auto alternative = ancestor;
+    for (const auto& part : *tail)
+        alternative /= part;
+    return check_prefix(alternative);
+}
+
+result<walked_entry> folder_walk::follow(path_components pending) {
+    std::size_t link_count = 0;
+    bool dangling_leaf = false;
+    while (!pending.empty()) {
+        auto name = std::move(pending.front());
+        pending.pop_front();
+        if (name.empty() || name == ".")
+            continue;
+        if (name == "..") {
+            if (parents_.size() == 1)
+                return path_error(operation::open_file);
+            parents_.pop_back();
+            continue;
+        }
+        auto inspected = inspect_child(parent(), name);
+        if (const auto* failure = std::get_if<error>(&inspected))
+            return missing_component(*failure, pending.empty(), dangling_leaf);
+        const auto kind = std::get<node_kind>(inspected);
+        if (kind == node_kind::link) {
+            if (++link_count > max_links)
+                return path_error(operation::open_file);
+            dangling_leaf = dangling_leaf || pending.empty();
+            auto linked = read_link(parent(), name);
+            if (const auto* failure = std::get_if<error>(&linked))
+                return *failure;
+            const auto& target = std::get<std::filesystem::path>(linked);
+            if (target.is_absolute()) {
+                auto suffix = beneath_root(target);
+                if (const auto* failure = std::get_if<error>(&suffix))
+                    return *failure;
+                auto& prefix = std::get<path_components>(suffix);
+                pending.insert(pending.begin(), std::make_move_iterator(prefix.begin()),
+                               std::make_move_iterator(prefix.end()));
+                parents_.erase(parents_.begin() + 1, parents_.end());
+            } else {
+                if (target.has_root_path() || target.empty())
+                    return path_error(operation::open_file);
+                pending.insert(pending.begin(), target.begin(), target.end());
+            }
+            continue;
+        }
+        if (pending.empty())
+            return walked_entry{kind, std::move(name)};
+        if (kind != node_kind::directory)
+            return path_error(operation::open_folder, io_reason::directory_missing);
+        auto directory = open_child_directory(parent(), name);
+        if (const auto* failure = std::get_if<error>(&directory))
+            return *failure;
+        parents_.push_back({std::get<opened_file>(std::move(directory)), std::move(name)});
+    }
+    return walked_entry{node_kind::directory, {}};
+}
+
+result<std::filesystem::path> folder_walk::resolved_path(const walked_entry& entry) {
+    if (entry.kind != node_kind::regular && entry.kind != node_kind::directory)
+        return path_error(operation::open_file);
+    const auto found = find_real_root();
+    if (const auto* failure = std::get_if<error>(&found))
+        return *failure;
+    auto resolved = real_root_;
+    for (const auto& directory : parents_)
+        if (!directory.component.empty())
+            resolved /= directory.component;
+    if (!entry.name.empty())
+        resolved /= entry.name;
+    return resolved;
+}
+
+result<path_components> content_components(std::u16string_view reference) {
+    constexpr std::u16string_view separators = u"/\\";
+    if (reference.empty() || separators.find(reference.front()) != std::u16string_view::npos)
+        return path_error(operation::open_file);
+    path_components parts;
+    while (!reference.empty()) {
+        const auto until = reference.find_first_of(separators);
+        const auto part = reference.substr(0, until);
+        if (!part.empty() && part != u"." && part != u"..") {
+            if (!valid_name(part))
+                return path_error(operation::open_file);
+            parts.emplace_back(part);
+        } else if (part == u".." || part == u".") {
+            parts.emplace_back(part);
+        }
+        if (until == std::u16string_view::npos)
+            break;
+        reference.remove_prefix(until + 1);
+        if (reference.empty())
+            parts.emplace_back(".");
+    }
+    return parts;
+}
+
+} // namespace khaoz::worlddata::files

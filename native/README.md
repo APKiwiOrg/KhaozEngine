@@ -2708,6 +2708,10 @@ The internal [file snapshot reader](src/worlddata/files/file_read.hpp) opens a c
 or reads an admitted handle. It measures the opened regular file before allocating and probes one
 byte past the measured extent. A changed extent reports the original length and bytes consumed.
 The finished-path entry point follows links with the caller's authority.
+The [confined folder reader](src/worlddata/files/folder_read.hpp) instead opens each component
+relative to a held parent. It follows up to 40 links within the caller-selected root, admits hard
+links and mounted files, and keeps only path and identity between reads. Content references use
+the same walk and return a resolved path within the selected content root.
 
 The [tiles ABI](include/khaoz/khaoz_tiles.h) hashes counted bytes and exposes checked, owned refusal
 details. A semantic refusal uses `KHAOZ_OK` with its presence flag set. Transport errors use the core

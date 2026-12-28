@@ -28,7 +28,7 @@ public sealed class MapSpacePreparationRefusalTests
             (2, "chain-mid"), (2, "chain-other-surface"), (2, "chain-twice-mid"), (2, "far-unloaded"),
             (1, "ceiling-unknown-surface"), (1, "ceiling-other-surface"), (1, "ceiling-other-empty"),
         ];
-        var rows = new List<string> { "case\tseed\tstatus\tdetail" };
+        var rows = new List<string> { "case\tseed\tstatus\tnative-status\tdetail" };
         // The real preparation names its source in the identity of each footprint. No asset is read.
         using var documents = MapDocumentSource.FromDocument(new MapDocument());
         var captured = MapSceneSource.Capture(documents,
@@ -48,11 +48,11 @@ public sealed class MapSpacePreparationRefusalTests
             var scope = new MapSceneScope(view.Scope, new(0, 0, 0, 0, 0, 0), MapSceneChannels.All);
             var witness = new MapSceneWitness("", "", "", [], [], [], [], fault != "incomplete", false);
             var scene = new MapScopedScene(captured, scope, witness, product, view, null);
-            string status, refusal = "-";
+            string status, nativeStatus, refusal = "-";
             try
             {
                 var result = MapRoofEvaluationBuffer.Prepare(scene, new MapSceneAdmission(new MapSceneLimits()));
-                status = result.Status.ToString();
+                nativeStatus = status = result.Status.ToString();
                 if (fault is "ceiling-other-surface" or "ceiling-other-empty")
                 {
                     var buffer = Assert.IsType<MapRoofEvaluationBuffer>(result.Buffer);
@@ -64,8 +64,13 @@ public sealed class MapSpacePreparationRefusalTests
                 }
                 else Assert.Null(result.Buffer);
             }
-            catch (MapDocumentException error) { status = "Thrown"; refusal = Refusal(error); }
-            rows.Add(FormattableString.Invariant($"{fault}\t{seed}\t{status}\t{refusal}"));
+            catch (MapDocumentException error)
+            {
+                status = "Thrown";
+                nativeStatus = error.Reason == MapDocumentRefusal.GeometryNotRepresentable ? "NotRepresentable" : "Invalid";
+                refusal = Refusal(error);
+            }
+            rows.Add(FormattableString.Invariant($"{fault}\t{seed}\t{status}\t{nativeStatus}\t{refusal}"));
         }
         const string name = "space-prepared-refusals.tsv";
         string? update = Environment.GetEnvironmentVariable("KE_MAP_SPACES_UPDATE");

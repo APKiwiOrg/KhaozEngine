@@ -230,7 +230,7 @@ TEST_SUITE("map_spaces") {
             {2, "chain-twice-mid"},      {2, "far-unloaded"},
             {1, "ceiling-unknown-surface"}, {1, "ceiling-other-surface"}, {1, "ceiling-other-empty"},
         }};
-        std::vector<std::string> rows{"case\tseed\tstatus\tdetail"};
+        std::vector<std::string> rows{"case\tseed\tstatus\tnative-status\tdetail"};
         for (const auto& [seed, fault] : cases) {
             map_space_tests::prepared_fixture fixture(seed, fault);
             fixture.view.scope.minimum = {-1e6F, -1e6F};
@@ -244,7 +244,7 @@ TEST_SUITE("map_spaces") {
                 map::membership_observer observer(prepared);
                 const auto at = fixture.centres.front();
                 const auto seen = observer.query(fixture.view, {{}, at.x.to_single(), 1.5F, at.z.to_single()});
-                rows.push_back(std::string(fault) + "\t" + std::to_string(seed) + "\tCompleteForScope\tobserved|" +
+                rows.push_back(std::string(fault) + "\t" + std::to_string(seed) + "\tCompleteForScope\tCompleteForScope\tobserved|" +
                                std::to_string(static_cast<int>(seen.status)) + "|" + std::string(seen.space.value_or("-")));
                 continue;
             }
@@ -263,14 +263,10 @@ TEST_SUITE("map_spaces") {
             default:
                 FAIL("unexpected preparation status");
             }
-            // C# throws where it has a reason and returns a status where it has none.
-            std::string detail = "-";
-            if (refusal->reason) {
-                status = "Thrown";
-                detail = map_space_tests::refusal_row(*refusal->reason);
-            }
-            rows.push_back(std::string(fault) + "\t" + std::to_string(seed) + "\t" + std::string(status) + "\t" +
-                           detail);
+            const auto managed_status = refusal->reason ? "Thrown" : status;
+            const auto detail = refusal->reason ? map_space_tests::refusal_row(*refusal->reason) : "-";
+            rows.push_back(std::string(fault) + "\t" + std::to_string(seed) + "\t" + std::string(managed_status) +
+                           "\t" + std::string(status) + "\t" + detail);
         }
         compare("space-prepared-refusals.tsv", rows);
     }

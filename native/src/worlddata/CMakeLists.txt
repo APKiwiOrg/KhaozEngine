@@ -1257,9 +1257,13 @@ endforeach()
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_generation.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_scene_demand.cpp")
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_scene_generation_memory.cpp")
     khaoz_add_doctest(worlddata.MapSceneGeneration 1 --test-suite=map_scene_generation)
     khaoz_add_doctest(worlddata.MapSceneDemand 2 --test-suite=map_scene_demand)
-    set_tests_properties(worlddata.MapSceneGeneration worlddata.MapSceneDemand
+    khaoz_add_doctest(worlddata.MapSceneGenerationAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_scene_generation_allocations)
+    set_tests_properties(worlddata.MapSceneGeneration worlddata.MapSceneDemand worlddata.MapSceneGenerationAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture scene-generation.tsv scene-demand.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"

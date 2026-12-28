@@ -13,9 +13,7 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-[[nodiscard]] bool at_opening(const membership_cold_view& input, record_ref ref, exact_xz point) {
-    const auto* row = cold_value(cold_record(input.indexed(), ref, "MapHorizontalOpening"));
-    const auto& opening = std::get<horizontal_opening>(row->value);
+[[nodiscard]] bool at_opening(const membership_cold_view& input, const horizontal_opening& opening, exact_xz point) {
     const auto* surface = input.indexed().surface(opening.patch.surface_id);
     if (surface == nullptr) {
         space_refusal cause{refusal_reason::reference_missing};
@@ -28,6 +26,20 @@ namespace {
     return patch_for_cell(surface->ground.id, cell) == opening.patch &&
            std::ranges::find(opening.slot_cells, slot_cell(cell.x, cell.z)) != opening.slot_cells.end();
 }
+
+/// What the asked point says about each portal and opening. Many links may name one of them.
+class place_answers {
+  public:
+    template <typename Ask> [[nodiscard]] bool at(const topology_record* place, Ask ask) {
+        const auto [answer, fresh] = known_.try_emplace(place);
+        if (fresh)
+            answer->second = ask();
+        return answer->second;
+    }
+
+  private:
+    std::map<const topology_record*, bool> known_;
+};
 
 record_ref witness_ref(const map_effective_view& view, const topology_record& record) {
     const auto* found = view.record_witness(record.id);
@@ -168,24 +180,39 @@ std::string_view support_owner(const membership_cold_view& input, record_ref tar
 }
 
 reachable_support support_reachable(const fp::FpScope& fp, const membership_cold_view& input, std::string_view owner,
-                                    std::span<const topology_record* const> footprints, exact_xz point) {
+                                    std::span<const topology_record* const> footprints, exact_xz point,
+                                    support_reach_work* work) {
     const auto& view = input.indexed();
     reach_walk walk(input, footprints, owner);
+    support_reach_work own;
+    auto& count = work == nullptr ? own : *work;
+    place_answers places;
+    const auto at_portal = [&](const topology_record* row) {
+        return places.at(row, [&] {
+            const auto& portal = std::get<cave_portal>(row->value);
+            return cold_value(cold_portal_incident(fp, view, portal, point, &count.segments));
+        });
+    };
+    const auto at_hatch = [&](const topology_record* row) {
+        return places.at(row, [&] {
+            ++count.openings;
+            return at_opening(input, std::get<horizontal_opening>(row->value), point);
+        });
+    };
     std::size_t rank = 0;
     for (const auto* row : input.ordered()) {
-        if (const auto* portal = std::get_if<cave_portal>(&row->value);
-            portal != nullptr && cold_value(cold_portal_incident(fp, view, *portal, point))) {
+        if (const auto* portal = std::get_if<cave_portal>(&row->value); portal != nullptr && at_portal(row)) {
             const auto from = support_owner(input, portal->from_space), to = support_owner(input, portal->to_space);
             walk.meet({rank++, from, to, witness_ref(view, *row)});
         }
         const auto* link = std::get_if<vertical_link>(&row->value);
         if (link == nullptr)
             continue;
-        const bool opening =
-            std::ranges::any_of(link->openings, [&](record_ref ref) { return at_opening(input, ref, point); });
+        const bool opening = std::ranges::any_of(link->openings, [&](record_ref ref) {
+            return at_hatch(cold_value(cold_record(view, ref, "MapHorizontalOpening")));
+        });
         if (!opening && !std::ranges::any_of(link->portals, [&](record_ref ref) {
-                const auto* portal = cold_value(cold_record(view, ref, "MapCavePortal"));
-                return cold_value(cold_portal_incident(fp, view, std::get<cave_portal>(portal->value), point));
+                return at_portal(cold_value(cold_record(view, ref, "MapCavePortal")));
             }))
             continue;
         const auto upper = support_owner(input, link->upper_space), lower = support_owner(input, link->lower_space);

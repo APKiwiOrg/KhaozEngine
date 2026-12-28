@@ -641,7 +641,7 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         const auto& context = shared == nullptr ? filled(into.prepared) : *shared;
         into.context_available = true;
         scratch.work.reserve(std::max<std::size_t>(1, plan.candidates.size() + input.prisms().size()),
-                             input.prisms().size());
+                             input.prisms().size(), view.has_effective_context ? input.spaces().spaces().size() : 0);
         cold_kernel_input adapter(fp, input, plan, context, horizontal(query_point),
                                   column ? std::nullopt : std::optional{query_point.y}, scratch);
         if (column) {

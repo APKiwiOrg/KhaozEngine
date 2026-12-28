@@ -42,15 +42,27 @@ class membership_point_work {
   public:
     /// A prepared view knows the room its parts need. A cold question starts from its candidates and grows.
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-    membership_point_work(std::size_t parts, std::size_t prisms, bool grows = false)
-        : raw(parts), included(parts), cuts(parts), visits(prisms), removed(parts), grows_(grows) {}
+    membership_point_work(std::size_t parts, std::size_t prisms, std::size_t spaces, bool grows = false)
+        : raw(parts), included(parts), cuts(parts), visits(prisms), removed(parts), walked_(spaces), grows_(grows) {}
 
     /// Makes room for one question, keeping what an earlier one needed.
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-    void reserve(std::size_t parts, std::size_t prisms) {
+    void reserve(std::size_t parts, std::size_t prisms, std::size_t spaces) {
         if (parts > part_capacity())
             resize(parts);
         visits.resize(prisms);
+        walked_.resize(spaces);
+    }
+
+    /// Forgets which parents the last question has walked.
+    void begin_walk() noexcept {
+        ++walk_;
+        parents = 0;
+    }
+    /// Whether this question meets the parent for the first time. Everything above one that it has met is met as well.
+    [[nodiscard]] bool meet_parent(std::size_t space) noexcept {
+        ++parents;
+        return std::exchange(walked_[space], walk_) != walk_;
     }
 
     [[nodiscard]] bool grow() {
@@ -71,6 +83,8 @@ class membership_point_work {
     std::vector<std::uint8_t> removed;
     /// The comparisons that ordered cuts and owners, by which a test tells an order from a scan.
     std::size_t comparisons = 0;
+    /// The parents that the last question looked at.
+    std::size_t parents = 0;
 
   private:
     [[nodiscard]] std::size_t part_capacity() const noexcept {
@@ -88,6 +102,8 @@ class membership_point_work {
         removed.resize(parts);
     }
 
+    std::vector<std::uint64_t> walked_;
+    std::uint64_t walk_ = 0;
     bool grows_;
 };
 
@@ -132,13 +148,14 @@ template <typename Input> class membership_point_kernel {
         const auto answers = std::span{work_.included}.first(included_);
         const auto removed = std::span{work_.removed}.first(included_);
         const auto by_owner = order_by_owner(answers, removed);
+        work_.begin_walk();
         if (input_.prune_ancestors())
             for (std::size_t i = 0; i < answers.size(); ++i) {
                 if (removed[i] == repeated_owner)
                     continue;
                 input_.require_lineage(answers[i].space);
                 auto parent = input_.parent(answers[i].space);
-                while (parent != no_space) {
+                while (parent != no_space && work_.meet_parent(parent)) {
                     const auto owner = input_.owner(parent);
                     const auto first = std::ranges::lower_bound(by_owner, owner, {}, [&](std::size_t rank) {
                         ++work_.comparisons;

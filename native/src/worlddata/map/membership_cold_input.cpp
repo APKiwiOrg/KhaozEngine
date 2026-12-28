@@ -270,8 +270,10 @@ membership_vertex_result cold_vertex(const fp::FpScope& fp, const map_effective_
 }
 
 membership_incidence cold_portal_incident(const fp::FpScope& fp, const map_effective_view& view,
-                                          const cave_portal& portal, exact_xz point) noexcept {
+                                          const cave_portal& portal, exact_xz point, std::size_t* segments) noexcept {
     for (std::size_t i = 1; i < portal.interval.size(); ++i) {
+        if (segments != nullptr)
+            ++*segments;
         const auto a = cold_vertex(fp, view, portal.interval[i - 1]);
         if (const auto* failure = std::get_if<membership_cold_failure>(&a))
             return *failure;

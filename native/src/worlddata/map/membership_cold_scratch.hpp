@@ -20,7 +20,7 @@ struct membership_cold_fact {
 struct membership_cold_scratch {
     membership_cold_plan plan;
     membership_face_tally tally;
-    membership_point_work work{0, 0, true};
+    membership_point_work work{0, 0, 0, true};
     std::vector<membership_cold_fact> facts;
     space_walk lineage;
     space_walk aliases;

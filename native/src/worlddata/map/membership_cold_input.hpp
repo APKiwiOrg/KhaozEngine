@@ -113,8 +113,10 @@ using membership_incidence = std::variant<bool, membership_cold_failure>;
 
 [[nodiscard]] membership_vertex_result cold_vertex(const fp::FpScope& scope, const map_effective_view& view,
                                                    const lattice_vertex& vertex) noexcept;
+/// Whether a point lies on a portal, counting the segments it looks at.
 [[nodiscard]] membership_incidence cold_portal_incident(const fp::FpScope& fp, const map_effective_view& view,
-                                                        const cave_portal& portal, exact_xz point) noexcept;
+                                                        const cave_portal& portal, exact_xz point,
+                                                        std::size_t* segments = nullptr) noexcept;
 [[nodiscard]] std::optional<membership_cold_failure>
 plan_cold_membership(const fp::FpScope& fp, const membership_cold_view& view, exact_xz point,
                      std::span<const membership_bound_request> extra, const membership_bound_context* shared,

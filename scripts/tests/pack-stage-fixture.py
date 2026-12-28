@@ -18,7 +18,7 @@ def copy_validation(repo):
     for name in (
         "check-native-abi.py", "check-stage.py", "compile_commands.py",
         "native_archive.py", "native_build_recipe.py", "native_binary_identity.py", "native_isa.py", "native_notices.py",
-        "native_source.py", "native_stage.py",
+        "native_source.py", "native_stage.py", "native_sub_builds.py",
     ):
         shutil.copy2(NATIVE_SCRIPTS / name, scripts)
     header = repo / "native/include/khaoz/khaoz_core.h"

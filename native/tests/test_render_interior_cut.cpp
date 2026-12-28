@@ -76,7 +76,7 @@ class reading_pass final : public recording_pass {
     void bind_shared_rows(pass_context& context) override {
         set_ = interior_cut_set(context, "test.interior", layout_);
     }
-    void record(pass_context& context) override {
+    void record(record_context& context) override {
         if (refuses)
             context.commands.set_framebuffer({});
     }

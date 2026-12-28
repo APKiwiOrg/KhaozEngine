@@ -1,4 +1,9 @@
 {
+  "core-math": {
+    "all": [
+      "third_party/core-math/LICENSE"
+    ]
+  },
   "fast_float": {
     "all": [
       "third_party/fast_float/LICENSE-MIT"

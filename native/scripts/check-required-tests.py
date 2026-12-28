@@ -2080,7 +2080,7 @@ COCOA_TESTS = {
     "platform.CocoaPlatformWindowServesDevicesOpenedAfterAPump",
 }
 
-METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
+METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx", "render.Metal.RecordingMeshes"}
 # They skip on a GPU without timestamp counters.
 TIMESTAMP_CTESTS = {
     "gpu.Metal.MetalTimestampPollSurvivesAnOccupiedReadbackGate",

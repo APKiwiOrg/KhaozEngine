@@ -16,7 +16,7 @@ class skin_pass : public recording_pass {
 
     pass_access access(const pass_context& context) const final;
     void prepare(pass_context& context) final;
-    void record(pass_context& context) final;
+    void record(record_context& context) final;
     void abandon() noexcept final {}
 
   protected:

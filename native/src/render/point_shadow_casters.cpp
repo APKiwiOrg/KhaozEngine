@@ -60,18 +60,20 @@ uint64_t caster_word(const rigid_shadow_source& source) noexcept {
 } // namespace
 
 void point_shadow_casters::collect(const packed_rigid_instances& rigid, std::span<const casting_patch> plants,
-                                   const asset_store& assets, const point_caster_rules& rules) {
+                                   const asset_store& assets, const recording_meshes& meshes,
+                                   const point_caster_rules& rules) {
     interior_version_ = rules.interior_version;
     casters_.clear();
     index_.reset();
-    for (const auto& run : rigid.runs) {
-        const auto mesh = assets.mesh_for_packet(run.mesh_key);
+    for (std::size_t index = 0; const auto& run : rigid.runs) {
+        const auto number = index++;
+        const auto* mesh = meshes[number];
         if (!mesh || !mesh->casts_shadows(rules.terrain_casts))
             continue;
         for (uint32_t slot = run.start; slot < run.start + run.count; ++slot) {
             const auto& source = rigid.shadow_sources[slot];
             if (source.casts()) {
-                casters_.push_back({*mesh, run.mesh_key, slot, source});
+                casters_.push_back({number, run.mesh_key, slot, source});
                 index_.add(shadow_world_sphere(source, mesh->shadow_bounds, rules.fused_transforms));
             }
         }
@@ -166,7 +168,7 @@ std::span<const uint32_t> point_shadow_casters::append_spans(const point_shadow_
             output.back().first + output.back().count == caster.slot)
             ++output.back().count;
         else
-            output.push_back({caster.mesh, caster.slot, 1, caster.source.kind});
+            output.push_back({caster.run, caster.slot, 1, caster.source.kind});
         previous_key = caster.mesh_key;
     }
     return layer == point_caster_layer::moving ? std::span<const uint32_t>{} : plants;

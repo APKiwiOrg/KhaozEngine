@@ -56,7 +56,8 @@ namespace KhaozEngine.Render3D
                 }
 
                 // Drop a node whose only channels were skipped (no TRS track).
-                var tracks = byNode.Values.Where(t => t.Translation != null || t.Rotation != null || t.Scale != null).ToList();
+                var tracks = new LoadedJointTracks(
+                    byNode.Values.Where(t => t.Translation != null || t.Rotation != null || t.Scale != null));
                 clips.Add(new AnimationClip(anim.Name ?? string.Empty, duration, tracks));
             }
             return clips;
@@ -71,7 +72,7 @@ namespace KhaozEngine.Render3D
             else
                 foreach (var (key, value) in s.GetLinearKeys()) { times.Add(key); values.Add(value); }
             if (times.Count > 0) duration = MathF.Max(duration, times[times.Count - 1]);
-            return new Vector3Track(times.ToArray(), values.ToArray(), MapInterp(s.InterpolationMode));
+            return new Vector3Track(times.ToArray(), values.ToArray(), MapInterp(s.InterpolationMode)) { Loaded = true };
         }
 
         static QuaternionTrack ReadQuaternionTrack(IAnimationSampler<Quaternion> s, ref float duration)
@@ -83,7 +84,7 @@ namespace KhaozEngine.Render3D
             else
                 foreach (var (key, value) in s.GetLinearKeys()) { times.Add(key); values.Add(value); }
             if (times.Count > 0) duration = MathF.Max(duration, times[times.Count - 1]);
-            return new QuaternionTrack(times.ToArray(), values.ToArray(), MapInterp(s.InterpolationMode));
+            return new QuaternionTrack(times.ToArray(), values.ToArray(), MapInterp(s.InterpolationMode)) { Loaded = true };
         }
 
         static InterpolationMode MapInterp(AnimationInterpolationMode m) =>

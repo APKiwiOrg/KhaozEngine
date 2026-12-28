@@ -90,7 +90,7 @@ def managed_projects(root):
 SHARDS = "print('NativeRendererGpu=Required')\n"
 FAULT_PARTS = """FAULT_PARTS = ("1", "2")
 def fault_filter(part):
-    return {"1": "FullyQualifiedName~F.One.", "2": "FullyQualifiedName~F.Two."}[part]
+    return {"1": "(FullyQualifiedName~F.One.|FullyQualifiedName~F.Extra.)", "2": "FullyQualifiedName~F.Two."}[part]
 """
 LISTS = [{"suite": "Vulkan candidate", "reason": "no driver here", "absent": ["V.Absent.A"]},
          {"suite": "Vulkan renderer faults", "reason": "it draws them differently", "failures": {"F.Two.A": "golden 'one' regressed"}}]
@@ -225,7 +225,7 @@ class Repository:
         self.add_tool("build-slot", self.slots)
         # A suite that took longer than a part may is divided by the times of its classes.
         write_json(self.times / "timings.json", {"Vulkan renderer": 250})
-        write_json(self.times / "classes/Vulkan-renderer.json", {f"G.{name}": 1 for name in ("One", "Two", "Three", "Four", "Five")})
+        write_json(self.times / "classes/Vulkan-renderer.json", {"G.One": 70, "G.Two": 65, "G.Three": 60, "G.Four": 27, "G.Five": 22, "G.New": 4})
         (self.tools / "libvulkan").write_text("loader\n")
         self.git("init", "-q", "-b", "main")
         self.commit("base")
@@ -391,6 +391,14 @@ class GateCase(unittest.TestCase):
 
     def setUp(self):
         self.addCleanup(self.fixture.restore, self.fixture.git("rev-parse", "HEAD"))
+
+    def cache(self, name, value):
+        file = self.fixture.times / name
+        if file.exists():
+            self.addCleanup(file.write_bytes, file.read_bytes())
+        else:
+            self.addCleanup(file.unlink, missing_ok=True)
+        write_json(file, value)
 
     def listed(self, *arguments, **environment):
         """The steps a run would take, each with the reason, once the native build is done."""

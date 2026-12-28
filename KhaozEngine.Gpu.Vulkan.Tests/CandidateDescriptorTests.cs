@@ -123,18 +123,21 @@ public sealed partial class CandidateTests
         AssertValidated(device);
     }
 
-    [NativeFact]
-    public void DynamicWritableLayoutReportsUniformOnlyOptionFirst()
+    [NativeTheory]
+    [InlineData(GpuResourceKind.TextureReadWrite)]
+    [InlineData(GpuResourceKind.StructuredBufferReadOnly)]
+    [InlineData(GpuResourceKind.StructuredBufferReadWrite)]
+    public void DynamicOffsetOutsideAUniformBufferIsRefused(GpuResourceKind kind)
     {
         using var device = Open();
         var error = Assert.Throws<GpuResourceLayoutException>(() => device.Factory.CreateResourceLayout(new(
-            new GpuResourceLayoutElement("Writable", GpuResourceKind.TextureReadWrite, GpuShaderStages.Fragment, dynamic: true))));
+            new GpuResourceLayoutElement("Writable", kind, GpuShaderStages.Fragment, dynamic: true))));
         Assert.Equal(GpuResourceLayoutRefusal.DynamicOffsetUnsupportedForKind, error.Reason);
         Assert.Equal(GpuBackendKind.VulkanNative, error.Backend);
         Assert.Equal("element", error.ParamName);
         Assert.Equal("Writable", error.ElementName);
         Assert.Equal(0, error.Binding);
-        Assert.Equal(GpuResourceKind.TextureReadWrite, error.ResourceKind);
+        Assert.Equal(kind, error.ResourceKind);
         AssertValidated(device);
     }
 

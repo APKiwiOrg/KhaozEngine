@@ -5,6 +5,12 @@
     "KhaozEngine.TileEdit.Tests",
     "KhaozEngine.MapEditor.Tests"
   ],
+  "windows_required": [
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life"
+    ]
+  ],
   "required": {
     "render-1": [
       [
@@ -230,6 +236,13 @@
   ],
   "skips": [
     {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "Requires Windows Vulkan window tests (KE_WINDOWS_VULKAN_TESTS=1).",
+      "methods": [
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life"
+      ]
+    },
+    {
       "assembly": "KhaozEngine.BugReports.Relay.Azure.Tests",
       "reason": "set KE_BUGREPORTS_STORAGE to a test storage account name to run against pre-created kebugtest resources",
       "methods": [
@@ -433,6 +446,14 @@
       "methods": [
         "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_fence_stays_pending_during_healthy_device_disposal",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ABindOutsideARecordingIsRefusedAheadOfItsResource",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AConsumerDisposingTheSharedSamplersLeavesTheDeviceTheOwner",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ADynamicOffsetIsAdmittedOnBuffersOnly",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AFencedTextureReadRefusesAnUnsignaledFenceAndANonStagingTexture",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AReadbackNamingAnotherDevicesResourceIsRefused",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ARecordingRefusesAnotherProvidersBinding",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AnotherProvidersResourceIsRefusedAsForeign",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AnotherProvidersResourceOfTheDeclaredKindIsRefusedFromASet",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.RecordingWithoutABoundFramebufferNamesTheRefusedCommand",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AnUnusableSettingWarnsOnceAndTheDefaultOpens",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateRejectsAMissingCocoaHandle",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DiagnosticSettingsFreezeTheRequestedEvidence",
@@ -661,6 +682,14 @@
       "methods": [
         "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.BundledOutlineLinksFxcVaryingsAndTargets",
         "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.Skinned_program_keeps_the_complete_seven_element_vertex_signature"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "The system names the data folder here, not HOME.",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.GpuCacheHomeTests.AnAccountWithoutAUsableHomeGetsOneWarningPerCache",
+        "KhaozEngine.Tests.Gpu.GpuCacheHomeTests.TheSecondDeviceStartsWarmWhereTheDataFolderWasMissing"
       ]
     },
     {
@@ -1162,11 +1191,14 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.FirstWriteAcquiresAndPresentKeepsTheBorrowedFramebuffer",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.HeadlessCloseDrainCanRetry",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PresentReceiptsFollowTheLastWriterAndRejectAnEarlierFrame",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PresentingASteadyTemporalFrameAllocatesNothing",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PresentingASteadyTemporalFrameWithBloomAllocatesNothing",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.ResizeAndVsyncCoalesceAfterThePreviousPresentIsScheduled",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowResizeForwardsTheFramebufferExtent",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SplitAndUnsplitDrawableBytesAgreeWithTheSharedRingProtected",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.TheFrameRecorderKeepsTheClipAndTheScreenshot",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.VsyncReenableAppliesAtTheOwnerBoundary",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.WindowedDeviceLossIsQuietAndLetsTheWindowClose",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.WorkerDisposeCannotWithdrawTheOwnersWindow",

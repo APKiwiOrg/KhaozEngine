@@ -46,32 +46,47 @@ public sealed partial class CandidateTests
         AssertValidated(device);
     }
 
-    [NativeFact]
+    [NativeTheory]
     [Trait("VulkanFixture", "Required")]
-    public async Task SignaledTextureFenceMapsWhileAnotherDrainWaits()
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SignaledFenceAllowsReadbackWhileAnotherDrainWaits(bool texture)
     {
         using var fixture = new CandidateFixture();
         using var device = Open();
-        var readback = Assert.IsAssignableFrom<IGpuFencedReadback>(device);
-        using var staging = CreateTexture(device, GpuTextureUsage.Staging);
-        using var unrelated = CreateTexture(device, GpuTextureUsage.Staging);
+        using var stagingTexture = texture ? CreateTexture(device, GpuTextureUsage.Staging) : null;
+        using var laterTexture = texture ? CreateTexture(device, GpuTextureUsage.Staging) : null;
+        using var stagingBuffer = texture ? null : Staging(device);
+        using var laterBuffer = texture ? null : Staging(device);
         using var completion = device.Factory.CreateFence();
+        using var laterCompletion = device.Factory.CreateFence();
         using var commands = device.Factory.CreateCommandList();
-        RecordTextureUpload(device, commands, staging);
+        if (texture) RecordTextureUpload(device, commands, stagingTexture!);
+        else RecordTransfer(device, stagingBuffer!, commands);
         device.Submit(commands, completion);
         device.WaitForIdle();
         Assert.True(completion.Signaled);
 
-        RecordTextureUpload(device, commands, unrelated);
-        device.Submit(commands);
+        if (texture) RecordTextureUpload(device, commands, laterTexture!);
+        else RecordTransfer(device, laterBuffer!, commands);
+        device.Submit(commands, laterCompletion);
         fixture.Invoke(CandidateFixture.Command.HoldBlockingWait);
         Task drain = Task.Run(device.WaitForIdle);
         fixture.Invoke(CandidateFixture.Command.AwaitBlockingWait);
         try
         {
-            Assert.Equal((byte)21, ReadTexture(device, staging, readback.MapForRead(staging, completion)));
-            var pending = Assert.Throws<GpuStagingMapStateException>(() => readback.MapForRead(unrelated, completion));
-            Assert.Equal(GpuStagingMapRefusal.CompletionNotSignaled, pending.Reason);
+            if (texture)
+            {
+                var readback = Assert.IsAssignableFrom<IGpuFencedReadback>(device);
+                Assert.Equal((byte)21, ReadTexture(device, stagingTexture!, readback.MapForRead(stagingTexture!, completion)));
+                var pending = Assert.Throws<GpuStagingMapStateException>(() => readback.MapForRead(laterTexture!, completion));
+                Assert.Equal(GpuStagingMapRefusal.CompletionNotSignaled, pending.Reason);
+            }
+            else
+            {
+                Assert.False(laterCompletion.Signaled);
+                Assert.Equal(Data, Read(device, stagingBuffer!, completion));
+            }
         }
         finally
         {

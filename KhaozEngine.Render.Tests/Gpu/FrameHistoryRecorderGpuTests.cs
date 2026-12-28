@@ -52,8 +52,19 @@ namespace KhaozEngine.Tests.Gpu
                 return;
             }
 
-            const uint Width = 1280u;
-            const uint Height = 720u;
+            // Ownership of the layer transfers into the device, as in MetalSwapchainGpuTests.
+            GpuProviderDevice created = MetalGpuDevice.CreateForHost(
+                new MetalSwapchainHost(layer, new MetalDrawableSize(Width, Height)), syncToVerticalBlank: false);
+            var device = (MetalGpuDevice)created.Device;
+            RecordClipAndScreenshot(device, device, () => device.Timeline.WaitForIdleCalls, output.WriteLine);
+        }
+
+        internal const uint Width = 1280u, Height = 720u;
+
+        // Disposes the device it is handed.
+        internal static void RecordClipAndScreenshot(IGpuDevice device, IGpuSwapchainCapture capture,
+            Func<long> drainCalls, Action<string> log)
+        {
             const int Frames = 20;
             const int SwitchFrame = 10;
             const int ScreenshotFrame = 18;
@@ -71,12 +82,8 @@ namespace KhaozEngine.Tests.Gpu
                 : frame == ScreenshotFrame ? trigger
                 : after;
 
-            // Ownership of the layer transfers into the device, as in MetalSwapchainGpuTests.
-            GpuProviderDevice created = MetalGpuDevice.CreateForHost(
-                new MetalSwapchainHost(layer, new MetalDrawableSize(Width, Height)), syncToVerticalBlank: false);
-            var device = (MetalGpuDevice)created.Device;
             IGpuCommandList commands = device.Factory.CreateCommandList();
-            var taps = new FrameCaptureTaps(device, device);
+            var taps = new FrameCaptureTaps(device, capture);
             var time = new SteppedTime();
             FrameHistoryRecorder? recorder = null;
             var sprites = new SpriteBatch(device, device.SwapchainFramebuffer!.Outputs);
@@ -94,7 +101,7 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.Equal(2, taps.Count);
 
                 Task<ReportImage>? screenshot = null;
-                long drainsBefore = device.Timeline.WaitForIdleCalls;
+                long drainsBefore = drainCalls();
                 long countedBefore = device.Counters.DrainCount;
                 long clipDrains = -1;
                 long clipCounted = -1;
@@ -103,7 +110,7 @@ namespace KhaozEngine.Tests.Gpu
                 {
                     if (i == ScreenshotFrame)
                     {
-                        clipDrains = device.Timeline.WaitForIdleCalls - drainsBefore;
+                        clipDrains = drainCalls() - drainsBefore;
                         clipCounted = device.Counters.DrainCount - countedBefore;
                     }
 
@@ -131,7 +138,7 @@ namespace KhaozEngine.Tests.Gpu
                 ReportImage image = screenshot.Result;
                 ReportClip clip = recorder.Freeze();
 
-                output.WriteLine($"clip: {clip.Frames.Count} frames, clip drains {clipDrains} (counted "
+                log($"clip: {clip.Frames.Count} frames, clip drains {clipDrains} (counted "
                     + $"{clipCounted}), screenshot {image.MediaType} {image.Width}x{image.Height} "
                     + $"{image.Bytes.Length} bytes, encode drops {recorder.Encoder.Dropped}");
 

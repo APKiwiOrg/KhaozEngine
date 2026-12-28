@@ -1,0 +1,280 @@
+#include "common/fp_scope.hpp"
+#include "map_ground_trace.hpp"
+#include "map_prepared_roof_fixture.hpp"
+#include "map_trace_environment.hpp"
+#include "worlddata/map/filled.hpp"
+
+#include <doctest/doctest.h>
+
+#include <array>
+#include <barrier>
+#include <bit>
+#include <charconv>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <ostream>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+namespace {
+
+namespace map = khaoz::worlddata::map;
+
+constexpr std::array roof_modes{map::roof_mode::automatic, map::roof_mode::always_visible,
+                                map::roof_mode::always_hidden};
+
+template <class T> T number(std::string_view field) {
+    T result{};
+    const auto parsed = std::from_chars(field.data(), field.data() + field.size(), result);
+    REQUIRE(parsed.ec == std::errc{});
+    REQUIRE(parsed.ptr == field.data() + field.size());
+    return result;
+}
+
+std::string_view name(map::roof_prepare_status status) {
+    switch (status) {
+        using enum map::roof_prepare_status;
+    case complete_for_scope:
+        return "CompleteForScope";
+    case whole_world_complete:
+        return "WholeWorldComplete";
+    case invalid:
+        return "Invalid";
+    case capacity_exceeded:
+        return "CapacityExceeded";
+    case not_representable:
+        return "NotRepresentable";
+    case pose_not_built:
+        return "PoseNotBuilt";
+    case not_built:
+        return "NotBuilt";
+    case native_out_of_memory:
+        return "NativeOutOfMemory";
+    }
+    throw std::invalid_argument("unknown roof status");
+}
+
+void scope_from(map::map_effective_view& view, const std::array<std::string, 18>& fields) {
+    const auto bits = [&fields](std::size_t field) {
+        return std::bit_cast<float>(number<std::uint32_t>(fields[field]));
+    };
+    view.scope.frame = {number<std::int16_t>(fields[8]), number<std::int16_t>(fields[9])};
+    view.scope.minimum = {bits(10), bits(11)};
+    view.scope.maximum = {bits(12), bits(13)};
+    view.witness = {fields[14], fields[15], view.scope.frame, number<std::int32_t>(fields[16]), fields[17] == "1"};
+}
+
+std::string counts_row(const map::roof_preparation_counts& counts) {
+    const auto& p = counts.plan;
+    const auto fields = std::array<std::uint64_t, 28>{counts.header.bytes,
+                                                      counts.header.faces,
+                                                      counts.header.cells,
+                                                      counts.header.records,
+                                                      counts.header.footprints,
+                                                      counts.header.prisms,
+                                                      counts.header.parts,
+                                                      p.unique_target_slots,
+                                                      p.footprint_target_slots,
+                                                      p.indoor_target_slots,
+                                                      p.portal_target_slots,
+                                                      p.face_free_target_slots,
+                                                      p.physical_faces,
+                                                      p.span_faces,
+                                                      p.chart_faces,
+                                                      p.bound_associations,
+                                                      counts.failed_bound_associations,
+                                                      counts.unique_cell_products,
+                                                      counts.unique_footprint_polygons,
+                                                      counts.polygons,
+                                                      counts.polygon_corners,
+                                                      counts.triangles,
+                                                      counts.span_triangles,
+                                                      counts.legacy_triangles,
+                                                      counts.opening_faces,
+                                                      counts.opening_triangles,
+                                                      counts.portal_triangles,
+                                                      counts.face_key_rows};
+    std::string row;
+    for (const auto value : fields) {
+        if (!row.empty())
+            row += ',';
+        row += std::to_string(value);
+    }
+    return row;
+}
+
+std::string preparation_row(int index, const map::roof_prepare_result& result) {
+    std::ostringstream row;
+    row << index << "\tprepare\t" << name(result.status) << '\t';
+    if (result.capacity) {
+        const auto& capacity = *result.capacity;
+        row << (capacity.limit == map::roof_capacity_limit::prepared_bytes ? "MaxPreparedBytes" : "MaxPreparedFaces")
+            << ',' << capacity.demand << ',' << capacity.allowance;
+    } else {
+        row << '-';
+    }
+    row << '\t' << (result.counts ? counts_row(*result.counts) : "-");
+    return row.str();
+}
+
+std::string observation_row(int index, int place, const map::roof_observation& result) {
+    const auto& w = result.witness;
+    std::ostringstream row;
+    row << index << '\t' << place << '\t' << static_cast<int>(result.status) << '\t' << result.space.value_or("-")
+        << '\t' << w.snapshot_id << ',' << w.scoped_digest << ',' << w.frame.x << ',' << w.frame.z << ','
+        << w.query_policy_version << ',' << w.complete << '\t';
+    bool first = true;
+    for (const auto& entry : result.rows) {
+        if (!first)
+            row << ',';
+        first = false;
+        row << entry.roof << ':' << entry.colour_visible << entry.cast_shadows << entry.camera_boom_blocks
+            << entry.sky_picking_blocks;
+    }
+    if (first)
+        row << '-';
+    return row.str();
+}
+
+map::roof_observation borrow(const map::roof_policy_result& answer) {
+    return {answer.status, answer.space, answer.witness, answer.rows};
+}
+
+std::vector<std::string> read_rows(const char* file) {
+    std::vector<std::string> rows;
+    std::ifstream in(file, std::ios::binary);
+    REQUIRE(in.is_open());
+    for (std::string line; std::getline(in, line);)
+        rows.push_back(line.ends_with('\r') ? line.substr(0, line.size() - 1) : line);
+    return rows;
+}
+
+} // namespace
+
+TEST_SUITE("map_roofs") {
+
+    TEST_CASE("scene roofs compare managed admission and all four channels") {
+        constexpr int seeds = 24;
+        const khaoz::fp::FpScope fp;
+        const auto inputs = read_rows("fixtures/map/roof-scenes.tsv");
+        REQUIRE(inputs.size() > static_cast<std::size_t>(seeds + 1));
+        std::vector<std::string> readable{"scenario\tkind\tresult"};
+        std::vector<std::string> compared;
+        map_ground_tests::group groups;
+        map_ground_tests::words words;
+        for (std::size_t line = 1; line < inputs.size(); ++line) {
+            std::array<std::string, 18> fields;
+            std::istringstream columns(inputs[line]);
+            for (auto& field : fields)
+                REQUIRE(std::getline(columns, field, '\t'));
+            const auto index = number<int>(fields[0]);
+            CAPTURE(index);
+            const auto& fault = fields[3];
+            map_space_tests::prepared_roof_fixture fixture(number<int>(fields[1]), fields[2], fault);
+            auto& view = fixture.spaces.view;
+            scope_from(view, fields);
+            const map::roof_scene scene{view,
+                                        fixture.intent(),
+                                        {number<std::uint64_t>(fields[4]), number<std::uint64_t>(fields[5])},
+                                        fields[6] == "1",
+                                        fields[7] == "1"};
+            const auto add = [&](const std::string& row) {
+                words.clear();
+                words.text(row);
+                groups.add(words.digest());
+                if (index < 2 || index >= seeds)
+                    readable.push_back(row);
+                compared.push_back(row);
+            };
+            const auto result = map::roof_evaluation_buffer::prepare(scene, fault.starts_with("complete-policy"));
+            add(preparation_row(index, result));
+            if (fault == "complete-policy")
+                CHECK(result.unbuilt == map::roof_unbuilt_stage::complete_prism_coverage);
+            if (fault == "faces-at" || fault == "compile-below") {
+                REQUIRE(result.counts);
+                REQUIRE(result.capacity);
+                const auto& planned = map::filled(result.counts).plan;
+                const auto raised = planned.span_faces + planned.chart_faces;
+                const auto used = fault == "faces-at" ? raised : raised + planned.physical_faces;
+                CHECK(map::filled(result.capacity).used == used);
+            }
+            if (result.buffer) {
+                map::roof_evaluation_scratch scratch(*result.buffer);
+                int place = 0;
+                for (const auto point : fixture.points())
+                    for (const auto mode : roof_modes)
+                        add(observation_row(index, place++, result.buffer->evaluate(point, mode, scratch)));
+            }
+            if (fault == "incomplete" || fault == "whole-world" || fault == "threshold-first") {
+                const auto answer = evaluate_roof_policy(scene, fixture.points().front(), map::roof_mode::automatic);
+                add(observation_row(index, 18, borrow(answer)));
+            }
+            if (fault == "query-failure" || fault == "whole-world") {
+                const map::roof_resources resources{"effective", fixture.intent()};
+                const map::roof_acquisition acquired{view, "effective"};
+                CHECK_THROWS_AS(static_cast<void>(evaluate_roof_policy(resources, acquired, fixture.points()[3],
+                                                                       map::roof_mode::automatic)),
+                                std::invalid_argument);
+                const auto answer =
+                    evaluate_roof_policy(resources, acquired, fixture.points().front(), map::roof_mode::automatic);
+                add(observation_row(index, 19, borrow(answer)));
+            }
+        }
+        if (const auto directory = map_trace::environment("KE_MAP_SPACES_DUMP")) {
+            std::ofstream dump(std::filesystem::path(*directory) / "roof.native.tsv", std::ios::binary);
+            for (const auto& row : compared)
+                dump << row << '\n';
+        }
+        const auto expected = read_rows("fixtures/map/roof-cases.tsv");
+        REQUIRE(readable.size() == expected.size());
+        for (std::size_t i = 0; i < expected.size(); ++i)
+            CHECK(readable[i] == expected[i]);
+        const auto digests = read_rows("fixtures/map/roof-groups.tsv");
+        REQUIRE(digests.size() == 2);
+        CHECK(groups.row("roof", static_cast<long long>(inputs.size() - 1)) == digests[1]);
+    }
+
+    TEST_CASE("a prepared roof buffer keeps two workers' rows independent") {
+        map_space_tests::prepared_roof_fixture fixture(6);
+        fixture.spaces.view.scope.minimum = {-1e6F, -1e6F};
+        fixture.spaces.view.scope.maximum = {1e6F, 1e6F};
+        const map::roof_scene scene{fixture.spaces.view, fixture.intent(), {}, true, false};
+        const auto result = map::roof_evaluation_buffer::prepare(scene);
+        REQUIRE(result.buffer);
+        const auto& buffer = map::filled(result.buffer);
+        std::array<map::roof_observation, 2> answers{};
+        map::roof_evaluation_scratch first(buffer), second(buffer);
+        std::barrier start(2);
+        const auto point = fixture.points()[0];
+        {
+            const std::jthread worker_a([&] {
+                start.arrive_and_wait();
+                answers[0] = buffer.evaluate(point, map::roof_mode::always_hidden, first);
+            });
+            const std::jthread worker_b([&] {
+                start.arrive_and_wait();
+                answers[1] = buffer.evaluate(point, map::roof_mode::always_visible, second);
+            });
+        }
+        REQUIRE(answers[0].status == map::membership_status::resolved);
+        REQUIRE(answers[1].status == map::membership_status::resolved);
+        REQUIRE_FALSE(answers[0].rows.empty());
+        REQUIRE(answers[0].rows.size() == answers[1].rows.size());
+        CHECK(answers[0].rows.data() != answers[1].rows.data());
+        for (std::size_t i = 0; i < answers[0].rows.size(); ++i) {
+            CHECK_FALSE(answers[0].rows[i].colour_visible);
+            CHECK(answers[1].rows[i].colour_visible);
+        }
+        CHECK_THROWS_AS(static_cast<void>(buffer.evaluate(point, static_cast<map::roof_mode>(9), first)),
+                        std::invalid_argument);
+        const map::roof_resources resources{"other", fixture.intent()};
+        const map::roof_acquisition acquired{fixture.spaces.view, "effective"};
+        CHECK_THROWS_AS(static_cast<void>(evaluate_roof_policy(resources, acquired, point, map::roof_mode::automatic)),
+                        std::invalid_argument);
+    }
+}

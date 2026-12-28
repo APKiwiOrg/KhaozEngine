@@ -184,7 +184,9 @@ std::optional<membership_prepare_failure> count_planned_faces(const map_effectiv
                     surface->ground.policy == static_cast<std::uint8_t>(presence_policy::legacy_tile_world)) {
                     const auto local = patch_coordinates(patch, slot);
                     if (patch_has_cell(patch, local)) {
-                        const auto offset = static_cast<std::size_t>(local.z * patch.rectangle.width + local.x);
+                        const auto offset =
+                            static_cast<std::size_t>(local.z) * static_cast<std::size_t>(patch.rectangle.width) +
+                            static_cast<std::size_t>(local.x);
                         const auto& cell = patch.cells[offset];
                         if (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0)
                             counts.chart_faces += 4;

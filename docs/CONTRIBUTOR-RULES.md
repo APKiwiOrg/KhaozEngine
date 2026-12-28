@@ -394,20 +394,42 @@ new files included, with the commit the branch left `--base` at, `origin/main` u
 
 `--final` takes the native build, tests and checks, every Metal and Vulkan suite of the host, the guards over the whole
 tree, and lint of the sources the branch changed and of all that only a Mac compiles. Those are Objective-C sources, and
-sources with `metal` or `cocoa` in their path or `__APPLE__` in their text. It leaves out whole areas only. After a
-change of nothing but prose it runs the checks of the documents and the tree. Without a change under `native/`,
-`build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
+sources with `metal` or `cocoa` in their path or `__APPLE__` or `metal_stdlib` in their text. The native lint job of
+Product CI fails when a build file names a source for a Mac alone that this rule misses. The gate leaves out whole areas
+only. After a change of nothing but prose it runs the checks of the documents and the tree. Without a change under
+`native/`, `build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
 
 Nearly every native change reaches all managed test projects that load the library, over three hours of tests. A
 working run takes the tests of the projects that changed themselves and then the shortest ones, 15 minutes by their
 measured times. The verdict names the projects it leaves to Product CI. When the change is about one of those, run the
 classes that matter yourself.
 
+On macOS, the local working and final gates can reuse SDL's compiler and SDK probe answers from another
+worktree. Each preset has its own answers. The store holds boolean results from successful clean configures
+under `$XDG_CACHE_HOME/khaozengine/native-gate/configure-probes`, with `~/.cache` as the default cache home.
+The lookup runs only when the gate has to configure. For a configured working build, Ninja handles listing
+edits. For a final build, the gate configures from scratch when its configure inputs change or its CMake cache was edited.
+
+The gate looks up and captures answers inside SDL's project directory. The key includes the variables and cache
+SDL sees there, its vendor inputs, the selected tools, the SDK, and the probe environment. The gate runs the checks
+directly for a custom toolchain, user preset, probe search path, visible probe library target, or project-supplied
+SDL hook. Sharing requires `SDL_HIDAPI_LIBUSB=OFF`. The store trusts that no listing replaces CMake's own check
+commands, the gate refuses first-party functions and macros outside the `khaoz_` namespace and the two existing GPU
+test helpers, and Product CI probes for itself. Qualified builds and direct configures in empty build folders also
+run their own probes. To clear a configured folder's answers, run its CMake configure with `--fresh` directly or delete the
+build folder. The gate starts a fresh unseeded configure if the same folder later runs in CI.
+
 The gate uses the host's measured class times to divide long managed suites. It aims for about 110 seconds per
 part, including test-host startup, and gives any longer class its own part. The last part runs every class the
 other parts leave out. Worktrees share the split. The gate renews it when it misses a measured class or a part of
 several classes takes more than 150 seconds, so a busy machine does not change the filters and drop their receipts.
 A complete test result supplies class times even when a test failed.
+
+On macOS every step that draws uses a Metal shader cache folder that no other running step has, of any worktree. Metal
+can truncate a file that another process has mapped, and that process then can die in `MTLCompilerFSCache`. CTest runs
+its cases there one after the other. The folders are `khaozengine-gate-<number>` below `getconf DARWIN_USER_CACHE_DIR`.
+A step takes the lowest free one, so they stay filled, since an empty one can double the time of a step. One that a
+stopped run left is free again after a day.
 
 The renderer faults start with the filters of Product CI from
 [`native_gpu_fault_parts.py`](../native/scripts/native_gpu_fault_parts.py). The gate can split each filter further
@@ -450,7 +472,8 @@ failure that passes is named in the verdict, so take it off the list.
 a final run holds every file of the native area for a native step and every file but prose for any other, and a final run
 takes only receipts of earlier final runs that are no older than the branch base. A working run holds what it knows a
 step to read, and a changed comment in native code keeps its test receipts. Tool versions, the environment and the gate's
-own scripts count in both. A CI environment uses no receipts.
+own scripts count in both. A final build starts its configure over after an edit to its CMake cache.
+A CI environment uses no receipts.
 
 **When something looks wrong**
 

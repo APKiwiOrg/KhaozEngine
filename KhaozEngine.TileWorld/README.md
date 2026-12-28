@@ -423,8 +423,11 @@ The writer takes the nonwaiting native lock in `.tileworld-save.lock`, completes
 save, then checks the plane, byte and JSON token limits on the files it will write. Prefab saves check their limits
 and use a unique temporary file created exclusively. A world save refuses links at the manifest, the regions
 directory or a region file. Copy the world to a separate folder using regular files before saving it there.
-If the previous manifest cannot be read after recovery, the writer checks every unloaded region against its
-carried hash before publishing. A missing or changed region refuses the save and keeps the pending edits dirty.
+If the previous manifest cannot be read after recovery, or its marker list is null, the writer checks every
+unloaded region against its carried hash before publishing. A missing or changed region refuses the save and keeps the pending edits dirty.
+The writer keeps those regions' marker index entries from the document's source and refuses the save if it
+needs those entries and has no source. It prepares the manifest and marker index before replacing any region,
+so a non-finite header value or a marker without a name cannot leave the world half saved.
 Saving works on drives without locks, where simultaneous writers can still leave an unreadable world.
 Close older writers before a save and leave the empty lock file out of version control.
 `Load(directory, options)` reads the manifest and every region, each hash-checked, and `RegionFileName`,
@@ -442,10 +445,13 @@ captures and admits the manifest once. Registered migrations run on that capture
 exception thrown by a callback reaches the caller. A full load retries once after a region read or hash refusal
 when a new capture proves the manifest changed. The retry can run migration callbacks again. Streaming keeps
 the original manifest and resolves its directory at open, so a later change to the working directory has no effect.
+When opening a world from someone else, use a copy with no concurrent writers. The engine confines reads to
+the world directory and the content root you name. A hostile world can still consume substantial memory and
+time, so open it in a process that can fail and handle any exception at that boundary.
 `TileWorldFiles.Open` exposes the original decoded `ManifestText` and an immutable snapshot of its ordered
 `Regions` after admission. `ReadRegionFile` returns owned bytes matching the captured hash, or null for an
-unlisted coordinate. A hash written as null in the manifest stays null in `Regions`, and reading a file with
-that hash refuses with `RegionHashMismatch`. Full loads and streams attach native layer and row blocks to the
+unlisted coordinate. The bytes are not decoded. A hash written as null in the manifest stays null in
+`Regions`, and reading a file with that hash refuses with `RegionHashMismatch`. Full loads and streams attach native layer and row blocks to the
 document for its next handover.
 
 The native reader tries the region's normal name, its hash-qualified staging name and the normal name again.
@@ -583,7 +589,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `ManifestMigrationReturnedNull` | A migration that returns no JSON object | `SourceName`, `MigrationFrom`, `MigrationTo` |
 | `ManifestEmpty` | A manifest that deserializes to no value | `SourceName` |
 | `ManifestPlaneCountInvalid` | A manifest whose plane count is below one | `SourceName`, `Field` = `planeCount`, `PlaneCount` |
-| `ManifestTileSizeInvalid` | A manifest whose tile size is not positive | `SourceName`, `Field` = `tileSize`, `TileSize` |
+| `ManifestTileSizeInvalid` | A manifest whose tile size is not positive when read, or is not finite when saved | `SourceName`, `Field` = `tileSize`, `TileSize` |
 | `ManifestIdMissing` | A manifest with a missing or blank world id | `SourceName`, `Field` = `id` |
 | `WorldFileLimitExceeded` | A tile file exceeds an admission limit | `SourceName`, `Field`, `Actual`, `Limit`, plus `Region` for a region file |
 | `WorldFilePathUnsafe` | A file path cannot be traversed safely inside its allowed directory | `SourceName`, plus `Region` for a region file or `Field` = `contentRoot` for a content reference |
@@ -599,7 +605,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `RegionMarkerPlaneOutsideRange` | A marker on a plane the document does not have | `Region`, `MarkerName`, `Plane`, `PlaneCount`, plus `SourceName` on parse |
 | `RegionCoordinateMismatch` | A region file whose coordinate differs from its manifest row | Expected `Region`, `ActualRegion`, `SourceName` |
 | `RegionFileEmpty` | A region file that deserializes to no region | `SourceName` |
-| `RegionJsonMalformed` | Region JSON that cannot be parsed or deserialized, or a null row or marker name | `SourceName`, `Field` when the parser supplies a JSON path or a refused parameter, projected cause in `InnerException`, plus `Region` for a null row or marker name |
+| `RegionJsonMalformed` | Region JSON that cannot be parsed or deserialized, a null row, or a placement whose region edge exceeds the coordinate range | `SourceName`, `Field` when available, projected cause in `InnerException`, plus `Region` when known |
 | `ObjectMissing` | Moving, editing or querying a required object id that is absent | `ObjectId` |
 | `ObjectIdDuplicate` | Inserting an object id already in use | `ObjectId` |
 | `ObjectIndexStale` | Moving an indexed object absent from its indexed region | `ObjectId`, indexed `Region` |
@@ -642,7 +648,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `PrefabPlaneCountMismatch` | A prefab whose plane list differs from its declaration | `PrefabName`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on load |
 | `PrefabLayerCountMismatch` | A hand-built prefab layer whose entry count differs from its size | `PrefabName`, `Plane`, `LayerName`, `ActualCount`, `ExpectedCount`, `Width`, `Height` |
 | `PrefabFootprintTooLarge` | A prefab corner grid exceeds the per-plane sample limit | `SourceName`, `PrefabName`, `Width`, `Height`, `Actual`, `Limit` |
-| `PrefabObjectOutsideBounds` | A prefab file with an object anchored outside its footprint | `SourceName`, `PrefabName`, `ArchetypeId`, full relative `Tile`, `Width`, `Height` |
+| `PrefabObjectOutsideBounds` | A prefab file with an object anchored outside its footprint, or a turn that would put an anchor outside the coordinate range | `PrefabName`, `ArchetypeId`, full relative `Tile` as it was before a turn, `Width`, `Height`, plus `SourceName` on load |
 | `PrefabObjectPlaneOutsideRange` | A prefab object on a plane the prefab does not have | `PrefabName`, `ArchetypeId`, `Plane`, `PlaneCount`, full relative `Tile`, plus `SourceName` on load |
 | `PrefabMarkerOutsideBounds` | A prefab file with a marker outside its footprint | `SourceName`, `PrefabName`, `MarkerName`, full relative `Tile`, `Width`, `Height` |
 | `PrefabMarkerPlaneOutsideRange` | A prefab marker on a plane the prefab does not have | `PrefabName`, `MarkerName`, `Plane`, `PlaneCount`, full relative `Tile`, plus `SourceName` on load |
@@ -728,7 +734,9 @@ Malformed or duplicate content throws the exact `TileWorldException` type with a
 `FirstSourceName` plus the material or archetype id. `CatalogSchemaMismatch` carries `SchemaFields` as distinct
 failing instance locations and immutable `KhaozEngine.Content.JsonSchemaFinding` values in `SchemaFindings`.
 Locations are JSON Pointers, including unknown properties such as `/materials/0/steep/chain`. Both collections
-are owned read-only snapshots. `TileWorldSchema.GetCatalogJson()` returns the embedded catalog schema. If the
+are owned read-only snapshots. Catalog files report the first 1,000 schema findings in breadth-first order.
+Catalog and prefab files over 1 MiB retain the reported field without a second managed read for line and byte positions.
+`TileWorldSchema.GetCatalogJson()` returns the embedded catalog schema. If the
 resource is missing, it throws `SchemaResourceMissing` with `ResourceName`. `GroundMaterial` is
 `{ Id, Name, Color, Texture, NormalTexture, RoughnessTexture, HeightTexture, HeightBlendSharpness, Feather,
 AntiTiling, Kind, TilesPerMetre, Steep }` (`Ground` or `Water`, id 0 reserved for void) and
@@ -743,7 +751,8 @@ populate membership, and edit an entry through its properties.
 For catalog paths from a saved world, call `TileWorldFiles.ResolveCatalogs(worldDirectory, contentRoot)`.
 It returns up to 4,096 absolute paths in manifest order. Relative paths use forward slashes and can include `..`
 and links that resolve within `contentRoot`. Rooted references, backslashes, devices and paths that escape the root are refused.
-`Load(paths)` continues to take paths chosen directly by the caller.
+`Load(paths)` continues to take paths chosen directly by the caller. Each empty file path is opened once per
+load. A repeated catalog with entries still fails on the duplicate id.
 Each catalog entry setter and each change to an archetype list advances the process-wide catalog write count
 after storing the new value. Readers can check the count before comparing a catalog with a captured image.
 `Tags`, `WalkSurfaces` and `CollisionBoxes` are nullable `TileList<T>` values. Assigning a `List<T>`, an array

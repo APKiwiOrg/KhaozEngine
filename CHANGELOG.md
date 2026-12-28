@@ -14,9 +14,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   values are the same. See [the migration](docs/USING-KHAOZENGINE.md#migrate-tile-world-files).
   - Opening or saving a world and loading a prefab or a catalog need `khaoz_native`, also for a world without layers. A world
     made in memory works without it until its first layer.
-  - A broken file is a `TileWorldException` in every case, and the exception that used to come out bare is its
-    `InnerException`. That is `ArgumentException` for a repeated key at the root, `NullReferenceException` or
-    `ArgumentNullException` for a null row or name and `InvalidOperationException` for text with a broken escape.
+  - File validation reports `TileWorldException` and keeps the original exception in `InnerException`. This includes
+    a region placement beyond the signed 32-bit coordinate range, which retains its `InvalidOperationException`.
   - Files have limits, 128 MiB for `world.json` and a prefab, 64 MiB for a region and a catalog, 256 planes, 16,777,216 corners
     per plane of a prefab, and 2,097,152 JSON values and names in a file above 1 MiB. `WorldFileLimitExceeded` and
     `PrefabFootprintTooLarge` carry `Actual` and `Limit`. A save refuses what a load would refuse, before it writes.
@@ -30,6 +29,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   permission is refused before it changes a region.
 - **Breaking.** A save is refused with `RegionHashMismatch` when somebody else saved a region that this document has not loaded.
   Before, it wrote the old hash and the world no longer opened. Nothing is written, and the edits stay in the document.
+- A world save prepares the manifest and marker index before replacing any region. A non-finite tile size is refused with
+  `ManifestTileSizeInvalid`. If the destination manifest cannot be read or its marker
+  list is null, unloaded markers are kept from the document's source.
+- Catalog file validation reports at most 1,000 schema findings. Catalog and prefab files over 1 MiB retain the parser
+  field without a second read for line numbers. A catalog load opens each empty path once.
+- Invalid Unicode escapes in catalog JSON report `CatalogJsonMalformed` with the source and original decoding exception.
+- Tile file diagnostics bound text previews and escape control characters. Structured refusal fields keep their original values.
+- Turning a prefab refuses an object anchor that would exceed the signed 32-bit coordinate range.
 - `TileWorldFiles.Open` reads a saved world without building it. It gives the original text of `world.json`, the regions with
   their hashes, and the bytes of a region that match its hash. `TileWorldFiles.ResolveCatalogs` turns the catalog names of a
   world into real paths inside a content folder. `TileWorldCatalogs.Load(paths)` keeps the paths of the caller.

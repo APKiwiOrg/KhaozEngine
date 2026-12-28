@@ -58,9 +58,9 @@ internal static partial class SaveScripts
         });
     }
 
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     static void Rights(SaveCase c)
     {
-        if (OperatingSystem.IsWindows()) return;
         File.WriteAllText(c.Folder("usual"), "");
         UnixFileMode usual = File.GetUnixFileMode(c.Folder("usual"));
         const UnixFileMode ownerReadWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite;

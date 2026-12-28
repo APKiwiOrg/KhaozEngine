@@ -150,13 +150,12 @@ public sealed class TileWorldSaveTests
         Assert.Equal("one", TileWorldFile.Load(directory).Id);
     }
 
-    [NativeTheory]
+    [TileSaveLinkTheory]
     [InlineData("world.json")]
     [InlineData("regions")]
     [InlineData("regions/r_0_0.json")]
     public void Links_are_refused_before_replacing_any_world_files(string relative)
     {
-        if (OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess) return;
         using var fixture = new TileFormatParityTests.ManifestFile([]);
         var doc = new TileWorldDocument { Id = "original", PlaneCount = 1 };
         doc.GetOrCreateRegion(First);

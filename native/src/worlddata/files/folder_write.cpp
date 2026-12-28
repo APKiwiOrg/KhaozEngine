@@ -85,7 +85,7 @@ result<locked_folder> locked_folder::acquire(const std::filesystem::path& caller
     try {
         if (caller_path.empty())
             return path_error(operation::open_folder, io_reason::directory_missing);
-        auto path = std::filesystem::absolute(caller_path);
+        auto path = absolute_path(caller_path);
         if (path.native().find(std::filesystem::path::value_type{}) != std::filesystem::path::string_type::npos)
             return path_error(operation::open_folder);
         auto opened = open_directory(path);

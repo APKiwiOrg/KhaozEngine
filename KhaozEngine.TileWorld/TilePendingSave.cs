@@ -87,11 +87,11 @@ internal sealed class TilePendingSave : IDisposable
         var destination = doc.SaveState.Destination(lease.Directory, lease.AbsoluteDirectory, lease.Folder, force, replace);
         if (copyOnly && destination.AtHome)
             throw new TileWorldException(TileWorldRefusal.WorldSaveCopyIsHome,
-                $"{lease.Directory}: save a copy to a different directory.")
+                $"{TileRefusalDetails.Location(lease.Directory)}: save a copy to a different directory.")
             { WorldDirectory = lease.Directory, SaveOutcome = TileWorldSaveOutcome.Refused };
         if (replace && doc.UnloadedRegionHashes.Count != 0)
             throw new TileWorldException(TileWorldRefusal.WorldSaveRequiresLoadedRegions,
-                $"{lease.Directory}: load every region before replacing the world.")
+                $"{TileRefusalDetails.Location(lease.Directory)}: load every region before replacing the world.")
             { WorldDirectory = lease.Directory, SaveOutcome = TileWorldSaveOutcome.Refused };
         if (destination.ReplacedFolder && !replace)
             throw TileSaveConflict.ChangedFolder(lease, destination);
@@ -171,9 +171,15 @@ internal sealed class TilePendingSave : IDisposable
             try { _plan.ThrowFailure(); }
             catch (Exception failure) { error = failure; }
         }
+        string location = TileRefusalDetails.Location(_lease.Directory);
         string message = _create && outcome == TileWorldSaveOutcome.Uncertain
-            ? $"{_lease.Directory}: the save outcome is uncertain. A complete new world may be there. Open it to check."
-            : error?.Message ?? $"{_lease.Directory}: the save ended with {outcome}.";
+            ? $"{location}: the save outcome is uncertain. A complete new world may be there. Open it to check."
+            : error switch
+            {
+                TileWorldException failure => failure.Message,
+                not null => TileRefusalDetails.Reason(error),
+                null => $"{location}: the save ended with {outcome}.",
+            };
         if (error is TileWorldException tileError)
         {
             if (outcome == TileWorldSaveOutcome.Refused && tileError.Reason == TileWorldRefusal.WorldChangedOnDisk &&

@@ -36,6 +36,7 @@ class folder_walk {
     std::filesystem::path real_root_;
     folder_identity identity_;
     std::vector<held_directory> parents_;
+    std::size_t start_depth_ = 1;
 };
 
 result<path_components> content_components(std::u16string_view reference);

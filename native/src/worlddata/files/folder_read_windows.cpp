@@ -279,7 +279,8 @@ result<opened_file> open_directory(const std::filesystem::path& path) {
     if (path.native().find(L'\0') != std::wstring::npos)
         return path_error(operation::open_folder);
     auto spelling = extended_path(path);
-    if (spelling.size() == 48 && spelling.starts_with(LR"(\\?\Volume{)") && spelling.back() == L'}')
+    if (spelling.size() == 48 && spelling.back() == L'}' &&
+        (spelling.starts_with(LR"(\\?\Volume{)") || spelling.starts_with(LR"(\??\Volume{)")))
         spelling.push_back(L'\\');
     const HANDLE handle = CreateFileW(spelling.c_str(), FILE_READ_ATTRIBUTES | FILE_TRAVERSE, share_all, nullptr,
                                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
@@ -325,17 +326,22 @@ bool same_path_component(const std::filesystem::path& left, const std::filesyste
     return CompareStringOrdinal(first.data(), 1, second.data(), 1, TRUE) == CSTR_EQUAL;
 }
 
+std::filesystem::path absolute_path(const std::filesystem::path& path) {
+    return literal_path(path.native()) ? path : std::filesystem::absolute(path);
+}
+
 std::filesystem::path path_anchor(const std::filesystem::path& path) {
     auto anchor = path.root_path();
     const auto root_name = path.root_name().native();
-    if (!root_name.starts_with(LR"(\\)"))
+    const bool literal = root_name == LR"(\\?)" || root_name == LR"(\??)" || root_name == LR"(\\.)";
+    if (!literal && !root_name.starts_with(LR"(\\)"))
         return anchor;
     const auto relative = path.relative_path();
     auto component = relative.begin();
     if (component == relative.end())
         return {};
     int entries = 1;
-    if (root_name == LR"(\\?)" || root_name == LR"(\\.)") {
+    if (literal) {
         const auto& qualifier = component->native();
         if (qualifier.size() == 3 && CompareStringOrdinal(qualifier.c_str(), 3, L"UNC", 3, TRUE) == CSTR_EQUAL) {
             entries = 3;

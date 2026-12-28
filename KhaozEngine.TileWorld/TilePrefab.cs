@@ -260,10 +260,10 @@ public static class TilePrefabs
     static void RequireShape(TilePrefab p)
     {
         if (p.Width < 1 || p.Height < 1)
-            throw new TileWorldException(TileWorldRefusal.PrefabSizeNonPositive, $"prefab '{p.Name}': size {p.Width}x{p.Height} is not positive")
+            throw new TileWorldException(TileWorldRefusal.PrefabSizeNonPositive, $"prefab '{TileRefusalDetails.Preview(p.Name)}': size {p.Width}x{p.Height} is not positive")
             { PrefabName = p.Name, Width = p.Width, Height = p.Height };
         if (p.Planes.Count != p.PlaneCount)
-            throw new TileWorldException(TileWorldRefusal.PrefabPlaneCountMismatch, $"prefab '{p.Name}': declares {p.PlaneCount} planes but carries {p.Planes.Count}")
+            throw new TileWorldException(TileWorldRefusal.PrefabPlaneCountMismatch, $"prefab '{TileRefusalDetails.Preview(p.Name)}': declares {p.PlaneCount} planes but carries {p.Planes.Count}")
             { PrefabName = p.Name, ActualPlaneCount = p.Planes.Count, ExpectedPlaneCount = p.PlaneCount };
         int tiles = p.Width * p.Height, corners = (p.Width + 1) * (p.Height + 1);
         for (int i = 0; i < p.Planes.Count; i++)
@@ -282,18 +282,18 @@ public static class TilePrefabs
         // landed, which is the tear the whole pre-flight exists to prevent.
         foreach (TilePrefabObject o in p.Objects)
             if ((uint)o.Plane >= (uint)p.PlaneCount)
-                throw new TileWorldException(TileWorldRefusal.PrefabObjectPlaneOutsideRange, $"prefab '{p.Name}': object '{o.ArchetypeId}' at ({o.X}, {o.Z}) is on plane {o.Plane}, the prefab has {p.PlaneCount}")
+                throw new TileWorldException(TileWorldRefusal.PrefabObjectPlaneOutsideRange, $"prefab '{TileRefusalDetails.Preview(p.Name)}': object '{TileRefusalDetails.Preview(o.ArchetypeId)}' at ({o.X}, {o.Z}) is on plane {o.Plane}, the prefab has {p.PlaneCount}")
                 { PrefabName = p.Name, ArchetypeId = o.ArchetypeId, Plane = o.Plane, PlaneCount = p.PlaneCount, Tile = new TileCoord(o.X, o.Z, o.Plane) };
         foreach (TilePrefabMarker m in p.Markers)
             if ((uint)m.Plane >= (uint)p.PlaneCount)
-                throw new TileWorldException(TileWorldRefusal.PrefabMarkerPlaneOutsideRange, $"prefab '{p.Name}': marker '{m.Name}' at ({m.X}, {m.Z}) is on plane {m.Plane}, the prefab has {p.PlaneCount}")
+                throw new TileWorldException(TileWorldRefusal.PrefabMarkerPlaneOutsideRange, $"prefab '{TileRefusalDetails.Preview(p.Name)}': marker '{TileRefusalDetails.Preview(m.Name)}' at ({m.X}, {m.Z}) is on plane {m.Plane}, the prefab has {p.PlaneCount}")
                 { PrefabName = p.Name, MarkerName = m.Name, Plane = m.Plane, PlaneCount = p.PlaneCount, Tile = new TileCoord(m.X, m.Z, m.Plane) };
     }
 
     static void RequireLength(TilePrefab p, int plane, string layer, int? actual, int expected)
     {
         if (actual is not null && actual.Value != expected)
-            throw new TileWorldException(TileWorldRefusal.PrefabLayerCountMismatch, $"prefab '{p.Name}': plane {plane} {layer} has {actual.Value} entries, expected {expected} for {p.Width}x{p.Height}")
+            throw new TileWorldException(TileWorldRefusal.PrefabLayerCountMismatch, $"prefab '{TileRefusalDetails.Preview(p.Name)}': plane {plane} {layer} has {actual.Value} entries, expected {expected} for {p.Width}x{p.Height}")
             { PrefabName = p.Name, Plane = plane, LayerName = layer, ActualCount = actual.Value, ExpectedCount = expected, Width = p.Width, Height = p.Height };
     }
 
@@ -349,12 +349,17 @@ public static class TilePrefabs
             // Only the width is needed: the turn sends the occupied columns [px, px + sx) to the rows
             // [w - px - sx, w - px), so the new anchor row is w - px - sx, while the new anchor column is just
             // pz whatever the depth.
-            int sx = (o.Rotation & 1) == 0 ? o.SizeX : o.SizeZ;
+            long sx = (o.Rotation & 1) == 0 ? o.SizeX : o.SizeZ;
+            long rotatedZ = w - (long)o.X - sx;
+            if (rotatedZ is < int.MinValue or > int.MaxValue)
+                throw new TileWorldException(TileWorldRefusal.PrefabObjectOutsideBounds,
+                    $"prefab '{TileRefusalDetails.Preview(p.Name)}': turning '{TileRefusalDetails.Preview(o.ArchetypeId)}' at ({o.X}, {o.Z}) would put its anchor outside the coordinate range.")
+                { PrefabName = p.Name, ArchetypeId = o.ArchetypeId, Tile = new(o.X, o.Z, o.Plane), Width = w, Height = h };
             r.Objects.Add(new TilePrefabObject
             {
                 ArchetypeId = o.ArchetypeId,
                 X = o.Z,
-                Z = w - o.X - sx,
+                Z = (int)rotatedZ,
                 Plane = o.Plane,
                 Rotation = (o.Rotation + 1) & 3,
                 SizeX = o.SizeX,

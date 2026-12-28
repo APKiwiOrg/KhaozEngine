@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.Versioning;
 using System.Text;
 using KhaozEngine.TileEdit;
 using KhaozEngine.TileEdit.Tools;
@@ -345,11 +346,10 @@ public class ArchetypeHeightToolsTests
     // A file the disk refuses fails alone: the file written before it stays reported as changed and refreshes the
     // session, and only the refused file's entries become errors. The refused file's directory is made read-only
     // after the world opens, so it still loads and prepares but its temporary file cannot be created.
-    [Fact]
+    [PosixWriteDenialFact]
+    [UnsupportedOSPlatform("windows")]
     public void AFailedWriteKeepsTheFilesThatLandedBeforeIt()
     {
-        // Windows governs a directory through its ACL, not a POSIX mode.
-        if (OperatingSystem.IsWindows()) return;
         using var f = new Fixture(("ground.json", Ground), ("locked/props.json", Props));
         string locked = Path.GetDirectoryName(f.CatalogPath("locked/props.json"))!;
         byte[] props = File.ReadAllBytes(f.CatalogPath("locked/props.json"));
@@ -357,8 +357,7 @@ public class ArchetypeHeightToolsTests
         File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         try
         {
-            // A user that ignores directory modes (root) can write anyway, so there is no failure to observe.
-            if (CanCreateFileIn(locked)) return;
+            Assert.Throws<UnauthorizedAccessException>(() => File.WriteAllBytes(Path.Combine(locked, "probe"), []));
 
             CollisionHeightsResult result = f.Tools.SetCollisionHeights(
                 new[] { new ArchetypeHeight("rock", 1.5f), new ArchetypeHeight("tree", 4.5f) });
@@ -383,19 +382,11 @@ public class ArchetypeHeightToolsTests
         }
     }
 
-    static bool CanCreateFileIn(string directory)
+    sealed class PosixWriteDenialFactAttribute : FactAttribute
     {
-        string probe = Path.Combine(directory, "probe");
-        try
-        {
-            File.WriteAllBytes(probe, Array.Empty<byte>());
-            File.Delete(probe);
-            return true;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return false;
-        }
+        public PosixWriteDenialFactAttribute() =>
+            Skip = OperatingSystem.IsWindows() ? "This check requires POSIX directory permissions."
+                : Environment.IsPrivilegedProcess ? "A privileged POSIX process bypasses directory write permissions." : null;
     }
 
     /// <summary>Writes position-only GLB triangles, with a second material when a second top is supplied.</summary>

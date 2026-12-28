@@ -8,6 +8,7 @@
 #define NOMINMAX
 #include <windows.h>
 #else
+#include <sys/mman.h>
 #include <sys/stat.h>
 #endif
 
@@ -115,6 +116,31 @@ TEST_CASE("a file that is held alone stays closed to an account that may back it
     CloseHandle(held);
     check_failure(answer, read_reason::sharing_violation);
     CHECK(std::get<read_failure>(answer).system_error == ERROR_SHARING_VIOLATION);
+}
+
+TEST_CASE("an NT path and a device name are opened as they stand" * doctest::test_suite("file_read")) {
+    const temporary_folder folder;
+    const auto path = std::filesystem::absolute(folder.path / "payload");
+    put_file(path, "data");
+    const auto bytes = read_file(std::filesystem::path(LR"(\??\)" + path.native()), 4);
+    CHECK(std::holds_alternative<std::vector<std::byte>>(bytes));
+    check_failure(read_file("NUL", 4), read_reason::not_regular);
+}
+#else
+TEST_CASE("a chunk larger than one system read is cut and not refused" * doctest::test_suite("file_read")) {
+    const temporary_folder folder;
+    const auto path = folder.path / "payload";
+    put_file(path, "data");
+    const auto opened = open_read(path);
+    REQUIRE(std::holds_alternative<opened_file>(opened));
+    constexpr auto size = std::size_t{1} << 31U;
+    void* const memory = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+    REQUIRE(memory != MAP_FAILED);
+    const auto answer = read_chunk(std::get<opened_file>(opened), {static_cast<std::byte*>(memory), size}, 0);
+    munmap(memory, size);
+    const auto* count = std::get_if<std::size_t>(&answer);
+    REQUIRE(count != nullptr);
+    CHECK(*count == 4);
 }
 #endif
 

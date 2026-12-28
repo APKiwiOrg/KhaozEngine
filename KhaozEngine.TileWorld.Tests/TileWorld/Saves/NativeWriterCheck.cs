@@ -36,7 +36,7 @@ internal sealed class NativeWriterCheck
 
     public Action<Exception?> Watch(StartedSave save)
     {
-        TileWorldManifest? previous = save.Saved is TileWorldDocument ? Previous(save.Folder) : null;
+        var (previous, unknown) = save.Saved is TileWorldDocument ? Previous(save.Folder) : default;
         Dictionary<string, DateTime> before = Times(save);
         Dictionary<RegionCoord, TileWorldManifestRegion> carried = KeptRegions(save, previous, before);
         return refusal =>
@@ -46,7 +46,7 @@ internal sealed class NativeWriterCheck
             {
                 if (refusal is not null) CheckRefused(save, refusal, previous, carried);
                 else if (save.Saved is TilePrefab prefab) CheckPrefab(save, prefab, written);
-                else CheckWorld(save, (TileWorldDocument)save.Saved!, previous, written);
+                else CheckWorld(save, (TileWorldDocument)save.Saved!, previous, unknown, written);
             }
             catch (Exception thrown) { _problems.Enqueue($"{save.Key}: {thrown}"); }
         };
@@ -166,6 +166,8 @@ internal sealed class NativeWriterCheck
 
     static bool SameRefusal(StartedSave save, Exception managed, TileWriteRefusedException native) => managed switch
     {
+        TileWorldException { Reason: TileWorldRefusal.ManifestTileSizeInvalid, TileSize: float size } when !float.IsFinite(size) =>
+            At(native, khaoz_tiles_write_reason.KHAOZ_TILES_WRITE_NUMBER_NOT_FINITE, save.Refusal),
         TileWorldException world => IsWorld(native, world.Reason) && native.Region == world.Region && native.Plane == world.Plane && native.ObjectId == world.ObjectId,
         TileFoliageArgumentException foliage => IsWorld(native, foliage.Reason) && native.Plane == foliage.Plane,
         NullReferenceException => At(native, khaoz_tiles_write_reason.KHAOZ_TILES_WRITE_SLOT_EMPTY, save.Refusal),
@@ -232,7 +234,7 @@ internal sealed class NativeWriterCheck
         finally { world.End(); }
     }
 
-    void CheckWorld(StartedSave save, TileWorldDocument doc, TileWorldManifest? previous, HashSet<string> written) =>
+    void CheckWorld(StartedSave save, TileWorldDocument doc, TileWorldManifest? previous, bool unknown, HashSet<string> written) =>
         WithVersion(save, doc, read =>
         {
             // What a save leaves alone keeps the hash that the last manifest has for it, whatever that is.
@@ -250,16 +252,25 @@ internal sealed class NativeWriterCheck
                 hashes.Add(previous!.Regions.Last(row => row.Rx == region.Coord.Rx && row.Rz == region.Coord.Rz));
             }
             string own = TileWorldFile.ManifestPath(save.Folder);
-            Compare(save, own, File.ReadAllBytes(own), TileFileWriter.WriteManifest(read, hashes, previous?.Markers ?? []));
+            List<TileWorldManifestMarker> markers = previous?.Markers ?? [];
+            if (unknown && doc.Source is { } source)
+                markers = [.. source.MarkerEntries.Select(marker => new TileWorldManifestMarker
+                {
+                    Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane, Tags = marker.Tags?.ToList(),
+                })];
+            Compare(save, own, File.ReadAllBytes(own), TileFileWriter.WriteManifest(read, hashes, markers));
         });
 
-    // As TileWorldFile.Save reads it: what is no JSON or cannot be read counts as none.
-    static TileWorldManifest? Previous(string folder)
+    static (TileWorldManifest? Manifest, bool Unknown) Previous(string folder)
     {
         string path = TileWorldFile.ManifestPath(folder);
-        if (!File.Exists(path)) return null;
-        try { return JsonSerializer.Deserialize<TileWorldManifest>(File.ReadAllText(path), TileWorldJson.Manifest); }
-        catch (Exception thrown) when (thrown is JsonException or IOException or UnauthorizedAccessException) { return null; }
+        try
+        {
+            var manifest = JsonSerializer.Deserialize<TileWorldManifest>(File.ReadAllText(path), TileWorldJson.Manifest);
+            return manifest?.Markers is null ? (null, true) : (manifest, false);
+        }
+        catch (Exception thrown) when (thrown is FileNotFoundException or DirectoryNotFoundException) { return (null, false); }
+        catch (Exception thrown) when (thrown is JsonException or IOException or UnauthorizedAccessException) { return (null, true); }
     }
 
     void Compare(StartedSave save, string file, byte[] managed, TileFileBytes native, bool regionFile = false)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
@@ -252,17 +253,14 @@ public sealed class TileWorldCatalogs
     public static TileWorldCatalogs LoadJson(string json, string sourceName)
     {
         ArgumentNullException.ThrowIfNull(json);
-        // Validate parses the instance itself, so malformed JSON throws from HERE, not from the
-        // deserialize below. Both paths have to name the source or the caller gets a bare offset.
         ValidationReport report;
         try { report = JsonSchemaValidator.Validate(json, TileWorldSchema.GetCatalogJson()); }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            throw new TileWorldException(TileWorldRefusal.CatalogJsonMalformed, $"{sourceName}: {ex.Message}", ex)
-            { SourceName = sourceName, Field = ex.Path };
+            throw MalformedCatalog(sourceName, ex);
         }
         if (!report.IsValid)
-            throw new TileWorldException(TileWorldRefusal.CatalogSchemaMismatch, $"{sourceName}: catalog does not match the schema: {string.Join("; ", report.Errors)}")
+            throw new TileWorldException(TileWorldRefusal.CatalogSchemaMismatch, $"{sourceName}: catalog has {report.Errors.Count} schema errors: {string.Join("; ", report.Errors.Take(5).Select(TileRefusalDetails.Preview))}")
             {
                 SourceName = sourceName,
                 SchemaFields = report.Findings.Select(finding => finding.InstanceLocation).Distinct().ToArray(),
@@ -270,10 +268,9 @@ public sealed class TileWorldCatalogs
             };
         CatalogFile file;
         try { file = JsonSerializer.Deserialize<CatalogFile>(json, ReadOptions) ?? new CatalogFile(); }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            throw new TileWorldException(TileWorldRefusal.CatalogJsonMalformed, $"{sourceName}: {ex.Message}", ex)
-            { SourceName = sourceName, Field = ex.Path };
+            throw MalformedCatalog(sourceName, ex);
         }
 
         var c = new TileWorldCatalogs();
@@ -285,14 +282,24 @@ public sealed class TileWorldCatalogs
         return c;
     }
 
+    private static TileWorldException MalformedCatalog(string sourceName, Exception error) =>
+        new(TileWorldRefusal.CatalogJsonMalformed,
+            $"{TileRefusalDetails.Location(sourceName)}: {TileRefusalDetails.Preview(error.Message)}", error)
+        { SourceName = sourceName, Field = (error as JsonException)?.Path };
+
     /// <summary>Loads and merges catalog files. A duplicate id across files names both.</summary>
     public static unsafe TileWorldCatalogs Load(IEnumerable<string> paths)
     {
         ArgumentNullException.ThrowIfNull(paths);
         var merged = new TileWorldCatalogs();
+        var emptyPaths = new HashSet<string>(StringComparer.Ordinal);
         foreach (string path in paths)
         {
-            var rows = TileCatalogRows.DecodeFile(TileDetachedFile.Read(path, khaoz_tiles_open_catalog, KHAOZ_TILES_FILE_CATALOG_ROWS), path);
+            string absolute = Path.GetFullPath(path);
+            if (emptyPaths.Contains(absolute)) continue;
+            var rows = TileCatalogRows.DecodeFile(
+                TileDetachedFile.Read(path, khaoz_tiles_open_catalog, KHAOZ_TILES_FILE_CATALOG_ROWS, absolute), path);
+            if (rows.Materials.Length == 0 && rows.Archetypes.Length == 0) emptyPaths.Add(absolute);
             foreach (var row in rows.Materials) merged.AddMaterial(row.Value, row.SourceName, row.IsFile, admitted: true);
             foreach (var row in rows.Archetypes) merged.AddArchetype(row.Value, row.SourceName, row.IsFile, admitted: true);
         }
@@ -331,7 +338,7 @@ public sealed class TileWorldCatalogs
             throw new TileWorldException(TileWorldRefusal.CatalogMaterialIdReserved, $"{source}: material id 0 is reserved for void")
             { SourceName = source, MaterialId = m.Id };
         if (_materials.ContainsKey(m.Id))
-            throw new TileWorldException(TileWorldRefusal.CatalogMaterialDuplicate, $"{source}: material {m.Id} ('{m.Name}') is already defined in {_materialSources[m.Id].Name}")
+            throw new TileWorldException(TileWorldRefusal.CatalogMaterialDuplicate, $"{source}: material {m.Id} ('{TileRefusalDetails.Preview(m.Name)}') is already defined in {_materialSources[m.Id].Name}")
             { SourceName = source, FirstSourceName = _materialSources[m.Id].Name, MaterialId = m.Id, MaterialName = m.Name };
         _materials.Add(m.Id, m);
         _materialSources[m.Id] = (source, sourceIsFile);
@@ -343,7 +350,7 @@ public sealed class TileWorldCatalogs
             throw new TileWorldException(TileWorldRefusal.CatalogArchetypeIdMissing, $"{source}: an archetype has no id")
             { SourceName = source, ArchetypeId = a.Id };
         if (_archetypes.ContainsKey(a.Id))
-            throw new TileWorldException(TileWorldRefusal.CatalogArchetypeDuplicate, $"{source}: archetype '{a.Id}' is already defined in {_archetypeSources[a.Id].Name}")
+            throw new TileWorldException(TileWorldRefusal.CatalogArchetypeDuplicate, $"{source}: archetype '{TileRefusalDetails.Preview(a.Id)}' is already defined in {_archetypeSources[a.Id].Name}")
             { SourceName = source, FirstSourceName = _archetypeSources[a.Id].Name, ArchetypeId = a.Id };
         if (!admitted)
         {
@@ -368,7 +375,7 @@ public sealed class TileWorldCatalogs
         if (a.WalkSurfaces is not { } surfaces) return;
         for (int i = 0; i < surfaces.Count; i++)
         {
-            string at = $"{source}: archetype '{a.Id}' walk surface {i}";
+            string at = $"{source}: archetype '{TileRefusalDetails.Preview(a.Id)}' walk surface {i}";
             if (surfaces[i] is not { } s)
                 throw new TileWorldException(TileWorldRefusal.CatalogWalkSurfaceNull, $"{at} is null")
                 { SourceName = source, ArchetypeId = a.Id, SurfaceIndex = i };
@@ -388,7 +395,7 @@ public sealed class TileWorldCatalogs
     {
         if (a.CollisionHeight is { } h && !(float.IsFinite(h) && h > 0f))
             throw new TileWorldException(TileWorldRefusal.CatalogCollisionHeightInvalid,
-                $"{source}: archetype '{a.Id}': collisionHeight {h.ToString(CultureInfo.InvariantCulture)} is not a finite number above 0")
+                $"{source}: archetype '{TileRefusalDetails.Preview(a.Id)}': collisionHeight {h.ToString(CultureInfo.InvariantCulture)} is not a finite number above 0")
             { SourceName = source, ArchetypeId = a.Id, Field = "collisionHeight", Value = h };
     }
 

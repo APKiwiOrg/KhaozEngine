@@ -2709,8 +2709,9 @@ or reads an admitted handle. It measures the opened regular file before allocati
 byte past the measured extent. A changed extent reports the original length and bytes consumed.
 The finished-path entry point follows links with the caller's authority.
 The [confined folder reader](src/worlddata/files/folder_read.hpp) instead opens each component
-relative to a held parent. It follows up to 40 links within the caller-selected root, admits hard
-links and mounted files, and keeps only path and identity between reads. Content references use
+relative to a held parent. It follows up to 40 links within the caller-selected root, enters at most
+64 folders below the folder it starts in, admits hard links and mounted files, and keeps only path and
+identity between reads. Content references use
 the same walk and return a resolved path within the selected content root. The caller's starting
 directory is located beneath that root by folder identity, even when the caller uses an alias.
 Absolute links compare the drive or share as text and verify alternate component spellings

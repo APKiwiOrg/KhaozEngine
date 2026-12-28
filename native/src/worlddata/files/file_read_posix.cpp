@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <fcntl.h>
-#include <limits>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -64,7 +63,7 @@ measure_result measure_file(const opened_file& file) noexcept {
 
 chunk_result read_chunk(const opened_file& file, std::span<std::byte> bytes, std::uint64_t offset) noexcept {
     const auto descriptor = static_cast<int>(file_handle_access::get(file));
-    const auto length = std::min(bytes.size(), static_cast<std::size_t>(std::numeric_limits<ssize_t>::max()));
+    const auto length = std::min(bytes.size(), max_transfer);
     const auto count =
         retry_interrupted([&] { return pread(descriptor, bytes.data(), length, static_cast<off_t>(offset)); });
     if (count < 0)

@@ -43,11 +43,18 @@ HANDLE native_handle(const opened_file& file) noexcept {
 
 } // namespace
 
+bool literal_path(std::wstring_view path) noexcept {
+    return path.starts_with(LR"(\\?\)") || path.starts_with(LR"(\??\)") || path.starts_with(LR"(\\.\)");
+}
+
 std::wstring extended_path(const std::filesystem::path& path) {
     const auto& spelling = path.native();
-    if (spelling.starts_with(LR"(\\?\)") || spelling.starts_with(LR"(\\.\)"))
+    if (literal_path(spelling))
         return spelling;
     auto full = std::filesystem::absolute(path).lexically_normal().make_preferred().native();
+    // GetFullPathName turns a device name such as NUL into a device path.
+    if (literal_path(full))
+        return full;
     if (full.starts_with(LR"(\\)"))
         return LR"(\\?\UNC\)" + full.substr(2);
     return LR"(\\?\)" + full;

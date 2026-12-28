@@ -28,7 +28,7 @@ internal static class TileSaveConflict
             (diff.OtherManifestChanged ? "changed." : diff.RegionComparisonAvailable ? "unchanged." : "comparison unavailable.");
         string reason = destination.ReplacedFolder ? "the path now points to a different folder" : "the world changed on disk";
         return new(TileWorldRefusal.WorldChangedOnDisk,
-            $"{lease.Directory}: {reason}. {details} Reload it, save a copy to another folder, " +
+            $"{TileRefusalDetails.Location(lease.Directory)}: {reason}. {details} Reload it, save a copy to another folder, " +
             "or explicitly replace it with the fully loaded world.")
         {
             WorldDirectory = lease.Directory, SourceName = TileWorldFile.ManifestPath(lease.Directory),

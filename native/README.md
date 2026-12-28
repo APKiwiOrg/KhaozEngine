@@ -2697,7 +2697,7 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 ## World data domain
 
-Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain` and `tiles` ABIs.
+Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain`, `tiles` and `map` ABIs.
 
 The [tiles ABI](include/khaoz/khaoz_tiles.h) hashes counted bytes and exposes checked, owned refusal
 details. A semantic refusal uses `KHAOZ_OK` with its presence flag set. Transport errors use the core
@@ -3771,6 +3771,28 @@ generation. It reads the whole map, one file after the other, and names the firs
 C# does. The checks of the whole document are missing here too, and with them the look at the plant files.
 `worlddata.MapIdentitySeeds` holds 101 answers against `generation-identities.tsv`, written by
 `MapGenerationIdentityTraceTests` with `KE_MAP_SESSION_OUTPUT`.
+
+**The boundary of an open map**
+
+[khaoz_map.h](include/khaoz/khaoz_map.h) opens a map from a folder, a file or bytes, leases its generations, reloads
+it, and reads the facts, digests and tiles of a lease. `MapReader` in
+[KhaozEngine.MapDoc/Interop](../KhaozEngine.MapDoc/Interop/MapReader.cs) is the managed side. It is internal, and
+only tests use it so far.
+
+- A document, a lease and the detail of a refusal have tokens as the block store has them. A lease reads on after its
+  document is closed. Reloads of one document take turns.
+- A map that is refused is no failed call: the status is `KHAOZ_OK` and the refusal record is present. A lack of
+  memory is a status, never a refusal. The caller sets no limit.
+- A refusal is a reason, which is the number of `MapDocumentRefusal`, and a detail that is read record by record.
+  Each field of a record carries its own name, so a new field changes no layout. A check that collects can find a
+  fault in every row of a tile, so its findings are written only when they are read.
+- A text above 192 bytes was cut by the native refusal. The managed side ends it with an ellipsis, so that it reads
+  like no other whole name.
+
+`worlddata.MapAbi` checks the tokens, the arguments and the short buffers, `worlddata.MapLayout` the layout.
+`refusal-record.tsv` holds one refusal with every field, as bytes and as the row that `MapReaderTests` must read
+from them. The same tests hold every public map against the managed reader, by facts, tiles and digests, and the
+refusals of damaged files by everything that they name.
 
 **Questions to an open map**
 

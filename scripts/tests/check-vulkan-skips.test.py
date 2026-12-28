@@ -26,7 +26,10 @@ class CheckVulkanSkipsTests(unittest.TestCase):
         return [name for _, name, _ in CHECK({"skips": rows}, solution, {SOURCE: text, **(extra or {})}.items())[1]]
 
     def test_a_skipping_test_needs_its_row(self):
-        for attributes in ("[LinuxTheory]\n    [InlineData(\"home\",\n        Kind.Second)] // two lines\n    [InlineData(\"data\")]", "[Trait(\"Issue\", \"1\"), NativeFact]", "[Fact(Skip = \"later\")]"):
+        for attributes in ("[LinuxTheory]\n    [InlineData(\"home\",\n        Kind.Second)] // two lines\n    [InlineData(\"data\")]", "[Trait(\"Issue\", \"1\"), NativeFact]", "[Fact(Skip = \"later\")]",
+                           "[Xunit.Fact(Skip = \"r\")]", "[FactAttribute(Skip = \"r\")]", "[global::Engine.NativeFact]", "[Fact(\n        Skip = \"r\")]",
+                           "[method: LinuxFact]", "[Theory]\n    [InlineData(1, Skip = \"r\")]", "[\n        LinuxFact\n    ]",
+                           "[LinuxFact] // [Trait(\"VulkanFixture\", \"Required\")]", "/* [Fact] */ [LinuxFact]"):
             with self.subTest(attributes=attributes):
                 self.assertEqual([TEST], self.missing(source(attributes), rows=()))
                 self.assertEqual([], self.missing(source(attributes)))
@@ -39,7 +42,8 @@ class CheckVulkanSkipsTests(unittest.TestCase):
     def test_a_test_that_runs_there_or_is_not_selected_needs_none(self):
         for attributes, on_class in (("[Fact]", ""), ("[GpuFact]", ""), ("[NativeFact]\n    [Trait(\"VulkanFixture\", \"Required\")]", ""),
                                      ("[MetalFact]", "[Trait(\"NativeRendererGpu\", \"Required\")]"),
-                                     ("// [LinuxTheory]\n    [Fact]", "")):
+                                     ("// [LinuxTheory]\n    [Fact]", ""), ("/* [LinuxTheory] */ [Fact]", ""),
+                                     ("[Fact]\n    [Trait(\"Note\", \"[LinuxFact(Skip = 1)] { class\")]", "")):
             with self.subTest(attributes=attributes, on_class=on_class):
                 self.assertEqual([], self.missing(source(attributes, on_class=on_class), rows=()))
 
@@ -50,13 +54,32 @@ class CheckVulkanSkipsTests(unittest.TestCase):
         self.assertEqual([TEST], self.missing(source("[NativeFact]"), rows=(), extra={"Engine.Tests/Gpu/OtherTests.cs": other}))
 
     def test_a_nested_class_has_its_runtime_name(self):
-        nested = source("[Fact]").replace("    [Fact]", "    public sealed class Inner\n    {\n        [LinuxFact]\n        public void Runs() { }\n    }\n    [Fact]")
-        self.assertEqual(["Engine.Tests.Gpu.CacheTests+Inner.Runs"], self.missing(nested))
+        for inner in ("    public sealed class Inner\n    {\n        [LinuxFact]\n        public void Runs() { }\n    }\n",
+                      "public class Inner { string brace = \"{\"; char other = '{'; [LinuxFact] public void Runs() => Do(() => { }); }\n"):
+            with self.subTest(inner=inner):
+                self.assertEqual(["Engine.Tests.Gpu.CacheTests+Inner.Runs"], self.missing(source("[Fact]").replace("    [Fact]", inner + "    [Fact]")))
+
+    def test_a_generic_class_is_not_its_plain_namesake(self):
+        generic = source("[Fact]", on_class='[Trait("VulkanFixture", "Required")]').replace("class CacheTests", "class CacheTests<TStore>")
+        self.assertEqual([TEST], self.missing(source("[NativeFact]"), rows=(), extra={"Engine.Tests/Gpu/Generic.cs": generic}))
+
+    def test_a_row_of_data_that_can_skip_needs_its_case(self):
+        text = source("[GpuTheory]\n    [CompilerData(Upscale.Native)]\n    [CompilerData(Upscale.Quality)]\n    [InlineData(Upscale.Performance)]",
+                      method="public void StartsWarm(Upscale preset)")
+        cases = [f"{TEST}(preset: {name})" for name in ("Native", "Quality")]
+        row = {"assembly": "Engine.Tests", "reason": "r", "windows_compiler": "LLVM 21.1.4"}
+        self.assertEqual([], self.missing(text, rows=({**row, "cases": cases},)))
+        self.assertEqual(cases[1:], self.missing(text, rows=({**row, "cases": cases[:1]},)))
+        renamed = self.missing(text.replace("StartsWarm", "StartsCold"), rows=({**row, "cases": cases},))
+        self.assertEqual([case.replace("StartsWarm", "StartsCold") for case in cases], renamed)
+
+    def test_an_approved_case_does_not_approve_the_method(self):
+        row = {"assembly": "Engine.Tests", "reason": "r", "windows_compiler": "LLVM 21.1.4", "cases": [f"{TEST}(home: a)"]}
+        self.assertEqual([TEST], self.missing(source("[LinuxTheory]"), rows=(row,)))
 
     def test_a_method_the_check_cannot_read_is_reported(self):
-        split = source("[LinuxTheory]", method="public void\n        StartsWarm()")
-        self.assertEqual([f"{SOURCE}.public void"], self.missing(split))
-        self.assertEqual([], self.missing(source("[LinuxTheory]\n#pragma warning disable xUnit1026")))
+        self.assertEqual([f"{SOURCE}: public int Value"], self.missing(source("[LinuxTheory]", method="public int Value")))
+        self.assertEqual([], self.missing(source("[LinuxTheory]\n#pragma warning disable xUnit1026", method="public void\n        StartsWarm()")))
 
     def test_only_the_projects_of_the_solution_count(self):
         self.assertEqual([], self.missing(source("[LinuxTheory]"), rows=(), solution="<Solution></Solution>"))

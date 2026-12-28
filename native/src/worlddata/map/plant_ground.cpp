@@ -214,9 +214,8 @@ struct plant_ground::builder {
         std::vector<found_cell> found;
         if (const auto status = find(surface, cells, found); status != plant_status::complete)
             return status;
-        std::ranges::sort(found, {}, [](const found_cell& cell) {
-            return std::tie(cell.slot_z, cell.slot_x, cell.z, cell.x);
-        });
+        std::ranges::sort(found, {},
+                          [](const found_cell& cell) { return std::tie(cell.slot_z, cell.slot_x, cell.z, cell.x); });
         const auto paints = paint_of(surface.ground.id);
         for (std::size_t first = 0; first < found.size();) {
             auto last = first + 1;

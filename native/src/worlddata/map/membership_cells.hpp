@@ -54,8 +54,8 @@ class membership_cells {
   public:
     [[nodiscard]] static std::variant<membership_cells, membership_prepare_failure>
     build(const fp::FpScope& scope, const map_effective_view& view, const membership_inventory& inventory,
-          membership_demands& demands, membership_prepare_limits limits,
-          membership_face_allowance* faces = nullptr, membership_geometry_counts* counts = nullptr);
+          membership_demands& demands, membership_prepare_limits limits, membership_face_allowance* faces = nullptr,
+          membership_geometry_counts* counts = nullptr);
 
     [[nodiscard]] std::size_t find(membership_cell_demand demand) const noexcept;
     [[nodiscard]] std::size_t find(const fp::FpScope& scope, const map_effective_view& view,

@@ -174,9 +174,8 @@ struct plant_clearance::builder {
         const auto& layer = *chunk.layer;
         if (chunk.blocker_candidates > chunk.limits.rule_candidates)
             return plant_status::capacity_exceeded;
-        const auto ordered = stable_row_order(std::span(layer.rules), [](const auto& a, const auto& b) {
-            return ordinal_compare(a.id, b.id);
-        });
+        const auto ordered = stable_row_order(std::span(layer.rules),
+                                              [](const auto& a, const auto& b) { return ordinal_compare(a.id, b.id); });
         std::int64_t candidates = 0;
         for (const auto& blocker : chunk.blockers) {
             for (const auto* rule : ordered) {

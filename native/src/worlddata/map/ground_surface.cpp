@@ -32,7 +32,7 @@ std::optional<refusal> validated_ground::check_surface(const ground_surface& sur
 }
 
 std::optional<refusal> validated_ground::check_cell(const ground_surface& surface, const surface_patch_view& patch,
-                                                   std::size_t index) noexcept {
+                                                    std::size_t index) noexcept {
     const auto& [min_x, min_z, width, depth] = patch.rectangle;
     const auto x = static_cast<std::int32_t>(index % static_cast<std::size_t>(width));
     const auto z = static_cast<std::int32_t>(index / static_cast<std::size_t>(width));

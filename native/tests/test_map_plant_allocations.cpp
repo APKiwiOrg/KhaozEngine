@@ -37,9 +37,7 @@ swept_answer read_plant(map::plant_status status, const std::optional<map::refus
 
 namespace counted = khaoz::test;
 
-bool same_float(float a, float b) {
-    return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b);
-}
+bool same_float(float a, float b) { return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b); }
 
 bool same_vector(map::float3 a, map::float3 b) {
     return same_float(a.x, b.x) && same_float(a.y, b.y) && same_float(a.z, b.z);
@@ -295,12 +293,13 @@ TEST_SUITE("map_plant_allocations") {
             REQUIRE(used_proof(metrics));
             CHECK_FALSE(read(baseline).out_of_memory);
             std::size_t fallbacks = 0;
-            sweep_allocations([&] { return &chunk; }, cached, read, [&] {
-                if (metrics.questions == 0 || used_proof(metrics))
-                    return false;
-                ++fallbacks;
-                return true;
-            });
+            sweep_allocations([&] { return &chunk; }, cached, read,
+                              [&] {
+                                  if (metrics.questions == 0 || used_proof(metrics))
+                                      return false;
+                                  ++fallbacks;
+                                  return true;
+                              });
             CHECK(fallbacks >= 2);
         }
     }

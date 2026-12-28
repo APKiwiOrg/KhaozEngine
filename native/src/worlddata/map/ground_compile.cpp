@@ -554,8 +554,8 @@ count_acquired_cell_faces(const ground_surface& surface, const surface_patch_vie
 }
 
 std::variant<validated_ground, refusal> validated_ground::for_membership(const ground_surface& surface,
-                                                                           const surface_patch& patch,
-                                                                           std::int64_t& faces) noexcept {
+                                                                         const surface_patch& patch,
+                                                                         std::int64_t& faces) noexcept {
     faces = 0;
     const auto& data = patch.data();
     if (const auto error = check_surface(surface, data.key))

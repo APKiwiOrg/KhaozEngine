@@ -401,9 +401,9 @@ TEST_SUITE("map_roofs") {
             CHECK(capacity.allowance == limits.prepared_bytes);
         }
         const auto& plan = baseline_counts.plan;
-        const auto plan_bytes = plan_patches + 2 * charge::patch_demand +
-                                baseline_counts.header.footprints * charge::bound_demand +
-                                baseline_counts.header.prisms * charge::id + plan.bound_associations * charge::cell_demand;
+        const auto plan_bytes =
+            plan_patches + 2 * charge::patch_demand + baseline_counts.header.footprints * charge::bound_demand +
+            baseline_counts.header.prisms * charge::id + plan.bound_associations * charge::cell_demand;
         const map::roof_scene limited_scene{view, scene.intent, {67'000, faces}, true, false};
         const auto limited = map::roof_evaluation_buffer::prepare(limited_scene);
         REQUIRE(limited.status() == map::roof_prepare_status::capacity_exceeded);

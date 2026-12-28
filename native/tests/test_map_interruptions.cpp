@@ -143,7 +143,8 @@ TEST_SUITE("map_space_allocations") {
         const auto before_diagnostic = counted::scalar_allocations() - start;
         REQUIRE(std::holds_alternative<map::membership_prepare_failure>(full));
         REQUIRE(std::get<map::membership_prepare_failure>(full).status() == status::capacity_exceeded);
-        for (const std::string_view fault : {"face-limit-plus-one-then-bad", "face-limit-then-bad", "bad-then-crowded"}) {
+        for (const std::string_view fault :
+             {"face-limit-plus-one-then-bad", "face-limit-then-bad", "bad-then-crowded"}) {
             CAPTURE(fault);
             const map_space_tests::prepared_fixture fixture(2, fault);
             counted::fail_allocation_after(before_diagnostic);

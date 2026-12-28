@@ -587,9 +587,9 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 28 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
-    khaoz_add_doctest(worlddata.MapGround 7 --test-suite=map_ground)
+    khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapSpaces 5 --test-suite=map_spaces)
-    khaoz_add_doctest(worlddata.MapPlants 14 --test-suite=map_plants)
+    khaoz_add_doctest(worlddata.MapPlants 10 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapSupport 1 --test-suite=map_support)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 5 --test-suite=map_refusals)
@@ -621,11 +621,14 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWaterSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_water_seeds)
     khaoz_add_doctest(worlddata.MapFoliageSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_foliage_seeds)
     khaoz_add_doctest(worlddata.MapTileSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_tile_seeds)
+    khaoz_add_doctest(worlddata.MapGroundSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_ground_seeds)
+    khaoz_add_doctest(worlddata.MapPlantSeeds 4 TARGET khaoz_native_map_seed_tests --test-suite=map_plant_seeds)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapPrefabBlocks
         worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces worlddata.MapPlants worlddata.MapSupport
         worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds
         worlddata.MapPrefabSeeds worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds
+        worlddata.MapGroundSeeds worlddata.MapPlantSeeds
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture map-tile-trace.tsv map-tile-wide.tsv map-tile-member-edits.tsv refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv

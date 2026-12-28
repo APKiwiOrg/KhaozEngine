@@ -280,7 +280,7 @@ std::string joined(const std::vector<std::string>& columns) {
 } // namespace
 
 TEST_SUITE("map_ground") {
-    TEST_CASE("directed ground cases keep shapes, answers and refusals") {
+    TEST_CASE("directed ground cases keep shapes, answers and refusals" * doctest::test_suite("map_ground_seeds")) {
         words into;
         const auto rows = fixture({"ground-cases.tsv", "case\tsurface\trequest\tqueries\twire\tresult"});
         for (const auto& row : rows) {
@@ -298,7 +298,7 @@ TEST_SUITE("map_ground") {
         }
     }
 
-    TEST_CASE("seeded ground groups match managed results") {
+    TEST_CASE("seeded ground groups match managed results" * doctest::test_suite("map_ground_seeds")) {
         words into;
         const auto rows = fixture({"ground-groups.tsv", "group\tcount\titems\tkinds\tsha256"});
         REQUIRE(rows.size() == shape_groups.size() + point_groups.size() + 3);

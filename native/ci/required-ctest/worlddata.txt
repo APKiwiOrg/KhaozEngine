@@ -31,6 +31,8 @@ worlddata.MapPrefabSeeds
 worlddata.MapWaterSeeds
 worlddata.MapFoliageSeeds
 worlddata.MapTileSeeds
+worlddata.MapGroundSeeds
+worlddata.MapPlantSeeds
 worlddata.Json
 worlddata.JsonAllocations
 worlddata.TerrainField

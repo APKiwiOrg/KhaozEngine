@@ -145,7 +145,8 @@ std::string map_tile_cases::snapshot(const map_tile_lists& lists) { return snaps
 
 TEST_SUITE_BEGIN("map_tiles");
 
-TEST_CASE("seeded tile and whole-map records digests and damaged members match the managed reader") {
+TEST_CASE("seeded tile and whole-map records digests and damaged members match the managed reader" *
+          doctest::test_suite("map_tile_seeds")) {
     std::ifstream fixture("fixtures/map/map-tile-trace.tsv");
     REQUIRE(fixture.is_open());
     for (bool document : {true, false}) {

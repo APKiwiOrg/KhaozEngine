@@ -150,7 +150,7 @@ void trace(root_form form, std::string_view kind, std::string& groups, std::stri
 
 TEST_SUITE_BEGIN("map_water");
 
-TEST_CASE("water normal form and both root digests match the managed trace") {
+TEST_CASE("water normal form and both root digests match the managed trace" * doctest::test_suite("map_water_seeds")) {
     std::string groups;
     std::string rows;
     for (const auto form : {root_form::document, root_form::manifest})

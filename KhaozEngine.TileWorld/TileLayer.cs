@@ -5,13 +5,13 @@ using System.Runtime.CompilerServices;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>One dense layer of a plane, kept in native memory. Only short, ushort and byte count as elements, and one thread writes a layer.</summary>
+/// <summary>One dense layer in native memory, written by one thread and placed in at most one plane at a time.</summary>
 [CollectionBuilder(typeof(TileLayer), nameof(TileLayer.Create))]
 public sealed unsafe class TileLayer<T> : IReadOnlyList<T> where T : unmanaged, IEquatable<T>
 {
-    private TileLayerBuffer _buffer;
-    // The address inside _buffer. A single read then needs no second object.
-    private T* _data;
+    private volatile TileNativeBlock _block;
+
+    internal TilePlaneData? Plane { get; set; }
 
     /// <summary>Makes a layer of zeros.</summary>
     public TileLayer(int length) : this(Make(length, null)) { }
@@ -19,37 +19,42 @@ public sealed unsafe class TileLayer<T> : IReadOnlyList<T> where T : unmanaged, 
     /// <summary>Makes a layer from a copy of the values.</summary>
     public TileLayer(ReadOnlySpan<T> values) : this(Make(values)) { }
 
-    private TileLayer(TileLayerBuffer buffer)
-    {
-        Length = buffer.Length;
-        _buffer = buffer;
-        _data = (T*)buffer.Data;
-    }
+    private TileLayer(TileNativeBlock block) => _block = block;
 
     /// <summary>How many values the layer holds. It never changes.</summary>
-    public int Length { get; }
+    public int Length => _block.Slots;
 
     int IReadOnlyCollection<T>.Count => Length;
 
-    /// <summary>One value. Writing it does not mark the region of the layer as changed.</summary>
-    /// <exception cref="IndexOutOfRangeException">The index lies outside the layer.</exception>
+    /// <summary>One value, with an <see cref="IndexOutOfRangeException"/> for an invalid index. Writes leave <see cref="TileRegion.Dirty"/> alone.</summary>
     public T this[int index]
     {
         get
         {
-            if ((uint)index >= (uint)Length) ThrowIndex();
-            T value = _data[index];
-            GC.KeepAlive(this);
+            TileNativeBlock block = _block;
+            if ((uint)index >= (uint)block.Slots) ThrowIndex();
+            T value = ((T*)block.Data)[index];
+            GC.KeepAlive(block);
             return value;
         }
         set
         {
-            if ((uint)index >= (uint)Length) ThrowIndex();
-            if (_buffer.Shared) Detach();
-            _data[index] = value;
-            GC.KeepAlive(this);
+            TileNativeBlock block = _block;
+            if ((uint)index >= (uint)block.Slots) ThrowIndex();
+            bool shared = block.Shared;
+            if (shared) block = block.Copy();
+            ((T*)block.Data)[index] = value;
+            if (shared)
+            {
+                _block = block;
+                Plane?.Region?.Touch();
+            }
+            GC.KeepAlive(block);
         }
     }
+
+    /// <summary>A free layer over the same memory until either layer is written. Call on the writing thread.</summary>
+    public TileLayer<T> Copy() => new(Lend());
 
     /// <summary>Copies the values into a new array.</summary>
     public T[] ToArray()
@@ -58,8 +63,7 @@ public sealed unsafe class TileLayer<T> : IReadOnlyList<T> where T : unmanaged, 
         return read.Values.ToArray();
     }
 
-    /// <summary>Copies the values to the start of the destination.</summary>
-    /// <exception cref="ArgumentException">The destination is shorter than the layer.</exception>
+    /// <summary>Copies the values to the start of a destination long enough to hold them.</summary>
     public void CopyTo(Span<T> destination)
     {
         using var read = Read();
@@ -73,32 +77,23 @@ public sealed unsafe class TileLayer<T> : IReadOnlyList<T> where T : unmanaged, 
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    /// <summary>Holds the current buffer for a bulk read.</summary>
-    internal TileLayerSpan<T> Read() => new(_buffer);
+    /// <summary>Holds the current block for a bulk read.</summary>
+    internal TileLayerSpan<T> Read() => new(_block);
 
-    /// <summary>Hands the current buffer out. The next write to this layer goes into a buffer of its own.</summary>
-    internal TileLayerBuffer Lend() => _buffer.MarkShared();
+    /// <summary>Marks and hands out the current block so the next write copies it first.</summary>
+    internal TileNativeBlock Lend() => _block.MarkShared();
 
-    /// <summary>A second layer over the current buffer, for a reader on another thread. Call it on the thread that writes this layer.</summary>
-    internal TileLayer<T> Share() => new(Lend());
-
-    private void Detach()
-    {
-        _buffer = _buffer.Copy();
-        _data = (T*)_buffer.Data;
-    }
-
-    private static TileLayerBuffer Make(ReadOnlySpan<T> values)
+    private static TileNativeBlock Make(ReadOnlySpan<T> values)
     {
         fixed (T* data = values) return Make(values.Length, data);
     }
 
-    private static TileLayerBuffer Make(int length, T* values)
+    private static TileNativeBlock Make(int length, T* values)
     {
         if (typeof(T) != typeof(short) && typeof(T) != typeof(ushort) && typeof(T) != typeof(byte))
             throw new NotSupportedException($"A tile layer holds short, ushort or byte values, not {typeof(T)}.");
         ArgumentOutOfRangeException.ThrowIfNegative(length);
-        return new(sizeof(T), length, values);
+        return new(typeof(T) == typeof(byte) ? TileBlockKind.Bytes : TileBlockKind.Shorts, length, values);
     }
 
     private static void ThrowIndex() => throw new IndexOutOfRangeException();

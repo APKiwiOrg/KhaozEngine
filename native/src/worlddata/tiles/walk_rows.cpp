@@ -44,7 +44,7 @@ class walk_pass {
     [[nodiscard]] bool overflowed() const noexcept { return arrays_.overflowed(); }
 
     /// Stops at the first failure or overflow.
-    void add(std::size_t slot, const region_object& object, product_outcome& outcome) {
+    void add(std::size_t slot, const object_ref& object, product_outcome& outcome) {
         const auto* archetype = find_archetype(*view_.catalog, object.archetype_id);
         const auto slots = archetype ? slots_of(*archetype) : surface_slots{};
         if (slots.empty())
@@ -124,10 +124,12 @@ void list_walk_rows(const fp::FpScope& scope, const product_view& view, region_c
     if (!body || std::ranges::none_of(view.catalog->archetypes, walkable))
         return;
     walk_pass pass(scope, view, region, arrays);
-    for (std::size_t slot = 0; slot < body->objects.size() && !outcome.failed() && !pass.overflowed(); ++slot) {
-        const auto* object = object_at(*body, slot, outcome);
-        if (object && object->plane == plane)
-            pass.add(slot, *object, outcome);
+    for (std::size_t slot = 0; slot < object_count(*body) && !outcome.failed() && !pass.overflowed(); ++slot) {
+        const auto held = object_at(*body, slot, outcome);
+        if (!held)
+            continue;
+        if (const auto object = borrowed(held); object.plane == plane)
+            pass.add(slot, object, outcome);
     }
 }
 

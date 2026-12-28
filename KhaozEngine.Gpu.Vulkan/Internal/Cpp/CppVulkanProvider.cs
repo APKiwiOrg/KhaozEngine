@@ -28,7 +28,7 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
         }
         catch (Exception error)
         {
-            LogSink.Info(VulkanBackendProvider.UnavailableDescription(CppVulkanStartup.UnsupportedReason(error)));
+            LogSink.Info(VulkanBackendCreationChecks.UnavailableDescription(CppVulkanStartup.UnsupportedReason(error)));
             return false;
         }
     }
@@ -195,10 +195,10 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
                     KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_LAYERS => VulkanGlobalEntryPoints.EnumerateLayersName,
                     _ => "a required Vulkan command",
                 };
-                throw VulkanBackendProvider.ThisMachineCannot(VulkanGlobalEntryPoints.MissingEntryPoint(command));
+                throw VulkanBackendCreationChecks.ThisMachineCannot(VulkanGlobalEntryPoints.MissingEntryPoint(command));
             case KHAOZ_GPU_REASON_LOADER:
                 if (selecting)
-                    throw VulkanBackendProvider.ThisMachineCannot(
+                    throw VulkanBackendCreationChecks.ThisMachineCannot(
                         new(VulkanBackendCreationRefusal.DriverMissing, VulkanSupportProbe.NoLoaderResolved));
                 throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.LoaderUnavailable,
                     CppGpuCall.Message(operation))
@@ -208,13 +208,13 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
                 };
             case KHAOZ_GPU_REASON_DRIVER when selecting
                 && Marshal.PtrToStringUTF8((nint)refusal.driver_call) == VulkanInstanceVersion.EntryPoint:
-                throw VulkanBackendProvider.ThisMachineCannot(VulkanInstanceVersion.QueryFailed(refusal.driver_result));
+                throw VulkanBackendCreationChecks.ThisMachineCannot(VulkanInstanceVersion.QueryFailed(refusal.driver_result));
             case KHAOZ_GPU_REASON_DRIVER:
                 throw CppGpuCall.NativeFailure(in refusal, VulkanDriverRemedy.Append(CppGpuCall.Message(operation)));
             case KHAOZ_GPU_REASON_LOADER_VERSION_EXPORT:
-                throw VulkanBackendProvider.ThisMachineCannot(VulkanInstanceVersion.MissingExport());
+                throw VulkanBackendCreationChecks.ThisMachineCannot(VulkanInstanceVersion.MissingExport());
             case KHAOZ_GPU_REASON_LOADER_VERSION:
-                throw VulkanBackendProvider.ThisMachineCannot(VulkanInstanceVersion.BelowFloor(refusal.invalid_value));
+                throw VulkanBackendCreationChecks.ThisMachineCannot(VulkanInstanceVersion.BelowFloor(refusal.invalid_value));
             case KHAOZ_GPU_REASON_NO_DRIVER:
                 throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.DriverMissing,
                     VulkanDriverRemedy.Append(CppGpuCall.Message(operation)))

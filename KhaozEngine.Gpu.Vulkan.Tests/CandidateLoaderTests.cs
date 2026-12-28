@@ -10,7 +10,6 @@ using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Tests.Native;
-using Silk.NET.Core.Loader;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
@@ -170,11 +169,7 @@ public sealed partial class CandidateTests
         }
         if (args[0] == "missing-driver-loader")
         {
-            PointSilkAt(FixturePath("KHAOZ_NATIVE_VULKAN_LOADER"));
-            var control = MissingLoaderRefusal(new VulkanBackendProvider());
-            var candidate = MissingLoaderRefusal(provider);
-            Assert.Equal(typeof(FileNotFoundException), control.LoaderExceptionType);
-            Assert.Equal(control.LoaderExceptionType, candidate.LoaderExceptionType);
+            AssertMissingLoader(provider);
             return 0;
         }
 
@@ -197,10 +192,8 @@ public sealed partial class CandidateTests
         Assert.Equal(error.ActualAbi, windowed.ActualAbi);
         return 0;
     }
-    static void PointSilkAt(string loader)
-        => Assert.IsAssignableFrom<DefaultPathResolver>(PathResolver.Default).Resolvers = [_ => [loader]];
 
-    static VulkanBackendCreationUnsupportedException MissingLoaderRefusal(IGpuBackendProvider provider)
+    static void AssertMissingLoader(IGpuBackendProvider provider)
     {
         var error = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateHeadless());
         Assert.Equal(VulkanBackendCreationRefusal.DriverMissing, error.Reason);
@@ -214,26 +207,21 @@ public sealed partial class CandidateTests
         var loader = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => diagnostic.CreateHeadless(settings));
         Assert.Equal(VulkanBackendCreationRefusal.LoaderUnavailable, loader.Reason);
         Assert.Equal(error.Probe, loader.Probe);
-        return loader;
+        Assert.Equal(typeof(FileNotFoundException), loader.LoaderExceptionType);
     }
 
-    static void AssertMissingLoaderBootstrap(IGpuBackendProvider candidate)
+    static void AssertMissingLoaderBootstrap(IGpuBackendProvider provider)
     {
-        PointSilkAt(FixturePath("KHAOZ_NATIVE_VULKAN_LOADER"));
-        foreach (var provider in new IGpuBackendProvider[] { new VulkanBackendProvider(), candidate })
+        var diagnostic = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(provider);
+        var settings = diagnostic.ResolveHeadlessSettings(new(false, false));
+        AssertMissingLoaderCommand(Record.Exception(() =>
         {
-            Assert.False(provider.IsSupported());
-            var diagnostic = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(provider);
-            var settings = diagnostic.ResolveHeadlessSettings(new(false, false));
-            AssertMissingLoaderCommand(Record.Exception(() =>
-            {
-                using var device = diagnostic.CreateHeadless(settings).Device;
-            }), "vkGetInstanceProcAddr");
-            AssertMissingLoaderCommand(Record.Exception(() =>
-            {
-                using var device = provider.CreateHeadless().Device;
-            }), "vkGetInstanceProcAddr");
-        }
+            using var device = diagnostic.CreateHeadless(settings).Device;
+        }), "vkGetInstanceProcAddr");
+        AssertMissingLoaderCommand(Record.Exception(() =>
+        {
+            using var device = provider.CreateHeadless().Device;
+        }), "vkGetInstanceProcAddr");
     }
 
     static void AssertMissingLoaderCommand(Exception? refusal, string command)

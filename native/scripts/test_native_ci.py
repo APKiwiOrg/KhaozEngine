@@ -119,7 +119,7 @@ def renderer_part_rows(suite):
     return rows
 
 
-DROPPED_COMPANION = "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase"
+DROPPED_COMPANION = "TileNativeWorldTests.EqualCatalogsReuseTheVersionAndRememberTheLastSelection"
 PRODUCT_SEGMENTS = ((14001, 14003), (14100, 14100))
 PRODUCT_STEPS = [
     "opcode\tsegment\tstep\toperation\tcase\tpair\tphase",
@@ -142,7 +142,7 @@ def tile_faults():
         text[digit] = "0" if text[digit] == "1" else "1"
         entry[name] = "".join(text)
 
-    first, second, header, patch = step(1), step(2), step(2001), step(10001)
+    first, second, header, residency = step(1), step(2), step(2001), step(10001)
     witness, repeat, product = step(1001), step(1002), step(14013)
 
     def managed(inventory):
@@ -168,8 +168,8 @@ def tile_faults():
         "native side": lambda r: header(r).update(executingSides=["managed", "native-metadata"]),
         "managed only": lambda r: first(r).update(executingSides=["managed"]),
         "swapped sides": lambda r: first(r).update(executingSides=["native", "managed"]),
-        "unprojected frame byte": lambda r: flip(patch(r), "expected", 37),
-        "projected frame byte": lambda r: flip(patch(r), "expected", 59),
+        "unprojected frame byte": lambda r: flip(residency(r), "expected", 37),
+        "projected frame byte": lambda r: flip(residency(r), "expected", 59),
         "pending frame byte": lambda r: flip(witness(r), "expected", -1),
         "residency input": lambda r: r["residencyCanonical"].reverse(),
         "product side": lambda r: product(r).update(executingSides=["managed", "native-ground"]),
@@ -180,8 +180,7 @@ def tile_faults():
         "product payload": lambda r: flip(product(r), "input", -1),
         "product frame byte": lambda r: flip(product(r), "expected", -1),
         "product native input": lambda r: product(r).update(nativeInput="{}"),
-        "product live canonical": lambda r: product(r).update(liveCanonical="{}"),
-        "product live input": lambda r: product(r).update(liveInput="00"),
+        "extra product input": lambda r: product(r).update(extraInput="00"),
         "dropped companion": lambda r: managed(r).pop("capture"),
         "renamed companion": lambda r: managed(r).update(capture=managed(r)["selection"]),
         "added companion": lambda r: managed(r).update(extra=managed(r)["selection"]),
@@ -232,18 +231,14 @@ def trace_report(side, names, skipped=None, change=None, target=None, tiles=TILE
     if case not in names:
         return report
     raw = (tiles / "inventory.json").read_bytes()
-    fixture = json.loads(raw)
     hashes = [line.split() for line in (tiles / "tiles.sha256").read_text().splitlines()]
     counts = Counter(str(int(row[1]) // 1000 + 1) for row in hashes if row[0] == "step")
     record = {
         "case": case, "side": side, "schema": 1, "inventory": hashlib.sha256(raw).hexdigest(),
         "families": {row[1]: {"count": counts[row[1]], "digest": row[2]} for row in hashes if row[0] == "family"},
         "all": hashes[-1][1],
-        "companions": {"callbacks": "passed", "residency": "passed"} if managed else {"scope": "passed"},
+        "companions": {"callbacks": "passed", "residency": "passed"} if managed else {},
     }
-    if not managed:
-        scope = [bytes.fromhex(r["expected"]) for r in fixture["pending"] if r["opcode"] == 10]
-        record["kernel"] = {"10": {"count": len(scope), "digest": hashlib.sha256(b"".join(scope)).hexdigest()}}
     if change:
         change(record)
     if managed:
@@ -405,31 +400,29 @@ class NativeCiTests(unittest.TestCase):
     def test_textured_golden_requires_named_passes_and_native_identity(self):
         primary = "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh"
         companion = "KhaozEngine.Tests.Gpu.GoldenSnapshotShaderTraceTests.Golden3D_TexturedMeshUsesOnlyBundledShaders"
-        identities = (("candidate", "CppVulkanProvider", "CppGpuDevice"), ("control", "VulkanBackendProvider", "VulkanGpuDevice"))
-        for mode, provider, device in identities:
-            suite = "vulkan-textured-" + mode
-            proof = {"mode": mode, "provider": provider, "device": device, "adapter": "llvmpipe (LLVM)",
-                     "software_adapter": True, "validation_armed": True, "validation_errors": 0, "disposed": True}
+        suite = "vulkan-textured-candidate"
+        proof = {"mode": "candidate", "provider": "CppVulkanProvider", "device": "CppGpuDevice", "adapter": "llvmpipe (LLVM)",
+                 "software_adapter": True, "validation_armed": True, "validation_errors": 0, "disposed": True}
 
-            def run_result(override=None, skipped=None):
-                report = results(suite, [primary, companion], skipped=skipped)
-                for entry in report.findall("UnitTestResult"):
-                    receipt = proof if entry.get("testName") == primary else override
-                    if receipt is not None:
-                        ET.SubElement(ET.SubElement(entry, "Output"), "StdOut").text = (
-                            "KE_TEXTURED_GOLDEN_PROOF " + json.dumps(receipt))
-                return report
+        def run_result(override=None, skipped=None):
+            report = results(suite, [primary, companion], skipped=skipped)
+            for entry in report.findall("UnitTestResult"):
+                receipt = proof if entry.get("testName") == primary else override
+                if receipt is not None:
+                    ET.SubElement(ET.SubElement(entry, "Output"), "StdOut").text = (
+                        "KE_TEXTURED_GOLDEN_PROOF " + json.dumps(receipt))
+            return report
 
-            self.assertEqual(CHECK_RESULTS(run_result(proof), suite), 2)
-            cases = (
-                (None, None), ({**proof, "device": "OtherDevice"}, None), ({**proof, "provider": "OtherProvider"}, None),
-                ({**proof, "adapter": "OtherAdapter"}, None), ({**proof, "software_adapter": False}, None),
-                ({**proof, "validation_armed": False}, None), ({**proof, "validation_errors": 1}, None),
-                ({**proof, "disposed": False}, None), (proof, primary),
-            )
-            for receipt, skipped in cases:
-                with self.subTest(mode=mode, receipt=receipt, skipped=skipped), self.assertRaises(ValueError):
-                    CHECK_RESULTS(run_result(receipt, skipped), suite)
+        self.assertEqual(CHECK_RESULTS(run_result(proof), suite), 2)
+        cases = (
+            (None, None), ({**proof, "device": "OtherDevice"}, None), ({**proof, "provider": "OtherProvider"}, None),
+            ({**proof, "adapter": "OtherAdapter"}, None), ({**proof, "software_adapter": False}, None),
+            ({**proof, "validation_armed": False}, None), ({**proof, "validation_errors": 1}, None),
+            ({**proof, "disposed": False}, None), (proof, primary),
+        )
+        for receipt, skipped in cases:
+            with self.subTest(receipt=receipt, skipped=skipped), self.assertRaises(ValueError):
+                CHECK_RESULTS(run_result(receipt, skipped), suite)
 
     def test_selected_ctest_domain_requires_each_declared_case(self):
         suite = "ctest"
@@ -1164,6 +1157,12 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALostDeviceRefusesATextureAndAGroundLoadAlike"
                 f'(load: "{load}")' for load in ("texture", "ground")
             ),
+            *(
+                f'KhaozEngine.Tests.Gpu.NativeDeviceLossFaultTests.ALostDeviceSkipsTheNativeFrame(moment: "{moment}")'
+                for moment in ("before the frame", "before preparation", "before recording", "during recording",
+                               "before a later view", "released instead",
+                               "released after the loss")
+            ),
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             "LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: False)",
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
@@ -1293,10 +1292,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "wrong count": trace_report(side, names, change=lambda r: r["families"]["1"].update(count=3)),
                 "wrong family": trace_report(side, names, change=lambda r: r["families"]["1"].update(digest="0" * 64)),
                 "wrong digest": trace_report(side, names, change=lambda r: r.update(all="0" * 64)),
-                "no companion": trace_report(side, names, change=lambda r: r.update(companions={})),
+                "wrong companions": trace_report(side, names, change=lambda r: r.update(
+                    companions={} if side == "managed" else {"callbacks": "passed"})),
             }
-            if side == "native":
-                faults["wrong kernel"] = trace_report(side, names, change=lambda r: r["kernel"]["10"].update(digest="0" * 64))
             for fault, report in faults.items():
                 with self.subTest(side=side, fault=fault), self.assertRaises(ValueError):
                     CHECK_RESULTS(report, suite, domains)
@@ -1726,7 +1724,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
     def test_native_renderer_receipt_job_fails_a_wrong_part_an_unlisted_case_and_a_missing_receipt(self):
         root = SCRIPTS.parents[1]
         workflow = (root / ".github/workflows/cross-platform-gpu.yml").read_text(encoding="utf-8")
-        upload = workflow.split("- name: Upload native renderer test results\n", 1)[1].split("\n      - ", 1)[0]
+        upload = workflow.split("- name: 'Keep test results: native-renderer-tests-${{ matrix.leg }}${{ env.SHARD_SUFFIX }}'\n", 1)[1].split("\n      - ", 1)[0]
         artifact = upload.split("          name: ", 1)[1].split("\n", 1)[0]
         verdict = self.workflow_job(workflow, "gpu-native-renderer-receipt")
         self.assertIn("pattern: native-renderer-tests-${{ matrix.leg }}-*", verdict)
@@ -1900,6 +1898,9 @@ class NativeHandoffTests(unittest.TestCase):
     def test_pr_stage_skips_a_missing_upload_digest(self):
         self.check_hosted_pr_stage("missing-digest")
 
+    def test_pr_stage_skips_a_log_with_an_upload_that_no_step_made(self):
+        self.check_hosted_pr_stage("unlisted-upload")
+
     def test_pr_stage_uses_each_exact_producer_archive(self):
         self.check_hosted_pr_stage()
 
@@ -1979,12 +1980,15 @@ class NativeHandoffTests(unittest.TestCase):
             job["steps"].append({"number": 10, "name": upload, "status": "completed", "conclusion": "success"})
             rows = []
             if name == "khaoz-native-stage-linux-x64":
-                extra = "native-gpu-fixtures-linux-x64"
-                job["steps"].insert(0, {"number": 8, "name": upload, "status": "completed", "conclusion": "success"})
-                rows.extend(("##[group]" + upload, "with:", f"  name: {extra}", "##[endgroup]",
-                             "SHA256 digest of uploaded artifact is " + "a" * 64,
-                             f"Artifact {extra} has been successfully uploaded! Final size is 12 bytes. Artifact ID is 198",
-                             "##[group]Run native managed tests", "##[endgroup]"))
+                kept = "native-results-linux-x64"
+                # The listing shows a named step by its name, and the log shows every upload by its action.
+                for number, extra, step in ((8, "native-gpu-fixtures-linux-x64", upload), (9, kept, "Keep test results: " + kept)):
+                    if fault != "unlisted-upload" or extra != kept:
+                        job["steps"].append({"number": number, "name": step, "status": "completed", "conclusion": "success"})
+                    rows.extend(("##[group]" + upload, "with:", f"  name: {extra}", "##[endgroup]",
+                                 "SHA256 digest of uploaded artifact is " + "a" * 64,
+                                 f"Artifact {extra} has been successfully uploaded! Final size is 12 bytes. Artifact ID is 19{number}",
+                                 "##[group]Run native managed tests", "##[endgroup]"))
             rows.extend(("##[group]" + upload, "with:", f"  name: {name}", "##[endgroup]"))
             if fault != "missing-digest" or name != "khaoz-native-stage-linux-arm64":
                 rows.append(f"SHA256 digest of uploaded artifact is {digest}")

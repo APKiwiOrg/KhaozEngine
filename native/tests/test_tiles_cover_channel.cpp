@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/cover_channel.hpp"
 
 #include "common/fp_scope.hpp"
@@ -120,10 +121,13 @@ void answer_batch(const tile_command& step, const std::shared_ptr<const version>
     REQUIRE(state != nullptr);
     region_generations stamps{};
     region_read_refusal refusal{};
-    REQUIRE(read_region_generations(
-                version_lease(snapshot),
-                {{rx, rz}, 0, smooth ? tile_channel::Cover : tile_channel::CoverFlat, state->lineage, state->binding},
-                stamps, refusal) == KHAOZ_OK);
+    REQUIRE(read_region_generations(version_lease(snapshot),
+                                    {{rx, rz},
+                                     0,
+                                     smooth ? tile_channel::Cover : tile_channel::CoverFlat,
+                                     state->lineage,
+                                     binding_of(*snapshot)},
+                                    stamps, refusal) == KHAOZ_OK);
     const auto channel =
         built<cover_channel>(*snapshot, product_need::catalog, {answer, {rx, rz}, 0},
                              [&](const product_view& view, std::uint64_t generation, region_coord region, std::int32_t,
@@ -144,16 +148,19 @@ void answer_batch(const tile_command& step, const std::shared_ptr<const version>
         });
 }
 
-void replay_batches(const tile_command& step, row_reader& input, manifest_frame& rows) {
-    test::product_document document;
-    std::vector<std::shared_ptr<const version>> worlds(input.count(ground_world_bytes));
-    for (auto& world : worlds)
-        world = document.publish(read_planted_world(input)).snapshot;
-    batch_tables tables(step.input.step);
-    std::uint32_t answer = 0;
-    for (const auto& world : worlds)
-        for (row_reader queries(input.remaining()); !queries.remaining().empty(); ++answer)
-            answer_batch(step, world, queries, {rows, answer}, answer, tables);
+void replay_batches(const tile_command& step, row_reader input, row_sink& sink) {
+    replay_handover_versions(
+        step, input, ground_world_bytes, read_planted_world,
+        [&](const replay_versions& worlds, row_reader data) {
+            manifest_frame rows;
+            batch_tables tables(step.input.step);
+            std::uint32_t answer = 0;
+            for (const auto& world : worlds)
+                for (row_reader queries(data.remaining()); !queries.remaining().empty(); ++answer)
+                    answer_batch(step, world, queries, {rows, answer}, answer, tables);
+            return rows.encode(step.input.step);
+        },
+        sink);
 }
 
 /// The addresses that a version with one layer gives to a region which it does not have.
@@ -168,17 +175,21 @@ void replay_lattices(const tile_command& step, row_reader& input, manifest_frame
         layer.spacing = single(input);
         auto world = test::cover::planted_world({{0, 0}}, {layer});
         world.header.tile_size = tile_size;
+        const auto lay = [&](const version& snapshot) {
+            const auto view = product_view_of(snapshot, product_need::catalog);
+            std::uint8_t state = refused;
+            cover_lattice laid{0, 0, 0, 0};
+            if (const auto block = refused_setting(step.scope, view, {rx, rz}))
+                CHECK((block == tile_key(foliage_kind)));
+            else {
+                laid = required_row(lattice_over(step.scope, area_of(step.scope, view, {rx, rz}), layer.spacing));
+                state = laid.last_x < laid.first_x ? empty : addresses;
+            }
+            return std::pair(state, laid);
+        };
         test::product_document document;
-        const auto publication = document.publish(world);
-        const auto view = product_view_of(*publication.snapshot, product_need::catalog);
-        std::uint8_t state = refused;
-        cover_lattice laid{0, 0, 0, 0};
-        if (const auto block = refused_setting(step.scope, view, {rx, rz}))
-            CHECK((block == tile_key(foliage_kind)));
-        else {
-            laid = required_row(lattice_over(step.scope, area_of(step.scope, view, {rx, rz}), layer.spacing));
-            state = laid.last_x < laid.first_x ? empty : addresses;
-        }
+        const auto publication = publish_trace_world(step, world, document);
+        const auto [state, laid] = lay(*publication.snapshot);
         answer_rows(rows, answer).add(table, [&](const auto& visit) {
             visit(50, field_type::u8, "state", state);
             visit(51, field_type::i32, "first_x", laid.first_x);
@@ -194,7 +205,7 @@ vec3 read_vector(row_reader& input) {
     return {x, y, z};
 }
 
-/// A sine reaches six elements. They are at most one step of the scale from the held ones, and the others are equal.
+/// The held matrices are the managed ones, so every element is equal.
 void replay_transforms(const tile_command& step, row_reader& input, manifest_frame& rows) {
     constexpr std::array<std::array<std::string_view, 4>, 4> names{{{"m11", "m12", "m13", "m14"},
                                                                     {"m21", "m22", "m23", "m24"},
@@ -213,19 +224,10 @@ void replay_transforms(const tile_command& step, row_reader& input, manifest_fra
             for (auto& element : line)
                 element = single(input);
         const auto matrix = cover_transform(step.scope, row);
-        // Only the last two yaws have another sine in the library of the platform, so the products round alike.
-        CHECK((matrix == managed || answer + 2 >= count));
-        const float bound = std::nextafter(row.scale, std::numeric_limits<float>::infinity()) - row.scale;
+        CHECK(matrix == managed);
         answer_rows(rows, answer).add(table, [&](const auto& visit) {
-            for (std::uint32_t at = 0; at < 16; ++at) {
-                const std::size_t line = at / 4, column = at % 4;
-                const float element = matrix.rows.at(line).at(column);
-                const float difference = std::abs(element - managed.rows.at(line).at(column));
-                if (column != 3 && line % 2 == 0)
-                    visit(60 + at, field_type::u8, names.at(line).at(column), flag(difference <= bound));
-                else
-                    visit(60 + at, field_type::f32, names.at(line).at(column), element);
-            }
+            for (std::uint32_t at = 0; at < 16; ++at)
+                visit(60 + at, field_type::f32, names.at(at / 4).at(at % 4), matrix.rows.at(at / 4).at(at % 4));
         });
     }
 }
@@ -239,8 +241,7 @@ void replay_cover_channels(const tile_command& step, row_sink& sink) {
     switch (operation) {
     case build_cover:
         REQUIRE(inventory_member(step.entry, "operation").string() == "build-cover");
-        replay_batches(step, input, rows);
-        break;
+        return replay_batches(step, input, sink);
     case lay_lattice:
         REQUIRE(inventory_member(step.entry, "operation").string() == "lay-lattice");
         replay_lattices(step, input, rows);
@@ -286,7 +287,7 @@ version_lease redraft(const test::product_document& document, const std::functio
 std::optional<block_key> refused_key(const version_lease& snapshot, region_coord region) {
     const auto* state = admission_of(*snapshot);
     REQUIRE(state != nullptr);
-    const region_read_request request{region, 0, tile_channel::Cover, state->lineage, state->binding};
+    const region_read_request request{region, 0, tile_channel::Cover, state->lineage, binding_of(*snapshot)};
     std::optional<block_key> first;
     // A version remembers what it has proved, so it is asked twice.
     for (const bool again : {false, true}) {
@@ -308,7 +309,7 @@ std::optional<block_key> refused_key(const version_lease& snapshot, region_coord
 
 std::optional<block_key> refused_key(const test::product_input& input, region_coord region = home) {
     test::product_document document;
-    return refused_key(version_lease(document.publish(input).snapshot), region);
+    return refused_key(version_lease(document.publish_drafted(input).snapshot), region);
 }
 
 /// The change of a sound layer that has another one before it.
@@ -344,7 +345,7 @@ auto models(std::vector<std::optional<foliage_archetype>> rows) {
 }
 
 template <class Field> auto put(Field manifest_foliage::* field, const Field& value) {
-    return [=](manifest_foliage& layer) { layer.*field = value; };
+    return [field, wanted = value](manifest_foliage& layer) { layer.*field = wanted; };
 }
 
 /// The corners are as far apart as the format allows, in no order.
@@ -393,11 +394,7 @@ test::product_input wide_open_world() {
 }
 
 region_plane& plane_of(test::product_input& world, region_coord region, std::size_t plane = 0) {
-    return std::ranges::find(world.residents, region, &region_block::coord)->planes.at(plane);
-}
-
-void add_null_object(test::product_input& world, region_coord region) {
-    std::ranges::find(world.residents, region, &region_block::coord)->objects.emplace_back();
+    return std::ranges::find(world.residents, region, &test::region_draft::coord)->planes.at(plane);
 }
 
 void widen(test::product_input& world) { cover::layer_of(world).door_clearance = 100.0F; }
@@ -548,15 +545,12 @@ TEST_SUITE("tiles_cover_channel") {
                 second(world);
             };
         };
-        const auto null_in = [](region_coord region) {
-            return [=](test::product_input& world) { add_null_object(world, region); };
-        };
         const auto only_above = [](test::product_input& world) {
             world.header.foliage_layers->erase(world.header.foliage_layers->begin());
         };
         const auto no_layers = [](test::product_input& world) { world.header.foliage_layers->clear(); };
-        const auto broken_everywhere = both(both(null_in(home), cut(home, &region_plane::heights)),
-                                            [](test::product_input& world) { world.header.tile_size = 0.0F; });
+        const auto broken_everywhere =
+            both(cut(home, &region_plane::heights), [](test::product_input& world) { world.header.tile_size = 0.0F; });
         const std::vector<unreadable_case> cases{
             {"nothing", [](test::product_input&) {}},
             {"heights", cut(home, &region_plane::heights), home},
@@ -572,10 +566,8 @@ TEST_SUITE("tiles_cover_channel") {
             {"a neighbour", cut(northeast, &region_plane::overlay), northeast},
             {"a region outside the ring", cut(distant, &region_plane::overlay)},
             {"the same while every region counts", both(cut(distant, &region_plane::overlay), widen), distant},
-            {"a null object outside the ring", null_in(distant), distant},
-            {"a null object before short ground", both(null_in(far_west), cut(west, &region_plane::overlay)), far_west},
-            {"short ground before a null object", both(null_in(distant), cut(west, &region_plane::overlay)), west},
-            {"two regions of one column", both(null_in(north), cut(home, &region_plane::overlay)), home},
+            {"two regions of one column", both(cut(north, &region_plane::overlay), cut(home, &region_plane::overlay)),
+             home},
             {"no layers", both(broken_everywhere, no_layers)},
         };
         for (const auto& [name, change, expected] : cases) {
@@ -617,7 +609,7 @@ TEST_SUITE("tiles_cover_channel") {
         CHECK(names_every(wide, home));
         // No ring names the region that stores an object of another one.
         auto stray = world;
-        std::ranges::find(stray.residents, distant, &region_block::coord)
+        std::ranges::find(stray.residents, distant, &test::region_draft::coord)
             ->objects.emplace_back(test::stored_object("oak", {900, 900, 0}));
         CHECK(names_every(stray, home));
     }
@@ -627,7 +619,7 @@ TEST_SUITE("tiles_cover_channel") {
             auto world = wide_open_world();
             change(world);
             test::product_document document;
-            const auto built = build(document.publish(world).snapshot);
+            const auto built = build(document.publish_drafted(world).snapshot);
             CHECK((built.channel == nullptr));
             return built.outcome;
         };
@@ -636,8 +628,6 @@ TEST_SUITE("tiles_cover_channel") {
               KHAOZ_TILES_OUTCOME_INVALID_OPERATION);
         CHECK(failure_of([](world_input& world) { world.header.tile_size = 0.0F; }).kind ==
               KHAOZ_TILES_OUTCOME_INVALID_OPERATION);
-        CHECK(failure_of([](world_input& world) { add_null_object(world, east); }).kind ==
-              KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
         const auto cut =
             failure_of([](world_input& world) { plane_of(world, home, 1).underlay.emplace(1, cover::soil_key); });
         CHECK(cut.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
@@ -664,23 +654,27 @@ TEST_SUITE("tiles_cover_channel") {
         auto world = wide_open_world();
         tile_product_cache cache;
         // Null for a refused read.
-        const auto read = [&] {
-            const auto publication = document.publish(world);
+        const auto read = [&](bool wrong_binding = false) {
+            const auto publication = document.publish_drafted(world);
             world.same_catalog = true;
+            auto context = publication.context;
+            if (wrong_binding)
+                ++context.expected_binding;
             tile_region_products products;
             region_read_refusal refusal{};
-            const auto status = read_region_products(
-                cache, version_lease(publication.snapshot),
-                test::channels::request_of(publication.context, home, 0, tile_channel::Cover), products, refusal);
+            const auto status = read_region_products(cache, version_lease(publication.snapshot),
+                                                     test::channels::request_of(context, home, 0, tile_channel::Cover),
+                                                     products, refusal);
             CHECK((status == KHAOZ_OK) == (refusal.reason == refused::None));
+            if (wrong_binding)
+                CHECK(refusal.reason == refused::WrongCatalog);
             return products.cover;
         };
         const auto first = read();
         REQUIRE((first != nullptr));
 
-        add_null_object(world, distant);
-        CHECK((read() == nullptr));
-        std::ranges::find(world.residents, distant, &region_block::coord)->objects.clear();
+        plane_of(world, distant).overlay.emplace(1);
+        CHECK((read(true) == nullptr));
         CHECK((read() == first));
 
         auto& last = cover::layer_of(world, 1);

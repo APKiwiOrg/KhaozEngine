@@ -73,15 +73,10 @@ internal static class MapWaterFootprints
             read.Add(footprint.Lattice);
             Group? group = groups.FirstOrDefault(g => g.Frame == lattice.Frame && g.Lower == footprint.Lower && g.Upper == footprint.Upper);
             if (group is null) groups.Add(group = new(lattice.Frame, footprint.Lower, footprint.Upper));
-            foreach (int cell in footprint.SlotCells)
-            {
-                long x = checked(footprint.Lattice.SlotX * MapPatchKey.SlotCells + cell % MapPatchKey.SlotCells);
-                long z = checked(footprint.Lattice.SlotZ * MapPatchKey.SlotCells + cell / MapPatchKey.SlotCells);
-                group.Cells.TryAdd((z, x), footprint);
-            }
+            group.Rows.Add(footprint);
         }
         patchesRead = Array.AsReadOnly(read.ToArray());
-        return Array.AsReadOnly(groups.SelectMany(g => Merge(spaceId, g)).ToArray());
+        return Array.AsReadOnly(groups.SelectMany(g => Merge(spaceId, g.Frame, g.Lower, g.Upper, g.Rows)).ToArray());
 
         string? Owner(MapRecordRef space)
         {
@@ -101,16 +96,25 @@ internal static class MapWaterFootprints
         internal MapLatticeFrame Frame { get; } = frame;
         internal MapBoundRef Lower { get; } = lower;
         internal MapBoundRef Upper { get; } = upper;
-        internal SortedDictionary<(long Z, long X), MapSpaceFootprint> Cells { get; } = new();
+        internal MapWaterFootprintRows Rows { get; } = new();
     }
 
-    static IEnumerable<MapWaterFootprintRect> Merge(string spaceId, Group group)
+    internal static IEnumerable<MapWaterFootprintRect> Merge(string spaceId, MapLatticeFrame frame,
+        MapBoundRef lower, MapBoundRef upper, MapWaterFootprintRows rows)
     {
+        // The row merge starts a separate rectangle after the long.MinValue sentinel row.
+        if (rows.FullSlot is { } full && full.Lattice.SlotZ != long.MinValue / MapPatchKey.SlotCells)
+        {
+            long x = checked(full.Lattice.SlotX * MapPatchKey.SlotCells);
+            long z = checked(full.Lattice.SlotZ * MapPatchKey.SlotCells);
+            yield return Rectangle(full, x, z, checked(x + MapPatchKey.SlotCells), checked(z + MapPatchKey.SlotCells));
+            yield break;
+        }
         var rects = new List<(long MinX, long MinZ, long MaxX, long MaxZ, MapSpaceFootprint Footprint)>();
         var open = new List<int>();
         var next = new List<int>();
         long row = long.MinValue;
-        var cells = group.Cells.ToArray();
+        var cells = rows.Ordered();
         for (int i = 0; i < cells.Length;)
         {
             long z = cells[i].Key.Z;
@@ -142,9 +146,12 @@ internal static class MapWaterFootprints
             row = z;
         }
         foreach (var r in rects)
+            yield return Rectangle(r.Footprint, r.MinX, r.MinZ, r.MaxX, r.MaxZ);
+
+        MapWaterFootprintRect Rectangle(MapSpaceFootprint footprint, long minX, long minZ, long maxX, long maxZ)
         {
-            var (min, max) = World(group.Frame, r.MinX, r.MinZ, r.MaxX, r.MaxZ);
-            yield return new(spaceId, r.Footprint, group.Frame, r.MinX, r.MinZ, r.MaxX, r.MaxZ, min, max, group.Lower, group.Upper);
+            var (min, max) = World(frame, minX, minZ, maxX, maxZ);
+            return new(spaceId, footprint, frame, minX, minZ, maxX, maxZ, min, max, lower, upper);
         }
     }
 

@@ -42,7 +42,7 @@ public static class GroundMaterialReliefRules
     public static void ThrowIfInvalid(TileWorldCatalogs catalogs, string source)
     {
         ArgumentNullException.ThrowIfNull(catalogs);
-        var ids = new List<ushort>(catalogs.Materials.Keys);
+        var ids = new List<ushort>(catalogs.MaterialKeys);
         ids.Sort();
         foreach (ushort id in ids)
         {

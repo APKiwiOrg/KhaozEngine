@@ -221,22 +221,24 @@ public class TileEditOpsTests
     [Fact]
     public void PlacePrefab_across_a_region_border_on_a_higher_plane_still_undoes_byte_for_byte()
     {
-        // At x 61 a 2 wide stamp keeps its TILES inside region (0, 0), but the snapshot's far corner column
-        // lands at x 64, in region (1, 0). Above plane 0 a write to that corner materialises region (1, 0)'s
-        // whole derived height lattice, which is a different thing on disk from deriving it, so the restore has
-        // to know that region had no height layer even though no tile of the stamp is in it.
+        // The corner at x 64 materialises the east region's derived heights even though the stamp's tiles lie in the west.
         TileWorldDocument doc = TileWorldTestData.FlatWorld(4, new RegionCoord(0, 0), new RegionCoord(1, 0));
         var ed = new TileEditingDocument(doc, Cat);
+        TileRegion east = doc.GetRegion(new RegionCoord(1, 0))!;
         string before = TileWorldHash.OfWorld(doc);
-        Assert.Null(doc.GetRegion(new RegionCoord(1, 0))!.Plane(1).Heights);
+        Assert.Null(east.Plane(1).Heights);
 
-        ed.Execute(TileEditOps.PlacePrefab(SamplePrefab(), 61, 20, 1, 0));
+        ed.Execute(TileEditOps.PlacePrefab(SamplePrefab(), 62, 20, 1, 0));
 
+        Assert.NotNull(east.Plane(1).Heights);
         Assert.NotEqual(before, TileWorldHash.OfWorld(doc));
 
+        ulong beforeUndo = doc.Now;
         Assert.True(ed.Undo());
 
-        Assert.Null(doc.GetRegion(new RegionCoord(1, 0))!.Plane(1).Heights);
+        Assert.Null(east.Plane(1).Heights);
+        Assert.True(east.EditedAt > beforeUndo);
+        Assert.Equal(east.EditedAt, east.ChangedAt);
         Assert.Null(doc.GetRegion(new RegionCoord(0, 0))!.Plane(1).Heights);
         Assert.Equal(before, TileWorldHash.OfWorld(doc));
     }

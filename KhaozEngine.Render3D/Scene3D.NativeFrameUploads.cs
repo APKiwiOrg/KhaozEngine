@@ -8,26 +8,29 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
-    internal IGpuBuffer? ManagedPointFaceUploadBuffer => _pointShadows?.FaceUniformBuffer;
+    internal IGpuBuffer? ManagedPointFaceUploadBuffer => ManagedOnly()._pointShadows?.FaceUniformBuffer;
 
-    internal IGpuTexture? ManagedGradeAtlas => _post.GradeAtlas;
+    internal IGpuTexture? ManagedGradeAtlas => ManagedOnly()._post.GradeAtlas;
 
-    internal ReadOnlySpan<IGpuBuffer> ManagedOutlineCompositeUploadBuffers => _targetOutlines.CompositeUploadBuffers;
+    internal ReadOnlySpan<IGpuBuffer> ManagedOutlineCompositeUploadBuffers => ManagedOnly()._targetOutlines.CompositeUploadBuffers;
 
-    internal IGpuTexture? OutlineVisibleDepthForTests => _targetOutlines.VisibleDepthForTests;
+    internal IGpuTexture? OutlineVisibleDepthForTests => ManagedOnly()._targetOutlines.VisibleDepthForTests;
 
-    internal IGpuBuffer ManagedCascadeDepthUploadBuffer => _model.ShadowMap.CascadeUniformBuffer;
+    internal IGpuBuffer ManagedCascadeDepthUploadBuffer => ManagedOnly()._model.ShadowMap.CascadeUniformBuffer;
 
     internal (IGpuBuffer? Vertices, IGpuBuffer? Indices) ManagedClipmapUploadBuffers =>
-        (_water.ClipmapVertexBuffer, _water.ClipmapIndexBuffer);
+        (ManagedOnly()._water.ClipmapVertexBuffer, _water.ClipmapIndexBuffer);
 
-    internal IGpuTexture ManagedBathymetry => _water.BathymetryTexture;
+    internal IGpuTexture ManagedBathymetry => ManagedOnly()._water.BathymetryTexture;
 
-    internal IGpuTexture ManagedOceanMap => _water.OceanMap;
+    internal IGpuTexture ManagedOceanMap => ManagedOnly()._water.OceanMap;
 
-    internal IGpuTexture ManagedWaterOptics(WaterOpticsHandle field) => _water.Optics.Resolve(field).Texture;
+    internal IGpuTexture ManagedWaterOptics(WaterOpticsHandle field) => ManagedOnly()._water.Optics.Resolve(field).Texture;
 
-    internal ReadOnlySpan<byte> ManagedEffectVertices(khaoz_render_image_kind kind, bool additive) => kind switch
+    internal ReadOnlySpan<byte> ManagedEffectVertices(khaoz_render_image_kind kind, bool additive) =>
+        ManagedOnly().ReadManagedEffectVertices(kind, additive);
+
+    ReadOnlySpan<byte> ReadManagedEffectVertices(khaoz_render_image_kind kind, bool additive) => kind switch
     {
         KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS => MemoryMarshal.AsBytes(
             CollectionsMarshal.AsSpan(additive ? _billboardAdditive : _billboardAlpha)),
@@ -38,7 +41,10 @@ public sealed partial class Scene3D
         _ => default,
     };
 
-    internal IGpuBuffer? ManagedFrameUploadBuffer(khaoz_render_image_kind kind) => kind switch
+    internal IGpuBuffer? ManagedFrameUploadBuffer(khaoz_render_image_kind kind) =>
+        ManagedOnly().FindManagedFrameUploadBuffer(kind);
+
+    IGpuBuffer? FindManagedFrameUploadBuffer(khaoz_render_image_kind kind) => kind switch
     {
         KHAOZ_RENDER_IMAGE_MODEL_FRAME => _model.SharedFrameUniforms,
         KHAOZ_RENDER_IMAGE_RIGID_INSTANCES => _model.RigidInstanceBuffer,

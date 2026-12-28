@@ -20,6 +20,36 @@ namespace KhaozEngine.Tests.MapDoc;
 
 public sealed class NativeMapTerrainFeatherBoundaryTests
 {
+    [Fact]
+    [Trait("Issue", "2318")]
+    public void HoledOutlineAcrossPatchBorder_MatchesFullWalk()
+    {
+        using var fixture = Fixture(12, 11, true);
+        var left = fixture.Document.Surfaces.Patches[new("ground", 0, 0)];
+        left.CellMinX = 61;
+        left.Width = left.Depth = 3;
+        left.Heights = Enumerable.Repeat(125, 16).ToArray();
+        left.Cells = Enumerable.Repeat(left.Cells[0], 9).ToArray();
+        left.Presence = [0b111_101_111];
+        Refresh(fixture);
+
+        var indexed = new MapTerrainFeatherIndex.Work();
+        using var observed = indexed.ObserveForTests();
+        using var batch = Prepare(fixture, tiled: false);
+        var full = new MapTerrainFeatherIndex.Work { FullOutlineForTests = true };
+        using var observedFull = full.ObserveForTests();
+        using var exact = Prepare(fixture, tiled: false);
+        Assert.Equal(full.Samples, indexed.Samples);
+        Assert.True(indexed.Distances < full.Distances);
+
+        var expected = Record(exact).Resources;
+        var actual = Record(batch).Resources;
+        Assert.Equal(2, actual.Count);
+        Assert.Equal(expected.Select(r => r.Reference), actual.Select(r => r.Reference));
+        foreach (var (before, after) in expected.Zip(actual))
+            NativeMapTerrainFeatherIndexTests.AssertMeshBits((MapTerrainResource)before.Payload, (MapTerrainResource)after.Payload);
+    }
+
     [Theory]
     [InlineData(false, 11, 0, false)]
     [InlineData(true, 11, 0, false)]

@@ -180,7 +180,8 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
                 compareUploads: (managed, native, trace) =>
                 {
                     Compare(managed, native, trace);
-                    Assert.Null(native.MotionHistoryForTests);
+                    Assert.True(managed.HasManagedRenderResourcesForTests);
+                    Assert.False(native.HasManagedRenderResourcesForTests);
                     if (native.LastTemporalDiagnostics.FrameIndex != 3) return;
                     Assert.True(native.LastTemporalDiagnostics.HistoryValid);
                     Span<byte> table = stackalloc byte[64];

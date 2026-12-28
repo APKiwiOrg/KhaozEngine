@@ -60,11 +60,11 @@ def product():
               steps=("Test: managed native render packet on Metal", "Test: native Metal renderer programs"))
     yield Row("product", "startup-refusals", "Test: native-gpu-linux-x64", "linux-x64", "candidate", "native fixtures",
               ("vulkan-textured-results",), ("Test: managed GPU candidate",))
-    yield Row("product", "vulkan", "Test: native-gpu-linux-x64", "linux-x64", "paired", "sync",
+    yield Row("product", "vulkan", "Test: native-gpu-linux-x64", "linux-x64", "candidate", "sync",
               ("vulkan-textured-results",), ("Test: native GPU CTest", "Test: managed GPU candidate",
               "Test: native GPU scene preflight",
               "Test: managed native render packet", "Test: native Vulkan renderer programs",
-              "Test: textured Vulkan golden on the control and candidate"))
+              "Test: textured Vulkan golden"))
     for part in (1, 2, 3):
         yield Row("product", f"vulkan-faults/{part}", f"Test: native-gpu-faults-linux-x64 ({part})",
                   "linux-x64", "candidate", "sync", (f"vulkan-render-faults-{part}",),

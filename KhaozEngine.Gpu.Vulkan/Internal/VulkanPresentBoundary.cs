@@ -548,7 +548,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
                 case VulkanPresentOutcome.SurfaceLost:
                     _surfaceLost = true;
-                    _log.Error(SurfaceLostMessage(call));
+                    _log.Error(VulkanSurfaceLoss.Message(call));
                     return;
 
                 case VulkanPresentOutcome.DeviceLost:
@@ -565,12 +565,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     return;
             }
         }
-
-        internal static string SurfaceLostMessage(string call)
-            => $"{call} reported the surface lost on the native Vulkan backend. Recreating the "
-                + "swapchain against a lost surface fails the same way, so the boundary stops presenting "
-                + "rather than spinning on a recreate that cannot succeed. Frames still record, submit and "
-                + "complete into the orphan target, and the window will not update again.";
 
         void SayNothingRenderedOnce()
         {

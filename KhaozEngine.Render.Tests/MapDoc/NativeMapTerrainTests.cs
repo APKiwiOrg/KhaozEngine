@@ -358,16 +358,29 @@ public sealed class NativeMapTerrainTests
     }
 
     [Fact]
+    [Trait("Issue", "2318")]
     public void CombinedPaintAndFeather_PreserveOneGroundSurfaceAndItsCeiling()
     {
         var (closure, ids) = NativeRenderAssetFixtures.TexturelessMaterials(3);
         using var fixture = Fixture("terrain-combined", closure);
         using var input = Input(closure, ids);
-        using var batch = NativeMapTerrain.Prepare(Acquire(fixture), input, Materials);
+        var scene = Acquire(fixture);
+        var indexed = new MapTerrainFeatherIndex.Work();
+        using var observedIndexed = indexed.ObserveForTests();
+        using var batch = NativeMapTerrain.Prepare(scene, input, Materials);
+        var full = new MapTerrainFeatherIndex.Work { FullOutlineForTests = true };
+        using var observed = full.ObserveForTests();
+        using var exact = NativeMapTerrain.Prepare(scene, input, Materials);
+        Assert.Equal(full.Samples, indexed.Samples);
+        Assert.True(indexed.Distances < full.Distances);
         Assert.Equal(2, batch.CanonicalFaces.Count(f => f.Face.Role == MapFaceRole.SupportFloor));
         Assert.Equal(2, batch.CanonicalFaces.Count(f => f.Face.Role == MapFaceRole.Ceiling));
         Assert.Equal(.25, batch.Partitions.Where(p => p.PaintId == "paint-a").Sum(p => Area(p.Polygon)), 10);
         var set = Record(batch);
+        var expected = Record(exact);
+        Assert.Equal(expected.Resources.Select(r => r.Reference), set.Resources.Select(r => r.Reference));
+        foreach (var (before, after) in expected.Resources.Zip(set.Resources))
+            NativeMapTerrainFeatherIndexTests.AssertMeshBits((MapTerrainResource)before.Payload, (MapTerrainResource)after.Payload);
         AssertGeometry(batch, set);
         var ground = Assert.IsType<MapTerrainResource>(set.Resources.Single(r => r.Reference.Key.OwnerId == "ground").Payload);
         Assert.Equal(new ushort[] { 10, 11, 12 }, ground.Materials.Layers.Select(l => l.MaterialId));

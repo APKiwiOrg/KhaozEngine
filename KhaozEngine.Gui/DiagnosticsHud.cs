@@ -76,7 +76,7 @@ namespace KhaozEngine.Gui
         /// its <c>Scene3D.PassTimingsMs</c> (e.g. <c>Sample("model", scene.PassTimingsMs.ModelMs)</c>).</summary>
         public PassTimings? PassTimings => _passTimings;
 
-        /// <summary>The FPS / frame-ms / managed-heap meter, sampled by <see cref="Update"/> from the raw frame delta.</summary>
+        /// <summary>The FPS / frame-ms / managed-heap meter, sampled by <see cref="Update"/> from the delta it is given.</summary>
         public FrameStats FrameStats => _frameStats;
 
         /// <summary>
@@ -140,11 +140,7 @@ namespace KhaozEngine.Gui
         /// whose extra rows belong to a screen it has just left.</summary>
         public void ClearSections() => _gameSections?.Clear();
 
-        /// <summary>
-        /// Sample the FPS meter from <paramref name="rawDt"/> (the unscaled frame delta), then process the toggle
-        /// key and advance the fade. Call once per frame BEFORE the world render, so a 3D host can gate this frame's
-        /// pass timing on the returned visibility. Returns <see cref="Visible"/>.
-        /// </summary>
+        /// <summary>Meters <paramref name="rawDt"/> (unscaled, at most 0.1 from the frame loop), handles the toggle and returns <see cref="Visible"/>. Call before the world render.</summary>
         public bool Update(InputState input, float rawDt)
         {
             _frameStats.Sample(rawDt);

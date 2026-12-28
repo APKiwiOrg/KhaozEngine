@@ -20,19 +20,23 @@ public sealed partial class CandidateTests
 
     [NativeFact]
     [Trait("VulkanFixture", "Required")]
-    public void ASubmitLossIsQuietAndEveryLaterReadReportsItLikeTheControl()
+    public void ASubmitLossIsQuietAndEveryLaterReadReportsIt()
     {
         using var fixture = new CandidateFixture();
-        var profile = new VulkanDiagnosticDeviceProfile(new(true, true, false, null, "fixture"));
-        var settings = VulkanHeadlessDiagnosticSettings.Resolve(new(true, false), _ => null);
-        using var control = VulkanGpuDevice.CreateHeadless(settings, profile).Device;
-        using var candidate = OpenWithExecutableFixture(fixture, CandidateFixture.Command.OmitPipelineExecutableFeature);
+        using var device = OpenWithExecutableFixture(fixture, CandidateFixture.Command.OmitPipelineExecutableFeature);
+        var actual = LoseAtSubmit(device, () => fixture.Invoke(CandidateFixture.Command.LoseNextSubmit));
 
-        var expected = LoseAtSubmit(control, () => Assert.True(profile.Loss.Check(Result.ErrorDeviceLost, LossCall)));
-        var actual = LoseAtSubmit(candidate, () => fixture.Invoke(CandidateFixture.Command.LoseNextSubmit));
-
-        Assert.Equal(expected, actual);
-        Assert.All(actual, row => Assert.Equal((LossCall, (int)Result.ErrorDeviceLost), (row.Site, row.Result)));
+        // Every read names the call that lost the device. A compiler report carries no reason text of its own.
+        const string reason = "VK_ERROR_DEVICE_LOST at " + LossCall;
+        LossRow[] reported =
+        [
+            new("Map buffer", LossCall, -4, reason),
+            new("Map texture", LossCall, -4, reason),
+            new(nameof(IGpuFencedReadback.MapForRead), LossCall, -4, reason),
+            new(nameof(IGpuDevice.TryReadBuffer), LossCall, -4, reason),
+            new(nameof(IGpuPipelineDiagnostics.ReadCompilerReport), LossCall, -4, null),
+        ];
+        Assert.Equal(reported, actual);
     }
 
     // Holds one backend only, so a driver that crashes when the process lets go of it names the backend.

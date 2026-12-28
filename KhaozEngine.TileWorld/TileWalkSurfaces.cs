@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Primitives;
 
@@ -76,7 +75,7 @@ public static class TileWalkSurfaces
             for (int rx = lo.Rx; rx <= hi.Rx; rx++)
             {
                 if (doc.GetRegion(new RegionCoord(rx, rz)) is not { } region) continue;
-                List<TileObject> objects = region.Objects;
+                TileList<TileObject> objects = region.Objects;
                 for (int i = 0; i < objects.Count; i++)
                 {
                     TileObject o = objects[i];
@@ -135,7 +134,7 @@ public static class TileWalkSurfaces
         foreach (TileRegion region in doc.LoadedRegions)
         {
             if (!ShadowTouchesRegion(region.Coord, tileSize, reachMetres, origin, ray, maxDistance)) continue;
-            List<TileObject> objects = region.Objects;
+            TileList<TileObject> objects = region.Objects;
             for (int i = 0; i < objects.Count; i++)
             {
                 TileObject o = objects[i];
@@ -198,7 +197,7 @@ public static class TileWalkSurfaces
     }
 
     static bool TryHighestCovering(TileWorldDocument doc, TileObjectArchetype archetype, TileObject o,
-                                   List<TileWalkSurface> surfaces, float worldX, float worldZ, out float top)
+                                   TileList<TileWalkSurface> surfaces, float worldX, float worldZ, out float top)
     {
         float tileSize = doc.TileSize;
         TileObjectPlacement.AnchorPlanar(tileSize, archetype, o, out float anchorX, out float anchorZ);

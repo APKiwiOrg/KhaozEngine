@@ -30,7 +30,7 @@ internal sealed unsafe partial class NativeRendererHandle
     {
         RequireAssetOwner();
         khaoz_render_refusal refusal;
-        CheckAssetCall(KhaozNative.khaoz_assets_interior_field_unpublish(Token, field, &refusal), refusal);
+        CheckReleaseCall(KhaozNative.khaoz_assets_interior_field_unpublish(Token, field, &refusal), refusal);
     }
 
     internal void ReadInteriorField(ulong field, Span<byte> texels)

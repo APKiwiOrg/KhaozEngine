@@ -8,6 +8,7 @@
 #include "worlddata/terrain/queries.hpp"
 #include "worlddata/terrain/scatter.hpp"
 #include "worlddata/terrain/sculpt.hpp"
+#include "worlddata/tiles/admission.hpp"
 
 #include <cmath>
 
@@ -36,6 +37,8 @@ template <class Edit> khaoz_status edit_document(khaoz_worldstore_token token, E
         std::shared_ptr<document> owner;
         if (const auto status = acquire_document(token, owner); status != KHAOZ_OK)
             return status;
+        if (owner->hidden_version_waits() || tiles::is_handed_over(*owner->lease_current()))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
         try {
             edit(*owner);
             owner->publish();

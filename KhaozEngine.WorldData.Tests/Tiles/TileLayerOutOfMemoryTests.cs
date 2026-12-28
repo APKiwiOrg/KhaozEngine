@@ -28,11 +28,7 @@ public sealed class TileLayerOutOfMemoryTests
             case "settings": document.SetSettings(X, Z, 0, (TileSettings)value); break;
             case "corner": document.SetCornerHeightCm(X, Z, 0, (short)value); break;
             case "corner above": document.SetCornerHeightCm(X, Z, 1, (short)value); break;
-            // The filled values follow the height of a plane, so another height gives other values.
-            case "derived heights":
-                document.PlaneHeight = value;
-                document.FillDerivedHeights(document.GetRegion(default)!, 1);
-                break;
+            case "derived heights": document.FillDerivedHeights(document.GetRegion(default)!, 1); break;
             default: throw new ArgumentOutOfRangeException(nameof(setter));
         }
     }
@@ -40,9 +36,9 @@ public sealed class TileLayerOutOfMemoryTests
     // A failure that the action did not use up must not reach the next test on this thread.
     private static void WithoutMemory(Action action)
     {
-        TileLayerBuffer.FailNextCreationForTests();
+        TileNativeBlock.FailNextCreationForTests();
         try { Assert.Throws<OutOfMemoryException>(action); }
-        finally { TileLayerBuffer.FailNextCreationForTests(false); }
+        finally { TileNativeBlock.FailNextCreationForTests(false); }
     }
 
     /// <summary>A second document over the same layers, as a build takes it.</summary>
@@ -50,8 +46,8 @@ public sealed class TileLayerOutOfMemoryTests
     {
         var snapshot = new TileWorldDocument { PlaneCount = document.PlaneCount, PlaneHeight = document.PlaneHeight };
         foreach (var (from, to) in document.GetRegion(default)!.Planes.Zip(snapshot.GetOrCreateRegion(default).Planes))
-            (to.Heights, to.Underlay, to.Overlay, to.OverlayShape, to.OverlayRotation, to.Settings) = (from.Heights?.Share(), from.Underlay?.Share(),
-                from.Overlay?.Share(), from.OverlayShape?.Share(), from.OverlayRotation?.Share(), from.Settings?.Share());
+            (to.Heights, to.Underlay, to.Overlay, to.OverlayShape, to.OverlayRotation, to.Settings) = (from.Heights?.Copy(), from.Underlay?.Copy(),
+                from.Overlay?.Copy(), from.OverlayShape?.Copy(), from.OverlayRotation?.Copy(), from.Settings?.Copy());
         return snapshot;
     }
 
@@ -82,16 +78,21 @@ public sealed class TileLayerOutOfMemoryTests
         {
             bool empty = region.Planes.All(plane => plane.IsEmpty);
             region.Dirty = false;
+            // The filled values follow the height of a plane, so another height gives other values.
             if (setter == "derived heights") document.PlaneHeight = value;
             object[] old = Values(document);
+            var clock = (document.Now, region.ChangedAt, region.EditedAt);
             WithoutMemory(() => Set(document, setter, value));
             Assert.False(region.Dirty);
+            Assert.Equal(clock, (document.Now, region.ChangedAt, region.EditedAt));
             Assert.Equal(empty, region.Planes.All(plane => plane.IsEmpty));
             Assert.Equal(old, Values(document));
 
             Set(document, setter, value);
             Assert.True(region.Dirty);
             Assert.False(region.Planes.All(plane => plane.IsEmpty));
+            Assert.Equal(clock.Now + 1, document.Now);
+            Assert.Equal((document.Now, document.Now), (region.ChangedAt, region.EditedAt));
         }
     }
 

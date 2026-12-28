@@ -26,12 +26,11 @@ std::string hash_of_file(const std::string& text) { return digest_hex(sha256(std
 
 region_hashes complete_hashes(const version& snapshot, const std::vector<manifest_region>& given,
                               refusal_detail& error) {
-    const auto& state = require_covered(snapshot, KHAOZ_TILES_RESIDENTS, error);
+    require_covered(snapshot, KHAOZ_TILES_RESIDENTS, error);
     region_hashes hashes;
     for (const auto& row : given) {
-        const auto known = state.regions.find(tile_key(region_kind, {row.rx, row.rz}));
-        const bool listed = known != state.regions.end() && (known->second.membership == KHAOZ_TILES_RESIDENT ||
-                                                             known->second.membership == KHAOZ_TILES_UNLOADED);
+        const auto known = state_of(snapshot, {row.rx, row.rz});
+        const bool listed = known == KHAOZ_TILES_RESIDENT || known == KHAOZ_TILES_UNLOADED;
         if (!listed || !hashes.emplace(std::pair(row.rz, row.rx), row.hash).second)
             throw invalid_manifest_row{};
     }
@@ -47,9 +46,9 @@ region_hashes complete_hashes(const version& snapshot, const std::vector<manifes
         else
             hashes.emplace(place, hash_of_file(write_region_file(snapshot, region, error)));
     }
-    for (const auto& [key, row] : state.regions)
-        if (row.membership != KHAOZ_TILES_ABSENT && !hashes.contains({key.z, key.x})) {
-            name_region(error, {key.x, key.z});
+    for (const auto entry : regions_of(snapshot))
+        if (entry.membership != KHAOZ_TILES_ABSENT && !hashes.contains({entry.key.z, entry.key.x})) {
+            name_region(error, entry.coord());
             refuse_write(error, KHAOZ_TILES_WRITE_REGION_HASH_MISSING);
         }
     return hashes;
@@ -154,7 +153,7 @@ struct manifest_parts {
 };
 
 manifest_parts parts_of(const version& snapshot, refusal_detail& error) {
-    static_cast<void>(require_covered(snapshot, KHAOZ_TILES_MANIFEST, error));
+    require_covered(snapshot, KHAOZ_TILES_MANIFEST, error);
     const auto* header = tile_part<manifest>(snapshot, manifest_kind);
     const auto* geometry = tile_part<manifest>(snapshot, geometry_kind);
     if (!header || !geometry)
@@ -237,11 +236,11 @@ std::string write_manifest_file(const version& snapshot, const save_rows& rows, 
         }
         out.name("markers");
         out.begin_array();
-        for (const auto* marker : markers) {
+        for (const auto& marker : markers) {
             out.begin_object();
-            write_member(out, "name", marker->name);
-            write_place(out, *marker);
-            write_member(out, "tags", marker->tags);
+            write_member(out, "name", marker.name);
+            write_place(out, marker);
+            write_member(out, "tags", marker.tags);
             out.end_object();
         }
         out.end_array();

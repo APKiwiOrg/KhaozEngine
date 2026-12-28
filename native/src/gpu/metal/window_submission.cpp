@@ -95,6 +95,7 @@ void device::submit_prefix(recording& work) {
     auto prefix_work = open_recording(work.command_id);
     flush_setup_under_turn();
     work.finish();
+    work.front.split(prefix_work->front, work.uses);
     work.swap_buffer(*prefix_work);
     prefix_work->uses = std::move(work.uses);
     prefix_work->segment = work.segment;
@@ -107,6 +108,7 @@ void device::submit_prefix(recording& work) {
         if (prefix.work) {
             work.swap_buffer(*prefix.work);
             work.uses = std::move(prefix.work->uses);
+            work.front.rejoin(prefix.work->front);
         }
         throw;
     }
@@ -213,13 +215,13 @@ void window_frames::observe_retirement(MTL::Drawable& drawable, MTL::CommandBuff
                                        std::shared_ptr<present_receipt> receipt) {
     receipt->drawable_id = drawable.drawableID();
     const auto observer = policy_.observe_retirement;
-    const auto retired = std::shared_ptr<std::atomic_bool>(receipt, &receipt->drawable_retired);
+    const auto held = retirement_.hold_drawable();
     if (observer != nullptr)
-        observer(attachment_.layer(), buffer, retired);
+        observer(attachment_.layer(), buffer, held);
     else
-        observe_cocoa_drawable_release(drawable, retired);
+        observe_cocoa_drawable_release(drawable, held);
     // Metal copies a block's C++ captures, while a reference parameter would outlive its referent.
-    const auto report_presentation = [receipt = std::move(receipt),
+    const auto report_presentation = [receipt = std::move(receipt), held,
                                       observe_terminal = observer == nullptr](MTL::Drawable* reported) {
         const auto callback_pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
         const auto id = reported->drawableID();
@@ -227,7 +229,7 @@ void window_frames::observe_retirement(MTL::Drawable& drawable, MTL::CommandBuff
         receipt->presented_time.store(reported->presentedTime(), std::memory_order_relaxed);
         receipt->presented_callback.store(true, std::memory_order_release);
         if (observe_terminal && id == receipt->drawable_id)
-            receipt->drawable_retired.store(true);
+            held->report();
     };
     drawable.addPresentedHandler(^(MTL::Drawable* reported) {
       report_presentation(reported);

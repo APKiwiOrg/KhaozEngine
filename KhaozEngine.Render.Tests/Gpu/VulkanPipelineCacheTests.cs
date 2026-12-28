@@ -220,9 +220,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             string directory = VulkanPipelineCacheFile.DefaultDirectory();
 
-            // Empty is the honest answer on a platform that reports no local application data at all, and is the
-            // signal to run without a cache rather than to invent a path in the current directory.
-            if (directory.Length == 0) return;
+            if (directory.Length == 0) return;   // an account without a usable home, see GpuCacheHomeTests
 
             Assert.EndsWith(VulkanPipelineCacheFile.EngineVersion, directory, StringComparison.Ordinal);
             Assert.Contains("vulkan-pipeline-cache", directory, StringComparison.Ordinal);

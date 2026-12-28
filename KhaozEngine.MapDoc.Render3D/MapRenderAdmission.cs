@@ -21,7 +21,11 @@ public sealed class MapRenderAdmission
     internal MapRenderAdmission(MapRenderBudgets budgets, MapRenderLifetime lifetime)
     { ArgumentNullException.ThrowIfNull(budgets); budgets.Validate(); _budgets = budgets; Lifetime = lifetime; }
     public MapUploadReservation? TryReserve(SceneUploadDemand demand) => TryReserve(demand, out _);
-    public MapUploadReservation? TryReserve(SceneUploadDemand demand, out MapSceneCapacity? capacity)
+    public MapUploadReservation? TryReserve(SceneUploadDemand demand, out MapSceneCapacity? capacity) =>
+        TryReserve(demand, out capacity, null);
+
+    internal MapUploadReservation? TryReserve(SceneUploadDemand demand, out MapSceneCapacity? capacity,
+        MapRenderBuildProgress? progress)
     {
         using var demandScope = DemandDiagnostics.Enter(this, "MapRenderAdmission.TryReserve");
         ArgumentNullException.ThrowIfNull(demand);
@@ -44,19 +48,23 @@ public sealed class MapRenderAdmission
             if (capacity is not null) return null;
             long gpu = demand.OwnedGpuBytes + demand.PeakStagingGpuBytes;
             _inFlightCpu += demand.PeakCpuBytes; _inFlightStaging += demand.PeakStagingGpuBytes;
+            progress?.Upload(_inFlightCpu);
             Lifetime.Gpu(gpu); Lifetime.Cpu(demand.PeakCpuBytes);
             return new(this, demand, gpu);
         }
     }
     internal CpuLease? TryReserveCpu(long bytes) => TryReserveCpu(bytes, out _);
-    internal CpuLease? TryReserveCpu(long bytes, out MapSceneCapacity? capacity)
+    internal CpuLease? TryReserveCpu(long bytes, out MapSceneCapacity? capacity, bool reportRefusal = true)
     {
         lock (_gate)
         {
             if (bytes < 0) throw new ArgumentOutOfRangeException(nameof(bytes));
             capacity = null;
-            if (DemandDiagnostics.Check(this, "MapRenderAdmission.MaxResidentCpuBytes.2", "MaxResidentCpuBytes", CpuBytes, bytes, _budgets.MaxResidentCpuBytes, bytes > _budgets.MaxResidentCpuBytes - CpuBytes, CapacityDemandLifetime.Transient, allowanceSource: _budgets))
-            { capacity = new(nameof(MapRenderBudgets.MaxResidentCpuBytes), (decimal)CpuBytes + bytes, _budgets.MaxResidentCpuBytes); return null; }
+            long current = CpuBytes;
+            bool refused = bytes > _budgets.MaxResidentCpuBytes - current;
+            if (refused && !reportRefusal) return null;
+            if (DemandDiagnostics.Check(this, "MapRenderAdmission.MaxResidentCpuBytes.2", "MaxResidentCpuBytes", current, bytes, _budgets.MaxResidentCpuBytes, refused, CapacityDemandLifetime.Transient, allowanceSource: _budgets))
+            { capacity = new(nameof(MapRenderBudgets.MaxResidentCpuBytes), (decimal)current + bytes, _budgets.MaxResidentCpuBytes); return null; }
             Lifetime.Cpu(bytes); return new(this, bytes);
         }
     }
@@ -65,6 +73,7 @@ public sealed class MapRenderAdmission
         var lease = TryReserveCpu(bytes, out var capacity);
         return lease ?? throw new MapSceneCapacityException(capacity!.LimitName, capacity.Requested, capacity.Allowance);
     }
+    internal CpuLease CreateBuildLease() => new(this, 0);
     internal void RetirementStarted() { lock (_gate) _retiringUploads++; }
     internal void ReleaseUpload(long cpu, long gpu, bool claimed, long inFlightCpu = 0, long inFlightStaging = 0, bool retiring = false)
     {
@@ -99,6 +108,15 @@ public sealed class MapRenderAdmission
                 return new(_shared);
             }
         }
+        internal CpuLease? TryRetainLive()
+        {
+            lock (_shared.Gate)
+            {
+                if (_shared.Owners == 0) return null;
+                checked { _shared.Owners++; }
+                return new(_shared);
+            }
+        }
         internal CpuLease Split(long value)
         {
             lock (_shared.Gate)
@@ -115,6 +133,34 @@ public sealed class MapRenderAdmission
                 RequireExclusive();
                 if (value < 0 || value > _shared.Bytes) throw new ArgumentOutOfRangeException(nameof(value));
                 _shared.Owner.Lifetime.Cpu(value - _shared.Bytes); _shared.Bytes = value;
+            }
+        }
+        internal bool TryGrow(long required, long preferred, bool reportRefusal, out MapSceneCapacity? capacity)
+        {
+            var owner = _shared.Owner;
+            lock (owner._gate)
+            lock (_shared.Gate)
+            {
+                RequireExclusive();
+                capacity = null;
+                if (required <= _shared.Bytes) return true;
+                long current = owner.CpuBytes;
+                long allowance = owner._budgets.MaxResidentCpuBytes;
+                long needed = required - _shared.Bytes;
+                long available = allowance - current;
+                bool refused = needed > available;
+                long growth = preferred - _shared.Bytes <= available ? preferred - _shared.Bytes : needed;
+                if (!refused || reportRefusal)
+                    DemandDiagnostics.Check(owner, "MapRenderAdmission.BuildCpu", nameof(MapRenderBudgets.MaxResidentCpuBytes),
+                        current, refused ? needed : growth, allowance, refused, CapacityDemandLifetime.Transient, allowanceSource: owner._budgets);
+                if (refused)
+                {
+                    if (reportRefusal) capacity = new(nameof(MapRenderBudgets.MaxResidentCpuBytes), (decimal)current + needed, allowance);
+                    return false;
+                }
+                owner.Lifetime.Cpu(growth);
+                _shared.Bytes += growth;
+                return true;
             }
         }
         void RequireExclusive()

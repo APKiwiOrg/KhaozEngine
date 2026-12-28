@@ -139,8 +139,8 @@ placement_pose place(const fp::FpScope& scope, const version& snapshot, const pl
 attached_object find_attached(const product_view& view, region_coord region, std::uint32_t slot,
                               product_outcome& outcome) {
     const auto* body = view.resident(region);
-    const auto* object = body ? object_at(*body, slot, outcome) : nullptr;
-    return {object, object ? find_archetype(*view.catalog, object->archetype_id) : nullptr};
+    const auto held = body ? object_at(*body, slot, outcome) : nullptr;
+    return {held, held ? find_archetype(*view.catalog, borrowed(held).archetype_id) : nullptr};
 }
 
 object_placement resolved_placement(const fp::FpScope& scope, const product_view& view, const placement& placed,
@@ -160,7 +160,7 @@ object_placement place_object(const fp::FpScope& scope, const version& snapshot,
     const auto* archetype = find_archetype(*view.catalog, manifest_text(std::u16string(archetype_key)));
     if (!archetype)
         return {};
-    region_object object;
+    object_ref object;
     object.x = anchor_tile.x;
     object.z = anchor_tile.z;
     object.plane = anchor_tile.plane;

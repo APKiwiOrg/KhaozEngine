@@ -108,7 +108,7 @@ TEST_SUITE("tiles_write") {
             body.markers.emplace_back(marker);
 
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
 
         const std::string expected =
             R"({"rx":0,"rz":0,"planes":[{"underlay":"\u002B\u002B\u002B\u002BAA=="},)"
@@ -320,8 +320,8 @@ TEST_SUITE("tiles_write") {
 
         refusal_detail error;
         std::vector<std::int32_t> places;
-        for (const auto* marker : index_markers(*world.snapshot, carried, error))
-            places.push_back(marker->x);
+        for (const auto& marker : index_markers(*world.snapshot, carried, error))
+            places.push_back(marker.x);
         CHECK(places == std::vector<std::int32_t>{1, 322, 66, 4, 3});
     }
 
@@ -462,11 +462,11 @@ TEST_SUITE("tiles_write") {
     }
 
     TEST_CASE("ASaveRefusesARegionThatNoFileCanHold") {
-        const auto refused = [](region_coord key, const std::function<void(region_block&)>& damage) {
+        const auto refused = [](region_coord key, const std::function<void(test::region_draft&)>& damage) {
             auto input = test::empty_world(2);
             damage(input.residents.emplace_back(test::empty_region(key, 2)));
             test::product_document document;
-            const auto world = document.publish(input);
+            const auto world = document.publish_drafted(input);
             const auto direct = region_refusal(world, key);
             CHECK(direct.rx == key.rx);
             CHECK(direct.rz == key.rz);
@@ -478,43 +478,39 @@ TEST_SUITE("tiles_write") {
             return direct;
         };
 
-        const auto planes = refused({3, 4}, [](region_block& body) { body.planes.resize(3); });
+        const auto planes = refused({3, 4}, [](test::region_draft& body) { body.planes.resize(3); });
         CHECK(planes.reason == KHAOZ_TILES_REASON_REGION_PLANE_COUNT_MISMATCH);
         CHECK(planes.actual_plane_count == 3);
         CHECK(planes.expected_plane_count == 2);
 
-        const auto object =
-            refused(origin, [](region_block& body) { body.objects = {object_at(1, {0, 0, 0}), std::nullopt}; });
-        CHECK(object.write_reason == KHAOZ_TILES_WRITE_SLOT_EMPTY);
-        CHECK(object.field == "objects[1]");
-        const auto marker = refused(origin, [](region_block& body) { body.markers.emplace_back(); });
-        CHECK(marker.write_reason == KHAOZ_TILES_WRITE_SLOT_EMPTY);
-        CHECK(marker.field == "markers[0]");
-
         // Its far edge would be 2^31. Only an item asks for it.
         constexpr region_coord last{33554431, 0};
-        const auto past =
-            refused(last, [](region_block& body) { body.objects.emplace_back(object_at(1, {2147483584, 0, 0})); });
+        const auto past = refused(
+            last, [](test::region_draft& body) { body.objects.emplace_back(object_at(1, {2147483584, 0, 0})); });
         CHECK(past.write_reason == KHAOZ_TILES_WRITE_REGION_PAST_LAST_TILE);
         auto input = test::empty_world();
         input.residents.push_back(test::empty_region(last));
         test::product_document document;
-        CHECK_FALSE(region_file(document.publish(input), last).empty());
+        CHECK_FALSE(region_file(document.publish_drafted(input), last).empty());
     }
 
     TEST_CASE("AManifestChecksAResidentEvenWhenItsHashIsSupplied") {
         struct fault {
             std::string_view name;
-            std::function<void(region_block&)> damage;
+            std::function<void(test::region_draft&)> damage;
         };
         const std::array faults{
-            fault{"plane count", [](region_block& body) { body.planes.resize(3); }},
-            fault{"object bounds", [](region_block& body) { body.objects.emplace_back(object_at(1, {99, 0, 0})); }},
+            fault{"plane count", [](test::region_draft& body) { body.planes.resize(3); }},
+            fault{"object bounds",
+                  [](test::region_draft& body) { body.objects.emplace_back(object_at(1, {99, 0, 0})); }},
             fault{"marker bounds",
-                  [](region_block& body) { body.markers.emplace_back(marker_at(std::string("spawn"), {99, 0, 0})); }},
+                  [](test::region_draft& body) {
+                      body.markers.emplace_back(marker_at(std::string("spawn"), {99, 0, 0}));
+                  }},
             fault{"marker plane",
-                  [](region_block& body) { body.markers.emplace_back(marker_at(std::string("spawn"), {0, 0, 7})); }},
-            fault{"null object", [](region_block& body) { body.objects.emplace_back(); }},
+                  [](test::region_draft& body) {
+                      body.markers.emplace_back(marker_at(std::string("spawn"), {0, 0, 7}));
+                  }},
         };
         const save_rows rows{{{0, 0, std::string("from an earlier save")}}, {}};
         for (const auto& [name, damage] : faults) {
@@ -522,7 +518,7 @@ TEST_SUITE("tiles_write") {
             auto input = test::empty_world(2);
             damage(input.residents.emplace_back(test::empty_region(origin, 2)));
             test::product_document document;
-            const auto world = document.publish(input);
+            const auto world = document.publish_drafted(input);
             const auto direct = region_refusal(world, origin);
             const auto indirect =
                 try_write([&](refusal_detail& error) { return write_manifest_file(*world.snapshot, rows, error); });
@@ -666,7 +662,7 @@ TEST_SUITE("tiles_write") {
         CHECK(text.find("\"id\": \"grass\"") != std::string::npos);
     }
 
-    TEST_CASE("AFileNeedsTheWholeOfWhatItHolds") {
+    TEST_CASE("ARegionFileRequiresAResidentBody") {
         auto input = test::empty_world();
         input.header.regions = {manifest_region{5, 0, std::string{}}};
         input.residents.push_back(test::empty_region(origin));
@@ -677,23 +673,6 @@ TEST_SUITE("tiles_write") {
             CHECK(refused.admission_reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
         }
 
-        input.header_covered = false;
-        test::product_document headless;
-        const auto body_only = headless.publish(input);
-        for (const auto& refused : {region_refusal(body_only, origin), manifest_refusal(body_only)})
-            CHECK(refused.admission_reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
-
-        input.header_covered = true;
-        input.all_residents = false;
-        test::product_document partial;
-        const auto some = partial.publish(input);
-        CHECK_FALSE(region_file(some, origin).empty());
-        const auto refused = manifest_refusal(some);
-        CHECK(refused.admission_reason == KHAOZ_TILES_INCOMPLETE_SCOPE);
-
-        input.residents.front().planes.front().coverage = 1;
-        const auto uncovered = region_refusal(partial.publish(input), origin);
-        CHECK(uncovered.admission_reason == KHAOZ_TILES_UNCOVERED_FIELD);
-        CHECK(uncovered.rx == 0);
+        CHECK_FALSE(region_file(whole, origin).empty());
     }
 }

@@ -249,6 +249,37 @@ public sealed partial class MapPrefabTransformTests
     }
 
     [Fact]
+    public void EffectiveIndoorSpan_RefusesAnUnreadPatchOnATurnedSurface()
+    {
+        const string spanSurfaceId = "turned-span";
+        var doc = CaveFixtures.IndoorRow();
+        var floor = Assert.Single(doc.Surfaces.Refs);
+        doc.Surfaces.Refs[0] = floor with { IndoorSpan = null };
+        doc.Surfaces.Refs.Add(floor with { Id = spanSurfaceId, Role = MapSurfaceRole.Ceiling });
+        var readKey = new MapPatchKey(spanSurfaceId, -1, 0);
+        var patch = MixedResolutionFixtures.Patch(readKey, 1, 1, (_, _) => 0);
+        patch.CellMinX = 63;
+        patch.Cells[0] = patch.Cells[0] with { Flags = MapCellFlags.Indoor };
+        doc.Surfaces.Patches.Add(readKey, patch);
+
+        var pose = new MapEffectiveTransform(0, 0, 0, 0.371, 1);
+        var transforms = new Dictionary<string, MapEffectiveTransform>
+        {
+            [MapEffectiveContext.Key(MapPrefabChildKind.Surface, spanSurfaceId)] = pose,
+        };
+        var context = new MapEffectiveContext(doc.Surfaces, transforms, new string('b', 64));
+        var complete = MapScopedSurfaces.CompleteEffective(context);
+        var view = MapScopedSurfaces.Acquire(new MapEffectiveSurfaceSource(context), complete.Scope, []);
+        var point = new MapExactPoint(new(1, 2), new(1, 1), new(-1, 2));
+
+        Assert.Equal(MapMembershipStatus.Resolved, new MapSpaceMembership(complete).QueryExact(point).Status);
+        Assert.Equal(MapAcquireStatus.Complete, view.Status);
+        Assert.Equal(MapPatchStatus.Present, view.Patch(readKey).Status);
+        Assert.Equal(MapPatchStatus.Unloaded, view.Patch(new(spanSurfaceId, 0, 0)).Status);
+        Assert.Equal(MapMembershipStatus.MissingGeometry, new MapSpaceMembership(view).QueryExact(point).Status);
+    }
+
+    [Fact]
     public void ExactQueries_NonzeroFrameRationalReturnsStatuses()
     {
         var effective = PrefabFixtures.Effective(PrefabFixtures.Sloped(true, 1.2f));

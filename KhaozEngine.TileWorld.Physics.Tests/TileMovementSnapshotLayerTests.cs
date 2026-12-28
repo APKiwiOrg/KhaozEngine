@@ -30,14 +30,14 @@ public class TileMovementSnapshotLayerTests
             GC.WaitForPendingFinalizers();
         }
 
-        var before = TileLayerBuffer.UsageForTests();
+        var before = TileNativeBlock.UsageForTests();
         Assert.True(before.Buffers >= 12);
         var snapshot = new TileMovementSnapshot(document, regions);
-        Assert.Equal(before, TileLayerBuffer.UsageForTests());
+        Assert.Equal(before, TileNativeBlock.UsageForTests());
 
         // One height layer gets a buffer of its own. The snapshot keeps the one that both had.
         document.SetCornerHeightCm(3, 3, 0, 500);
-        Assert.Equal((before.Buffers + 1, before.Bytes + TileRegion.TileCount * sizeof(short), before.Holders + 1), TileLayerBuffer.UsageForTests());
+        Assert.Equal((before.Buffers + 1, before.Bytes + TileRegion.TileCount * sizeof(short), before.Holders + 1), TileNativeBlock.UsageForTests());
         Assert.Equal((1f, 5f), (snapshot.Height(3, -3), document.HeightAt(3, -3, 0)));
         GC.KeepAlive(snapshot);
     }

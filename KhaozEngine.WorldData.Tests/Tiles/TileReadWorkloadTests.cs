@@ -53,11 +53,11 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
     /// <summary>The only code that opens or closes a native read or ends a native copy.</summary>
     private sealed class NativeCopy(TileWorldDocument document, TileWorldCatalogs catalogs) : IDisposable
     {
-        private readonly TileNativeMirror _owner = document.StartNativeMirror();
+        private readonly TileVersionReads.Lifetime _owner = TileVersionReads.Open(document);
 
         internal TileWorldDocument Document => document;
 
-        internal TileNativeRead Open() => TileNativeMirror.Read(document, catalogs, TileReadScope.Full);
+        internal TileVersionHold Open() => TileVersionReads.Read(document, catalogs);
         internal static TileMapRead Open(TileCollisionMap map) => TileMapMirror.Read(map);
 
         internal static void End(TileCollisionMap map) => map.NativeMirror?.Dispose();
@@ -479,7 +479,7 @@ public sealed unsafe class TileReadWorkloadTests(ITestOutputHelper output)
             }
         }
 
-        private static Held Hold(in TileNativeRead read) => new(read.ProductLease(out var context), context);
+        private static Held Hold(in TileVersionHold read) => new(read.ProductLease(out var context), context);
 
         // The full check decodes every field, so an answer without a failure or a refusal goes past it.
         private static void Check(int status, in khaoz_tiles_product_outcome outcome, in khaoz_tiles_refusal refusal)

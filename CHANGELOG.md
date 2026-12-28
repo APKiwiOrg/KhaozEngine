@@ -16,6 +16,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     throws `NativeRendererException`, `PassObserver` reports only the scene begin and equipment coverage answers
     `UnsupportedAdapter`. [Moving to the native renderer](docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer)
     lists the rest.
+- Map yaw rotations, support slopes and the turn of a terrain package plant use correctly rounded math across platforms.
+  Placement, rendering and collision answers and the matrices of plants can move by the last bit where the platform math
+  library rounded differently. A plant is now the same on every system.
+
 - **Breaking.** The C++ backends in `khaoz_native` are the default graphics backends. Windows runs Vulkan instead
   of Direct3D 11, Linux runs the C++ Vulkan backend and macOS the C++ Metal backend. Backend kinds, tokens,
   `KE_GRAPHICS_BACKEND`, `Register()` and package names stay. The managed Vulkan and Objective-C Metal backends
@@ -37,6 +41,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Two writes to one uniform range in one recording now apply in order on Vulkan and Metal, so a draw between them
     shows the first value where it showed the last one before. Give each draw its own range and pick it with a
     dynamic offset, which looks the same on [every backend](docs/USING-KHAOZENGINE.md#two-writes-to-one-uniform-range).
+    A uniform write inside a render pass keeps the pass open unless a draw, dispatch or copy before it in the
+    recording used those bytes.
   - Changed on Windows: with vsync on, a late frame can tear where the driver offers `FIFO_RELAXED`, and vsync off
     takes mailbox, then immediate. `KE_D3D11_*` variables have no effect. The closest are `KE_VULKAN_DEVICE`,
     `KE_VULKAN_VALIDATION` and `KE_VULKAN_FRAMES_IN_FLIGHT`. The driver threading warning is gone with its cause.
@@ -63,7 +69,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The native `tiles` ABI can publish detached TileWorld snapshots and check region, field and catalog
   coverage on a retained lease. It reads format 1 manifests, hash-checked region bytes and ordered
   catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows
-  and compare scheme 2 identities using canonical resident digests bound to their block revisions.
+  and compare scheme 2 identities.
   Comparison tests call this part of the tiles ABI, and TileWorld still loads and saves in C#.
 - The `tiles` ABI also answers what TileWorld derives from a published world: corner, bilinear and drawn heights,
   ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
@@ -76,16 +82,36 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   copy of an array and `ToArray()` gives an array back. A type test such as `value is short[]` still compiles and is
   false now. Files, hashes, identities and answers are the same. The first layer of a document needs the native library.
   See [the migration](docs/USING-KHAOZENGINE.md#migrate-tile-layers-from-arrays).
-  - No other thread may read a layer while the document's thread writes it, not even one value, because a write can move
-    the layer to other memory. Several threads may read a document that nobody writes, trims or saves.
+  - A thread that reads one layer value while the document's thread writes sees the old or the new value. Take `Copy()` or
+    `ToArray()` on the writing thread for a whole layer. Several threads may read a document that nobody writes, trims or
+    saves.
   - Reading one tile value takes up to 1 ns longer and the ground build of a region 2 to 5%. A bake without a
     ground rule of its own takes about a third of the time.
   - Movement and build snapshots share the layers with the document. A write copies only the layer that it changes.
   - Making or moving a layer throws `OutOfMemoryException` when there is no memory, and the layer keeps its values.
-- The internal native copy of a tile document publishes only what changed. After an edit of one corner that takes 0.6 ms
-  instead of 33 ms in a world of 30 regions. Public queries still answer in C#. The `tiles` ABI adds
-  `khaoz_tiles_layer_create`, `khaoz_tiles_layer_release` and `khaoz_tiles_layer_usage`, the patch kind
-  `KHAOZ_TILES_SHARED_LIVE` that names layers by token, and `KHAOZ_TILES_RETAIN` for a region that did not change.
+- **Breaking.** The planes, objects, markers, tags and catalog paths of a tile world are in collections that belong to one
+  owner. World files, hashes and the answers of queries are the same. See
+  [the migration](docs/USING-KHAOZENGINE.md#migrate-tile-world-placements-and-collections).
+  - `region.Planes` is `TilePlanes`. `Objects`, `Markers`, `Tags` and `CatalogPaths` are `TileList<T>`. Assigning an array,
+    a `List<T>` or a list of another owner copies it, so edit the assigned property afterwards.
+  - A plane, layer, object or marker has one place. A second one throws `TileWorldException` with the reason
+    `PlaneAlreadyPlaced`, `LayerAlreadyPlaced`, `ObjectAlreadyPlaced` or `MarkerAlreadyPlaced`. Free the first place or
+    use `Copy()`.
+  - An empty plane is an empty `TilePlaneData`, objects and markers are never null, and a layer in a plane has
+    `TileRegion.TileCount` values.
+  - `Regions` is a read-only view in the order of arrival. A region that returns comes last.
+  - `Tags`, `WalkSurfaces` and `CollisionBoxes` of an archetype are nullable `TileList<T>`. `Materials` and `Archetypes`
+    are read-only views, and a loader or `Merge` fills them.
+  - The comparer, removal predicate or range source of a list cannot edit that list. A range source that throws adds
+    nothing. A `TileList<T>` is no `List<T>` and has only part of its methods. Use LINQ, or `ToList()` where a `List<T>`
+    is needed.
+  - Writing one tag or one catalog path takes longer, up to 0.15 us and 4 us. Reading costs the same, and `FindObject` is
+    faster.
+- The internal native copy of a tile document takes over only what changed and shares the memory of the C# document. In a
+  world of 30 regions the next native read takes less than 0.05 ms after an edit of one tile, about 1 ms after a load and
+  next to nothing when nothing changed. Public queries still answer in C#. The `tiles` ABI has
+  `khaoz_tiles_block_create`, `khaoz_tiles_block_release`, `khaoz_tiles_block_usage`, `khaoz_tiles_prepare_version`,
+  `khaoz_tiles_publish_version` and `khaoz_tiles_abandon_versions` for it.
 - `TileEditHistory.Undo` and `Redo` keep a step that throws, so it can be tried again. A `CompositeCommand` goes on at the
   command that threw, and a failed undo drops the redo stack. A `TileEditingDocument` counts such a failure as a change,
   so `IsDirty` stays true until the next save.
@@ -109,7 +135,34 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   and releases it when a required allocation needs that allowance.
 - Foliage preparation reuses support selections across proven unit cells and keeps point selection on geometric boundaries.
 - Placement cell and roof preparation compare axis-aligned cell bounds with exact edge tests.
+- Terrain preparation shares a cell index for each feather outline across mesh parts and releases it when
+  required workspace needs the allowance.
 - MapDoc scoped acquisition checks changes to engine-owned patch reservations without rebuilding their sorted snapshots.
+- Map residency charges live preparation and decode against `MaxResidentCpuBytes` before allocation. A
+  replacement can fit the resident ceiling and publish or reach a later refusal.
+- Unchanged resident map windows keep their accepted CPU plans and GPU handles during replacement.
+  Only new or changed windows consume `MaxPlanBytes`, `MaxPreparedBytes`, `MaxQueuedBytes`, `MaxSelectedResources`,
+  `MaxPatchScopes`, `MaxPreparedFaces` and foliage context preparation allowances. This lowers the resident CPU peak.
+  A map can now fit one of these limits or `MaxResidentCpuBytes` and continue to publication or a later refusal.
+- Placement batches share CPU mesh and material payloads by asset, tier and part. A map can fit
+  `MaxPlanBytes`, `MaxPreparedBytes`, the build's `MaxQueuedBytes` ceiling or `MaxResidentCpuBytes`
+  and continue to publication or a later refusal.
+- Windows and roof cohorts can share identical footprint polygons across acquired scopes. The lower
+  preparation charge can fit the plan, prepared, queued build or resident CPU byte ceiling and
+  proceed to publication or a later refusal.
+- `MapScene3DSink.Release` touches only the references of the released handle. Removing a large map window walked
+  every reference of the scene for each of its handles, which could stop one update for seconds.
+- Support and space membership queries on a turned surface test one cell exactly instead of nine when the point lies
+  clear of its edges, with the same answers and refusals. Plant generation on such surfaces is faster.
+- Map surface sources, effective resources and acquisitions pass a patch's digest along with their own copy instead
+  of hashing the patch again. Payloads from a source outside the engine are hashed as before. Water, plant and
+  placement acquisitions are faster, and the lower transient charge can let a map fit `MaxPreparedBytes` where it was
+  refused or reach a later refusal.
+- Scoped water compilation reuses complete native patch queries and resolved inputs across cells while retaining each cell's own witness.
+  A map can now fit `MaxPatchScopes`, `MaxPreparedFaces` or `MaxSourceUtf8Bytes` and continue to completion or reach a
+  later refusal.
+- Water footprint preparation skips cell enumeration for a single full-slot footprint, except in the lowest `Int64` slot row,
+  and preserves the footprint cell allowance.
 - Lower workspace demand in roof discovery and native foliage can let a map fit `MaxPreparedBytes` or a preparation window
   such as `MaxPlanBytes` and continue to completion or reach a later refusal.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded
@@ -360,11 +413,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The hosted Vulkan window probe compares the managed and C++ providers through the same `AppWindow`
   path. The native presentation observation reports the selected queues and the most recent present call
   separately from any acquire or recreation that follows it.
-- Silk and SDL retain windows when GPU close is inconclusive and retry on the owner thread after `Run()`
-  returns. A backend with a bounded close drain checks submitted commands before window or game
-  teardown and retains all resources if the drain is inconclusive. Closing an exclusive fullscreen Silk
-  window minimizes it when GPU close remains pending.
-  `GameApp` runs each cleanup step once and keeps the single-instance lock until window destruction.
+- Silk and SDL retain windows when GPU close is inconclusive. `AppWindow.Dispose` hides the window, processes the
+  system's events and repeats the close for up to two seconds. `GameApp` and a failed window start get the same
+  through it. Quitting a game on macOS therefore no longer throws because the last picture comes back late. When
+  the time runs out, the close exception is thrown and the next `Dispose` tries again. (Closes #2357, #2231)
+  A backend with a bounded close drain checks submitted commands before window or game teardown and retains all
+  resources if the drain is inconclusive. Closing an exclusive fullscreen Silk window minimizes it when GPU close
+  remains pending. `GameApp` runs each cleanup step once and keeps the single-instance lock until window destruction.
   It refuses cleanup during an active window disposal and reports terminal drain errors ahead of
   later cleanup failures.
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
@@ -399,7 +454,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 52 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 53 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -420,7 +475,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The C++ Vulkan and Metal candidates serialize graphics pipeline witnesses in headless NativeAOT publishes
   using the same JSON format as JIT.
 - The C++ Vulkan candidate returns pipeline compiler reports in NativeAOT publishes instead of throwing `InvalidOperationException`.
-- The opt-in C++ Metal candidate warns and opens the system default device when `KE_METAL_DEVICE` names another one.
+- The C++ Metal backend opens only the system default device. `KE_METAL_DEVICE` no longer picks one, and setting it logs one warning.
   Its creation refusals are all typed, with `MetalBackendCreationRefusal.NativeLibraryUnavailable` for a native library that cannot load.
   Outside CI, the opt-in C++ Vulkan candidate warns and opens without validation when the Khronos layer is not installed.
   Both log the stock backends' warnings and status lines for their environment variables, and the reason when the support
@@ -490,6 +545,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Both Vulkan backends save the pipeline cache of a driver that writes fewer bytes than the size it named, and warn
   once with the step and the reason when a cache cannot be saved.
   [Pipeline cache](KhaozEngine.Gpu.Vulkan/README.md#pipelines-no-render-pass-two-dynamic-states-and-a-disk-cache-that-validates-its-own-header)
+- The Vulkan pipeline cache works on an account whose local data folder does not exist yet: `~/.local/share` or
+  `XDG_DATA_HOME` on Linux and `~/Library/Application Support` on macOS. The cache now creates it. Before, every start
+  there compiled its pipelines again and nothing said so. An account without a usable home folder still runs without
+  its cache, and one warning per cache and process now names it and the variables that give it a folder. A relative
+  `HOME` no longer puts the cache into the current directory.
+  [Pipeline cache](docs/USING-KHAOZENGINE.md#diagnostics-and-levers-on-the-native-vulkan-backend-17320)
 - `AppWindow` lends its SDL window to the C++ Vulkan or Metal device, and Direct3D 11 gets the native handles. The
   device leases the window until its close succeeds, and
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.
@@ -518,6 +579,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   the windowed bounds, whatever their values. The screen's bounds in a snapshot saved by an earlier version are
   recognised only while that screen is connected and unchanged, which on the GLFW host includes the taskbar or Dock.
   [Windowing](KhaozEngine.Windowing/README.md)
+- A game closed in fullscreen on a second display starts in fullscreen there, on the GLFW and the SDL host, in
+  borderless and exclusive fullscreen. `ApplyDisplay` takes a windowed window to the connected display of the
+  snapshot's place as it changes to a fullscreen mode. Before, the fullscreen covered the display the window had
+  opened on. `InitialMonitor` and `KE_WINDOW_MONITOR` still outrank the saved place, now also in exclusive fullscreen.
+  Wayland places windows itself. [Windowing](KhaozEngine.Windowing/README.md) (Closes #2265)
+- On the SDL host, borderless fullscreen covers the monitor asked for also when leaving exclusive fullscreen outlasts
+  SDL's wait and lands later. Before, it covered the monitor the window was on.
+  [Windowing](KhaozEngine.Windowing/README.md) (Closes #2245)
 - A `CurrentDisplay` read from a minimized window on Windows no longer moves the window to the corner of the screen
   when `ApplyDisplay` gets it back, in the session or at the next launch. This was only on the GLFW host.
   [Windowing](KhaozEngine.Windowing/README.md)

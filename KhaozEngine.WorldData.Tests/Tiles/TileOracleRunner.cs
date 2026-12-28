@@ -20,10 +20,7 @@ internal static class TileOracleRunner
         TileOpcode.Catalog when input.Step >= CatalogOracle.First => CatalogOracle.Evaluate(input),
         TileOpcode.Catalog => CatalogSchemaOracle.Evaluate(input),
         TileOpcode.Identity => IdentityOracle.Evaluate(input),
-        TileOpcode.Edit when IsBridge(input) => BridgeSnapshot(input.Step),
         TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload => ResidencyOracle.Evaluate(input),
-        TileOpcode.Scope => PublicationOracle.Evaluate(input),
-        TileOpcode.Live => LiveOracle.Evaluate(input),
         TileOpcode.Coordinates when input.Step >= LatticeOracle.First => LatticeOracle.Evaluate(input),
         TileOpcode.Coordinates => CoordinatesOracle.Evaluate(input),
         TileOpcode.Ground when input.Step >= GroundRayOracle.First => GroundRayOracle.Evaluate(input),
@@ -93,7 +90,7 @@ internal static class TileOracleRunner
     internal static TileCommand[] Common(string? root = null) =>
     [
         .. TileOracleInput.Common(),
-        .. FormatCases(root ?? FixtureRoot).Concat(LiveOracle.Cases())
+        .. FormatCases(root ?? FixtureRoot)
             .Where(c => c.Opcode != TileOpcode.Migration || HasNativeHeaderInput(c)).OrderBy(c => c.Step),
         .. ResidencyOracle.Cases(),
         .. CoordinatesOracle.Cases(),
@@ -142,7 +139,7 @@ internal static class TileOracleRunner
     internal static TileOpcode[] CommonFamilies() =>
     [
         TileOpcode.Protocol, TileOpcode.Manifest, TileOpcode.Migration, TileOpcode.Metadata, TileOpcode.Region,
-        TileOpcode.Catalog, TileOpcode.Live, TileOpcode.Identity, TileOpcode.Edit, TileOpcode.Unload,
+        TileOpcode.Catalog, TileOpcode.Identity, TileOpcode.Edit, TileOpcode.Unload,
         TileOpcode.Delete, TileOpcode.Reload, TileOpcode.Coordinates, TileOpcode.Ground,
         TileOpcode.Collision, TileOpcode.Pathfinder, TileOpcode.Placement, TileOpcode.Walk,
         TileOpcode.Boxes, TileOpcode.Water, TileOpcode.Clearance, TileOpcode.Channels,
@@ -225,53 +222,6 @@ internal static class TileOracleRunner
         foreach (TileCommand command in FormatCases(root))
             if (command.Opcode == TileOpcode.Migration && !HasNativeHeaderInput(command))
                 yield return command;
-        foreach (TileCommand command in PublicationOracle.Cases())
-            yield return command;
-        foreach (TileCommand command in BridgeCases())
-            yield return command;
-    }
-
-    internal static TileCommand[] BridgeCases() =>
-    [
-        Bridge(10101, "full A"), Bridge(10102, "equal B"), Bridge(10103, "clear"), Bridge(10104, "reselect A"),
-        Bridge(10105, "failed capture B"), Bridge(10106, "edited before repair"), Bridge(10107, "before swap"),
-        Bridge(10108, "retired before borrow"), Bridge(10109, "clean direct edit"),
-        Bridge(10110, "height with null marker"), Bridge(10111, "marker repaired"),
-        Bridge(10112, "known B"), Bridge(10113, "deleted B scoped A"), Bridge(10114, "failed capture deletion"),
-        Bridge(10115, "full repair after edit"), Bridge(10116, "exact recapture"), Bridge(10117, "reverted selection"),
-    ];
-
-    private static TileCommand Bridge(uint step, string scenario) => TileOracleInput.Edit(step, Encoding.UTF8.GetBytes(scenario));
-
-    private static bool IsBridge(in TileCommand input) => input.Opcode == TileOpcode.Edit && input.Step is >= 10101 and <= 10117;
-
-    private static TileRow[] BridgeSnapshot(uint step)
-    {
-        uint generation = step switch
-        {
-            10101 or 10107 or 10110 or 10112 => 1,
-            10102 or 10105 or 10108 or 10109 or 10111 or 10113 or 10116 => 2,
-            10103 or 10106 or 10114 or 10117 => 3,
-            10104 or 10115 => 4,
-            _ => throw new InvalidOperationException(),
-        };
-        bool selected = step is 10101 or 10102 or >= 10104 and <= 10108 or 10116 or 10117;
-        uint height = step switch
-        {
-            10105 or 10110 or 10114 => 0,
-            10106 or 10109 or 10111 or 10115 => 37,
-            10113 => 17,
-            _ => 7,
-        };
-        uint denial = step == 10110 ? 5u : step == 10113 ? 4u : 0u;
-        return
-        [
-            new(1, TileFieldType.U64, generation),
-            new(2, TileFieldType.Bool, selected ? 1u : 0u),
-            new(3, TileFieldType.Bool, step is 10105 or 10114 ? 0u : 1u),
-            new(4, TileFieldType.I16, height, Present: height != 0),
-            new(5, TileFieldType.U32, denial, Present: denial != 0),
-        ];
     }
 
     internal static bool CatalogReadback(TileCommand command) =>
@@ -286,12 +236,9 @@ internal static class TileOracleRunner
     internal static string[] ExecutingSides(TileCommand command) =>
         command.Opcode == TileOpcode.Protocol ? ["managed", "native"] :
         IsProduct(command) ? ["managed", "native-" + command.Opcode.ToString().ToLowerInvariant()] :
-        IsBridge(command) ? ["managed-contract", "managed-bridge"] :
         command.Opcode is TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload
-            ? ["managed", "native-patch"] :
+            ? ["managed", "native-handover"] :
         command.Opcode == TileOpcode.Identity ? ["managed", "native-identity"] :
-        command.Opcode == TileOpcode.Scope ? ["managed-contract", "native-patch"] :
-        command.Opcode == TileOpcode.Live ? ["managed", "native-live"] :
         command.Opcode == TileOpcode.Catalog && command.Step >= CatalogOracle.First ? ["managed", "native-catalog"] :
         command.Opcode == TileOpcode.Catalog ? ["managed", "native-schema"] :
         command.Opcode == TileOpcode.Region ? ["managed", "native-region"] :

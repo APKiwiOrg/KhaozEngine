@@ -5,6 +5,7 @@
 #include "common/fp_scope.hpp"
 #include "cover_settings.hpp"
 #include "manifest.hpp"
+#include "region_things.hpp"
 #include "version_facts.hpp"
 
 #include <algorithm>
@@ -45,50 +46,38 @@ struct denial {
     std::optional<block_key> key;
 };
 
-/// The layers that a channel reads on the requested plane, as bits in the order of layer_names, and the objects.
-struct needed_values {
-    unsigned layers = 0;
-    bool objects = false;
-};
-
 constexpr unsigned heights_bit = 1, underlay_bit = 2, overlay_bit = 4, shape_bit = 8, rotation_bit = 16,
                    settings_bit = 32;
 
-needed_values values_of(std::uint32_t channel, bool own_region) noexcept {
+enum class layer_mask : unsigned {};
+
+layer_mask layers_of(std::uint32_t channel) noexcept {
     switch (channel) {
     case tile_channel::Height:
-        return {heights_bit, false};
-    case tile_channel::Ground:
-        return {region_plane::full, false};
-    case tile_channel::Water:
-        return {heights_bit | underlay_bit | settings_bit, false};
     case tile_channel::Walk:
     case tile_channel::Objects:
-        return {heights_bit, own_region};
-    case tile_channel::Reach:
-        return {0, true};
+        return layer_mask{heights_bit};
+    case tile_channel::Ground:
+        return layer_mask{region_plane::full};
+    case tile_channel::Water:
+        return layer_mask{heights_bit | underlay_bit | settings_bit};
     default:
-        return {};
+        return layer_mask{};
     }
 }
 
-bool holds_objects(const region_block& body) {
-    return std::ranges::all_of(body.objects, [](const auto& object) { return object.has_value(); });
-}
-
-bool holds_values(const region_block& body, std::int32_t plane, needed_values needed) {
+bool holds_values(const region_block& body, std::int32_t plane, layer_mask needed) {
     constexpr std::size_t tiles = std::size_t{region_edge} * region_edge;
     const auto slot = static_cast<std::size_t>(static_cast<std::uint32_t>(plane));
     if (slot >= body.planes.size())
         return false;
     const auto whole = [&](unsigned bit, const auto& layer) {
-        return (needed.layers & bit) == 0 || !layer || layer->size() >= tiles;
+        return (static_cast<unsigned>(needed) & bit) == 0 || !layer || layer->size() >= tiles;
     };
     const auto& at = body.planes[slot];
     return whole(heights_bit, at.heights) && whole(heights_bit, body.planes.front().heights) &&
            whole(underlay_bit, at.underlay) && whole(overlay_bit, at.overlay) && whole(shape_bit, at.overlay_shape) &&
-           whole(rotation_bit, at.overlay_rotation) && whole(settings_bit, at.settings) &&
-           (!needed.objects || holds_objects(body));
+           whole(rotation_bit, at.overlay_rotation) && whole(settings_bit, at.settings);
 }
 
 /// The lowest key of the regions that it was given.
@@ -101,20 +90,17 @@ struct first_region {
     }
 };
 
-/// Adds the regions that keep a batch from being built, by an empty object slot anywhere or by their own ground.
+/// Adds the regions whose ground keeps a cover batch from being built.
 void add_unreadable_cover(const fp::FpScope& scope, const product_view& view, region_coord region,
                           first_region& first) {
     const auto& layers = foliage_of(*view.snapshot);
     if (layers.empty())
         return;
-    for (const auto resident : view.order)
-        if (const auto* body = view.resident(resident); body && !holds_objects(*body))
-            first.add(resident);
     const auto inputs = inputs_of(scope, *view.snapshot, region, tile_channel::Cover);
     for (const auto searched : inputs.regions.searched(view)) {
         const auto* body = view.resident(searched);
         const auto holds_ground = [&](const auto& layer) {
-            return holds_values(*body, required_row(layer).plane, {region_plane::full, false});
+            return holds_values(*body, required_row(layer).plane, layer_mask{region_plane::full});
         };
         if (body && !std::ranges::all_of(layers, holds_ground))
             first.add(searched);
@@ -131,7 +117,7 @@ std::optional<block_key> first_unreadable(const fp::FpScope& scope, const produc
         const auto inputs = inputs_of(scope, *view.snapshot, request.region, channel);
         for (const auto region : inputs.regions.searched(view)) {
             const auto* body = view.resident(region);
-            if (body && !holds_values(*body, request.plane, values_of(channel, region == request.region)))
+            if (body && !holds_values(*body, request.plane, layers_of(channel)))
                 first.add(region);
         }
     }
@@ -147,9 +133,12 @@ denial find_version_denial(const version& snapshot, std::uint64_t expected_linea
         return {refused::WrongFamily, {}};
     if (state->lineage != expected_lineage)
         return {refused::WrongLineage, {}};
-    if (const auto gap = check_complete(snapshot); gap.reason)
+    if (const auto gap = check_complete(snapshot); gap.reason) {
+        if (gap.field == "order")
+            return {refused::IncompleteCoverage, tile_key(order_kind)};
         return {refused::IncompleteCoverage,
                 gap.region ? std::optional(tile_key(region_kind, *gap.region)) : std::nullopt};
+    }
     if (const auto mismatch = first_mismatch(snapshot))
         return {refused::IncompleteCoverage, mismatch};
     return {};
@@ -157,7 +146,7 @@ denial find_version_denial(const version& snapshot, std::uint64_t expected_linea
 
 /// Whether the version selects the catalog of this binding. It has passed the check above.
 bool selects(const version& snapshot, std::uint64_t binding) {
-    return catalog(snapshot) && admission_of(snapshot)->binding == binding;
+    return catalog(snapshot) && binding_of(snapshot) == binding;
 }
 
 denial find_denial(const fp::FpScope& scope, const version& snapshot, const region_read_request& request) {
@@ -166,8 +155,6 @@ denial find_denial(const fp::FpScope& scope, const version& snapshot, const regi
     if (const auto denied = find_version_denial(snapshot, request.expected_lineage); denied.why != refused::None)
         return denied;
     const bool asks_cover = (request.mask & cover_channels) != 0;
-    if (asks_cover && !admission_of(snapshot)->foliage)
-        return {refused::IncompleteCoverage, tile_key(foliage_kind)};
     if (!selects(snapshot, request.expected_binding))
         return {refused::WrongCatalog, {}};
 

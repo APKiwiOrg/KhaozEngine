@@ -254,7 +254,7 @@ namespace KhaozEngine.Render3D
 
         Scene3DPassTimingsMs _passTimingsMs;
 
-        /// <summary>Per-pass CPU milliseconds from the last successful view with <see cref="EnableTiming"/> on.</summary>
+        /// <summary>Per-pass CPU milliseconds of the last successful <see cref="EnableTiming"/> view, zero on a lost native device.</summary>
         public Scene3DPassTimingsMs PassTimingsMs => _passTimingsMs;
 
         // Always-on per-frame draw counters (draw calls / instances / triangles / buffer-update bytes). Plain
@@ -262,25 +262,10 @@ namespace KhaozEngine.Render3D
         // EnableTiming (which brackets Stopwatch reads), these cost a handful of adds and stay on unconditionally.
         RenderFrameStats _frameStats;
 
-        /// <summary>
-        /// Last-frame GPU draw counters for this scene: draw-call, instance, and estimated-triangle totals over the
-        /// geometry passes (rigid instanced, terrain splat, CPU-skinned, and the shadow-caster depth pass), one
-        /// draw-call increment per effect/overlay submission (decals, water, sky, billboards, beams, trails,
-        /// debug fills/lines), and the per-frame instance + skinned vertex upload bytes. Always on (no enable flag).
-        /// Reset and finalized each frame inside the render pass (like <see cref="DrawnInstances"/> /
-        /// <see cref="PassTimingsMs"/>), so read it after the scene has rendered the frame. A <see cref="Begin"/>
-        /// without a render leaves the previous frame's totals. Aggregate it with a 2D batch's <c>FrameStats</c> via
-        /// <see cref="RenderFrameStats.op_Addition"/> for a whole-frame total. Post-process fullscreen blits are not
-        /// itemized (their CPU encode time shows in <see cref="PassTimingsMs"/>'s post field instead).
-        /// </summary>
+        /// <summary>Always-on draw, instance, triangle and upload totals from the last render, counted by the renderer that drew it.</summary>
         public RenderFrameStats LastFrameStats => _frameStats;
 
-        /// <summary>Last-frame water diagnostics (ocean FFT stall cost + clipmap rebuild count). Issue #374: these
-        /// used to be internal-only counters on the water renderer, reachable by KhaozEngine's own tests but not by
-        /// a consuming game. Always populated regardless of <see cref="EnableTiming"/> (the underlying counters are
-        /// plain fields/a Stopwatch read that already run unconditionally inside the water renderer, the same
-        /// always-on shape as <see cref="LastFrameStats"/>). See <see cref="WaterFrameStats"/> for exactly what each
-        /// field means and when it goes stale.</summary>
+        /// <summary>Water diagnostics from the most recent report. Native scenes report clipmap rebuilds and zero ocean stall counters.</summary>
         public WaterFrameStats LastWaterStats => _nativeRenderer is null ? new(_water.LastOceanCost.Stalls, _water.LastOceanCost.StallMs, _water.LastClipmapRebuilds) : _nativeWaterStats;
 
         /// <summary>
@@ -316,7 +301,7 @@ namespace KhaozEngine.Render3D
         /// <summary>Test/profiling seam onto the batched ground-decal renderer (its <c>ForceFullscreenQuads</c> parity
         /// toggle). Internal - the renderer type is internal. A GPU test flips the toggle to prove the footprint
         /// bounding renders pixel-identically to full-viewport coverage.</summary>
-        internal Rendering.GroundDecalRenderer DecalRenderer => _decalRenderer;
+        internal Rendering.GroundDecalRenderer DecalRenderer => ManagedOnly()._decalRenderer;
 
         /// <summary>Host-set per-frame clock (seconds) driving beam pulse/scroll (see <see cref="DrawBeam"/> /
         /// <see cref="BeamStyle"/>). Set it once per frame in your draw callback (it runs after <see cref="Begin"/>),
@@ -927,15 +912,15 @@ namespace KhaozEngine.Render3D
 
         // Current internal render-target size (physical pixels). Exposed for tests to assert MatchViewport resizes
         // and FixedInternal stays put; not part of the public surface.
-        internal int RenderTargetWidth => _res.Width;
-        internal int RenderTargetHeight => _res.Height;
+        internal int RenderTargetWidth => ManagedOnly()._res.Width;
+        internal int RenderTargetHeight => ManagedOnly()._res.Height;
 
         // The internal chain's bloom half-res targets, for tests: none with bloom off, and none while the temporal resolve
         // runs the chain over its display targets, else exactly BloomMath.HalfResSize(RenderTargetWidth,
         // RenderTargetHeight), re-derived on a resize or RenderScale change. Not part of the public surface.
-        internal bool BloomAllocated => _res.BloomAllocated;
-        internal int BloomTargetWidth => _res.BloomWidth;
-        internal int BloomTargetHeight => _res.BloomHeight;
+        internal bool BloomAllocated => ManagedOnly()._res.BloomAllocated;
+        internal int BloomTargetWidth => ManagedOnly()._res.BloomWidth;
+        internal int BloomTargetHeight => ManagedOnly()._res.BloomHeight;
 
         /// <summary>
         /// Whether the final internal-target -> viewport blit is a genuine DOWNSCALE that should be filtered with a

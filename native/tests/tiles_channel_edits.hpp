@@ -45,8 +45,8 @@ inline constexpr tiles::region_coord home{0, 0};
 inline constexpr std::size_t region_tiles = 4096;
 inline constexpr std::uint16_t water_key = 4, soil_key = 9;
 
-inline tiles::region_block& resident(product_input& world, tiles::region_coord region) {
-    const auto found = std::ranges::find(world.residents, region, &tiles::region_block::coord);
+inline region_draft& resident(product_input& world, tiles::region_coord region) {
+    const auto found = std::ranges::find(world.residents, region, &region_draft::coord);
     REQUIRE(found != world.residents.end());
     return *found;
 }
@@ -230,7 +230,7 @@ inline edit_script residency() {
     using namespace tiles::tile_channel;
     edit_script script{"residency", nine_regions(1), {}};
     for (const auto& [region, tile, place] : neighbours()) {
-        const auto body = std::make_shared<const tiles::region_block>(resident(script.world, region));
+        const auto body = std::make_shared<const region_draft>(resident(script.world, region));
         const auto of = " " + std::to_string(region.rx) + " " + std::to_string(region.rz);
         const auto leave = [=](product_input& world) {
             std::erase_if(world.residents, [&](const auto& row) { return row.coord == region; });
@@ -390,7 +390,7 @@ inline edit_script stray_returns() {
     using namespace tiles::tile_channel;
     constexpr tiles::region_coord source{3, 0};
     const auto move_to = [=](std::int32_t x) {
-        return [=](product_input& world) { resident(world, source).objects.back()->x = x; };
+        return [=](product_input& world) { resident(world, source).objects.back().x = x; };
     };
     edit_script script{"stray returns", deck_world({home, source}, {1, 1}, walk::deck(0.5F)), {}};
     put_object(source, stored_object("deck", {200, 10, 0}))(script.world);

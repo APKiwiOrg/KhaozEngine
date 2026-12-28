@@ -159,7 +159,7 @@ internal sealed class MapEffectiveAcquisition
                 throw new MapDocumentException(MapDocumentRefusal.AcquisitionContractMismatch, "unreserved discovery payload")
                 { Patch = read.Key, PatchStatus = read.Status, FieldPath = read.Status != MapPatchStatus.Present ? "Patches.Status" : "Patches.Key" };
             Surface(read.Key.SurfaceId);
-            _facts.AddRead(read, ownsPayload: true);
+            _facts.AddRead(read, ownsPayload: true, MapAcquisitionPayloadDigests.Vouched(_session, read));
         }
         foreach (MapPatchRead read in found.Unavailable)
         {
@@ -265,7 +265,7 @@ internal sealed class MapEffectiveAcquisition
         ReconcileReservations(added);
         if (read.Key != key) throw new MapDocumentException(MapDocumentRefusal.AcquisitionContractMismatch, "acquisition returned a different patch key")
         { Patch = read.Key, ExpectedPatch = key, FieldPath = "ReadPatch.Key" };
-        _facts.AddRead(read, ownsPayload: true);
+        _facts.AddRead(read, ownsPayload: true, MapAcquisitionPayloadDigests.Vouched(_session, read));
     }
     MapSurfaceRef Surface(string id)
     {

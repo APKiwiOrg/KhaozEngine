@@ -20,6 +20,8 @@ internal sealed class TileStoreHandle : SafeHandle
 
     internal static TileStoreHandle AdoptDocument(ulong token) => Adopt(token, Kind.Document);
     internal static TileStoreHandle AdoptLease(ulong token) => Adopt(token, Kind.Lease);
+    internal static TileStoreHandle ReserveLease() => new(0, Kind.Lease);
+    internal void ReceiveLease(ulong token) => SetHandle(unchecked((nint)token));
     internal static TileStoreHandle AdoptRefusalDetail(ulong token) => Adopt(token, Kind.RefusalDetail);
     internal static TileStoreHandle AdoptCollision(ulong token) => Adopt(token, Kind.Collision);
     internal static TileStoreHandle AdoptClearancePlan(ulong token) => Adopt(token, Kind.ClearancePlan);

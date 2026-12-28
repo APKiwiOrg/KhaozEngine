@@ -139,13 +139,13 @@ public sealed partial class QueryService
         return placed;
     }
 
-    static IReadOnlyList<CollisionBoxInfo> Boxes(List<TileCollisionBox>? boxes) =>
+    static IReadOnlyList<CollisionBoxInfo> Boxes(TileList<TileCollisionBox>? boxes) =>
         boxes is null
             ? Array.Empty<CollisionBoxInfo>()
             : boxes.OfType<TileCollisionBox>()
                 .Select(b => new CollisionBoxInfo(b.MinX, b.MaxX, b.MinY, b.MaxY, b.MinZ, b.MaxZ, b.YawDegrees))
                 .ToArray();
 
-    static IReadOnlyList<string> Tags(List<string>? tags) =>
+    static IReadOnlyList<string> Tags(TileList<string>? tags) =>
         tags is null ? Array.Empty<string>() : tags.ToArray();
 }

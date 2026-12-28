@@ -102,8 +102,10 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
     submissions prefix;
     if (list.work->split_prefix)
         prefix.push_back(item);
+    list.work->reserve_uses(list.work->front.writes().size());
     {
-        std::lock_guard lock(state_);
+        std::unique_lock lock(state_);
+        await_uniform_segment(*list.work, lock);
         for (std::size_t i = 0; i < fences.size(); ++i) {
             if (fences[i]->target != 0)
                 gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FENCE_BUSY,
@@ -118,9 +120,12 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
             retire_completed(retired);
             for (const auto& use : list.work->uses)
                 require_gpu_access(use);
+            for (const auto& write : list.work->front.writes())
+                require_gpu_access(write.target);
             work = std::move(list.work);
             work->claim.reset();
             item->uses = std::move(work->uses);
+            work->front.land(item->uses);
             pending_.splice(pending_.end(), admitted);
         }
         if (work->reservation) {
@@ -272,6 +277,26 @@ void device::await_completion(std::unique_lock<std::mutex>& state, uint64_t valu
     wait_for(earliest);
     earliest.reset();
     state.lock();
+}
+
+// A window reserves the segment for one recording. Without one, a submitted list can still read what the front writes.
+void device::await_uniform_segment(const recording& work, std::unique_lock<std::mutex>& state) {
+    if (work.reservation)
+        return;
+    const auto blocking_value = [&]() -> uint64_t {
+        if (segment_owner_[work.segment] <= completed_value())
+            return 0;
+        for (const auto& write : work.front.writes())
+            if (const auto busy = conflicting_work(write.target))
+                return busy->value;
+        return 0;
+    };
+    std::optional<gpu::measured_wait> stall;
+    while (const auto value = blocking_value()) {
+        if (!stall)
+            stall.emplace(counters_ != nullptr ? &counters_->stalls : nullptr);
+        await_completion(state, value);
+    }
 }
 
 uint32_t device::claim_segment(recording& work) {

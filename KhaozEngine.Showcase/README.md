@@ -66,7 +66,7 @@ engine API, and each is a no-op unless set.
 | Variable | What it does |
 |---|---|
 | `KE_TELEMETRY_PATH=<file>` | Arms the engine's `TelemetryRecorder` for the whole run: a JSON Lines session with the engine's header (build, backend, adapter, every `KE_` lever) and a raw sample row every 100 ms carrying frame rate, frame times, a loop frame count and the `GpuDeviceCounters` channels |
-| `KE_SHOWCASE_FRAME_CAP=auto\|uncapped\|<hz>` | Pins the frame-cap intent. The default `auto` resolves to a software cap on Metal plus vsync, which sleeps the loop before the present can block, so an acquire-wait or present-pacing reading has to be taken `uncapped` |
+| `KE_SHOWCASE_FRAME_CAP=auto\|uncapped\|<hz>` | Pins the frame-cap intent. The default `auto` adds no software cap and leaves pacing to vsync. A fixed cap waits between two frames, so the next present can block less, and an acquire-wait or present-pacing reading has to be taken without one |
 | `KE_SHOWCASE_BACKGROUND_THROTTLE=off` | Disables the unfocused and minimised pacing. The engine caps an unfocused window at 15 Hz by default, which is right for a game and ruinous for an unattended capture that never takes focus |
 
 A bounded capture of the 3D room on a named backend, paced by nothing but the present:

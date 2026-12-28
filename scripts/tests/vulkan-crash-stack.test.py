@@ -1,6 +1,6 @@
 """Check that a native stack names the right place of a crash."""
 
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 import io
 import json
 import os
@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import vulkan_crash_stack
 from vulkan_crash_stack import OUTSIDE, WITH_DUMPS, capture, crashing_frames, dumps_in, library_events, place, publishable
 from vulkan_hardware_host import Ending
+from vulkan_hardware_memory import RESERVE_MB
 
 LOADED = """\
      77:	file=libGLX_nvidia.so.0 [0];  dynamically loaded by /opt/libvulkan.so.1 [0]
@@ -178,6 +179,47 @@ class EvidenceTests(unittest.TestCase):
         files, printed, record = self.run_crash(DEBUGGER, leave=leave)
         self.assert_public(files, printed, *known)
         self.assertEqual(["attachments/memory.bin", "core.77", "observations/core.jsonl.gz"], record["removed"])
+
+    def test_the_caller_can_turn_the_loaders_own_log_off(self):
+        for env, level in (({}, "all"), ({"VK_LOADER_DEBUG": ""}, "")):
+            with self.subTest(env=env), tempfile.TemporaryDirectory() as root:
+                seen = {}
+
+                def launch(command, env, log, limit, **options):
+                    seen.update(env)
+                    log.write_text("Passed: 1\n")
+                    return Ending("finished", 0, 900, 9000)
+
+                with patch.object(vulkan_crash_stack, "dumps_in", lambda folder: nullcontext()), \
+                        patch.object(vulkan_crash_stack, "launch", launch):
+                    capture(["test"], env, Path(root) / "evidence", 60)
+                self.assertEqual((level, "files"), (seen["VK_LOADER_DEBUG"], seen["LD_DEBUG"]))
+
+    def test_only_a_crash_is_announced_and_with_the_place_of_its_report(self):
+        for crashes, announced in (([], False), ([{"signal": "SIGSEGV"}], True)):
+            with self.subTest(crashes=crashes), tempfile.TemporaryDirectory() as root:
+                folder = Path(root) / "sync-crash"
+                folder.mkdir()
+                (folder / "crash.json").write_text("{}\n")
+                record = {"how": "finished", "code": 0, "crashes": crashes}
+                printed = io.StringIO()
+                with patch.object(vulkan_crash_stack, "capture", return_value=record), redirect_stdout(printed), \
+                        patch.object(sys, "argv", ["vulkan_crash_stack.py", "--evidence", str(folder), "--", "test"]):
+                    self.assertEqual(int(announced), vulkan_crash_stack.main())
+                notices = [line for line in printed.getvalue().splitlines() if line.startswith("::notice::")]
+                self.assertEqual(announced, bool(notices))
+                self.assertTrue(all("sync-crash" in line for line in notices))
+
+    def test_the_exit_code_of_the_collector_says_whether_the_command_got_through(self):
+        for ending, red in (({"how": "finished", "code": 0}, False), ({"how": "finished", "code": 1}, True), ({"how": "hung", "code": 0}, True),
+                            ({"how": "killed", "code": -9}, True), ({"how": "killed", "code": 0}, False)):
+            for options, reserve in (([], RESERVE_MB), (["--no-memory-reserve"], 0)):
+                with self.subTest(ending=ending, options=options), tempfile.TemporaryDirectory() as root:
+                    (Path(root) / "crash.json").write_text("{}\n")
+                    with patch.object(vulkan_crash_stack, "capture", return_value={**ending, "crashes": []}) as run, redirect_stdout(io.StringIO()), \
+                            patch.object(sys, "argv", ["vulkan_crash_stack.py", "--evidence", root, *options, "--", "test"]):
+                        self.assertEqual(int(red), vulkan_crash_stack.main())
+                    self.assertEqual(reserve, run.call_args.kwargs["reserve_mb"])
 
 
 class CorePatternTests(unittest.TestCase):

@@ -27,6 +27,16 @@ internal static class SnapshotBounds
         return (size, position);
     }
 
+    /// <summary>The index of the monitor that holds a snapshot's place, or -1 when no connected one does.</summary>
+    public static int MonitorFor(in DisplaySettings snapshot, int windowedWidth, int windowedHeight, IReadOnlyList<MonitorInfo> monitors)
+    {
+        if (!snapshot.HasPosition) return -1;
+        var (width, height) = snapshot.Width > 0 && snapshot.Height > 0
+            ? (snapshot.Width, snapshot.Height) : (windowedWidth, windowedHeight);
+        return WindowPlacement.IsShown(snapshot.X, snapshot.Y, width, height, monitors)
+            ? WindowPlacement.MonitorIndexFor(snapshot.X, snapshot.Y, width, height, monitors) : -1;
+    }
+
     static bool IsOnDisplay(int x, int y, IReadOnlyList<(int X, int Y, int Width, int Height)> displays)
     {
         foreach (var display in displays)

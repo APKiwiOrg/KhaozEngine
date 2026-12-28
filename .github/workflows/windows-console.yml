@@ -68,7 +68,7 @@ jobs:
         if: steps.carry.outputs.reused != 'true'
         uses: ./.github/actions/native-ci-scope
         with:
-          segments: '["compile-windows-console-driver", "compile-windows-console-probe"]'
+          segments: '["compile-windows-console-driver", "compile-windows-console-probe", "foundation", "windowing", "game"]'
           base-events: push schedule workflow_dispatch merge_group
       - name: Look up the PR run that passed this tree
         id: group
@@ -94,12 +94,20 @@ jobs:
     needs: scope
     if: needs.scope.outputs.selected == 'true'
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
+      RESULTS: TestResults/windows-managed
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
@@ -119,6 +127,51 @@ jobs:
             ${{ runner.temp }}/windows-console-evidence/**/*.cmd
             ${{ runner.temp }}/windows-console-evidence/*.log
             ${{ runner.temp }}/windows-console-evidence/*.md
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: ./.github/actions/slangc-cache
+        if: ${{ !cancelled() }}
+      - uses: ./.github/actions/shader-stage-cache
+        if: ${{ !cancelled() }}
+      - uses: ./.github/actions/physics-test-stage
+        id: stage
+        if: ${{ !cancelled() }}
+        with:
+          world-data: 'true'
+          allow-host-build: 'true'
+      - name: 'Build: managed tests'
+        id: build
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        shell: bash
+        run: |
+          mkdir -p local-feed
+          union=.ci-build/windows-managed
+          python3 -B scripts/ci-product-build.py false '["foundation", "windowing", "game"]' --solutions "$union"
+          dotnet restore "$union/product.slnx"
+          dotnet build "$union/product.slnx" -c Release --no-restore -p:ShouldUnsetParentConfigurationAndPlatform=false
+      - name: 'Test: managed Windows code'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          failed=0
+          dotnet test KhaozEngine.Foundation.Tests/KhaozEngine.Foundation.Tests.csproj -c Release --no-build \
+            --filter "FullyQualifiedName~StandardStream|FullyQualifiedName~Windows|FullyQualifiedName~Console|FullyQualifiedName~CrashReport" \
+            --logger "trx;LogFileName=foundation.trx" --results-directory "$RESULTS" || failed=1
+          dotnet test KhaozEngine.Windowing.Tests/KhaozEngine.Windowing.Tests.csproj -c Release --no-build \
+            --filter "Category!=Diagnostic" \
+            --logger "trx;LogFileName=windowing.trx" --results-directory "$RESULTS" || failed=1
+          dotnet test KhaozEngine.Game.Tests/KhaozEngine.Game.Tests.csproj -c Release --no-build \
+            --filter "FullyQualifiedName~GameApp|FullyQualifiedName~StartupFailure|FullyQualifiedName~BootStrings|FullyQualifiedName~MessageLines" \
+            --logger "trx;LogFileName=game.trx" --results-directory "$RESULTS" || failed=1
+          python3 -B scripts/ci-product-trx.py --require-all "$RESULTS" \
+            KhaozEngine.Foundation.Tests KhaozEngine.Windowing.Tests KhaozEngine.Game.Tests || failed=1
+          exit $failed
+      - name: Upload the managed test results
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-managed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: TestResults/windows-managed/*.trx
           if-no-files-found: warn
           retention-days: 14
 

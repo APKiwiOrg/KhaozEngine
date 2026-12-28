@@ -29,6 +29,9 @@ SOURCE_INPUTS = (
     "KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverSampleOracle.cs",
     "KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverBatchOracle.cs",
     "KhaozEngine.WorldData.Tests/Tiles/Oracle/InteriorFillOracle.cs",
+    "KhaozEngine.WorldData.Tests/Map/MapScenesPart.cs",
+    "KhaozEngine.WorldData.Tests/Map/MapScenesWindow.cs",
+    "KhaozEngine.WorldData.Tests/Map/MapScenesWriter.cs",
 )
 BUILD_PROPS = """<Project>
   <PropertyGroup>

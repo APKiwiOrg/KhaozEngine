@@ -8,7 +8,6 @@ using static KhaozEngine.Tests.Gpu.RendererPerf.RendererPerfAnalysisFixture;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
-[Collection("NativeDeviceLifecycle")]
 public sealed class RendererPerfAnalysisTests
 {
     [Fact]

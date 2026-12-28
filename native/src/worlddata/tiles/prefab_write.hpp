@@ -13,7 +13,7 @@
 namespace khaoz::worlddata::tiles {
 
 struct prefab_plane {
-    /// By the bits of a coverage, where the heights are those of the corners. They belong to the rows.
+    /// In layer-field order, with heights at the corners. They belong to the rows.
     std::array<std::optional<std::span<const std::byte>>, layer_names.size()> layers;
 };
 

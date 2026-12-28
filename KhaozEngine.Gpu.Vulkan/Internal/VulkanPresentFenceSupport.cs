@@ -15,9 +15,6 @@ internal enum VulkanSurfaceMaintenance
 
 internal static unsafe class VulkanPresentFenceSupport
 {
-    internal const string UnavailableWarning = "Vulkan swapchain maintenance is unavailable. Present retirement uses "
-        + "best-effort present queue idle, which cannot guarantee presentation engine completion.";
-
     const string SurfaceCapabilities2 = "VK_KHR_get_surface_capabilities2";
     const string KhrSurfaceMaintenance = "VK_KHR_surface_maintenance1";
     const string ExtSurfaceMaintenance = "VK_EXT_surface_maintenance1";

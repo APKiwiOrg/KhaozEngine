@@ -24,7 +24,7 @@ public sealed unsafe class TileWaterParityTests
         var random = new Random(20261223);
         var catalogs = Edited(new(), [new(4, 4, 1), new(5, 9, 1), new(6, 4, 0), new(9, 9, 0), new(8, 8, 65537)]);
         var document = new TileWorldDocument { PlaneCount = 2, PlaneHeight = 2.55f, TileSize = 1.3f };
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         RegionCoord[] keys = [new(-1, -1), new(0, -1), new(-1, 0), new(0, 0)];
         foreach (var key in keys)
             for (int plane = 0; plane < 2; plane++)
@@ -65,19 +65,19 @@ public sealed unsafe class TileWaterParityTests
             catalogs = Edited(catalogs, scene.Materials);
         }
 
-        List<TileRow> Answer(in TileNativeRead read, TileWorldDocument? live)
+        List<TileRow[]> Answer(in TileVersionHold read, TileWorldDocument? live)
         {
-            var rows = new List<TileRow>();
+            var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
             {
                 int x = LatticeOracle.Next(command, ref at), z = LatticeOracle.Next(command, ref at), plane = LatticeOracle.Next(command, ref at);
-                IEnumerable<TileRow> answer;
+                TileRow[] answer;
                 khaoz_tiles_product_outcome outcome;
                 if (command.Word(0) == WaterOracle.TileOperation)
                     answer = [new(1, TileFieldType.Bool, IsWater(read, live, catalogs, new(x, z, plane), out outcome) ? 1u : 0u)];
                 else
-                    answer = Rows(Collect(read, live, catalogs, new(x, z), plane, out outcome));
-                rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : answer);
+                    answer = [.. Rows(Collect(read, live, catalogs, new(x, z), plane, out outcome))];
+                rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : answer);
             }
             return rows;
         }
@@ -113,7 +113,7 @@ public sealed unsafe class TileWaterParityTests
         return catalogs;
     }
 
-    internal static bool IsWater(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs catalogs, TileCoord tile,
+    internal static bool IsWater(in TileVersionHold read, TileWorldDocument? live, TileWorldCatalogs catalogs, TileCoord tile,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -131,7 +131,7 @@ public sealed unsafe class TileWaterParityTests
     }
 
     /// <summary>Sizes and fills on one lease, and compares with the live collection unless there is no document.</summary>
-    internal static Water Collect(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs catalogs, RegionCoord region, int plane,
+    internal static Water Collect(in TileVersionHold read, TileWorldDocument? live, TileWorldCatalogs catalogs, RegionCoord region, int plane,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);

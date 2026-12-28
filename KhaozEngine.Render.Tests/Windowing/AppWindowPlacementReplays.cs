@@ -8,7 +8,7 @@ using static KhaozEngine.Tests.Windowing.PlatformReplayProcess;
 
 namespace KhaozEngine.Tests.Windowing;
 
-public sealed partial class AppWindowDisposalTests
+public sealed partial class AppWindowReplayTests
 {
     [NativeTheory]
     [InlineData("place-dragged")]
@@ -29,6 +29,12 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("place-snapshot-off-screen")]
     public Task Native_window_returns_from_fullscreen_to_its_place(string scenario) => Run(scenario);
 
+    [NativeFact]
+    public Task Native_scaled_window_opens_inside_the_usable_bounds() => Run("scaled-place", usableBounds: "40,60,900,640");
+}
+
+public sealed partial class AppWindowDisposalTests
+{
     internal static void ReplayPlacement(string scenario)
     {
         using var window = CreateWindow("placement replay",
@@ -260,6 +266,8 @@ public sealed partial class AppWindowDisposalTests
                             monitor.Width, monitor.Height, monitor.X, monitor.Y));
                         window.EnsureVisible();
                         Assert.Equal(saved, window.WindowMode);
+                        // A hidden window enters exclusive fullscreen when it is shown, on the display that holds it.
+                        Assert.Equal(monitor.Index, window.CurrentMonitorIndex);
                         window.WindowMode = WindowMode.Windowed;
                         AssertBounds(At(60, 40), window);
                         // Saved after a size was chosen in a menu, only the display's origin is left of the fullscreen bounds.
@@ -278,6 +286,22 @@ public sealed partial class AppWindowDisposalTests
                     window.WindowMode = WindowMode.Windowed;
                     AssertBounds(At(60, 40), window);
                 }
+                var onSecond = new DisplaySettings(PresentMode.Immediate, 0, WindowMode.ExclusiveFullscreen,
+                    monitors[1].Width, monitors[1].Height, monitors[1].X, monitors[1].Y);
+                // A window in fullscreen stays on its display.
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                window.ApplyDisplay(onSecond);
+                Assert.Equal(0, window.CurrentMonitorIndex);
+                window.WindowMode = WindowMode.Windowed;
+                // The launch monitor outranks the one of the snapshot, in a mode that cannot move later.
+                window.InitialMonitor = InitialMonitor.At(1);
+                window.ApplyDisplay(onSecond with { X = monitors[0].X, Y = monitors[0].Y });
+                window.Show();
+                AssertCovers(monitors[1], window);
+                window.ApplyLaunchPlacement();
+                AssertCovers(monitors[1], window);
+                window.WindowMode = WindowMode.Windowed;
+                AssertBounds(Centred(monitors[1]), window);
                 break;
             case "place-snapshot-display-size":
                 // A menu that offers the display's own size sends it without a position or with the windowed one.
@@ -298,12 +322,15 @@ public sealed partial class AppWindowDisposalTests
                         }
                 break;
             case "place-snapshot-minimized":
-                Minimized(id, true);
-                window.ApplyDisplay(new DisplaySettings(PresentMode.Immediate, 0, WindowMode.BorderlessFullscreen,
-                    monitors[1].Width, monitors[1].Height, monitors[1].X, monitors[1].Y));
-                ReturnsTo(Covering(monitors[0]), window, id);
-                window.WindowMode = WindowMode.Windowed;
-                AssertBounds(At(60, 40), window);
+                foreach (var saved in new[] { WindowMode.BorderlessFullscreen, WindowMode.ExclusiveFullscreen })
+                {
+                    Minimized(id, true);
+                    window.ApplyDisplay(new DisplaySettings(PresentMode.Immediate, 0, saved,
+                        monitors[1].Width, monitors[1].Height, monitors[1].X, monitors[1].Y));
+                    ReturnsTo(Covering(monitors[1]), window, id);
+                    window.WindowMode = WindowMode.Windowed;
+                    AssertBounds(At(60, 40), window);
+                }
                 break;
             case "place-snapshot-off-screen":
                 // A window as large as the display would still show at the first place, and go elsewhere from the second.
@@ -352,9 +379,6 @@ public sealed partial class AppWindowDisposalTests
             return (x, y, 400, 300);
         }
     }
-
-    [NativeFact]
-    public Task Native_scaled_window_opens_inside_the_usable_bounds() => Run("scaled-place", usableBounds: "40,60,900,640");
 
     internal static void ReplayScaledPlace()
     {

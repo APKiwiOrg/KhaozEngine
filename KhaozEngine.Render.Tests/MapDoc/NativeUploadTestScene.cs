@@ -13,7 +13,7 @@ internal sealed class NativeUploadTestScene : IDisposable
 {
     readonly IGpuTexture _colour;
     readonly IGpuFramebuffer _target;
-    internal NativeUploadTestScene(IGpuDevice? device = null)
+    internal NativeUploadTestScene(IGpuDevice? device = null, bool keepNativeUploads = false)
     {
         Device = new(device ?? new FakeGpuDevice());
         _colour = Device.Factory.CreateTexture(GpuTextureDescription.Texture2D(64, 48,
@@ -21,7 +21,8 @@ internal sealed class NativeUploadTestScene : IDisposable
         _target = Device.Factory.CreateFramebuffer(null, _colour);
         // The native renderer takes the provider's own device, so nothing counts what it uploads. A fake one stays managed.
         var renderer = Device.Inner is INativeGpuToken ? RendererSelection.Resolve(Device.Inner, null) : RendererKind.Managed;
-        Scene = new(renderer == RendererKind.Native ? Device.Inner : Device, _target.Outputs, renderer: renderer);
+        Scene = new(renderer == RendererKind.Native ? Device.Inner : Device, _target.Outputs, renderer: renderer,
+            keepNativeUploads: keepNativeUploads);
         Scene.Post.Starfield = false;
         Scene.Post.RenderWidth = 64;
         Scene.Post.RenderHeight = 48;

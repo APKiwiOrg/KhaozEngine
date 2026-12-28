@@ -3,6 +3,7 @@
 #include "common/fp_scope.hpp"
 #include "tiles_format_replay.hpp"
 #include "tiles_manifest_frame.hpp"
+#include "tiles_packed_replay.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_trace_rows.hpp"
 #include "worlddata/store/version.hpp"
@@ -30,17 +31,38 @@ struct world_format {
     query_rows* answer;
 };
 
-/// Publishes every world before the first query, so an earlier one answers as a retained read.
+/// Publishes a frozen world, drafting an invalid body only after the hand-over refuses it.
+test::product_publication publish_trace_world(const tile_command& step, const test::product_input& input,
+                                              test::product_document& document);
+
+/// Keeps the successive versions of one writer and an independent copy of each world.
+inline auto publish_trace_pair(const tile_command& step, const test::product_input& input,
+                               test::product_document& incremental) {
+    test::product_document fresh;
+    return std::array{publish_trace_world(step, input, incremental), publish_trace_world(step, input, fresh)};
+}
+
+/// Publishes every world before the first query, so the queries use retained reads.
 inline void replay_worlds(const tile_command& step, row_reader input, const world_format& format, row_sink& sink) {
     test::product_document document;
-    std::vector<std::shared_ptr<const version>> worlds(input.count(format.world_bytes));
-    for (auto& world : worlds)
-        world = document.publish(format.read_world(input)).snapshot;
-    manifest_frame rows;
+    std::vector<std::array<test::product_publication, 2>> worlds;
+    const auto count = input.count(format.world_bytes);
+    worlds.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+        worlds.push_back(publish_trace_pair(step, format.read_world(input), document));
+    packed_answers rows(step);
     for (const auto& world : worlds)
         for (row_reader queries(input.remaining()); !queries.remaining().empty();)
-            format.answer(step.scope, *world, queries, rows);
-    sink.append(step, rows.encode(step.input.step));
+            rows.add([&](manifest_frame& answer) {
+                auto fresh_queries = queries;
+                manifest_frame actual, fresh;
+                format.answer(step.scope, *world.front().snapshot, queries, actual);
+                format.answer(step.scope, *world.back().snapshot, fresh_queries, fresh);
+                CHECK(fresh_queries.remaining().size() == queries.remaining().size());
+                CHECK(fresh.encode(step.input.step) == actual.encode(step.input.step));
+                answer.append(actual);
+            });
+    sink.append(step, rows.finish());
 }
 
 inline constexpr std::size_t ground_world_bytes = 16;
@@ -154,7 +176,7 @@ inline nullable_manifest_text read_key(row_reader& input) {
     return std::u16string(1, static_cast<char16_t>(key));
 }
 
-/// Counted units, or -1 for null. A text goes to the patch as raw units unless it is ASCII.
+/// Counted units, or -1 for null. A text goes on as raw units unless it is ASCII.
 inline nullable_manifest_text read_text(row_reader& input) {
     const auto length = integer(input);
     if (length < 0)

@@ -57,7 +57,7 @@ struct soil_tile {
 };
 
 /// Level ground at zero on the listed tiles and void elsewhere.
-region_block soil_on(const std::vector<soil_tile>& soil) {
+test::region_draft soil_on(const std::vector<soil_tile>& soil) {
     auto body = test::empty_region({0, 0});
     body.planes.front().underlay.emplace(tiles_per_region);
     for (const auto& [x, z] : soil)
@@ -144,7 +144,7 @@ TEST_SUITE("tiles_ground_ray") {
         input.residents = {soil_on({{0, 0}, {1, 0}})};
         input.residents.front().planes.front().heights.emplace(66, std::int16_t{0});
         test::product_document document;
-        auto world = document.publish(input);
+        auto world = document.publish_drafted(input);
         auto context = world.context;
         const auto lease = world.lease.token;
         khaoz_tiles_ray_hit hit{};

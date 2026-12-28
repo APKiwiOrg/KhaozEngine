@@ -88,7 +88,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// about it.
         /// </para>
         /// </summary>
-        internal const ulong CopyAlignment = 4;
+        internal const ulong CopyAlignment = MetalCopyAlignment.Bytes;
 
         readonly IMetalStagingSource _source;
         readonly IDeviceLiveness _liveness;

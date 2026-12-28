@@ -132,7 +132,7 @@ internal static class MapTerrainPaint
                 }
                 finally { scratch.Release(bytes); }
             }
-            var edges = new List<Edge>();
+            var edges = new MapTerrainFeatherIndex.Outline();
             foreach (var events in lines.Values)
             {
                 int overlay = 0, coverage = 0;
@@ -147,14 +147,13 @@ internal static class MapTerrainPaint
                 }
                 if (overlay != 0 || coverage != 0) throw new MapDocumentException(MapDocumentRefusal.SurfacePaintBoundaryInvalid, "Terrain feather boundary is open.") { Operation = "Terrain.Feather", FieldPath = overlay != 0 ? "Overlay" : "Coverage", ActualInteger = overlay != 0 ? overlay : coverage };
             }
-            var rows = edges.AsReadOnly();
             long retained = checked(16L + 128L * edges.Capacity);
             edgeBytes = checked(edgeBytes + retained);
             groupPreparation.Complete(retained); groupPreparation.Dispose();
             foreach (var key in group.Where(NeedsFeather).Select(Key).Distinct())
             {
                 MapPreparationCollections.Dictionary(result, indexStorage, ref indexBytes);
-                result.Add(key, rows);
+                result.Add(key, edges);
             }
         }
         preparation.AdoptWorkspace(indexStorage, indexBytes);

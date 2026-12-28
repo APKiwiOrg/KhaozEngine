@@ -128,7 +128,8 @@ public sealed class MapScopedSurfaces
                     ExpectedPatch = entry.Key != entry.Value.Key ? entry.Key : null,
                     SurfaceId = entry.Key.SurfaceId,
                 };
-            facts.AddRead(new(entry.Key, MapPatchStatus.Present, entry.Value, MapSurfaceSemantics.PatchDigest(entry.Value), null, 0));
+            string digest = MapSurfaceSemantics.PatchDigest(entry.Value);
+            facts.AddRead(new(entry.Key, MapPatchStatus.Present, entry.Value, digest, null, 0), digest: digest);
         }
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(128L + 256L * facts.Reads.Count()));
         MapSurfaceScope scope = ResidentScope(facts);
@@ -160,7 +161,10 @@ public sealed class MapScopedSurfaces
         var facts = new MapAcquiredFacts();
         foreach (var surface in context.Surfaces.Refs) facts.AddSurface(surface);
         foreach (var entry in context.Surfaces.Patches)
-            facts.AddRead(new(entry.Key, MapPatchStatus.Present, entry.Value, MapSurfaceSemantics.PatchDigest(entry.Value), null, 0));
+        {
+            string digest = context.PatchDigests.Of(entry.Value);
+            facts.AddRead(new(entry.Key, MapPatchStatus.Present, entry.Value, digest, null, 0), digest: digest);
+        }
         Scene.MapSceneAdmission.Current?.ReserveBytes(checked(128L + 256L * context.Surfaces.Patches.Count));
         var localScope = ResidentScope(facts);
         var corners = context.Surfaces.Patches.Values.SelectMany(p =>

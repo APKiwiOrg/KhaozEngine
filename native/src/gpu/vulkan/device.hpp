@@ -17,6 +17,7 @@
 #include "texture_map_lock.hpp"
 #include "texture_support.hpp"
 #include "uniform_frames.hpp"
+#include "uniform_front.hpp"
 #include "validation.hpp"
 #include "window_frames.hpp"
 
@@ -124,6 +125,7 @@ class recording {
     void copy_swapchain_color(const std::shared_ptr<texture>& target);
     void recycle_uploads() noexcept;
     uint32_t uniform_segments() const noexcept { return uniform_segments_; }
+    VkCommandBuffer front_commands() const noexcept { return front_.commands(); }
     bool updates_all_uniform_frames() const noexcept { return updates_all_uniform_frames_; }
 
     VkCommandBuffer commands{};
@@ -164,6 +166,7 @@ class recording {
     shader_access_tracker shader_access_;
     geometry_bindings geometry_;
     std::vector<std::shared_ptr<buffer>> upload_chunks_;
+    uniform_front front_;
     std::unordered_set<std::shared_ptr<const void>> retained_resources_;
     inline static std::atomic_uint64_t last_id_{};
     const uint64_t id_{++last_id_};

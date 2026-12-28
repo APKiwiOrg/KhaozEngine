@@ -11,7 +11,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Windowing;
 
-public sealed class SilkWindowLifecycleTests
+public sealed partial class SilkWindowLifecycleTests
 {
     [Theory]
     [InlineData(false)]
@@ -310,11 +310,13 @@ public sealed class SilkWindowLifecycleTests
         internal WindowBorder Border { get; init; }
         internal IMonitor? Monitor { get; set; }
         internal Exception? GpuCloseFailure { get; set; }
-        internal Exception? DrainFailure { get; init; }
+        internal Exception? DrainFailure { get; set; }
         internal bool CanDrain { get; set; }
         internal Exception? WindowDestroyFailure { get; set; }
+        internal Action? OnEvents { get; set; }
+        internal GpuCloseRetry CloseRetry { get; init; } = new() { LimitMilliseconds = 0 };
         internal AppWindow Open() => new(CallbackProxy.Create<IWindow>(WindowCall), this,
-            CallbackProxy.Create<IInputContext>(InputCall));
+            CallbackProxy.Create<IInputContext>(InputCall)) { CloseRetry = CloseRetry };
 
         internal void ResizeFramebuffer(int width, int height) => _framebufferResize?.Invoke(new(width, height));
 
@@ -360,6 +362,7 @@ public sealed class SilkWindowLifecycleTests
                 case "Close": _closing = true; return null;
                 case "DoEvents":
                     _inRenderLoop = true;
+                    OnEvents?.Invoke();
                     if (ResizeDuringEvents) ResizeFramebuffer(800, 600);
                     if (RefreshDuringEvents && !_refreshing && _loopStep is not null)
                     {

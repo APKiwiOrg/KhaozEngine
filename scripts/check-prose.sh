@@ -53,7 +53,8 @@
 #               This is the leg that actually prevents new violations, so the ratchet deliberately does
 #               not soften it. There is no PROSE_OK-style override either (pre-commit prints its own
 #               --no-verify hint, and that is the only way past, same as the dash ban).
-#   --tree      whole-tree mode - the ratchet above, over every tracked .md file as it stands. A manual
+#   --tree      whole-tree mode - the ratchet above, over every tracked .md file: its content in the
+#               index, or its working copy when that differs. An untracked file is not checked. A manual
 #               sweep and the pre-push/CI-shaped leg, so a commit that bypassed the local hook still
 #               gets caught. No baseline in the repo means the ratchet is not adopted yet and this
 #               no-ops, so propagating the template layer cannot redden a repo that has not run --init.
@@ -75,105 +76,104 @@
 # docs/SERVER-STATUS.md replicated per repo. A false positive frozen in the baseline costs nothing (the
 # number only has to not grow) and is dropped by --update the day the line is backticked.
 set -eu
+# Bytes, so that no tool stops at a name or a line in another encoding.
+export LC_ALL=C
 
 BASELINE=.prose-baseline
 mode=${1:-staged}
 
+# Shared by both modes. carries() takes every line of a file in order, numbered from 1, and is true for a prose
+# line with a semicolon.
+scanner='
+function carries(line, nr,    head, p) {
+  if (nr == 1) {
+    fence = ""
+    span = 0
+    fm = (line == "---")
+    if (fm) return 0
+  }
+  if (fm) { if (line == "---" || line == "...") fm = 0; return 0 }
+
+  head = ""
+  if (line ~ /^[ \t]*(```|~~~)/) {
+    match(line, /^[ \t]*/)
+    head = substr(line, RLENGTH + 1, 3)
+  }
+  if (fence != "") { if (head == fence) fence = ""; return 0 }
+  if (head != "") { fence = head; span = 0; return 0 }
+
+  # a code span cannot contain a blank line, so a paragraph break always closes one (this bounds
+  # the damage a stray unpaired backtick can do to one paragraph instead of the rest of the file)
+  if (line ~ /^[ \t]*$/) { span = 0; return 0 }
+
+  # indented code block (4+ spaces)
+  if (line ~ /^(    |\t)/) return 0
+
+  if (!index(line, ";") && !index(line, "`")) return 0
+
+  gsub(/<!--.*-->/, " ", line)
+  # tail of an inline code span opened on an earlier line: drop everything up to its close
+  if (span) {
+    p = index(line, "`")
+    if (p == 0) return 0
+    line = substr(line, p + 1)
+    span = 0
+  }
+  while (match(line, /`[^`]*`/)) line = substr(line, 1, RSTART - 1) " " substr(line, RSTART + RLENGTH)
+  # an unclosed backtick opens a span that continues on the next line: drop the tail, do not guess
+  p = index(line, "`")
+  if (p > 0) { line = substr(line, 1, p - 1); span = 1 }
+  return index(line, ";") > 0
+}
+'
+
 # stdin = markdown, stdout = "<lineno><TAB><line>" for each prose line carrying a semicolon.
 scan() {
-  awk '
-    NR == 1 && $0 == "---" { fm = 1; next }
-    fm == 1 { if ($0 == "---" || $0 == "...") fm = 0; next }
-
-    {
-      line = $0
-      t = line
-      sub(/^[ \t]+/, "", t)
-      m = ""
-      if (substr(t, 1, 3) == "```") m = "```"
-      else if (substr(t, 1, 3) == "~~~") m = "~~~"
-
-      if (infence) { if (m == marker) infence = 0; next }
-      if (m != "") { infence = 1; marker = m; span = 0; next }
-    }
-
-    # a code span cannot contain a blank line, so a paragraph break always closes one (this bounds
-    # the damage a stray unpaired backtick can do to one paragraph instead of the rest of the file)
-    /^[ \t]*$/ { span = 0; next }
-
-    # indented code block (4+ spaces)
-    /^(    |\t)/ { next }
-
-    {
-      line = $0
-      gsub(/<!--.*-->/, " ", line)
-      # tail of an inline code span opened on an earlier line: drop everything up to its close
-      if (span) {
-        p = index(line, "`")
-        if (p == 0) next
-        line = substr(line, p + 1)
-        span = 0
-      }
-      while (match(line, /`[^`]*`/)) line = substr(line, 1, RSTART - 1) " " substr(line, RSTART + RLENGTH)
-      # an unclosed backtick opens a span that continues on the next line: drop the tail, do not guess
-      p = index(line, "`")
-      if (p > 0) { line = substr(line, 1, p - 1); span = 1 }
-      if (index(line, ";") > 0) printf "%d\t%s\n", NR, $0
-    }
-  '
+  awk "$scanner"'carries($0, NR) { printf "%d\t%s\n", NR, $0 }'
 }
 
 report() {
   echo "check-prose: prose semicolon found in .md (banned in shipped text: split the sentence, or use a comma, colon, or parentheses):" >&2
   cat >&2
-  return 1
 }
 
-# Echo the recorded count for a path, or nothing when it is not baselined. Tolerates paths with spaces.
-baseline_for() {
-  [ -f "$BASELINE" ] || return 0
-  awk -v want="$1" '
-    /^[[:space:]]*#/ { next }
-    $1 ~ /^[0-9]+$/ {
-      p = $0
-      sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", p)
-      if (p == want) { print $1; exit }
+# Read scan_docs rows on stdin. Put each path that went over its limit in $work/over with its hits, and each path
+# that fell below it in $work/fewer.
+judge() {
+  # The side= operands tell the inputs apart. NR == FNR would read the rows as entries when the baseline is empty.
+  awk -v baseline="$BASELINE" -v over_file="$work/over" -v fewer_file="$work/fewer" '
+    side == "baseline" {
+      if ($0 ~ /^[[:space:]]*#/) next
+      path = $0
+      if ($1 == "exempt" && NF >= 2) {
+        sub(/^[[:space:]]*exempt[[:space:]]+/, "", path)
+        exempt[path] = 1
+      } else if ($1 ~ /^[0-9]+$/) {
+        sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", path)
+        if (!(path in limit)) limit[path] = $1
+      }
+      next
     }
-  ' "$BASELINE"
-}
-
-# True (exit 0) when <path> has an "exempt" line in the baseline: no baseline check, no zero rule, no
-# diagnostic for that path at all in whole-tree mode. An exempt entry wins over a numeric entry for the
-# same path regardless of which appears first, since this scans the whole file for a match rather than
-# stopping at the first entry seen (numeric entries keep first-wins among themselves, in baseline_for
-# above). Same tolerances as baseline_for: leading whitespace allowed, path is the rest of the line
-# verbatim so it may contain spaces. The "NF >= 2" guard rejects a bare "exempt" line with no path at
-# all: without it, sub() has nothing to remove, p is left as the literal string "exempt", and the line
-# would silently exempt any path actually named "exempt".
-is_exempt() {
-  [ -f "$BASELINE" ] || return 1
-  hit=$(awk -v want="$1" '
-    /^[[:space:]]*#/ { next }
-    $1 == "exempt" && NF >= 2 {
-      p = $0
-      sub(/^[[:space:]]*exempt[[:space:]]+/, "", p)
-      if (p == want) { print "1"; exit }
+    $1 == "hit" {
+      if (over) print "    " substr($0, 5) > over_file
+      next
     }
-  ' "$BASELINE")
-  [ -n "$hit" ]
-}
-
-# Echo the standard "<path>: <n> prose semicolons, ..." sentence for one file: over its baseline (when
-# $3 is non-empty) or unbaselined and non-zero (when $3 is empty). Parameter names are deliberately
-# distinct from any caller's own f/n/limit/path: POSIX sh functions do not scope variables, so reusing
-# those names here would silently clobber the caller's copy.
-violation_line() {
-  vpath=$1; vcount=$2; vlimit=$3
-  if [ -n "$vlimit" ]; then
-    printf '  %s: %s prose semicolons, baseline is %s (this file may improve, not regress)\n' "$vpath" "$vcount" "$vlimit"
-  else
-    printf '  %s: %s prose semicolons, and not in %s (an unlisted file must have none)\n' "$vpath" "$vcount" "$BASELINE"
-  fi
+    {
+      count = $2 + 0
+      path = $0
+      sub(/^doc [0-9]+ /, "", path)
+      over = 0
+      if (path in exempt) next
+      line = "  " path ": " count " prose semicolons, "
+      if (!(path in limit)) {
+        if (count > 0) over = 1
+        if (over) print line "and not in " baseline " (an unlisted file must have none)" > over_file
+      } else if (count > limit[path] + 0) {
+        over = 1
+        print line "baseline is " limit[path] " (this file may improve, not regress)" > over_file
+      } else if (count < limit[path] + 0) print line "baseline is " limit[path] > fewer_file
+    }
+  ' side=baseline "$BASELINE" side=rows -
 }
 
 # The explanation appended after any whole-tree violation listing. This is "the ratchet's own message":
@@ -187,27 +187,100 @@ print_ratchet_footer() {
   echo "            design record, or a third-party CREDITS file. See the header of this script for why." >&2
 }
 
-# The tracked .md files. Deliberately the same set as staged mode sees (no vendor/generated exclusion
-# list): text we did not write is handled by an "exempt" line, which is explicit and reviewable, rather
-# than by a path pattern that would also silently stop checking anything new added under it.
-list_docs() {
-  # Note the explicit if/then rather than "[ -f "$f" ] && continue": under set -e an AND-list whose left
-  # side fails takes the whole list's status, which would kill this subshell on the first file present.
-  git ls-files -z '*.md' 2>/dev/null | tr '\0' '\n' | while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    if [ ! -f "$f" ]; then continue; fi
-    printf '%s\n' "$f"
+# Drop the "disk <path>" rows with no file behind them, such as a deleted file.
+on_disk() {
+  # The last line of a baseline that a person wrote may lack its newline.
+  while IFS= read -r row || [ -n "$row" ]; do
+    # if/then rather than "[ -f x ] || continue", so that no failing test can end the subshell under set -e.
+    case "$row" in "disk "*) if [ ! -f "${row#disk }" ]; then continue; fi ;; esac
+    printf '%s\n' "$row"
   done
+}
+
+# "<blob> <path>" for every tracked .md file, or "disk <path>" when the working copy differs from the index, and for
+# a symbolic link, whose blob is only the name of its target. Deliberately the same set as staged mode sees (no
+# vendor/generated exclusion list): text we did not write is handled by an "exempt" line, which is explicit and
+# reviewable, rather than by a path pattern that would also silently stop checking anything new added under it.
+# The list of what differs comes first, so a file that is staged meanwhile is still judged.
+list_docs() {
+  git diff --name-only --no-renames --ignore-submodules=all --relative -z -- '*.md' > "$work/changed" || return 2
+  git ls-files -s -z -- '*.md' > "$work/index" || return 2
+  # One name on each line. A name with a newline shows a question mark for it.
+  tr '\0\n' '\n?' < "$work/changed" > "$work/changed.lines" || return 2
+  tr '\0\n' '\n?' < "$work/index" > "$work/index.lines" || return 2
+  awk '
+    side == "changed" { disk[$0] = 1; next }
+    {
+      path = $0
+      sub(/^[^\t]*\t/, "", path)
+      if (path in seen) next
+      seen[path] = 1
+      if (path in disk || $1 == "120000") print "disk " path
+      else if ($1 != "160000") print $2 " " path
+    }
+  ' side=changed "$work/changed.lines" side=index "$work/index.lines" > "$work/listed" || return 2
+  on_disk < "$work/listed"
+}
+
+# "doc <count> <path>" for each row of a list_docs file, followed by one "hit <path>:<lineno>: <line>" for each prose
+# line carrying a semicolon. One git process hands every blob to one awk, under a header line that names it.
+scan_docs() {
+  mark="check-prose $$"
+  sed '/^disk /d; s/ .*//' "$1" > "$work/blobs" || return 2
+  # awk accepts nothing short of every blob and the end line, which a failing git does not write.
+  { git cat-file --batch="$mark %(objectname)" < "$work/blobs" && echo "$mark end"; } | awk -v mark="$mark" "$scanner"'
+    function take(line) { if (carries(line, ++nr)) hit[doc, ++count[doc]] = nr ": " line }
+    function expect_next() {
+      do blob++; while (blob <= docs && source[blob] == "disk")
+      header = mark " " (blob <= docs ? source[blob] : "end")
+    }
+    side == "docs" {
+      source[++docs] = $1
+      path[docs] = substr($0, length($1) + 2)
+      next
+    }
+    !blob { expect_next() }
+    $0 == header {
+      if (blob > docs) complete = 1
+      else { doc = blob; nr = 0; expect_next() }
+      next
+    }
+    { take($0) }
+    END {
+      if (!complete) {
+        print "check-prose: git could not read " path[blob] > "/dev/stderr"
+        exit 2
+      }
+      for (doc = 1; doc <= docs; doc++) {
+        if (source[doc] == "disk") {
+          nr = 0
+          while ((more = (getline text < path[doc])) > 0) take(text)
+          if (more < 0) {
+            print "check-prose: cannot read " path[doc] > "/dev/stderr"
+            exit 2
+          }
+          close(path[doc])
+        }
+        print "doc " (count[doc] + 0) " " path[doc]
+        for (i = 1; i <= count[doc]; i++) print "hit " path[doc] ":" hit[doc, i]
+      }
+    }
+  ' side=docs "$1" side=blobs -
 }
 
 # Every tracked .md file carrying at least one prose semicolon, as "<count> <path>", worst first. The
 # single definition of "what gets frozen", shared by --init and --preview so a preview cannot disagree
 # with what --init then writes.
 with_hits() {
-  list_docs | while IFS= read -r f; do
-    n=$(scan < "$f" | wc -l | tr -d ' ')
-    if [ "$n" -gt 0 ]; then printf '%s %s\n' "$n" "$f"; fi
-  done | sort -rn
+  list_docs > "$work/docs" || return 2
+  scan_docs "$work/docs" > "$work/rows" || return 2
+  sed -n '/^doc 0 /d; s/^doc //p' "$work/rows" > "$work/hits" || return 2
+  sort -rn "$work/hits"
+}
+
+open_work() {
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
 }
 
 write_baseline_header() {
@@ -262,40 +335,23 @@ case "$mode" in
       exit 0
     fi
 
-    violations=$(mktemp)
-    improved=$(mktemp)
-    trap 'rm -f "$violations" "$improved"' EXIT
+    open_work
+    list_docs > "$work/docs" || exit 2
+    scan_docs "$work/docs" > "$work/rows" || exit 2
+    judge < "$work/rows" || exit 2
 
-    list_docs | while IFS= read -r f; do
-      if is_exempt "$f"; then continue; fi
-      hits=$(scan < "$f")
-      if [ -z "$hits" ]; then n=0; else n=$(printf '%s\n' "$hits" | wc -l | tr -d ' '); fi
-      limit=$(baseline_for "$f")
-      if [ -n "$limit" ]; then
-        if [ "$n" -gt "$limit" ]; then
-          violation_line "$f" "$n" "$limit" >> "$violations"
-          printf '%s\n' "$hits" | awk -F'\t' -v f="$f" '{ printf "    %s:%s: %s\n", f, $1, substr($0, index($0, "\t") + 1) }' >> "$violations"
-        elif [ "$n" -lt "$limit" ]; then
-          printf '  %s: %s prose semicolons, baseline is %s\n' "$f" "$n" "$limit" >> "$improved"
-        fi
-      elif [ "$n" -gt 0 ]; then
-        violation_line "$f" "$n" "" >> "$violations"
-        printf '%s\n' "$hits" | awk -F'\t' -v f="$f" '{ printf "    %s:%s: %s\n", f, $1, substr($0, index($0, "\t") + 1) }' >> "$violations"
-      fi
-    done
-
-    if [ -s "$violations" ]; then
+    if [ -s "$work/over" ]; then
       echo "check-prose: .md files carry more prose semicolons than $BASELINE allows:" >&2
-      cat "$violations" >&2
+      cat "$work/over" >&2
       print_ratchet_footer
       exit 1
     fi
 
     # Informational only, so nothing is ever blocked for the good outcome. Tells you the ratchet has
     # slack to take up.
-    if [ -s "$improved" ]; then
+    if [ -s "$work/fewer" ]; then
       echo "check-prose: these files now carry fewer prose semicolons than their baseline:" >&2
-      cat "$improved" >&2
+      cat "$work/fewer" >&2
       echo "            Run 'scripts/check-prose.sh --update' to ratchet the baseline down." >&2
     fi
     ;;
@@ -303,30 +359,39 @@ case "$mode" in
   staged)
     # Unchanged by the ratchet, and deliberately so: this is the leg that stops the pile growing. It
     # never reads $BASELINE, so a baselined file still cannot ADD a semicolon in a new line.
-    fail=0
-    files=$(git diff --cached --name-only --diff-filter=ACMR -- '*.md' 2>/dev/null || true)
-    [ -n "$files" ] || exit 0
-    out=$(
-      printf '%s\n' "$files" | while IFS= read -r f; do
-        [ -n "$f" ] || continue
-        added=$(git diff --cached --unified=0 -- "$f" 2>/dev/null | awk '
-          /^@@ / {
-            n = $3
-            sub(/^\+/, "", n)
-            c = n
-            len = 1
-            if (index(n, ",")) { split(n, a, ","); c = a[1]; len = a[2] }
-            for (i = 0; i < len; i++) print c + i
-          }')
-        [ -n "$added" ] || continue
-        git show ":$f" 2>/dev/null | scan | awk -F'\t' -v add=" $(printf '%s' "$added" | tr '\n' ' ') " -v f="$f" '
-          { if (index(add, " " $1 " ")) printf "  %s:%s: %s\n", f, $1, substr($0, index($0, "\t") + 1) }'
-      done
-    )
-    if [ -n "$out" ]; then
-      printf '%s\n' "$out" | report || fail=1
+    open_work
+    # -z, since git quotes a name that is not plain ASCII and the quoted name is no file.
+    git diff --cached --name-only -z --diff-filter=ACMR --ignore-submodules=all -- '*.md' > "$work/names" || exit 2
+    [ -s "$work/names" ] || exit 0
+    tr '\0' '\n' < "$work/names" > "$work/files" || exit 2
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      git --literal-pathspecs diff --cached --unified=0 -- "$f" > "$work/diff" || exit 2
+      awk '
+        /^@@ / {
+          n = $3
+          sub(/^\+/, "", n)
+          c = n
+          len = 1
+          if (index(n, ",")) { split(n, a, ","); c = a[1]; len = a[2] }
+          for (i = 0; i < len; i++) print c + i
+        }' "$work/diff" > "$work/added" || exit 2
+      [ -s "$work/added" ] || continue
+      git show ":0:$f" > "$work/blob" || exit 2
+      scan < "$work/blob" > "$work/hits" || exit 2
+      awk -v f="$f" '
+        side == "added" { added[$0] = 1; next }
+        {
+          at = index($0, "\t")
+          if (substr($0, 1, at - 1) in added) printf "  %s:%s: %s\n", f, substr($0, 1, at - 1), substr($0, at + 1)
+        }
+      ' side=added "$work/added" side=hits "$work/hits" >> "$work/found" || exit 2
+    done < "$work/files"
+    if [ -s "$work/found" ]; then
+      report < "$work/found"
+      exit 1
     fi
-    exit $fail
+    exit 0
     ;;
 
   --init)
@@ -335,11 +400,12 @@ case "$mode" in
       echo "            To ratchet it down after cleaning a file, use --update." >&2
       exit 2
     fi
+    open_work
     tmp=$(mktemp)
     write_baseline_header > "$tmp"
     with_hits >> "$tmp"
     mv "$tmp" "$BASELINE"
-    n=$(grep -cE '^[0-9]+ ' "$BASELINE" || true)
+    n=$(grep -cE '^[0-9]+ ' "$BASELINE") || [ $? -eq 1 ] || exit 2
     total=$(awk '/^[0-9]+ /{ s += $1 } END { print s + 0 }' "$BASELINE")
     echo "check-prose: wrote $BASELINE with $n file(s) carrying $total prose semicolon(s)."
     ;;
@@ -349,22 +415,23 @@ case "$mode" in
       echo "check-prose: no $BASELINE to update. Create one with --init." >&2
       exit 2
     fi
+    open_work
     tmp=$(mktemp)
     write_baseline_header > "$tmp"
     # Walk the EXISTING entries only. A file cleaned to zero or deleted drops out, one that improved
     # but still has hits gets its lower number. Nothing is ever added or raised.
-    grep -E '^[0-9]+ ' "$BASELINE" 2>/dev/null | while IFS= read -r entry; do
-      recorded=${entry%% *}
-      path=${entry#* }
-      [ -f "$path" ] || continue
-      n=$(scan < "$path" | wc -l | tr -d ' ')
-      [ "$n" -gt 0 ] || continue
-      if [ "$n" -lt "$recorded" ]; then
-        printf '%s %s\n' "$n" "$path"
-      else
-        printf '%s %s\n' "$recorded" "$path"
-      fi
-    done | sort -rn >> "$tmp"
+    sed -n 's/^[0-9][0-9]* /disk /p' "$BASELINE" > "$work/listed" || exit 2
+    on_disk < "$work/listed" > "$work/docs"
+    scan_docs "$work/docs" > "$work/rows" || exit 2
+    awk '
+      { path = $0 }
+      side == "baseline" {
+        if (sub(/^[0-9]+ /, "", path) && !(path in recorded)) recorded[path] = $1
+        next
+      }
+      sub(/^doc [0-9]+ /, "", path) && $2 > 0 { print ($2 + 0 < recorded[path] + 0 ? $2 : recorded[path]) " " path }
+    ' side=baseline "$BASELINE" side=rows "$work/rows" > "$work/lowered" || exit 2
+    sort -rn "$work/lowered" >> "$tmp" || exit 2
     # Exempt lines are a hand-edit the ratchet never touches: carry every "exempt <path>" line through
     # unchanged, along with any "#" comment line(s) immediately above it (the reason, by convention).
     # This rewrites the whole file like the numeric pass above, so without this step --update would
@@ -386,13 +453,14 @@ case "$mode" in
       { buf = "" }
     ' "$BASELINE" >> "$tmp"
     mv "$tmp" "$BASELINE"
-    n=$(grep -cE '^[0-9]+ ' "$BASELINE" || true)
-    x=$(grep -cE '^[[:space:]]*exempt[[:space:]]+' "$BASELINE" || true)
+    n=$(grep -cE '^[0-9]+ ' "$BASELINE") || [ $? -eq 1 ] || exit 2
+    x=$(grep -cE '^[[:space:]]*exempt[[:space:]]+' "$BASELINE") || [ $? -eq 1 ] || exit 2
     total=$(awk '/^[0-9]+ /{ s += $1 } END { print s + 0 }' "$BASELINE")
     echo "check-prose: ratcheted $BASELINE down to $n file(s) carrying $total prose semicolon(s), $x exempt."
     ;;
 
   --preview)
+    open_work
     with_hits
     ;;
 

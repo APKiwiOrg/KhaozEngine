@@ -88,6 +88,10 @@ khaoz_status apply_map_patch(document& owner, std::uint64_t lineage, const map_p
                              khaoz_tiles_publication_info& info, refusal_detail& refusal) {
     info = {};
     refusal = {};
+    if (owner.hidden_version_waits()) {
+        refusal.admission_reason = KHAOZ_TILES_STALE_BASE;
+        return KHAOZ_OK;
+    }
     const auto current = owner.lease_current();
     refusal.admission_reason = deny_writer(*current, lineage, patch);
     if (refusal.admission_reason)

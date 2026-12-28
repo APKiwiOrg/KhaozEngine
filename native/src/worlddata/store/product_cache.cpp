@@ -51,6 +51,10 @@ std::shared_ptr<const cached_product> product_cache::product_history::find(const
 std::shared_ptr<const cached_product>
 product_cache::product_history::promote(const product_request& request,
                                         const std::shared_ptr<const cached_product>& product) {
+    // Only a shown version may push out what the visible one uses, or a check of the next one costs its readers.
+    if (!request.snapshot.shown_.load(std::memory_order_relaxed))
+        return {};
+
     const auto generation = request.snapshot.generation();
     const auto& owner = request.snapshot.owner_;
     if (latest && same_owner(latest_owner, owner) && latest_generation > generation)

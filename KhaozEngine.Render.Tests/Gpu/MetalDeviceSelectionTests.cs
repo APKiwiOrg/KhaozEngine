@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using Xunit;
@@ -228,22 +229,18 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Contains("Apple M2 Max", line, StringComparison.Ordinal);
         }
 
-        /// <summary>The C++ backend opens only the system default, so a request that lands on another GPU warns too.</summary>
+        /// <summary>The C++ backend opens only the system default device, so any request warns once and none is matched.</summary>
         [Theory]
-        [InlineData("1", false)]
-        [InlineData("Apple", false)]
-        [InlineData("0", true)]
-        [InlineData("Radeon", true)]
-        [InlineData("99", true)]
-        [InlineData("GeForce", true)]
-        public void TheCppBackendWarnsUnlessTheRequestLandsOnTheSystemDefault(string value, bool warns)
+        [InlineData(null, 0)]
+        [InlineData("  ", 0)]
+        [InlineData("0", 1)]
+        [InlineData("discrete", 1)]
+        [InlineData("Apple", 1)]
+        public void TheCppBackendWarnsOnceForAnyDeviceRequest(string? value, int warnings)
         {
-            MetalDeviceCandidate[] devices =
-                [Eligible("Radeon Pro", registryId: 5), Eligible("Apple M2 Max", registryId: 7)];
-
-            var request = MetalDeviceSelection.Parse(value);
-            string? opened = warns ? MetalDeviceSelection.Describe(1, in request, devices, requestHonoured: false) : null;
-            Assert.Equal(opened, CppMetalDeviceRequest.SubstitutionWarning(in request, devices, systemDefault: 7));
+            using var log = new LogCapture();
+            CppMetalDeviceRequest.WarnIfSet(MetalDeviceSelection.Parse(value), CppMetalProvider.DeviceLog);
+            Assert.Equal(warnings, log.Count(LogLevel.Warn));
         }
 
         /// <summary>

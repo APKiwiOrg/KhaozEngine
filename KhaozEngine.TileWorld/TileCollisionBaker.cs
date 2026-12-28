@@ -90,7 +90,7 @@ public static class TileCollisionBaker
         // Objects are gathered by their ANCHOR's region, so the gather rect has to reach out by the largest
         // footprint the catalogs can produce. Reaching out by a fixed two tiles would miss a 4x4 anchored just
         // over a region border, whose far tiles land inside the cleared rect.
-        int margin = Math.Max(2, catalogs.Archetypes.Values.Select(a => Math.Max(a.SizeX, a.SizeZ)).DefaultIfEmpty(1).Max());
+        int margin = Math.Max(2, catalogs.ArchetypeValues.Select(a => Math.Max(a.SizeX, a.SizeZ)).DefaultIfEmpty(1).Max());
         foreach (TileRegion region in doc.RegionsTouching(clear.Expand(margin)))
             foreach (TileObject o in region.Objects)
             {

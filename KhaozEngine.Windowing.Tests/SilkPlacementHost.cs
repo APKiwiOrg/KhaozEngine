@@ -22,6 +22,7 @@ sealed class SilkPlacementHost
     (WindowState State, Rectangle<int> Bounds) _beforeMinimize;
     bool _restoring;
     bool _closing;
+    int _fullscreenMonitor;
     Action? _held;
     Action<double>? _render;
     Action<Vector2D<int>>? _moved, _resized;
@@ -40,8 +41,11 @@ sealed class SilkPlacementHost
 
     internal GpuWindowKind Kind { get; init; }
 
+    /// <summary>Lets a Wayland window be read where CurrentDisplay reads it too.</summary>
+    internal bool GivesPosition { get; init; }
+
     // Every read of the position is an error there, and Silk keeps it.
-    bool HidesPosition => Kind == GpuWindowKind.Wayland;
+    bool HidesPosition => Kind == GpuWindowKind.Wayland && !GivesPosition;
 
     long _now;
 
@@ -146,7 +150,8 @@ sealed class SilkPlacementHost
             case "get_Size": return _bounds.Size;
             case "get_WindowState": return _state;
             case "get_WindowBorder": return _border;
-            case "get_Monitor": return _state == WindowState.Fullscreen ? _monitors[0] : MonitorHolding(_bounds);
+            case "get_Monitor": return _state == WindowState.Fullscreen ? _monitors[_fullscreenMonitor] : MonitorHolding(_bounds);
+            case "set_Monitor": SetMonitor((IMonitor)args[0]!); return null;
             case "set_Position": Ask(() => _bounds.Origin = (Vector2D<int>)args[0]!); return null;
             case "set_Size": Ask(() => _bounds.Size = (Vector2D<int>)args[0]!); return null;
             case "set_WindowBorder": SetBorder((WindowBorder)args[0]!); return null;
@@ -194,12 +199,20 @@ sealed class SilkPlacementHost
         _border = border;
     }
 
+    // A fullscreen window goes to the monitor, and any other one to its work area's origin.
+    void SetMonitor(IMonitor monitor)
+    {
+        if (_state != WindowState.Fullscreen) Ask(() => _bounds.Origin = monitor.Bounds.Origin);
+        else (_bounds, _fullscreenMonitor) = (Monitors[monitor.Index].Full, monitor.Index);
+    }
+
     void SetState(WindowState state)
     {
         if (_state != WindowState.Fullscreen) _beforeFullscreen = _bounds;
         else if (state != WindowState.Fullscreen) (_state, _bounds) = (WindowState.Normal, _beforeFullscreen);
 
-        if (state == WindowState.Fullscreen) (_state, _bounds) = (state, Monitors[0].Full);
+        // Silk's WindowState setter enters fullscreen on the primary monitor, wherever the window is.
+        if (state == WindowState.Fullscreen) (_state, _bounds, _fullscreenMonitor) = (state, Monitors[0].Full, 0);
         else if (state == WindowState.Normal && _state != WindowState.Normal)
         {
             // macOS zooms back with a toggle, so a second request before the answer can maximize the window again.

@@ -1,6 +1,3 @@
-using System;
-using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Tests.Native;
 using Xunit;
 
@@ -9,13 +6,12 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 public sealed partial class CandidateTests
 {
     [NativeFact]
-    public void MemoryTotalsFollowEachResourceLikeTheControl()
+    public void MemoryTotalsFollowEachResource()
     {
-        using var candidate = Open();
-        using var control = new VulkanBackendProvider().CreateHeadless().Device;
-        var actual = GpuMemoryTotals.Follow(candidate);
-        Assert.Equal(GpuMemoryTotals.Follow(control), actual);
-        AssertValidated(candidate);
+        using var device = Open();
+        // A copy carries the depth aspect of D32FloatS8UInt alone, and payload counts what a copy carries.
+        Assert.Equal(GpuMemoryTotals.Expected(depthTexelBytes: 4), GpuMemoryTotals.Follow(device));
+        AssertValidated(device);
     }
 
     [NativeFact]

@@ -19,11 +19,11 @@ internal static class TileInventory
     private const uint OpcodeVersion = 1;
     private const string ControlCommit = "40ea63a26253e5a403e07a9e9f2bac171584e76d";
     private const string ControlTree = "3b4e191b6492f79e6927414efc2c15cbb841d71a";
-    private const string CommonDigest = "c71209dc6feb83fb8e906b9cf6ef0425d6c28f419e8a76814a2a7f4c5ee6131f";
-    private const string PendingDigest = "006fd8867e3464a6c058d9c627ece7a247754245655400b9547ce8f03b6cc63d";
+    private const string CommonDigest = "8d0d8ca4eef3e7f42641dc37f0a37afe74c3a1ae5ef5118fbdd1984446fadcab";
+    private const string PendingDigest = "3822eb2b332e3b0668778bf68cc1209866d1e86c180e005254449bd4ca501f07";
     private const string StepHeader = "opcode\tsegment\tstep\toperation\tcase\tpair\tphase";
 
-    private static readonly string[] Families =
+    internal static readonly string[] Families =
     [
         "Protocol", "W0c", "Manifest", "Migration", "Metadata", "Region", "Catalog", "Live",
         "Identity", "Scope", "Edit", "Unload", "Delete", "Reload", "Coordinates", "Ground",
@@ -75,7 +75,7 @@ internal static class TileInventory
         new(24100, 24116),
     ];
 
-    private static readonly string[] ReplayInputs = ["nativeInput", "liveCanonical", "liveInput"];
+    private static readonly string[] ReplayInputs = ["nativeInput"];
 
     private static readonly Registered[] RetainedCommon =
     [
@@ -87,20 +87,17 @@ internal static class TileInventory
         .. Steps(6, 5001, 5105, "managed", "native-region"),
         .. Steps(7, 6001, 6127, "managed", "native-schema"),
         .. Steps(7, 6201, 6255, "managed", "native-catalog"),
-        .. Steps(8, 7001, 7010, "managed", "native-live"),
         .. Steps(9, 8001, 8007, "managed", "native-identity"),
-        .. Steps(11, 10001, 10003, "managed", "native-patch"),
-        .. Steps(12, 11001, 11003, "managed", "native-patch"),
-        .. Steps(13, 12001, 12002, "managed", "native-patch"),
-        .. Steps(14, 13001, 13002, "managed", "native-patch"),
+        .. Steps(11, 10001, 10003, "managed", "native-handover"),
+        .. Steps(12, 11001, 11003, "managed", "native-handover"),
+        .. Steps(13, 12001, 12002, "managed", "native-handover"),
+        .. Steps(14, 13001, 13002, "managed", "native-handover"),
     ];
 
     private static readonly Registered[] RetainedPending =
     [
         .. Steps(2, 1001, 1006, "managed"),
         .. Steps(4, 3002, 3004, "managed"),
-        .. Steps(10, 9001, 9015, "managed-contract", "native-patch"),
-        .. Steps(11, 10101, 10117, "managed-contract", "managed-bridge"),
     ];
 
     private sealed record Registered(uint Step, uint Opcode, string[] Sides);

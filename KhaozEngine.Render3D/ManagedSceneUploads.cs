@@ -6,9 +6,10 @@ using KhaozEngine.Render3D.Internal;
 namespace KhaozEngine.Render3D;
 
 /// <summary>Admitted uploads into the scene's managed buffers, textures and sets.</summary>
-internal sealed class ManagedSceneUploads(Scene3D scene, IGpuDevice device) : SceneUploadGpu
+internal sealed class ManagedSceneUploads(Scene3D scene, IGpuDevice device,
+    Func<Scene3D.TextureHandle, IGpuTexture?> materialTexture) : SceneUploadGpu
 {
-    internal override SceneUploadStage Open(SceneUploadData data) => new Stage(scene, device);
+    internal override SceneUploadStage Open(SceneUploadData data) => new Stage(scene, device, materialTexture);
 
     // The description LoadTexture builds for the full chain, so a shared texture is the same whichever path made it.
     internal override (IGpuTexture? Texture, SceneUploadTarget Level0) CreateTexture(int slot, int width, int height, uint levels)
@@ -21,7 +22,7 @@ internal sealed class ManagedSceneUploads(Scene3D scene, IGpuDevice device) : Sc
     internal override void DropTexture(int slot, IGpuTexture? texture) => texture?.Dispose();
 
     internal override void GenerateChain(MaterialTextureFill fill, string owner) =>
-        TextureUploads.GenerateChain(device, scene.MaterialTextureOf(fill.Texture)!, owner, fill.MarkSubmitted);
+        TextureUploads.GenerateChain(device, materialTexture(fill.Texture)!, owner, fill.MarkSubmitted);
 
     sealed class BufferTarget(IGpuDevice device, IGpuBuffer buffer) : SceneUploadTarget
     {
@@ -39,7 +40,8 @@ internal sealed class ManagedSceneUploads(Scene3D scene, IGpuDevice device) : Sc
         }
     }
 
-    sealed class Stage(Scene3D scene, IGpuDevice device) : SceneUploadStage
+    sealed class Stage(Scene3D scene, IGpuDevice device,
+        Func<Scene3D.TextureHandle, IGpuTexture?> materialTexture) : SceneUploadStage
     {
         readonly List<IDisposable> _owned = new();
         readonly IGpuBuffer?[] _buffers = new IGpuBuffer?[(int)SceneUploadStream.Foliage + 1];
@@ -119,7 +121,7 @@ internal sealed class ManagedSceneUploads(Scene3D scene, IGpuDevice device) : Sc
             foreach (MaterialTextureFill fill in fills)
             {
                 if (fill.ChainSubmitted) continue;
-                list.GenerateMipmaps(scene.MaterialTextureOf(fill.Texture)!);
+                list.GenerateMipmaps(materialTexture(fill.Texture)!);
                 (recorded ??= new()).Add(fill);
             }
             return recorded;
@@ -144,8 +146,8 @@ internal sealed class ManagedSceneUploads(Scene3D scene, IGpuDevice device) : Sc
 
         internal override MeshHandle PublishMesh(in SceneUploadPublication mesh, in Scene3D.SurfaceMaps maps, long meshOrder) =>
             scene.PublishUploadedMesh(mesh, BufferOf(SceneUploadStream.Vertices)!, BufferOf(SceneUploadStream.OutlineNormals)!,
-                BufferOf(SceneUploadStream.Indices)!, scene.MaterialTextureOf(maps.Albedo), scene.MaterialTextureOf(maps.Normal),
-                scene.MaterialTextureOf(maps.Roughness), scene.MaterialTextureOf(maps.Emissive), BufferOf(SceneUploadStream.Glow),
+                BufferOf(SceneUploadStream.Indices)!, materialTexture(maps.Albedo), materialTexture(maps.Normal),
+                materialTexture(maps.Roughness), materialTexture(maps.Emissive), BufferOf(SceneUploadStream.Glow),
                 _groundAlbedo, BufferOf(SceneUploadStream.GroundParams), _owned, meshOrder);
 
         internal override void PublishWaterDomain(MeshHandle mesh)

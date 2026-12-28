@@ -24,18 +24,18 @@ namespace KhaozEngine.TileWorld;
 public sealed class TileCollisionBox
 {
     /// <summary>West face in mesh-local metres.</summary>
-    public float MinX { get; set; }
+    public float MinX { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>East face in mesh-local metres.</summary>
-    public float MaxX { get; set; }
+    public float MaxX { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Bottom in metres above the mesh base. Defaults to 0, a box resting on the base. A box raised off the
     /// base keeps the space under it open.</summary>
-    public float MinY { get; set; }
+    public float MinY { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Top in metres above the mesh base, the height a body standing on the box stands at.</summary>
-    public float MaxY { get; set; }
+    public float MaxY { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Low z face in mesh-local metres, the north side at rotation 0.</summary>
-    public float MinZ { get; set; }
+    public float MinZ { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>High z face in mesh-local metres, the south side at rotation 0.</summary>
-    public float MaxZ { get; set; }
+    public float MaxZ { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Degrees the box turns about its own centre, clockwise seen from above. Defaults to 0.</summary>
-    public float YawDegrees { get; set; }
+    public float YawDegrees { get; set => TileCatalogWrites.Set(ref field, value); }
 }

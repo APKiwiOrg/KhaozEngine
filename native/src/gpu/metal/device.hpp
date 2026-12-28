@@ -175,6 +175,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     std::unique_lock<gpu::observed_mutex> readback_admission(bool bounded);
     void retire_completed(submissions& retired) noexcept;
     void apply_patches(uint32_t segment, std::list<uniform_patch>& applied);
+    void await_uniform_segment(const recording& work, std::unique_lock<std::mutex>& state);
 
     const uint32_t frames_in_flight_;
     device_activity activity_;

@@ -28,6 +28,15 @@
 #include <cpuid.h>
 #endif
 
+namespace khaoz::worlddata {
+
+struct sha256_stream_test_access {
+    /// Makes the stream count bytes that nobody had to make. A multiple of 64, so none of them are held back.
+    static void set_length(sha256_stream& stream, std::uint64_t length) noexcept { stream.length_ = length; }
+};
+
+} // namespace khaoz::worlddata
+
 namespace {
 
 using namespace khaoz::worlddata;
@@ -84,6 +93,16 @@ detail::sha256_backend expected_sha256_backend() {
     return portable;
 }
 
+std::vector<std::byte> random_bytes(std::size_t count) {
+    std::vector<std::byte> bytes(count);
+    std::uint32_t random = 977;
+    for (auto& byte : bytes) {
+        random = random * 1664525U + 1013904223U;
+        byte = static_cast<std::byte>(random >> 24U);
+    }
+    return bytes;
+}
+
 TEST_CASE("SHA-256 preserves the raw digest bytes" * doctest::test_suite("tiles_codecs")) {
     check_digest({}, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     check_digest(hex_bytes("616263"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
@@ -111,12 +130,7 @@ TEST_CASE("SHA-256 selects the backend supported by this processor" * doctest::t
 
 TEST_CASE("SHA-256 agrees with HACL for arbitrary alignment and message length" * doctest::test_suite("tiles_codecs")) {
     constexpr auto large = std::size_t{1024} * 1024;
-    std::vector<std::byte> input(large + 15);
-    std::uint32_t random = 977;
-    for (auto& byte : input) {
-        random = random * 1664525U + 1013904223U;
-        byte = static_cast<std::byte>(random >> 24U);
-    }
+    const auto input = random_bytes(large + 15);
     const auto check = [&](std::size_t offset, std::size_t length) {
         CAPTURE(offset);
         CAPTURE(length);
@@ -154,10 +168,61 @@ TEST_CASE("SHA-256 finalizes across block and padding boundaries" * doctest::tes
         check_digest(byte_span(input).first(length), expected);
 }
 
+TEST_CASE("SHA-256 fed in pieces gives the digest of the joined bytes" * doctest::test_suite("tiles_codecs")) {
+    constexpr auto large = std::size_t{1024} * 1024;
+    const auto input = random_bytes(large + 3);
+    for (const auto backend : {detail::selected_sha256_backend(), detail::sha256_backend::portable}) {
+        CAPTURE(static_cast<unsigned>(backend));
+        for (std::size_t length = 0; length <= 200; ++length) {
+            const auto bytes = byte_span(input).subspan(1, length);
+            const auto whole = sha256(bytes);
+            for (std::size_t split = 0; split <= length; ++split) {
+                CAPTURE(length);
+                CAPTURE(split);
+                sha256_stream stream(backend);
+                stream.append(bytes.first(split));
+                stream.append(bytes.subspan(split));
+                REQUIRE(stream.digest() == whole);
+            }
+        }
+
+        sha256_stream single(backend);
+        for (std::size_t length = 1; length <= 200; ++length) {
+            CAPTURE(length);
+            single.append(byte_span(input).subspan(length - 1, 1));
+            REQUIRE(single.digest() == sha256(byte_span(input).first(length)));
+        }
+
+        constexpr std::array<std::size_t, 10> pieces{1, 63, 64, 65, 127, 0, 129, 31, 4093, 70001};
+        const auto bytes = byte_span(input).subspan(3, large);
+        sha256_stream uneven(backend);
+        std::size_t done = 0;
+        for (std::size_t next = 0; done < bytes.size(); ++next) {
+            const auto piece = std::min(pieces[next % pieces.size()], bytes.size() - done);
+            uneven.append(bytes.subspan(done, piece));
+            done += piece;
+            if (next == pieces.size() / 2) {
+                CAPTURE(done);
+                REQUIRE(uneven.digest() == sha256(bytes.first(done)));
+            }
+        }
+        CHECK(uneven.digest() == sha256(bytes));
+    }
+}
+
 TEST_CASE("SHA-256 refuses lengths that overflow its bit count" * doctest::test_suite("tiles_codecs")) {
     constexpr auto limit = std::uint64_t{1} << 61u;
     CHECK_NOTHROW(detail::check_sha256_length(limit - 1));
     CHECK_THROWS_AS(detail::check_sha256_length(limit), std::length_error);
+
+    // A stream checks the sum of its pieces, and a refused piece changes nothing.
+    constexpr std::array<std::byte, 64> block{};
+    sha256_stream stream;
+    sha256_stream_test_access::set_length(stream, limit - block.size());
+    const auto before = stream.digest();
+    CHECK_THROWS_AS(stream.append(block), std::length_error);
+    CHECK(stream.digest() == before);
+    CHECK_NOTHROW(stream.append(byte_span(block).first(block.size() - 1)));
 }
 
 TEST_CASE("base64 decodes .NET whitespace and padding and encodes canonical text" *

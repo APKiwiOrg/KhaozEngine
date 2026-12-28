@@ -31,7 +31,7 @@ internal sealed unsafe partial class CppGpuFactory
 
         var identity = VulkanShaderIdentity.CandidateProgram(program, spirv);
         var (status, handle, refusal) = NativeGpuShader.CreateCompute(device.Handle, KHAOZ_GPU_SHADER_PAYLOAD_SPIRV,
-            spirv, VulkanPipelineApi.SpirvEntryPoint[..^1], bindings,
+            spirv, SpirvEntryPoint[..^1], bindings,
             (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ), program.PreciseMath);
         if (NativeGpuApi.IsUnsupported(status, in refusal))
             throw new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,

@@ -36,14 +36,14 @@ struct stray_objects {
     bool operator==(const stray_objects&) const = default;
 };
 
-/// Whether an object of the body stands in another region. An empty slot does not.
+/// Whether an object of the body stands in another region.
 [[nodiscard]] bool holds_stray(const region_block& body) noexcept;
 
 /// The same for any stored body, apart from the region keys that a writer is about to replace.
 [[nodiscard]] bool stores_stray(const version& snapshot, const std::set<block_key>& replaced);
 
-/// Whether every region body holds every plane of the world, with no short layer and no empty object slot. When it does
-/// not, a caller checks the regions it needs one by one.
+/// Whether every region body holds every plane of the world, with no short layer. When it does not, a caller
+/// checks the regions it needs one by one.
 [[nodiscard]] bool is_readable(const version& snapshot);
 
 /// The first region by key with a value that the interiors of the world cannot use, for a view with its catalog.
@@ -58,6 +58,9 @@ struct stray_objects {
 
 /// Whether no object outside the ring of a region can take cover from it. Nothing without a selected catalog.
 [[nodiscard]] std::optional<bool> is_cover_compact(const fp::FpScope& scope, const version& snapshot);
+
+/// Whether the order of the residents names a region twice.
+[[nodiscard]] bool order_has_repeats(const version& snapshot);
 
 /// The first block in key order that contradicts the membership, the order or the objects of a complete version, or the
 /// state block when it is missing. No writer publishes one, so it finds only a version that was drafted by hand.

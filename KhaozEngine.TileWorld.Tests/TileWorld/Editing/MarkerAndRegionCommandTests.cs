@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Editing;
@@ -21,6 +22,29 @@ public class MarkerAndRegionCommandTests
 
     static bool Blocked(TileEditingDocument ed, int x, int z, int plane = 0) =>
         (ed.Collision.Get(x, z, plane) & TileCollisionFlags.Blocked) != 0;
+
+    [Fact]
+    public void UndoingTheSameDeletionInASecondWorldLeavesTheFirstWorldIntact()
+    {
+        var first = new TileWorldDocument();
+        var second = new TileWorldDocument();
+        var region = first.GetOrCreateRegion(default);
+        var item = first.AddObject("tree", 0, 0, 0, 0);
+        var deletion = new DeleteRegionCommand(region.Coord);
+        deletion.Apply(first);
+        deletion.Revert(first);
+        region.Dirty = false;
+        var before = (first.Now, second.Now, region.JoinedAt, region.EditedAt);
+
+        Assert.Throws<InvalidOperationException>(() => deletion.Revert(second));
+
+        Assert.Equal(before, (first.Now, second.Now, region.JoinedAt, region.EditedAt));
+        Assert.Same(region, first.GetRegion(region.Coord));
+        Assert.Same(item, first.FindObject(item.Id));
+        Assert.False(region.Dirty);
+        Assert.Empty(second.Regions);
+        Assert.Null(second.FindObject(item.Id));
+    }
 
     [Fact]
     public void Setting_a_fresh_marker_reverts_by_removing_it_again()

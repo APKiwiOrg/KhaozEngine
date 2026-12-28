@@ -1,5 +1,6 @@
 #include "region_read.hpp"
 
+#include "../common/ordinal_fold.hpp"
 #include "byte_codec.hpp"
 #include "common/fp_scope.hpp"
 

@@ -1,5 +1,6 @@
 #include "fp_test_environment.hpp"
 #include "tiles_product_fixture.hpp"
+#include "tiles_region_rows.hpp"
 #include "worlddata/tiles/admission.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/manifest_write.hpp"
@@ -360,16 +361,18 @@ TEST_SUITE("tiles_write_abi") {
         CHECK(number.scalar_presence == 0);
         CHECK(field_of(number) == "planeHeight");
 
-        input.header.plane_height = 0.1F;
-        input.residents.front().objects.emplace_back();
-        const auto with_empty_slot = document.publish(input);
-        const auto slot = refuse(region_call(with_empty_slot.lease.token, {2, 3}));
-        CHECK(slot.family == KHAOZ_TILES_FAMILY_WRITE);
-        CHECK(slot.reason == KHAOZ_TILES_WRITE_SLOT_EMPTY);
-        CHECK(slot.scalar_presence == KHAOZ_TILES_HAS_REGION);
-        CHECK(slot.rx == 2);
-        CHECK(slot.rz == 3);
-        CHECK(field_of(slot) == "objects[0]");
+        // The far edge of this region would be 2^31, and an item asks for it.
+        constexpr region_coord last{33554431, 0};
+        auto far_input = test::empty_world();
+        far_input.residents.push_back(test::empty_region(last));
+        far_input.residents.back().objects.push_back(test::stored_object("oak", {2147483584, 0, 0}));
+        test::product_document far_document;
+        const auto far_world = far_document.publish(far_input);
+        const auto region = refuse(region_call(far_world.lease.token, last));
+        CHECK(region.family == KHAOZ_TILES_FAMILY_WRITE);
+        CHECK(region.reason == KHAOZ_TILES_WRITE_REGION_PAST_LAST_TILE);
+        CHECK(region.scalar_presence == KHAOZ_TILES_HAS_REGION);
+        CHECK((region.rx == last.rx && region.rz == last.rz));
 
         test::check_reason(refuse(region_call(world.lease.token, {9, 9})), KHAOZ_TILES_INCOMPLETE_SCOPE);
     }

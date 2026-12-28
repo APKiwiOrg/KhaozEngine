@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 
@@ -69,6 +70,8 @@ internal sealed class MapMembershipPreparedFootprint
     readonly long _sharedBytes, _sharingControl;
     internal long SharedBytes => _sharedBytes;
     readonly MapMembershipPolygonRange _cells;
+    // Set only for a surface without a pose, where the cells are the lattice's own squares.
+    readonly MapLatticeFrame? _plain;
     internal MapMembershipPreparedFootprint(MapScopedSurfaces view, MapMembershipPreparedGeometry geometry, MapSpaceFootprint record, MapMembershipDemandPlan plan)
     {
         MapMembershipBuild.Inventory(128);
@@ -90,11 +93,36 @@ internal sealed class MapMembershipPreparedFootprint
             _cells = new(building.Arena, first, record.SlotCells.Count);
             if (MapMembershipBuild.Current is { } own) own.Counts.UniqueFootprintPolygons += _cells.Length;
         }
+        if (view.EffectiveContext?.Transform(MapPrefabChildKind.Surface, record.Lattice.SurfaceId) is null)
+            _plain = MapSpaceGeometry.Surface(view, record.Lattice.SurfaceId).Frame;
         Lower = new(view, geometry, record, record.Lower, plan); Upper = new(view, geometry, record, record.Upper, plan);
     }
     internal bool Contains(MapExactXz point, MapMembershipExact exact)
     {
-        for (int i = 0; i < _cells.Length; i++) if (_cells[i].Contains(point, exact)) return true;
+        if (_plain is not null && Listed(_plain, point, exact) is { } listed) return listed;
+        for (int i = 0; i < _cells.Length; i++)
+        {
+            exact.CellsTested++;
+            if (_cells[i].Contains(point, exact)) return true;
+        }
+        return false;
+    }
+    // Null where the division leaves the exact range. The polygons compare in wide integers, so they still answer.
+    bool? Listed(MapLatticeFrame frame, MapExactXz point, MapMembershipExact exact)
+    {
+        long x, z;
+        try { (x, z) = MapSpaceGeometry.Cell(frame, point); }
+        catch (Exception error) when (error is MapExactOverflowException or OverflowException) { return null; }
+        if (MapPatchKey.ForCell(Record.Lattice.SurfaceId, x, z) != Record.Lattice) return false;
+        exact.CellsTested++;
+        var cells = Record.SlotCells;
+        int wanted = MapLowerCellClassifier.SlotCell(x, z), low = 0, high = cells.Count - 1;
+        while (low <= high)
+        {
+            int middle = (low + high) >> 1;
+            if (cells[middle] == wanted) return true;
+            if (cells[middle] < wanted) low = middle + 1; else high = middle - 1;
+        }
         return false;
     }
 }

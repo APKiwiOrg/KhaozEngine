@@ -29,12 +29,19 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
         DemandDiagnostics.Origins(limits, nameof(MapSceneLimits.MaxPatchScopes), limits.MaxPatchScopes, PatchScopes);
     internal long WorkspaceBytes => _bytes.WorkspaceBytes;
     internal long RetainedBytes => _bytes.RetainedBytes;
+    internal long PreparationBytesForResidency => _bytes.PreparationBytesForResidency;
+    internal Func<long, long, bool, bool>? FundResident { get => _bytes.FundResident; set => _bytes.FundResident = value; }
+    internal MapPreparationResidentOwners? ResidentOwners { get; init; }
+    internal Func<MapMembershipFootprintIdentity.Inputs, IReadOnlyList<int>, MapMembershipProductCache.ResidentFootprint?>? BorrowMembership { get; set; }
+    internal Action<long>? ResidentAllocationObserved { set => _bytes.ResidentAllocationObserved = value; }
     internal long PeakBytes => _bytes.PeakBytes;
+    internal Action<long>? PeakChanged { set => _bytes.PeakChanged = value; }
     internal void ReportRetained() => _bytes.ReportRetained();
     internal MapPreparationLedger.PeakObservation ObservePeak(MapPreparationStageCounts? counts = null) => _bytes.ObservePeak(counts);
     internal Action<decimal>? RequestingBytes { get => _bytes.RequestingBytes; set => _bytes.RequestingBytes = value; }
     internal Action<long>? AllocationAdmitted { get => _bytes.AllocationAdmitted; set => _bytes.AllocationAdmitted = value; }
     internal MapAcquisitionDiagnostics? AcquisitionDiagnostics { get; private set; }
+    internal MapPayloadReadStamps? PayloadReadStamps { get; set; }
     internal MapAcquisitionDiagnostics ObserveAcquisition()
     {
         if (AcquisitionDiagnostics is not null) return AcquisitionDiagnostics;

@@ -124,16 +124,18 @@ public class MapWaterDomainTests
     [Fact]
     public void Placement_TransformsOnceUnderYawAndScale()
     {
-        var placement = new MapWaterPlacement(new Vector3(10.23f, 5f, -3.17f), 0.371f, 1.137f);
+        var placement = new MapWaterPlacement(new Vector3(10.23f, 5f, -3.17f), 1.2270468473434448f, 1.137f);
         MapWaterDomain d = MapWaterDomain.Compile(new(Up, new[] { new MapWaterRect(0, 0, 2, 1) }, Array.Empty<MapWaterRing>()), placement);
-        Quaternion yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, placement.Yaw);
-        MapExactXz World(float x, float z)
+        // The correctly rounded half-yaw cosine is one binary32 ULP below the macOS platform result.
+        MapExactXz[] corners =
         {
-            Vector3 w = Vector3.Transform(new Vector3(x, 0, z) * placement.Scale, yaw) + placement.Position;
-            return Xz(w.X, w.Z);
-        }
-        Assert.Equal(new[] { World(0, 0), World(2, 0), World(2, 1), World(0, 1) }.Order(), d.Pieces.Single().Ring.Order());
-        Assert.True(d.Contains(World(1, 0.5f)));
+            Xz(10.2299995f, -3.17000008f),
+            Xz(10.9963818f, -5.31096554f),
+            Xz(12.066865f, -4.92777443f),
+            Xz(11.3004818f, -2.78680897f),
+        };
+        Assert.Equal(corners.Order(), d.Pieces.Single().Ring.Order());
+        Assert.True(d.Contains(Xz(11.1484318f, -4.04888725f)));
         Assert.Equal(5f + 1.137f * 0.5f, placement.SurfaceY(0.5f));
     }
 

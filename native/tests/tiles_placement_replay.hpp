@@ -40,9 +40,7 @@ inline test::product_input read_placement_world(row_reader& input) {
         archetypes.push_back(read_archetype(input));
     for (auto& body : world.residents)
         for (auto left = input.count(4); left > 0; --left) {
-            auto& slot = body.objects.emplace_back();
-            if (input.word() != 0)
-                slot = read_object(input);
+            body.objects.push_back(input.word() != 0 ? read_object(input) : test::unresolved_object());
         }
     return world;
 }

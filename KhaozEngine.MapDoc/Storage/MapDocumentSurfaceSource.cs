@@ -9,9 +9,11 @@ using KhaozEngine.MapDoc.Surfaces;
 namespace KhaozEngine.MapDoc.Storage;
 
 /// <summary>Resident editing snapshot. Both captured and returned payloads are detached.</summary>
-public sealed partial class MapDocumentSurfaceSource : IMapSurfaceAcquisitionSource
+public sealed partial class MapDocumentSurfaceSource : IMapSurfaceAcquisitionSource, IMapReusablePatchSource
 {
+    bool IMapReusablePatchSource.RequiresPayloadStamps => false;
     readonly MapSurfaceSet _surfaces;
+    readonly MapPatchDigests _digests = new();
     internal MapSurfaceStorageIndex SceneMetadataIndex => _index;
     readonly MapSurfaceStorageIndex _index;
     readonly MapSurfaceStorageIndex _residentIndex;
@@ -36,7 +38,7 @@ public sealed partial class MapDocumentSurfaceSource : IMapSurfaceAcquisitionSou
         }
         using var hash = new MapCanonical.HashingBufferWriter();
         hash.Append(Encoding.UTF8.GetBytes(RootSha256 + "\n"));
-        foreach (var patch in _surfaces.Patches) hash.Append(Encoding.UTF8.GetBytes(MapSurfaceSemantics.PatchDigest(patch.Value) + "\n"));
+        foreach (var patch in _surfaces.Patches) hash.Append(Encoding.UTF8.GetBytes(_digests.Of(patch.Value) + "\n"));
         SnapshotId = "doc:" + Convert.ToHexStringLower(hash.GetHashAndReset());
     }
     public static MapDocumentSurfaceSource Capture(MapDocument document)
@@ -48,7 +50,7 @@ public sealed partial class MapDocumentSurfaceSource : IMapSurfaceAcquisitionSou
     public string RootSha256 { get; }
     public IReadOnlyList<MapSurfaceRef> Surfaces { get; }
     public MapPatchRead ReadPatch(MapPatchKey key) => _surfaces.Patches.TryGetValue(key, out MapSurfacePatch? patch)
-        ? new(key, MapPatchStatus.Present, patch.Clone(), MapSurfaceSemantics.PatchDigest(patch), null, 0)
+        ? new(key, MapPatchStatus.Present, patch.Clone(), _digests.Of(patch), null, 0)
         : new(key, _index.StatusOf(key) == MapPatchStatus.Present ? MapPatchStatus.KnownEmpty : _index.StatusOf(key), null, null, null, 0);
     public MapPatchFindResult FindPatches(MapSurfaceScope scope)
     {

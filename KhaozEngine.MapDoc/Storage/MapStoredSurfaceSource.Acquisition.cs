@@ -12,8 +12,9 @@ public sealed partial class MapStoredSurfaceSource
         new Acquisition(this, new(scope, SnapshotId, RootSha256, work));
 
     sealed class Acquisition(MapStoredSurfaceSource source, MapSurfaceSessionState state) :
-        IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations
+        IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations, IMapDigestedPayloadSession
     {
+        public string? TakeDigest(MapSurfacePatch payload) => state.Handed.Take(payload);
         public bool CanObservePageVisits => true;
         public bool CanObserveWork => true;
         public event Action? MetadataInspecting { add => state.Budget.MetadataInspecting += value; remove => state.Budget.MetadataInspecting -= value; }
@@ -47,7 +48,10 @@ public sealed partial class MapStoredSurfaceSource
             using var admitted = state.Scope.SceneAdmission?.Enter();
             state.Serve(entry.Key, entry.IncidentRecords);
             if (state.Budget.Work is { } work) work.PayloadReads++;
-            return source.Payload(entry);
+            MapPatchRead read = source.Payload(entry);
+            // A payload is here only when the file's bytes gave the entry's digest.
+            if (read.Patch is { } payload) state.Handed.Carry(payload, entry.SemanticSha256);
+            return read;
         }
 
         public bool TryGetIncidentRecords(MapPatchKey acquiredKey, out IReadOnlyList<MapRecordRef>? records) =>

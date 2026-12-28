@@ -12,15 +12,12 @@ public sealed partial class CandidateTests
 {
     [NativeTheory]
     [Trait("Issue", "2028")]
-    [InlineData(GpuPixelFormat.R32Float, false, false)]
-    [InlineData(GpuPixelFormat.D32FloatS8UInt, false, false)]
-    [InlineData(GpuPixelFormat.D32FloatS8UInt, false, true)]
-    [InlineData(GpuPixelFormat.R32Float, true, false)]
-    [InlineData(GpuPixelFormat.D32FloatS8UInt, true, false)]
-    [InlineData(GpuPixelFormat.D32FloatS8UInt, true, true)]
-    public void DepthTransfersUseTheMappedRowPitch(GpuPixelFormat format, bool managed, bool uploadFromStaging)
+    [InlineData(GpuPixelFormat.R32Float, false)]
+    [InlineData(GpuPixelFormat.D32FloatS8UInt, false)]
+    [InlineData(GpuPixelFormat.D32FloatS8UInt, true)]
+    public void DepthTransfersUseTheMappedRowPitch(GpuPixelFormat format, bool uploadFromStaging)
     {
-        using var device = OpenTextureParityDevice(managed);
+        using var device = Open();
         using var source = device.Factory.CreateTexture(new(2, 2, format,
             uploadFromStaging ? GpuTextureUsage.Staging : GpuTextureUsage.DepthStencil));
         using var destination = device.Factory.CreateTexture(new(2, 2, format, GpuTextureUsage.DepthStencil));
@@ -65,15 +62,13 @@ public sealed partial class CandidateTests
         {
             device.Unmap(staging);
         }
-        AssertTextureParityValidated(device);
+        AssertValidated(device);
     }
 
-    [NativeTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CubeAttachmentWritesTheFirstFaceOnly(bool managed)
+    [NativeFact]
+    public void CubeAttachmentWritesTheFirstFaceOnly()
     {
-        using var device = OpenTextureParityDevice(managed);
+        using var device = Open();
         using var texture = device.Factory.CreateTexture(new(1, 1, MipFormat,
             GpuTextureUsage.Cubemap | GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using var framebuffer = device.Factory.CreateFramebuffer(null, texture);
@@ -87,32 +82,19 @@ public sealed partial class CandidateTests
 
         Assert.Equal(new byte[] { 255, 0, 255, 255 }, GpuReadback.ToRgbaMip(device, texture, 0, 0, 1, 1));
         Assert.Equal(new byte[4], GpuReadback.ToRgbaMip(device, texture, 0, 5, 1, 1));
-        AssertTextureParityValidated(device);
+        AssertValidated(device);
     }
 
-    [NativeTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void StorageAndSampledUsageCanShareATexture(bool managed)
+    [NativeFact]
+    public void StorageAndSampledUsageCanShareATexture()
     {
-        using var device = OpenTextureParityDevice(managed);
+        using var device = Open();
         const GpuTextureUsage usage = GpuTextureUsage.Storage | GpuTextureUsage.Sampled;
         using var texture = device.Factory.CreateTexture(new(1, 1, MipFormat, usage));
         byte[] pixels = [13, 31, 47, 255];
         device.UpdateTexture(texture, pixels, 0, 0, 1, 1);
 
         Assert.Equal(pixels, GpuReadback.ToRgbaMip(device, texture, 0, 0, 1, 1));
-        AssertTextureParityValidated(device);
-    }
-
-    static IGpuDevice OpenTextureParityDevice(bool managed)
-        => managed ? new VulkanBackendProvider().CreateHeadless().Device : Open();
-
-    static void AssertTextureParityValidated(IGpuDevice device)
-    {
-        if (device is VulkanGpuDevice control)
-            Assert.Equal(0, Assert.IsType<VulkanValidationPump>(control.EnabledValidationPump).ErrorCount);
-        else
-            AssertValidated(device);
+        AssertValidated(device);
     }
 }

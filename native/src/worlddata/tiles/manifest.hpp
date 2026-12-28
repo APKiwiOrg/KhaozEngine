@@ -30,6 +30,13 @@ template <typename T> const T& required_row(const std::optional<T>& value) {
     return *value;
 }
 
+/// The same for a borrowed text.
+inline text_ref required_row(text_ref value) {
+    if (!value)
+        throw invalid_manifest_row{};
+    return value;
+}
+
 struct manifest_region {
     std::int32_t rx = 0;
     std::int32_t rz = 0;

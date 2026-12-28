@@ -305,7 +305,11 @@ internal static class TileOracleAllowedCalls
         "System.Numerics.Vectors:System.Numerics.Vector3::Normalize(System.Numerics.Vector3)->System.Numerics.Vector3",
         "System.Numerics.Vectors:System.Numerics.Vector3::op_Addition(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
         "System.Numerics.Vectors:System.Numerics.Matrix4x4::CreateScale(System.Single)->System.Numerics.Matrix4x4",
-        "System.Numerics.Vectors:System.Numerics.Matrix4x4::CreateRotationY(System.Single)->System.Numerics.Matrix4x4",
+        "KhaozEngine.Native:KhaozEngine.Native.PortableMath::Sin(System.Single)->System.Single",
+        "KhaozEngine.Native:KhaozEngine.Native.PortableMath::Cos(System.Single)->System.Single",
+        "System.Runtime:System.MathF::FusedMultiplyAdd(System.Single,System.Single,System.Single)->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Matrix4x4::get_Item(System.Int32,System.Int32)->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Matrix4x4::set_Item(System.Int32,System.Int32,System.Single)->System.Void",
     };
 
     private static readonly HashSet<string> CoverChannelCalls = new(StringComparer.Ordinal)
@@ -655,7 +659,6 @@ internal static class TileOracleAllowedCalls
         [typeof(RegionOracle).FullName!] = AllowedRegionCall,
         [typeof(CatalogSchemaOracle).FullName!] = Plain(CatalogSchemaCalls, SharedDtoCalls),
         [typeof(CatalogOracle).FullName!] = AllowedCatalogCall,
-        [typeof(LiveOracle).FullName!] = Plain(SharedDtoCalls),
         [typeof(IdentityOracle).FullName!] = Plain(IdentityCalls, Utf8HashCalls),
         [typeof(ResidencyOracle).FullName!] = Plain(Utf8HashCalls),
         [typeof(TileOutcomeRows).FullName!] = Plain(OutcomeCalls),

@@ -21,13 +21,14 @@ from test_native_ci import REQUIRED_TEST_GATE, results
 
 WORKFLOW = (ROOT / ".github/workflows/cross-platform-gpu.yml").read_text(encoding="utf-8")
 PLAN = runpy.run_path(str(ROOT / "scripts/gpu-test-shards.py"))
+ROUTES = runpy.run_path(str(ROOT / "scripts/ci_product_pr_routes.py"))
 
 
 @functools.cache
-def planned(renderer="native"):
-    """The planner's outputs for a dispatch over the workflow's own leg table."""
+def planned(renderer="native", event="workflow_dispatch"):
+    """The planner's outputs for one event over the workflow's own leg table."""
     table = WORKFLOW.split("          all='", 1)[1].split("'\n", 1)[0]
-    env = dict(os.environ, EVENT="workflow_dispatch", RENDERER=renderer, BAKE="false", RENDER_FILTER="",
+    env = dict(os.environ, EVENT=event, RENDERER=renderer, BAKE="false", RENDER_FILTER="",
                VULKAN_IMPLEMENTATION="stock", METAL_IMPLEMENTATION="stock")
     run = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/gpu-test-shards.py"), "expand"], input=table,
                          env=env, capture_output=True, text=True, check=True)
@@ -236,6 +237,15 @@ class JobConditionTests(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertEqual(runs, evaluate(condition, {"needs.legs.result": legs,
                                                             "needs.legs.outputs.native_sharded": outputs}))
+
+    def test_product_ci_accepts_a_skipped_receipt_only_for_an_event_without_renderer_rows(self):
+        job = WORKFLOW.split("\n  gpu-native-renderer-receipt:\n", 1)[1]
+        receipt = "GPU / " + re.search(r"^    name: (.+)$", job, re.MULTILINE)[1]
+        for event, renderer, rows in (("pull_request", "managed", False), ("merge_group", "managed", False),
+                                      ("push", "managed", False), ("workflow_dispatch", "both", True)):
+            with self.subTest(event=event):
+                self.assertEqual(rows, planned(renderer, event)["native-sharded"] != [])
+                self.assertEqual(rows, receipt not in ROUTES["full_non_test_skips"](event))
 
 
 if __name__ == "__main__":

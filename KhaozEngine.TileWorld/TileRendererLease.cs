@@ -10,6 +10,16 @@ internal sealed class TileRendererLease(TileBorrow borrow, khaoz_tiles_publicati
     internal ulong Generation => commit.generation;
     internal ulong Binding => commit.binding;
 
+    internal static TileRendererLease Take(TileBorrow borrow, in khaoz_tiles_publication_info info)
+    {
+        try { return new(borrow, info); }
+        catch
+        {
+            borrow.Release();
+            throw;
+        }
+    }
+
     /// <summary>The raw token, which native code turns into an owning version before this lease ends.</summary>
     internal ulong Token
     {

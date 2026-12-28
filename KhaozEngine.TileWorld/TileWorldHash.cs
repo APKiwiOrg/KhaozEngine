@@ -95,7 +95,7 @@ public static class TileWorldHash
         sb.Append(Domain).Append("catalogs/").Append(Inv(SchemeVersion)).Append('\n');
         // Sorted by id in both tables, because the dictionaries behind them are hash-ordered and a hash layout must
         // never reach a decision. Ordinal for the archetype ids, so the order does not move with the culture either.
-        foreach (GroundMaterial m in catalogs.Materials.Values.OrderBy(m => m.Id))
+        foreach (GroundMaterial m in catalogs.MaterialValues.OrderBy(m => m.Id))
         {
             sb.Append("m ").Append(Inv(m.Id)).Append(' ');
             Text(sb, m.Name);
@@ -107,7 +107,7 @@ public static class TileWorldHash
             Relief(sb, m);
             sb.Append('\n');
         }
-        foreach (TileObjectArchetype a in catalogs.Archetypes.Values.OrderBy(a => a.Id, StringComparer.Ordinal))
+        foreach (TileObjectArchetype a in catalogs.ArchetypeValues.OrderBy(a => a.Id, StringComparer.Ordinal))
         {
             sb.Append("a ");
             Text(sb, a.Id);
@@ -192,7 +192,7 @@ public static class TileWorldHash
     // catalog digested before the field existed keeps its identity, and one with any writes a 'w' section after the
     // count-prefixed tags, where nothing else can stand, so the two shapes cannot digest the same bytes. Authored
     // order is kept, and a null extent is distinguished from any number.
-    static void WalkSurfaces(StringBuilder sb, List<TileWalkSurface>? surfaces)
+    static void WalkSurfaces(StringBuilder sb, TileList<TileWalkSurface>? surfaces)
     {
         if (surfaces is not { Count: > 0 }) return;
         sb.Append("w ").Append(Inv(surfaces.Count)).Append(' ');
@@ -217,7 +217,7 @@ public static class TileWorldHash
     // NOTHING, so every catalog digested before the field existed keeps its identity. A list writes a 'b' marker and
     // its count, which neither a walk-surface entry (a float or '-') nor the 'h' marker can be, then every box in
     // authored order, defaulted bounds and yaw included, since a default is a value the physics reads.
-    static void CollisionBoxes(StringBuilder sb, List<TileCollisionBox>? boxes)
+    static void CollisionBoxes(StringBuilder sb, TileList<TileCollisionBox>? boxes)
     {
         if (boxes is not { Count: > 0 }) return;
         sb.Append("b ").Append(Inv(boxes.Count)).Append(' ');

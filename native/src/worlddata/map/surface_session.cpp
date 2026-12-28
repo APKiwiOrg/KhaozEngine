@@ -153,7 +153,7 @@ patch_answer surface_session::payload(const candidate& found) {
         result.status = failure->status;
         result.finding = std::move(failure->detail);
     } else {
-        result.patch = std::move(*std::get_if<patch_cell::content>(&read));
+        result.patch = std::move(*std::get_if<patch_content_cell::content>(&read));
     }
     return result;
 }

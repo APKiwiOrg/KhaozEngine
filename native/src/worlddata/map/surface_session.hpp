@@ -68,7 +68,7 @@ class surface_session {
   private:
     struct candidate {
         const surface_index_entry* entry;
-        const patch_cell* cell;
+        const patch_content_cell* cell;
     };
     using candidates = std::map<patch_key_view, candidate, surface_detail::key_less>;
     using record_rows = std::optional<std::span<const surface_incident_record>>;

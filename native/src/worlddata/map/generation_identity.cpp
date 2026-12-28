@@ -37,7 +37,7 @@ map_tile_failure unavailable(surface_patch_status status, pinned_file file, cons
 
 struct pinned_entry {
     const surface_index_entry* entry;
-    const patch_cell* cell;
+    const patch_content_cell* cell;
 };
 using pinned_entries = std::map<patch_key_view, pinned_entry, surface_detail::key_less>;
 

@@ -67,6 +67,8 @@ result<std::optional<entry_kind>> visit_kind(const result<node_kind>& inspected)
     return std::optional{kind_for(*std::get_if<node_kind>(&inspected))};
 }
 
+namespace {
+
 result<bool> flock_exclusivity(int code) noexcept {
     if (code == 0)
         return true;
@@ -75,6 +77,38 @@ result<bool> flock_exclusivity(int code) noexcept {
     if (code == EWOULDBLOCK || code == EAGAIN)
         return error{io_reason::lock_busy, operation::lock, static_cast<std::uint32_t>(code), {}, {}};
     return system_failure(operation::lock, static_cast<std::uint32_t>(code));
+}
+
+outcome flush_world_volume(const opened_file& world, durability) noexcept {
+    const auto descriptor =
+        retry_interrupted([&] { return openat(descriptor_of(world), ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC); });
+    if (descriptor == -1)
+        return last_failure(operation::flush_folder);
+    const auto readable = file_handle_access::take(descriptor);
+    if (flush_volume_barrier(descriptor_of(readable)) == 0)
+        return {};
+    const auto code = errno;
+    if (code == ENOSYS || code == ENOTSUP || code == EOPNOTSUPP || code == EINVAL)
+        return {};
+    return last_failure(operation::flush_folder);
+}
+
+result<bool> may_write_parent(const std::filesystem::path& path) noexcept {
+    if (retry_interrupted([&] { return faccessat(AT_FDCWD, path.c_str(), W_OK, AT_EACCESS); }) == 0)
+        return true;
+    const auto failure = last_failure(operation::flush_folder);
+    if (failure.reason == io_reason::access_denied)
+        return false;
+    return failure;
+}
+
+} // namespace
+
+result<lease_file> make_flock_lease(opened_file file, int code) noexcept {
+    const auto exclusivity = flock_exclusivity(code);
+    if (const auto* failure = std::get_if<error>(&exclusivity))
+        return *failure;
+    return lease_file{std::move(file), *std::get_if<bool>(&exclusivity)};
 }
 
 result<lease_file> acquire_lease(const opened_file& directory, const std::filesystem::path& name) {
@@ -89,10 +123,7 @@ result<lease_file> acquire_lease(const opened_file& directory, const std::filesy
     if (const auto* failure = std::get_if<error>(&checked))
         return *failure;
     const auto locked = retry_interrupted([&] { return flock(descriptor, LOCK_EX | LOCK_NB); });
-    const auto exclusivity = flock_exclusivity(locked == -1 ? errno : 0);
-    if (const auto* failure = std::get_if<error>(&exclusivity))
-        return *failure;
-    return lease_file{std::move(file), std::get<bool>(exclusivity)};
+    return make_flock_lease(std::move(file), locked == -1 ? errno : 0);
 }
 
 outcome create_subdirectory(const opened_file& parent, const std::filesystem::path& name) {
@@ -162,6 +193,47 @@ outcome flush_folder(const opened_file& folder, durability guarantee) noexcept {
     return {};
 }
 
+outcome flush_parent_directories(const opened_file& world, const std::filesystem::path& spelling, std::uint64_t volume,
+                                 durability guarantee, const parent_barriers& barriers) {
+    auto physical = real_directory(world, spelling);
+    if (const auto* failure = std::get_if<error>(&physical))
+        return *failure;
+    auto path = std::get<std::filesystem::path>(std::move(physical));
+    while (path != path.parent_path()) {
+        path = path.parent_path();
+        auto ancestor = open_directory(path);
+        outcome flushed;
+        if (const auto* failure = std::get_if<error>(&ancestor)) {
+            flushed = *failure;
+        } else {
+            const auto& parent = std::get<opened_file>(ancestor);
+            const auto identity = identify_directory(parent);
+            if (const auto* identity_failure = std::get_if<error>(&identity))
+                return *identity_failure;
+            if (std::get<folder_identity>(identity).volume != volume)
+                break;
+            flushed = barriers.directory(parent, guarantee);
+        }
+        const auto* failure = std::get_if<error>(&flushed);
+        if (!failure)
+            continue;
+        if (failure->reason != io_reason::access_denied)
+            return *failure;
+        const auto writable = may_write_parent(path);
+        if (const auto* denied = std::get_if<error>(&writable))
+            return *denied;
+        if (std::get<bool>(writable))
+            return barriers.volume(world, guarantee);
+    }
+    return {};
+}
+
+outcome flush_created_parents(const opened_file& world, const std::filesystem::path& spelling, std::uint64_t volume,
+                              durability guarantee) {
+    return flush_parent_directories(world, spelling, volume, guarantee,
+                                    {.directory = flush_folder, .volume = flush_world_volume});
+}
+
 outcome finish_payload(opened_file& file) noexcept {
     const auto descriptor = static_cast<int>(file_handle_access::release(file));
     if (close(descriptor) == -1)
@@ -178,7 +250,11 @@ rename_result replace_child(const opened_file& parent, const std::filesystem::pa
     if (renameat(descriptor, source.c_str(), descriptor, destination.c_str()) == 0)
         return {rename_effect::replaced, {}};
     const auto failure = last_failure(operation::rename);
-    switch (failure.system_error) {
+    return {rename_failure_effect(failure.system_error), failure};
+}
+
+rename_effect rename_failure_effect(std::uint32_t code) noexcept {
+    switch (code) {
     case EACCES:
     case EPERM:
     case EBUSY:
@@ -188,9 +264,9 @@ rename_result replace_child(const opened_file& parent, const std::filesystem::pa
     case ENOSPC:
     case EROFS:
     case EXDEV:
-        return {rename_effect::unchanged, failure};
+        return rename_effect::unchanged;
     default:
-        return {rename_effect::unknown, failure};
+        return rename_effect::unknown;
     }
 }
 

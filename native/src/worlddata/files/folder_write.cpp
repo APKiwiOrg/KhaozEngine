@@ -194,31 +194,9 @@ outcome locked_folder::flush_directory(folder_part part, durability guarantee) {
     if (const auto* failure = std::get_if<error>(&opened))
         return *failure;
     auto& folder = std::get<opened_file>(opened);
-    if (part != folder_part::created_parents || platform_durability() == durability::process_exit)
+    if (part != folder_part::created_parents)
         return flush_folder(folder, guarantee);
-    auto physical = real_directory(folder, state_->path);
-    if (const auto* failure = std::get_if<error>(&physical))
-        return *failure;
-    auto path = std::get<std::filesystem::path>(std::move(physical));
-    while (path != path.parent_path()) {
-        path = path.parent_path();
-        auto ancestor = open_directory(path);
-        if (const auto* failure = std::get_if<error>(&ancestor)) {
-            if (failure->reason == io_reason::access_denied)
-                continue;
-            return *failure;
-        }
-        const auto& parent = std::get<opened_file>(ancestor);
-        const auto identity = identify_directory(parent);
-        if (const auto* failure = std::get_if<error>(&identity))
-            return *failure;
-        if (std::get<folder_identity>(identity).volume != state_->identity->volume)
-            break;
-        const auto flushed = flush_folder(parent, guarantee);
-        if (const auto* failure = std::get_if<error>(&flushed); failure && failure->reason != io_reason::access_denied)
-            return *failure;
-    }
-    return {};
+    return flush_created_parents(folder, state_->path, state_->identity->volume, guarantee);
 }
 
 rename_result locked_folder::replace(sealed_file& file, const entry_name& destination) {

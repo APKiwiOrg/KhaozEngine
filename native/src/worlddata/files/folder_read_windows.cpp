@@ -29,6 +29,8 @@ template <typename Procedure> Procedure ntdll_function(const char* name) noexcep
 std::filesystem::path dos_path(std::wstring_view path) {
     if (path.starts_with(LR"(\??\)") || path.starts_with(LR"(\\?\)"))
         path.remove_prefix(4);
+    if (path.starts_with(L"Volume{"))
+        return std::filesystem::path(LR"(\\?\)" + std::wstring(path));
     if (path.starts_with(LR"(UNC\)"))
         return std::filesystem::path(LR"(\\)" + std::wstring(path.substr(4)));
     return std::filesystem::path(path);
@@ -235,6 +237,22 @@ result<opened_file> open_relative(const opened_file& directory, const std::files
     return open_component(directory, name.native(), access, step, disposition, sharing, options | open_reparse);
 }
 
+result<opened_file> open_listing(const opened_file& directory) {
+    auto reopened = open_component(directory, {}, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, operation::list,
+                                   disposition_open, share_all, directory_only);
+    if (const auto* failure = std::get_if<error>(&reopened))
+        return *failure;
+    const auto original = identify_directory(directory);
+    const auto observed = identify_directory(std::get<opened_file>(reopened));
+    if (const auto* failure = std::get_if<error>(&original))
+        return *failure;
+    if (const auto* failure = std::get_if<error>(&observed))
+        return *failure;
+    if (std::get<folder_identity>(original) != std::get<folder_identity>(observed))
+        return path_error(operation::list);
+    return reopened;
+}
+
 result<node_kind> handle_kind(const opened_file& file) {
     const auto facts = inspect_handle(file);
     if (const auto* failure = std::get_if<error>(&facts))
@@ -245,8 +263,11 @@ result<node_kind> handle_kind(const opened_file& file) {
 result<opened_file> open_directory(const std::filesystem::path& path) {
     if (path.native().find(L'\0') != std::wstring::npos)
         return path_error(operation::open_folder);
-    const HANDLE handle = CreateFileW(extended_path(path).c_str(), FILE_READ_ATTRIBUTES | FILE_TRAVERSE, share_all,
-                                      nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    auto spelling = extended_path(path);
+    if (spelling.size() == 48 && spelling.starts_with(LR"(\\?\Volume{)") && spelling.back() == L'}')
+        spelling.push_back(L'\\');
+    const HANDLE handle = CreateFileW(spelling.c_str(), FILE_READ_ATTRIBUTES | FILE_TRAVERSE, share_all, nullptr,
+                                      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     if (handle == INVALID_HANDLE_VALUE)
         return system_failure(operation::open_folder, GetLastError(), io_reason::directory_missing);
     auto file = own_handle(handle);
@@ -289,6 +310,57 @@ bool same_path_component(const std::filesystem::path& left, const std::filesyste
     return CompareStringOrdinal(first.data(), 1, second.data(), 1, TRUE) == CSTR_EQUAL;
 }
 
+std::filesystem::path path_anchor(const std::filesystem::path& path) {
+    auto anchor = path.root_path();
+    const auto root_name = path.root_name().native();
+    if (!root_name.starts_with(LR"(\\)"))
+        return anchor;
+    const auto relative = path.relative_path();
+    auto component = relative.begin();
+    if (component == relative.end())
+        return {};
+    int entries = 1;
+    if (root_name == LR"(\\?)" || root_name == LR"(\\.)") {
+        const auto& qualifier = component->native();
+        if (qualifier.size() == 3 && CompareStringOrdinal(qualifier.c_str(), 3, L"UNC", 3, TRUE) == CSTR_EQUAL) {
+            entries = 3;
+        } else {
+            const bool drive = qualifier.size() == 2 && qualifier[1] == L':';
+            const bool volume =
+                qualifier.starts_with(L"Volume{") && qualifier.ends_with(L'}') && qualifier.size() == 44;
+            if (!drive && !volume)
+                return {};
+        }
+    }
+    auto spelling = anchor.native();
+    for (int index = 0; index < entries; ++index) {
+        if (component == relative.end() || component->empty() || *component == L"." || *component == L"..")
+            return {};
+        if (spelling.back() != L'\\')
+            spelling.push_back(L'\\');
+        spelling.append(component->native());
+        ++component;
+    }
+    return std::filesystem::path(std::move(spelling));
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The names are opened with reparse processing disabled.
+bool same_directory_entry(const opened_file& parent, const std::filesystem::path& trusted_name,
+                          const std::filesystem::path& candidate) {
+    auto first = open_relative(parent, trusted_name, FILE_READ_ATTRIBUTES, operation::open_folder);
+    auto second = open_relative(parent, candidate, FILE_READ_ATTRIBUTES, operation::open_folder);
+    const auto* expected = std::get_if<opened_file>(&first);
+    const auto* observed = std::get_if<opened_file>(&second);
+    if (!expected || !observed)
+        return false;
+    const auto first_id = identify_directory(*expected);
+    const auto second_id = identify_directory(*observed);
+    const auto* expected_id = std::get_if<folder_identity>(&first_id);
+    const auto* observed_id = std::get_if<folder_identity>(&second_id);
+    return expected_id && observed_id && (expected_id->file_id_low != 0 || expected_id->file_id_high != 0) &&
+           *expected_id == *observed_id;
+}
+
 result<folder_identity> identify_directory(const opened_file& directory) noexcept {
     FILE_ID_INFO identity{};
     if (GetFileInformationByHandleEx(handle_of(directory), FileIdInfo, &identity, sizeof(identity))) {
@@ -302,9 +374,10 @@ result<folder_identity> identify_directory(const opened_file& directory) noexcep
     return folder_identity{classic.dwVolumeSerialNumber, index, 0};
 }
 
-result<std::filesystem::path> real_directory(const opened_file& directory, const std::filesystem::path&) {
+namespace {
+
+result<std::filesystem::path> final_directory_name(const opened_file& directory, DWORD flags) {
     std::wstring path(512, L'\0');
-    constexpr auto flags = static_cast<DWORD>(FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
     for (;;) {
         const auto length =
             GetFinalPathNameByHandleW(handle_of(directory), path.data(), static_cast<DWORD>(path.size()), flags);
@@ -314,6 +387,39 @@ result<std::filesystem::path> real_directory(const opened_file& directory, const
             return dos_path(std::wstring_view(path.data(), length));
         path.resize(length + 1U);
     }
+}
+
+} // namespace
+
+result<std::filesystem::path> real_directory(const opened_file& directory, const std::filesystem::path&) {
+    auto normalized = final_directory_name(directory, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    const auto* failure = std::get_if<error>(&normalized);
+    if (!failure)
+        return normalized;
+    auto flags = static_cast<DWORD>(VOLUME_NAME_DOS);
+    if (failure->system_error == ERROR_PATH_NOT_FOUND)
+        flags = VOLUME_NAME_GUID;
+    else if (failure->system_error != ERROR_ACCESS_DENIED)
+        return *failure;
+    auto candidate =
+        final_directory_name(directory, flags | (flags == VOLUME_NAME_DOS ? FILE_NAME_OPENED : FILE_NAME_NORMALIZED));
+    if (const auto* failed_name = std::get_if<error>(&candidate);
+        failed_name && flags == VOLUME_NAME_GUID && failed_name->system_error == ERROR_ACCESS_DENIED)
+        candidate = final_directory_name(directory, flags | FILE_NAME_OPENED);
+    const auto* name = std::get_if<std::filesystem::path>(&candidate);
+    if (!name)
+        return *failure;
+    auto reopened = open_directory(*name);
+    const auto* file = std::get_if<opened_file>(&reopened);
+    if (!file)
+        return *failure;
+    const auto original_id = identify_directory(directory);
+    const auto reopened_id = identify_directory(*file);
+    const auto* expected = std::get_if<folder_identity>(&original_id);
+    const auto* observed = std::get_if<folder_identity>(&reopened_id);
+    if (!expected || !observed || *expected != *observed)
+        return *failure;
+    return candidate;
 }
 
 result<node_kind> inspect_child(const opened_file& directory, const std::filesystem::path& name) {
@@ -353,6 +459,7 @@ result<opened_file> open_child_payload(const opened_file& directory, const std::
 
 result<opened_file> open_data_file(const opened_file& directory, const std::filesystem::path& name, ACCESS_MASK access,
                                    operation step, ULONG sharing) {
+    access |= FILE_READ_ATTRIBUTES;
     auto opened = open_relative(directory, name, access, step, disposition_open, sharing);
     if (const auto* failure = std::get_if<error>(&opened))
         return *failure;

@@ -1,5 +1,6 @@
 #include "worlddata/files/file_handle.hpp"
 #include "worlddata/files/folder_write.hpp"
+#include "worlddata/files/folder_write_os.hpp"
 #include "worlddata_file_fixture.hpp"
 
 #include <algorithm>
@@ -28,11 +29,21 @@ namespace khaoz::worlddata::files::test {
 namespace {
 
 template <typename T> T take(result<T> answer) {
-    REQUIRE(std::holds_alternative<T>(answer));
+    if (const auto* failure = std::get_if<error>(&answer)) {
+        INFO("reason ", static_cast<unsigned>(failure->reason), " step ", static_cast<unsigned>(failure->step),
+             " system error ", failure->system_error);
+        REQUIRE(std::holds_alternative<T>(answer));
+    }
     return std::get<T>(std::move(answer));
 }
 
-void expect_success(const outcome& answer) { REQUIRE(std::holds_alternative<std::monostate>(answer)); }
+void expect_success(const outcome& answer) {
+    if (const auto* failure = std::get_if<error>(&answer)) {
+        INFO("reason ", static_cast<unsigned>(failure->reason), " step ", static_cast<unsigned>(failure->step),
+             " system error ", failure->system_error);
+        REQUIRE(std::holds_alternative<std::monostate>(answer));
+    }
+}
 
 template <typename T> void expect_error(const result<T>& answer, io_reason reason) {
     const auto* failure = std::get_if<error>(&answer);
@@ -165,12 +176,17 @@ TEST_CASE("the persistent lock excludes a second process through either spelling
 
 #ifndef _WIN32
 TEST_CASE("an unsupported POSIX lock is admitted without exclusivity" * doctest::test_suite("folder_write")) {
-    CHECK_FALSE(take(flock_exclusivity(ENOTSUP)));
-    CHECK_FALSE(take(flock_exclusivity(ENOLCK)));
-    CHECK_FALSE(take(flock_exclusivity(ENOSYS)));
-    CHECK_FALSE(take(flock_exclusivity(EOPNOTSUPP)));
-    expect_error(flock_exclusivity(EWOULDBLOCK), io_reason::lock_busy);
-    expect_error(flock_exclusivity(EACCES), io_reason::access_denied);
+    const temporary_folder fixture;
+    const auto path = fixture.path / "lease";
+    put_file(path, "");
+    const auto directory = take(open_directory(fixture.path));
+    for (const auto code : {ENOTSUP, ENOLCK, ENOSYS, EOPNOTSUPP}) {
+        auto lease = take(make_flock_lease(take(open_child_payload(directory, "lease")), code));
+        CHECK_FALSE(lease.exclusive);
+        expect_snapshot(read_file(lease.handle, 0), "");
+    }
+    expect_error(make_flock_lease(take(open_child_payload(directory, "lease")), EWOULDBLOCK), io_reason::lock_busy);
+    expect_error(make_flock_lease(take(open_child_payload(directory, "lease")), EACCES), io_reason::access_denied);
 }
 
 TEST_CASE("unsupported barriers use platform fallbacks and device errors still fail" *
@@ -181,6 +197,88 @@ TEST_CASE("unsupported barriers use platform fallbacks and device errors still f
     CHECK(linux_directory_sync_unsupported(EINVAL));
     CHECK_FALSE(linux_directory_sync_unsupported(ENOTSUP));
     CHECK_FALSE(linux_directory_sync_unsupported(EIO));
+}
+
+TEST_CASE("a writable search-only parent requires a volume barrier on first save" *
+          doctest::test_suite("folder_write")) {
+    const temporary_folder fixture;
+    const auto parent = fixture.path / "search-only";
+    const auto world = parent / "world";
+    if (geteuid() == 0)
+        REQUIRE(chown(fixture.path.c_str(), 65534, 65534) == 0);
+    const auto checked = in_child([&] {
+        if (geteuid() == 0 && (setgid(65534) != 0 || setuid(65534) != 0))
+            return 1;
+        if (mkdir(parent.c_str(), 0300) != 0)
+            return 2;
+        const auto reader = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (reader != -1) {
+            close(reader);
+            return 3;
+        }
+        if (errno != EACCES)
+            return 4;
+        auto locked = locked_folder::acquire(world, true);
+        if (std::holds_alternative<error>(locked))
+            return 5;
+        auto opened = open_directory(world);
+        const auto* held = std::get_if<opened_file>(&opened);
+        if (!held)
+            return 6;
+        const auto identity = identify_directory(*held);
+        const auto* expected = std::get_if<folder_identity>(&identity);
+        if (!expected)
+            return 7;
+        bool sealed_volume = false;
+        const auto record = [&](const opened_file& volume_handle, durability guarantee) -> outcome {
+            const auto observed = identify_directory(volume_handle);
+            const auto* observed_id = std::get_if<folder_identity>(&observed);
+            sealed_volume = observed_id && *observed_id == *expected && guarantee == durability::local_power_loss;
+            return {};
+        };
+        const auto barriers_completed =
+            flush_parent_directories(*held, world, expected->volume, durability::local_power_loss,
+                                     {.directory = flush_folder, .volume = record});
+        return std::holds_alternative<std::monostate>(barriers_completed) && sealed_volume ? 0 : 8;
+    });
+    if (std::filesystem::exists(parent))
+        REQUIRE(chmod(parent.c_str(), 0700) == 0);
+    CHECK(checked == 0);
+}
+
+TEST_CASE("a failed barrier on an intermediate parent keeps its system error" * doctest::test_suite("folder_write")) {
+    const temporary_folder fixture;
+    const auto middle = fixture.path / "middle";
+    const auto world = middle / "parent" / "world";
+    std::filesystem::create_directories(world);
+    const auto root = take(open_directory(world));
+    const auto volume = take(identify_directory(root)).volume;
+    const auto failed_parent = take(identify_directory(take(open_directory(middle))));
+    const auto fail_in_middle = [&](const opened_file& directory, durability guarantee) -> outcome {
+        const auto observed = take(identify_directory(directory));
+        if (observed == failed_parent)
+            return system_failure(operation::flush_folder, EIO);
+        return flush_folder(directory, guarantee);
+    };
+    const auto answer = flush_parent_directories(root, world, volume, durability::local_power_loss,
+                                                 {.directory = fail_in_middle, .volume = flush_folder});
+    const auto* failure = std::get_if<error>(&answer);
+    REQUIRE(failure != nullptr);
+    CHECK(failure->step == operation::flush_folder);
+    CHECK(failure->system_error == EIO);
+}
+
+TEST_CASE("a checked POSIX close reports a descriptor already closed" * doctest::test_suite("folder_write")) {
+    const temporary_folder fixture;
+    put_file(fixture.path / "file", "");
+    const auto directory = take(open_directory(fixture.path));
+    auto file = take(open_child_payload(directory, "file"));
+    REQUIRE(close(static_cast<int>(file_handle_access::get(file))) == 0);
+    const auto closed = finish_payload(file);
+    const auto* failure = std::get_if<error>(&closed);
+    REQUIRE(failure != nullptr);
+    CHECK(failure->step == operation::close);
+    CHECK(failure->system_error == EBADF);
 }
 #endif
 
@@ -253,6 +351,93 @@ TEST_CASE("regions can be flushed, promoted and removed through exact regular na
     expect_success(lock.remove_regular(folder_part::regions, normal));
     CHECK_FALSE(std::filesystem::exists(world / "regions" / "normal"));
     expect_snapshot(read_file(std::get<opened_file>(reader), bytes.size()), bytes);
+}
+
+sealed_file stage_payload(locked_folder& lock, folder_part part, const entry_name& name, std::string_view bytes) {
+    auto fresh = take(lock.create_fresh(part, name));
+    expect_success(fresh.write(std::as_bytes(std::span(bytes))));
+    expect_success(fresh.flush(lock.guarantee()));
+    return take(std::move(fresh).seal());
+}
+
+TEST_CASE("any file system publishes whole contents and removes a name when its reader closes" *
+          doctest::test_suite("folder_write")) {
+    const temporary_folder fixture;
+    auto lock = take(locked_folder::acquire(fixture.path, false));
+    const auto destination = take(entry_name::parse(u"a"));
+    const auto staging = take(entry_name::parse(u"s"));
+    const std::string_view old_bytes = "old content";
+    const std::string_view new_bytes = "new content";
+    put_file(fixture.path / "a", old_bytes);
+    auto sealed = stage_payload(lock, folder_part::root, staging, new_bytes);
+    rename_effect effect = rename_effect::unknown;
+    {
+        const auto current = open_read(fixture.path / "a");
+        REQUIRE(std::holds_alternative<opened_file>(current));
+        const auto replaced = lock.replace(sealed, destination);
+        effect = replaced.effect;
+        REQUIRE(effect != rename_effect::unknown);
+        CHECK(replaced.failure.has_value() == (effect == rename_effect::unchanged));
+        expect_snapshot(read_file(std::get<opened_file>(current), old_bytes.size()), old_bytes);
+        const auto expected = effect == rename_effect::replaced ? new_bytes : old_bytes;
+        expect_snapshot(read_file(fixture.path / "a", expected.size()), expected);
+    }
+    if (effect == rename_effect::unchanged) {
+        const auto replaced = lock.replace(sealed, destination);
+        REQUIRE_FALSE(replaced.failure.has_value());
+        CHECK(replaced.effect == rename_effect::replaced);
+    }
+    expect_snapshot(read_file(fixture.path / "a", new_bytes.size()), new_bytes);
+    expect_success(lock.ensure_regions());
+    put_file(fixture.path / "regions" / "s", new_bytes);
+    expect_success(lock.flush_existing(folder_part::regions, staging, lock.guarantee()));
+    const auto promoted = lock.promote_region(staging, destination);
+    REQUIRE_FALSE(promoted.failure.has_value());
+    CHECK(promoted.effect == rename_effect::replaced);
+    {
+        const auto path = fixture.path / "regions" / "a";
+        const auto current = open_read(path);
+        REQUIRE(std::holds_alternative<opened_file>(current));
+        expect_success(lock.remove_regular(folder_part::regions, destination));
+        expect_snapshot(read_file(std::get<opened_file>(current), new_bytes.size()), new_bytes);
+    }
+    CHECK_FALSE(std::filesystem::exists(fixture.path / "regions" / "a"));
+}
+
+TEST_CASE("replacement refused by a destination folder leaves both names unchanged" *
+          doctest::test_suite("folder_write")) {
+    const temporary_folder fixture;
+    auto lock = take(locked_folder::acquire(fixture.path, false));
+    std::filesystem::create_directory(fixture.path / "target");
+    put_file(fixture.path / "target" / "marker", "original");
+    auto sealed = stage_payload(lock, folder_part::root, take(entry_name::parse(u"stage")), "staged");
+    const auto failed = lock.replace(sealed, take(entry_name::parse(u"target")));
+    REQUIRE(failed.failure.has_value());
+    CHECK(failed.effect == rename_effect::unchanged);
+    expect_snapshot(read_file(fixture.path / "target" / "marker", 16), "original");
+    expect_snapshot(read_file(fixture.path / "stage", 16), "staged");
+}
+
+TEST_CASE("rename errors distinguish known refusals from ambiguous failures" * doctest::test_suite("folder_write")) {
+#ifdef _WIN32
+    constexpr std::array<std::pair<std::uint32_t, rename_effect>, 4> cases = {{
+        {ERROR_ACCESS_DENIED, rename_effect::unchanged},
+        {ERROR_SHARING_VIOLATION, rename_effect::unchanged},
+        {ERROR_NETNAME_DELETED, rename_effect::unknown},
+        {ERROR_IO_DEVICE, rename_effect::unknown},
+    }};
+#else
+    constexpr std::array<std::pair<std::uint32_t, rename_effect>, 4> cases = {{
+        {EACCES, rename_effect::unchanged},
+        {EXDEV, rename_effect::unchanged},
+        {EIO, rename_effect::unknown},
+        {ECONNRESET, rename_effect::unknown},
+    }};
+#endif
+    for (const auto& [code, expected] : cases) {
+        CAPTURE(code);
+        CHECK(rename_failure_effect(code) == expected);
+    }
 }
 
 TEST_CASE("visits classify links without following them and honor early stop" * doctest::test_suite("folder_write")) {

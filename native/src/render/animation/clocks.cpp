@@ -5,10 +5,10 @@
 namespace khaoz::render::animation {
 namespace {
 
-// Math.Clamp, which passes a NaN through.
-float clamped(float value, float low, float high) noexcept {
-    if (value < low)
-        return low;
+// Math.Clamp from zero, which passes a NaN through.
+float clamped(float value, float high) noexcept {
+    if (value < 0.0F)
+        return 0.0F;
     return value > high ? high : value;
 }
 
@@ -23,7 +23,7 @@ void advance_action(khaoz_animation_action& action, float dt) noexcept {
     if ((action.flags & KHAOZ_ANIMATION_ACTION_CANCELLING) != 0) {
         action.cancel_elapsed += dt;
         const float done =
-            action.cancel_duration <= 0.0F ? 1.0F : clamped(action.cancel_elapsed / action.cancel_duration, 0.0F, 1.0F);
+            action.cancel_duration <= 0.0F ? 1.0F : clamped(action.cancel_elapsed / action.cancel_duration, 1.0F);
         action.weight = action.cancel_from_weight * (1.0F - done);
         if (done >= 1.0F)
             retire(action);
@@ -33,7 +33,7 @@ void advance_action(khaoz_animation_action& action, float dt) noexcept {
     action.elapsed += dt;
     const float time = action.elapsed;
     if (action.phase == KHAOZ_ANIMATION_PHASE_FADE_IN) {
-        action.weight = action.fade_in <= 0.0F ? 1.0F : clamped(time / action.fade_in, 0.0F, 1.0F);
+        action.weight = action.fade_in <= 0.0F ? 1.0F : clamped(time / action.fade_in, 1.0F);
         if (time >= action.fade_in)
             action.phase = KHAOZ_ANIMATION_PHASE_SUSTAIN;
     }
@@ -44,7 +44,7 @@ void advance_action(khaoz_animation_action& action, float dt) noexcept {
     }
     if (action.phase == KHAOZ_ANIMATION_PHASE_FADE_OUT) {
         const float span = action.play_duration - action.fade_out_start;
-        action.weight = span <= 0.0F ? 0.0F : clamped(1.0F - (time - action.fade_out_start) / span, 0.0F, 1.0F);
+        action.weight = span <= 0.0F ? 0.0F : clamped(1.0F - (time - action.fade_out_start) / span, 1.0F);
         if (time >= action.play_duration)
             retire(action);
     }
@@ -67,7 +67,7 @@ void advance_player(khaoz_animation_player& player, float dt, float speed_multip
     const float clip_dt = dt * speed_multiplier;
     player.to_time = (player.flags & KHAOZ_ANIMATION_PLAYER_LOOPS) != 0
                          ? wrap(player.to_time + clip_dt, player.to_duration)
-                         : clamped(player.to_time + clip_dt, 0.0F, player.to_duration);
+                         : clamped(player.to_time + clip_dt, player.to_duration);
     if ((player.flags & KHAOZ_ANIMATION_PLAYER_BLENDING) == 0)
         return;
 

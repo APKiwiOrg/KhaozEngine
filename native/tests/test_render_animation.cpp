@@ -5,9 +5,9 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 
 namespace {
@@ -76,21 +76,26 @@ khaoz_animation_token make_animator(khaoz_animation_token skeleton) {
     return token;
 }
 
+struct played_clip {
+    khaoz_animation_token animator;
+    khaoz_animation_token clip;
+};
+
 // One player advancing a quarter second, with room for its locals and palette.
 struct player_call {
     khaoz_animation_step step{};
     std::array<khaoz_animation_pose, 2> locals{};
     std::array<float, 32> palette{};
 
-    player_call(khaoz_animation_token animator, khaoz_animation_token clip) {
-        step.animator = animator;
+    explicit player_call(const played_clip& played) {
+        step.animator = played.animator;
         step.operation = KHAOZ_ANIMATION_ADVANCE;
         step.outputs = KHAOZ_ANIMATION_OUTPUT_LOCALS | KHAOZ_ANIMATION_OUTPUT_PALETTE;
         step.source = KHAOZ_ANIMATION_SOURCE_PLAYER;
         step.dt = 0.25F;
         step.speed_multiplier = 1.0F;
         step.first_base = KHAOZ_ANIMATION_NONE;
-        step.player.to_clip = clip;
+        step.player.to_clip = played.clip;
         step.player.to_duration = 1.0F;
         step.player.blend = 1.0F;
         step.player.flags = KHAOZ_ANIMATION_PLAYER_LOOPS;
@@ -135,7 +140,7 @@ struct special_values {
 // Equal bits, or a NaN on both sides: which of two NaN payloads wins is the compiler's choice of operand order.
 template <class Lanes> bool same(const Lanes& got, const Lanes& want) {
     for (std::size_t lane = 0; lane < got.size(); ++lane)
-        if (std::memcmp(&got[lane], &want[lane], sizeof(float)) != 0 &&
+        if (std::bit_cast<std::uint32_t>(got[lane]) != std::bit_cast<std::uint32_t>(want[lane]) &&
             !(std::isnan(got[lane]) && std::isnan(want[lane])))
             return false;
     return true;
@@ -197,8 +202,8 @@ TEST_SUITE("RenderAnimation") {
     TEST_CASE("ARefusedBatchMovesNothing") {
         const auto skeleton = make_skeleton();
         const auto clip = make_clip();
-        player_call first(make_animator(skeleton), clip);
-        player_call second(make_animator(skeleton), clip);
+        player_call first({.animator = make_animator(skeleton), .clip = clip});
+        player_call second({.animator = make_animator(skeleton), .clip = clip});
         second.step.first_local = 2;
         second.step.first_joint = 2;
 
@@ -239,7 +244,7 @@ TEST_SUITE("RenderAnimation") {
 
     TEST_CASE("AStaleRevisionAndARepeatedAnimatorAreRefused") {
         const auto skeleton = make_skeleton();
-        player_call call(make_animator(skeleton), make_clip());
+        player_call call({.animator = make_animator(skeleton), .clip = make_clip()});
         REQUIRE(call.run() == KHAOZ_OK);
         call.step.revision = 0;
         khaoz_animation_refusal refusal{};
@@ -263,14 +268,14 @@ TEST_SUITE("RenderAnimation") {
     TEST_CASE("AWarmStepAllocatesNothingAndAFailedAllocationMovesNothing") {
         const auto skeleton = make_skeleton();
         const auto clip = make_clip();
-        player_call warm(make_animator(skeleton), clip);
+        player_call warm({.animator = make_animator(skeleton), .clip = clip});
         REQUIRE(warm.run() == KHAOZ_OK);
         REQUIRE(warm.run() == KHAOZ_OK);
         const auto before = khaoz::test::scalar_allocations();
         REQUIRE(warm.run() == KHAOZ_OK);
         CHECK(khaoz::test::scalar_allocations() == before);
 
-        player_call cold(make_animator(skeleton), clip);
+        player_call cold({.animator = make_animator(skeleton), .clip = clip});
         khaoz_animation_refusal refusal{};
         khaoz::test::fail_allocation_after(0);
         const auto status = cold.run(&refusal);
@@ -304,7 +309,8 @@ TEST_SUITE("RenderAnimation") {
             for (const bool fused : {false, true}) {
                 const matrix written = to_matrix(local, fused);
                 const matrix full = to_matrix_by_products(local, fused);
-                different += std::memcmp(written.data(), full.data(), sizeof(matrix)) != 0 ? 1 : 0;
+                using words = std::array<std::uint32_t, 16>;
+                different += std::bit_cast<words>(written) != std::bit_cast<words>(full) ? 1 : 0;
             }
         }
         CHECK(different == 0);

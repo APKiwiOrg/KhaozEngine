@@ -82,6 +82,8 @@ static KHAOZ_ANIMATION_INLINE void store3(float* to, four value) noexcept {
     vst1q_lane_f32(to + 2, value, 2);
 }
 static KHAOZ_ANIMATION_INLINE four splat(float value) noexcept { return vdupq_n_f32(value); }
+// The lanes in their order.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 static KHAOZ_ANIMATION_INLINE four set(float x, float y, float z, float w) noexcept {
     return vsetq_lane_f32(w, vsetq_lane_f32(z, vsetq_lane_f32(y, splat(x), 1), 2), 3);
 }
@@ -178,6 +180,8 @@ static KHAOZ_ANIMATION_INLINE void store3(float* to, four value) noexcept {
     _mm_store_ss(to + 2, _mm_movehl_ps(value, value));
 }
 static KHAOZ_ANIMATION_INLINE four splat(float value) noexcept { return _mm_set1_ps(value); }
+// The lanes in their order.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 static KHAOZ_ANIMATION_INLINE four set(float x, float y, float z, float w) noexcept { return _mm_setr_ps(x, y, z, w); }
 template <int Lane> static KHAOZ_ANIMATION_INLINE four broadcast(four value) noexcept {
     return _mm_shuffle_ps(value, value, _MM_SHUFFLE(Lane, Lane, Lane, Lane));

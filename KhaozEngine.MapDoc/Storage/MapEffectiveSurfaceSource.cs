@@ -90,7 +90,7 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
             .Select(a => MapEffectiveGeometry.Vertex(EffectiveContext, new(patch.Key.SurfaceId, a))));
     }
     public MapPatchRead ReadPatch(MapPatchKey key) => _bounds.ContainsKey(key) && EffectiveContext.Surfaces.Patches.TryGetValue(key, out var patch)
-        ? new(key, MapPatchStatus.Present, patch.Clone(), MapSurfaceSemantics.PatchDigest(patch), null, 0)
+        ? new(key, MapPatchStatus.Present, patch.Clone(), EffectiveContext.PatchDigests.Of(patch), null, 0)
         : new(key, MapPatchStatus.KnownEmpty, null, null, null, 0);
     public MapPatchFindResult FindPatches(MapSurfaceScope scope)
     {
@@ -99,8 +99,11 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
     }
     public IMapSurfaceAcquisitionSession OpenAcquisition(MapSurfaceScope scope) => new Acquisition(this, scope);
 
-    sealed class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations
+    sealed class Acquisition : IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations,
+        IMapDigestedPayloadSession
     {
+        readonly MapPatchDigests _handed = new();
+        public string? TakeDigest(MapSurfacePatch payload) => _handed.Take(payload);
         readonly MapEffectiveSurfaceSource _source;
         readonly MapSurfaceScope _scope;
         readonly MapPageBudget _budget;
@@ -170,7 +173,9 @@ internal sealed class MapEffectiveSurfaceSource : IMapSurfaceAcquisitionSource, 
                 _recordsCharged = next;
             }
             Scene.MapSceneAdmission.Current?.BeforePayload(0);
-            return _source.ReadPatch(key);
+            MapPatchRead read = _source.ReadPatch(key);
+            if (read.Patch is { } payload) _handed.Carry(payload, read.SemanticSha256!);
+            return read;
         }
         public bool TryGetIncidentRecords(MapPatchKey acquiredKey, out IReadOnlyList<MapRecordRef>? records)
         {

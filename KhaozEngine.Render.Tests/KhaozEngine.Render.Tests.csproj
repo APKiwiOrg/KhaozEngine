@@ -193,6 +193,10 @@
     <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="../native/tests/fixtures/map/maps/**/*" Link="Fixtures/map/maps/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Map/MapScenesPart.cs" Link="MapDoc/MapScenesPart.cs" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Map/MapScenesWindow.cs" Link="MapDoc/MapScenesWindow.cs" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Map/MapScenesWriter.cs" Link="MapDoc/MapScenesWriter.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Foliage/FarFoliageGenerationFixtures.cs" Link="MapDoc/FarFoliageGenerationFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Scene/*Fixtures.cs" Link="MapDoc/Scene/%(Filename)%(Extension)" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Scene/MapAcquisitionInventoryOracle.cs" Link="MapDoc/Scene/MapAcquisitionInventoryOracle.cs" />

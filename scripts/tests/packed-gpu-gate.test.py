@@ -661,6 +661,14 @@ class ReceiptTests(unittest.TestCase):
                     showcase(Local(), identity)
                 self.assertEqual(reason, failure.exception.reason)
 
+        write(receipt, original)
+        managed = receipt.with_name("showcase-managed.json")
+        variant = read_json(managed) | dict(renderers=["Native"])
+        with self.assertRaises(CellRefusal) as failure:
+            write(managed, variant)
+            showcase(Local(), identity)
+        self.assertEqual("RENDERER", failure.exception.reason)
+
     def test_packed_cocoa_receipt_is_bound_to_the_staged_image(self):
         kit = runpy.run_path(str(SCRIPTS / "tests/packed-gpu-window.test.py"))
         fixture = kit["WindowReceiptTests"]()

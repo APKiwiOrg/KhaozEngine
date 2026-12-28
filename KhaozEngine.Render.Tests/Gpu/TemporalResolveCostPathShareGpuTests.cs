@@ -34,9 +34,9 @@ public sealed class TemporalResolveCostPathShareGpuTests(ITestOutputHelper outpu
         var stage = new FrontStage(w, h, 4.5f);
         var submitted = new TemporalSubmittedPrograms();
         using var exporting = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset),
-            null, submitted, recordProgramSets: true);
+            null, submitted, recordProgramSets: true, renderer: RendererKind.Managed);
         using var production = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset),
-            null, submitted, recordProgramSets: true);
+            null, submitted, recordProgramSets: true, renderer: RendererKind.Managed);
         TemporalVisibilityPathShareReadback.UseExportingResolve(exporting, "footprint");
         using var historyColour = new TemporalVisibilityExportHistory(production.Device, production.Scene.TemporalHistory,
             exporting.Device, exporting.Scene.TemporalHistory);

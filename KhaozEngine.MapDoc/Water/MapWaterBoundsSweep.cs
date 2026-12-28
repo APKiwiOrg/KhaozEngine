@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 
 namespace KhaozEngine.MapDoc.Water;
 
@@ -93,7 +94,7 @@ internal static class MapWaterBoundsSweep
         int n = left.Count, total = n + right.Count;
         if (n == 0 || right.Count == 0) return result;
         // Endpoint arrays, both active indexes and their logarithmic interval-node coverage.
-        admission?.ReserveBytes(checked(512L + 256L * total * (1 + (int)Math.Log2(total))));
+        admission?.ReserveBytes(checked(512L + 256L * total * (1 + BitOperations.Log2((uint)total))));
         MapWaterPolygons.Bounds At(int i) => i < n ? left[i] : right[i - n];
         MapWideRational[] zs = Enumerable.Range(0, total).SelectMany(i => new[] { At(i).Min.Z, At(i).Max.Z }).Distinct().Order().ToArray();
         var low = new int[total];

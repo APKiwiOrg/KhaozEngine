@@ -100,6 +100,28 @@ public sealed class NativeCaptureDependencyTests
         Assert.Equal(original.Camera.ViewProjection, camera.ViewProjection);
         Assert.Equal(original.Camera.Forward, camera.Forward);
     }
+
+    [Fact]
+    public void CaptureScope_TiedDistancesOrderByZThenXBeforePreviewLimit()
+    {
+        const double x = -794.562327385767, z = -794.5623273857672;
+        var request = CaptureDependencyFixtures.Request(previewWindowLimit: 2);
+        request = request with
+        {
+            Scope = MapCaptureDependencies.Scope(request.Scope, new(x, -1, z, x + 128, 8, z + 128)),
+            Requirement = MapCaptureRequirement.Preview,
+        };
+        (double X, double Z)[] expected = [(x + 64, z + 64), (x + 64, z), (x, z + 64), (x, z)];
+
+        var result = MapCaptureDependencies.Compute(request);
+        Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
+        Assert.Equal(expected, result.RequiredScopes.Select(s => (s.DrawBounds.MinX, s.DrawBounds.MinZ)));
+
+        var preview = MapCapturePreparation.Prepare(request);
+        Assert.True(preview.Witness.Capped);
+        Assert.Equal(expected.Take(2), preview.Witness.AcquiredScopes.Select(s => (s.DrawBounds.MinX, s.DrawBounds.MinZ)));
+    }
+
     [Fact]
     public void FrozenLighting_CopiesEveryMutableShadowOption()
     {

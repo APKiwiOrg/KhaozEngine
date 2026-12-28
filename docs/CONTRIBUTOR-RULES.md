@@ -146,6 +146,13 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   `FrozenTileWaterUlp`, a hash-pinned test-side copy that never follows the production helper. See the
   [analyzer README](../KhaozEngine.CodeHealth.Analyzers/README.md#subnormal-float-constants) for what the rule
   flags and cannot see.
+- A GPU test draws with the default renderer, which is what games get. It names `RendererKind.Managed` or sets
+  `KE_RENDERER=managed` only when it reads managed objects, is one arm of a paired row or tests the choice, and
+  `scripts/managed-renderer-tests.txt` lists it with its group, number and reason. A row that is red on the native
+  renderer is a renderer defect, never a reason to pin it. `scripts/check-managed-renderer-tests.py` fails CI on a
+  mention that is not listed, a stale file or a count above the number found. Adding a file or increasing its count
+  requires the reviewer to accept the updated list. A test that wraps a GPU device can draw with the managed renderer
+  without naming it, which the check cannot see.
 - A test that needs private state uses an internal `<Thing>ForTests` seam beside the type, never reflection.
   A seam returns the narrowest thing the test reads: a value, a count, an identity predicate or token, a
   snapshot copy or a genuine read-only view. It never returns a live mutable collection behind an
@@ -205,7 +212,7 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   `ShadowCascadeCullPerfGpuTests.A_small_caster_fixture_draws_fewer_instances_with_culling` and
   `OceanFftPingPongPerfGpuTests.The_fft_ocean_costs_no_steady_state_gpu_drain`. Atlas equality stays
   byte-exact and the hold cadence retains its 400-frame observation horizon. Cascade draw counts
-  and FFT stall counters use small fixed frame bounds, described in
+  and managed FFT stall counters use small fixed frame bounds, described in
   [`RENDERER-PERFORMANCE.md`](RENDERER-PERFORMANCE.md#default-correctness-and-on-demand-probes).
 - CI runs Release. Local `dotnet test` defaults to Debug. Tests around `Debug.Assert`,
   `[Conditional("DEBUG")]` or `#if DEBUG` need a Release run and a configuration-independent

@@ -1191,6 +1191,10 @@
       "(compute: False)",
       "(compute: True)"
     ],
+    "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_second_scene_on_the_same_Metal_device_compiles_no_library": [
+      "(renderer: Managed)",
+      "(renderer: Native)"
+    ],
     "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.ProviderSelectionComesFromOneExplicitValue": [
       "(input: null, expected: null)",
       "(input: \"\", expected: null)",

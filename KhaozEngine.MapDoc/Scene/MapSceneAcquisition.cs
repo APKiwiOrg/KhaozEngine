@@ -157,7 +157,7 @@ internal static class MapSceneAcquisition
             using var inputPreparation = admission.BeginPreparation();
             admission.ReserveBytes(checked(4096L + 128L * owners.Count + 128L * nativeNeeded.Count));
             var input = Merge(data, owners.Select(id => data.Owners[id]).ToArray());
-            var (acquiredNative, nativeOwnership) = AcquireNativeOwned(data, nativeNeeded, admission, scope.Surfaces.Limits, waterDependencies);
+            var (acquiredNative, nativeOwnership, nativeDigests) = AcquireNativeOwned(data, nativeNeeded, admission, scope.Surfaces.Limits, waterDependencies);
             int acquiredPatchCount = acquiredNative.Patches.Count;
             foreach (var patch in acquiredNative.Patches) input.Surfaces.Patches.Add(patch.Key, patch.Value);
             foreach (var surface in acquiredNative.Refs.Where(s => s.Role == MapSurfaceRole.PaintOverride))
@@ -168,7 +168,11 @@ internal static class MapSceneAcquisition
             var poseKeys = nativeIds.Select(id => (Kind: MapPrefabChildKind.Surface, Id: id))
                 .Concat(acquiredNative.AllRecords().Select(r => (Kind: MapPrefabChildKind.Record, Id: r.Id)));
             var rootTransforms = poseKeys.Select(k => data.NativePoseByKey.GetValueOrDefault(k)).OfType<MapStandaloneResourceTransform>();
-            input = input with { NativeResourceTransforms = (input.NativeResourceTransforms ?? []).Concat(rootTransforms).DistinctBy(t => (t.Kind, t.OwnerId)).ToArray() };
+            input = input with
+            {
+                NativeResourceTransforms = (input.NativeResourceTransforms ?? []).Concat(rootTransforms).DistinctBy(t => (t.Kind, t.OwnerId)).ToArray(),
+                PatchDigests = nativeDigests,
+            };
             // The input keeps selected patch payloads. The copied native-set metadata has no further consumer.
             nativeOwnership.Release(MapSceneInventory.SurfaceMetadata(acquiredNative));
             acquiredNative.Patches.Clear(); acquiredNative.Refs.Clear();
@@ -264,13 +268,14 @@ internal static class MapSceneAcquisition
 
     internal static MapSurfaceSet AcquireNative(MapSceneData data, IReadOnlySet<MapPatchKey> needed, MapSceneAdmission admission, MapQueryLimits queries)
         => AcquireNativeOwned(data, needed, admission, queries).Surfaces;
-    static (MapSurfaceSet Surfaces, MapPreparationReservation Ownership) AcquireNativeOwned(MapSceneData data,
+    static (MapSurfaceSet Surfaces, MapPreparationReservation Ownership, MapPatchDigests Digests) AcquireNativeOwned(MapSceneData data,
         IReadOnlySet<MapPatchKey> needed, MapSceneAdmission admission, MapQueryLimits queries, MapWaterDependencyStore? dependencies = null)
     {
         using var preparation = admission.BeginPreparation();
         dependencies?.BeginNativePass();
         preparation.Reserve(128);
         var surfaces = new MapSurfaceSet();
+        var digests = new MapPatchDigests();
         var refs = new HashSet<string>(StringComparer.Ordinal);
         foreach (var key in needed.Order())
         {
@@ -312,10 +317,12 @@ internal static class MapSceneAcquisition
                     var patch = view.Patch(entry.Key).Patch!;
                     if (patch.PreparationOwnership is { } ownership) queryPreparation.Export(ownership, preparation);
                     surfaces.Patches.Add(entry.Key, patch);
+                    // The view verified this digest, and its copy stays in this acquisition's own set.
+                    digests.Carry(patch, entry.Value);
                 }
         }
         var resultOwnership = preparation.Complete(new MapSceneInventory().Surfaces(surfaces));
-        return (surfaces, resultOwnership);
+        return (surfaces, resultOwnership, digests);
     }
 
     static MapScopedSurfaces AcquireNativeKey(MapSceneData data, MapPatchKey key, MapSceneAdmission admission, MapQueryLimits queries)

@@ -4,7 +4,7 @@ GPU = "KhaozEngine.Tests.Gpu."
 EFFECTS = GPU + "NativeScreenEffectsFaultTests."
 SHADOW = GPU + "NativeShadowAtlasFaultTests."
 FAULT_CLASSES = (EFFECTS, SHADOW, GPU + "NativeAtmosphereFaultTests.",
-                 GPU + "NativeGradeFaultTests.", GPU + "NativeResidencyFaultTests.",
+                 GPU + "NativeGradeFaultTests.", GPU + "NativeResidencyFaultTests.", GPU + "NativeDeviceLossFaultTests.",
                  GPU + "Render3DSnapshotBackendGpuTests.CaptureReportsOptInGpuTimeWhenTheDeviceCanSupplyIt")
 FAULT_PARTS = {
     "1": (

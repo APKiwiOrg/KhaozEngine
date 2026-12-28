@@ -17,20 +17,19 @@ The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3
 
 ### Renderer selection
 
-The experimental native renderer is tested on headless C++ Vulkan and Metal devices. An internal
-windowed Vulkan fixture supplies native device, command list and framebuffer tokens for presentation
-tests. `GameApp3D` forwards `GameAppOptions.Renderer` to `Render3DSurface` for use when a windowed C++
-provider is available.
+The native renderer draws 3D by default, through the C++ Vulkan and Metal devices. It needs a native token from the
+GPU device. A device without one, such as a test double, draws with the managed renderer and logs
+that once per process. This selection is separate from the GPU backend choice.
 
 An explicit `KhaozEngine.Gpu.RendererKind` wins, followed by `KE_RENDERER=managed|native` (case-insensitive).
-An unrecognized value is ignored and logged once per process. The default today is `Managed`. If the engine
-default is changed to `Native`, devices without a native GPU token use `Managed` and log that choice once
-per process. This selection is separate from the GPU backend choice. An explicit `Native` request on such
-a device raises `NativeRendererException` with `Reason == NativeRendererRefusal.ProviderNotNative` and the
-GPU backend. The scene keeps its renderer for its lifetime.
+An unrecognized value is ignored and logged once per process. `RendererKind.Managed` and `KE_RENDERER=managed` are
+the way back to the managed renderer. An explicit `Native` request on a device without a token raises
+`NativeRendererException` with `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend. The scene
+keeps its renderer for its lifetime.
 `GameApp3D.CreatePreview` uses the app's selected renderer. An independent `Render3DPreview` can take
 an explicit renderer. The original preview constructor and `Render3DSnapshot` use `KE_RENDERER`
-and the engine default.
+and the default. The [consumer guide](../docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer) lists what a game
+sees differently.
 
 `GameApp3D` includes its selected renderer in the crash report. Native refusal messages also include
 the feature, asset kind and field, program identifiers and native reason code when available.
@@ -60,7 +59,7 @@ Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fo
 `WaterPlane` surfaces draw natively in every output the renderer admits, with procedural waves or as the FFT ocean, each
 with its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
 clipmap grids the last recorded view with water built, as the managed renderer does, so a preparation that is
-never drawn and a refused draw leave it alone.
+never drawn and a refused draw leave it alone. A native scene on a lost device empties it.
 `WaterSurfaceMesh` surfaces draw natively after every `WaterPlane` and are never culled, as on the managed renderer. A
 queued surface whose mesh was unloaded raises the managed renderer's `InvalidOperationException` when the frame is
 prepared, while a managed scene raises it at the draw. A mesh unloaded between the native preparation and the draw
@@ -87,7 +86,7 @@ inside such a body take the refracted and attenuated key light with its wider sh
 that column light composites. The native renderer sizes the caustic atlases while it draws and the managed one in
 `PrepareFrame`, so a view that is prepared and never drawn enlarges only the managed ones.
 `WaterColumnLightDiagnostics`, `WaterVolumeClusters` and `WaterCausticDiagnostics` report what the managed renderer
-reports, and a refused draw leaves them at the last recorded view.
+reports, and a refused draw leaves them at the last recorded view. A native scene on a lost device empties them.
 Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames that resolve
 temporally with either history detail. The native renderer creates its GPU resources while it records, so a refusal shows in
 `EffectiveAmbientOcclusion` after the draw and not after `PrepareFrame`. A later view that does not record
@@ -131,7 +130,8 @@ A draw that throws or that the renderer refuses restores `Camera.AspectRatio`, t
 camera did when its matrices were read, such as a follow camera's boom response, which a managed
 draw of that view causes too. If the camera's origin setter throws during that restore, the scene
 still restores its own state, logs the second failure and reports the first. Calling
-`PrepareFrame()` without a size does nothing for a native scene.
+`PrepareFrame()` without a size does nothing for a native scene. On a lost device a native scene
+draws nothing and its frame results read empty.
 
 `SceneDebugView.MotionVectors` displays the motion of rigid and skinned draws after the final blit and before display lines.
 It activates jitter and a single-sample motion target. An MSAA request then resolves to FXAA. The first
@@ -522,7 +522,8 @@ golden bake requires the managed renderer.
   `Render3DSurface.Render`'s own
   call is a safety net rather than the effective one - the frame's list is already open by then - so queue and
   prepare the scene in `AppWindow.Run`'s `onPrepare` callback instead (`GameApp3D` does, in `OnPrepareWorld`, see
-  issue #429). A host that does neither no longer gets a silently corrupt frame on one backend: every scene path
+  issue #429). A native scene refuses the draw of a host that does neither with `FrameNotPrepared`. On the managed
+  renderer such a host no longer gets a silently corrupt frame on one backend: every scene path
   that opens a list of its own goes through the seam's open-recording register, so the nesting is a
   `GpuNestedRecordingException` naming both sides on every backend (issue #424). That refusal is the whole of the
   residual since 18.0.0, and the pre-record phase it points at was KEPT rather than retired with the Veldrid leg
@@ -1101,17 +1102,16 @@ golden bake requires the managed renderer.
   and post processing. Native timings cover each pass's preparation and command recording. Managed timings
   follow the recorder's brackets. Both put blob shadows and their depth resolve in the model group.
   `PassTimingsMs` describes the last successful timed view. Refused or untimed
-  views retain it. Timing is off by default and adds no clock read or allocation when off.
+  views retain it, except on a lost device, where a native scene reads zero. Timing is off by
+  default and adds no clock read or allocation when off.
   A timed view that draws water reports the ocean stall from `LastWaterStats.OceanStallMs` as `WaterSyncMs`.
   A dry view reports zero. The native renderer has no ocean sync wait and reports zero.
   Feed the samples into a `KhaozEngine.Diagnostics.PassTimings` meter for the overlay's rolling averages.
   For GPU execution time, use `Render3DSnapshot.CaptureWithGpuTime` or `CaptureSequenceWithGpuTime`. The result includes the scene renderer and nullable `GpuTimeMs`.
-- Per-frame draw counters: `Scene3D.LastFrameStats` (a `Primitives.RenderFrameStats`) - always-on draw-call /
-  instance / estimated-triangle / buffer-upload-byte totals over the geometry passes (rigid instanced, terrain
-  splat, CPU-skinned, shadow-caster depth), plus one draw-call increment per effect/overlay submission. Reset +
-  finalized inside the render pass like `DrawnInstances`/`PassTimingsMs`, so read it after the scene rendered.
-  Fullscreen post blits are not itemized (their encode time is the Pass-timings `PostMs`). Aggregate it with a
-  2D batch's `FrameStats` via `+` for a whole-frame total.
+- Per-frame draw counters: `Scene3D.LastFrameStats` gives always-on draw, instance, triangle and upload
+  totals. Read it after rendering. The [migration guide](../docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer)
+  explains the differences between native and managed counts. Add it to a 2D batch's `FrameStats` to
+  aggregate both surfaces.
 - Background: `PixelPostProcessSettings.Background` (a `BackgroundMode`: `Solid`, `Starfield` (default), `Sky`) is
   the one knob for what fills a pixel no scene geometry drew. It is a derived view over `Starfield`,
   `Sky.Enabled` and `Atmosphere.Enabled`. Either sky flag resolves to `Sky`, ahead of `Starfield` and `Solid`,

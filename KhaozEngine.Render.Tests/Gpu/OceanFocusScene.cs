@@ -74,8 +74,8 @@ namespace KhaozEngine.Tests.Gpu
         MeshHandle _seabed;
         readonly OceanFocusMapCapture _maps = new();
 
-        /// <summary>Whether the bindings of a frame can be observed. The native renderer refuses the device that does it.</summary>
-        internal bool ObservesMaps { get; init; } = true;
+        /// <summary>Whether a frame's bindings are observed, which wraps the device and takes the managed renderer.</summary>
+        internal bool ObservesMaps { get; init; }
 
         /// <summary>Whether the device this class renders on can run compute at all. False means the scene would
         /// silently fall back to the procedural surface, so every assertion in the class would stop being about
@@ -192,7 +192,8 @@ namespace KhaozEngine.Tests.Gpu
                 GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             _framebuffer = factory.CreateFramebuffer(null, _target);
             _commands = factory.CreateCommandList();
-            _scene = new Scene3D(ObservesMaps ? _maps.Observe(gd) : gd, _framebuffer.Outputs, null);
+            _scene = new Scene3D(ObservesMaps ? _maps.Observe(gd) : gd, _framebuffer.Outputs,
+                renderer: ObservesMaps ? RendererKind.Managed : null);
             _seabed = Setup(_scene);
             return gd;
         }

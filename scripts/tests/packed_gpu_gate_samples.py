@@ -129,7 +129,8 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
         write(obs / (name + ".pumps.json"), [V["pump"](1, mode.title())] if armed else [])
         backend, device = V["EVIDENCE"]["PROVIDERS"][provider]
         write(obs / (name + ".device.json"), dict(Provider=backend, Device=device, Adapter=adapter, Armed=armed,
-              Software=True, Errors=0, NativeSha256=native, CompletionFences=True, MsaaFour=True, SampleMask=5))
+              Software=True, Errors=0, NativeSha256=native, CompletionFences=True, MsaaFour=True, SampleMask=5,
+              Renderer=None if provider == "stock" or scope in ("probe", "contracts") else "managed"))
     discovery = folder / (prefix + "discovery.jsonl")
     discovery.write_text("".join(records))
     differential = not ordinary and scope not in ("probe", "contracts")
@@ -154,7 +155,7 @@ def metal_suite(folder, scope, provider, stage):
     records = []
     for assembly, group in grouped.items():
         host = dict(assembly=assembly, pid=12, provider=metal.PROVIDERS[provider][0])
-        proof = dict(provider=host["provider"], validationSink=True, validationEvent="host")
+        proof = dict(provider=host["provider"], validationSink=True, validationEvent="host", renderer="managed")
         if stage:
             proof["native"] = dict(rid=stage["rid"], abi=stage["abi"], sha256=stage["sha256"],
                                    path=str(host_library(Path("/tests"), stage["rid"])))

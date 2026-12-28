@@ -9,6 +9,7 @@ import shutil
 from packed_gpu_assets import sha256
 from packed_gpu_receipt import provider_for
 import packed_gpu_window
+from packed_gpu_showcase_receipt import evidence_file, launches
 from packed_gpu_window import PROFILES, WINDOW_HOSTS
 
 PROFILE = {"driver": "c" * 64, "loader": "b" * 64, "validation": "d" * 64}
@@ -142,10 +143,18 @@ def player(test, folder, feed, native, package, version, abi, source):
         startup=fixture.startup, windowsVulkan=fixture.images, playerPath=r"C:\player\KhaozEngine.Showcase.exe")
     loader(evidence, "win32-lavapipe")
     write(evidence / "handoff.json", dict(contract, playerSha256=player_hash))
-    path = write(evidence / "showcase.json", report)
-    write(evidence / "hosted.json", dict(images=fixture.images, launch="abc", receiptSha256=sha256(path),
-                                         capture=report["captures"][0]["image"]["sha256"]))
-    return identity, path
+    for host, renderer in launches():
+        requested = None if host == packed_gpu_window.STOCK_HOST else host
+        variant = report | fixture.ran(requested)
+        if renderer is not None:
+            variant["environment"]["KE_RENDERER"] = renderer
+            variant["renderers"] = ["Managed"]
+        path = write(evidence_file(evidence, "showcase", host, renderer=renderer), variant)
+        write(evidence_file(evidence, "hosted", host, renderer=renderer),
+              dict(images=fixture.images, launch="abc", receiptSha256=sha256(path),
+                   capture=variant["captures"][0]["image"]["sha256"]))
+    return identity, evidence / "showcase.json"
+
 
 
 def presentation_probe(raw, scenario):

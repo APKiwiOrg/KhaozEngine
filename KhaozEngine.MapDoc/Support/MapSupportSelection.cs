@@ -7,6 +7,7 @@ using System.Numerics;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Native;
 
 namespace KhaozEngine.MapDoc.Support;
 
@@ -89,7 +90,7 @@ internal static class MapSupportSelection
             var cells = new List<MapCellDemand>();
             foreach (MapSurfaceRef surface in prepared.SupportFloors)
             {
-                foreach (var (x, z) in MapEffectiveGeometry.CellCandidates(view, surface.Id, xz))
+                foreach (var (x, z) in MapEffectiveGeometry.CellCandidates(view, surface.Id, xz, skipUnread: true))
                 {
                     MapPatchKey key = MapPatchKey.ForCell(surface.Id, x, z);
                     if (!view.TryAcquiredPatch(key, out MapSurfacePatch? patch, out MapPatchStatus status))
@@ -173,7 +174,7 @@ internal static class MapSupportSelection
                     var sample = spaces.QueryExact(new(xz.X, intersection.Height, xz.Z), context);
                     if (sample.Status != MapMembershipStatus.Resolved) return Failure(Status(sample.Status), sample.Detail);
                     if (sample.SpaceId == ownerId && intersection.Height.CompareTo(low) >= 0 && intersection.Height.CompareTo(high) <= 0 &&
-                        intersection.Face.Normal.Y > 0 && (request.MaxSlopeRadians is not { } roomSlope || MathF.Acos(Math.Clamp(intersection.Face.Normal.Y, -1, 1)) <= roomSlope))
+                        intersection.Face.Normal.Y > 0 && (request.MaxSlopeRadians is not { } roomSlope || PortableMath.Acos(Math.Clamp(intersection.Face.Normal.Y, -1, 1)) <= roomSlope))
                         eligible.Add(new(intersection.Face, intersection.Height, ownerId, null));
                     continue;
                 }
@@ -184,7 +185,7 @@ internal static class MapSupportSelection
                     string owner = MapSpaceGeometry.Owner(view, MapSpaceGeometry.Record<MapSpaceDoc>(view, footprint.Space));
                     if (!reachable.TryGetValue(owner, out MapRecordRef? via)) continue;
                     if (intersection.Height.CompareTo(low) < 0 || intersection.Height.CompareTo(high) > 0 || intersection.Face.Normal.Y <= 0 ||
-                        (request.MaxSlopeRadians is { } maxSlope && MathF.Acos(Math.Clamp(intersection.Face.Normal.Y, -1, 1)) > maxSlope)) continue;
+                        (request.MaxSlopeRadians is { } maxSlope && PortableMath.Acos(Math.Clamp(intersection.Face.Normal.Y, -1, 1)) > maxSlope)) continue;
                     eligible.Add(new(intersection.Face, intersection.Height, owner, via));
                     break;
                 }

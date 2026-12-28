@@ -15,12 +15,12 @@ The default filter `Category!=LiveSocket&Category!=Diagnostic` keeps four render
 | `ShadowRerecordBenchGpuTests.Compacted_refit_preserves_the_atlas_from_drawing_every_caster` | Byte-exact atlas equality against the full-caster oracle |
 | `ShadowRerecordBenchGpuTests.The_hold_releases_on_a_cadence_the_threshold_predicts` | Angular threshold, slow/fast cadence ratio and coverage over its 400-frame horizon |
 | `ShadowCascadeCullPerfGpuTests.A_small_caster_fixture_draws_fewer_instances_with_culling` | Two deterministic near/far casters, four cascades, one warm frame and two observations per culling state at one merge gap |
-| `OceanFftPingPongPerfGpuTests.The_fft_ocean_costs_no_steady_state_gpu_drain` | Shipping FFT setup and procedural comparison, two source transitions, two priming frames and four observations per state |
+| `OceanFftPingPongPerfGpuTests.The_fft_ocean_costs_no_steady_state_gpu_drain` | Managed renderer stall counters for the shipping FFT setup and procedural comparison, two source transitions, two priming frames and four observations per state |
 
 The cascade check asserts unchanged candidate populations, rendered cascades and fewer instance draws.
-It establishes no timing speedup. The FFT check advances the effect clock each frame and asserts zero
+It establishes no timing speedup. The FFT check selects the managed renderer, advances the effect clock each frame and asserts zero
 `OceanStalls` and zero `OceanStallMs` on every observed frame. Its boundary cleanup drains are separate
-from those production counters. It introduces no per-frame drain.
+from the managed ocean stall counters.
 
 Nineteen methods in `KhaozEngine.Render.Tests/Gpu` carry method-level
 `[Trait("Category", "Diagnostic")]`: the CPU skinning cost loop, interior-cut cost capture, shadow

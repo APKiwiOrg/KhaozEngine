@@ -52,6 +52,6 @@ internal sealed unsafe partial class NativeRendererHandle
     {
         RequireAssetOwner();
         khaoz_render_refusal refusal;
-        CheckAssetCall(KhaozNative.khaoz_assets_foliage_batch_unpublish(Token, batch, &refusal), refusal);
+        CheckReleaseCall(KhaozNative.khaoz_assets_foliage_batch_unpublish(Token, batch, &refusal), refusal);
     }
 }

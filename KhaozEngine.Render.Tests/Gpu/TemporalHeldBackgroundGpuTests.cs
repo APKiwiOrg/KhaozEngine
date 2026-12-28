@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -41,7 +42,7 @@ namespace KhaozEngine.Tests.Gpu
                     HeldBackgroundRun r = runs.Run(preset, textured);
                     string wall = textured ? "textured" : "flat";
                     output.WriteLine($"{preset}, {wall} wall: energy worst {r.Worst:0.000} on frame {r.WorstFrame}, "
-                        + $"mean {r.Mean:0.000}, over {r.Pixels} covered pixels, held before it {r.HeldShare:0.000}. "
+                        + $"mean {r.Mean:0.000}, over {r.Pixels} covered pixels, managed hold before it {r.HeldShare:0.000}. "
                         + string.Join(" ", r.Shares.Select((v, t) => $"{First + t}:{v:0.00}")));
                     Assert.True(r.Pixels > 0, $"{preset}: the line covered nothing");
                 }
@@ -155,7 +156,7 @@ namespace KhaozEngine.Tests.Gpu
         static double HeldShare(Action<Scene3D> setup, Action<Scene3D, int> background, FrontStage stage,
             Func<int, Vector3> centre, Vector3 half)
         {
-            using var fx = new TemporalFixture(W, H, setup);
+            using var fx = new TemporalFixture(W, H, setup, renderer: RendererKind.Managed);
             fx.Frames(StillFrames, background);
             TemporalHistory history = fx.Scene.TemporalHistory;
             float[] state = TemporalTextureIo.Read(fx.Device, history.Confidence(history.WriteIndex));

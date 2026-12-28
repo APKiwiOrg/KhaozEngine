@@ -152,7 +152,7 @@ namespace KhaozEngine.Tests.Gpu
             using var image = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(width, height,
                 GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using var target = device.Factory.CreateFramebuffer(null, image);
-            using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
+            using var scene = new Scene3D(device, target.Outputs);
             using var commands = device.Factory.CreateCommandList();
 
             var post = scene.Post;

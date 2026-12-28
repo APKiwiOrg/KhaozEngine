@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using Xunit;
@@ -26,17 +27,26 @@ namespace KhaozEngine.Tests.Gpu
         [GpuFact]
         public void ANegativeBiasReadsAFinerMipOfAModelTexture()
         {
-            (byte[] unbiased, float zeroLane) = Render(0f);
-            (byte[] biased, float biasLane) = Render(-2f);
-            Assert.Equal(0, BitConverter.SingleToInt32Bits(zeroLane));
-            Assert.Equal(-2f, biasLane);
+            byte[] unbiased = Render(0f);
+            byte[] biased = Render(-2f);
 
             double flat = Rgba8Stats.LumaDeviation(unbiased), fine = Rgba8Stats.LumaDeviation(biased);
             _out.WriteLine($"luma deviation: bias 0 {flat:F2}, bias -2 {fine:F2}, ratio {fine / flat:F2}");
             Assert.True(fine > 1.5 * flat, $"bias -2 left the contrast at {fine:F2} against {flat:F2} unbiased");
         }
 
-        static (byte[] Rgba, float BiasLane) Render(float offset)
+        [GpuFact]
+        public void TheBiasOffsetIsWrittenIntoTheManagedFrameBlock()
+        {
+            float zeroLane = float.NaN, biasLane = float.NaN;
+            static float Lane(Scene3D s) => BitConverter.ToSingle(s.FrameImageForTests.Slice(120, 4));   // Params.z
+            Render(0f, RendererKind.Managed, s => zeroLane = Lane(s));
+            Render(-2f, RendererKind.Managed, s => biasLane = Lane(s));
+            Assert.Equal(0, BitConverter.SingleToInt32Bits(zeroLane));
+            Assert.Equal(-2f, biasLane);
+        }
+
+        static byte[] Render(float offset, RendererKind? renderer = null, Action<Scene3D>? read = null)
         {
             MeshHandle ground = default;
             using var fx = new TemporalFixture(W, H, s =>
@@ -50,10 +60,10 @@ namespace KhaozEngine.Tests.Gpu
                 s.Camera.OrthoSize = 6f;
                 Scene3D.TextureHandle noise = s.LoadTexture(Noise(), TexSize, TexSize);
                 ground = s.LoadMesh(MeshOps.ScaleUv(MeshPrimitives.Plane(60f, 60f), 60f), noise);
-            });
+            }, renderer);
             byte[] rgba = fx.Frame((scene, _) => scene.Draw(ground, Matrix4x4.Identity, Color.White));
-            float lane = BitConverter.ToSingle(fx.Scene.FrameImageForTests.Slice(120, 4));   // Params.z
-            return (rgba, lane);
+            read?.Invoke(fx.Scene);
+            return rgba;
         }
 
         /// <summary>A grey white-noise texture from a fixed seed, so every run sees the same texels.</summary>

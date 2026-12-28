@@ -9,7 +9,7 @@ public sealed partial class Scene3D
 {
     RenderPassProfiling? _profiling;
 
-    /// <summary>Optional managed render boundaries and native scene begin, with callbacks that preserve rendering state.</summary>
+    /// <summary>Optional render-boundary callbacks. A native scene reports only the device.scene.begin CPU phase.</summary>
     public IRenderPassObserver? PassObserver
     {
         get => _profiling?.Observer;

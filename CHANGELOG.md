@@ -8,6 +8,18 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
+  Vulkan and Metal backends do. A device without one, such as a test double, keeps the managed renderer and logs
+  that once.
+  - The way back is `GameAppOptions.Renderer = RendererKind.Managed` or `KE_RENDERER=managed`.
+  - A `Render3DSnapshot` capture of one frame draws two, a golden bake needs `KE_RENDERER=managed`, a refused frame
+    throws `NativeRendererException`, `PassObserver` reports only the scene begin and equipment coverage answers
+    `UnsupportedAdapter`. [Moving to the native renderer](docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer)
+    lists the rest.
+- Map yaw rotations, support slopes and the turn of a terrain package plant use correctly rounded math across platforms.
+  Placement, rendering and collision answers and the matrices of plants can move by the last bit where the platform math
+  library rounded differently. A plant is now the same on every system.
+
 - **Breaking.** The C++ backends in `khaoz_native` are the default graphics backends and Direct3D 11 is gone.
   Windows and Linux run the C++ Vulkan backend and macOS the C++ Metal backend. Backend kinds, tokens,
   `KE_GRAPHICS_BACKEND` and the `Register()` calls of Vulkan and Metal stay. The managed Vulkan and Objective-C Metal
@@ -140,6 +152,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   proceed to publication or a later refusal.
 - `MapScene3DSink.Release` touches only the references of the released handle. Removing a large map window walked
   every reference of the scene for each of its handles, which could stop one update for seconds.
+- Support and space membership queries on a turned surface test one cell exactly instead of nine when the point lies
+  clear of its edges, with the same answers and refusals. Plant generation on such surfaces is faster.
+- Map surface sources, effective resources and acquisitions pass a patch's digest along with their own copy instead
+  of hashing the patch again. Payloads from a source outside the engine are hashed as before. Water, plant and
+  placement acquisitions are faster, and the lower transient charge can let a map fit `MaxPreparedBytes` where it was
+  refused or reach a later refusal.
 - Scoped water compilation reuses complete native patch queries and resolved inputs across cells while retaining each cell's own witness.
   A map can now fit `MaxPatchScopes`, `MaxPreparedFaces` or `MaxSourceUtf8Bytes` and continue to completion or reach a
   later refusal.
@@ -188,9 +206,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
-- Added the opt-in native 3D renderer for the C++ Vulkan and Metal candidate devices.
-  Select it with `RendererKind` through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
-  or set `KE_RENDERER=native`. It records rigid meshes with albedo, normal, roughness and emissive
+- Added the native 3D renderer for the C++ Vulkan and Metal devices.
+  `RendererKind` selects it or the managed one through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
+  and `KE_RENDERER` does the same. It records rigid meshes with albedo, normal, roughness and emissive
   maps, directional key shadows (cascades and their handoff, low sun, contact shadows and fixed capture
   domains), blob shadows, ground decals, clustered point lights with point shadows, directional
   indirect light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid

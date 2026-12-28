@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../store/product_cache.hpp"
-#include "channel_flight.hpp"
+#include "../store/product_flight.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
 
 #include <atomic>
@@ -36,25 +36,26 @@ class channel_cache {
         if (into)
             return KHAOZ_OK;
         const auto make = [&](const version& source, std::uint64_t stamp) {
-            channel_flights::reach(flight_step::building, key);
+            product_flights::reach(flight_step::building, key);
             return build(source, stamp);
         };
         // The second look comes after the start, so it finds what another build has stored since the first.
-        auto shared =
-            flights_.share(key, snapshot, [&](const std::atomic<bool>& retired) { return look(make, &retired); });
-        into = std::static_pointer_cast<const Product>(std::move(shared.product));
+        auto shared = flights_.share<Product>(key, snapshot,
+                                              [&](const std::atomic<bool>& retired) { return look(make, &retired); });
+        into = std::move(shared.product);
         return shared.status;
     }
 
     /// Lets go of every generation of the product and of those that are being built.
     template <class Product> void retire(product_key key) {
         // Freed after the lock, because a product can end here.
-        [[maybe_unused]] const auto dropped = flights_.retire(key, [&] { return products_.detach<Product>(key); });
+        [[maybe_unused]] const auto dropped =
+            flights_.retire<Product>(key, [&] { return products_.detach<Product>(key); });
     }
 
   private:
     // Whoever takes both locks takes that of the flights first.
-    channel_flights flights_;
+    product_flights flights_;
     product_cache products_;
 };
 

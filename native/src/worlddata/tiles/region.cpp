@@ -4,7 +4,6 @@
 #include "../json/json_reader.hpp"
 #include "byte_codec.hpp"
 #include "common/fp_scope.hpp"
-#include "file_admission.hpp"
 #include "file_limits.hpp"
 #include "region_draft.hpp"
 #include "region_scan.hpp"
@@ -25,11 +24,6 @@ namespace {
 using json::node;
 using json::value_kind;
 using i32 = std::int32_t;
-
-bool placement_edge_overflows(i32 x, i32 z) {
-    constexpr i32 last = std::numeric_limits<i32>::max() - region_edge;
-    return x > last || z > last;
-}
 
 constexpr std::array<std::string_view, 6> layer_names{"heights",      "underlay",        "overlay",
                                                       "overlayShape", "overlayRotation", "settings"};
@@ -214,7 +208,8 @@ struct validation {
         for (auto& item : *list) {
             if (!item)
                 return missing();
-            if (placement_edge_overflows(x, z)) {
+            constexpr i32 last = std::numeric_limits<i32>::max() - region_edge;
+            if (x > last || z > last) {
                 refusal.untyped = refusal_detail::untyped_failure::invalid_operation;
                 return false;
             }
@@ -289,42 +284,6 @@ struct validation {
 };
 
 } // namespace
-
-khaoz_status check_region_file_placement_edge(const region_input& input, refusal_detail& refusal) {
-    if (!placement_edge_overflows(wrap_multiply(input.requested.rx, region_edge),
-                                  wrap_multiply(input.requested.rz, region_edge)))
-        return KHAOZ_OK;
-    if (input.bytes.size() > file_limits::mib) {
-        const auto budget = check_json_budget({manifest_input_tag::original, input.bytes, input.source_name}, refusal);
-        if (budget != KHAOZ_OK) {
-            refusal.rx = input.requested.rx;
-            refusal.rz = input.requested.rz;
-            return budget;
-        }
-    }
-    bool objects = false, markers = false;
-    try {
-        const bool parsed = json::reader::read(input.bytes, [&](const fp::FpScope&, node root) {
-            if (root.kind() != value_kind::object)
-                return;
-            member{root}.members([&](std::string_view key, const member& field) {
-                if (key == "objects" || key == "markers") {
-                    const auto placements = field.value;
-                    const bool present = placements.kind() == value_kind::array && placements.size() != 0 &&
-                                         placements.at(0).kind() == value_kind::object;
-                    (key == "objects" ? objects : markers) = present;
-                }
-            });
-        });
-        if (parsed && (objects || markers)) {
-            refusal.untyped = refusal_detail::untyped_failure::invalid_operation;
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
-        }
-    } catch (const json::invalid_text&) {
-        return KHAOZ_OK;
-    }
-    return KHAOZ_OK;
-}
 
 khaoz_status decode_region_body(const fp::FpScope&, const region_input& input, i32 planes, region_block& result,
                                 refusal_detail& refusal) {

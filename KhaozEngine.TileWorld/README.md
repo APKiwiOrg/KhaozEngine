@@ -450,9 +450,8 @@ the world directory and the content root you name. A hostile world can still con
 time, so open it in a process that can fail and handle any exception at that boundary.
 `TileWorldFiles.Open` exposes the original decoded `ManifestText` and an immutable snapshot of its ordered
 `Regions` after admission. `ReadRegionFile` returns owned bytes matching the captured hash, or null for an
-unlisted coordinate. It refuses a placement whose region edge exceeds the coordinate range, as full and streaming
-loads do. A hash written as null in the manifest stays null in `Regions`, and reading a file with
-that hash refuses with `RegionHashMismatch`. Full loads and streams attach native layer and row blocks to the
+unlisted coordinate. The bytes are not decoded. A hash written as null in the manifest stays null in
+`Regions`, and reading a file with that hash refuses with `RegionHashMismatch`. Full loads and streams attach native layer and row blocks to the
 document for its next handover.
 
 The native reader tries the region's normal name, its hash-qualified staging name and the normal name again.

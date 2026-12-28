@@ -17,10 +17,9 @@ namespace KhaozEngine.Tests.WorldData;
 public sealed class TileWorldReadOnlyTests
 {
     [NativeTheory]
-    [InlineData("load")]
-    [InlineData("stream")]
-    [InlineData("files")]
-    public void A_placement_at_an_unrepresentable_region_edge_keeps_the_decoding_cause(string entryPoint)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_placement_at_an_unrepresentable_region_edge_keeps_the_decoding_cause(bool streamed)
     {
         using var fixture = new TileFormatParityTests.ManifestFile([]);
         var edge = new RegionCoord(int.MaxValue / TileRegion.Size, 0);
@@ -35,12 +34,8 @@ public sealed class TileWorldReadOnlyTests
 
         var error = Assert.Throws<TileWorldException>(() =>
         {
-            _ = entryPoint switch
-            {
-                "load" => (object?)TileWorldFile.Load(fixture.Directory),
-                "stream" => TileWorldSource.Open(fixture.Directory).EnsureLoaded(edge),
-                _ => TileWorldFiles.Open(fixture.Directory).ReadRegionFile(edge),
-            };
+            if (streamed) TileWorldSource.Open(fixture.Directory).EnsureLoaded(edge);
+            else TileWorldFile.Load(fixture.Directory);
         });
 
         Assert.Equal((TileWorldRefusal.RegionJsonMalformed, path, edge), (error.Reason, error.SourceName, error.Region));

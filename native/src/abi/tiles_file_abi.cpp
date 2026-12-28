@@ -258,16 +258,11 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_region_file(const khaoz_tiles_file_path
                                                      const khaoz_tiles_text_view* expected_hash,
                                                      khaoz_worldstore_token* bytes, uint32_t* used_staged,
                                                      khaoz_tiles_refusal* refusal) {
-    return open_region_file({directory, key, expected_hash}, bytes, used_staged, refusal,
-                            [](region_coord coord, verified_region_file&& verified, khaoz_worldstore_token& token,
-                               khaoz_tiles_refusal& rejected) -> khaoz_status {
-                                refusal_detail failure;
-                                if (const auto status = check_region_file_placement_edge(
-                                        {file_byte_text(verified.bytes), verified.source, coord, true}, failure);
-                                    status != KHAOZ_OK)
-                                    return input_result(status, failure, rejected);
-                                return owners.insert(std::make_shared<const file_token>(std::move(verified)), token);
-                            });
+    return open_region_file(
+        {directory, key, expected_hash}, bytes, used_staged, refusal,
+        [](region_coord, verified_region_file&& verified, khaoz_worldstore_token& token, khaoz_tiles_refusal&) {
+            return owners.insert(std::make_shared<const file_token>(std::move(verified)), token);
+        });
 }
 
 khaoz_status KHAOZ_CALL khaoz_tiles_load_file_region(const khaoz_tiles_file_path* directory,

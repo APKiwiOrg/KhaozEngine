@@ -17,7 +17,7 @@ class folder_walk {
   public:
     static result<folder_walk> open(const std::filesystem::path& path);
     folder_identity identity() const noexcept { return identity_; }
-    result<path_components> beneath_root(const std::filesystem::path& absolute);
+    outcome enter_caller_directory(const std::filesystem::path& directory);
     result<walked_entry> follow(path_components pending);
     result<std::filesystem::path> resolved_path(const walked_entry& entry);
     const opened_file& parent() const noexcept { return parents_.back().handle; }
@@ -30,6 +30,7 @@ class folder_walk {
 
     folder_walk(std::filesystem::path spelling, folder_identity identity, opened_file&& root);
     outcome find_real_root();
+    result<path_components> beneath_root(const std::filesystem::path& absolute);
 
     std::filesystem::path spelling_;
     std::filesystem::path real_root_;

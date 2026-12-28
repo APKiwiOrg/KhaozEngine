@@ -1,0 +1,239 @@
+#include "folder_write_posix.hpp"
+#include "file_posix.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <dirent.h>
+#include <fcntl.h>
+#include <limits>
+#include <string_view>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utility>
+
+namespace khaoz::worlddata::files {
+namespace {
+
+int descriptor_of(const opened_file& file) noexcept { return static_cast<int>(file_handle_access::get(file)); }
+
+error last_failure(operation step) noexcept { return system_failure(step, static_cast<std::uint32_t>(errno)); }
+
+outcome check_regular(const opened_file& file, operation step) noexcept {
+    struct stat facts{};
+    if (retry_interrupted([&] { return fstat(descriptor_of(file), &facts); }) == -1)
+        return last_failure(step);
+    if (!S_ISREG(facts.st_mode))
+        return path_error(step, io_reason::not_regular);
+    return {};
+}
+
+entry_kind kind_for(node_kind kind) noexcept {
+    switch (kind) {
+    case node_kind::regular:
+        return entry_kind::file;
+    case node_kind::directory:
+        return entry_kind::folder;
+    case node_kind::link:
+        return entry_kind::link;
+    case node_kind::other:
+        return entry_kind::other;
+    }
+    return entry_kind::other;
+}
+
+struct directory_closer {
+    void operator()(DIR* stream) const noexcept { closedir(stream); }
+};
+
+std::optional<std::u16string> visitor_name(const std::filesystem::path& path) {
+    try {
+        return path.u16string();
+    } catch (const std::filesystem::filesystem_error&) {
+        return {};
+    }
+}
+
+} // namespace
+
+durability platform_durability() noexcept { return durability::local_power_loss; }
+
+result<std::optional<entry_kind>> visit_kind(const result<node_kind>& inspected) noexcept {
+    if (const auto* failure = std::get_if<error>(&inspected)) {
+        if (failure->reason == io_reason::file_missing)
+            return std::optional<entry_kind>{};
+        return *failure;
+    }
+    return std::optional{kind_for(*std::get_if<node_kind>(&inspected))};
+}
+
+result<bool> flock_exclusivity(int code) noexcept {
+    if (code == 0)
+        return true;
+    if (code == ENOTSUP || code == EOPNOTSUPP || code == ENOLCK || code == ENOSYS)
+        return false;
+    if (code == EWOULDBLOCK || code == EAGAIN)
+        return error{io_reason::lock_busy, operation::lock, static_cast<std::uint32_t>(code), {}, {}};
+    return system_failure(operation::lock, static_cast<std::uint32_t>(code));
+}
+
+result<lease_file> acquire_lease(const opened_file& directory, const std::filesystem::path& name) {
+    const int descriptor = retry_interrupted([&] {
+        return openat(descriptor_of(directory), name.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK,
+                      0666);
+    });
+    if (descriptor == -1)
+        return last_failure(operation::lock);
+    auto file = file_handle_access::take(descriptor);
+    const auto checked = check_regular(file, operation::lock);
+    if (const auto* failure = std::get_if<error>(&checked))
+        return *failure;
+    const auto locked = retry_interrupted([&] { return flock(descriptor, LOCK_EX | LOCK_NB); });
+    const auto exclusivity = flock_exclusivity(locked == -1 ? errno : 0);
+    if (const auto* failure = std::get_if<error>(&exclusivity))
+        return *failure;
+    return lease_file{std::move(file), std::get<bool>(exclusivity)};
+}
+
+outcome create_subdirectory(const opened_file& parent, const std::filesystem::path& name) {
+    if (retry_interrupted([&] { return mkdirat(descriptor_of(parent), name.c_str(), 0777); }) == -1)
+        return last_failure(operation::create_folder);
+    return {};
+}
+
+result<opened_file> create_exclusive(const opened_file& parent, const std::filesystem::path& name) {
+    const int descriptor = retry_interrupted([&] {
+        return openat(descriptor_of(parent), name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
+    });
+    if (descriptor == -1)
+        return last_failure(operation::create_file);
+    return file_handle_access::take(descriptor);
+}
+
+result<opened_file> open_flushable(const opened_file& parent, const std::filesystem::path& name) {
+    auto opened = open_child_payload(parent, name);
+    if (const auto* failure = std::get_if<error>(&opened))
+        return *failure;
+    const auto checked = check_regular(std::get<opened_file>(opened), operation::flush_file);
+    if (const auto* failure = std::get_if<error>(&checked))
+        return *failure;
+    return opened;
+}
+
+result<folder_identity> child_identity(const opened_file& parent, const std::filesystem::path& name) {
+    struct stat facts{};
+    if (retry_interrupted([&] { return fstatat(descriptor_of(parent), name.c_str(), &facts, AT_SYMLINK_NOFOLLOW); }) ==
+        -1)
+        return last_failure(operation::open_file);
+    if (S_ISLNK(facts.st_mode))
+        return path_error(operation::open_file);
+    if (!S_ISREG(facts.st_mode))
+        return path_error(operation::open_file, io_reason::not_regular);
+    return folder_identity{static_cast<std::uint64_t>(facts.st_dev), static_cast<std::uint64_t>(facts.st_ino), 0};
+}
+
+outcome write_payload(const opened_file& file, std::span<const std::byte> bytes) noexcept {
+    while (!bytes.empty()) {
+        const auto length = std::min(bytes.size(), static_cast<std::size_t>(std::numeric_limits<ssize_t>::max()));
+        const auto count = retry_interrupted([&] { return write(descriptor_of(file), bytes.data(), length); });
+        if (count < 0)
+            return last_failure(operation::write);
+        if (count == 0)
+            return path_error(operation::write, io_reason::io);
+        bytes = bytes.subspan(static_cast<std::size_t>(count));
+    }
+    return {};
+}
+
+outcome flush_payload(const opened_file& file, durability guarantee) noexcept {
+    if (flush_file_barrier(descriptor_of(file), guarantee) == -1)
+        return last_failure(operation::flush_file);
+    return {};
+}
+
+outcome flush_folder(const opened_file& folder, durability guarantee) noexcept {
+    const auto descriptor =
+        retry_interrupted([&] { return openat(descriptor_of(folder), ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC); });
+    if (descriptor == -1)
+        return last_failure(operation::flush_folder);
+    auto readable = file_handle_access::take(descriptor);
+    if (flush_directory_barrier(descriptor_of(readable), guarantee) == -1)
+        return last_failure(operation::flush_folder);
+    return {};
+}
+
+outcome finish_payload(opened_file& file) noexcept {
+    const auto descriptor = static_cast<int>(file_handle_access::release(file));
+    if (close(descriptor) == -1)
+        return last_failure(operation::close);
+    return {};
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The names follow the operating system's rename order.
+rename_result replace_child(const opened_file& parent, const std::filesystem::path& source,
+                            const std::filesystem::path& destination) {
+    if (source == destination)
+        return {rename_effect::unchanged, {}};
+    const auto descriptor = descriptor_of(parent);
+    if (renameat(descriptor, source.c_str(), descriptor, destination.c_str()) == 0)
+        return {rename_effect::replaced, {}};
+    const auto failure = last_failure(operation::rename);
+    switch (failure.system_error) {
+    case EACCES:
+    case EPERM:
+    case EBUSY:
+    case EEXIST:
+    case EISDIR:
+    case ENOTDIR:
+    case ENOSPC:
+    case EROFS:
+    case EXDEV:
+        return {rename_effect::unchanged, failure};
+    default:
+        return {rename_effect::unknown, failure};
+    }
+}
+
+outcome remove_child(const opened_file& parent, const std::filesystem::path& name) {
+    if (unlinkat(descriptor_of(parent), name.c_str(), 0) == -1)
+        return last_failure(operation::remove);
+    return {};
+}
+
+outcome visit_children(const opened_file& parent, const std::function<bool(std::u16string_view, entry_kind)>& visitor) {
+    const int descriptor =
+        retry_interrupted([&] { return openat(descriptor_of(parent), ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC); });
+    if (descriptor == -1)
+        return last_failure(operation::list);
+    auto owner = file_handle_access::take(descriptor);
+    const std::unique_ptr<DIR, directory_closer> stream(fdopendir(descriptor));
+    if (!stream)
+        return last_failure(operation::list);
+    file_handle_access::release(owner);
+    for (;;) {
+        errno = 0;
+        const dirent* entry = readdir(stream.get());
+        if (entry == nullptr) {
+            if (errno == 0)
+                return {};
+            if (errno == EINTR)
+                continue;
+            return last_failure(operation::list);
+        }
+        const std::string_view name(entry->d_name);
+        if (name == "." || name == "..")
+            continue;
+        const std::filesystem::path component(name);
+        const auto text = visitor_name(component);
+        if (!text)
+            continue;
+        const auto listed = visit_kind(inspect_child(parent, component));
+        if (const auto* failure = std::get_if<error>(&listed))
+            return *failure;
+        const auto kind = std::get<std::optional<entry_kind>>(listed);
+        if (kind && !visitor(*text, *kind))
+            return {};
+    }
+}
+
+} // namespace khaoz::worlddata::files

@@ -2711,7 +2711,22 @@ The finished-path entry point follows links with the caller's authority.
 The [confined folder reader](src/worlddata/files/folder_read.hpp) instead opens each component
 relative to a held parent. It follows up to 40 links within the caller-selected root, admits hard
 links and mounted files, and keeps only path and identity between reads. Content references use
-the same walk and return a resolved path within the selected content root.
+the same walk and return a resolved path within the selected content root. The caller's starting
+directory is located beneath that root by folder identity, even when the caller uses an alias.
+On Windows, files backed by storage filters retain their file or directory kind. Name-surrogate
+reparse points go through the link policy.
+The separate [folder writer](src/worlddata/files/folder_write.hpp) holds a nonwaiting lock
+on the persistent lock file. It tells the caller when POSIX locking is unavailable and the save
+can proceed without exclusivity. It creates files exclusively, flushes and closes a fresh file
+before it can be renamed, and reports whether a rename took effect. Its visitor classifies one
+entry at a time without following links.
+Linux flushes files and directories with `fsync`, with unsupported directory barriers counted
+as complete when the filesystem reports `EINVAL`. On macOS, use the process-exit flush for
+staged region payloads and the power-loss flush for the manifest and directory barriers.
+These use `fsync` and `F_FULLFSYNC` respectively. An unsupported full flush falls back to
+`fsync`. First-save parent barriers cover the parents on the world's file system. Windows
+flushes file contents and requests handle-relative replacement or removal with POSIX semantics.
+Filesystems that refuse those flags use the classic operation. Windows covers process exit.
 
 The [tiles ABI](include/khaoz/khaoz_tiles.h) hashes counted bytes and exposes checked, owned refusal
 details. A semantic refusal uses `KHAOZ_OK` with its presence flag set. Transport errors use the core

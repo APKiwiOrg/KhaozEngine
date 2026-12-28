@@ -39,6 +39,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     files/folder_names.cpp
     files/folder_read.cpp
     files/folder_walk.cpp
+    files/folder_write.cpp
+    files/fresh_file.cpp
     json/dotnet_number_text.cpp
     json/js_escape.cpp
     json/json_reader.cpp
@@ -149,9 +151,16 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/wire.cpp)
 set_target_properties(khaoz_native_worlddata_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(WIN32)
-    target_sources(khaoz_native_worlddata_objects PRIVATE files/file_read_windows.cpp files/folder_read_windows.cpp)
+    target_sources(khaoz_native_worlddata_objects PRIVATE
+        files/file_read_windows.cpp files/folder_read_windows.cpp files/folder_write_windows.cpp)
 else()
-    target_sources(khaoz_native_worlddata_objects PRIVATE files/file_read_posix.cpp files/folder_read_posix.cpp)
+    target_sources(khaoz_native_worlddata_objects PRIVATE
+        files/file_read_posix.cpp files/folder_read_posix.cpp files/folder_write_posix.cpp)
+    if(APPLE)
+        target_sources(khaoz_native_worlddata_objects PRIVATE files/folder_flush_macos.cpp)
+    else()
+        target_sources(khaoz_native_worlddata_objects PRIVATE files/folder_flush_linux.cpp)
+    endif()
 endif()
 target_include_directories(khaoz_native_worlddata_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -335,6 +344,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_text.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_file_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_folder_read.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_worlddata_folder_write.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp"
@@ -412,7 +422,19 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 28 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.FileRead 4 --test-suite=file_read)
-    khaoz_add_doctest(worlddata.FolderRead 6 --test-suite=folder_read)
+    khaoz_add_doctest(worlddata.FolderRead 7 --test-suite=folder_read)
+    if(WIN32)
+        add_executable(khaoz_native_file_lock_child "${PROJECT_SOURCE_DIR}/tests/worlddata_file_lock_child.cpp")
+        set_target_properties(khaoz_native_file_lock_child PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+        target_include_directories(khaoz_native_file_lock_child PRIVATE "${PROJECT_SOURCE_DIR}/src")
+        target_link_libraries(khaoz_native_file_lock_child PRIVATE khaoz_native_objects khaoz_native_warnings)
+        target_compile_options(khaoz_native_file_lock_child PRIVATE /EHsc)
+        target_link_libraries(khaoz_native_tests PRIVATE advapi32)
+        add_dependencies(khaoz_native_tests khaoz_native_file_lock_child)
+        khaoz_add_doctest(worlddata.FolderWrite 5 --test-suite=folder_write)
+    else()
+        khaoz_add_doctest(worlddata.FolderWrite 7 --test-suite=folder_write)
+    endif()
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)

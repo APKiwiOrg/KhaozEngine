@@ -3,6 +3,7 @@
 #include "file_read.hpp"
 
 #include <span>
+#include <utility>
 
 namespace khaoz::worlddata::files {
 
@@ -11,6 +12,7 @@ struct file_handle_access {
 
     static opened_file take(std::intptr_t handle) noexcept { return opened_file(handle); }
     static std::intptr_t get(const opened_file& file) noexcept { return file.handle_; }
+    static std::intptr_t release(opened_file& file) noexcept { return std::exchange(file.handle_, invalid); }
 };
 
 using open_result = std::variant<opened_file, read_failure>;

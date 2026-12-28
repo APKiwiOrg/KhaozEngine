@@ -4,6 +4,7 @@ worlddata.Math
 worlddata.MapRefusals
 worlddata.MapGround
 worlddata.MapResourcePose
+worlddata.MapPosedSurface
 worlddata.MapSpaces
 worlddata.MapPlants
 worlddata.MapSupport

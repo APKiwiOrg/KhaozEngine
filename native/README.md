@@ -5407,6 +5407,14 @@ pose freezes XZ to the nearest 2^-20 metre with ties to even and rejects coordin
 outside the inclusive one-million-metre limit. Height makes the same freeze and
 then passes through binary32.
 
+`worlddata.MapPosedSurface` reuses the ground generator with five poses across
+240 patches. The 108 complete cases cover 432 cell probes. The other cases
+preserve the coordinate and collapsed-triangle refusals. The digest checks the
+turned vertices, normals, cell range, candidate order and sampled legacy and
+indoor span heights. A proved interior uses one candidate. The slow search visits
+nine cells in row and column order and builds the corners before excluding an
+unread patch. Authored edges 1 and 2 are open in either row direction.
+
 #### World-data hash streams
 
 Every variable-length list begins with its decimal count, in the header or

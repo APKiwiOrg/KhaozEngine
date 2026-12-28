@@ -66,6 +66,16 @@ scene_box world_box(const fp::FpScope& fp, const space_scope& scope) {
             rect.maximum.x.to_double(fp), infinity,  rect.maximum.z.to_double(fp)};
 }
 
+std::pair<double, double> support_marker_position(const fp::FpScope& scope, const scene_marker_seat& seat) {
+    exact_point point{};
+    require(exact_value::from_single(seat.position.x, point.x));
+    require(exact_value::from_single(seat.position.y, point.y));
+    require(exact_value::from_single(seat.position.z, point.z));
+    if (seat.pose)
+        point = scene_value(resource_pose(*seat.pose).point(scope, point));
+    return {point.x.to_double(scope), point.z.to_double(scope)};
+}
+
 bool physical(std::string_view kind) noexcept { return kind == "Surface" || kind == "Record" || kind == "Patch"; }
 
 bool draw_kind(std::string_view kind, scene_channels channels) noexcept {
@@ -117,7 +127,7 @@ class scene_discovery {
         while (!pending_.empty()) {
             const auto id = pending_.front();
             pending_.pop_front();
-            visit(capture_.contents().owners.find(id)->second);
+            visit(fp, capture_.contents().owners.find(id)->second);
         }
         reserve(4096U + 128U * owners_.size() + 128U * native_patches_.size());
         result_.owners.assign(owners_.begin(), owners_.end());
@@ -255,7 +265,7 @@ class scene_discovery {
             add_key(key);
     }
 
-    void visit(const scene_owner& owner) {
+    void visit(const fp::FpScope& scope, const scene_owner& owner) {
         const auto preparation = prepared_;
         for (const auto edge : owner.owner_edges) {
             ++result_.memberships;
@@ -283,20 +293,29 @@ class scene_discovery {
             if (key.kind != "Surface")
                 continue;
             const auto& row = capture_.contents().rows.find(key)->second;
-            std::set<std::string_view, ordinal_less> target_surfaces;
+            const auto native_surface = [&](scene_dependency_key dependency) {
+                return dependency.kind == "Surface" && capture_.lease().surface(dependency.id);
+            };
+            if (!std::ranges::any_of(row.dependencies, native_surface))
+                continue;
+            std::set<std::string_view, ordinal_less> target_ids;
             for (const auto dependency : row.dependencies)
-                if (dependency.kind == "Surface" && capture_.lease().surface(dependency.id))
-                    target_surfaces.insert(dependency.id);
-            if (!target_surfaces.empty())
-                discover(row.bounds, [&](const scene_resource& found) {
-                    return found.key.kind == "Patch" &&
-                           target_surfaces.contains(
-                               capture_.native().patches.find(found.key.id)->second->key.surface_id);
-                });
+                target_ids.insert(dependency.id);
+            discover(row.bounds, [&](const scene_resource& found) {
+                return found.key.kind == "Patch" &&
+                       target_ids.contains(capture_.native().patches.find(found.key.id)->second->key.surface_id);
+            });
         }
-        for (const auto& [x, z] : owner.seats)
+        const auto discover_seat = [&](double x, double z) {
             discover({x - 2, -infinity, z - 2, x + 2, infinity, z + 2},
                      [](const scene_resource& row) { return physical(row.key.kind); });
+        };
+        for (const auto& [x, z] : owner.placement_seats)
+            discover_seat(x, z);
+        for (const auto& marker : owner.marker_seats) {
+            const auto [x, z] = support_marker_position(scope, marker);
+            discover_seat(x, z);
+        }
         prepared_ = preparation;
     }
 

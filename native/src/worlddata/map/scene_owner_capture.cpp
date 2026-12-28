@@ -60,16 +60,6 @@ template <typename Value> prefab_child annotation(std::string_view kind, const V
     return {{kind, value.id}, value, identity_frame, {}, kind};
 }
 
-std::pair<double, double> marker_seat(const prefab_marker& marker, const effective_transform& pose) {
-    const fp::FpScope scope;
-    exact_point point{};
-    require(exact_value::from_single(marker.position.x, point.x));
-    require(exact_value::from_single(marker.position.y, point.y));
-    require(exact_value::from_single(marker.position.z, point.z));
-    const auto world = scene_value(resource_pose(pose).point(scope, point));
-    return {world.x.to_double(scope), world.z.to_double(scope)};
-}
-
 } // namespace
 
 class scene_owner_capture::owner_rows {
@@ -108,13 +98,13 @@ class scene_owner_capture::owner_rows {
                         refusal(cause).placement_id(key.id).numeric_id(*number).high_water_mark(capture_.high_water_));
             }
             if (!placement->y)
-                owner_.seats.emplace_back(effective.pose.x, effective.pose.z);
+                owner_.placement_seats.emplace_back(effective.pose.x, effective.pose.z);
         }
         capture_.output_.poses.try_emplace(key, effective.pose);
         const auto bounds = scene_value(scene_child_bounds(world, effective.pose, capture_.shapes_, capture_.scan_));
         add(world, bounds, false, effective.pose);
         if (const auto* marker = std::get_if<prefab_marker>(&world.value); marker && marker->height_mode == "Support")
-            owner_.seats.push_back(marker_seat(*marker, effective.pose));
+            owner_.marker_seats.push_back({key.id, marker->position, effective.pose});
     }
 
     void add(const prefab_child& child, std::optional<scene_box> bounds, bool prepaid = false,
@@ -134,6 +124,7 @@ class scene_owner_capture::owner_rows {
     }
 
     void finish() {
+        std::ranges::sort(owner_.marker_seats, ordinal_less{}, &scene_marker_seat::id);
         for (const auto key : owner_.resources) {
             auto& row = capture_.output_.rows.find(key)->second;
             if (std::isnan(row.bounds.min_x))
@@ -314,7 +305,9 @@ void scene_owner_capture::add_globals() {
             owner_rows rows(*this, id, owner);
             rows.add(annotation("Marker", marker), scene_value(scene_point(marker.position, pose)), false, pose);
             if (marker.height_mode == "Support")
-                owner.seats.push_back(marker_seat(marker, pose));
+                owner.marker_seats.push_back(
+                    {marker.id, marker.position,
+                     found == native_poses_.end() ? std::nullopt : std::optional(found->second->pose)});
         }
         for (const auto& link : intent.roof_links) {
             const auto [id, owner] = output_.start("RoofLink", link.id, {});

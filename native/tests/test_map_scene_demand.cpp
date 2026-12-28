@@ -54,21 +54,20 @@ std::string_view demand_status(scene_status status) noexcept {
     return {};
 }
 
-std::unique_ptr<open_map> demand_map(std::string_view scene, std::string_view form) {
+std::unique_ptr<open_map> demand_map(std::string_view scene, std::string_view form, std::string_view payload = "-") {
     const auto folder = std::filesystem::path("fixtures/map/maps") / scene;
-    auto result = form == "whole" ? open_map::from_file((folder / "whole.json").string())
-                                  : open_map::from_folder((folder / "tiled").string());
+    auto result = payload != "-"    ? open_map::from_memory(payload)
+                  : form == "whole" ? open_map::from_file((folder / "whole.json").string())
+                                    : open_map::from_folder((folder / "tiled").string());
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(result));
     return std::get<std::unique_ptr<open_map>>(std::move(result));
 }
 
-std::shared_ptr<const scene_generation> demand_source(const open_map& map, std::string_view scene) {
+scene_capture_result demand_source(const open_map& map, std::string_view scene, scene_scan_limits limits = {}) {
     const auto lease = map.lease();
     const auto verified = verify_assets(source(*lease.picture().root, scene));
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
-    const auto captured = scene_generation::capture(map, std::get<std::shared_ptr<const verified_assets>>(verified));
-    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(captured));
-    return std::get<std::shared_ptr<const scene_generation>>(captured);
+    return scene_generation::capture(map, std::get<std::shared_ptr<const verified_assets>>(verified), limits);
 }
 
 } // namespace
@@ -78,13 +77,16 @@ TEST_CASE("owner demand follows managed draw and physical windows" * doctest::te
     REQUIRE(input.good());
     std::string line, scene, form;
     std::unique_ptr<open_map> map;
-    std::shared_ptr<const scene_generation> captured;
+    std::optional<scene_capture_result> captured;
     const std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
     std::size_t cases = 0;
     while (std::getline(input, line)) {
         if (!line.empty() && line.back() == '\r')
             line.pop_back();
-        const auto row = columns<14>(line, '\t');
+        auto row = columns<14>(line, '\t');
+        const auto next = row.back().find('\t');
+        const auto payload = next == std::string_view::npos ? std::string_view("-") : row.back().substr(next + 1);
+        row.back() = row.back().substr(0, next);
         CAPTURE(row[0]);
         CAPTURE(row[1]);
         CAPTURE(row[2]);
@@ -92,9 +94,19 @@ TEST_CASE("owner demand follows managed draw and physical windows" * doctest::te
         if (scene != row[0] || form != row[1]) {
             scene = row[0];
             form = row[1];
-            map = demand_map(scene, form);
+            map = demand_map(scene, form, payload);
             captured = demand_source(*map, scene);
         }
+        const auto* refused = std::get_if<scene_capture_failure>(&*captured);
+        if (row[2] == "capture") {
+            REQUIRE(refused != nullptr);
+            CHECK(demand_status(refused->status) == row[6]);
+            continue;
+        }
+        CHECK(refused == nullptr);
+        if (refused)
+            continue;
+        const auto generation = std::get<std::shared_ptr<const scene_generation>>(*captured);
         const auto numbers = columns<9>(row[3], ',');
         std::array<int, 9> bounds{};
         std::ranges::transform(numbers, bounds.begin(), demand_number);
@@ -121,7 +133,7 @@ TEST_CASE("owner demand follows managed draw and physical windows" * doctest::te
             limits.prepared_bytes = 651;
         if (row[2] == "foliage-placement-limit")
             limits.foliage = scene_foliage_limits{.placements = 0};
-        const auto answer = discover_scene(*map, captured, scope, limits, foliage);
+        const auto answer = discover_scene(*map, generation, scope, limits, foliage);
         const auto status = row[6] == "WholeWorldComplete" ? "CompleteForScope" : row[6];
         CHECK(demand_status(answer.status) == status);
         CHECK(answer.scope_digest == row[7]);
@@ -142,7 +154,9 @@ TEST_CASE("owner demand follows managed draw and physical windows" * doctest::te
 TEST_CASE("merged scene rows follow owner order and retain the captured backing" *
           doctest::test_suite("map_scene_demand")) {
     const auto map = demand_map("shore", "tiled");
-    auto captured = demand_source(*map, "shore");
+    auto source = demand_source(*map, "shore");
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(source));
+    auto captured = std::get<std::shared_ptr<const scene_generation>>(std::move(source));
     constexpr std::array<std::string_view, 3> owners{"RoofLink:shore-roof", "Placement:roof", "Placement:door"};
     auto selected = merge_scene_owners(captured, owners);
     captured.reset();

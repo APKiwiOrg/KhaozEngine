@@ -1,36 +1,15 @@
 #include "siphash.hpp"
 
-#include <stdexcept>
-
-#if defined(_WIN32)
-#define NOMINMAX
-#include <windows.h>
-
-#include <bcrypt.h>
-#else
-#include <sys/random.h>
-#endif
+#include <random>
 
 namespace khaoz::worlddata {
-namespace {
-
-siphash_key draw_text_key() {
-    siphash_key key{};
-#if defined(_WIN32)
-    void* const buffer = &key;
-    if (BCryptGenRandom(nullptr, static_cast<unsigned char*>(buffer), static_cast<ULONG>(sizeof(key)),
-                        BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0)
-#else
-    if (getentropy(&key, sizeof(key)) != 0)
-#endif
-        throw std::runtime_error("Could not initialize the worlddata text hash key");
-    return key;
-}
-
-} // namespace
 
 const siphash_key& process_text_key() {
-    static const auto key = draw_text_key();
+    static const auto key = [] {
+        std::random_device source;
+        const auto word = [&source] { return (std::uint64_t{source()} << 32U) | source(); };
+        return siphash_key{word(), word()};
+    }();
     return key;
 }
 

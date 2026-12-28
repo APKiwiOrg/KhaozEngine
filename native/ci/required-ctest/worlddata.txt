@@ -2,8 +2,17 @@ worlddata.Store
 worlddata.Layout
 worlddata.Math
 worlddata.MapRefusals
+worlddata.MapGround
+worlddata.MapResourcePose
+worlddata.MapPosedSurface
+worlddata.MapSpaces
+worlddata.MapSpaceGrowth
+worlddata.MapSupportReach
+worlddata.MapRoofs
 worlddata.MapPatch
 worlddata.MapMemory
+worlddata.MapRoofAllocations
+worlddata.MapSpaceAllocations
 worlddata.MapPages
 worlddata.MapJsonSpans
 worlddata.MapRoot
@@ -25,6 +34,7 @@ worlddata.MapPrefabSeeds
 worlddata.MapWaterSeeds
 worlddata.MapFoliageSeeds
 worlddata.MapTileSeeds
+worlddata.MapGroundSeeds
 worlddata.Json
 worlddata.JsonAllocations
 worlddata.TerrainField
@@ -99,3 +109,8 @@ worlddata.TilesPlan
 worlddata.TilesClearanceRules
 worlddata.TilesClearance
 worlddata.TilesTrace
+worlddata.MapResourcePoseSeeds
+worlddata.MapPosedSurfaceSeeds
+worlddata.MapSpacesSeeds
+worlddata.MapSupportSeeds
+worlddata.MapRoofSeeds

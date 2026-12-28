@@ -220,8 +220,9 @@ in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test 
 FP environment access when compiling a translation unit that uses the guard. Windows boundaries
 force-include the [shared pragma header](src/common/fp_environment.hpp). Such a unit can't include
 `<numeric>`, because the MSVC header turns precise semantics off, so the check refuses it on every
-platform. Product CI audits each
-shipping RID's compile database against its source snapshot and also audits the Linux sanitizer build.
+platform. It follows quoted includes through first-party headers and identifies the file that includes
+`<numeric>`. Product CI audits each shipping RID's compile database against its source snapshot and
+also audits the Linux sanitizer build.
 Both checks use the [same exception list](scripts/native_fp_exceptions.py) for the JPEG thumbnail
 decoder in the shared native object target. The decoder uses `/fp:strict` with MSVC and
 `-ffp-contract=off` on other compilers.
@@ -3882,7 +3883,9 @@ with input parts, status, exact-path flag and result words. Floating-point resul
 `refusals.tsv` records the managed document refusal names and numeric values.
 The private native map readers use those values and allocate storage only for identifiers that are set.
 A failed allocation reports out of memory, and copying a refusal makes an independent record.
-Each diagnostic string retains up to 192 UTF-8 bytes on a code point boundary and marks truncation.
+Each diagnostic string retains up to 192 UTF-8 bytes on a code point boundary and marks truncation. A list of
+names, such as the resources of a dependency cycle, keeps every name whole. A check that collects its findings
+returns `findings_refusal`, the first one promoted and all of them in C#'s order.
 Refresh the table with `KE_MAP_REFUSALS_UPDATE` set to the fixture directory when the managed enum changes,
 then run `worlddata.MapRefusals` and the managed `MapRefusalTests`.
 
@@ -3967,6 +3970,166 @@ there, for a text diff.
 Set `KE_MAP_PATCH_UPDATE` to the fixture directory and run the managed `MapPatchTraceTests` to refresh.
 Then copy the refreshed fixtures with a managed build, reconfigure the CMake build and run
 `worlddata.MapPatch` and `MapPatchTraceTests` without the update setting.
+
+**Ground shapes and answers**
+
+`map/ground_surface.hpp` checks a surface against its decoded patch and `map/ground_shape.hpp` compiles it, as
+`MapSurfaceCompiler` does. A shape is one block of memory that nothing changes afterwards: the vertices with their
+lattice address, exact place and float offset, the faces in face key order with normal and paint, the fallback cells
+and the anchor. The counting pass sizes that block, so the face budget refuses before anything is allocated. The same
+memory resource also serves about 70 KB of scratch during a compile. A shared corner or side middle is found by its
+place in the patch. A reused corner is copied from the stored vertex, so only the shared middles of cell sides compare
+heights. Neither can differ for a decoded patch, in C# either, which is why a directed row calls the check itself.
+`map/ground_lattice.hpp` holds the frame math, among it the cell under a world point.
+Exact arithmetic uses the native wide integer operations where the compiler supplies them. The general divider
+normalizes the divisor and uses two half-word quotient digits when a full word instruction is unavailable.
+MSVC x64 uses its word division intrinsic in the same algorithm. Directed number rows compare that algorithm with
+the bitwise reference, including one and two corrections in the half-word estimates.
+
+`map/ground_query.hpp` answers points against one shape. It looks in the cells whose closed square holds the point,
+lowest cell first, which gives the first face in key order. Each batch computes the patch origin once. Metre cells
+use the coordinate directly, including a shift and mask for a power-of-two denominator. The first-face, cell, and
+parent queries share one evaluator. It uses the same integer areas for containment and height when dyadic coordinates and a common height scale pass
+the 126-bit bound before multiplication. Otherwise it uses the interval predicate and wide height arithmetic.
+A height is exact and only its reduced value has to fit 64-bit parts. Affine sides and exact values also use
+bounded arithmetic for inline coefficients when their operand lengths prove the sums fit.
+Split-parent faces whose centres have non-dyadic horizontal coordinates use the wide evaluator. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and
+of the foliage support grid. Turned and scaled surfaces are not covered.
+
+The float results follow the managed order of operations. Normals use the tile vector math, which rounds where
+`Vector3` does, and the old tile ground keeps its float offsets beside the exact place. The files with float work
+build with the world data FP options. Interval arithmetic is inline at its predicate callers so their float
+options apply to the bound calculations. Directed rows compare the resulting endpoint bits with the original interval
+operations for NaNs, infinities, signed zeros, subnormals, and finite bounds.
+Pairwise interval bounds keep the first of equal candidates, including their zero sign.
+
+`ground-cases.tsv` holds single cases with their surface, payload, queries and reply: one for each check and border of
+the shape, the queries, the frame functions and the old tile height, and the first cases of the seeded themes.
+`ground-groups.tsv` pins for each group the case count, the number of faces or points, the kinds and the SHA-256. The
+shape groups are 9 themes with 21,204 patches, and their kinds are refusal numbers. The point groups are 5 themes times
+9 places with 530,457 points: 0 outside, 1 inside a face, 2 inside a fan, 3 a cell corner, 4 a side that two cells
+share, 5 a side on the outline, 6 a line inside a cell, 7 a vertex on a cell side and 8 a vertex inside a cell. Kind 9
+marks the points put 2^-40 beside a place, which also count under one of the 9. The frame, old tile height and table
+groups have 20,000 cases each.
+
+Both drivers make the seeded surfaces, payloads and points from the same integer generator. To refresh the two files,
+run the managed test with the update setting, rebuild the managed project so that it copies them, reconfigure the
+native build and run both sides without the setting.
+
+```sh
+KE_MAP_GROUND_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~MapGroundTraceTests'
+ctest --test-dir "$build" -R '^worlddata\.MapGround$'
+```
+
+
+**Map spaces**
+
+`map/space_effective_view.hpp` borrows the surface frames, roles and indoor spans, acquired patch reads,
+witness records and the query scope. The effective-context bit is independent of the per-surface and
+per-record poses. A surface pose freezes its footprint polygons, physical and opening faces, raised spans
+and portal vertices. A prism uses the pose of its record for its rings and height limits. Acquisition and
+lower-cell classification still use the authored patch and slot.
+
+The space primitives convert observer coordinates to exact world coordinates, prepare affine edges and triangle
+planes, and classify lower cells before compilation. Preparation indexes anchored records, resolves space
+owners, and makes sparse patch masks for closed footprint contact, indoor spans and portal chain endpoints.
+Measurement checks each acquired ground cell before adding its physical faces. The first cell over the
+patch limit stops the walk before any later cell can produce a diagnostic. Preparation validates the
+borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
+segments and room rings once. Closed footprint contact uses exact polygon tests when either lattice is posed.
+A posed target cell must be at least four coordinate quanta wide to certify the search range. The scene
+allowance charges span faces and four chart faces per selected posed legacy fallback before compilation.
+Prepared posed cells are indexed by exact bounds and retain their acquisition rank. A ceiling with an opening reference discovers cells on the opening's surface,
+then validates the authored ceiling patches at their centres in demand order. When those surfaces differ,
+the first matching patch reserves one eight-byte stamp per acquired read. Each bound counts its own distinct
+reads. The stamps are reused across footprints and released before preparing portals. A resolved ceiling
+uses the opening face set for the discovered slot when available and the discovered physical faces otherwise.
+Failed bound associations retain
+their point-time status. Footprint cells
+exclude the authored high column and row
+edges even when rows run toward negative Z. General rings use winding and use the two incident edges at a
+vertex. Triangle heights use closed containment. Direction prefers the first half-open hit and otherwise uses
+the first closed hit.
+
+`space-primitive-groups.tsv` compares eight observer placements, 38 polygon placements, 33 triangle placements
+and ten lower-cell cases over 192 seeds each. `space-primitive-cases.tsv` keeps the first four seeds readable.
+Set `KE_MAP_SPACES_UPDATE` to the fixture directory when running the managed `MapSpacePrimitiveTraceTests` to
+refresh the files. Run `worlddata.MapSpaces` and the managed primitive test without that setting to compare. Set
+`KE_MAP_SPACES_DUMP` to an existing directory on either side to write all rows.
+
+`space-prepared-groups.tsv` compares 3,034 preparation rows across 75 scenes, with 64 seeded scenes
+and 11 directed variations. It includes cell ranks, bound associations, height planes, portal junctions
+and prism containment. Six posed scenes cover distinct surface and record transforms, both indoor span
+windings and a turned legacy floor. The 33 directed preparation rows include the patch face limit and
+the four-quantum range certificate.
+`MapPreparedSpaceTraceTests` and `MapSpacePreparationRefusalTests` write these fixtures with the same
+update setting. The C++ prepared comparison runs as `worlddata.MapSpacesSeeds`.
+
+The prepared observer answers points or batches with caller-owned scratch. It queues footprint, portal and
+indoor demands before selecting an interval. Per-query stamps charge each patch, physical cell and opening
+once. The shared point kernel selects portals first, then clips and carves prisms and applies effective
+ancestor pruning. Observation keeps the acquired witness and exact observer point even on a refusal.
+
+`space-observation-groups.tsv` compares 6,789 observations across 73 scenes and all seven membership statuses.
+The first two seeded scenes and the nine directed scenes have readable rows. The scope fixture supplies
+the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` refreshes these files.
+
+The prepared roof buffer admits the borrowed scene header before checking the roof inventory and acquired
+geometry. The header uses the C# byte formula and funds the native intent rows and their ID index. The
+planner and compiler spend the remaining allowance using fixed native row sizes so refusal byte demands
+are stable across platforms. A scoped scene's native byte demand is at most its C# demand, so the native
+reader admits the scene at the same limit that C# does. An untouched acquired patch must stay within
+the managed planning index's 256 bytes per read at every stage. Its 64-byte descriptor and two
+eight-byte index entries peak at 80 bytes. The demand index and its masks are released before a
+ceiling stamp can replace that index. Only the first demand for a patch reserves its mask, and only
+selected patches get a compiled product. An opening uses the remaining bound associations.
+Measurement, lookup and sweep storage is admitted before allocation and can refuse before the header
+is ready. Raised span and chart faces are reserved before physical patches and openings are compiled
+against the remaining face allowance. A posed patch charges transformed vertices, faces and offsets
+before it allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
+the completed geometry counts. Posed prism sweeps admit their temporary storage through the scene byte
+allowance. Portals that name the same anchored band share its prepared segments. Complete-policy prism
+coverage reports a dedicated unavailable stage.
+
+A shared roof buffer keeps its geometry and concealment rules immutable. Each worker's scratch retains the
+prepared state and exposes live rows until its next query. The acquisition and authored IDs outlive the state
+and the results. Sorted room and group references let the buffer visit only the links reachable from a
+resolved room. Auto conceals a roof when the observer's exact Y is strictly below any of those links' heights.
+Concealment switches off colour and camera boom blocking. Shadow casting and sky picking stay enabled.
+The two explicit modes select the same visible or concealed channels independently of membership.
+
+`MapPreparedRoofTraceTests` writes `roof-scenes.tsv`, `roof-cases.tsv` and `roof-groups.tsv` with the
+same update setting. `worlddata.MapRoofSeeds` compares 728 admission and observation rows over 63 scenes,
+including preparation counts and the four channels in every mode. The posed cases cover a roof link over a
+turned room, the chart face boundary and a byte refusal before a transformed patch copy. The byte case
+uses the storage accounting of each runtime and compares the refusal kind.
+`roof-byte-limits.tsv` records four pairs of native and managed minima. They include an open top and
+an opening below a separately named ceiling, each with 384 distant one-cell patches. Both readers
+check the last refused byte and the first accepted byte. The native test also tries the managed limit.
+`worlddata.MapRoofAllocations` checks that the masks and their charge are released together, plus
+the first query and scratch reuse across a change of membership.
+
+The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
+physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
+deduplicate those cells before compilation. A failed allocation refuses with capacity exceeded and leaves the
+boundary or prism cache available for a later attempt. Missing memory in a part of a question ends the
+whole question, since the refusal it replaced may have been one that the managed code reads on past. A point budget
+counts only the demanded cells of acquired patches outside the shared context. A portal source patch past
+that budget refuses only when the context is prepared, so an earlier rule still wins, while a footprint cell
+past it refuses at once. The raw
+column preserves portal order and carved room intervals. Reused results keep room paths across outside
+answers, refusals and shorter columns. Support inspects all captured floors, groups
+reachable spaces through incident apertures, and applies the height, normal, seam and current-face rules.
+
+`space-cold-groups.tsv` compares the cold point, raw column, reused context and support against the
+managed entries. The trace includes exact bounds, fragment and boundary digests, candidate order,
+height and normal bits, and the first aperture used to reach a support owner. `worlddata.MapSupportSeeds`
+replays the trace. `space-cold-refusals.tsv` checks typed refusals and names the outcomes C# reports as
+text, with their native reasons and identifiers, including the surviving owners of an occupied overlap.
+Refresh both with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`. `space-point-refusals.tsv` holds the
+refusal that a point gives first, with every field. `MapSpacePointRefusalTests` refreshes it.
+
+
 
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
@@ -5317,6 +5480,21 @@ Each compound value occupies fields in a single row.
 - A placement contains placement ID, asset ID, kind, optional numeric ID,
   position vector, binary32 yaw in radians, binary32 scale, tag count and
   that many tag strings in list order.
+
+`worlddata.MapResourcePoseSeeds` and the managed pose trace check 200,000 seeded
+poses and points in eight groups. The digest covers validated and composed poses,
+transformed exact points, rotated normals and the fields of any refusal. A present
+pose freezes XZ to the nearest 2^-20 metre with ties to even and rejects coordinates
+outside the inclusive one-million-metre limit. Height makes the same freeze and
+then passes through binary32.
+
+`worlddata.MapPosedSurfaceSeeds` reuses the ground generator with five poses across
+240 patches. The 108 complete cases cover 432 cell probes. The other cases
+preserve the coordinate and collapsed-triangle refusals. The digest checks the
+turned vertices, normals, cell range, candidate order and sampled legacy and
+indoor span heights. A proved interior uses one candidate. The slow search visits
+nine cells in row and column order and builds the corners before excluding an
+unread patch. Authored edges 1 and 2 are open in either row direction.
 
 #### World-data hash streams
 

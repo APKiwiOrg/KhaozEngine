@@ -420,8 +420,10 @@ TEST_SUITE("RenderGltfContent") {
             triangle.put(triangle.normal, 0, x);
             triangle.put(triangle.normal, 1, 0.5F);
             triangle.put(triangle.normal, 2, 0.0F);
-            triangle.tables.buffers.push_back({triangle.bytes.size(), {.origin = byte_origin::binary_chunk}});
-            opened_document opened{.tables = std::move(triangle.tables), .binary = byte_view{triangle.bytes, {}}};
+            triangle.tables.buffers.push_back(
+                {triangle.bytes.size(), {.origin = byte_origin::binary_chunk, .data = {}}});
+            opened_document opened{
+                .tables = std::move(triangle.tables), .binary = byte_view{triangle.bytes, {}}, .requests = {}};
             work_count work;
             const int caller_flags = khaoz::test::seed_fp_exceptions();
             const auto result = refusal_of([&] { static_cast<void>(load_document(std::move(opened), {}, work)); });

@@ -138,6 +138,34 @@ TEST_CASE("a tile above the size limit is refused before it is read") {
     CHECK(refused.path().view() == "path");
 }
 
+TEST_CASE("the rows of a tile are counted over its four lists before anything is read from one") {
+    const auto rows = [](std::size_t count) {
+        std::string list;
+        list.reserve(count * 3);
+        for (std::size_t i = 0; i < count; ++i)
+            list += i == 0 ? "{}" : ",{}";
+        return list;
+    };
+    // The doubled list and the rows without a value come second.
+    const auto with = [&](std::size_t placements) {
+        return R"({"placements":[)" + rows(placements) +
+               R"(],"Placements":[{}],"spawns":[{}],"playerSpawns":[{}],"sculpt":[{}],"tags":[1,2]})";
+    };
+    constexpr auto most = static_cast<std::size_t>(max_map_tile_rows);
+    const auto over = parse(with(most - 3));
+    REQUIRE(std::holds_alternative<refusal>(over));
+    const auto& refused = std::get<refusal>(over);
+    CHECK(refused.reason == refusal_reason::work_capacity_exceeded);
+    CHECK(refused.budget().view() == "MaxTileRows");
+    CHECK(refused.actual_count() == max_map_tile_rows + 1);
+    CHECK(refused.limit() == max_map_tile_rows);
+    CHECK(refused.tile_x() == coord.x);
+
+    const auto full = parse(with(most - 4));
+    REQUIRE(std::holds_alternative<refusal>(full));
+    CHECK(std::get<refusal>(full).reason == refusal_reason::schema_member_duplicate);
+}
+
 TEST_CASE("a tile reports the first refusal from its syntax schema value and sculpt passes") {
     using reason = refusal_reason;
     struct sample {

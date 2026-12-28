@@ -42,6 +42,21 @@ prefab_digest_result prefab_child_digest(const prefab_child& child) noexcept {
                   [&](form_writer& out) { prefab_wire::converter<prefab_child>::write(out, child); });
 }
 
+prefab_digest_result effective_world_frame_digest(std::string_view descriptor, effective_transform frame) noexcept {
+    return digest("kemap/effective-world-frame/1", [&](form_writer& out) {
+        out.object({{"descriptor", [&] { out.text(descriptor); }},
+                    {"frame", [&] { prefab_wire::write_effective_transform(out, frame); }}});
+    });
+}
+
+prefab_digest_result effective_roof_digest(const prefab_reference& roof) noexcept {
+    return digest("kemap/effective-roof/1", [&](form_writer& out) {
+        out.object({{"scope", [&] { out.text(roof.scope); }},
+                    {"kind", [&] { out.text(roof.kind); }},
+                    {"id", [&] { out.text(roof.id); }}});
+    });
+}
+
 prefab_digest_result prefab_frame_digest(std::string_view source_digest, const effective_transform& placement_frame,
                                          const effective_transform& owner_local_pose) noexcept {
     return digest("kemap/effective-frame/1", [&](form_writer& out) {

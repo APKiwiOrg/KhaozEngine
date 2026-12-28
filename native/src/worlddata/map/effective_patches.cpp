@@ -1,0 +1,104 @@
+#include "effective_patches.hpp"
+
+#include "effective_children.hpp"
+#include "patch_storage.hpp"
+#include "prefab_document_values.hpp"
+
+#include <limits>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+using reason = refusal_reason;
+
+digest256 patch_hash(const patch_digest_result& result) {
+    if (const auto* error = std::get_if<refusal>(&result))
+        reject(*error);
+    return std::get<digest256>(result);
+}
+
+} // namespace
+
+void effective_patch_storage::add_surface(const prefab_surface_child& child) {
+    for (const auto& patch : child.patches) {
+        auto [at, inserted] = patches_.try_emplace(patch.data().key);
+        if (!inserted)
+            reject(refusal(reason::prefab_state_unreadable));
+        at->second.source = &patch;
+        for (const auto& record : patch.data().records)
+            record_ids_.insert(record.id);
+    }
+}
+
+void effective_patch_storage::add_record(const effective_child& child) {
+    const auto& value = std::get<prefab_record_child>(child.payload->value);
+    const auto records = value.envelope.data().records;
+    if (records.empty())
+        reject(refusal(reason::prefab_state_unreadable));
+    const auto& record = records.front();
+    const auto fail = [&](reason code) {
+        refusal error(code);
+        prefab_document::child_subject(error, child.key);
+        error.child_kind("Record").entity_id(record.id).record_id(record.id).patch(value.anchor);
+        reject(error);
+    };
+    const auto where = patches_.find(value.anchor);
+    if (where == patches_.end())
+        fail(reason::reference_missing);
+    if (!record_ids_.insert(record.id).second)
+        fail(reason::identity_duplicate);
+    auto& row = where->second;
+    if (row.records.empty()) {
+        const auto initial = row.source->data().records;
+        row.records.assign(initial.begin(), initial.end());
+    }
+    row.records.push_back(record);
+}
+
+void effective_patch_storage::seal_generated() {
+    for (auto& [key, row] : patches_) {
+        if (row.records.empty()) {
+            row.hash = patch_hash(surface_patch_digest(*row.source));
+        } else {
+            auto view = row.source->data();
+            view.records = row.records;
+            row.installed.emplace(patch_storage::retain_view(view));
+            row.hash = patch_hash(surface_patch_digest(*row.installed));
+        }
+        row.digest = hex_text(row.hash);
+    }
+}
+
+void effective_patch_storage::add_authored(const map_root& root) {
+    const auto source = root.patches();
+    const auto known = root.patch_digests();
+    for (std::size_t i = 0; i < source.size(); ++i) {
+        const auto& patch = source[i];
+        const auto [where, inserted] = patches_.try_emplace(patch.data().key);
+        if (!inserted)
+            reject(refusal(reason::prefab_state_unreadable));
+        auto& row = where->second;
+        row.source = &patch;
+        row.hash = patch_hash(i < known.size() ? known[i] : surface_patch_digest(patch));
+        row.digest = hex_text(row.hash);
+    }
+}
+
+std::vector<effective_patch_input> effective_patch_storage::input() const {
+    std::vector<effective_patch_input> result;
+    result.reserve(patches_.size());
+    for (const auto& [key, row] : patches_)
+        result.push_back({row.installed ? &*row.installed : row.source, row.digest});
+    return result;
+}
+
+std::vector<patch_digest> effective_patch_storage::surface(std::string_view id) const {
+    constexpr auto minimum = std::numeric_limits<std::int64_t>::min();
+    auto first = patches_.lower_bound({id, minimum, minimum});
+    std::vector<patch_digest> result;
+    for (; first != patches_.end() && first->first.surface_id == id; ++first)
+        result.push_back({first->first, first->second.hash});
+    return result;
+}
+
+} // namespace khaoz::worlddata::map

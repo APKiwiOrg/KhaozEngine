@@ -1,0 +1,39 @@
+#pragma once
+
+#include "effective_source_input.hpp"
+#include "prefab_records.hpp"
+#include "root_surfaces.hpp"
+
+#include <map>
+#include <set>
+
+namespace khaoz::worlddata::map {
+
+struct effective_child;
+
+struct effective_patch_before {
+    bool operator()(patch_key_view a, patch_key_view b) const noexcept { return key_compare(a, b) < 0; }
+};
+
+struct effective_patch_storage {
+    void add_surface(const prefab_surface_child& child);
+    void add_record(const effective_child& child);
+    void add_authored(const map_root& root);
+    void seal_generated();
+    [[nodiscard]] std::vector<effective_patch_input> input() const;
+    [[nodiscard]] std::vector<patch_digest> surface(std::string_view id) const;
+
+  private:
+    struct patch_row {
+        const surface_patch* source = nullptr;
+        std::vector<topology_record> records;
+        std::optional<surface_patch> installed;
+        digest256 hash{};
+        std::string digest;
+    };
+
+    std::map<patch_key_view, patch_row, effective_patch_before> patches_;
+    std::set<std::string_view> record_ids_;
+};
+
+} // namespace khaoz::worlddata::map

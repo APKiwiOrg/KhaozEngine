@@ -15,6 +15,9 @@ namespace khaoz::worlddata::map {
 class verified_assets;
 struct support_payload;
 struct effective_enumeration_storage;
+namespace prefab_document {
+struct prefab_base_cache;
+}
 
 struct effective_authored_rows {
     std::optional<std::span<const prefab_placement>> placements;
@@ -22,6 +25,7 @@ struct effective_authored_rows {
     std::optional<std::span<const prefab_attachment_transfer>> attachments;
     std::optional<std::span<const standalone_transform>> transforms;
     std::optional<std::span<const prefab_reference>> roofs;
+    std::shared_ptr<const void> backing;
 };
 
 struct effective_source_identity {
@@ -31,9 +35,10 @@ struct effective_source_identity {
 
 struct effective_enumeration_options {
     bool metadata_only = false;
-    std::string_view root_digest;
-    std::optional<effective_source_identity> native_source;
-    effective_authored_rows authored;
+    std::string_view root_digest{};
+    std::optional<effective_source_identity> native_source{};
+    effective_authored_rows authored{};
+    std::shared_ptr<const prefab_document::prefab_base_cache> checked_bases{};
 };
 
 struct effective_child {
@@ -51,6 +56,7 @@ struct effective_child {
     std::optional<std::int64_t> numeric_id;
     bool missing_height = false;
     const prefab_child* payload = nullptr;
+    std::span<const prefab_reference> dependencies;
 };
 
 struct effective_owner {

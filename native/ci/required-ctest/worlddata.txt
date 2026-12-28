@@ -157,3 +157,6 @@ worlddata.MapPosedSurfaceSeeds
 worlddata.MapSpacesSeeds
 worlddata.MapSupportSeeds
 worlddata.MapRoofSeeds
+worlddata.MapEffectiveChildren
+worlddata.MapEffectiveChildrenSeeds
+worlddata.MapEffectiveChildrenAllocations

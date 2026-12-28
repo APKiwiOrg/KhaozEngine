@@ -162,13 +162,13 @@ instance_rules::base_rules& instance_rules::base(const prefab_instance& instance
 
 void instance_rules::check_base(base_rules& source, const prefab_instance& instance) {
     if (!source.checked) {
-        auto reconciled = reconcile(ordered_prefab(source.original), {});
+        auto reconciled = std::make_shared<const reconciled_prefab>(reconcile(ordered_prefab(source.original), {}));
         auto targets = compute_child_set(source.original, assets_, {});
-        const bool needs_parent = std::ranges::any_of(reconciled.effective.children, parent_required);
+        const bool needs_parent = std::ranges::any_of(reconciled->effective.children, parent_required);
         source.checked.emplace(checked_base{std::move(reconciled), std::move(targets), needs_parent});
     }
     const auto& checked = source.checked.value();
-    const auto& reconciled = checked.reconciled;
+    const auto& reconciled = *checked.reconciled;
     require_live_bindings(instance, checked.targets);
     require_parent(instance, checked.needs_parent);
     if (!source.finished) {
@@ -211,6 +211,12 @@ void instance_rules::check(const prefab_instance& instance) {
         check_base(source, instance);
     else
         check_modified(source.original, instance);
+}
+
+void instance_rules::retain_bases(prefab_base_cache& cache) const {
+    for (const auto& [definition, row] : bases_)
+        if (row.checked)
+            cache.definitions.try_emplace(definition, row.checked->reconciled);
 }
 
 void instance_rules::check_marker_names(const building_intent_records* intent) const {

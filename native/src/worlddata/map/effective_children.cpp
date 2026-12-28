@@ -1,0 +1,684 @@
+#include "effective_children.hpp"
+
+#include "building_intent.hpp"
+#include "effective_attachments.hpp"
+#include "map_tile_content.hpp"
+#include "map_write.hpp"
+#include "prefab_digest.hpp"
+#include "prefab_document_values.hpp"
+#include "prefab_reconcile.hpp"
+#include "prefab_reference_edit.hpp"
+#include "prefab_set.hpp"
+#include "prefab_slots.hpp"
+#include "resource_pose.hpp"
+#include "support_children.hpp"
+#include "verified_assets.hpp"
+
+#include "common/fp_scope.hpp"
+
+#include <deque>
+#include <map>
+#include <tuple>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+using key_pair = std::pair<std::string_view, std::string_view>;
+using reason = refusal_reason;
+using prefab_document::child_pair;
+using prefab_document::reconciled_prefab;
+constexpr prefab_transform identity_pose{{0, 0, 0}, 0, 1};
+
+template <typename T, typename... Other> T admitted(std::variant<T, refusal, Other...> result) {
+    if (const auto* error = std::get_if<refusal>(&result))
+        reject(*error);
+    return std::get<T>(std::move(result));
+}
+
+effective_transform frame(prefab_transform pose) noexcept {
+    return {pose.position.x, pose.position.y, pose.position.z, pose.yaw_radians, pose.scale};
+}
+
+prefab_transform authored_pose(const prefab_placement& value) noexcept {
+    return {{value.x, value.y.value_or(0), value.z}, value.yaw, value.scale};
+}
+
+struct binding_table {
+    std::map<key_pair, const prefab_binding*> rows;
+    bool standalone = false;
+
+    static std::optional<std::string_view> lookup(const void* context, prefab_child_key key) noexcept {
+        const auto& table = *static_cast<const binding_table*>(context);
+        if (table.standalone)
+            return key.key;
+        const auto row = table.rows.find(child_pair(key));
+        return row == table.rows.end() ? std::nullopt : std::optional(row->second->world_id);
+    }
+
+    [[nodiscard]] std::string_view id(prefab_child_key key) const {
+        const auto value = lookup(this, key);
+        if (!value || blank(*value)) {
+            auto error = refusal(value ? reason::schema_value_required : reason::reference_missing);
+            prefab_document::child_entity(error, key).subject_kind("prefab binding");
+            if (value)
+                error.world_id(*value).field_path("$.bindings.worldId");
+            reject(error);
+        }
+        return *value;
+    }
+
+    [[nodiscard]] prefab_reference reference(prefab_reference value) const {
+        return {"World", value.kind, value.scope == "World" ? value.id : id({value.kind, value.id})};
+    }
+};
+
+struct child_definition {
+    const prefab_child* child;
+    const prefab_child* implicit_owner = nullptr;
+    const support_payload* support = nullptr;
+    const prefab_local_materialization* capture = nullptr;
+    const prefab_local_materialized_child* captured_child = nullptr;
+    std::string_view digest;
+};
+
+struct definition_layout {
+    std::shared_ptr<const reconciled_prefab> reconciled;
+    std::vector<child_definition> children;
+    std::vector<std::unique_ptr<const prefab_child_product>> split;
+    std::deque<prefab_child> lights;
+    std::map<key_pair, std::size_t> positions;
+    std::map<std::string_view, const prefab_local_materialization*> frames;
+
+    void append(child_definition item) {
+        const auto key = item.child->key;
+        if (!positions.try_emplace(child_pair(key), children.size()).second) {
+            auto error = refusal(reason::identity_duplicate).subject_kind("implicit child");
+            reject(prefab_document::child_entity(error, key));
+        }
+        children.push_back(item);
+    }
+};
+
+using suppression_key = std::tuple<std::string_view, std::string_view, std::string_view>;
+using suppressions = std::set<suppression_key>;
+
+bool same_asset_order(const prefab_asset& authored, const prefab_asset& checked) {
+    const auto child_key = [](const prefab_child& row) { return child_pair(row.key); };
+    const auto reference = [](const prefab_reference& row) { return std::tuple(row.scope, row.kind, row.id); };
+    return std::ranges::equal(authored.children, checked.children, {}, child_key, child_key) &&
+           std::ranges::equal(authored.roofs, checked.roofs, {}, reference, reference) &&
+           std::ranges::equal(authored.materialized_attachments, checked.materialized_attachments,
+                              [&](const auto& left, const auto& right) {
+                                  const auto edge = [](const auto& row) {
+                                      return std::tuple(row.placement.id, row.kind, row.resource_id);
+                                  };
+                                  const auto child = [&](const auto& row) { return reference(row.child); };
+                                  return edge(left) == edge(right) &&
+                                         std::ranges::equal(left.children, right.children, {}, child, child);
+                              });
+}
+
+void missing_leaf(const verified_assets& assets, std::string_view resource, bool support) {
+    if (assets.graph().find_resource(resource))
+        reject(refusal(reason::asset_typed_payload_opaque)
+                   .resource_id(resource)
+                   .expected_schema(support ? support_schema : light_schema)
+                   .subject_kind(support ? "support" : "light"));
+    reject(refusal(reason::asset_payload_not_captured)
+               .resource_id(resource)
+               .expected_resource_kind(
+                   static_cast<std::uint8_t>(support ? asset_resource_kind::surface : asset_resource_kind::light)));
+}
+
+} // namespace
+
+struct effective_enumeration_storage {
+    prefab_remap_storage memory;
+    std::shared_ptr<const void> authored;
+    std::deque<definition_layout> layouts;
+    std::deque<prefab_child> standalone;
+    std::deque<prefab_child> world;
+};
+
+namespace {
+
+class enumeration {
+  public:
+    enumeration(const fp::FpScope& scope, effective_enumeration& output, effective_enumeration_storage& memory)
+        : scope_(scope), output_(output), storage_(memory), assets_(*output.assets) {
+        storage_.memory.borrow_geometry = true;
+    }
+
+    void seed(const effective_enumeration_options& options) {
+        if (options.checked_bases && options.checked_bases->assets == output_.assets)
+            checked_bases_ = options.checked_bases.get();
+        auto& root = *output_.root;
+        const auto* set = root.prefabs();
+        const auto* intent = root.building_intent();
+        const auto* poses = root.resource_transforms();
+        const auto authored =
+            options.authored.transforms.value_or(poses ? poses->rows() : std::span<const standalone_transform>{});
+        const auto roofs = options.authored.roofs.value_or(intent ? std::span(intent->data().roofs)
+                                                                  : std::span<const prefab_reference>{});
+        const auto attachments = options.authored.attachments.value_or(
+            set ? std::span(set->data().attachments) : std::span<const prefab_attachment_transfer>{});
+        const auto instances = options.authored.instances.value_or(set ? std::span(set->data().instances)
+                                                                       : std::span<const prefab_instance>{});
+        output_.transforms.reserve(authored.size());
+        for (const auto& row : authored)
+            add_transform({own(row.kind), own(row.owner_id)}, row.pose, own(row.source_digest));
+        for (const auto& row : roofs)
+            output_.roofs.push_back({own(row.scope), own(row.kind), own(row.id)});
+        output_.digest_parts = {"kemap/effective-resources/1", "2", assets_.graph().hash(), own(options.root_digest)};
+        if (options.native_source) {
+            output_.digest_parts.push_back(own(options.native_source->root_sha256));
+            output_.digest_parts.push_back(own(options.native_source->snapshot_id));
+        }
+        read_placements(options.authored.placements);
+        if (!output_.metadata_only)
+            check_effective_attachments(root, attachments, authored);
+        auto& standalone = storage_.layouts.emplace_back();
+        suppressions suppressed;
+        for (const auto& row : attachments) {
+            suppressed.emplace(row.placement_id, row.kind, row.resource_id);
+            if (!row.retired)
+                retained_attachment(row);
+        }
+        for (const auto& row : storage_.standalone)
+            standalone.append({&row, nullptr, nullptr, nullptr, nullptr, {}});
+        append_implicit(standalone, suppressed, true);
+        binding_table standalone_bindings;
+        standalone_bindings.standalone = true;
+        for (const auto& row : standalone.children)
+            emit(row, standalone, standalone_bindings, nullptr);
+
+        for (const auto& instance : instances)
+            if (!instance.removed)
+                expand(instance);
+        resolve_world_lights();
+    }
+
+  private:
+    std::string_view own(std::string_view value) { return storage_.memory.own(value); }
+
+    effective_transform compose(const effective_transform& parent, const effective_transform& local) const {
+        return admitted(compose_pose(scope_, parent, local));
+    }
+
+    void add_transform(prefab_child_key key, effective_transform pose, std::string_view pin = {}) {
+        if (!transforms_.try_emplace(child_pair(key), output_.transforms.size()).second)
+            reject(refusal(reason::prefab_state_unreadable));
+        output_.transforms.push_back({key.kind, key.key, pose, pin});
+    }
+
+    void own_child(prefab_child_key key, std::string_view placement) {
+        const auto [where, inserted] = owners_.try_emplace(child_pair(key), output_.owners.size());
+        if (inserted)
+            output_.owners.push_back({key, placement});
+        else
+            output_.owners[where->second].placement = placement;
+    }
+
+    void retain_placement(prefab_placement value) {
+        const auto text = [&](std::optional<std::string_view>& part) {
+            if (part)
+                part = own(*part);
+        };
+        value.id = own(value.id);
+        value.kind = own(value.kind);
+        text(value.asset_id);
+        text(value.display_name);
+        for (auto& tag : value.tags)
+            tag = own(tag);
+        if (value.support_binding) {
+            auto& binding = *value.support_binding;
+            binding.kind = own(binding.kind);
+            text(binding.surface_id);
+            text(binding.space_id);
+        }
+        if (!standalone_numbers_.try_emplace(value.id, value.numeric_id).second)
+            reject(refusal(reason::identity_duplicate).placement_id(value.id));
+        value.numeric_id.reset();
+        output_.standalone_ids.push_back(value.id);
+        prefab_child row{{"Placement", value.id}, std::move(value), identity_pose, {}, "Placement"};
+        row.references = remapped_prefab_slots(row, storage_.memory, true);
+        storage_.standalone.push_back(std::move(row));
+    }
+
+    void read_placements(const std::optional<std::span<const prefab_placement>>& override_rows) {
+        if (override_rows) {
+            for (const auto& value : *override_rows)
+                retain_placement(value);
+            return;
+        }
+        const auto lists = admitted(read_map_document_lists(*output_.root));
+        if (!lists.placements)
+            reject(refusal(reason::prefab_state_unreadable));
+        for (const auto& row : *lists.placements) {
+            if (!row)
+                reject(refusal(reason::prefab_state_unreadable));
+            prefab_placement value{lists.view(row->id).value_or(std::string_view{}),
+                                   lists.view(row->kind).value_or(std::string_view{}),
+                                   row->x,
+                                   row->z,
+                                   row->y,
+                                   row->yaw,
+                                   row->scale,
+                                   {},
+                                   {},
+                                   row->numeric_id,
+                                   lists.view(row->asset_id),
+                                   lists.view(row->display_name)};
+            if (row->tags)
+                for (const auto& tag : *row->tags)
+                    value.tags.push_back(lists.view(tag).value_or(std::string_view{}));
+            if (row->support_binding) {
+                const auto& binding = *row->support_binding;
+                value.support_binding = prefab_placement_binding{binding.kind == 0 ? "Surface" : "Space",
+                                                                 lists.view(binding.surface_id),
+                                                                 lists.view(binding.space_id),
+                                                                 binding.reference_y,
+                                                                 binding.search_below,
+                                                                 binding.search_above};
+            }
+            retain_placement(std::move(value));
+        }
+    }
+
+    void retained_attachment(const prefab_attachment_transfer& row) {
+        prefab_attachment_transfer kept{
+            own(row.placement_id), own(row.resource_id), own(row.resource_sha256), own(row.kind), {}, false};
+        kept.children.reserve(row.children.size());
+        for (const auto& child : row.children) {
+            auto retained = child;
+            retained.local_child = {own(child.local_child.kind), own(child.local_child.key)};
+            retained.world_id = own(child.world_id);
+            retained.source_digest = own(child.source_digest);
+            if (retained.anchor)
+                retained.anchor->surface_id = own(retained.anchor->surface_id);
+            own_child({retained.local_child.kind, retained.world_id}, kept.placement_id);
+            kept.children.push_back(retained);
+        }
+        output_.attachments.push_back(std::move(kept));
+    }
+
+    void append_implicit(definition_layout& layout, const suppressions& suppressed, bool opaque) {
+        std::vector<const prefab_child*> placements;
+        placements.reserve(layout.children.size());
+        for (const auto& row : layout.children)
+            if (std::holds_alternative<prefab_placement>(row.child->value))
+                placements.push_back(row.child);
+        std::ranges::sort(placements, ordinal_less{}, [](const auto* row) { return row->key.key; });
+        for (const bool support : {true, false})
+            for (const auto* owner : placements) {
+                const auto id = std::get<prefab_placement>(owner->value).asset_id.value_or(std::string_view{});
+                const auto* asset = assets_.graph().find_asset(id);
+                if (!asset)
+                    reject(refusal(reason::reference_missing).asset_id(id).subject_kind("asset"));
+                const auto& resources = support ? asset->support_resource_ids : asset->light_resource_ids;
+                for (const auto& resource : resources) {
+                    if (suppressed.contains({owner->key.key, support ? "Support" : "Light", resource}))
+                        continue;
+                    if (support) {
+                        if (const auto* leaf = assets_.find_support(resource)) {
+                            auto split = admitted(split_borrowed_support_children(owner->key.key, resource, *leaf));
+                            for (const auto& child : split->children())
+                                layout.append({&child, owner, leaf, nullptr, nullptr, {}});
+                            layout.split.push_back(std::move(split));
+                        } else if (!opaque)
+                            missing_leaf(assets_, resource, true);
+                    } else if (const auto* leaf = assets_.find_light(resource)) {
+                        const auto key =
+                            own(std::string(owner->key.key).append("/").append(resource).append("/").append(leaf->id));
+                        auto light = *leaf;
+                        light.id = key;
+                        if (light.owner)
+                            light.owner = prefab_reference{"Local", "Placement", owner->key.key};
+                        auto& child =
+                            layout.lights.emplace_back(prefab_child{{"Light", key}, light, identity_pose, {}, "Light"});
+                        layout.append({&child, owner, nullptr, nullptr, nullptr, {}});
+                    } else if (!opaque) {
+                        missing_leaf(assets_, resource, false);
+                    }
+                }
+            }
+    }
+
+    definition_layout& layout(const prefab_asset& source, std::span<const prefab_override> overrides) {
+        const auto found = bases_.find(&source);
+        if (overrides.empty() && found != bases_.end())
+            return *found->second;
+        auto& draft = storage_.layouts.emplace_back();
+        if (overrides.empty() && checked_bases_ != nullptr) {
+            const auto checked = checked_bases_->definitions.find(&source);
+            if (checked != checked_bases_->definitions.end() && same_asset_order(source, checked->second->effective))
+                draft.reconciled = checked->second;
+        }
+        if (!draft.reconciled)
+            draft.reconciled = std::make_shared<const reconciled_prefab>(
+                prefab_document::reconcile(prefab_document::borrow_prefab(source), overrides));
+        const auto& reconciled = *draft.reconciled;
+        const auto& effective = reconciled.effective;
+        draft.children.reserve(effective.children.size());
+        for (const auto& child : effective.children) {
+            if (reconciled.removed.contains(child_pair(child.key)))
+                continue;
+            const auto digest = reconciled.effective_digests.find(child_pair(child.key));
+            draft.append({&child, nullptr, nullptr, nullptr, nullptr, digest->second});
+        }
+        suppressions suppressed;
+        for (const auto& row : effective.materialized_attachments) {
+            suppressed.emplace(row.placement.id, row.kind, row.resource_id);
+            draft.frames.try_emplace(row.placement.id, &row);
+            for (const auto& child : row.children) {
+                const auto found_child = draft.positions.find({child.child.kind, child.child.id});
+                if (found_child != draft.positions.end()) {
+                    auto& definition = draft.children[found_child->second];
+                    definition.capture = &row;
+                    definition.captured_child = &child;
+                }
+            }
+        }
+        append_implicit(draft, suppressed, false);
+        for (auto& row : draft.children)
+            if (row.implicit_owner) {
+                auto origin = prefab_document::borrow_prefab_child(*row.child);
+                origin.local_transform = authored_pose(std::get<prefab_placement>(row.implicit_owner->value));
+                row.digest = own(take_prefab_digest(prefab_child_digest(origin)));
+            }
+        if (overrides.empty())
+            bases_.emplace(&source, &draft);
+        return draft;
+    }
+
+    const prefab_child& placement(const definition_layout& layout, std::string_view id) const {
+        const auto found = layout.positions.find({"Placement", id});
+        if (found == layout.positions.end())
+            reject(refusal(reason::prefab_state_unreadable));
+        return *layout.children[found->second].child;
+    }
+
+    effective_transform placement_frame(const prefab_child& child, effective_transform parent) const {
+        return compose(compose(parent, frame(child.local_transform)),
+                       frame(authored_pose(std::get<prefab_placement>(child.value))));
+    }
+
+    prefab_child materialize(prefab_remap_storage& memory, const child_definition& row, const binding_table& bindings,
+                             const prefab_instance* instance) {
+        auto value = remap_effective_child(memory, *row.child, {&bindings, binding_table::lookup},
+                                           instance ? instance->parent_space : std::nullopt);
+        value.key = {own(row.child->key.kind), own(bindings.id(row.child->key))};
+        if (row.implicit_owner)
+            value.local_transform = authored_pose(std::get<prefab_placement>(row.implicit_owner->value));
+        return value;
+    }
+
+    void capture(definition_layout& draft, const binding_table& bindings, const prefab_instance& instance) {
+        const auto& reconciled = *draft.reconciled;
+        for (const auto& row : reconciled.effective.materialized_attachments) {
+            if (reconciled.removed.contains({"Placement", row.placement.id}))
+                continue;
+            prefab_attachment_transfer transfer{own(bindings.id({"Placement", row.placement.id})),
+                                                row.resource_id,
+                                                row.resource_sha256,
+                                                row.kind,
+                                                {},
+                                                false};
+            const auto owner = compose(frame(instance.transform), row.placement_frame);
+            transfer.children.reserve(row.children.size());
+            for (const auto& child : row.children) {
+                const auto found = draft.positions.find({child.child.kind, child.child.id});
+                if (found == draft.positions.end())
+                    continue;
+                const auto& definition = draft.children[found->second];
+                prefab_remap_storage scratch;
+                scratch.borrow_geometry = true;
+                auto world = materialize(scratch, definition, bindings, &instance);
+                std::optional<patch_key_view> anchor;
+                if (const auto* record = std::get_if<prefab_record_child>(&definition.child->value)) {
+                    anchor = record->anchor;
+                    anchor->surface_id = own(bindings.id({"Surface", anchor->surface_id}));
+                }
+                const auto digest = take_prefab_digest(prefab_child_digest(world));
+                const auto pin =
+                    take_prefab_digest(effective_world_frame_digest(digest, compose(owner, child.owner_local_pose)));
+                transfer.children.push_back(
+                    {definition.child->key, world.key.key, anchor, child.owner_local_pose, own(pin)});
+            }
+            output_.attachments.push_back(std::move(transfer));
+        }
+    }
+
+    void expand(const prefab_instance& instance) {
+        const auto* source = assets_.find_prefab(instance.resource_id);
+        if (!source)
+            reject(refusal(reason::asset_payload_not_captured)
+                       .resource_id(instance.resource_id)
+                       .expected_resource_kind(static_cast<std::uint8_t>(asset_resource_kind::prefab)));
+        auto& draft = layout(*source, instance.overrides);
+        binding_table bindings;
+        for (const auto& binding : instance.bindings.entries)
+            if (!binding.removed)
+                bindings.rows.try_emplace(child_pair(binding.child), &binding);
+        capture(draft, bindings, instance);
+        for (const auto& row : draft.children)
+            emit(row, draft, bindings, &instance);
+        const auto& reconciled = *draft.reconciled;
+        for (const auto& roof : reconciled.effective.roofs) {
+            if (roof.scope != "World" && reconciled.removed.contains({roof.kind, roof.id}))
+                continue;
+            const auto world = bindings.reference(roof);
+            output_.roofs.push_back({world.scope, world.kind, own(world.id)});
+            output_.digest_parts.push_back(own(take_prefab_digest(effective_roof_digest(world))));
+        }
+    }
+
+    void references(effective_child& result, const prefab_child& child, const binding_table& bindings,
+                    std::optional<record_ref> parent) {
+        const auto& slots = child.references;
+        std::size_t annotations = 0;
+        const auto* lamp = std::get_if<prefab_light>(&child.value);
+        const auto* roof = std::get_if<prefab_roof_link>(&child.value);
+        const auto* group = std::get_if<prefab_roof_group>(&child.value);
+        if (lamp && lamp->owner)
+            annotations = 1;
+        if (roof)
+            annotations = 1 + roof->rooms.size() + roof->groups.size();
+        if (group)
+            annotations = group->rooms.size();
+        auto refs = storage_.memory.allocate<prefab_reference>(slots.size() + annotations);
+        for (std::size_t i = 0; i < slots.size(); ++i) {
+            const auto& slot = slots[i];
+            auto target = slot.target;
+            if (target.scope == "Local" && target.id == prefab_parent_id) {
+                if (!parent)
+                    reject(refusal(reason::authored_value_required)
+                               .field_path("$.parentSpace")
+                               .reference_path(slot.path)
+                               .child_kind(target.kind)
+                               .entity_id(target.id));
+                target = {"World", target.kind, target.kind == "Surface" ? parent->anchor.surface_id : parent->id};
+            }
+            refs[i] = bindings.reference(target);
+            refs[i].id = own(refs[i].id);
+        }
+        std::size_t next = slots.size();
+        const auto add = [&](prefab_reference value) {
+            refs[next] = bindings.reference(value);
+            refs[next].id = own(refs[next].id);
+            ++next;
+        };
+        if (lamp && lamp->owner)
+            add(*lamp->owner);
+        if (roof) {
+            add(roof->roof);
+            for (const auto& room : roof->rooms)
+                add(room);
+            for (const auto& item : roof->groups)
+                add(item);
+        }
+        if (group)
+            for (const auto& room : group->rooms)
+                add(room);
+        result.dependencies = refs;
+        if (const auto* record = std::get_if<prefab_record_child>(&child.value)) {
+            auto anchor = record->anchor;
+            for (std::size_t i = 0; i < slots.size(); ++i)
+                if (slots[i].path == "/anchor/surfaceId") {
+                    anchor.surface_id = refs[i].id;
+                    break;
+                }
+            result.anchor = anchor;
+            if (row_record(record))
+                result.support_record = row_record(record);
+        }
+        if (const auto* surface = std::get_if<prefab_surface_child>(&child.value))
+            result.support_surface = &surface->surface;
+    }
+
+    static const topology_record* row_record(const prefab_record_child* record) noexcept {
+        const auto rows = record->envelope.data().records;
+        return rows.empty() ? nullptr : &rows.front();
+    }
+
+    void emit(const child_definition& row, const definition_layout& layout, const binding_table& bindings,
+              const prefab_instance* instance) {
+        const auto& child = *row.child;
+        const auto key = prefab_child_key{child.key.kind, own(bindings.id(child.key))};
+        effective_child result{};
+        result.key = key;
+        result.definition = &child;
+        result.support = row.support;
+        result.light = std::get_if<prefab_light>(&child.value);
+        references(result, child, bindings, instance ? instance->parent_space : std::nullopt);
+        if (instance)
+            result.instance = own(instance->id);
+        const auto parent = instance ? frame(instance->transform) : frame(identity_pose);
+        const auto* placed = std::get_if<prefab_placement>(&child.value);
+        const auto pending_world_light =
+            instance && !row.capture && result.light && result.light->owner && result.light->owner->scope == "World";
+        const auto previous = transforms_.find(child_pair(key));
+        if (!instance && previous != transforms_.end()) {
+            result.pose = output_.transforms[previous->second].pose;
+        } else {
+            if (row.capture) {
+                result.pose =
+                    compose(compose(parent, row.capture->placement_frame), row.captured_child->owner_local_pose);
+                own_child(key, own(bindings.id({"Placement", row.capture->placement.id})));
+            } else if (placed) {
+                const auto captured = layout.frames.find(child.key.key);
+                result.pose = captured == layout.frames.end() ? placement_frame(child, parent)
+                                                              : compose(parent, captured->second->placement_frame);
+            } else if (row.implicit_owner) {
+                const auto owner = own(bindings.id(row.implicit_owner->key));
+                result.pose = instance ? placement_frame(*row.implicit_owner, parent)
+                                       : output_.transforms[transforms_.at({"Placement", owner})].pose;
+                own_child(key, owner);
+            } else if (instance && result.light && result.light->owner && result.light->owner->scope == "Local") {
+                const auto& owner = placement(layout, result.light->owner->id);
+                result.pose = compose(placement_frame(owner, parent), frame(child.local_transform));
+            } else {
+                result.pose = compose(parent, frame(child.local_transform));
+            }
+            if (!row.capture && !row.implicit_owner && result.light && result.light->owner &&
+                result.light->owner->kind == "Placement")
+                own_child(key, own(bindings.reference(*result.light->owner).id));
+            add_transform(key, result.pose);
+        }
+        if (const auto owner = owners_.find(child_pair(key)); owner != owners_.end())
+            result.placement_owner = output_.owners[owner->second].placement;
+        if (pending_world_light) {
+            if (!result.placement_owner)
+                reject(refusal(reason::prefab_state_unreadable));
+            output_.light_frames.push_back({key.key, *result.placement_owner, child.local_transform});
+            pending_lights_.push_back(output_.children.size());
+        }
+        if (placed) {
+            result.asset_id = placed->asset_id;
+            result.missing_height = !placed->y;
+            result.numeric_id =
+                instance ? bindings.rows.at(child_pair(child.key))->numeric_id : standalone_numbers_.at(key.key);
+        }
+        if (instance && key.kind == "Storey")
+            output_.storey_owners.push_back({key.key, *result.instance});
+        if (!output_.metadata_only) {
+            auto world = materialize(storage_.memory, row, bindings, instance);
+            if (auto* value = std::get_if<prefab_placement>(&world.value))
+                value->numeric_id = result.numeric_id;
+            if (auto* record = std::get_if<prefab_record_child>(&world.value); record && instance) {
+                if (const auto* raw = row_record(record); raw && std::holds_alternative<prism_domain>(raw->value)) {
+                    auto prism = *raw;
+                    std::get<prism_domain>(prism.value).instance_id = result.instance;
+                    record->envelope = retain_remapped_record(prism, storage_.memory);
+                }
+            }
+            result.payload = &storage_.world.emplace_back(std::move(world));
+        }
+        output_.children.push_back(result);
+        if (instance)
+            output_.digest_parts.push_back(row.digest);
+    }
+
+    void resolve_world_lights() {
+        for (const auto position : pending_lights_) {
+            auto& row = output_.children[position];
+            const auto owner = transforms_.find({"Placement", row.placement_owner.value_or(std::string_view{})});
+            if (owner == transforms_.end()) {
+                if (output_.metadata_only)
+                    continue;
+                reject(refusal(reason::prefab_effective_light_owner_missing)
+                           .placement_id(row.placement_owner.value_or(std::string_view{}))
+                           .world_id(row.key.key)
+                           .child_kind("Light"));
+            }
+            row.pose = compose(output_.transforms[owner->second].pose, frame(row.definition->local_transform));
+            output_.transforms[transforms_.at(child_pair(row.key))].pose = row.pose;
+        }
+    }
+
+    const fp::FpScope& scope_;
+    effective_enumeration& output_;
+    effective_enumeration_storage& storage_;
+    const verified_assets& assets_;
+    std::map<key_pair, std::size_t> transforms_;
+    std::map<key_pair, std::size_t> owners_;
+    std::map<std::string_view, std::optional<std::int64_t>> standalone_numbers_;
+    std::map<const prefab_asset*, definition_layout*> bases_;
+    const prefab_document::prefab_base_cache* checked_bases_ = nullptr;
+    std::vector<std::size_t> pending_lights_;
+};
+
+} // namespace
+
+effective_enumeration_result enumerate_effective_children(std::shared_ptr<const map_root> root,
+                                                          std::shared_ptr<const verified_assets> assets,
+                                                          const effective_enumeration_options& options) noexcept {
+    try {
+        if (!root || !assets)
+            return refusal(reason::prefab_state_unreadable);
+        const fp::FpScope scope;
+        auto output = std::make_shared<effective_enumeration>();
+        auto storage = std::make_shared<effective_enumeration_storage>();
+        storage->authored = options.authored.backing;
+        output->root = std::move(root);
+        output->assets = std::move(assets);
+        output->metadata_only = options.metadata_only;
+        enumeration(scope, *output, *storage).seed(options);
+        output->backing = std::move(storage);
+        return std::shared_ptr<const effective_enumeration>(std::move(output));
+    } catch (refusal_error& error) {
+        return std::move(error.detail);
+    } catch (prefab_document::collected_refusal& error) {
+        return std::move(error.detail.first);
+    } catch (const std::bad_alloc&) {
+        return refusal(reason::out_of_memory);
+    } catch (const std::length_error&) {
+        return refusal(reason::out_of_memory);
+    } catch (const std::out_of_range&) {
+        return refusal(reason::prefab_state_unreadable);
+    } catch (const std::bad_variant_access&) {
+        return refusal(reason::prefab_state_unreadable);
+    }
+}
+
+} // namespace khaoz::worlddata::map

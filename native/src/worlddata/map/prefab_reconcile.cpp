@@ -221,15 +221,22 @@ class reconciliation {
 
 } // namespace
 
-prefab_asset ordered_prefab(const prefab_asset& asset) {
+prefab_child borrow_prefab_child(const prefab_child& child) { return retain_child(child); }
+
+prefab_asset borrow_prefab(const prefab_asset& asset) {
     auto copy = shell(asset);
     copy.children.reserve(asset.children.size());
     for (const auto& child : asset.children)
         copy.children.push_back(retain_child(child));
-    order(copy.children, [](const auto& child) { return std::array{child.key.kind, child.key.key}; });
     copy.roofs = asset.roofs;
-    order(copy.roofs, reference_key);
     copy.materialized_attachments = asset.materialized_attachments;
+    return copy;
+}
+
+prefab_asset ordered_prefab(const prefab_asset& asset) {
+    auto copy = borrow_prefab(asset);
+    order(copy.children, [](const auto& child) { return std::array{child.key.kind, child.key.key}; });
+    order(copy.roofs, reference_key);
     order(copy.materialized_attachments, materialization_key);
     for (auto& row : copy.materialized_attachments)
         order(row.children, capture_key);

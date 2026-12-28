@@ -5,6 +5,10 @@
 #include <map>
 #include <set>
 
+namespace khaoz::worlddata::map {
+class verified_assets;
+}
+
 namespace khaoz::worlddata::map::prefab_document {
 
 using definition_id = std::pair<std::string_view, std::string_view>;
@@ -17,6 +21,13 @@ struct reconciled_prefab {
     std::map<definition_id, std::string> effective_digests;
 };
 
+struct prefab_base_cache {
+    std::shared_ptr<const verified_assets> assets;
+    std::map<const prefab_asset*, std::shared_ptr<const reconciled_prefab>> definitions;
+};
+
+[[nodiscard]] prefab_child borrow_prefab_child(const prefab_child& child);
+[[nodiscard]] prefab_asset borrow_prefab(const prefab_asset& asset);
 [[nodiscard]] prefab_asset ordered_prefab(const prefab_asset& asset);
 [[nodiscard]] reconciled_prefab reconcile(prefab_asset original, std::span<const prefab_override> overrides);
 [[nodiscard]] prefab_asset live_prefab(const reconciled_prefab& reconciled);

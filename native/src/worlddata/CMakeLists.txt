@@ -1025,3 +1025,17 @@ endif()
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/prefab_digest.cpp map/prefab_materialization.cpp map/prefab_asset_rules.cpp map/prefab_asset_targets.cpp map/verified_assets.cpp)
 set_property(SOURCE map/prefab_digest.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_verified_assets.cpp")
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_verified_assets_memory.cpp")
+    khaoz_add_doctest(worlddata.MapVerifiedAssets 1 --test-suite=map_verified_assets)
+    khaoz_add_doctest(worlddata.MapVerifiedAssetSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_verified_asset_seeds)
+    khaoz_add_doctest(worlddata.MapVerifiedAssetAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_verified_asset_allocations)
+    set_tests_properties(worlddata.MapVerifiedAssets worlddata.MapVerifiedAssetSeeds worlddata.MapVerifiedAssetAllocations
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/verified-assets.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/verified-assets.tsv" COPYONLY)
+endif()

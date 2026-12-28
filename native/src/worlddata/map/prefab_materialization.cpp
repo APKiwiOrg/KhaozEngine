@@ -1,5 +1,6 @@
 #include "prefab_materialization.hpp"
 
+#include "prefab_asset_admission.hpp"
 #include "prefab_asset_index.hpp"
 #include "prefab_digest.hpp"
 
@@ -196,16 +197,9 @@ std::optional<refusal> validate_materialization_structure(const prefab_asset& as
     }
 }
 
-std::optional<refusal> validate_prefab_materializations(const prefab_asset& asset,
-                                                        const verified_assets& assets) noexcept {
-    if (assets.owns(asset)) {
-        if (const auto* error = assets.materialization_failure(asset))
-            return *error;
-        return {};
-    }
+std::optional<refusal> prefab_admission::validate_materialization_pins(const prefab_asset& asset,
+                                                                       const verified_assets& assets) noexcept {
     try {
-        if (auto error = validate_materialization_structure(asset))
-            return error;
         if (asset.materialized_attachments.empty())
             return {};
         const auto definitions = index_prefab_definitions(asset.children);
@@ -246,6 +240,18 @@ std::optional<refusal> validate_prefab_materializations(const prefab_asset& asse
     } catch (const std::bad_variant_access&) {
         return refusal(reason::operation_kind_unsupported);
     }
+}
+
+std::optional<refusal> validate_prefab_materializations(const prefab_asset& asset,
+                                                        const verified_assets& assets) noexcept {
+    if (assets.owns(asset)) {
+        if (const auto* error = assets.materialization_failure(asset))
+            return *error;
+        return {};
+    }
+    if (auto error = validate_materialization_structure(asset))
+        return error;
+    return prefab_admission::validate_materialization_pins(asset, assets);
 }
 
 } // namespace khaoz::worlddata::map

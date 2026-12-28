@@ -16,6 +16,7 @@ struct support_payload {
 /// Reads the support envelope and validates its ground and scoped references.
 [[nodiscard]] payload_result<support_payload> read_support_payload(payload_source source,
                                                                    payload_claim claim = payload_claim::require,
-                                                                   const prefab_wire::limits& limits = {}) noexcept;
+                                                                   const prefab_wire::limits& limits = {},
+                                                                   payload_form form = payload_form::retain) noexcept;
 
 } // namespace khaoz::worlddata::map

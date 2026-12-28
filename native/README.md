@@ -3893,6 +3893,10 @@ attachments. Unmodified instances can reuse the validated definition. Capture st
 the canonical child digest. Resource pins are checked at the document's materialization step,
 which can reuse the verdict stored by the closure.
 
+The managed comparison covers five public scenes in whole and tiled form, 27 directed synthetic
+cases and six generated asset shapes with six cases each. The trace includes the child and frame
+digests, typed leaves and structured refusals. The allocation suite sweeps the complete draft.
+
 **Prefab ownership and numeric IDs**
 
 A root with a prefab set reserves world IDs by child kind. Identity validation checks instance

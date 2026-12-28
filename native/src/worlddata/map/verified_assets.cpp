@@ -1,5 +1,6 @@
 #include "verified_assets.hpp"
 
+#include "prefab_asset_admission.hpp"
 #include "prefab_asset_rules.hpp"
 #include "prefab_materialization.hpp"
 #include "refusal_error.hpp"
@@ -76,11 +77,13 @@ verified_assets_result verify_assets(std::shared_ptr<const asset_graph> graph) n
         const auto& registered = output->graph();
         for (const auto* asset : registered.assets()) {
             for (const auto& id : asset->support_resource_ids)
-                admit_leaf(output->supports_, registered, id,
-                           [](payload_source source) { return read_support_payload(source, payload_claim::detect); });
+                admit_leaf(output->supports_, registered, id, [](payload_source source) {
+                    return read_support_payload(source, payload_claim::detect, {}, payload_form::omit);
+                });
             for (const auto& id : asset->light_resource_ids)
-                admit_leaf(output->lights_, registered, id,
-                           [](payload_source source) { return read_light_payload(source, payload_claim::detect); });
+                admit_leaf(output->lights_, registered, id, [](payload_source source) {
+                    return read_light_payload(source, payload_claim::detect, {}, payload_form::omit);
+                });
         }
         for (std::size_t i = 0; i < registered.resource_count(); ++i) {
             const auto& resource = registered.resource_at(i);
@@ -94,12 +97,15 @@ verified_assets_result verify_assets(std::shared_ptr<const asset_graph> graph) n
             const auto& asset = file->data();
             if (auto error = validate_prefab_asset(asset))
                 return refused(std::move(*error), declaration.reference.id);
-            if (auto error = validate_prefab_asset(asset, output.get()))
+            if (auto error = prefab_admission::validate_bound_asset(asset, *output))
                 return refused(std::move(*error));
             if (auto error = validate_leaf_resources(asset.children, *output, declaration.dependencies))
                 return std::move(*error);
-            if (auto error = validate_prefab_materializations(asset, *output))
+            if (auto error = prefab_admission::validate_materialization_pins(asset, *output)) {
+                if (error->reason == reason::out_of_memory)
+                    return std::move(*error);
                 output->materialization_failures_.try_emplace(&asset, std::move(*error));
+            }
             output->prefabs_.try_emplace(declaration.reference.id, std::move(file));
         }
         return std::shared_ptr<const verified_assets>(std::move(output));

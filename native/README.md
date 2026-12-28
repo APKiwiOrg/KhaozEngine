@@ -3807,6 +3807,28 @@ on their wrapped text. A set that takes the digest copy can also hold its writte
 second admitted set. The allocation tests exercise the early bad row, path growth and the full
 set with nested overrides, attachments, transfers and both patch routes.
 
+**Verified asset graph**
+
+The map reader admits payload-1 manifests with exact member and resource-kind spellings. It keeps
+asset metadata and dependency lists in authored order during validation. Each round requests the
+lowest pending resource ID by UTF-16 ordinal order. This gives stateful sources the managed read
+sequence even when a manifest introduces a lower ID. The caller supplies bytes or a typed refusal.
+Paths are opaque to the graph. The reader verifies an owned copy of each reply before parsing a
+manifest. Two IDs with the same path and digest still produce separate reads.
+
+After all reads, the reader checks descriptor references and dependencies, then removes nodes with
+no incoming edges. The cycle refusal lists every blocked ID in ordinal order. The closure digest
+uses the managed compact JSON projection of the resources, including every authored dependency
+occurrence. A verified graph publishes read-only bytes and descriptors for later typed payload
+decoding. Callers may cap rounds, entries and cumulative reply bytes. An entry is a resource
+declaration, asset descriptor, descriptor reference or authored dependency occurrence. The caps
+are off by default. Structured refusals use the native single-field text limit, while cycle IDs
+retain their full text.
+
+The trace checks five scenes in two storage forms, 77 directed cases and 72 seeded graphs with
+zero to three damages. The allocation suite checks unpublished drafts and retained dependency
+order.
+
 **Map foliage**
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk

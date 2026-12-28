@@ -21,6 +21,9 @@ worlddata.MapRootAllocations
 worlddata.MapWater
 worlddata.MapPrefabBlocks
 worlddata.MapPrefabAllocations
+worlddata.MapAssetGraph
+worlddata.MapAssetGraphSeeds
+worlddata.MapAssetAllocations
 worlddata.MapWaterAllocations
 worlddata.MapTiles
 worlddata.MapTileAllocations

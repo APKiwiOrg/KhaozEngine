@@ -15,6 +15,10 @@ SCOPE_HEADER = NATIVE / "src/common/fp_scope.hpp"
 FP_TESTS = {NATIVE / "tests" / test for test in ("test_physics_world.cpp", "test_fp_scope.cpp")}
 FP_TEST_ENVIRONMENT = NATIVE / "tests/fp_test_environment.hpp"
 FP_ENVIRONMENT_WRITERS = FP_TESTS | {SCOPE_HEADER, FP_TEST_ENVIRONMENT}
+GLTF_FP_HELPERS = {
+    NATIVE / "src/render/gltf" / f"{name}.cpp"
+    for name in ("accessor_scans", "accessor_values", "json_values", "matrix_checks", "node_checks", "primitive_checks")
+}
 FP_DOMAINS = {"physics", "worlddata"}
 FIRST_PARTY_INCLUDE_ROOTS = (NATIVE / "src", NATIVE / "include", NATIVE / "tests")
 COMMENT = r"/\*.*?\*/|//[^\n]*"
@@ -203,7 +207,7 @@ def audit_sources(problems, areas):
             text, assembly, includes = scan_source(contents)
             pragmas = list(FP_PRAGMA.finditer(text))
             if folder != "include" and source.suffix.lower() in COMPILED_SUFFIXES:
-                if source in FP_TESTS or includes_scope(source, includes):
+                if source in FP_TESTS or source in GLTF_FP_HELPERS or includes_scope(source, includes):
                     boundaries.add(source)
                 if NUMERIC_INCLUDE.search(text):
                     numeric_users.add(source)

@@ -180,15 +180,17 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
     beam_images.cpp billboard_images.cpp trail_images.cpp overlay_mesh_images.cpp textured_billboard_images.cpp particle_images.cpp
     silhouette_images.cpp outline_images.cpp foliage_anchors.cpp foliage_images.cpp cascade_foliage.cpp point_shadow_foliage.cpp
-    gltf/accessor_scans.cpp gltf/accessor_values.cpp gltf/geometry_streams.cpp gltf/matrix_checks.cpp gltf/node_checks.cpp
-    gltf/tangent_directions.cpp gltf/weld_key.cpp gltf/weld_mesh.cpp
+    gltf/geometry_streams.cpp gltf/tangent_directions.cpp gltf/weld_key.cpp gltf/weld_mesh.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 if(MSVC)
     set(gltf_geometry_fp /fp:precise "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")
 else()
     set(gltf_geometry_fp -ffp-contract=off -frounding-math)
 endif()
-set_source_files_properties(gltf/animations.cpp gltf/geometry.cpp gltf/materials.cpp gltf/skeleton.cpp gltf/skinned_geometry.cpp gltf/world_matrices.cpp PROPERTIES COMPILE_OPTIONS "${gltf_geometry_fp}")
+set_source_files_properties(gltf/accessor_scans.cpp gltf/accessor_values.cpp gltf/animations.cpp gltf/document.cpp
+    gltf/geometry.cpp gltf/json_values.cpp gltf/materials.cpp gltf/matrix_checks.cpp gltf/node_checks.cpp
+    gltf/primitive_checks.cpp gltf/skeleton.cpp gltf/skinned_geometry.cpp gltf/world_matrices.cpp
+    PROPERTIES COMPILE_OPTIONS "${gltf_geometry_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)
@@ -280,7 +282,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
     khaoz_add_doctest(render.Cpu.GltfAccessors 8 --test-suite=RenderGltfAccessors)
     khaoz_add_doctest(render.Cpu.GltfContainer 6 --test-suite=RenderGltfContainer)
-    khaoz_add_doctest(render.Cpu.GltfContent 12 --test-suite=RenderGltfContent)
+    khaoz_add_doctest(render.Cpu.GltfContent 13 --test-suite=RenderGltfContent)
     khaoz_add_doctest(render.Cpu.GltfCoverage 3 --test-suite=RenderGltfCoverage)
     khaoz_add_doctest(render.Cpu.GltfDamage 3 --test-suite=RenderGltfDamage)
     khaoz_add_doctest(render.Cpu.GltfDocument 9 --test-suite=RenderGltfDocument)

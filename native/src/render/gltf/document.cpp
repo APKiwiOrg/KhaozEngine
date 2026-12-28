@@ -1,6 +1,7 @@
 #include "document.hpp"
 
 #include "checked.hpp"
+#include "common/fp_scope.hpp"
 #include "glb.hpp"
 #include "json_tree_checks.hpp"
 #include "limits.hpp"
@@ -218,7 +219,10 @@ loaded_document load_document(opened_document opened, std::span<const std::span<
     }
     const std::vector<byte_view> buffers = buffer_bytes(opened, files);
     loaded_document result;
-    result.content = check_content(opened.tables, buffers, work);
+    {
+        const fp::FpScope scope;
+        result.content = check_content(opened.tables, buffers, work);
+    }
     result.images.reserve(opened.tables.images.size());
     for (std::uint32_t index = 0; index < opened.tables.images.size(); ++index) {
         const image_row& image = opened.tables.images[index];

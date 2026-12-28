@@ -1,4 +1,5 @@
 #include "common/matrix_inverse.hpp"
+#include "fp_test_environment.hpp"
 #include "gltf_test_tables.hpp"
 #include "render/gltf/geometry_budget.hpp"
 #include "render/gltf/skinned_geometry.hpp"
@@ -392,6 +393,33 @@ TEST_SUITE("RenderGltfContent") {
         document.primitive().attributes[3].accessor =
             document.of(component_type::f32, element_type::vec4, huge, view_target::vertices);
         CHECK(document.refused() == of_primitive(refusal_reason::joint_out_of_range, 4294967296, 2147483647));
+    }
+
+    TEST_CASE("DocumentValidationUsesNearestRoundingAndRestoresCallerState") {
+        const khaoz::test::RestoreFpEnvironment restore;
+        const auto validate = [](float x) {
+            skinned_triangle triangle;
+            triangle.put(triangle.normal, 0, x);
+            triangle.put(triangle.normal, 1, 0.5F);
+            triangle.put(triangle.normal, 2, 0.0F);
+            triangle.tables.buffers.push_back({triangle.bytes.size(), {.origin = byte_origin::binary_chunk}});
+            opened_document opened{.tables = std::move(triangle.tables), .binary = byte_view{triangle.bytes, {}}};
+            work_count work;
+            const int caller_flags = khaoz::test::seed_fp_exceptions();
+            const auto result = refusal_of([&] { static_cast<void>(load_document(std::move(opened), {}, work)); });
+            const int flags_after = std::fetestexcept(FE_ALL_EXCEPT);
+            CHECK(flags_after == caller_flags);
+            return result;
+        };
+        for (const int rounding : {FE_TONEAREST, FE_UPWARD, FE_DOWNWARD, FE_TOWARDZERO}) {
+            CAPTURE(rounding);
+            khaoz::test::set_fp_rounding(rounding);
+            // sqrt(x*x + 0.25F) rounds to 1.006739974F at nearest and 1.006740093F upward.
+            CHECK_FALSE(validate(0.8737994432449341F));
+            CHECK(std::fegetround() == rounding);
+            CHECK_REFUSAL(validate(0.875F), of_primitive(refusal_reason::normal_not_unit));
+            CHECK(std::fegetround() == rounding);
+        }
     }
 
     TEST_CASE("QuantisationAllowsIntegerPositions") {

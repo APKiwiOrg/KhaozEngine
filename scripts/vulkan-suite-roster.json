@@ -56,10 +56,6 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.HdrPipelineGpuTests.Hdr_bloom_extracts_over_range_only"
-      ],
-      [
-        "KhaozEngine.Render.Tests",
-        "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget"
       ]
     ],
     "render-10": [
@@ -146,6 +142,14 @@
       [
         "KhaozEngine.Gpu.Vulkan.Tests",
         "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.HeadlessCreationUsesTheCandidate"
+      ]
+    ]
+  },
+  "candidate_required": {
+    "render-9": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget"
       ]
     ]
   },
@@ -452,6 +456,14 @@
       "reason": "The running backend is vulkan-native, so this Direct3D 11 timestamp guarantee does not apply.",
       "methods": [
         "KhaozEngine.Tests.Gpu.D3D11TimestampTests.FeatureLevel10OrAboveGuaranteesNativeTimestampBatch"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "provider": "control",
+      "reason": "Requires the C++ Metal or C++ Vulkan provider.",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget"
       ]
     },
     {

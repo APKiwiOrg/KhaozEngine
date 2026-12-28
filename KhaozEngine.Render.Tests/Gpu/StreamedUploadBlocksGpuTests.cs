@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Reflection;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.TestKit;
 using KhaozEngine.Render3D;
 using Xunit;
 using Xunit.Abstractions;
+using Xunit.Sdk;
 using static KhaozEngine.Tests.Gpu.GpuMemoryTotals;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -13,9 +16,9 @@ public sealed class StreamedUploadBlocksGpuTests(ITestOutputHelper output)
 {
     const int Width = 640, Height = 400, Characters = 24, FramesInFlight = 3;
 
-    [UploadBlocksTheory]
-    [InlineData(true, 0)]
-    [InlineData(false, 1)]
+    [Theory]
+    [UploadBlocksData(true, 0)]
+    [UploadBlocksData(false, 1)]
     public void ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget(bool gpuSkinning, int maxBuffers)
     {
         using var context = GpuDeviceContext.CreateHeadless();
@@ -78,12 +81,21 @@ public sealed class StreamedUploadBlocksGpuTests(ITestOutputHelper output)
     }
 }
 
-sealed class UploadBlocksTheoryAttribute : TheoryAttribute
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+sealed class UploadBlocksDataAttribute : DataAttribute
 {
-    public UploadBlocksTheoryAttribute() => Skip = GpuBackendSelector.Select() switch
+    readonly object[] _row;
+
+    public UploadBlocksDataAttribute(bool gpuSkinning, int maxBuffers)
     {
-        GpuBackendKind.MetalNative when MetalTestProvider.RunsCpp => GpuTestGate.SkipReason(),
-        GpuBackendKind.VulkanNative when VulkanTestProvider.RunsCpp => GpuTestGate.SkipReason(),
-        _ => "Requires the C++ Metal or C++ Vulkan provider.",
-    };
+        _row = [gpuSkinning, maxBuffers];
+        Skip = GpuBackendSelector.Select() switch
+        {
+            GpuBackendKind.MetalNative when MetalTestProvider.RunsCpp => GpuTestGate.SkipReason(),
+            GpuBackendKind.VulkanNative when VulkanTestProvider.RunsCpp => GpuTestGate.SkipReason(),
+            _ => "Requires the C++ Metal or C++ Vulkan provider.",
+        };
+    }
+
+    public override IEnumerable<object[]> GetData(MethodInfo testMethod) => [_row];
 }

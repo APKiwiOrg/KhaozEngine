@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Tests.MapDoc;
 using Xunit;
 using static KhaozEngine.Tests.WorldData.MapReading.MapPrefabInventoryTraceTests;
@@ -225,6 +226,11 @@ internal sealed class MapPrefabInventoryCases(string fixture)
         var standalone = Copy(rooms);
         standalone["placements"] = Array(Placement("first", "attached"), Placement("second", "opaque"));
         Row("ordered-leaf-attachments", "packed", standalone, assets: assets);
+        var shared = Copy(standalone);
+        shared["placements"]![1]!["assetId"] = "attached";
+        int firstPlacementPatches = doc.Surfaces.Patches.Count +
+            supports.Count * MapSupportResourceFile.Read(support, "s-00").Surfaces.Patches.Count;
+        Row("cached-range-replays-first-patch", "packed", shared, _normal with { MaxPatches = firstPlacementPatches }, assets);
         var placement = standalone["placements"]![0]!;
         placement["supportBinding"] = Object("""{"kind":"Surface","surfaceId":"floor"}""");
         var frame = Object("""{"x":0,"y":0,"z":0,"yawRadians":0,"scale":1}""");

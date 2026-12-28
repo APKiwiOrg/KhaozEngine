@@ -3892,7 +3892,7 @@ recover the first refusal and its actual count. Child byte measurement uses the 
 count sink, including patch and record values. It stays separate from the inventory's authored
 text and snapshot byte charges.
 
-The managed traces cover 52 directed count and overflow inputs, 18 generated inputs with shared
+The managed traces cover 53 directed count and overflow inputs, 18 generated inputs with shared
 prefab expansion and retained edits, and 47 canonical sizes across all ten child kinds.
 
 **Map foliage**

@@ -17,6 +17,8 @@ class verified_assets {
     [[nodiscard]] const prefab_asset* find_prefab(std::string_view id) const noexcept;
     [[nodiscard]] const support_payload* find_support(std::string_view id) const noexcept;
     [[nodiscard]] const prefab_light* find_light(std::string_view id) const noexcept;
+    [[nodiscard]] bool owns(const prefab_asset& asset) const noexcept;
+    [[nodiscard]] const refusal* materialization_failure(const prefab_asset& asset) const noexcept;
 
   private:
     friend verified_assets_result verify_assets(std::shared_ptr<const asset_graph>) noexcept;
@@ -29,6 +31,7 @@ class verified_assets {
     payload_index<prefab_asset> prefabs_;
     payload_index<support_payload> supports_;
     payload_index<prefab_light> lights_;
+    std::map<const prefab_asset*, refusal> materialization_failures_;
 };
 
 /// Publishes a typed closure only after the managed registration-order checks have passed.

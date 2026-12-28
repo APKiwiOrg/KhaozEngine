@@ -3879,6 +3879,20 @@ The managed trace compares slot targets, refusal fields and remapped child bytes
 cases and 32 seeded cases. The seeded cases vary all nine topology kinds, ordering and input damages.
 Allocation sweeps cover child remapping, asset annotations and support splits.
 
+**Verified prefab assets**
+
+A verified asset graph retains the submitted resource bytes and their manifest declarations.
+The typed closure opens support and light leaves in asset ID order, using each descriptor's
+authored attachment order. It then admits prefab definitions in resource registration order.
+Each definition passes closure-free checks before resolving its implicit support and light
+targets and verifying its declared leaf dependencies.
+
+Implicit targets use the support's surface and record descriptors without cloning patch geometry.
+The closure retains one typed payload per resource, including the result of detecting opaque
+attachments. Unmodified instances can reuse the validated definition. Capture structure checks
+the canonical child digest. Resource pins are checked at the document's materialization step,
+which can reuse the verdict stored by the closure.
+
 **Prefab ownership and numeric IDs**
 
 A root with a prefab set reserves world IDs by child kind. Identity validation checks instance

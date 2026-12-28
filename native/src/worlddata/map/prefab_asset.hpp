@@ -33,4 +33,10 @@ struct prefab_asset {
 [[nodiscard]] payload_result<prefab_asset> read_prefab_asset(payload_source source,
                                                              const prefab_wire::limits& limits = {}) noexcept;
 
+/// Decodes the envelope for semantic admission before generating its canonical form.
+[[nodiscard]] payload_result<prefab_asset> read_prefab_asset_for_validation(payload_source source) noexcept;
+
+/// Checks the canonical collection budgets after semantic admission.
+void require_prefab_asset_form(const prefab_asset& asset);
+
 } // namespace khaoz::worlddata::map

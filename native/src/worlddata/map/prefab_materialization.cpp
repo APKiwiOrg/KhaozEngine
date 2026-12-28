@@ -198,6 +198,11 @@ std::optional<refusal> validate_materialization_structure(const prefab_asset& as
 
 std::optional<refusal> validate_prefab_materializations(const prefab_asset& asset,
                                                         const verified_assets& assets) noexcept {
+    if (assets.owns(asset)) {
+        if (const auto* error = assets.materialization_failure(asset))
+            return *error;
+        return {};
+    }
     try {
         if (auto error = validate_materialization_structure(asset))
             return error;

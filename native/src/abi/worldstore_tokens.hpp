@@ -19,6 +19,9 @@ enum class token_kind : uint64_t {
     clearance_plan = 0x570000c000000000ULL,
     clearance_result = 0x570000d000000000ULL,
     layer = 0x570000e000000000ULL,
+    map_document = 0x4d00008000000000ULL,
+    map_lease = 0x4d00009000000000ULL,
+    map_refusal = 0x4d0000a000000000ULL,
 };
 
 struct token_emplace {

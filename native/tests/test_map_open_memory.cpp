@@ -1,4 +1,5 @@
 #include "failing_allocations.hpp"
+#include "khaoz/khaoz_map.h"
 #include "map_open_folder.hpp"
 
 #include <doctest/doctest.h>
@@ -86,6 +87,63 @@ TEST_CASE("a reload that runs out of memory leaves the old generation whole and 
     CHECK(next.tile({0, 0}) == first.tile({0, 0}));
     CHECK(next.tile({1, 0}) != first.tile({1, 0}));
     CHECK(next.directory(0) != first.directory(0));
+}
+
+TEST_CASE("the boundary reports every failed allocation and hands out nothing") {
+    struct answer {
+        khaoz_status status;
+        khaoz_map_token token;
+        khaoz_map_refusal refusal;
+    };
+    const auto open = [](std::string_view bytes) {
+        const void* data = bytes.data();
+        const khaoz_map_open_desc desc{sizeof(khaoz_map_open_desc),
+                                       KHAOZ_NATIVE_ABI_VERSION,
+                                       {static_cast<const std::uint8_t*>(data), bytes.size()},
+                                       KHAOZ_MAP_SOURCE_BYTES,
+                                       0};
+        answer result{};
+        result.status = khaoz_map_open(&desc, &result.token, &result.refusal);
+        return result;
+    };
+    const auto ran_out = [](const answer& result) {
+        return result.status == KHAOZ_ERROR_OUT_OF_MEMORY && result.token == 0 && result.refusal.present == 0;
+    };
+    const auto document = bytes_of("fixtures/map/maps/stacked/whole.json");
+    answer opened{};
+    khaoz::test::fail_each_allocation([&] { CHECK(khaoz_map_close(opened.token) != KHAOZ_ERROR_WRONG_KIND); },
+                                      [&] {
+                                          opened = open(document);
+                                          return ran_out(opened);
+                                      },
+                                      reading_allocations(document, root_form::document));
+    REQUIRE(opened.token != 0);
+    answer refused{};
+    khaoz::test::fail_each_allocation([&] { CHECK(khaoz_map_release_refusal(refused.refusal.detail) != KHAOZ_OK); },
+                                      [&] {
+                                          refused = open("{");
+                                          return ran_out(refused);
+                                      });
+    REQUIRE(refused.refusal.present == 1);
+    std::uint32_t required = 0;
+    khaoz::test::fail_each_allocation([] {},
+                                      [&] {
+                                          const auto status =
+                                              khaoz_map_read_refusal(refused.refusal.detail, 0, nullptr, 0, &required);
+                                          return status == KHAOZ_ERROR_OUT_OF_MEMORY && required == 0;
+                                      });
+    CHECK(khaoz_map_release_refusal(refused.refusal.detail) == KHAOZ_OK);
+    answer leased{};
+    khaoz::test::fail_each_allocation([] {},
+                                      [&] {
+                                          khaoz_map_lease_info info{};
+                                          leased.status = khaoz_map_lease_current(opened.token, &info);
+                                          leased.token = info.lease;
+                                          return leased.status == KHAOZ_ERROR_OUT_OF_MEMORY && info.lease == 0 &&
+                                                 info.generation == 0;
+                                      });
+    CHECK(khaoz_map_release_lease(leased.token) == KHAOZ_OK);
+    CHECK(khaoz_map_close(opened.token) == KHAOZ_OK);
 }
 
 TEST_SUITE_END();

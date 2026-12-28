@@ -79,6 +79,8 @@ struct map_picture {
 /// One generation. It answers the same for as long as it is held, whatever happens to the map or its files.
 class map_lease {
   public:
+    /// Another lease on the generation of this one.
+    [[nodiscard]] static map_lease of(std::shared_ptr<const map_lease> held);
     [[nodiscard]] std::uint64_t generation() const noexcept { return blocks_->generation(); }
     [[nodiscard]] const map_picture& picture() const noexcept { return *picture_; }
     [[nodiscard]] const version& blocks() const noexcept { return *blocks_; }

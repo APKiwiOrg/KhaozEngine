@@ -25,6 +25,8 @@ worlddata.MapWaterAllocations
 worlddata.MapTiles
 worlddata.MapTileAllocations
 worlddata.MapOpen
+worlddata.MapAbi
+worlddata.MapLayout
 worlddata.MapOpenAllocations
 worlddata.MapSessionAllocations
 worlddata.MapNumbers

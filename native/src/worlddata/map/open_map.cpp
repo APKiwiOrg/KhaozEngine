@@ -124,6 +124,11 @@ std::vector<map_surface> surfaces_of(const map_root& root) {
 map_lease::map_lease(version_lease blocks)
     : blocks_(std::move(blocks)), picture_(find_entry<root_entry>(*blocks_, key_of(root_kind))->picture.get()) {}
 
+map_lease map_lease::of(std::shared_ptr<const map_lease> held) {
+    const auto* blocks = &held->blocks();
+    return map_lease(version_lease(std::shared_ptr<const version>(std::move(held), blocks)));
+}
+
 std::optional<std::size_t> map_lease::tile_row(map_tile_coord coord) const noexcept {
     const auto rows = picture_->root->tiles();
     const auto place = [](const root_tile& row) { return map_tile_coord{row.x, row.z}; };
@@ -183,7 +188,9 @@ template <typename Use> auto open_map::with_file(Use use) const {
         const auto read = read_root_snapshot(file, max_map_root_bytes);
         if (const auto* failure = std::get_if<surface_storage_failure>(&read)) {
             if (folder && failure->status == surface_patch_status::missing)
-                reject(refusal(reason::document_manifest_missing).source_name(std::string_view(path_)));
+                reject(refusal(reason::document_manifest_missing)
+                           .source_name(std::string_view(path_))
+                           .file_name("map.json"));
             reject_unread(*failure, folder ? reason::document_manifest_read_failed : reason::document_read_failed);
         }
         const auto& content = *std::get_if<std::vector<std::byte>>(&read);

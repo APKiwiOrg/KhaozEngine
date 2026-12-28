@@ -8,6 +8,7 @@
 namespace khaoz::worlddata::map {
 
 enum class scene_channels : std::uint8_t {
+    none = 0,
     terrain = 1,
     placements = 2,
     water = 4,
@@ -16,6 +17,8 @@ enum class scene_channels : std::uint8_t {
     rooms = 32,
     all = 63
 };
+
+enum class scene_merge_mode : std::uint8_t { merge_owners, defer };
 
 struct scene_scope {
     space_scope surfaces;
@@ -38,7 +41,7 @@ struct scene_foliage_limits {
     std::int32_t paint_targets = 4096;
 };
 
-struct scene_foliage_work {
+struct scene_foliage_discovery_work {
     std::uint64_t source_bytes{};
     std::uint64_t chunks{};
     std::uint64_t placements{};
@@ -58,9 +61,14 @@ struct scene_demand_result {
     std::uint64_t nodes_visited = 0;
     std::uint64_t memberships = 0;
     std::uint64_t prepared_bytes = 0;
-    scene_foliage_work foliage_work;
+    scene_foliage_discovery_work foliage_work;
+    std::uint64_t metadata_rows = 0;
+    std::uint64_t payload_reads = 0;
     std::vector<scene_dependency_key> required;
     std::vector<scene_dependency_key> unavailable;
+    std::vector<std::string_view> foliage_selection;
+    std::uint64_t discovery_bytes = 0;
+    std::uint64_t source_bytes = 0;
     std::vector<std::string_view> owners;
     std::vector<patch_key_view> native_patches;
     std::vector<std::string_view> native_surfaces;
@@ -76,6 +84,7 @@ struct scene_demand_result {
 /// Discovers rows and their producers, then merges the owners before native payload acquisition.
 [[nodiscard]] scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const scene_generation> source,
                                                  const scene_scope& scope, scene_demand_limits limits = {},
-                                                 std::optional<scene_foliage_demand> foliage = {}) noexcept;
+                                                 std::optional<scene_foliage_demand> foliage = {},
+                                                 scene_merge_mode mode = scene_merge_mode::merge_owners) noexcept;
 
 } // namespace khaoz::worlddata::map

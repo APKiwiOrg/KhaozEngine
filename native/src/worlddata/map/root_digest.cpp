@@ -1,7 +1,6 @@
 #include "root_digest.hpp"
 
 #include "building_intent.hpp"
-#include "common/fp_scope.hpp"
 #include "foliage.hpp"
 #include "prefab_set.hpp"
 #include "resource_transforms.hpp"
@@ -283,7 +282,7 @@ root_digest native_digest_of(const digest_source& source, value_reading& reading
     return or_refusal(hash_native_root, source, reading);
 }
 
-std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& root) noexcept {
+std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& root, const fp::FpScope& scope) noexcept {
     using reason = refusal_reason;
     try {
         if (root.patches().empty()) {
@@ -293,7 +292,6 @@ std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& ro
                 return *failed->detail;
             return refusal(reason::prefab_state_unreadable);
         }
-        const fp::FpScope scope;
         value_reading reading{scope, {}};
         digest_source source;
         for (const auto& member : members_of(type_named("MapDocument")))

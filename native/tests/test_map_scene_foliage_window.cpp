@@ -78,7 +78,7 @@ void check_demand(const scene_source& source, std::span<const std::string_view, 
     CHECK(digest == row[6]);
     CHECK(window.chunk_descriptors == integer<std::size_t>(row[7]));
     CHECK(joined(window.chunks, [](const auto& row) {
-              return std::string(row.layer->id) + "/" + std::to_string(row.key.x) + "/" + std::to_string(row.key.z);
+              return std::string(row.layer_id) + "/" + std::to_string(row.key.x) + "/" + std::to_string(row.key.z);
           }) == row[8]);
     CHECK(joined(window.owners, [](const auto& key) { return std::string(key.kind) + ":" + std::string(key.id); }) ==
           row[9]);

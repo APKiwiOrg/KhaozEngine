@@ -337,6 +337,7 @@ void scene_foliage_capture::publish_rows() {
                 storage = {owner.x, owner.z};
             }
             output_.add_native({"Foliage", id}, storage, bounds, hex_text(chunk.sha256));
+            output_.foliage_chunks.try_emplace(output_.text(id), &layer, chunk.key);
         }
     }
 }

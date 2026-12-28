@@ -1,6 +1,7 @@
 #include "scene_generation.hpp"
 
 #include "answer_errors.hpp"
+#include "foliage_pack_source.hpp"
 #include "map_tile_buckets.hpp"
 #include "map_write.hpp"
 #include "prefab_identity.hpp"
@@ -94,8 +95,9 @@ class scene_capture {
         const auto world = checked_scene_world(root_);
         auto files = scene_value(generation_files::open(map_lease::of(output_.lease_)));
         output_.surface_metadata_.emplace(metadata_value(read_scene_surfaces(files, scan_)));
-        output_.root_digest_ =
-            stored ? std::string(digest_value(root_.native_digest())) : scene_value(scene_metadata_root_digest(root_));
+        const fp::FpScope root_fp;
+        output_.root_digest_ = stored ? std::string(digest_value(root_.native_digest()))
+                                      : scene_value(scene_metadata_root_digest(root_, root_fp));
 
         auto registry = scene_value(prefab_identity_registry::start(root_));
         scene_foliage_capture foliage(root_.foliage(), output_.assets().graph(), output_.contents_, scan_,
@@ -132,6 +134,8 @@ class scene_capture {
         output_.digest_ = stored ? picture_.file_sha256
                                  : resident_digest(output_.root_digest_, picture_, tile_hashes, output_.ordered_);
         foliage.finish();
+        if (root_.foliage())
+            output_.foliage_source_ = scene_value(foliage::foliage_pack_source::open(output_.lease_));
         output_.spatial_.build(output_.ordered_);
     }
 

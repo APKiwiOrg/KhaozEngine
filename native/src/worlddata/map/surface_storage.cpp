@@ -1,4 +1,4 @@
-#include "surface_storage.hpp"
+#include "foliage_pack_file.hpp"
 
 #include "abi/utf8.hpp"
 
@@ -41,6 +41,7 @@ struct snapshot_rules {
     std::size_t max_bytes = max_surface_page_bytes;
     bool page = true;
     std::string_view budget = "MaxPageBytes";
+    std::optional<std::size_t> expected_bytes{};
 };
 
 template <typename Read> surface_file_read read_snapshot(std::int64_t count, snapshot_rules rules, Read read) {
@@ -54,6 +55,12 @@ template <typename Read> surface_file_read read_snapshot(std::int64_t count, sna
             refused.field_path("ByteCount").actual_integer(count).minimum_integer(minimum).maximum_integer(maximum);
         return corrupt(refused);
     }
+
+    if (rules.expected_bytes && count != static_cast<std::int64_t>(*rules.expected_bytes))
+        return corrupt(refusal(reason::schema_array_length_mismatch)
+                           .field_path("ByteLength")
+                           .actual_byte_count(count)
+                           .expected_byte_count(static_cast<std::int64_t>(*rules.expected_bytes)));
 
     std::vector<std::byte> bytes(static_cast<std::size_t>(count));
     std::span<std::byte> remaining(bytes);
@@ -285,6 +292,11 @@ surface_file_read read_tile_snapshot(const std::filesystem::path& path, std::str
 
 surface_file_read read_root_snapshot(const std::filesystem::path& path, std::size_t max_bytes) noexcept {
     return read_whole_file(path, {{}, max_bytes, false, root_budget});
+}
+
+surface_file_read read_foliage_pack_snapshot(const std::filesystem::path& path, std::size_t expected_bytes,
+                                             std::size_t max_bytes) noexcept {
+    return read_whole_file(path, {{}, max_bytes, false, "foliage pack bytes", expected_bytes});
 }
 
 } // namespace khaoz::worlddata::map

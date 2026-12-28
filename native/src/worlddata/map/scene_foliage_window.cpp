@@ -58,14 +58,15 @@ class chunk_axis {
     auto error = refusal(reason::work_capacity_exceeded).budget(name).limit(maximum);
     if (requested <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
         error.actual_count(static_cast<std::int64_t>(requested));
-    throw scene_refused{scene_status::capacity_exceeded, std::move(error)};
+    throw limit_reached(std::move(error));
 }
 
 class window_planner {
   public:
     window_planner(const fp::FpScope& scope, scene_foliage_window& output, scene_demand_limits limits,
                    space_query_limits query_limits)
-        : scope_(scope), output_(output), limits_(limits), query_limits_(query_limits) {}
+        : scope_(scope), output_(output), limits_(limits),
+          foliage_limits_(limits.foliage.value_or(scene_foliage_limits{})), query_limits_(query_limits) {}
 
     [[nodiscard]] std::optional<foliage_bounds> run(foliage_bounds bounds) {
         if (const auto* foliage = output_.generation->lease().picture().root->foliage())
@@ -101,13 +102,13 @@ class window_planner {
 
     void chunk(const foliage::layer& layer, foliage::coord key) {
         const auto count = ++output_.chunk_descriptors;
-        if (count > static_cast<std::uint64_t>(limits_.foliage->chunks))
-            capacity("MaxChunkDescriptors", count, limits_.foliage->chunks);
+        if (count > static_cast<std::uint64_t>(foliage_limits_.chunks))
+            capacity("MaxChunkDescriptors", count, foliage_limits_.chunks);
         const auto bytes = output_.prepared_bytes + 128U;
         if (bytes > static_cast<std::uint64_t>(limits_.prepared_bytes))
             capacity("MaxPreparedBytes", bytes, limits_.prepared_bytes);
         output_.prepared_bytes = bytes;
-        output_.chunks.push_back({&layer, key});
+        output_.chunks.push_back({layer.id, key});
         plant_chunk_view input({0, 0});
         input.layer = &layer;
         input.chunk = key;
@@ -145,6 +146,7 @@ class window_planner {
     const fp::FpScope& scope_;
     scene_foliage_window& output_;
     scene_demand_limits limits_;
+    scene_foliage_limits foliage_limits_;
     space_query_limits query_limits_;
     std::optional<foliage_bounds> reads_;
     std::set<scene_dependency_key, scene_key_less> owners_;
@@ -165,7 +167,7 @@ scene_foliage_window_result plan_scene_foliage(const open_map& map, std::shared_
         if (!limits.foliage)
             limits.foliage.emplace();
         result.limits = limits;
-        const auto& foliage = *limits.foliage;
+        const auto foliage = limits.foliage.value_or(scene_foliage_limits{});
         if (foliage.source_bytes < 0 || foliage.chunks < 0 || foliage.placements < 0 || foliage.patches < 0 ||
             foliage.paint_targets < 0)
             return failed(scene_status::invalid, refusal(reason::value_outside_range).operation("FoliageWindow"));
@@ -176,11 +178,10 @@ scene_foliage_window_result plan_scene_foliage(const open_map& map, std::shared_
         const foliage_bounds discovery{draw.min_x, draw.min_z, draw.max_x, draw.max_z};
         const auto reads = window_planner(fp, result, limits, scope.surfaces.limits).run(discovery);
         const auto bounds = reads.value_or(discovery);
-        const auto channels = reads
-                                  ? static_cast<scene_channels>(static_cast<std::uint8_t>(scene_channels::terrain) |
-                                                                static_cast<std::uint8_t>(scene_channels::rooms) |
-                                                                static_cast<std::uint8_t>(scene_channels::annotations))
-                                  : static_cast<scene_channels>(0);
+        const auto channels = reads ? static_cast<scene_channels>(static_cast<unsigned>(scene_channels::terrain) |
+                                                                  static_cast<unsigned>(scene_channels::rooms) |
+                                                                  static_cast<unsigned>(scene_channels::annotations))
+                                    : scene_channels::none;
         result.dependency_scope = {
             foliage_scope(bounds, scope.surfaces.limits),
             {bounds.min_x, scope.draw.min_y, bounds.min_z, bounds.max_x, scope.draw.max_y, bounds.max_z},
@@ -191,6 +192,8 @@ scene_foliage_window_result plan_scene_foliage(const open_map& map, std::shared_
         return failed(error.status, std::move(error.detail));
     } catch (refusal_error& error) {
         return failed(scene_classify(error.detail), std::move(error.detail));
+    } catch (limit_reached& error) {
+        return failed(scene_status::capacity_exceeded, std::move(error.detail));
     } catch (const not_exact&) {
         return failed(scene_status::not_representable);
     } catch (const std::bad_alloc&) {

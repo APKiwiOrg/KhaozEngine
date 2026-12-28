@@ -748,7 +748,8 @@ if(BUILD_TESTING)
     endforeach()
     foreach(map cave river rooms shore stacked)
         file(GLOB_RECURSE map_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}"
-            "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/tiled/tiles/*.json")
+            "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/tiled/tiles/*.json"
+            "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/tiled/tiles/foliage/*.pack")
         foreach(file whole.json tiled/map.json ${map_files})
             configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/${file}"
                            "${PROJECT_BINARY_DIR}/fixtures/map/maps/${map}/${file}" COPYONLY)
@@ -1328,4 +1329,21 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.MapSceneFoliageWindowSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-foliage-demand.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/scene-foliage-demand.tsv" COPYONLY)
+endif()
+
+target_sources(khaoz_native_worlddata_objects PRIVATE
+    map/foliage_pack.cpp map/foliage_pack_source.cpp map/scene_foliage_acquire.cpp)
+set_property(SOURCE map/scene_foliage_acquire.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_foliage_pack.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_scene_foliage.cpp")
+    khaoz_add_doctest(worlddata.MapFoliagePack 2 --test-suite=map_foliage_pack)
+    khaoz_add_doctest(worlddata.MapFoliagePackSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_foliage_pack_seeds)
+    khaoz_add_doctest(worlddata.MapSceneFoliage 3 --test-suite=map_scene_foliage)
+    set_tests_properties(worlddata.MapFoliagePack worlddata.MapFoliagePackSeeds worlddata.MapSceneFoliage
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture foliage-packs.tsv scene-foliage.tsv foliage-continuation-map.tsv foliage-continuation.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
 endif()

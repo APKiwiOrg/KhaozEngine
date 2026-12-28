@@ -1,19 +1,14 @@
 #pragma once
 
-#include "scene_demand.hpp"
+#include "scene_foliage_acquire.hpp"
 
 namespace khaoz::worlddata::map {
-
-struct scene_foliage_chunk {
-    const foliage::layer* layer;
-    foliage::coord key;
-};
 
 struct scene_foliage_window {
     std::shared_ptr<const scene_generation> generation;
     scene_scope dependency_scope;
     std::string scope_digest;
-    std::vector<scene_foliage_chunk> chunks;
+    std::vector<scene_foliage_chunk_request> chunks;
     std::vector<scene_dependency_key> owners;
     std::vector<space_scope> seats;
     std::uint64_t chunk_descriptors{};

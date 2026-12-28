@@ -26,7 +26,8 @@ public sealed class TileWorldReadOnlyTests
         var initial = raw.ReadRegionFile(row.Region);
         Assert.Equal(authored, initial);
         Assert.False(raw.UsedStagedRegion);
-        File.Copy(normal, $"{normal}.{row.Hash.ToLowerInvariant()}.new");
+        string hash = Assert.IsType<string>(row.Hash);
+        File.Copy(normal, $"{normal}.{hash.ToLowerInvariant()}.new");
         File.WriteAllText(normal, "wrong bytes");
 
         WithReadOnlyPermissions(fixture.Directory, () =>

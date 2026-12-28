@@ -18,6 +18,7 @@ internal sealed class TileManifestCapture : IDisposable
         _sourceName = TileWorldFile.ManifestPath(directory);
         try
         {
+            TileFileHandle.RequireExports();
             fixed (char* path = absoluteDirectory)
             {
                 var input = TileFileHandle.PathView(path, absoluteDirectory.Length);
@@ -27,11 +28,6 @@ internal sealed class TileManifestCapture : IDisposable
                 _capture.Own(token);
                 TileNativeRefusal.ThrowIfFileFailed(status, refusal, _sourceName);
             }
-        }
-        catch (EntryPointNotFoundException)
-        {
-            _capture.Dispose();
-            throw new NativeLibraryUnavailableException(NativeLibraryGate.Probe() with { Status = NativeProbeStatus.MissingExport });
         }
         catch
         {

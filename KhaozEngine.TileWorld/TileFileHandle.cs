@@ -9,6 +9,30 @@ namespace KhaozEngine.TileWorld;
 
 internal sealed class TileFileHandle() : SafeHandle(IntPtr.Zero, ownsHandle: true)
 {
+    private static readonly Lazy<bool> VerifiedExports = new(() =>
+    {
+        nint library = NativeLibraryGate.Require();
+        CheckRequiredExports(NativeLibraryGate.Probe(), symbol => NativeLibrary.TryGetExport(library, symbol, out _));
+        return true;
+    });
+
+    internal static void RequireExports() => _ = VerifiedExports.Value;
+
+    internal static void CheckRequiredExports(NativeProbeResult probe, Func<string, bool> hasExport)
+    {
+        ReadOnlySpan<string> required =
+        [
+            nameof(khaoz_tiles_capture_world), nameof(khaoz_tiles_open_world),
+            nameof(khaoz_tiles_file_data), nameof(khaoz_tiles_release_file),
+            nameof(khaoz_tiles_load_file_region), nameof(khaoz_tiles_read_region_file),
+            nameof(khaoz_tiles_share_region), nameof(khaoz_tiles_block_release),
+            nameof(khaoz_tiles_read_refusal), nameof(khaoz_tiles_release_refusal),
+        ];
+        foreach (string symbol in required)
+            if (!hasExport(symbol))
+                throw new NativeLibraryUnavailableException(probe with { Status = NativeProbeStatus.MissingExport });
+    }
+
     public override bool IsInvalid => handle == IntPtr.Zero;
 
     internal void Own(ulong token) => SetHandle(unchecked((nint)token));

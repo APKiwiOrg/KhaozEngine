@@ -309,21 +309,29 @@ TEST_SUITE("map_spaces") {
             map::membership_demand_counts counts{};
             REQUIRE_FALSE(stages.plan(&counts));
             CHECK(counts.chart_faces == 4);
+            CHECK(counts.physical_faces == 10);
             map::membership_face_allowance faces(limit);
             return std::move(stages).finish(scope, &faces);
         };
         const auto below = prepare(3);
         const auto& refused = std::get<map::membership_prepare_failure>(below);
         REQUIRE(refused.faces);
-        CHECK(refused.faces->asked == 4);
-        CHECK(refused.faces->used == 0);
-        CHECK(refused.faces->limit == 3);
+        CHECK(map::filled(refused.faces).asked == 4);
+        CHECK(map::filled(refused.faces).used == 0);
+        CHECK(map::filled(refused.faces).limit == 3);
 
         const auto at = prepare(4);
         const auto& next = std::get<map::membership_prepare_failure>(at);
         REQUIRE(next.faces);
-        CHECK(next.faces->used == 4);
-        CHECK(next.faces->asked > 0);
+        CHECK(map::filled(next.faces).used == 4);
+        CHECK(map::filled(next.faces).asked > 0);
+
+        CHECK(std::holds_alternative<map::membership_prepared_view>(prepare(14)));
+        const auto over = prepare(13);
+        const auto& cumulative = std::get<map::membership_prepare_failure>(over);
+        REQUIRE(cumulative.faces);
+        CHECK(map::filled(cumulative.faces).used == 4);
+        CHECK(map::filled(cumulative.faces).asked == 10);
     }
 
     TEST_CASE("prepared-scene refusals match C# preflight") {

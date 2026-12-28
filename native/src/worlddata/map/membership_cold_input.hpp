@@ -109,14 +109,14 @@ plan_cold_membership(const fp::FpScope& fp, const membership_cold_view& view, ex
                      membership_cold_plan& into);
 
 template <typename T> std::variant<T, membership_cold_failure> cold_geometry(lattice_result<T> value) noexcept {
-    if (auto* refusal = std::get_if<map::refusal>(&value)) {
-        space_refusal cause{refusal->reason};
-        cause.detail = std::move(*refusal);
+    if (auto* result = std::get_if<T>(&value))
+        return std::move(*result);
+    if (auto* error = std::get_if<refusal>(&value)) {
+        space_refusal cause{error->reason};
+        cause.detail = std::move(*error);
         return membership_cold_failure{project_membership_refusal(cause), std::move(cause)};
     }
-    if (std::holds_alternative<exact_status>(value))
-        return membership_cold_failure{membership_status::not_representable, {}};
-    return std::get<T>(std::move(value));
+    return membership_cold_failure{membership_status::not_representable, {}};
 }
 [[nodiscard]] std::variant<const topology_record*, membership_cold_failure>
 cold_record(const map_effective_view& view, record_ref reference, std::string_view type) noexcept;

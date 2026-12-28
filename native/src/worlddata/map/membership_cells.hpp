@@ -1,5 +1,6 @@
 #pragma once
 
+#include "filled.hpp"
 #include "membership_cell_index.hpp"
 #include "membership_coordinates.hpp"
 #include "membership_preflight.hpp"
@@ -26,7 +27,9 @@ struct membership_patch_product {
     std::optional<ground_shape> physical;
     std::optional<posed_patch> placed;
 
-    [[nodiscard]] const ground_shape_view& world() const noexcept { return placed ? placed->data() : physical->data(); }
+    [[nodiscard]] const ground_shape_view& world() const noexcept {
+        return placed ? placed->data() : filled(physical).data();
+    }
 
     std::size_t first = 0;
     std::size_t count = 0;

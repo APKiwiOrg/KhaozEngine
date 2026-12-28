@@ -123,7 +123,7 @@ std::optional<membership_rect> plant_pose_bounds::corners(lattice_rect cells) co
 }
 
 std::optional<membership_rect> plant_pose_bounds::certified(lattice_rect cells) const noexcept {
-    constexpr int128 limit{std::int64_t{1} << 53U};
+    constexpr int128 limit{static_cast<std::int64_t>(std::uint64_t{1} << 53U)};
     for (const auto index : {cells.min_x, cells.min_z, cells.max_x, cells.max_z}) {
         const auto scaled = signed_product(index, frame_.lattice.cell_unit_metres.numerator);
         if (scaled < -limit || scaled > limit)

@@ -41,7 +41,10 @@ lattice_result<std::optional<std::int32_t>> footprint_cell(const fp::FpScope& sc
         return std::move(*problem);
     if (const auto* status = std::get_if<exact_status>(&candidates))
         return *status;
-    for (const auto cell : std::get<surface_cells>(candidates).data()) {
+    const auto* cells = std::get_if<surface_cells>(&candidates);
+    if (cells == nullptr)
+        return exact_status::overflow;
+    for (const auto cell : cells->data()) {
         const auto slot = slot_cell(cell.x, cell.z);
         if (patch_for_cell(footprint.lattice.surface_id, cell) == footprint.lattice &&
             std::ranges::find(footprint.slot_cells, slot) != footprint.slot_cells.end())
@@ -89,7 +92,7 @@ std::optional<lattice_cell> demand_coordinates(patch_key_view key, std::int32_t 
 
 namespace {
 
-bool separates(const fp::FpScope& scope, const cell_polygon& source, const cell_polygon& other) noexcept {
+bool separates(const fp::FpScope& scope, const cell_polygon& source, std::span<const exact_xz> other) noexcept {
     for (std::size_t i = 0; i < source.size(); ++i) {
         const auto a = source[i], b = source[(i + 1) % source.size()];
         const auto inside = exact_affine::orientation(scope, a, b, source[(i + 2) % source.size()]).sign;

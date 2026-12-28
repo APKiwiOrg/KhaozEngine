@@ -123,7 +123,7 @@ struct plant_ground::builder {
         if (const auto* error = std::get_if<refusal>(&compiled))
             return plant_status_of(*error);
         const auto number = static_cast<std::uint32_t>(into.patches.size());
-        auto& compiled_patch = into.patches.emplace_back(patch{std::get<ground_shape>(std::move(compiled)), {}, {}});
+        auto& compiled_patch = into.patches.emplace_back(patch{std::move(*std::get_if<ground_shape>(&compiled)), {}, {}});
         if (const auto status = paint(surface, compiled_patch); status != plant_status::complete)
             return status;
         auto placed = transform_patch(scope, compiled_patch.shape.data(), into.coordinates.pose());

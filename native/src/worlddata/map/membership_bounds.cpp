@@ -224,11 +224,13 @@ const membership_bound_plan& membership_bound_table::plan(const fp::FpScope& sco
 }
 
 bool membership_footprint::contains(const fp::FpScope& scope, exact_xz point) const noexcept {
-    const auto& footprint = std::get<space_footprint>(record->value);
+    const auto* footprint = std::get_if<space_footprint>(&record->value);
+    if (footprint == nullptr)
+        return false;
     lattice_cell cell{};
     if (!lattice->pose && cell_under(lattice->ground.frame, point, cell) == exact_status::ok)
-        return patch_for_cell(lattice->ground.id, cell) == footprint.lattice &&
-               std::ranges::binary_search(footprint.slot_cells, slot_cell(cell.x, cell.z));
+        return patch_for_cell(lattice->ground.id, cell) == footprint->lattice &&
+               std::ranges::binary_search(footprint->slot_cells, slot_cell(cell.x, cell.z));
     return std::ranges::any_of(
         polygons, [&](const cell_polygon& polygon) { return surface_contains(scope, polygon, point, true); });
 }

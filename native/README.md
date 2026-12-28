@@ -4063,7 +4063,7 @@ reachable spaces through incident apertures, and applies the height, normal, sea
 
 `space-cold-groups.tsv` compares the cold point, raw column, reused context and support against the
 managed entries. The trace includes exact bounds, fragment and boundary digests, candidate order,
-height and normal bits, and the first aperture used to reach a support owner. `worlddata.MapSupport`
+height and normal bits, and the first aperture used to reach a support owner. `worlddata.MapSupportSeeds`
 replays the trace. `space-cold-refusals.tsv` checks typed refusals and names the outcomes C# reports as
 text, with their native reasons and identifiers, including the surviving owners of an occupied overlap.
 Refresh both with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`.
@@ -5420,14 +5420,14 @@ Each compound value occupies fields in a single row.
   position vector, binary32 yaw in radians, binary32 scale, tag count and
   that many tag strings in list order.
 
-`worlddata.MapResourcePose` and the managed pose trace check 200,000 seeded
+`worlddata.MapResourcePoseSeeds` and the managed pose trace check 200,000 seeded
 poses and points in eight groups. The digest covers validated and composed poses,
 transformed exact points, rotated normals and the fields of any refusal. A present
 pose freezes XZ to the nearest 2^-20 metre with ties to even and rejects coordinates
 outside the inclusive one-million-metre limit. Height makes the same freeze and
 then passes through binary32.
 
-`worlddata.MapPosedSurface` reuses the ground generator with five poses across
+`worlddata.MapPosedSurfaceSeeds` reuses the ground generator with five poses across
 240 patches. The 108 complete cases cover 432 cell probes. The other cases
 preserve the coordinate and collapsed-triangle refusals. The digest checks the
 turned vertices, normals, cell range, candidate order and sampled legacy and

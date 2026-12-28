@@ -15090,14 +15090,17 @@ Editor region deletion and create-undo use that explicit deletion path. `TileWor
 is that plus load-everything. A region the manifest knows about but that is not in memory cannot be created
 blind: `GetOrCreateRegion` and `RequireRegion` both throw for it, so a save can never blank authored terrain.
 
-Opening uses the native worlddata domain, including for worlds without tile layers. Each open captures the
+You can create a world in memory without the native library. Opening a world file requires its worlddata domain,
+including for worlds without tile layers. Each open captures the
 manifest once and runs any registered migrations on that capture. `TileWorldFiles.Open(dir)` exposes the
-original decoded `ManifestText` and the ordered region keys and hashes. Its `ReadRegionFile(coord)` returns
-owned bytes matching the captured hash or null for an unlisted region. A full load retries once after a region
+original decoded `ManifestText` and an immutable snapshot of the ordered region keys and hashes. Its
+`ReadRegionFile(coord)` returns owned bytes matching the captured hash or null for an unlisted region.
+A null hash stays null as written in the manifest, and reading a file with that hash refuses with
+`RegionHashMismatch`. A full load retries once after a region
 read or hash failure if the manifest changed, which can run migration callbacks again. A stream uses the
 directory resolved at open and the source's current hash for each region. A native region read attaches its
-blocks for the next handover. The source and raw view set `UsedStagedRegion` once they read a hash-matching
-staging file, which callers can log. Loading, streaming and reading the raw view leave the world folder untouched.
+blocks for the next handover. `UsedStagedRegion` becomes true once the source attaches a region from staging
+or the raw view returns staged bytes. Loading, streaming and reading the raw view leave the world folder untouched.
 
 These refusals keep the exact `TileWorldException` type. Inspect `Reason` as a `TileWorldRefusal`, with
 `RegionMissing` for a required region that does not exist, `RegionNotLoaded` for a known but unloaded region,
@@ -15113,14 +15116,16 @@ for duplicate rows. `Open` also carries the manifest path in `SourceName`. The h
 and `Reason` is null only for such an externally constructed instance.
 
 World-file I/O and manifest admission also retain `TileWorldException`. `ManifestReadFailed` and
-`RegionReadFailed` carry the refused file path in `SourceName` and the original cause in `InnerException`.
+`RegionReadFailed` carry the refused file path in `SourceName` and a projected file-read cause in `InnerException`.
 `RegionReadFailed` also carries `Region`. A save that cannot delete a stale region uses
 `WorldStaleRegionDeleteFailed` with `SourceName`, `Region` and the original cause. It still leaves dirty
 regions dirty until the new manifest lands.
 
 Manifest parsing uses `ManifestNotObject` for a non-object JSON root and `ManifestJsonMalformed` for parse
-or deserialization errors, with `SourceName`, the parser's nullable JSON path in `Field` and the original
-`JsonException` in `InnerException`. A null deserialization result uses `ManifestEmpty` and `SourceName`.
+or deserialization errors, with `SourceName`, the nullable JSON path in `Field` and a projected `JsonException`
+in `InnerException`. Duplicate root keys, invalid root encoding, null rows and null marker names use
+`ManifestJsonMalformed` with an `ArgumentException`, `InvalidOperationException`, `NullReferenceException`
+or `ArgumentNullException` cause, respectively. A null deserialization result uses `ManifestEmpty` and `SourceName`.
 `ManifestFormatVersionMissing` and `ManifestFormatVersionNotInteger` carry `SourceName` and
 `Field = "formatVersion"`. `ManifestFormatVersionUnsupported` carries `SourceName`, the requested
 `FormatVersion` and `SupportedFormatVersion`. `ManifestMigrationMissing` carries `SourceName`, the
@@ -15147,8 +15152,9 @@ still checks the destination region first. Use `RebuildObjectIndex` after bulk l
 
 `RegionCoordinateMismatch` carries the manifest's expected `Region`, the file's `ActualRegion` and
 `SourceName`. `RegionFileEmpty` carries `SourceName` for JSON that deserializes to no region.
-`RegionJsonMalformed` carries `SourceName`, the parser's JSON path in nullable `Field`, and the original
-`JsonException` in `InnerException`. Use these members rather than message wording. The
+`RegionJsonMalformed` carries `SourceName`, the nullable JSON path in `Field` and a projected `JsonException`
+in `InnerException`. A null row or marker name carries the same reason with `Region` and a
+`NullReferenceException` or `ArgumentNullException` cause, respectively. The
 [TileWorld refusal table](../KhaozEngine.TileWorld/README.md#refusals) lists the identifiers for each reason.
 
 Region and prefab dense layers share `LayerBase64Malformed` and `LayerByteCountMismatch`. Both carry
@@ -15444,7 +15450,7 @@ library requirements below.
 | Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
 | Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live document queries such as `TileWorldMapSource` and `TileGroundSampler` still require the document to stay unchanged while they run |
 | Your own serializer | It sees a list of numbers, where a byte layer used to be base64, and it cannot read that back. Use the region file format |
-| The native library | The first layer needs it, whether it comes from code or from a file, as Terrain already does. An empty document works without it. If it is missing, the first layer throws the load refusal, an `InvalidOperationException`, and leaves the document as it was |
+| The native library | Opening a world file and creating a layer in memory both require the worlddata library. When the library is unavailable, both operations throw the native load refusal, an `InvalidOperationException` |
 
 ```csharp
 // Before: plane.Heights = heights;                 The world and the caller shared one array.

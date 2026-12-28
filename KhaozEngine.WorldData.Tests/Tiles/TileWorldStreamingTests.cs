@@ -65,10 +65,23 @@ public sealed class TileWorldStreamingTests
         {
             using var before = native.Ask().Hold();
             first.Objects[0].ArchetypeId = "changed";
+            source.Document.PlaneCount = 2;
+            var failure = Assert.Throws<TileWorldException>(() => source.EnsureLoaded(next));
+            Assert.Equal(TileWorldRefusal.RegionPlaneCountMismatch, failure.Reason);
+            Assert.Equal(TileWorldFile.RegionPath(fixture.Directory, next), failure.SourceName);
+            Assert.Equal(next, failure.Region);
+            Assert.Equal(1, failure.ActualPlaneCount);
+            Assert.Equal(2, failure.ExpectedPlaneCount);
+            Assert.False(source.IsLoaded(next));
+            Assert.Same(first, Assert.Single(source.Document.Regions).Value);
+
+            source.Document.PlaneCount = 1;
+            native.FailNextHandoverForTests();
             var streamed = source.EnsureLoaded(next)!;
             Assert.Equal(0UL, streamed.EditedAt);
             Assert.Equal("second", Assert.Single(streamed.Objects).ArchetypeId);
 
+            Assert.Throws<OutOfMemoryException>(() => native.Ask());
             using var after = native.Ask().Hold();
             Assert.Equal("edited", Assert.Single(before.CopyRegion(first.Coord).Objects).ArchetypeId);
             Assert.Equal("changed", Assert.Single(after.CopyRegion(first.Coord).Objects).ArchetypeId);

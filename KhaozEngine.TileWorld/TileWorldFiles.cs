@@ -1,26 +1,27 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 
 namespace KhaozEngine.TileWorld;
 
 /// <summary>A region coordinate and its hash as listed in a saved world.</summary>
-public readonly record struct TileWorldFileRegion(RegionCoord Region, string Hash);
+public readonly record struct TileWorldFileRegion(RegionCoord Region, string? Hash);
 
 /// <summary>A read-only view of a saved world manifest and the matching region files.</summary>
 public sealed partial class TileWorldFiles
 {
     private readonly string _directory;
     private readonly string _absoluteDirectory;
-    private readonly Dictionary<RegionCoord, string> _hashes;
+    private readonly Dictionary<RegionCoord, string?> _hashes;
     private volatile bool _usedStagedRegion;
 
-    private TileWorldFiles(string directory, string absoluteDirectory, string manifestText, TileWorldFileRegion[] regions)
+    private TileWorldFiles(string directory, string absoluteDirectory, string manifestText, ImmutableArray<TileWorldFileRegion> regions)
     {
         _directory = directory;
         _absoluteDirectory = absoluteDirectory;
         ManifestText = manifestText;
-        Regions = Array.AsReadOnly(regions);
+        Regions = regions;
         _hashes = new(regions.Length);
         foreach (var row in regions) _hashes.Add(row.Region, row.Hash);
     }
@@ -32,13 +33,9 @@ public sealed partial class TileWorldFiles
         string absoluteDirectory = Path.GetFullPath(directory);
         using var capture = TileManifestCapture.Read(directory, absoluteDirectory);
         var rows = capture.Open(options).Rows.Manifest.Regions;
-        var regions = new TileWorldFileRegion[rows.Count];
-        for (int i = 0; i < rows.Count; i++)
-        {
-            var row = rows[i];
-            regions[i] = new(new(row.Rx, row.Rz), row.Hash);
-        }
-        return new(directory, absoluteDirectory, capture.ReadOriginalText(), regions);
+        var regions = ImmutableArray.CreateBuilder<TileWorldFileRegion>(rows.Count);
+        foreach (var row in rows) regions.Add(new(new(row.Rx, row.Rz), row.Hash));
+        return new(directory, absoluteDirectory, capture.ReadOriginalText(), regions.MoveToImmutable());
     }
 
     /// <summary>The decoded original manifest text before any migration.</summary>

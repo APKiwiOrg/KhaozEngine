@@ -14,4 +14,8 @@ int flush_directory_barrier(int descriptor, durability guarantee) noexcept {
     return synced == -1 && linux_directory_sync_unsupported(errno) ? 0 : synced;
 }
 
+int flush_volume_barrier(int descriptor) noexcept {
+    return retry_interrupted([&] { return syncfs(descriptor); });
+}
+
 } // namespace khaoz::worlddata::files

@@ -19,4 +19,8 @@ int flush_directory_barrier(int descriptor, durability guarantee) noexcept {
     return flush_file_barrier(descriptor, guarantee);
 }
 
+int flush_volume_barrier(int descriptor) noexcept {
+    return retry_interrupted([&] { return fsync_volume_np(descriptor, SYNC_VOLUME_WAIT | SYNC_VOLUME_FULLSYNC); });
+}
+
 } // namespace khaoz::worlddata::files

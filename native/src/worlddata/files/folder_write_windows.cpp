@@ -28,6 +28,15 @@ struct rename_information {
     wchar_t name[1];
 };
 
+static_assert(offsetof(rename_information, name) == offsetof(FILE_RENAME_INFO, FileName));
+static_assert(sizeof(rename_information) == sizeof(FILE_RENAME_INFO));
+
+constexpr std::size_t rename_request_size(std::size_t name_bytes) noexcept {
+    return sizeof(rename_information) + name_bytes;
+}
+
+static_assert(rename_request_size(sizeof(wchar_t)) == sizeof(FILE_RENAME_INFO) + sizeof(wchar_t));
+
 error last_failure(operation step) noexcept { return system_failure(step, GetLastError()); }
 
 DWORD set_information(const opened_file& file, FILE_INFORMATION_CLASS kind, void* payload, ULONG length) noexcept {
@@ -61,7 +70,9 @@ bool supports_classic_retry(DWORD code) noexcept {
            code == ERROR_CALL_NOT_IMPLEMENTED;
 }
 
-rename_effect rename_failure_effect(DWORD code) noexcept {
+} // namespace
+
+rename_effect rename_failure_effect(std::uint32_t code) noexcept {
     switch (code) {
     case ERROR_ACCESS_DENIED:
     case ERROR_ALREADY_EXISTS:
@@ -79,6 +90,8 @@ rename_effect rename_failure_effect(DWORD code) noexcept {
         return rename_effect::unknown;
     }
 }
+
+namespace {
 
 entry_kind listed_kind(DWORD attributes, DWORD reparse_tag) noexcept {
     if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 && (reparse_tag == 0 || windows_name_surrogate(reparse_tag)))
@@ -179,6 +192,11 @@ outcome flush_folder(const opened_file&, durability guarantee) noexcept {
     return {};
 }
 
+outcome flush_created_parents(const opened_file& world, const std::filesystem::path&, std::uint64_t,
+                              durability guarantee) {
+    return flush_folder(world, guarantee);
+}
+
 outcome finish_payload(opened_file& file) noexcept {
     const auto handle = handle_of(file);
     file_handle_access::release(file);
@@ -200,14 +218,18 @@ rename_result replace_child(const opened_file& parent, const std::filesystem::pa
     if (length > std::numeric_limits<USHORT>::max())
         return {rename_effect::unchanged, path_error(operation::rename)};
     constexpr auto header_size = offsetof(rename_information, name);
-    rename_information record{replace_existing | posix_semantics, handle_of(parent), static_cast<ULONG>(length), {}};
-    std::vector<std::byte> buffer(header_size + length);
-    std::memcpy(buffer.data(), &record, header_size);
+    const auto name_bytes = static_cast<ULONG>(length);
+    const auto directory = handle_of(parent);
+    auto flags = replace_existing | posix_semantics;
+    std::vector<std::byte> buffer(rename_request_size(length));
+    std::memcpy(buffer.data(), &flags, sizeof(flags));
+    std::memcpy(buffer.data() + offsetof(rename_information, directory), &directory, sizeof(directory));
+    std::memcpy(buffer.data() + offsetof(rename_information, name_bytes), &name_bytes, sizeof(name_bytes));
     std::memcpy(buffer.data() + header_size, destination.c_str(), length);
     auto code = set_information(file, rename_extended, buffer.data(), static_cast<ULONG>(buffer.size()));
     if (supports_classic_retry(code)) {
-        record.flags = replace_existing;
-        std::memcpy(buffer.data(), &record, header_size);
+        flags = replace_existing;
+        std::memcpy(buffer.data(), &flags, sizeof(flags));
         code = set_information(file, rename_classic, buffer.data(), static_cast<ULONG>(buffer.size()));
     }
     if (code == ERROR_SUCCESS)
@@ -232,10 +254,10 @@ outcome remove_child(const opened_file& parent, const std::filesystem::path& nam
 }
 
 outcome visit_children(const opened_file& parent, const std::function<bool(std::u16string_view, entry_kind)>& visitor) {
-    const auto handle = ReOpenFile(handle_of(parent), FILE_LIST_DIRECTORY, share_all, FILE_FLAG_BACKUP_SEMANTICS);
-    if (handle == INVALID_HANDLE_VALUE)
-        return last_failure(operation::list);
-    const auto directory = own_handle(handle);
+    auto opened = open_listing(parent);
+    if (const auto* failure = std::get_if<error>(&opened))
+        return *failure;
+    const auto& directory = std::get<opened_file>(opened);
     alignas(FILE_FULL_DIR_INFO) std::array<std::byte, 16384> buffer{};
     auto info = FileFullDirectoryRestartInfo;
     for (;;) {

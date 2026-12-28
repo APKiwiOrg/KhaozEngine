@@ -19,7 +19,10 @@ result<folder_identity> child_identity(const opened_file& parent, const std::fil
 outcome write_payload(const opened_file& file, std::span<const std::byte> bytes) noexcept;
 outcome flush_payload(const opened_file& file, durability guarantee) noexcept;
 outcome flush_folder(const opened_file& folder, durability guarantee) noexcept;
+outcome flush_created_parents(const opened_file& world, const std::filesystem::path& spelling, std::uint64_t volume,
+                              durability guarantee);
 outcome finish_payload(opened_file& file) noexcept;
+rename_effect rename_failure_effect(std::uint32_t code) noexcept;
 rename_result replace_child(const opened_file& parent, const std::filesystem::path& source,
                             const std::filesystem::path& destination);
 outcome remove_child(const opened_file& parent, const std::filesystem::path& name);

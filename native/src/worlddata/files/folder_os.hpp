@@ -17,6 +17,9 @@ result<opened_file> open_parent_directory(const opened_file& directory, const st
 result<folder_identity> identify_directory(const opened_file& directory) noexcept;
 result<std::filesystem::path> real_directory(const opened_file& directory, const std::filesystem::path& spelling);
 bool same_path_component(const std::filesystem::path& left, const std::filesystem::path& right) noexcept;
+std::filesystem::path path_anchor(const std::filesystem::path& path);
+bool same_directory_entry(const opened_file& parent, const std::filesystem::path& trusted_name,
+                          const std::filesystem::path& candidate);
 result<node_kind> inspect_child(const opened_file& directory, const std::filesystem::path& name);
 result<opened_file> open_child_directory(const opened_file& directory, const std::filesystem::path& name);
 result<opened_file> open_child_payload(const opened_file& directory, const std::filesystem::path& name);

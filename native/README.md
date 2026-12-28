@@ -2229,6 +2229,11 @@ Readback takes the source description from the caller. Submit writes to the sing
 calling it between recordings. The helper copies to staging textures and returns packed top-left-origin rows, each
 array layer in turn from its base level down. A buffer comes back as its bytes.
 
+The opaque, ground and shadow passes share one lookup per packed rigid mesh at the start of a recording.
+Shadow preparation reads the geometry, cutoff and albedo from that lookup. The recorder takes the current
+material and ground sets after the active passes publish their shared rows and the store refreshes the sets.
+The packet's asset generation still applies, and every recording resolves the meshes again.
+
 The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, texture arrays, ground materials, grade
 looks, optics fields, bathymetries, ocean spectra, interior fields and foliage batches into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look

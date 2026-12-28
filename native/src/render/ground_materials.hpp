@@ -74,6 +74,7 @@ class ground_material_store {
 
     void require_program(const ground_use& use) const;
     [[nodiscard]] ground_surface surface(const ground_use& use) const noexcept;
+    [[nodiscard]] const set_owner* surface_binding(const ground_use& use, uint64_t& material_key) const noexcept;
 
   private:
     struct entry {

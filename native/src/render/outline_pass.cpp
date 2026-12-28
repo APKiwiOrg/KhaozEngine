@@ -172,7 +172,7 @@ uint32_t outline_pass::draw_parts(pass_context& context, const outline_run& grou
     return drawn;
 }
 
-void outline_pass::record(pass_context& context) {
+void outline_pass::record(record_context& context) {
     const auto& commands = context.commands;
     const auto& images = context.frame.images.outlines;
     const auto background = context.frame.post.clear_color[0];

@@ -15,6 +15,6 @@ void temporal_debug_view::prepare(pass_context& context) {
     draw_.target = context.host_target;
 }
 
-void temporal_debug_view::record(pass_context& context) { draw_.record(context); }
+void temporal_debug_view::record(record_context& context) { draw_.record(context); }
 
 } // namespace khaoz::render

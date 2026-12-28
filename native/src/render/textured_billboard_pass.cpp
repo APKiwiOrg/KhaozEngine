@@ -98,7 +98,7 @@ void textured_billboard_pass::bind_shared_rows(pass_context& context) {
     }
 }
 
-void textured_billboard_pass::record(pass_context& context) {
+void textured_billboard_pass::record(record_context& context) {
     if (draws_.empty())
         return;
     const auto& images = context.frame.images;

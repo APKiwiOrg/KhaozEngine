@@ -83,7 +83,7 @@ void atmosphere_pass::prepare(pass_context& context) {
         resources_.emplace(context);
 }
 
-void atmosphere_pass::record(pass_context& context) {
+void atmosphere_pass::record(record_context& context) {
     next_counts_ = counts_;
     if (next_enabled_ || enabled_) {
         const auto& uniform = context.frame.images.environment.atmosphere;
@@ -175,7 +175,7 @@ void sky_background_pass::prepare(pass_context& context) {
                                                 gfx::resource_binding{atmosphere.sampler.id()}});
 }
 
-void sky_background_pass::record(pass_context& context) {
+void sky_background_pass::record(record_context& context) {
     const auto& uniform = context.frame.images.environment.sky;
     context.commands.update_buffer(uniform_.buffer(), 0, std::as_bytes(std::span{&uniform, 1}));
     context.commands.set_framebuffer(framebuffer_);

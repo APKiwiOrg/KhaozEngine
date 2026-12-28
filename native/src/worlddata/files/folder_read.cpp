@@ -93,6 +93,9 @@ result<std::filesystem::path> resolve_content_path(const std::filesystem::path& 
                                                    std::u16string_view reference) {
     try {
         auto resolved = resolve_content(root, directory, reference);
+        // The caller gets UTF-16, which cannot spell every POSIX name.
+        if (const auto* path = std::get_if<std::filesystem::path>(&resolved))
+            static_cast<void>(path->u16string());
         if (auto* failure = std::get_if<error>(&resolved)) {
             switch (failure->reason) {
             case io_reason::file_missing:

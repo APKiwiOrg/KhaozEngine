@@ -120,7 +120,7 @@ public sealed class WaterOpticsTriangleFullRenderGpuTests(WaterOpticsTriangleFul
         }
     }
 
-    static float MaximumRgbDifference(WaterOpticsImage a, WaterOpticsImage b)
+    internal static float MaximumRgbDifference(WaterOpticsImage a, WaterOpticsImage b)
     {
         Assert.Equal(a.Rgba.Length, b.Rgba.Length);
         float maximum = 0;

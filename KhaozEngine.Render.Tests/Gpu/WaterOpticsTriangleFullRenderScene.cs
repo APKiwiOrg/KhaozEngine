@@ -23,7 +23,7 @@ public sealed record WaterOpticsFullCapture(WaterOpticsFullRenderMode Mode, Wate
 
 /// <summary>Fixed synthetic full-scene acceptance captures. One cold and one measured frame per mode,
 /// with no benchmark rounds or repeated readiness frames. The scene is initialized lazily for GPU facts.</summary>
-public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
+public sealed partial class WaterOpticsTriangleFullRenderScene : IDisposable
 {
     public const int Size = 384;
     public const float FeatherMetres = .20f;
@@ -93,6 +93,7 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
         {
             Backend,
             DeviceName,
+            Renderer = _scene!.LastFrameRenderer?.ToString(),
             Width = Size,
             Height = Size,
             Mode = mode.ToString(),
@@ -160,8 +161,14 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
                 WaterOpticsFullRenderMode.Triangles32 => _thirtyTwo,
                 _ => default
             };
+            bool triangle = mode is WaterOpticsFullRenderMode.Triangles2 or WaterOpticsFullRenderMode.Triangles32;
+            if (triangle && mixedGrid is null) handle = DiagnosticField(handle);
             var binding = handle.IsValid ? new WaterOpticsBinding(handle, FieldOrigin, FieldSize) : default;
-            if (mixedGrid is null) scene.DrawWater(new WaterPlane(0, 0, 0, 3.75f, 2.75f, optics: binding));
+            if (mixedGrid is null)
+            {
+                if (!triangle || _diagnosticState != WaterOpticsDiagnosticState.Opaque)
+                    scene.DrawWater(new WaterPlane(0, 0, 0, 3.75f, 2.75f, optics: binding));
+            }
             else
             {
                 // Four adjacent strips exercise legacy, triangle, bilinear, triangle on ONE geometry route.
@@ -169,12 +176,15 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
                 for (int ordinal = 0; ordinal < 4; ordinal++)
                 {
                     int i = reverse ? 3 - ordinal : ordinal;
+                    bool triangleStrip = i is 1 or 3 && !bilinearControl;
+                    if (triangleStrip && _diagnosticState == WaterOpticsDiagnosticState.Opaque) continue;
                     WaterOpticsHandle field = i switch
                     {
                         0 => default,
                         2 => _bilinear,
                         _ => bilinearControl ? _bilinear : _two
                     };
+                    if (triangleStrip) field = DiagnosticField(field);
                     var optics = field.IsValid ? new WaterOpticsBinding(field, FieldOrigin, FieldSize) : default;
                     scene.DrawWater(new WaterPlane(-2.8125f + i * 1.875f, 0, 0, .9375f, 2.75f,
                         look: new WaterLook { SwellAmplitude = .01f, SwellSteepness = 0f }, optics: optics));

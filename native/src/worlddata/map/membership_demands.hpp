@@ -20,9 +20,33 @@ enum class membership_prepare_status : std::uint8_t {
     pose_not_built
 };
 
+struct membership_face_capacity {
+    std::uint64_t asked;
+    std::uint64_t used;
+    std::uint64_t limit;
+};
+
 struct membership_prepare_failure {
     membership_prepare_status status;
     std::optional<space_refusal> reason;
+    std::optional<membership_face_capacity> faces{};
+};
+
+class membership_face_allowance {
+  public:
+    explicit membership_face_allowance(std::uint64_t limit) noexcept : limit_(limit) {}
+
+    [[nodiscard]] std::optional<membership_prepare_failure> reserve(std::uint64_t asked) noexcept {
+        if (asked > limit_ - used_)
+            return membership_prepare_failure{
+                membership_prepare_status::capacity_exceeded, {}, membership_face_capacity{asked, used_, limit_}};
+        used_ += asked;
+        return std::nullopt;
+    }
+
+  private:
+    std::uint64_t limit_;
+    std::uint64_t used_ = 0;
 };
 
 struct membership_cell_demand {

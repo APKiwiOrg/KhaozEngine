@@ -114,9 +114,9 @@ std::optional<membership_prepare_failure> membership_preparation::plan(membershi
 }
 
 std::variant<membership_prepared_view, membership_prepare_failure>
-membership_preparation::finish(const fp::FpScope& scope) && {
+membership_preparation::finish(const fp::FpScope& scope, membership_face_allowance* faces) && {
     auto indexed_view = records_.bind(*source_);
-    auto built_cells = membership_cells::build(scope, indexed_view, inventory_, demands_, limits_);
+    auto built_cells = membership_cells::build(scope, indexed_view, inventory_, demands_, limits_, faces);
     if (const auto* failure = std::get_if<membership_prepare_failure>(&built_cells))
         return *failure;
     membership_prepared_view result(*source_, std::move(records_), std::move(spaces_),
@@ -128,7 +128,8 @@ membership_preparation::finish(const fp::FpScope& scope) && {
     std::ranges::sort(demands_.bounds, ordinal_less{}, [](const auto& row) { return row.footprint->id; });
 
     auto available = result.cells_.remaining();
-    auto openings = prepare_openings(scope, indexed_view, ordered, inventory_, demands_, result.cells_, available);
+    auto openings =
+        prepare_openings(scope, indexed_view, ordered, inventory_, demands_, result.cells_, available, faces);
     if (const auto* failure = std::get_if<membership_prepare_failure>(&openings))
         return *failure;
     result.openings_ = std::get<std::vector<membership_opening>>(std::move(openings));

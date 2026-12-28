@@ -74,7 +74,7 @@ class membership_preparation {
     [[nodiscard]] std::optional<membership_prepare_failure> preflight(const fp::FpScope& scope) const;
     [[nodiscard]] std::optional<membership_prepare_failure> plan(membership_demand_counts* counts = nullptr);
     [[nodiscard]] std::variant<membership_prepared_view, membership_prepare_failure>
-    finish(const fp::FpScope& scope) &&;
+    finish(const fp::FpScope& scope, membership_face_allowance* faces = nullptr) &&;
 
   private:
     membership_preparation(const map_effective_view& view, membership_record_index records,

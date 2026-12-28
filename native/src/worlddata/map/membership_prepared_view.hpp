@@ -72,6 +72,7 @@ class membership_preparation {
     [[nodiscard]] const membership_inventory& inventory() const noexcept { return inventory_; }
     [[nodiscard]] std::span<const topology_record* const> records() const noexcept { return records_.witness_order(); }
     [[nodiscard]] std::optional<membership_prepare_failure> preflight(const fp::FpScope& scope) const;
+    [[nodiscard]] std::optional<membership_prepare_failure> preflight_geometry(const fp::FpScope& scope) const;
     [[nodiscard]] std::optional<membership_prepare_failure> plan(membership_demand_counts* counts = nullptr);
     [[nodiscard]] std::variant<membership_prepared_view, membership_prepare_failure>
     finish(const fp::FpScope& scope, membership_face_allowance* faces = nullptr) &&;

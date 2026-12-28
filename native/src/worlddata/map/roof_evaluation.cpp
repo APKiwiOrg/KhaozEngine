@@ -189,7 +189,7 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
                                {roof_capacity_limit::prepared_faces, header->faces, scene.limits.prepared_faces});
     if (const auto status = roof_intent::preflight(scene.intent); status != membership_prepare_status::complete)
         return refuse(project(status));
-    if (const auto failure = preparation.preflight(fp))
+    if (const auto failure = preparation.preflight_geometry(fp))
         return refuse(project(failure->status), {}, failure->reason);
     if (require_complete_policy && header->prisms != 0)
         return {not_built, {}, counts, {}, {}, roof_unbuilt_stage::complete_prism_coverage};

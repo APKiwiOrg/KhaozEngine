@@ -105,6 +105,10 @@ std::optional<membership_prepare_failure> membership_preparation::preflight(cons
     return preflight_membership(scope, records_.bind(*source_), records(), spaces_, inventory_);
 }
 
+std::optional<membership_prepare_failure> membership_preparation::preflight_geometry(const fp::FpScope& scope) const {
+    return preflight_membership_geometry(scope, records_.bind(*source_), records(), spaces_, inventory_);
+}
+
 std::optional<membership_prepare_failure> membership_preparation::plan(membership_demand_counts* counts) {
     auto planned = plan_membership_demands(records_.bind(*source_), records(), limits_.bytes, counts);
     if (const auto* failure = std::get_if<membership_prepare_failure>(&planned))

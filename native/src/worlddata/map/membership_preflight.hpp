@@ -36,4 +36,9 @@ preflight_membership(const fp::FpScope& scope, const map_effective_view& view,
                      std::span<const topology_record* const> records, const membership_space_index& spaces,
                      const membership_inventory& inventory);
 
+[[nodiscard]] std::optional<membership_prepare_failure>
+preflight_membership_geometry(const fp::FpScope& scope, const map_effective_view& view,
+                              std::span<const topology_record* const> records, const membership_space_index& spaces,
+                              const membership_inventory& inventory);
+
 } // namespace khaoz::worlddata::map

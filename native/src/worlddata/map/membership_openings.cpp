@@ -40,8 +40,14 @@ struct opening_demand {
     const topology_record* record;
     std::size_t read;
     cell_mask slots;
-    std::size_t count;
 };
+
+std::size_t slot_count(const cell_mask& mask) noexcept {
+    std::size_t count = 0;
+    for (const auto bits : mask.rows)
+        count += static_cast<std::size_t>(std::popcount(bits));
+    return count;
+}
 
 } // namespace
 
@@ -72,11 +78,8 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
             if (!allowed.add(slot))
                 return bad;
         const auto mask = opening_demands(view, demands, *row, read, allowed);
-        std::size_t count = 0;
-        for (const auto bits : mask.rows)
-            count += static_cast<std::size_t>(std::popcount(bits));
-        sets += count;
-        selected.push_back({row, read, mask, count});
+        sets += slot_count(mask);
+        selected.push_back({row, read, mask});
     }
     if (sets > (limits.bytes - total * sizeof(opening_demand)) / sizeof(membership_opening) || sets > limits.faces / 4)
         return capacity;
@@ -85,9 +88,12 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
     std::vector<membership_opening> result;
     result.reserve(sets);
     for (const auto& plane : selected) {
-        if (faces != nullptr && plane.count != 0)
-            if (const auto failure = faces->reserve(4 * plane.count))
-                return *failure;
+        if (faces != nullptr) {
+            const auto count = slot_count(plane.slots);
+            if (count != 0)
+                if (const auto failure = faces->reserve(4 * count))
+                    return *failure;
+        }
         const auto& validated = filled(inventory.patches[plane.read]);
         const auto anchored = submission_anchor_of(validated);
         const auto* anchor = std::get_if<submission_anchor>(&anchored);

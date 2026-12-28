@@ -1,0 +1,148 @@
+name: Single-key animation and native palette parity
+
+on:
+  push:
+    branches: [feature/native-core-m2-hosted-trig]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: animation-branch-check-clang-cl
+  cancel-in-progress: false
+
+env:
+  MSBUILDDISABLENODEREUSE: '1'
+
+jobs:
+  measure:
+    name: ${{ matrix.rid }} animation
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+          - rid: linux-x64
+            runner: ubuntu-24.04
+          - rid: win-x64
+            runner: windows-2025
+    env:
+      RID: ${{ matrix.rid }}
+      KHAOZ_REPOSITORY_ROOT: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ matrix.rid == 'linux-x64' && '0' || '4' }}
+          persist-credentials: false
+      - name: 'Test: secrets'
+        if: matrix.rid == 'linux-x64'
+        uses: APKiwiOrg/ci-workflows/.github/actions/ci-secret-scan@f976db62de5f33425430f53d5bac92b369ef7a0b # ci-workflows main
+      - name: 'Test: conventions'
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        run: |
+          sh scripts/check-dashes.sh --tree
+          sh scripts/check-prose.sh --tree
+          sh scripts/check-home-paths.sh --tree
+          sh scripts/check-file-size.sh --tree
+          sh scripts/check-agent-instructions.sh --tree
+          bash scripts/check-doc-versions.sh
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: ./.github/actions/slangc-cache
+        with:
+          save: 'false'
+      - uses: ./.github/actions/shader-stage-cache
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/native-build-tool-archives
+          key: native-build-tool-archives-${{ matrix.rid }}-${{ hashFiles('native/ci/build-recipe.json') }}
+      - id: tools
+        name: Install pinned build tools
+        shell: bash
+        run: |
+          python -B native/scripts/install-build-tools.py "$RID" "$RUNNER_TEMP/native-build-tools" \
+            --archive-cache "$RUNNER_TEMP/native-build-tool-archives" >> "$GITHUB_OUTPUT"
+      - name: 'Build: product Linux library'
+        if: runner.os == 'Linux'
+        timeout-minutes: 22
+        shell: bash
+        env:
+          BUILD_TOOLS: ${{ runner.temp }}/native-build-tools
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+        run: |
+          row=$(python -B native/scripts/native_build_recipe.py shipping | jq -ce --arg rid "$RID" '.include[] | select(.rid == $rid)')
+          image=$(jq -r .image <<< "$row")
+          BUILD_PYTHON=$(jq -r .python <<< "$row")
+          PRESET=$(jq -r .preset <<< "$row")
+          DOMAINS=$(python -B native/scripts/check-native-abi.py --list-domains)
+          export PRESET BUILD_PYTHON DOMAINS
+          docker build --build-arg BASE_IMAGE="$image" --build-arg DOMAINS \
+            --tag khaoz-native-manylinux --file native/ci/manylinux.Dockerfile native
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
+            -e RID -e PRESET -e DOMAINS -e BUILD_PYTHON -e CMAKE_EXE -e CTEST_EXE -e NINJA_EXE \
+            -e KHAOZ_REPOSITORY_ROOT=/src khaoz-native-manylinux bash -euxo pipefail -s <<'OFFLINE'
+          for tool in pkg-config pkgconf; do
+            while executable=$(type -P "$tool"); do mv -- "$executable" "$executable.disabled"; done
+            if command -v "$tool"; then exit 1; fi
+          done
+          build="$PWD/out/build/$PRESET"
+          "$BUILD_PYTHON" -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS" \
+            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
+          cd "$build/source/native"
+          "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$build/compile_commands.json" "--domains=$DOMAINS" --tests
+          "$BUILD_PYTHON" -B scripts/check-native-build-flags.py "$RID" "$build/qualified-compile-commands.json" \
+            "--domains=$DOMAINS" --test-compile-commands "$build/compile_commands.json"
+          "$CTEST_EXE" --test-dir "$build" -R '^render[.]Cpu[.]Animation' --no-tests=error --output-on-failure
+          OFFLINE
+          sh native/scripts/stage-library.sh "native/out/build/$PRESET" "$RID" "$RUNNER_TEMP/native-stage" "$image"
+      - name: 'Build: product Windows library'
+        if: runner.os == 'Windows'
+        timeout-minutes: 22
+        shell: pwsh
+        env:
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+          BUILD_TOOL_ARCHIVE_CACHE: ${{ runner.temp }}/native-build-tool-archives
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $row = (Get-Content -Raw native/ci/build-recipe.json | ConvertFrom-Json).shipping.'win-x64'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+            -requires $row.msvc_component -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
+            -DevCmdArguments "-arch=$($row.msvc_arch) -host_arch=$($row.msvc_arch) -vcvars_ver=$($row.msvc_toolset)"
+          $domains = python -B native/scripts/check-native-abi.py --list-domains
+          $build = Join-Path $env:RUNNER_TEMP 'q'
+          python -B native/scripts/build-qualified.py $env:RID $row.preset $build "--domains=$domains" `
+            --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE --archive-cache $env:BUILD_TOOL_ARCHIVE_CACHE
+          Push-Location (Join-Path $build 'source/native')
+          python -B scripts/check-native-fp-scope.py (Join-Path $build 'compile_commands.json') "--domains=$domains" --tests
+          python -B scripts/check-native-build-flags.py $env:RID (Join-Path $build 'qualified-compile-commands.json') `
+            "--domains=$domains" --test-compile-commands (Join-Path $build 'compile_commands.json')
+          & $env:CTEST_EXE --test-dir $build -R '^render[.]Cpu[.]Animation' --no-tests=error --output-on-failure
+          Pop-Location
+          $env:KhaozNativePython = 'python'
+          & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh ($build.Replace('\', '/')) $env:RID `
+            (($env:RUNNER_TEMP + '/native-stage').Replace('\', '/')) "${env:ImageOS} ${env:ImageVersion}"
+      - name: Build managed baselines, verify parity and measure
+        timeout-minutes: 20
+        shell: bash
+        run: python -B hosted-tool/measure.py "$RID" "$RUNNER_TEMP/native-stage/lib/$RID"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: animation-speed-${{ matrix.rid }}
+          path: ${{ runner.temp }}/speed
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}

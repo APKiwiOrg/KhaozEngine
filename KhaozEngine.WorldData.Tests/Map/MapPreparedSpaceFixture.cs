@@ -184,12 +184,12 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             MapWaterRing[] rings = fault switch
             {
                 "pair-capacity" => [new(Enumerable.Repeat(MapLatticeAddress.Corner(lx, lz), 4097).ToArray())],
-                "concave-room" => [Ring((0, 0), (4, 0), (4, 4), (2, 2), (0, 4))],
+                "concave-room" or "pose-prism-later-record" => [Ring((0, 0), (4, 0), (4, 4), (2, 2), (0, 4))],
                 "room-hole" => [Strip(0, 0, 4, 1), Strip(0, 3, 4, 4), Strip(0, 1, 1, 3), Strip(3, 1, 4, 3)],
                 "self-cross-room" => [Ring((0, 0), (4, 4), (4, 0), (0, 4))],
                 _ => [],
             };
-            MapWaterRect[] rects = fault is "concave-room" or "room-hole" or "self-cross-room" ? [] : [new(lx, lz, lx + 1, lz + 1)];
+            MapWaterRect[] rects = fault is "concave-room" or "pose-prism-later-record" or "room-hole" or "self-cross-room" ? [] : [new(lx, lz, lx + 1, lz + 1)];
             var domainFrame = frame;
             if (fault is "pose-prism-edge-order" or "pose-prism-world-order" or "pose-prism-local-order")
             {
@@ -243,6 +243,8 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                     new(frame, [], [Strip(1, 1, 3, 3)]), 1.25f, 1.75f));
             }
         }
+        if (fault == "pose-prism-later-record")
+            floor.Records.Add(new MapHorizontalOpening("z-opening", floorKey, [slot]));
         void Parent(string id, MapRecordRef parent)
         {
             int at = floor.Records.FindIndex(r => r.Id == id);
@@ -323,6 +325,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 poses.Add("Record:room-prism", About(new(0, .25, 0, -.2, .75)));
             if (fault.StartsWith("pose-prism-", StringComparison.Ordinal))
                 poses.Add("Record:room-prism", fault == "pose-prism-height" ? new(0, 0, 0, 0, 1)
+                    : fault == "pose-prism-later-record" ? new(.25, 0, .5, 0, 1)
                     : new(1_000_000 - Math.ScaleB(1, -20), 0, 0, 0, Math.ScaleB(1, -22)));
         }
         var view = room || effective || limits is not null || poses.Count != 0

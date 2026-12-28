@@ -213,6 +213,18 @@ TEST_SUITE("map_space_allocations") {
         }
     }
 
+    TEST_CASE("the preflight of a posed ring takes no memory") {
+        const map_space_tests::prepared_fixture fixture(6, "concave-room");
+        const map::membership_cold_view cold(fixture.view);
+        const khaoz::fp::FpScope fp;
+        const auto& prism = std::get<map::prism_domain>(cold.prisms().front()->value);
+        const map::resource_pose pose({0.25, 0, 0.5, 0, 1});
+        const auto before = counted::scalar_allocations();
+        const auto refused = map::check_prism_domain(fp, prism.footprint, &pose);
+        CHECK(counted::scalar_allocations() == before);
+        CHECK_FALSE(refused);
+    }
+
     TEST_CASE("a point workspace can answer again after any part allocation fails") {
         map_space_tests::prepared_fixture small_fixture(2);
         map_space_tests::prepared_fixture large_fixture(6, "nested-room");

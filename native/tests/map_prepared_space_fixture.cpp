@@ -345,7 +345,7 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             long_ring_.resize(4097, {lx, lz, 1});
             rings_[0] = long_ring_;
             ring_count = 1;
-        } else if (fault == "concave-room") {
+        } else if (fault == "concave-room" || fault == "pose-prism-later-record") {
             make_ring(0, {{0, 0}, {4, 0}, {4, 4}, {2, 2}, {0, 4}});
             ring_count = 1;
             rectangle = false;
@@ -433,6 +433,9 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                    1.75F}});
         }
     }
+    if (fault == "pose-prism-later-record")
+        floor->records.push_back(
+            {"z-opening", map::horizontal_opening{floor_key, std::span{footprint_slots_}.first(1)}});
     const auto parent_of = [&](std::string_view id, map::record_ref parent) {
         auto row = std::ranges::find(floor->records, id, &map::topology_record::id);
         std::get<map::space_record>(row->value).parent = parent;
@@ -596,8 +599,9 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         if (fault.starts_with("pose-prism-"))
             for (auto& witness : records_)
                 if (witness.reference.id == "room-prism")
-                    witness.pose = fault == "pose-prism-height"
-                                       ? map::space_pose{0, 0, 0, 0, 1}
+                    witness.pose = fault == "pose-prism-height" ? map::space_pose{0, 0, 0, 0, 1}
+                                   : fault == "pose-prism-later-record"
+                                       ? map::space_pose{0.25, 0, 0.5, 0, 1}
                                        : map::space_pose{1'000'000 - 0x1p-20, 0, 0, 0, 0x1p-22};
     }
     const bool effective = room || limits || fault.starts_with("pose-") || fault == "parent-cycle" ||

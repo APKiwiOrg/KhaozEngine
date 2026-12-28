@@ -409,21 +409,26 @@ TEST_SUITE("map_spaces") {
         CHECK(faces->faces.size() == 2);
     }
 
-    TEST_CASE("a posed ring reserves sweep scratch after its vertices fit") {
+    TEST_CASE("an admitted posed ring reserves its sweep scratch after its polygon fits") {
         const khaoz::fp::FpScope scope;
         const map_space_tests::prepared_fixture fixture(6, "concave-room");
         const map::membership_cold_view view(fixture.view);
         const auto& prism = std::get<map::prism_domain>(view.prisms().front()->value);
         const map::resource_pose pose({0.25, 0, 0.5, 0, 1});
         REQUIRE_FALSE(map::check_prism_domain(scope, prism.footprint, &pose));
-        const auto retained = prism.footprint.rings.front().size() * sizeof(map::exact_xz);
+        const auto retained =
+            sizeof(map::membership_ring_storage) +
+            prism.footprint.rings.front().size() * (sizeof(map::exact_xz) + sizeof(map::membership_polygon_edge));
         map::membership_byte_refusal bytes;
-        const auto failed = map::check_prism_domain(scope, prism.footprint, &pose, retained, &bytes);
-        REQUIRE(failed);
-        CHECK(map::filled(failed).status == map::membership_prepare_status::capacity_exceeded);
+        const auto failed = map::prepare_prism_rings(scope, prism.footprint, retained, false, &pose, &bytes);
+        REQUIRE(std::holds_alternative<map::membership_prepare_failure>(failed));
+        CHECK(std::get<map::membership_prepare_failure>(failed).status ==
+              map::membership_prepare_status::capacity_exceeded);
         REQUIRE(bytes);
         CHECK(map::filled(bytes).remaining == 0);
         CHECK(map::filled(bytes).asked > 0);
+        const auto cold = map::prepare_prism_rings(scope, prism.footprint, retained, true, &pose);
+        CHECK(std::holds_alternative<std::vector<map::membership_ring_storage>>(cold));
     }
 
     TEST_CASE("prepared-scene refusals match C# preflight") {

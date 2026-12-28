@@ -170,15 +170,12 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
                                {roof_capacity_limit::prepared_faces, header->faces, scene.limits.prepared_faces});
     if (const auto status = ids.preflight(); status != membership_prepare_status::complete)
         return refuse(project(status));
+    if (const auto failure = preparation.preflight_geometry(fp))
+        return refuse(project(failure->status), {}, failure->reason);
     membership_byte_refusal bytes;
     const auto byte_limit = scene.limits.prepared_bytes;
     auto remaining = static_cast<std::size_t>(byte_limit - header->bytes);
     preparation.admit_scene_bytes(remaining, bytes);
-    if (const auto failure = preparation.preflight_geometry(fp)) {
-        if (bytes)
-            return refuse_compilation(counts, *failure, bytes, byte_limit);
-        return refuse(project(failure->status), {}, failure->reason);
-    }
     if (require_complete_policy && header->prisms != 0)
         return {not_built, {}, counts, {}, {}, roof_unbuilt_stage::complete_prism_coverage};
     if (const auto failure = preparation.plan(&counts.plan))

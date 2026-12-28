@@ -104,6 +104,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/roof_intent.cpp
     map/roof_intent_index.cpp
     map/membership_prism.cpp
+    map/membership_prism_preflight.cpp
     map/membership_record_index.cpp
     map/membership_ring.cpp
     map/membership_space_index.cpp
@@ -879,7 +880,7 @@ if(BUILD_TESTING)
         --test-suite=map_memory)
     khaoz_add_doctest(worlddata.MapPlantAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
-    khaoz_add_doctest(worlddata.MapSpaceAllocations 11 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSpaceAllocations 12 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)
     khaoz_add_doctest(worlddata.MapRoofAllocations 1 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_roof_allocations)

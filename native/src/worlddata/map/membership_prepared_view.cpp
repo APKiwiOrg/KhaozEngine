@@ -109,11 +109,11 @@ membership_preparation::measure(const map_effective_view& view, membership_prepa
 }
 
 std::optional<membership_prepare_failure> membership_preparation::preflight(const fp::FpScope& scope) const {
-    return preflight_membership(scope, records_.bind(*source_), records(), spaces_, inventory_, limits_);
+    return preflight_membership(scope, records_.bind(*source_), records(), spaces_, inventory_);
 }
 
 std::optional<membership_prepare_failure> membership_preparation::preflight_geometry(const fp::FpScope& scope) const {
-    return preflight_membership_geometry(scope, records_.bind(*source_), records(), spaces_, inventory_, limits_);
+    return preflight_membership_geometry(scope, records_.bind(*source_), records(), spaces_, inventory_);
 }
 
 bool membership_preparation::reserve_scene_lookup(std::size_t bytes) noexcept {

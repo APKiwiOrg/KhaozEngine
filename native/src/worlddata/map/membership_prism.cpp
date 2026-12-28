@@ -5,7 +5,6 @@
 #include "space_geometry.hpp"
 
 #include <algorithm>
-#include <array>
 #include <exception>
 #include <memory_resource>
 #include <utility>
@@ -15,9 +14,6 @@ namespace {
 
 using enum membership_prepare_status;
 
-constexpr std::size_t max_pieces = 65'536;
-constexpr std::size_t max_vertices = 262'144;
-const membership_prepare_failure bad{invalid, {}};
 const membership_prepare_failure precision{not_representable, {}};
 const membership_prepare_failure capacity{capacity_exceeded, {}};
 
@@ -96,68 +92,6 @@ std::size_t prism_vertex_count(const water_domain& domain) noexcept {
     return total;
 }
 
-std::optional<membership_prepare_failure> check_prism_domain(const fp::FpScope& scope, const water_domain& domain,
-                                                             const resource_pose* pose, std::size_t scratch_bytes,
-                                                             membership_byte_refusal* byte_refusal) try {
-    ring_workspace workspace(scratch_bytes, byte_refusal);
-    const auto pieces = domain.rects.size() + domain.rings.size();
-    if (pieces == 0)
-        return bad;
-    if (pieces > max_pieces)
-        return capacity;
-    std::size_t pairs = 0;
-    ring_pair_budget work;
-    std::array<exact_xz, 4> few{};
-    std::pmr::vector<exact_xz> many(&workspace);
-    for (std::size_t i = 0; i < pieces; ++i) {
-        const membership_prism_piece piece{domain, i};
-        const auto count = piece.size();
-        if (count < 3)
-            return bad;
-        if (count > max_vertices || count > (ring_pair_budget::maximum - pairs) / count)
-            return capacity;
-        pairs += count * count;
-        if (const auto* r = piece.rectangle(); r != nullptr && (r->min_x >= r->max_x || r->min_z >= r->max_z))
-            return bad;
-        if (count > few.size())
-            many.resize(count);
-        auto vertices = count <= few.size() ? std::span{few}.first(count) : std::span{many};
-        const auto frame = ground_frame{domain.frame};
-        const auto convert = [&](std::size_t vertex) {
-            auto& point = vertices[vertex];
-            if (membership_world(frame, piece.address(vertex), point) != exact_status::ok)
-                return false;
-            if (pose != nullptr) {
-                const auto placed = pose->xz(scope, point);
-                if (const auto* error = std::get_if<refusal>(&placed);
-                    error != nullptr && error->reason == refusal_reason::out_of_memory)
-                    throw std::bad_alloc{};
-                const auto* value = std::get_if<exact_xz>(&placed);
-                if (value == nullptr)
-                    return false;
-                point = *value;
-            }
-            return true;
-        };
-        if (!convert(0) || !convert(1) || !convert(2))
-            return precision;
-        if (ring_corner_folds(scope, vertices[0], vertices[1], vertices[2]))
-            return bad;
-        // The released walk tests edge zero against later edges before it moves to edge one.
-        for (std::size_t j = 3; j < count; ++j) {
-            if (!convert(j))
-                return precision;
-            if (ring_edges_meet(scope, vertices[0], vertices[1], vertices[j - 1], vertices[j]))
-                return bad;
-        }
-        if (const auto fault = check_ring(scope, vertices, work, workspace); fault != ring_fault::none)
-            return fault == ring_fault::pair_capacity ? capacity : bad;
-    }
-    return std::nullopt;
-} catch (const scratch_limit&) {
-    return capacity;
-}
-
 lattice_result<prism_height_pair> placed_prism_heights(const fp::FpScope& scope, const prism_domain& prism,
                                                        const resource_pose* pose) noexcept {
     exact_value low, high;
@@ -202,20 +136,22 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
     const auto count = domain.rects.size() + domain.rings.size();
     const auto vertices = prism_vertex_count(domain);
     if (cold_checks) {
-        if (count > max_pieces)
-            return domain_budget("WaterDomainPieces", count, max_pieces);
-        if (vertices > max_vertices)
-            return domain_budget("WaterDomainVertices", vertices, max_vertices);
+        if (count > max_prism_pieces)
+            return domain_budget("WaterDomainPieces", count, max_prism_pieces);
+        if (vertices > max_prism_vertices)
+            return domain_budget("WaterDomainVertices", vertices, max_prism_vertices);
         if (count == 0)
             return domain_failure(invalid, refusal_reason::water_domain_empty, "Domain");
     }
-    if (count > max_pieces || vertices > max_vertices ||
+    if (count > max_prism_pieces || vertices > max_prism_vertices ||
         !reserve_membership_bytes(count, sizeof(membership_ring_storage), byte_limit, byte_refusal))
         return capacity;
     constexpr auto vertex_size = sizeof(exact_xz) + sizeof(membership_polygon_edge);
     if (!reserve_membership_bytes(vertices, vertex_size, byte_limit, byte_refusal))
         return capacity;
     std::vector<membership_ring_storage> result(count);
+    // The released cold compilation has no byte allowance, and the vertex limit bounds what its sweep takes.
+    ring_workspace scratch(cold_checks ? std::numeric_limits<std::size_t>::max() : byte_limit, byte_refusal);
     ring_pair_budget pairs;
     for (std::size_t i = 0; i < count; ++i) {
         const membership_prism_piece piece{domain, i};
@@ -238,11 +174,9 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
         for (std::size_t j = 0; j < piece.size(); ++j)
             if (frame_world(ground_frame{domain.frame}, piece.address(j, true), row.vertices[j]) != exact_status::ok)
                 return precision;
-        if ((cold_checks || pose != nullptr) && piece.rectangle() == nullptr) {
-            ring_workspace scratch(byte_limit, byte_refusal);
+        if ((cold_checks || pose != nullptr) && piece.rectangle() == nullptr)
             if (const auto failure = check_piece(scope, row.vertices, pairs, i - domain.rects.size(), scratch))
                 return *failure;
-        }
         if (winding(scope, row.vertices) < 0)
             std::ranges::reverse(row.vertices);
     }
@@ -266,7 +200,6 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
         ring_pair_budget world_pairs;
         for (std::size_t i = 0; i < result.size(); ++i) {
             auto& row = result[i];
-            ring_workspace scratch(byte_limit, byte_refusal);
             if (const auto failure = check_piece(scope, row.vertices, world_pairs, i, scratch))
                 return *failure;
             if (winding(scope, row.vertices) < 0)

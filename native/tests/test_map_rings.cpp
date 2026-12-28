@@ -1,5 +1,6 @@
 #include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
+#include "worlddata/map/membership_prism.hpp"
 #include "worlddata/map/membership_ring.hpp"
 
 #include <doctest/doctest.h>
@@ -20,11 +21,11 @@ namespace {
 
 namespace map = khaoz::worlddata::map;
 
-constexpr std::array<std::string_view, 3> ring_themes{"quad", "random", "comb"};
+constexpr std::array<std::string_view, 4> ring_themes{"quad", "random", "comb", "long"};
 constexpr std::array<std::string_view, 4> fault_names{"simple", "flat", "crosses", "budget"};
 
-/// The ring of the managed driver from the same seed.
-std::vector<map::exact_xz> trace_ring(int theme, int index) {
+/// The corners of the managed driver's ring from the same seed.
+std::vector<map::lattice_address> trace_ring(int theme, int index) {
     map_ground_tests::random_source dice(0x72696e6773ULL + static_cast<std::uint64_t>(theme), index);
     std::vector<std::pair<int, int>> points;
     if (theme < 2) {
@@ -34,7 +35,7 @@ std::vector<map::exact_xz> trace_ring(int theme, int index) {
             points.emplace_back(x, dice.below(side));
         }
     } else {
-        const int teeth = 4 + dice.below(20);
+        const int teeth = theme == 2 ? 4 + dice.below(20) : 30 + dice.below(80);
         for (int i = 0; i < teeth; ++i)
             points.emplace_back(2 * i, 12 + dice.below(12));
         for (int i = teeth - 1; i >= 0; --i)
@@ -48,11 +49,9 @@ std::vector<map::exact_xz> trace_ring(int theme, int index) {
             for (auto& [x, z] : points)
                 std::swap(x, z);
     }
-    std::vector<map::exact_xz> ring(points.size());
-    for (std::size_t i = 0; i < points.size(); ++i) {
-        REQUIRE(map::exact_value::make(points[i].first, 1, ring[i].x) == map::exact_status::ok);
-        REQUIRE(map::exact_value::make(points[i].second, 1, ring[i].z) == map::exact_status::ok);
-    }
+    std::vector<map::lattice_address> ring;
+    for (const auto& [x, z] : points)
+        ring.push_back({x, z, 1});
     return ring;
 }
 
@@ -62,13 +61,17 @@ TEST_SUITE("map_spaces") {
 
     TEST_CASE("ring faults and pair charges match the managed sweep") {
         const khaoz::fp::FpScope scope;
+        const map::lattice_frame metres{{1, 1}, {1, 1}, map::row_direction::positive_z};
         std::ifstream from("fixtures/map/space-ring-charges.tsv", std::ios::binary);
         REQUIRE(from.is_open());
         std::string expected;
         REQUIRE(std::getline(from, expected));
         for (std::size_t theme = 0; theme < ring_themes.size(); ++theme)
             for (int index = 0; index < 160; ++index) {
-                const auto ring = trace_ring(static_cast<int>(theme), index);
+                const auto corners = trace_ring(static_cast<int>(theme), index);
+                std::vector<map::exact_xz> ring(corners.size());
+                for (std::size_t i = 0; i < corners.size(); ++i)
+                    REQUIRE(map::frame_world({metres}, corners[i], ring[i]) == map::exact_status::ok);
                 const auto check = [&](std::size_t limit) {
                     map::ring_pair_budget pairs{limit};
                     // A ring of four has to stay within its own storage.
@@ -85,6 +88,10 @@ TEST_SUITE("map_spaces") {
                 CHECK(std::string(ring_themes[theme]) + "\t" + std::to_string(index) + "\t" + std::string(fault) +
                           "\t" + std::to_string(charged) + "\t" + std::string(below) + "\t" + std::to_string(spent) ==
                       expected);
+                // The preflight has to find the same faults without the sweep and without a budget.
+                const std::array rings{map::water_ring{corners}};
+                const auto refused = map::check_prism_domain(scope, {metres, {}, rings});
+                CHECK(refused.has_value() == (fault != fault_names.front()));
             }
         CHECK(!std::getline(from, expected));
     }

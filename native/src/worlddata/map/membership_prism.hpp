@@ -12,11 +12,13 @@
 
 namespace khaoz::worlddata::map {
 
+inline constexpr std::size_t max_prism_pieces = 65'536;
+inline constexpr std::size_t max_prism_vertices = 262'144;
+
 [[nodiscard]] std::size_t prism_vertex_count(const water_domain& domain) noexcept;
+/// The released preflight of a prism's domain. It takes no memory, so no byte allowance can come before its answer.
 [[nodiscard]] std::optional<membership_prepare_failure>
-check_prism_domain(const fp::FpScope& scope, const water_domain& domain, const resource_pose* pose = nullptr,
-                   std::size_t scratch_bytes = std::numeric_limits<std::size_t>::max(),
-                   membership_byte_refusal* byte_refusal = nullptr);
+check_prism_domain(const fp::FpScope& scope, const water_domain& domain, const resource_pose* pose = nullptr);
 [[nodiscard]] bool prism_has_storey(const map_effective_view& view, const prism_domain& prism) noexcept;
 
 struct membership_ring_storage {

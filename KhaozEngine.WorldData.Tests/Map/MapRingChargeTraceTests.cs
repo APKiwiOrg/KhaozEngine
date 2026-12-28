@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 
 public sealed class MapRingChargeTraceTests
 {
-    private static readonly string[] Themes = ["quad", "random", "comb"];
+    private static readonly string[] Themes = ["quad", "random", "comb", "long"];
 
     [Fact]
     public void RingFaultsAndPairChargesMatchTheNativeSweep()
@@ -56,7 +56,7 @@ public sealed class MapRingChargeTraceTests
         }
         else
         {
-            int teeth = 4 + dice.Below(20);
+            int teeth = theme == 2 ? 4 + dice.Below(20) : 30 + dice.Below(80);
             for (int i = 0; i < teeth; i++) points.Add((2 * i, 12 + dice.Below(12)));
             for (int i = teeth - 1; i >= 0; i--) points.Add((2 * i, dice.Below(12)));
             if (dice.Below(4) != 0)

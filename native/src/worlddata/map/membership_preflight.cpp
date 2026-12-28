@@ -219,8 +219,7 @@ membership_inventory_result measure_membership(const map_effective_view& view,
 std::optional<membership_prepare_failure> preflight_membership(const fp::FpScope& scope, const map_effective_view& view,
                                                                std::span<const topology_record* const> records,
                                                                const membership_space_index& spaces,
-                                                               const membership_inventory& inventory,
-                                                               membership_prepare_limits limits) {
+                                                               const membership_inventory& inventory) {
     const auto& intent = view.building;
     const auto roof_ids = sorted_ids(intent.roof_ids);
     const auto group_ids = sorted_ids(intent.roof_group_ids);
@@ -236,13 +235,14 @@ std::optional<membership_prepare_failure> preflight_membership(const fp::FpScope
                                 [&](std::string_view group) { return !std::ranges::binary_search(group_ids, group); }))
             return bad;
     }
-    return preflight_membership_geometry(scope, view, records, spaces, inventory, limits);
+    return preflight_membership_geometry(scope, view, records, spaces, inventory);
 }
 
-std::optional<membership_prepare_failure>
-preflight_membership_geometry(const fp::FpScope& scope, const map_effective_view& view,
-                              std::span<const topology_record* const> records, const membership_space_index& spaces,
-                              const membership_inventory& inventory, membership_prepare_limits limits) {
+std::optional<membership_prepare_failure> preflight_membership_geometry(const fp::FpScope& scope,
+                                                                        const map_effective_view& view,
+                                                                        std::span<const topology_record* const> records,
+                                                                        const membership_space_index& spaces,
+                                                                        const membership_inventory& inventory) {
     std::set<record_ref, record_reference_less> checked_chains;
     const auto once = [&](record_ref ref) -> std::optional<membership_prepare_failure> {
         if (checked_chains.insert(ref).second)
@@ -283,8 +283,7 @@ preflight_membership_geometry(const fp::FpScope& scope, const map_effective_view
             }
             if (!std::holds_alternative<prism_height_pair>(heights))
                 return precision;
-            if (const auto failure =
-                    check_prism_domain(scope, prism->footprint, pose_ptr(pose), limits.bytes, limits.byte_refusal))
+            if (auto failure = check_prism_domain(scope, prism->footprint, pose_ptr(pose)))
                 return failure;
         }
         if (const auto* portal = std::get_if<cave_portal>(&row->value)) {

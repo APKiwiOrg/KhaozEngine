@@ -51,7 +51,9 @@ struct save_disk_fault {
         sharing_violation,
         failed_writeback,
         reuse_stage,
-        after_rename
+        after_rename,
+        unknown_unapplied,
+        unknown_applied
     };
     std::size_t at = 0;
     effect mode = effect::none;

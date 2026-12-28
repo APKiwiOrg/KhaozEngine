@@ -513,8 +513,7 @@ std::optional<save_region_name> save_region_entry(std::u16string_view name) { re
 bool save_entry_matches(std::u16string_view name, std::u16string_view expected) { return matches_name(name, expected); }
 
 bool save_scratch_entry(folder_part part, std::u16string_view name) {
-    return scratch_name(name, u".tilewrite-") ||
-           (part == folder_part::root ? scratch_name(name, u"world.json.") : region_scratch(name));
+    return part == folder_part::root ? scratch_name(name, u"world.json.") : region_scratch(name);
 }
 
 khaoz_tiles_save_reply finish_recovery(const prepared_recovery& plan, khaoz_tiles_finish_mode mode,

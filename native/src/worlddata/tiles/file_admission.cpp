@@ -4,6 +4,7 @@
 #include "../json/utf16_text.hpp"
 #include "file_limits.hpp"
 
+#include <array>
 #include <new>
 #include <stdexcept>
 #include <utility>
@@ -99,6 +100,18 @@ khaoz_status refuse_file_read(refusal_detail& refusal, const files::error& error
             refusal.actual = static_cast<std::int64_t>(*error.actual);
     }
     return KHAOZ_ERROR_INVALID_ARGUMENT;
+}
+
+khaoz_status refuse_file_read(refusal_detail& refusal, const files::read_failure& failure,
+                              khaoz_tiles_refusal_reason reason, std::string_view source, bool byte_input) {
+    using files::io_reason;
+    constexpr std::array reasons{
+        io_reason::file_missing, io_reason::directory_missing, io_reason::not_regular,       io_reason::limit_exceeded,
+        io_reason::read_changed, io_reason::access_denied,     io_reason::sharing_violation, io_reason::io,
+        io_reason::out_of_memory};
+    const files::error error{reasons[static_cast<std::size_t>(failure.reason)], files::operation::read,
+                             failure.system_error, failure.expected_bytes, failure.actual_bytes};
+    return refuse_file_read(refusal, error, reason, source, byte_input);
 }
 
 khaoz_status check_json_budget(manifest_input input, refusal_detail& refusal) {

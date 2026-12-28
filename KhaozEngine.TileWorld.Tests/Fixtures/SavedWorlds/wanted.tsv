@@ -29,6 +29,7 @@ base/format1/5033/loaded	refused NullReferenceException	refused RegionJsonMalfor
 base/format1/5034/loaded	refused NullReferenceException	refused RegionJsonMalformed
 base/format1/5035/loaded	refused NullReferenceException	refused RegionJsonMalformed
 base/format1/5070/loaded	refused NullReferenceException	refused RegionJsonMalformed
+prefabs/made by hand/null rows loaded	refused NullReferenceException	refused TileWorldException Field=$.objects[0] Reason=PrefabJsonMalformed SourceName=/prefabs/prefab.json
 # Issue 2209, place 1. Home rejoins last. The East obstacle stops the save before Home is rewritten.
 stopped/behind a region that was removed and added again/stopped/regions/r_0_0.json	written 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
 stopped/behind a region that was removed and added again/what a load says	refused TileWorldException ActualHash=11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193 ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json	refused TileWorldException Reason=RegionReadFailed Region=(1, 0) SourceName=/world/regions/r_1_0.json caused by the system

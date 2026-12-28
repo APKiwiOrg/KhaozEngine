@@ -77,18 +77,30 @@ constexpr std::array object_members{member_shape{"id", shape::i64},    member_sh
 constexpr std::array marker_members{member_shape{"name", shape::text}, member_shape{"x", shape::i32},
                                     member_shape{"z", shape::i32}, member_shape{"plane", shape::i32},
                                     member_shape{"tags", shape::tags}};
+constexpr std::array prefab_members{member_shape{"name", shape::text},      member_shape{"width", shape::i32},
+                                    member_shape{"height", shape::i32},     member_shape{"planecount", shape::i32},
+                                    member_shape{"planes", shape::planes},  member_shape{"objects", shape::objects},
+                                    member_shape{"markers", shape::markers}};
+constexpr std::array prefab_plane_members{
+    member_shape{"heightsrelative", shape::text}, member_shape{"underlay", shape::text},
+    member_shape{"overlay", shape::text},         member_shape{"overlayshape", shape::text},
+    member_shape{"overlayrotation", shape::text}, member_shape{"settings", shape::text}};
+constexpr std::array prefab_object_members{
+    member_shape{"archetypeid", shape::text}, member_shape{"x", shape::i32},        member_shape{"z", shape::i32},
+    member_shape{"plane", shape::i32},        member_shape{"rotation", shape::i32}, member_shape{"sizex", shape::i32},
+    member_shape{"sizez", shape::i32},        member_shape{"tags", shape::tags}};
 
 // Follows the serializer through the region DTO in token order. Mapped members convert as they are reached
 // and other members are skipped unread, so the path is the one its read stack holds at the first failure.
-class region_walk {
+class dto_walk {
   public:
-    explicit region_walk(std::string_view text) : reader_(text) {}
+    explicit dto_walk(std::string_view text, bool prefab) : reader_(text), prefab_(prefab) {}
 
     std::optional<std::string> follow() {
         try {
             const auto root = reader_.read();
             if (root != token::null)
-                object(root, region_members);
+                object(root, prefab_ ? std::span<const member_shape>(prefab_members) : region_members);
             reader_.read();
             return std::nullopt;
         } catch (const read_error&) {
@@ -140,9 +152,9 @@ class region_walk {
         case shape::tags:
             return list(first, [&](token item) { text(item); });
         case shape::planes:
-            return rows(first, plane_members);
+            return rows(first, prefab_ ? prefab_plane_members : plane_members);
         case shape::objects:
-            return rows(first, object_members);
+            return rows(first, prefab_ ? std::span<const member_shape>(prefab_object_members) : object_members);
         case shape::markers:
             return rows(first, marker_members);
         }
@@ -190,11 +202,14 @@ class region_walk {
     }
 
     token_reader reader_;
+    bool prefab_;
     std::string path_ = "$";
 };
 
 } // namespace
 
-std::optional<std::string> region_failure_path(std::string_view bytes) { return region_walk(bytes).follow(); }
+std::optional<std::string> region_failure_path(std::string_view bytes) { return dto_walk(bytes, false).follow(); }
+
+std::optional<std::string> prefab_failure_path(std::string_view bytes) { return dto_walk(bytes, true).follow(); }
 
 } // namespace khaoz::worlddata::tiles

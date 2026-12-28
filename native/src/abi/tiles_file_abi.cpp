@@ -3,7 +3,10 @@
 #include "tiles_file_io.hpp"
 #include "tiles_product_io.hpp"
 #include "tiles_region_shares.hpp"
+#include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/file_limits.hpp"
+#include "worlddata/tiles/file_text.hpp"
+#include "worlddata/tiles/prefab_read.hpp"
 #include "worlddata/tiles/region_file.hpp"
 #include "worlddata/tiles/region_read.hpp"
 #include "worlddata/tiles/world_file.hpp"
@@ -19,7 +22,11 @@ using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
 
 using capture_owner = std::shared_ptr<const world_capture>;
-using file_token = std::variant<capture_owner, opened_world, verified_region_file, region_block>;
+struct catalog_file_rows {
+    std::string rows;
+};
+using file_token =
+    std::variant<capture_owner, opened_world, verified_region_file, region_block, prefab_file_rows, catalog_file_rows>;
 token_table<const file_token, token_kind::tile_file> owners;
 
 khaoz_status file_blob(const file_token& owner, uint32_t kind, std::string_view& bytes) noexcept {
@@ -43,8 +50,20 @@ khaoz_status file_blob(const file_token& owner, uint32_t kind, std::string_view&
         bytes = file_byte_text(region_file->bytes);
         return KHAOZ_OK;
     }
-    case KHAOZ_TILES_FILE_PREFAB_ROWS:
-    case KHAOZ_TILES_FILE_CATALOG_ROWS:
+    case KHAOZ_TILES_FILE_PREFAB_ROWS: {
+        const auto* prefab = std::get_if<prefab_file_rows>(&owner);
+        if (!prefab)
+            return KHAOZ_ERROR_WRONG_KIND;
+        bytes = prefab->rows;
+        return KHAOZ_OK;
+    }
+    case KHAOZ_TILES_FILE_CATALOG_ROWS: {
+        const auto* catalog = std::get_if<catalog_file_rows>(&owner);
+        if (!catalog)
+            return KHAOZ_ERROR_WRONG_KIND;
+        bytes = catalog->rows;
+        return KHAOZ_OK;
+    }
     case KHAOZ_TILES_FILE_SAVE_RECEIPT:
         return KHAOZ_ERROR_WRONG_KIND;
     default:
@@ -93,6 +112,55 @@ khaoz_status open_region_file(const region_file_request& request, khaoz_worldsto
             *used_staged = staged ? 1U : 0U;
         return status;
     });
+}
+
+struct file_open_policy {
+    std::uint64_t byte_limit;
+    khaoz_tiles_refusal_reason read_reason;
+    bool raw_bytes;
+};
+
+template <class Rows>
+khaoz_status open_detached_file(const khaoz_tiles_file_path* path, khaoz_worldstore_token* token,
+                                khaoz_tiles_refusal* refusal, file_open_policy policy,
+                                khaoz_status (*parse)(manifest_input, Rows&, refusal_detail&)) {
+    const auto inputs = path_ranges(path);
+    if (!clear_product_records(inputs, {}, token, refusal))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (const auto status = check_descriptor(path); status != KHAOZ_OK)
+        return status;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        const auto caller_path = read_file_path(*path);
+        if (!caller_path)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        const auto source = file_source(*caller_path, {});
+        auto read = files::read_file(native_file_path(*caller_path), policy.byte_limit);
+        refusal_detail failure;
+        if (const auto* error = std::get_if<files::read_failure>(&read))
+            return input_result(refuse_file_read(failure, *error, policy.read_reason, source, policy.raw_bytes),
+                                failure, *refusal);
+        const auto bytes = file_byte_text(std::get<std::vector<std::byte>>(read));
+        const auto decoded = policy.raw_bytes ? file_text_snapshot(bytes) : decode_file_text(bytes);
+        const manifest_input input{manifest_input_tag::original, text_view(decoded), source};
+        if (input.utf8.size() > file_limits::mib) {
+            if (const auto status = check_json_budget(input, failure); status != KHAOZ_OK)
+                return input_result(status, failure, *refusal);
+        }
+        Rows rows;
+        if (const auto status = parse(input, rows, failure); status != KHAOZ_OK)
+            return input_result(status, failure, *refusal);
+        return owners.insert(std::make_shared<const file_token>(std::move(rows)), *token);
+    });
+}
+
+khaoz_status read_catalog_file(manifest_input input, catalog_file_rows& result, refusal_detail& refusal) {
+    const khaoz::fp::FpScope scope;
+    catalog_block catalog;
+    const catalog_source source{input.utf8, input.source_name, true, false};
+    if (const auto status = parse_catalog(scope, source, catalog, refusal); status != KHAOZ_OK)
+        return status;
+    result.rows = encode_catalog_rows(catalog);
+    return KHAOZ_OK;
 }
 
 } // namespace
@@ -242,4 +310,17 @@ khaoz_status KHAOZ_CALL khaoz_tiles_share_region(khaoz_worldstore_token region, 
             return KHAOZ_ERROR_WRONG_KIND;
         return share_file_region(*body, {planes, plane_capacity}, *shared);
     });
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_open_prefab(const khaoz_tiles_file_path* path, khaoz_worldstore_token* prefab,
+                                                khaoz_tiles_refusal* refusal) {
+    return open_detached_file(path, prefab, refusal,
+                              {file_limits::prefab_bytes, KHAOZ_TILES_REASON_PREFAB_READ_FAILED, true}, parse_prefab);
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_open_catalog(const khaoz_tiles_file_path* path, khaoz_worldstore_token* catalog,
+                                                 khaoz_tiles_refusal* refusal) {
+    return open_detached_file(path, catalog, refusal,
+                              {file_limits::catalog_bytes, KHAOZ_TILES_REASON_CATALOG_READ_FAILED, false},
+                              read_catalog_file);
 }

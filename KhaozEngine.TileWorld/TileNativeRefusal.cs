@@ -1,9 +1,11 @@
 using System;
 using System.IO;
+using System.Text.Json;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
 using static KhaozEngine.Native.Interop.khaoz_tiles_refusal_family;
 using static KhaozEngine.Native.Interop.khaoz_tiles_refusal_field;
+using static KhaozEngine.Native.Interop.khaoz_tiles_file_data_kind;
 using static KhaozEngine.Native.Interop.khaoz_tiles_scalar_presence;
 
 namespace KhaozEngine.TileWorld;
@@ -36,8 +38,17 @@ internal static class TileNativeRefusal
     internal static void ThrowIfFileFailed(int status, in khaoz_tiles_refusal value, string sourceName,
         RegionCoord? requestedRegion = null) => Check(status, value, fileOperation: true, sourceName, requestedRegion);
 
+    internal static void ThrowIfDetachedFileFailed(int status, in khaoz_tiles_refusal value, string sourceName,
+        string absolutePath, khaoz_tiles_file_data_kind kind) =>
+        Check(status, value, fileOperation: true, sourceName, diagnosticPath: absolutePath, detachedKind: kind);
+
+    internal static void ThrowIfManifestOpenFailed(int status, in khaoz_tiles_refusal value, string sourceName,
+        TileFileHandle? originalCapture) =>
+        Check(status, value, fileOperation: true, sourceName, diagnosticCapture: originalCapture);
+
     private static void Check(int status, in khaoz_tiles_refusal value, bool fileOperation,
-        string? sourceName = null, RegionCoord? requestedRegion = null)
+        string? sourceName = null, RegionCoord? requestedRegion = null, string? diagnosticPath = null,
+        khaoz_tiles_file_data_kind detachedKind = default, TileFileHandle? diagnosticCapture = null)
     {
         using TileStoreHandle? detail = value.detail == 0
             ? null
@@ -84,7 +95,13 @@ internal static class TileNativeRefusal
             };
             if (sourceName is null || code == khaoz_tiles_input_failure.KHAOZ_TILES_ARGUMENT_OUT_OF_RANGE ||
                 (requestedRegion is not null && code == khaoz_tiles_input_failure.KHAOZ_TILES_INVALID_OPERATION)) throw cause;
-            var reason = requestedRegion is null ? TileWorldRefusal.ManifestJsonMalformed : TileWorldRefusal.RegionJsonMalformed;
+            var reason = detachedKind switch
+            {
+                KHAOZ_TILES_FILE_PREFAB_ROWS => TileWorldRefusal.PrefabJsonMalformed,
+                KHAOZ_TILES_FILE_CATALOG_ROWS => TileWorldRefusal.CatalogJsonMalformed,
+                _ when requestedRegion is not null => TileWorldRefusal.RegionJsonMalformed,
+                _ => TileWorldRefusal.ManifestJsonMalformed,
+            };
             string location = requestedRegion is { } coord ? $"{sourceName}: region {coord}" : sourceName;
             throw new TileWorldException(reason, $"{location}: malformed tile file. {cause.Message}", cause)
             { SourceName = sourceName, Region = requestedRegion, Field = fields.Text(KHAOZ_TILES_FIELD_FIELD) };
@@ -95,10 +112,23 @@ internal static class TileNativeRefusal
         // A version refuses with details for the plane counts only, a file with many more.
         if (!fileOperation && counts != (detail is not null))
             throw new InvalidOperationException("Native tiles returned an unsupported world refusal detail.");
-        var refusal = (detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty).World(value, sourceName);
+        var diagnostic = (TileWorldRefusal)value.reason switch
+        {
+            TileWorldRefusal.ManifestJsonMalformed when diagnosticCapture is not null => DiagnoseManifest(diagnosticCapture),
+            TileWorldRefusal.PrefabJsonMalformed or TileWorldRefusal.CatalogJsonMalformed when diagnosticPath is not null =>
+                TileDetachedFile.Diagnose(diagnosticPath, detachedKind),
+            _ => null,
+        };
+        var refusal = (detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty).World(value, sourceName, diagnostic);
         if (counts && (refusal.ActualPlaneCount is null || refusal.ExpectedPlaneCount is null))
             throw new InvalidOperationException("Native tiles returned a plane count refusal without its counts.");
         throw refusal;
+    }
+
+    private static JsonException? DiagnoseManifest(TileFileHandle capture)
+    {
+        try { return TileFileJsonDiagnostic.SyntaxError(capture.Read(KHAOZ_TILES_FILE_MANIFEST_BYTES), decodeText: true); }
+        catch (Exception error) when (error is IOException or OutOfMemoryException) { return null; }
     }
 
     internal static string ReadField(ulong token)

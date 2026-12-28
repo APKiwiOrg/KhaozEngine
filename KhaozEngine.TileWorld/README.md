@@ -566,7 +566,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `ManifestTileSizeInvalid` | A manifest whose tile size is not positive | `SourceName`, `Field` = `tileSize`, `TileSize` |
 | `ManifestIdMissing` | A manifest with a missing or blank world id | `SourceName`, `Field` = `id` |
 | `WorldFileLimitExceeded` | A tile file exceeds an admission limit | `SourceName`, `Field`, `Actual`, `Limit`, plus `Region` for a region file |
-| `WorldFilePathUnsafe` | A tile file path cannot be traversed safely under the world directory | `SourceName`, plus `Region` for a region file |
+| `WorldFilePathUnsafe` | A file path cannot be traversed safely inside its allowed directory | `SourceName`, plus `Region` for a region file or `Field` = `contentRoot` for a content reference |
 | `RegionReadFailed` | A region file that cannot be read | `SourceName`, `Region`, original `InnerException` |
 | `RegionPlaneCountMismatch` | A region whose plane count differs from the document | `Region`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on parse |
 | `RegionObjectOutsideBounds` | An object anchored outside its containing region | `Region`, `ObjectId`, `ArchetypeId`, `Tile`, plus `SourceName` on parse |
@@ -617,12 +617,13 @@ region file and is null for these in-memory attachment, restoration and save che
 | `PrefabPlaneCountNonPositive` | A prefab file whose plane count is not positive | `SourceName`, `PrefabName`, `PlaneCount` |
 | `PrefabPlaneCountMismatch` | A prefab whose plane list differs from its declaration | `PrefabName`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on load |
 | `PrefabLayerCountMismatch` | A hand-built prefab layer whose entry count differs from its size | `PrefabName`, `Plane`, `LayerName`, `ActualCount`, `ExpectedCount`, `Width`, `Height` |
+| `PrefabFootprintTooLarge` | A prefab corner grid exceeds the per-plane sample limit | `SourceName`, `PrefabName`, `Width`, `Height`, `Actual`, `Limit` |
 | `PrefabObjectOutsideBounds` | A prefab file with an object anchored outside its footprint | `SourceName`, `PrefabName`, `ArchetypeId`, full relative `Tile`, `Width`, `Height` |
 | `PrefabObjectPlaneOutsideRange` | A prefab object on a plane the prefab does not have | `PrefabName`, `ArchetypeId`, `Plane`, `PlaneCount`, full relative `Tile`, plus `SourceName` on load |
 | `PrefabMarkerOutsideBounds` | A prefab file with a marker outside its footprint | `SourceName`, `PrefabName`, `MarkerName`, full relative `Tile`, `Width`, `Height` |
 | `PrefabMarkerPlaneOutsideRange` | A prefab marker on a plane the prefab does not have | `PrefabName`, `MarkerName`, `Plane`, `PlaneCount`, full relative `Tile`, plus `SourceName` on load |
 | `PrefabEmpty` | A prefab file that deserializes to no value | `SourceName` |
-| `PrefabJsonMalformed` | Prefab JSON that cannot be parsed or deserialized | `SourceName`, nullable parser path in `Field`, original `JsonException` in `InnerException` |
+| `PrefabJsonMalformed` | Prefab JSON that cannot be parsed or deserialized, including null objects or markers | `SourceName`, nullable parser path in `Field`, parser or placement cause in `InnerException` |
 | `PrefabReadFailed` | A prefab file that cannot be read | `SourceName`, original `InnerException` |
 | `ClearanceMeshRootRooted` | A rooted clearance mesh root | `MeshRoot` |
 | `ClearanceMeshRootBackslash` | A clearance mesh root containing a backslash | `MeshRoot` |
@@ -684,9 +685,11 @@ index. Neither identifier is reconstructed from message text.
 
 ## Catalogs and validation
 
-Catalogs are game content, referenced by id and never stored in the world. `TileWorldCatalogs.Load(paths)` reads
-catalog JSON files (schema-checked, JSONC tolerated), `LoadJson` parses one in memory, `Merge` combines already
-loaded ones, and `Greybox()` is the engine's six-material, twelve-archetype test catalog covering every
+Catalogs are game content, referenced by id and never stored in the world. `TileWorldCatalogs.Load(paths)` uses
+native worlddata to read files of up to 64 MiB and merges each editable catalog before opening the next file.
+`LoadJson` parses catalog JSON in memory without the native file reader. Its steep companion check uses
+native `PortableMath`. `Merge` combines already loaded catalogs and revalidates edited entries.
+`Greybox()` is the engine's six-material, twelve-archetype test catalog covering every
 collision kind with square and non-square footprints. `Material(id)` and `Archetype(id)` are the lookups, and
 `Archetype` is null-tolerant, so a null archetype id in content is a validator finding rather than a throw.
 Required-archetype adapters in placement commands and scatter use `CatalogArchetypeMissing` and `ArchetypeId`.
@@ -707,6 +710,11 @@ AntiTiling, Kind, TilesPerMetre, Steep }` (`Ground` or `Water`, id 0 reserved fo
 
 `Materials` and `Archetypes` are read-only views of catalog membership. Use catalog loaders or `Merge` to
 populate membership, and edit an entry through its properties.
+
+For catalog paths from a saved world, call `TileWorldFiles.ResolveCatalogs(worldDirectory, contentRoot)`.
+It returns up to 4,096 absolute paths in manifest order. Relative paths can use `..` and links that resolve
+within `contentRoot`. Rooted references, devices and paths that escape the root are refused.
+`Load(paths)` continues to take paths chosen directly by the caller.
 Each catalog entry setter and each change to an archetype list advances the process-wide catalog write count
 after storing the new value. Readers can check the count before comparing a catalog with a captured image.
 `Tags`, `WalkSurfaces` and `CollisionBoxes` are nullable `TileList<T>` values. Assigning a `List<T>`, an array
@@ -1142,6 +1150,7 @@ the tile actually draws with, so a shape whose overlay material is missing is pa
 `TilePrefab` is a rect of tiles lifted out of a world (every layer, corner heights relative to the rect's SW
 corner, objects and markers in prefab-relative coordinates) that can be stamped elsewhere with a rotation.
 `TilePrefabFile.Save`/`Load` are its JSON form (base64 layers, indented for git, atomic replace).
+`Load` requires native worlddata and returns independent, editable arrays and rows.
 `Load` and hand-built `Place` share the size, plane-list and object/marker plane reasons in the
 [refusal table](#refusals). `PrefabName` is the authored name, including an empty unnamed label.
 `Load` also carries the file path in `SourceName`, while hand-built admission leaves it null. Empty,
@@ -1149,6 +1158,9 @@ malformed and unreadable files have no admitted prefab value, so `PrefabName` re
 File admission additionally checks positive plane counts and object/marker footprints. Serialized dense-layer
 errors retain `LayerBase64Malformed` or `LayerByteCountMismatch`, while hand-built layer lengths use
 `PrefabLayerCountMismatch`.
+
+Prefab files are limited to 128 MiB, 256 planes and 16,777,216 corner samples per plane.
+`PrefabFootprintTooLarge` carries `Width`, `Height`, `PrefabName`, `Actual` and `Limit`.
 
 - `Extract(doc, catalogs, rect, planeFrom, planeCount, includeObjects, includeMarkers, name,
   includeDerivedHeights)` lifts it, stamping each object's UNROTATED `SizeX`/`SizeZ` so a rotation later needs no

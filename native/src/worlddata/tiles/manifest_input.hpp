@@ -84,6 +84,7 @@ struct refusal_detail {
     std::optional<std::int32_t> rule_count, rule_index, tag_count, tag_index;
 
     std::optional<std::string> actual_hash, expected_hash, marker_name, layer_name;
+    std::optional<std::string> prefab_name;
     std::optional<std::u16string> expected_hash_units;
     std::optional<std::int32_t> actual_rx, actual_rz, actual_plane_count, expected_plane_count;
     std::optional<std::int64_t> object_id;

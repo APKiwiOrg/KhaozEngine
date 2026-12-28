@@ -208,7 +208,7 @@ internal sealed class TileRefusalDetails
         };
     }
 
-    internal TileWorldException World(in khaoz_tiles_refusal error, string? logicalSource = null)
+    internal TileWorldException World(in khaoz_tiles_refusal error, string? logicalSource = null, JsonException? diagnostic = null)
     {
         var reason = (TileWorldRefusal)error.reason;
         int? plane = TileNativeRefusal.Has(error, KHAOZ_TILES_HAS_PLANE) ? error.plane : null;
@@ -216,7 +216,11 @@ internal sealed class TileRefusalDetails
         string? source = logicalSource ?? Text(KHAOZ_TILES_FIELD_SOURCE);
         RegionCoord? region = TileNativeRefusal.Has(error, KHAOZ_TILES_HAS_REGION) ? new(error.rx, error.rz) : null;
         var cause = Cause(plane, source);
+        if (diagnostic is not null)
+            cause = new JsonException(diagnostic.Message, Text(KHAOZ_TILES_FIELD_FIELD), diagnostic.LineNumber, diagnostic.BytePositionInLine);
         string message = Describe(reason, source, region, cause);
+        string? firstSource = Text(KHAOZ_TILES_FIELD_FIRST_SOURCE);
+        if (logicalSource is not null && firstSource == string.Empty) firstSource = logicalSource;
         return new TileWorldException(reason, message, cause!)
         {
             Region = region,
@@ -227,7 +231,7 @@ internal sealed class TileRefusalDetails
             Tile = TryField(KHAOZ_TILES_FIELD_TILE, KHAOZ_TILES_WIRE_TILE_COORD, out var tile)
                 ? new(Word(tile, 0), Word(tile, 4), Word(tile, 8)) : null,
             SourceName = source,
-            FirstSourceName = Text(KHAOZ_TILES_FIELD_FIRST_SOURCE),
+            FirstSourceName = firstSource,
             MaterialName = Text(KHAOZ_TILES_FIELD_MATERIAL_NAME),
             CollisionKind = (TileCollisionKind?)Int(KHAOZ_TILES_FIELD_COLLISION_KIND),
             SurfaceIndex = Int(KHAOZ_TILES_FIELD_SURFACE_INDEX),
@@ -290,6 +294,7 @@ internal sealed class TileRefusalDetails
             TagCount = Int(KHAOZ_TILES_FIELD_TAG_COUNT),
             TagIndex = Int(KHAOZ_TILES_FIELD_TAG_INDEX),
             MarkerName = Text(KHAOZ_TILES_FIELD_MARKER_NAME),
+            PrefabName = Text(KHAOZ_TILES_FIELD_PREFAB_NAME),
             LayerName = Text(KHAOZ_TILES_FIELD_LAYER_NAME),
             ActualPlaneCount = Int(KHAOZ_TILES_FIELD_ACTUAL_PLANE_COUNT),
             ExpectedPlaneCount = Int(KHAOZ_TILES_FIELD_EXPECTED_PLANE_COUNT),
@@ -319,6 +324,8 @@ internal sealed class TileRefusalDetails
                 $"tileSize {Float(KHAOZ_TILES_FIELD_TILE_SIZE)} must be positive.",
             TileWorldRefusal.WorldFileLimitExceeded =>
                 $"{field} {Long(KHAOZ_TILES_FIELD_ACTUAL)} exceeds the limit of {Long(KHAOZ_TILES_FIELD_LIMIT)}.",
+            TileWorldRefusal.WorldFilePathUnsafe when field == "contentRoot" =>
+                "the path cannot be resolved safely within the contentRoot argument.",
             TileWorldRefusal.WorldFilePathUnsafe => "the file path cannot be traversed safely within the world directory.",
             TileWorldRefusal.ManifestReadFailed => "cannot read world manifest.",
             TileWorldRefusal.RegionReadFailed => "cannot read region file.",

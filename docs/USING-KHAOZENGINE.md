@@ -15254,6 +15254,9 @@ form. Pass `includeDerivedHeights: false` to `TilePrefabs.Extract` when an unaut
 deriving its height from the destination ground. Explicit height layers remain authored, even when their
 values happen to match the derived surface. The default includes derived heights for compatibility.
 
+`TilePrefabFile.Load` requires native worlddata and returns an editable prefab. A prefab corner grid
+over 16,777,216 samples per plane returns `PrefabFootprintTooLarge` with its dimensions, count and limit.
+
 Prefab admission retains `TileWorldException` and uses `PrefabSizeNonPositive`, `PrefabPlaneCountMismatch`,
 `PrefabObjectPlaneOutsideRange` and `PrefabMarkerPlaneOutsideRange` for the same shape rules in a file or a
 hand-built stamp. `PrefabName` is the authored name, which can be empty. File admission also supplies
@@ -15266,8 +15269,9 @@ or `PrefabMarkerOutsideBounds` with the object or marker identity, full relative
 Hand-built layer lengths use `PrefabLayerCountMismatch`, with `Plane`, `LayerName`, `ActualCount`,
 `ExpectedCount`, `Width` and `Height`. Serialized layer errors keep the codec reasons described above.
 `PrefabEmpty`, `PrefabJsonMalformed` and `PrefabReadFailed` identify file admission failures with `SourceName`
-and no known `PrefabName`. Malformed JSON also carries the parser's nullable path in `Field` and the original
-`JsonException` in `InnerException`. A read failure retains its original cause in `InnerException`.
+and no known `PrefabName`. Malformed JSON carries the parser path in `Field` and a
+`JsonException` in `InnerException`. Syntax errors include the line and byte position when the file still
+exhibits the error. A read failure carries the corresponding I/O exception in `InnerException`.
 Use these members and the [refusal table](../KhaozEngine.TileWorld/README.md#refusals) instead of message text.
 
 A stamp is additive per layer, so clear the rect first if you want a replace. Full API summary: the
@@ -15987,6 +15991,10 @@ TileWorldCatalogs catalogs = TileWorldCatalogs.Load(new[] { "catalogs/ground.jso
 var options = new TileWorldViewOptions { GroundMaterials = TileGroundMaterials.Build(catalogs) };
 using var view = new TileWorldView(scene, doc, catalogs, resolver, options);
 ```
+
+Catalog file loading requires native worlddata. Use `TileWorldFiles.ResolveCatalogs(worldDirectory, contentRoot)`
+to resolve manifest references before loading them, including sibling catalogs that are inside the chosen root.
+The resolved paths follow links within the root and preserve manifest order.
 
 Three rules the loader enforces. A RELATIVE `texture` resolves against the directory of the catalog FILE that
 declared it, through `TileWorldCatalogs.MaterialSource(id)`, so the catalogs have to have come from

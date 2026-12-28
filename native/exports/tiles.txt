@@ -62,3 +62,6 @@ khaoz_tiles_release_file
 khaoz_tiles_load_file_region
 khaoz_tiles_read_region_file
 khaoz_tiles_share_region
+khaoz_tiles_open_prefab
+khaoz_tiles_open_catalog
+khaoz_tiles_resolve_content_path

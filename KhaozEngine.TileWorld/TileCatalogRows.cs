@@ -111,12 +111,20 @@ internal sealed record TileCatalogRows(TileCatalogRows.Material[] Materials, Til
         return data.ToArray();
     }
 
-    internal static TileCatalogRows Decode(ReadOnlySpan<byte> data)
+    internal static TileCatalogRows Decode(ReadOnlySpan<byte> data) => Decode(data, null);
+
+    internal static TileCatalogRows DecodeFile(ReadOnlySpan<byte> data, string path) => Decode(data, path);
+
+    private static TileCatalogRows Decode(ReadOnlySpan<byte> data, string? fileSource)
     {
         var r = new Reader(data);
         var materials = new Material[r.Count(1)];
         for (int i = 0; i < materials.Length; i++)
-            materials[i] = new(r.U16(2), r.RequiredText(3), r.Bool(4), new GroundMaterial
+        {
+            ushort key = r.U16(2);
+            string source = r.RequiredText(3);
+            bool isFile = r.Bool(4);
+            materials[i] = new(key, fileSource ?? source, isFile, new GroundMaterial
             {
                 Id = r.U16(5), Name = r.Text(6)!, Color = r.Text(7)!, Texture = r.Text(8),
                 NormalTexture = r.Text(9), RoughnessTexture = r.Text(10), HeightTexture = r.Text(11),
@@ -126,10 +134,14 @@ internal sealed record TileCatalogRows(TileCatalogRows.Material[] Materials, Til
                 TilesPerMetre = Optional(ref r, 21),
                 Steep = r.Bool(23) ? new() { Material = r.U16(24), FromDegrees = Optional(ref r, 25), ToDegrees = Optional(ref r, 27) } : null,
             });
+        }
         var archetypes = new Archetype[r.Count(29)];
         for (int i = 0; i < archetypes.Length; i++)
         {
-            archetypes[i] = new(r.RequiredText(30), r.RequiredText(31), r.Bool(32), new TileObjectArchetype
+            string key = r.RequiredText(30);
+            string source = r.RequiredText(31);
+            bool isFile = r.Bool(32);
+            archetypes[i] = new(key, fileSource ?? source, isFile, new TileObjectArchetype
             {
                 Id = r.Text(33)!, Name = r.Text(34)!, MeshRef = r.Text(35)!, LodMeshRef = r.Text(36),
                 SizeX = r.Int(37), SizeZ = r.Int(38), CollisionKind = (TileCollisionKind)r.Int(39),
@@ -158,7 +170,7 @@ internal sealed record TileCatalogRows(TileCatalogRows.Material[] Materials, Til
         }
         r.End();
         var rows = new TileCatalogRows(materials, archetypes);
-        rows.ValidateKeys();
+        if (fileSource is null) rows.ValidateKeys();
         return rows;
     }
 }

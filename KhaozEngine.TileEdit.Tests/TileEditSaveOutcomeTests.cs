@@ -21,7 +21,7 @@ public sealed class TileEditSaveOutcomeTests
     {
         using var tmp = new TempDir();
         string path = tmp.Sub("world");
-        var backend = new SaveBackend(tmp) { Outcome = outcome };
+        var backend = outcome == TileWorldSaveOutcome.Saved ? null : new SaveBackend(tmp) { Outcome = outcome };
         var session = Open(tmp, backend);
         var doc = session.Editing!.Document;
         var names = doc.Source!.Markers;
@@ -36,7 +36,7 @@ public sealed class TileEditSaveOutcomeTests
             Assert.Equal(outcome, Assert.IsType<TileWorldException>(error.InnerException).SaveOutcome);
         }
 
-        Assert.Equal(1, backend.LastPlan!.ReleaseCount);
+        if (backend is not null) Assert.Equal(1, backend.LastPlan!.ReleaseCount);
         Assert.Equal(!committed, session.Summary().Dirty);
         Assert.Equal(committed, doc.Source.FindMarker("m") is not null);
         Assert.Equal(committed, TileWorldFile.Load(path).FindMarker("m") is not null);
@@ -89,8 +89,7 @@ public sealed class TileEditSaveOutcomeTests
     public void Copy_of_a_direct_edit_keeps_home_dirty_and_reports_the_missing_catalog()
     {
         using var tmp = new TempDir();
-        var backend = new SaveBackend(tmp);
-        var session = Open(tmp, backend);
+        var session = Open(tmp);
         session.Execute(_ => new SetMarkerCommand("m", 5, 5, 0));
         session.Save();
         var doc = session.Editing!.Document;
@@ -112,10 +111,9 @@ public sealed class TileEditSaveOutcomeTests
     public void Competing_editor_gets_a_region_diff_and_can_explicitly_replace_with_its_work()
     {
         using var tmp = new TempDir();
-        var backend = new SaveBackend(tmp);
-        var earlier = Open(tmp, backend);
+        var earlier = Open(tmp);
         string path = tmp.Sub("world");
-        var later = new TileEditSession(null, backend);
+        var later = new TileEditSession(null, TileNativeVersionSave.Instance);
         later.Open(path);
         earlier.Execute(_ => new SetMarkerCommand("first", 5, 5, 0));
         earlier.Save();
@@ -164,7 +162,7 @@ public sealed class TileEditSaveOutcomeTests
     public void Tracked_unload_refuses_an_edit_that_did_not_set_the_region_dirty_flag()
     {
         using var tmp = new TempDir();
-        var session = Open(tmp, new SaveBackend(tmp));
+        var session = Open(tmp);
         session.Execute(_ => new SetMarkerCommand("m", 5, 5, 0));
         session.Save();
         var doc = session.Editing!.Document;
@@ -225,7 +223,7 @@ public sealed class TileEditSaveOutcomeTests
         bool installed, bool onDisk)
     {
         using var tmp = new TempDir();
-        var backend = new SaveBackend(tmp) { Outcome = outcome, PublishUncertain = true };
+        var backend = outcome == TileWorldSaveOutcome.Saved ? null : new SaveBackend(tmp) { Outcome = outcome, PublishUncertain = true };
         var session = Open(tmp, backend);
         string next = tmp.Sub("created");
         var tool = new WorldTools(session, new QueryService(session), new MutationService(session));
@@ -245,7 +243,7 @@ public sealed class TileEditSaveOutcomeTests
     public void Formatting_only_change_refuses_save_with_a_complete_empty_region_diff()
     {
         using var tmp = new TempDir();
-        var session = Open(tmp, new SaveBackend(tmp));
+        var session = Open(tmp);
         string path = tmp.Sub("world");
         File.AppendAllText(TileWorldFile.ManifestPath(path), "\n");
         session.Execute(_ => new SetMarkerCommand("m", 5, 5, 0));
@@ -273,7 +271,7 @@ public sealed class TileEditSaveOutcomeTests
         var removed = new RegionCoord(1, 0);
         disk.GetOrCreateRegion(removed);
         TileWorldFile.Save(disk, path);
-        var session = new TileEditSession(null, new SaveBackend(tmp));
+        var session = new TileEditSession(null, TileNativeVersionSave.Instance);
         session.Open(path);
         var first = new RegionCoord(2, -1);
         var second = new RegionCoord(-1, 1);
@@ -290,11 +288,11 @@ public sealed class TileEditSaveOutcomeTests
         Assert.Empty(refusal.DiskChange.ChangedRegions);
     }
 
-    internal static TileEditSession Open(TempDir tmp, SaveBackend backend)
+    internal static TileEditSession Open(TempDir tmp, ITileSaveBackend? backend = null)
     {
         string path = tmp.Sub("world");
         TileEditTestWorld.NewSession(path, new TileEditSession(null, backend: null));
-        var session = new TileEditSession(null, backend);
+        var session = new TileEditSession(null, backend ?? TileNativeVersionSave.Instance);
         session.Open(path);
         return session;
     }

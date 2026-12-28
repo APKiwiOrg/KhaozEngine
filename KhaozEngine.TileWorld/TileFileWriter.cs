@@ -88,7 +88,7 @@ internal static unsafe class TileFileWriter
         });
     }
 
-    private static byte[] EncodePrefab(TilePrefab prefab) => Encode(w =>
+    internal static byte[] EncodePrefab(TilePrefab prefab) => Encode(w =>
     {
         w.Text(180, prefab.Name); w.Int(181, prefab.Width); w.Int(182, prefab.Height); w.Int(183, prefab.PlaneCount);
         List(184, prefab.Planes, plane =>
@@ -167,7 +167,7 @@ internal static unsafe class TileFileWriter
         }
     }
 
-    private static void ThrowIfRefused(int status, in khaoz_tiles_refusal value)
+    internal static void ThrowIfRefused(int status, in khaoz_tiles_refusal value)
     {
         bool own = value.family == (byte)KHAOZ_TILES_FAMILY_WRITE;
         if (status != 0 || value.present == 0 || (!own && value.family != (byte)KHAOZ_TILES_FAMILY_WORLD))

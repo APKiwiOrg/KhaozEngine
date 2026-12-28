@@ -44,6 +44,7 @@ internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
 
     /// <summary>Sees every save before it starts. What it gives back runs after the save, with why it was refused or null.</summary>
     public Func<StartedSave, Action<Exception?>>? Observer { get; init; }
+    public bool RecordUnreadableManifest { get; init; }
 
     /// <summary>Cases that this system cannot build, so that the rows below them stay open.</summary>
     public IReadOnlyList<string> Unavailable => _unavailable;

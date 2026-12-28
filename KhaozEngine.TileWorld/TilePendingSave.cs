@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace KhaozEngine.TileWorld;
 
@@ -33,7 +34,17 @@ internal abstract class TilePreparedSave : IDisposable
 internal sealed class TilePendingSave : IDisposable
 {
     private const bool UseVersionWriter = false;
-    internal static ITileSaveBackend? Backend => UseVersionWriter ? TileNativeVersionSave.Instance : null;
+    private static readonly AsyncLocal<bool> TestVersionWriter = new();
+    internal static ITileSaveBackend? Backend =>
+        UseVersionWriter || TestVersionWriter.Value ? TileNativeVersionSave.Instance : null;
+
+    internal static void WithVersionWriterForTests(Action run)
+    {
+        bool previous = TestVersionWriter.Value;
+        TestVersionWriter.Value = true;
+        try { run(); }
+        finally { TestVersionWriter.Value = previous; }
+    }
 
     private readonly TileWorldDocument _doc;
     private readonly TilePreparedSave _plan;

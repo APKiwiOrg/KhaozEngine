@@ -128,7 +128,18 @@ internal sealed partial class SaveCase
                 continue;
             }
             bool left = file.LastWriteTimeUtc == TimeOf(file.FullName);
-            if (!left || !_known.ContainsKey(file.FullName)) _known[file.FullName] = Described(File.ReadAllBytes(file.FullName));
+            try
+            {
+                if (!left || !_known.ContainsKey(file.FullName)) _known[file.FullName] = Described(File.ReadAllBytes(file.FullName));
+            }
+            catch (Exception error) when (SaveRefusal.IsSystem(error) && _receipt.RecordUnreadableManifest && left &&
+                file.FullName == TileWorldFile.ManifestPath(root) &&
+                thrownBySave is TileWorldException { Reason: TileWorldRefusal.ManifestReadFailed })
+            {
+                before.Remove(file.FullName);
+                Answer(name, "left unreadable");
+                continue;
+            }
             Answer(name, $"{(!before.Remove(file.FullName) ? "new" : left ? "left" : "written")} {_known[file.FullName]}");
         }
         foreach (string gone in before)

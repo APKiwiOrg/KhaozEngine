@@ -29,6 +29,11 @@ public static class TileWorldHash
     public static string OfRegion(TileRegion region)
     {
         ArgumentNullException.ThrowIfNull(region);
+        if (TilePendingSave.Backend is not null)
+        {
+            region.Trim();
+            return TileNativeRegionHash.Of(region);
+        }
         return OfRegionBytes(TileRegionFile.WriteCanonical(region));
     }
 

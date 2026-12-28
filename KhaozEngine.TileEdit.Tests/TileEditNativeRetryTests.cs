@@ -21,7 +21,7 @@ public sealed class TileEditNativeRetryTests
         var legacy = TileEditTestWorld.NewSession(path);
         legacy.Editing!.Document.SetCornerHeightCm(1, 1, 0, 5);
         legacy.Save();
-        var backend = new UncertainBackend(published);
+        var backend = new ReportedOutcomeBackend(published);
         var session = new TileEditSession(null, backend);
         session.Open(path);
         session.Editing!.Document.DisplayName = "Our revision";
@@ -30,7 +30,7 @@ public sealed class TileEditNativeRetryTests
         other.Editing!.Document.SetCornerHeightCm(1, 1, 0, 7);
         other.Save();
 
-        backend.InterruptNext = true;
+        backend.NextOutcome = TileWorldSaveOutcome.Uncertain;
         Assert.Equal(TileWorldSaveOutcome.Uncertain,
             Assert.Throws<TileWorldException>(() => session.Save(replace: true)).SaveOutcome);
         Assert.Equal(published ? 5 : 7, TileWorldFile.Load(path).CornerHeightCm(1, 1, 0));
@@ -65,7 +65,7 @@ public sealed class TileEditNativeRetryTests
         File.SetLastWriteTimeUtc(regionPath, new DateTime(2001, 2, 3, 4, 5, 6, DateTimeKind.Utc));
         var before = File.GetLastWriteTimeUtc(regionPath);
 
-        var backend = new UncertainBackend(published: false) { InterruptNext = true };
+        var backend = new ReportedOutcomeBackend(publishUncertain: false) { NextOutcome = TileWorldSaveOutcome.Uncertain };
         var session = new TileEditSession(null, backend);
         session.Open(path);
         session.Editing!.Document.SetCornerHeightCm(1, 1, 0, 5);
@@ -119,21 +119,22 @@ public sealed class TileEditNativeRetryTests
         Assert.Equal(home, session.DocumentPath);
     }
 
-    private sealed class UncertainBackend(bool published) : ITileSaveBackend
+    internal sealed class ReportedOutcomeBackend(bool publishUncertain) : ITileSaveBackend
     {
-        internal bool InterruptNext { get; set; }
+        internal TileWorldSaveOutcome? NextOutcome { get; set; }
 
         public TilePreparedSave Prepare(TileSaveLock lease, TileSaveDestination destination, TileVersionHold version,
             RegionCoord[] changed, bool create)
         {
             var inner = TileNativeVersionSave.Instance.Prepare(lease, destination, version, changed, create);
-            if (!InterruptNext) return inner;
-            InterruptNext = false;
-            return new UncertainReceipt(inner, published);
+            if (NextOutcome is not { } outcome) return inner;
+            NextOutcome = null;
+            return new ReportedOutcomeReceipt(inner, outcome, publishUncertain);
         }
     }
 
-    private sealed class UncertainReceipt(TilePreparedSave inner, bool published) : TilePreparedSave
+    private sealed class ReportedOutcomeReceipt(TilePreparedSave inner, TileWorldSaveOutcome reported, bool publishUncertain)
+        : TilePreparedSave
     {
         internal override TileSavedManifest Previous => inner.Previous;
         internal override TileSavedManifest Next => inner.Next;
@@ -141,12 +142,12 @@ public sealed class TileEditNativeRetryTests
 
         internal override TileWorldSaveOutcome Commit()
         {
-            if (published)
+            if (reported == TileWorldSaveOutcome.Uncertain && publishUncertain)
             {
                 var outcome = inner.Commit();
                 if (outcome != TileWorldSaveOutcome.Saved) return outcome;
             }
-            return TileWorldSaveOutcome.Uncertain;
+            return reported;
         }
 
         internal override void ThrowFailure() => inner.ThrowFailure();

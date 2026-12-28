@@ -49,23 +49,24 @@ public sealed class TileEditSaveDestinationTests
     public void A_moved_home_becomes_the_source_path_only_after_commit()
     {
         using var tmp = new TempDir();
-        var backend = new SaveBackend(tmp);
-        var session = TileEditSaveOutcomeTests.Open(tmp, backend);
         string original = tmp.Sub("world");
         string moved = tmp.Sub("moved");
+        TileEditTestWorld.NewSession(original);
+        var backend = new TileEditNativeRetryTests.ReportedOutcomeBackend(publishUncertain: false);
+        var session = new TileEditSession(null, backend);
+        session.Open(original);
         var doc = session.Editing!.Document;
         Directory.Move(original, moved);
         doc.SetMarker("m", 6, 5, 0);
 
-        backend.Outcome = TileWorldSaveOutcome.Refused;
+        backend.NextOutcome = TileWorldSaveOutcome.Refused;
         Assert.Throws<TileWorldException>(() => Save(doc, moved, backend));
         Assert.Equal(original, doc.Source!.Directory);
-        backend.Outcome = TileWorldSaveOutcome.Uncertain;
+        backend.NextOutcome = TileWorldSaveOutcome.Uncertain;
         Assert.Throws<TileWorldException>(() => Save(doc, moved, backend));
         Assert.Equal(original, doc.Source.Directory);
 
-        backend.Outcome = TileWorldSaveOutcome.Saved;
-        Save(doc, moved, backend);
+        Save(doc, moved, TileNativeVersionSave.Instance);
 
         Assert.Equal(moved, doc.Source.Directory);
         Assert.False(Directory.Exists(original));
@@ -84,7 +85,7 @@ public sealed class TileEditSaveDestinationTests
     public void A_repeat_copy_writes_a_region_that_was_saved_at_home_then_reloaded()
     {
         using var tmp = new TempDir();
-        var session = TileEditSaveOutcomeTests.Open(tmp, new SaveBackend(tmp));
+        var session = TileEditSaveOutcomeTests.Open(tmp);
         string path = tmp.Sub("world");
         string copy = tmp.Sub("copy");
         var doc = session.Editing!.Document;
@@ -106,7 +107,7 @@ public sealed class TileEditSaveDestinationTests
     public void A_spent_plan_cannot_publish_a_second_time()
     {
         using var tmp = new TempDir();
-        var backend = new SaveBackend(tmp);
+        var backend = TileNativeVersionSave.Instance;
         var session = TileEditSaveOutcomeTests.Open(tmp, backend);
         var doc = session.Editing!.Document;
         string path = tmp.Sub("world");
@@ -169,7 +170,7 @@ public sealed class TileEditSaveDestinationTests
     public void Destination_refusals_preserve_the_disk_and_the_document(TileWorldRefusal reason)
     {
         using var tmp = new TempDir();
-        var backend = new SaveBackend(tmp);
+        var backend = TileNativeVersionSave.Instance;
         string home = tmp.Sub("world");
         TileEditTestWorld.NewSession(home);
         bool partial = reason == TileWorldRefusal.WorldSaveRequiresLoadedRegions;
@@ -206,7 +207,7 @@ public sealed class TileEditSaveDestinationTests
         Assert.Equal(!partial, source.IsLoaded(Key));
     }
 
-    internal static void Save(TileWorldDocument doc, string path, SaveBackend backend,
+    internal static void Save(TileWorldDocument doc, string path, ITileSaveBackend backend,
         bool replace = false, bool copy = false, bool force = false)
     {
         using var lease = TileSaveLock.Acquire(path, create: true);

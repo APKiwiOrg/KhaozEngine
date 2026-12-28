@@ -47,6 +47,11 @@ public static class TilePrefabFile
                 SourceName = path, PrefabName = prefab.Name, Width = prefab.Width, Height = prefab.Height,
                 Actual = corners, Limit = TileWriteBudget.PrefabSamples,
             };
+        if (TilePendingSave.Backend is not null)
+        {
+            TileNativePrefabSave.Save(prefab, path, destination);
+            return;
+        }
         bool check = TileWriteBudget.Prefab(prefab).NeedsExact(TileWriteBudget.PrefabBytes);
         var dto = new PrefabDto
         {

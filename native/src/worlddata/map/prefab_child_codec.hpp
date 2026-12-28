@@ -16,6 +16,7 @@ template <> struct converter<prefab_override> {
     static void write(form_writer& out, const prefab_override& value);
 };
 
+[[nodiscard]] bool is_prefab_child_kind(std::string_view kind) noexcept;
 [[nodiscard]] bool needs_native_roundtrip(const prefab_child& child);
 
 void check_custom_members(const json_value& value, std::span<const std::string_view> required,

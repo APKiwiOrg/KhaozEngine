@@ -3895,6 +3895,25 @@ text and snapshot byte charges.
 The managed traces cover 53 directed count and overflow inputs, 18 generated inputs with shared
 prefab expansion and retained edits, and 47 canonical sizes across all ten child kinds.
 
+**Prefab child and annotation rules**
+
+Child validation checks the key and local transform before required typed members and payload
+identity. Placement transforms and numbers have one owner. Surface children validate duplicate
+patch keys in authored order, then require each patch to belong to the child and contain only
+geometry. A prefab-local prism leaves instance ownership to expansion. The asset pass checks slot
+target syntax after these rules, before walking and binding the targets.
+
+The lamp reader and prefab children use the same light and shadow exclusion checks. The lamp file
+checks its own owner token after the shared rules. Marker validation keeps every finding in
+managed order and promotes the first. A Support height uses positive zero. Roof links check
+the roof, rooms, groups and height in that order, using authored order within each list.
+
+Child validation reuses the payload codec limits and checks one patch at a time. Its scratch
+index is proportional to the number of patch keys. The native marker and shadow checks also
+accept individual typed records for document validation. Managed traces cover all ten child
+kinds across 93 directed cases and 36 seeded inputs. Ten marked rows compare the prefix before
+slot binding and retain the managed slot refusal for integration.
+
 **Map foliage**
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk

@@ -150,28 +150,22 @@ std::string facts_of(const std::filesystem::path& folder, const std::string& nam
     });
 }
 
-struct comparison {
-    std::filesystem::path list;
-    std::filesystem::path folder;
-    std::size_t models;
-};
-
-// Every model the list names, read from the folder, gives the lines of the list.
-void compare(const comparison& of) {
-    const std::vector<std::string> expected = lines_of(read_text(of.list));
+void compare(const std::filesystem::path& list, const std::filesystem::path& folder,
+             std::set<std::string> remaining) {
+    const std::vector<std::string> expected = lines_of(read_text(list));
     std::vector<std::string> actual;
-    std::size_t read = 0;
     for (const std::string& line : expected) {
         if (!line.starts_with("model "))
             continue;
-        ++read;
         INFO(line);
+        const auto path = line.substr(6);
+        REQUIRE(remaining.erase(path) == 1);
         std::string facts;
-        CHECK_NOTHROW(facts = facts_of(of.folder, line.substr(6)));
+        CHECK_NOTHROW(facts = facts_of(folder, path));
         const std::vector<std::string> added = lines_of(facts);
         actual.insert(actual.end(), added.begin(), added.end());
     }
-    CHECK(read == of.models);
+    REQUIRE(remaining.empty());
     const auto [left, right] = std::mismatch(expected.begin(), expected.end(), actual.begin(), actual.end());
     INFO("first difference at line " << (left - expected.begin() + 1));
     INFO("SharpGLTF: " << (left == expected.end() ? std::string{} : *left));
@@ -318,7 +312,9 @@ TEST_SUITE("RenderGltfGeometryRepositoryModels") {
 TEST_SUITE("RenderGltfParity") {
     TEST_CASE("TheBuiltModelsReadAsSharpGltfReadsThem") {
         const std::filesystem::path fixtures = "fixtures/gltf";
-        compare({fixtures / "built.txt", fixtures, 6});
+        compare(fixtures / "built.txt", fixtures,
+                {"models/cubic.glb", "models/external-image.glb", "models/indices-u32.glb",
+                 "models/normalised.glb", "models/numbers.glb", "models/sparse.glb"});
     }
 }
 
@@ -331,6 +327,6 @@ TEST_SUITE("RenderGltfRepositoryModels") {
             khaoz::test::skip_case("no model of the repository stands under the root");
             return;
         }
-        compare({repository_list, root, models.size()});
+        compare(repository_list, root, models);
     }
 }

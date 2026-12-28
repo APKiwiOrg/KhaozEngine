@@ -155,7 +155,10 @@ public sealed partial class TileFormatParityTests
         if (failure is InvalidOperationException)
         {
             Assert.IsType<InvalidOperationException>(failure);
-            Assert.Throws<InvalidOperationException>(() => TileWorldCatalogs.LoadJson(json, CatalogSchemaOracle.Source));
+            var wrapped = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.LoadJson(json, CatalogSchemaOracle.Source));
+            Assert.Equal((TileWorldRefusal.CatalogJsonMalformed, CatalogSchemaOracle.Source), (wrapped.Reason, wrapped.SourceName));
+            Assert.IsType<InvalidOperationException>(wrapped.InnerException);
+            // The frozen schema row records the parser cause retained by the public refusal.
             return AssertRows(command, CatalogSchemaOracle.UnicodeFailure());
         }
         if (failure is null && report!.IsValid)
@@ -416,6 +419,13 @@ public sealed partial class TileFormatParityTests
             {
                 if (native) AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE);
                 return AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.NullReference));
+            }
+            if (!native && step is 5067 or 5069)
+            {
+                var wrapped = Assert.IsType<TileWorldException>(failure);
+                Assert.Equal((TileWorldRefusal.RegionJsonMalformed, path, key), (wrapped.Reason, wrapped.SourceName, wrapped.Region));
+                Assert.IsType<InvalidOperationException>(wrapped.InnerException);
+                return AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.InvalidOperation));
             }
             if (failure is InvalidOperationException)
             {

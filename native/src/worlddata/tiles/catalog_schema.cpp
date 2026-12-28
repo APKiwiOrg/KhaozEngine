@@ -163,6 +163,8 @@ struct location {
 };
 
 class validator {
+    static constexpr std::size_t max_findings = 1000;
+
   public:
     explicit validator(const fp::FpScope& scope) : scope_(scope) {}
 
@@ -172,6 +174,8 @@ class validator {
         // OutputFormat.List flattens the schema evaluation breadth first.
         for (auto& level : levels_) {
             for (auto& finding : level) {
+                if (result.findings.size() == max_findings)
+                    return;
                 if (seen.insert(finding.instance_location).second)
                     result.fields.push_back(finding.instance_location);
                 result.findings.push_back(std::move(finding));
@@ -183,7 +187,9 @@ class validator {
     void fail(const location& at, text keyword) {
         if (levels_.size() <= at.depth)
             levels_.resize(at.depth + 1);
-        levels_[at.depth].push_back({at.pointer, std::string(keyword), std::optional<std::string>(at.name)});
+        auto& level = levels_[at.depth];
+        if (level.size() < max_findings)
+            level.push_back({at.pointer, std::string(keyword), std::optional<std::string>(at.name)});
     }
 
     template <std::size_t N> void object(node value, const location& at, const property (&members)[N]) {
@@ -195,7 +201,8 @@ class validator {
         value.for_each_member([&](text name, node item) {
             const auto it = std::ranges::find(members, name, &property::name);
             if (it == std::end(members)) {
-                unknown.push_back(name);
+                if (unknown.size() < max_findings)
+                    unknown.push_back(name);
                 return;
             }
             auto& first = values[static_cast<std::size_t>(it - members)];
@@ -211,8 +218,12 @@ class validator {
         }
         if (missing)
             fail(at, "required");
-        for (const auto key : unknown)
+        for (const auto key : unknown) {
+            const auto depth = at.depth + 1;
+            if (depth < levels_.size() && levels_[depth].size() == max_findings)
+                break;
             fail(at.member(key), "additionalProperties");
+        }
     }
 
     void array(node value, const location& at, rule element) {

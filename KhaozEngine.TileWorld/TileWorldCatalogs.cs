@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
@@ -252,14 +253,11 @@ public sealed class TileWorldCatalogs
     public static TileWorldCatalogs LoadJson(string json, string sourceName)
     {
         ArgumentNullException.ThrowIfNull(json);
-        // Validate parses the instance itself, so malformed JSON throws from HERE, not from the
-        // deserialize below. Both paths have to name the source or the caller gets a bare offset.
         ValidationReport report;
         try { report = JsonSchemaValidator.Validate(json, TileWorldSchema.GetCatalogJson()); }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            throw new TileWorldException(TileWorldRefusal.CatalogJsonMalformed, $"{sourceName}: {ex.Message}", ex)
-            { SourceName = sourceName, Field = ex.Path };
+            throw MalformedCatalog(sourceName, ex);
         }
         if (!report.IsValid)
             throw new TileWorldException(TileWorldRefusal.CatalogSchemaMismatch, $"{sourceName}: catalog does not match the schema: {string.Join("; ", report.Errors)}")
@@ -270,10 +268,9 @@ public sealed class TileWorldCatalogs
             };
         CatalogFile file;
         try { file = JsonSerializer.Deserialize<CatalogFile>(json, ReadOptions) ?? new CatalogFile(); }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            throw new TileWorldException(TileWorldRefusal.CatalogJsonMalformed, $"{sourceName}: {ex.Message}", ex)
-            { SourceName = sourceName, Field = ex.Path };
+            throw MalformedCatalog(sourceName, ex);
         }
 
         var c = new TileWorldCatalogs();
@@ -285,14 +282,24 @@ public sealed class TileWorldCatalogs
         return c;
     }
 
+    private static TileWorldException MalformedCatalog(string sourceName, Exception error) =>
+        new(TileWorldRefusal.CatalogJsonMalformed,
+            $"{TileRefusalDetails.Preview(sourceName)}: {TileRefusalDetails.Preview(error.Message)}", error)
+        { SourceName = sourceName, Field = (error as JsonException)?.Path };
+
     /// <summary>Loads and merges catalog files. A duplicate id across files names both.</summary>
     public static unsafe TileWorldCatalogs Load(IEnumerable<string> paths)
     {
         ArgumentNullException.ThrowIfNull(paths);
         var merged = new TileWorldCatalogs();
+        var emptyPaths = new HashSet<string>(StringComparer.Ordinal);
         foreach (string path in paths)
         {
-            var rows = TileCatalogRows.DecodeFile(TileDetachedFile.Read(path, khaoz_tiles_open_catalog, KHAOZ_TILES_FILE_CATALOG_ROWS), path);
+            string absolute = Path.GetFullPath(path);
+            if (emptyPaths.Contains(absolute)) continue;
+            var rows = TileCatalogRows.DecodeFile(
+                TileDetachedFile.Read(path, khaoz_tiles_open_catalog, KHAOZ_TILES_FILE_CATALOG_ROWS, absolute), path);
+            if (rows.Materials.Length == 0 && rows.Archetypes.Length == 0) emptyPaths.Add(absolute);
             foreach (var row in rows.Materials) merged.AddMaterial(row.Value, row.SourceName, row.IsFile, admitted: true);
             foreach (var row in rows.Archetypes) merged.AddArchetype(row.Value, row.SourceName, row.IsFile, admitted: true);
         }

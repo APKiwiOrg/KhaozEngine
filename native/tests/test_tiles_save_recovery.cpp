@@ -41,6 +41,7 @@ struct fault {
     std::size_t at = 0;
     bool after = false;
     bool manifest_flush = false;
+    bool root_directory_flush = false;
     bool directory_flush_after_change = false;
 };
 
@@ -51,6 +52,8 @@ class injected_files final : public save_file_ops {
     save_step_result execute(const save_step& step, std::span<const std::byte> bytes) noexcept override {
         const bool hit = ++seen == fault_.at;
         if ((hit && !fault_.after) || (fault_.manifest_flush && step.kind == save_file_step::flush_file) ||
+            (fault_.root_directory_flush && step.kind == save_file_step::flush_directory &&
+             step.folder == files::folder_part::root) ||
             (fault_.directory_flush_after_change && changed_ && step.kind == save_file_step::flush_directory))
             return {files::rename_effect::unchanged, failure(files::operation::write)};
         auto local = step;
@@ -244,15 +247,17 @@ TEST_CASE("Recovery failures preserve selected bytes and can be retried" * docte
     }
 }
 
-TEST_CASE("A refused manifest barrier leaves selected staging files in place" *
+TEST_CASE("A refused manifest or root directory barrier leaves selected staging files in place" *
           doctest::test_suite("tiles_save_recovery")) {
-    recovery_disk disk(start_state::staged);
-    CHECK_FALSE(disk.finish(KHAOZ_TILES_FINISH_VERIFY, {.manifest_flush = true}));
-    CHECK(std::filesystem::exists(disk.staged(0, new_bytes[0])));
-    CHECK(std::filesystem::exists(disk.staged(1, new_bytes[1])));
-    CHECK(disk.selected(0) == new_bytes[0]);
-    CHECK(disk.selected(1) == new_bytes[1]);
-    CHECK(disk.finish(KHAOZ_TILES_FINISH_VERIFY));
+    for (const fault barrier : {fault{.manifest_flush = true}, fault{.root_directory_flush = true}}) {
+        recovery_disk disk(start_state::staged);
+        CHECK_FALSE(disk.finish(KHAOZ_TILES_FINISH_VERIFY, barrier));
+        CHECK(std::filesystem::exists(disk.staged(0, new_bytes[0])));
+        CHECK(std::filesystem::exists(disk.staged(1, new_bytes[1])));
+        CHECK(disk.selected(0) == new_bytes[0]);
+        CHECK(disk.selected(1) == new_bytes[1]);
+        CHECK(disk.finish(KHAOZ_TILES_FINISH_VERIFY));
+    }
 }
 
 TEST_CASE("Repair retains stages when the barrier before removal fails" * doctest::test_suite("tiles_save_recovery")) {

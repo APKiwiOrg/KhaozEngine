@@ -41,16 +41,20 @@ public sealed class TilePrefabAdmissionTests
         Assert.Equal(("$.width", 0L, 16L), (json.Path, json.LineNumber, json.BytePositionInLine));
     }
 
-    [NativeFact]
-    public void PrefabSyntaxFailureKeepsTheOriginalLineAndBytePosition()
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PrefabSyntaxFailureKeepsLineAndBytePositionOnlyForSmallFiles(bool large)
     {
-        using var fixture = Prefab("{\n  \"width\":1,\n  \"height\":@\n}");
+        const string malformed = "{\n  \"width\":1,\n  \"height\":@\n}";
+        using var fixture = Prefab(large ? malformed.PadRight(TileWriteBudget.MiB + 1) : malformed);
 
         var error = Assert.Throws<TileWorldException>(() => TilePrefabFile.Load(fixture.Path));
 
         Assert.Equal(TileWorldRefusal.PrefabJsonMalformed, error.Reason);
         var json = Assert.IsType<JsonException>(error.InnerException);
-        Assert.Equal((2L, 11L), (json.LineNumber, json.BytePositionInLine));
+        (long? Line, long? Column) expected = large ? (null, null) : (2L, 11L);
+        Assert.Equal(expected, (json.LineNumber, json.BytePositionInLine));
     }
 
     [NativeTheory]
@@ -131,10 +135,9 @@ public sealed class TilePrefabAdmissionTests
             Assert.Equal(absolutePath, missing.FileName);
     }
 
-    [NativeFact]
+    [PosixTileFileFact]
     public void PrefabReadPreservesPathTooLongOnUnix()
     {
-        if (System.OperatingSystem.IsWindows()) return;
         using var fixture = Prefab("{}");
         string path = Path.Combine(fixture.Directory, new string('a', 1100));
 

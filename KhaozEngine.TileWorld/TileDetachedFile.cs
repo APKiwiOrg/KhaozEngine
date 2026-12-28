@@ -10,9 +10,9 @@ internal static unsafe class TileDetachedFile
 {
     internal delegate int Open(khaoz_tiles_file_path* path, ulong* token, khaoz_tiles_refusal* refusal);
 
-    internal static byte[] Read(string path, Open open, khaoz_tiles_file_data_kind kind)
+    internal static byte[] Read(string path, Open open, khaoz_tiles_file_data_kind kind, string? absolutePath = null)
     {
-        string absolutePath = Path.GetFullPath(path);
+        absolutePath ??= Path.GetFullPath(path);
         TileFileHandle.RequireExports();
         using var file = new TileFileHandle();
         fixed (char* chars = absolutePath)
@@ -29,7 +29,6 @@ internal static unsafe class TileDetachedFile
 
     internal static JsonException? Diagnose(string path, khaoz_tiles_file_data_kind kind, string? field)
     {
-        const int MiB = 1024 * 1024;
         bool prefab = kind == KHAOZ_TILES_FILE_PREFAB_ROWS;
         JsonException? diagnostic = null;
         try
@@ -37,7 +36,7 @@ internal static unsafe class TileDetachedFile
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             if (!stream.CanSeek) return null;
             long length = stream.Length;
-            if (length > (prefab ? 128 * MiB : 64 * MiB)) return null;
+            if (length > TileWriteBudget.MiB) return null;
             byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length);
             stream.ReadExactly(bytes);
             if (stream.Length != length) return null;

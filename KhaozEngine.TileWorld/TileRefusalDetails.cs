@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -17,6 +18,7 @@ namespace KhaozEngine.TileWorld;
 
 internal sealed class TileRefusalDetails
 {
+    private const int MaxSchemaFindings = 1_000;
     internal static readonly TileRefusalDetails Empty = new();
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly Dictionary<khaoz_tiles_refusal_field, Field> _fields = [];
@@ -201,22 +203,22 @@ internal sealed class TileRefusalDetails
             4 => new ArgumentNullException(Text(KHAOZ_TILES_FIELD_PARAM_NAME)),
             5 => new FormatException(),
             7 => new FileNotFoundException("The tile file was not found.", path),
-            8 => new DirectoryNotFoundException($"{path}: tile file directory was not found."),
-            9 => new UnauthorizedAccessException($"{path}: access to the tile file was denied."),
+            8 => new DirectoryNotFoundException($"{Preview(path)}: tile file directory was not found."),
+            9 => new UnauthorizedAccessException($"{Preview(path)}: access to the tile file was denied."),
             10 => FileIoCause(path, Long(KHAOZ_TILES_FIELD_FILE_SYSTEM_ERROR)),
-            11 => new EndOfStreamException($"{path}: the tile file ended before all bytes were read."),
+            11 => new EndOfStreamException($"{Preview(path)}: the tile file ended before all bytes were read."),
             _ => throw new InvalidDataException(),
         };
     }
 
     private static IOException FileIoCause(string? path, long? systemError)
     {
-        if (systemError is null) return new IOException($"{path}: could not read the tile file.");
+        if (systemError is null) return new IOException($"{Preview(path)}: could not read the tile file.");
 
         int code = unchecked((int)systemError.Value);
         bool windows = OperatingSystem.IsWindows();
         int nameTooLong = windows ? 206 : OperatingSystem.IsMacOS() ? 63 : 36;
-        string message = $"{path}: {Marshal.GetPInvokeErrorMessage(code)}";
+        string message = $"{Preview(path)}: {Marshal.GetPInvokeErrorMessage(code)}";
         if (code == nameTooLong) return new PathTooLongException(message);
 
         int hresult = windows ? unchecked((int)0x80070000) | code : code;
@@ -234,8 +236,10 @@ internal sealed class TileRefusalDetails
         RegionCoord? region = TileNativeRefusal.Has(error, KHAOZ_TILES_HAS_REGION) ? new(error.rx, error.rz) : null;
         var cause = Cause(plane, physicalSource ?? source);
         if (diagnostic is not null)
-            cause = new JsonException(diagnostic.Message, Text(KHAOZ_TILES_FIELD_FIELD), diagnostic.LineNumber, diagnostic.BytePositionInLine);
-        string message = Describe(reason, source, region, cause);
+            cause = new JsonException(Preview(diagnostic.Message), Text(KHAOZ_TILES_FIELD_FIELD), diagnostic.LineNumber, diagnostic.BytePositionInLine);
+        var findings = Rows(KHAOZ_TILES_FIELD_SCHEMA_FINDINGS, (ref TileManifestRows.Reader row) =>
+            new JsonSchemaFinding(row.RequiredText(173), row.RequiredText(174), row.Text(175)));
+        string message = Describe(reason, source, region, cause, findings?.Length == MaxSchemaFindings);
         string? firstSource = Text(KHAOZ_TILES_FIELD_FIRST_SOURCE);
         if (logicalSource is not null && firstSource == string.Empty) firstSource = logicalSource;
         return new TileWorldException(reason, message, cause!)
@@ -263,8 +267,7 @@ internal sealed class TileRefusalDetails
             FromIsDefault = Flag(KHAOZ_TILES_FIELD_FROM_IS_DEFAULT),
             ToIsDefault = Flag(KHAOZ_TILES_FIELD_TO_IS_DEFAULT),
             SchemaFields = Rows(KHAOZ_TILES_FIELD_SCHEMA_FIELDS, (ref TileManifestRows.Reader row) => row.RequiredText(171)),
-            SchemaFindings = Rows(KHAOZ_TILES_FIELD_SCHEMA_FINDINGS, (ref TileManifestRows.Reader row) =>
-                new JsonSchemaFinding(row.RequiredText(173), row.RequiredText(174), row.Text(175))),
+            SchemaFindings = findings,
             Field = Text(KHAOZ_TILES_FIELD_FIELD),
             ExpectedHash = Text(KHAOZ_TILES_FIELD_EXPECTED_HASH),
             ActualHash = Text(KHAOZ_TILES_FIELD_ACTUAL_HASH),
@@ -320,15 +323,40 @@ internal sealed class TileRefusalDetails
         };
     }
 
-    private string Describe(TileWorldRefusal reason, string? source, RegionCoord? region, Exception? cause)
+    internal static string Preview(string? value)
     {
-        string location = source ?? "Tile world";
+        const int limit = 200;
+        if (string.IsNullOrEmpty(value)) return "";
+
+        var preview = new StringBuilder(Math.Min(value.Length, limit));
+        for (int i = 0; i < value.Length;)
+        {
+            char ch = value[i];
+            int units = char.IsSurrogatePair(value, i) ? 2 : 1;
+            bool escape = units == 1 && (char.IsSurrogate(ch) || char.GetUnicodeCategory(ch) is
+                UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
+            i += units;
+            int width = escape ? 6 : units;
+            if (preview.Length + width > limit - (i < value.Length ? 1 : 0))
+            {
+                preview.Append('…');
+                break;
+            }
+            if (escape) preview.Append("\\u").Append(((int)ch).ToString("x4", CultureInfo.InvariantCulture));
+            else preview.Append(value, i - units, units);
+        }
+        return preview.ToString();
+    }
+
+    private string Describe(TileWorldRefusal reason, string? source, RegionCoord? region, Exception? cause, bool findingsAtLimit)
+    {
+        string location = source is null ? "Tile world" : Preview(source);
         if (region is { } key) location += $": region {key}";
         string? field = Text(KHAOZ_TILES_FIELD_FIELD);
         string diagnostic = reason switch
         {
             TileWorldRefusal.RegionHashMismatch =>
-                $"region hash {Text(KHAOZ_TILES_FIELD_ACTUAL_HASH)} does not match the manifest hash {Text(KHAOZ_TILES_FIELD_EXPECTED_HASH)} (an interrupted save or a hand edit without updating the manifest).",
+                $"region hash {Preview(Text(KHAOZ_TILES_FIELD_ACTUAL_HASH))} does not match the manifest hash {Preview(Text(KHAOZ_TILES_FIELD_EXPECTED_HASH))} (an interrupted save or a hand edit without updating the manifest).",
             TileWorldRefusal.ManifestFormatVersionUnsupported =>
                 $"formatVersion {Int(KHAOZ_TILES_FIELD_FORMAT_VERSION)} is newer than this engine's {Int(KHAOZ_TILES_FIELD_SUPPORTED_FORMAT_VERSION)}.",
             TileWorldRefusal.ManifestMigrationMissing =>
@@ -340,7 +368,7 @@ internal sealed class TileRefusalDetails
             TileWorldRefusal.ManifestTileSizeInvalid =>
                 $"tileSize {Float(KHAOZ_TILES_FIELD_TILE_SIZE)} must be positive.",
             TileWorldRefusal.WorldFileLimitExceeded =>
-                $"{field} {Long(KHAOZ_TILES_FIELD_ACTUAL)} exceeds the limit of {Long(KHAOZ_TILES_FIELD_LIMIT)}.",
+                $"{Preview(field)} {Long(KHAOZ_TILES_FIELD_ACTUAL)} exceeds the limit of {Long(KHAOZ_TILES_FIELD_LIMIT)}.",
             TileWorldRefusal.WorldFilePathUnsafe when field == "contentRoot" =>
                 "use a relative path with forward slashes within the supplied contentRoot. Pass a wider contentRoot to include sibling assets.",
             TileWorldRefusal.WorldFilePathUnsafe =>
@@ -353,9 +381,11 @@ internal sealed class TileRefusalDetails
             TileWorldRefusal.WorldSaveIoFailed => "cannot finish the interrupted save. Check the folder and retry.",
             TileWorldRefusal.ManifestReadFailed => "cannot read world manifest.",
             TileWorldRefusal.RegionReadFailed => "cannot read region file.",
-            _ when field is not null => $"tile operation refused ({reason}) at {field}.",
+            TileWorldRefusal.CatalogSchemaMismatch when findingsAtLimit =>
+                "the catalog fails its schema. Further findings beyond the first 1,000 are omitted.",
+            _ when field is not null => $"tile operation refused ({reason}) at {Preview(field)}.",
             _ => $"tile operation refused ({reason}).",
         };
-        return cause is null ? $"{location}: {diagnostic}" : $"{location}: {diagnostic} {cause.Message}";
+        return cause is null ? $"{location}: {diagnostic}" : $"{location}: {diagnostic} {Preview(cause.Message)}";
     }
 }

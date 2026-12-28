@@ -72,10 +72,17 @@ public static partial class TileWorldFile
         string manifestSource = ManifestPath(logicalDirectory);
         if (doc.PlaneCount > TileWriteBudget.Planes)
             throw TileWriteBudget.Limit(manifestSource, "planeCount", doc.PlaneCount, TileWriteBudget.Planes);
-        var (before, unknown) = ReadPreviousManifest(logicalDirectory, directory, fault);
+        if (!float.IsFinite(doc.TileSize))
+            throw new TileWorldException(TileWorldRefusal.ManifestTileSizeInvalid, $"{manifestSource}: tileSize must be finite.")
+            { SourceName = manifestSource, Field = "tileSize", TileSize = doc.TileSize };
+        var (before, manifestError) = ReadPreviousManifest(logicalDirectory, directory, fault);
         Dictionary<RegionCoord, string> previous = PreviousHashes(before);
         var hashes = new Dictionary<RegionCoord, string>(doc.UnloadedRegionHashes);
-        CheckCarriedRegions(directory, logicalDirectory, previous, hashes, unknown);
+        if (manifestError is not null && hashes.Count != 0 && doc.Source is null)
+            throw new TileWorldException(TileWorldRefusal.ManifestReadFailed,
+                $"{manifestSource}: cannot recover the marker index for unloaded regions without their source.", manifestError)
+            { SourceName = manifestSource };
+        CheckCarriedRegions(directory, logicalDirectory, previous, hashes, manifestError is not null);
         var written = new List<PendingRegion>();
         foreach (TileRegion region in doc.Regions.Values)
         {
@@ -91,24 +98,13 @@ public static partial class TileWorldFile
                 measured = TileRegionFile.PreviewCanonical(region);
                 TileWriteBudget.Check(measured, TileWriteBudget.RegionBytes, RegionPath(logicalDirectory, region.Coord), region.Coord);
             }
-            hashes[region.Coord] = PlaceholderHash;
+            hashes[region.Coord] = TileSaveManifest.PlaceholderHash;
             written.Add(new(region, path, measured));
         }
 
         var manifest = PrepareManifest(doc, hashes);
-        var budget = TileWriteBudget.Manifest(manifest);
-        foreach (var marker in before?.Markers ?? [])
-            budget.Marker(marker?.Name, marker?.Tags);
-        foreach (var region in doc.Regions.Values)
-            foreach (var marker in region.Markers)
-                budget.Marker(marker.Name, marker.Tags);
-        bool prepareMarkers = budget.NeedsExact(TileWriteBudget.ManifestBytes);
-        if (prepareMarkers)
-        {
-            manifest.Markers = BuildMarkerIndex(doc, before, hashes);
-            TileWriteBudget.Check(JsonSerializer.SerializeToUtf8Bytes(manifest, TileWorldJson.Manifest),
-                TileWriteBudget.ManifestBytes, manifestSource);
-        }
+        manifest.Markers = BuildMarkerIndex(doc, before, manifestError is not null ? doc.Source : null, hashes);
+        var prepared = new TileSaveManifest(manifest, manifestSource, written.Count);
 
         string regionsDir = Path.Combine(directory, RegionsDirectoryName);
         Directory.CreateDirectory(regionsDir);
@@ -116,17 +112,12 @@ public static partial class TileWorldFile
         {
             fault.ThrowAt(TileSaveStep.Region, pending.Region.Coord);
             byte[] bytes = pending.Measured ?? TileRegionFile.PreviewCanonical(pending.Region);
+            prepared.SetRegionHash(pending.Region.Coord, TileWorldHash.OfRegionBytes(bytes));
             WriteAtomic(pending.Path, bytes);
-            hashes[pending.Region.Coord] = TileWorldHash.OfRegionBytes(bytes);
         }
         DeleteStaleRegions(regionsDir, logicalDirectory, hashes, fault);
-        // The manifest budget includes a 64-digit ASCII placeholder for every new digest.
-        foreach (var row in manifest.Regions)
-            row.Hash = hashes[new(row.Rx, row.Rz)];
-        if (!prepareMarkers)
-            manifest.Markers = BuildMarkerIndex(doc, before, hashes);
         fault.ThrowAt(TileSaveStep.Manifest);
-        WriteAtomic(manifestPath, JsonSerializer.SerializeToUtf8Bytes(manifest, TileWorldJson.Manifest));
+        WriteAtomic(manifestPath, prepared.Bytes);
         fault.ThrowAt(TileSaveStep.Release);
         // A retry needs the dirty regions until the manifest names their new bytes.
         // Clearing them early could make a retry retain the old manifest hashes.
@@ -136,8 +127,6 @@ public static partial class TileWorldFile
             pending.Region.Dirty = false;
         }
     }
-
-    private static readonly string PlaceholderHash = new('0', 64);
 
     private readonly record struct PendingRegion(TileRegion Region, string Path, byte[]? Measured);
 
@@ -198,7 +187,7 @@ public static partial class TileWorldFile
             }
             if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
                 throw new TileWorldException(TileWorldRefusal.RegionHashMismatch,
-                    $"{source}: the region changed since this world was opened. Reopen the world or save a fully loaded world elsewhere.")
+                    $"{source}: the region bytes differ from the carried hash. This can happen after another writer saves or after unloading a hand-formatted region. Reopen the world or save a fully loaded world elsewhere.")
                 { SourceName = source, Region = coord, ExpectedHash = expected, ActualHash = actual };
         }
     }
@@ -295,7 +284,7 @@ public static partial class TileWorldFile
         new(TileWorldRefusal.WorldStaleRegionDeleteFailed, $"{stale}: cannot delete the file of a region the world no longer has. {ex.Message}", ex)
         { SourceName = stale, Region = region };
 
-    static (TileWorldManifest? Manifest, bool Unknown) ReadPreviousManifest(
+    static (TileWorldManifest? Manifest, Exception? Error) ReadPreviousManifest(
         string logicalDirectory, string directory, TileSaveFault fault)
     {
         try
@@ -303,13 +292,13 @@ public static partial class TileWorldFile
             fault.ThrowAt(TileSaveStep.PreviousManifest);
             using var capture = TileManifestCapture.Read(logicalDirectory, directory);
             var manifest = JsonSerializer.Deserialize<TileWorldManifest>(capture.ReadOriginalText(), TileWorldJson.Manifest);
-            return (manifest, manifest is null);
+            return (manifest, manifest is null ? new JsonException("The previous manifest has no object.") : null);
         }
         catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.ManifestReadFailed &&
-            ex.InnerException is FileNotFoundException or DirectoryNotFoundException) { return (null, false); }
+            ex.InnerException is FileNotFoundException or DirectoryNotFoundException) { return (null, null); }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or TileWorldException)
         {
-            return (null, true);
+            return (null, ex.InnerException ?? ex);
         }
     }
 
@@ -332,27 +321,40 @@ public static partial class TileWorldFile
     // the manifest row is a copy of what a file said last time. Rows naming a region the world no longer has are
     // dropped with it.
     static List<TileWorldManifestMarker> BuildMarkerIndex(TileWorldDocument doc, TileWorldManifest? previous,
-        Dictionary<RegionCoord, string> hashes)
+        TileWorldSource? carriedSource, Dictionary<RegionCoord, string> hashes)
     {
         var byName = new SortedDictionary<string, TileWorldManifestMarker>(StringComparer.Ordinal);
         foreach (TileWorldManifestMarker m in previous?.Markers ?? new List<TileWorldManifestMarker>())
         {
-            RegionCoord home = RegionCoord.Of(m.X, m.Z);
-            if (doc.Regions.ContainsKey(home) || !hashes.ContainsKey(home)) continue;
-            byName[m.Name] = m;
+            if (Carried(m.X, m.Z)) byName[m.Name] = m;
         }
+        if (carriedSource is not null)
+            foreach (TileMarker m in carriedSource.MarkerEntries)
+                if (Carried(m.X, m.Z)) byName[m.Name] = MarkerRow(m);
         foreach (TileRegion region in doc.Regions.Values.OrderBy(r => r.Coord.Rz).ThenBy(r => r.Coord.Rx))
             foreach (TileMarker m in region.Markers)
-                byName[m.Name] = new TileWorldManifestMarker
-                {
-                    Name = m.Name,
-                    X = m.X,
-                    Z = m.Z,
-                    Plane = m.Plane,
-                    Tags = m.Tags is null ? null : new List<string>(m.Tags),
-                };
+            {
+                if (m.Name is null)
+                    throw new ArgumentNullException("key", $"Region {region.Coord} has a marker without a name at ({m.X}, {m.Z}), plane {m.Plane}.");
+                byName[m.Name] = MarkerRow(m);
+            }
         return byName.Values.ToList();
+
+        bool Carried(int x, int z)
+        {
+            RegionCoord home = RegionCoord.Of(x, z);
+            return !doc.Regions.ContainsKey(home) && hashes.ContainsKey(home);
+        }
     }
+
+    private static TileWorldManifestMarker MarkerRow(TileMarker marker) => new()
+    {
+        Name = marker.Name,
+        X = marker.X,
+        Z = marker.Z,
+        Plane = marker.Plane,
+        Tags = marker.Tags?.ToList(),
+    };
 
     static readonly object WindowsAtomicPublication = new();
 

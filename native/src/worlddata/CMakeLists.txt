@@ -910,3 +910,21 @@ if(BUILD_TESTING)
 endif()
 
 add_subdirectory(math)
+
+target_sources(khaoz_native_worlddata_objects PRIVATE
+    map/acquisition_facts.cpp map/native_bound_slots.cpp map/scoped_acquisition.cpp)
+set_property(SOURCE map/scoped_acquisition.cpp APPEND PROPERTY
+    COMPILE_OPTIONS ${worlddata_fp_environment_options})
+if(BUILD_TESTING)
+    khaoz_add_doctest(worlddata.MapAcquisition 1 --test-suite=map_acquisition)
+    khaoz_add_doctest(worlddata.MapAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_acquisition_seeds)
+    khaoz_add_doctest(worlddata.MapAcquisitionAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_acquisition_allocations)
+    set_tests_properties(worlddata.MapAcquisition worlddata.MapAcquisitionSeeds worlddata.MapAcquisitionAllocations
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture acquisition-directed.tsv acquisition-seeds.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+endif()

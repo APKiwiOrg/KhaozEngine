@@ -114,3 +114,6 @@ worlddata.TilesPlan
 worlddata.TilesClearanceRules
 worlddata.TilesClearance
 worlddata.TilesTrace
+worlddata.MapAcquisition
+worlddata.MapAcquisitionSeeds
+worlddata.MapAcquisitionAllocations

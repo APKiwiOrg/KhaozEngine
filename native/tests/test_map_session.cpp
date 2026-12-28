@@ -1,7 +1,10 @@
 #include "map_open_folder.hpp"
 #include "map_page_trace.hpp"
+#include "map_root_trace.hpp"
 #include "worlddata/common/sha256.hpp"
+#include "worlddata/map/membership_cold_query.hpp"
 #include "worlddata/map/resident_pages.hpp"
+#include "worlddata/map/scoped_acquisition.hpp"
 #include "worlddata/map/surface_incidence.hpp"
 #include "worlddata/map/surface_scope.hpp"
 #include "worlddata/map/surface_session.hpp"
@@ -519,3 +522,99 @@ TEST_CASE("a record is known on every other patch that its shape touches") {
 }
 
 TEST_SUITE_END();
+
+namespace {
+
+constexpr std::array<std::string_view, 3> acquired_assets{
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+};
+
+std::string acquired_grid(const map_effective_view& view) {
+    membership_cold_view membership(view);
+    std::string text;
+    for (const float z : {0.F, 4.F, 8.F}) {
+        for (const float x : {0.F, 4.F, 8.F}) {
+            const auto part = query_cold_membership(membership, {{}, x, 1.5F, z});
+            if (!text.empty())
+                text += ' ';
+            text.append(std::to_string(static_cast<int>(part.observation.status)))
+                .append("/")
+                .append(part.observation.space.value_or(""));
+        }
+    }
+    return text;
+}
+
+std::string acquired_answer(const scoped_acquisition& result, bool grid) {
+    const auto& view = result.view();
+    const auto surface = [](const effective_surface& row) { return std::string(row.ground.id); };
+    const auto read = [](const space_patch_read& row) {
+        return shown(row.key) + "=" + std::to_string(static_cast<int>(row.status)) + "/" + std::string(row.digest);
+    };
+    const auto record = [](const space_record_read& row) {
+        return std::string(row.reference.id) + "@" + shown(row.reference.anchor);
+    };
+    const auto range = [](const space_empty_range& row) {
+        const auto& [x0, z0, x1, z1] = row.slots;
+        return std::string(row.surface_id) + ":" + std::to_string(x0) + "," + std::to_string(z0) + "," +
+               std::to_string(x1) + "," + std::to_string(z1);
+    };
+    const auto unavailable = [](const space_unavailable& row) {
+        return std::string(row.what) + "@" + shown(row.key) + "=" + std::to_string(static_cast<int>(row.status));
+    };
+    const auto& limit = result.capacity();
+    return std::to_string(static_cast<int>(view.status)) + "|" + std::to_string(result.pages_read()) + "|" +
+           std::to_string(result.record_reads()) + "|" +
+           (limit && limit->has(refusal_field::budget) ? shown(*limit, ',') : "-") + "|" +
+           std::string(view.witness.snapshot_id) + "|" + std::string(view.scope_digest) + "|" +
+           std::string(view.witness.scoped_digest) + "|" + joined(view.surfaces, surface) + "|" +
+           joined(view.reads, read) + "|" + joined(view.records, record) + "|" + joined(view.known_empty, range) + "|" +
+           joined(view.unavailable, unavailable) + "|" + (grid ? acquired_grid(view) : "-");
+}
+
+scoped_acquisition_result acquire_answer(const asked_map& asked, const space_scope& scope) {
+    const auto map = asked.open();
+    auto session = surface_session::open(map->lease(), scope);
+    if (auto* failure = std::get_if<refusal>(&session))
+        return std::move(*failure);
+    return scoped_acquisition::acquire(**std::get_if<std::unique_ptr<surface_session>>(&session),
+                                       {scope, acquired_assets});
+}
+
+void compare_acquisitions(const char* fixture) {
+    scratch_folder work;
+    std::optional<asked_map> asked;
+    const auto lines = lines_of(fixture);
+    REQUIRE_FALSE(lines.empty());
+    for (const auto& line : lines) {
+        const auto fields = split(line, '\t');
+        REQUIRE(fields.size() == 13);
+        CAPTURE(fields[0]);
+        if (!asked || fields[1] != asked->name)
+            asked.emplace(fields[1], work.path);
+        if (fields[10] != "-")
+            damage(asked->folder, fields[10]);
+        const scope_text scope{std::span(fields).subspan(2, 8)};
+        const auto answer = acquire_answer(*asked, scope.value);
+        const auto* error = std::get_if<refusal>(&answer);
+        const auto text = error ? map_root_trace::refusal_row(*error)
+                                : acquired_answer(**std::get_if<std::shared_ptr<const scoped_acquisition>>(&answer),
+                                                  fields[11] == "1");
+        CHECK(text == fields[12]);
+        if (fields[10] != "-")
+            restore(asked->folder, asked->files);
+    }
+}
+
+} // namespace
+
+TEST_CASE("scoped window facts and membership match the managed acquisition" * doctest::test_suite("map_acquisition")) {
+    compare_acquisitions("fixtures/map/acquisition-directed.tsv");
+}
+
+TEST_CASE("seeded windows preserve managed refusal order and immutable facts" *
+          doctest::test_suite("map_acquisition_seeds")) {
+    compare_acquisitions("fixtures/map/acquisition-seeds.tsv");
+}

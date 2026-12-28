@@ -3801,6 +3801,25 @@ the index of each one-file map against the pages that C# wrote for the same map.
 the records beside each patch of 48 made maps against `session-incidence.tsv`. `MapSurfaceSessionTraceTests` writes
 the files with `KE_MAP_SESSION_OUTPUT`.
 
+**Windows of an open map**
+
+[Scoped acquisition](src/worlddata/map/scoped_acquisition.hpp) asks a pinned session to discover a
+window, then follows record references by depth, anchor and ordinal ID. Only an unread anchor
+charges the record depth and read allowances. It captures the surfaces used by geometry and follows
+paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
+read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
+
+The immutable acquisition holds the bytes behind its membership view and shares patch objects with
+the map's cells. An incomplete acquisition keeps its facts and unavailable rows. A capacity or
+exact-coordinate refusal publishes read counts and an empty set of facts. Its scoped digest covers
+the request, present patch digests, record witnesses, known empty ranges and policy versions.
+
+The session interface exposes observations of pages read, reservations and identity. Native
+reservations are sorted and append-only, and native patch digests are verified before the session
+returns them. The collector checks payload keys and observations at the interface used by both
+native and composed sessions. The managed trace covers 42 directed windows and 160 seeded
+windows across six maps in both forms, including 108 membership queries through the acquired views.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.

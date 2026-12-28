@@ -66,6 +66,7 @@ class surface_session {
     /// The pages that this session had to read from files.
     [[nodiscard]] std::int32_t pages_read() const noexcept { return pages_read_; }
     [[nodiscard]] const map_lease& lease() const noexcept { return lease_; }
+    [[nodiscard]] const space_scope& scope() const noexcept { return scope_; }
 
   private:
     struct candidate {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "plant_normals.hpp"
+#include "plant_pose_geometry.hpp"
 #include "support_selection.hpp"
 
 namespace khaoz::worlddata::map {
@@ -45,8 +46,8 @@ struct plant_cell_heights {
 class plant_cell_proof {
   public:
     [[nodiscard]] static std::optional<plant_cell_proof>
-    create(const membership_cold_view& input, const membership_bound_context& context, const effective_surface& grid,
-           const foliage::binding& binding, plant_exact_rect window);
+    create(const fp::FpScope& scope, const membership_cold_view& input, const membership_bound_context& context,
+           const effective_surface& grid, const foliage::binding& binding, plant_exact_rect window);
 
     [[nodiscard]] plant_cell_check check(const plant_proof_cell& cell) const noexcept;
     [[nodiscard]] const membership_space_index& spaces() const noexcept { return input_->spaces(); }
@@ -63,7 +64,8 @@ class plant_cell_proof {
     exact_value reference_;
     exact_value low_;
     exact_value high_;
-    std::vector<plant_exact_rect> rooms_;
+    std::vector<membership_rect> rooms_;
+    plant_bounds_index other_reads_;
     std::vector<const effective_surface*> floors_;
     std::vector<const space_footprint*> footprints_;
 };

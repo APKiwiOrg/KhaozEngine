@@ -38,8 +38,10 @@ map::foliage::rect footprint(map_ground_tests::random_source& dice) {
 } // namespace
 
 clearance_case::clearance_case(int theme, int index)
-    : ground(clearance_themes[static_cast<std::size_t>(theme)].ground, index) {
-    map_ground_tests::random_source dice{0x636c656172ULL + static_cast<std::uint64_t>(theme) * 0x100000001b3ULL, index};
+    : ground(clearance_themes[static_cast<std::size_t>(theme)].ground, index,
+             clearance_themes[static_cast<std::size_t>(theme)].posed) {
+    map_ground_tests::random_source dice{0x636c656172ULL + static_cast<std::uint64_t>(theme % 3) * 0x100000001b3ULL,
+                                         index};
     auto& layer = ground.layer();
     auto& view = ground.view;
     const khaoz::fp::FpScope scope;

@@ -3,6 +3,7 @@
 #include "ground_legacy.hpp"
 #include "plant_normals.hpp"
 #include "plant_paint.hpp"
+#include "plant_pose_geometry.hpp"
 #include "plant_space.hpp"
 
 #include <optional>
@@ -52,19 +53,15 @@ class plant_ground {
     };
     struct patch {
         ground_shape shape;
+        std::optional<posed_patch> placed;
         /// Empty without world paint, when the paint of the shape holds.
         std::vector<paint_coverage> paint;
-    };
-    /// The cell a world point falls in and the point in cell units, in the released binary32 operations.
-    struct located {
-        std::int64_t column;
-        std::int64_t row;
-        float tx;
-        float tz;
+
+        [[nodiscard]] const ground_shape_view& world() const noexcept { return placed ? placed->data() : shape.data(); }
     };
     struct grid {
         const effective_surface* surface;
-        float cell_size;
+        plant_grid_coordinates coordinates;
         lattice_rect cells;
         std::vector<std::int32_t> index;
         std::vector<cell> rows;
@@ -72,12 +69,8 @@ class plant_ground {
         std::optional<plant_cell_cache> proved;
         [[nodiscard]] plant_cell_probe probe(exact_xz point) const noexcept;
 
-        [[nodiscard]] located locate(float_xz world) const noexcept;
         /// The place in the index of a cell that stands, empty without one.
         [[nodiscard]] std::optional<std::size_t> find(std::int64_t column, std::int64_t row) const noexcept;
-        /// The world centre of a cell, empty where it has no exact value.
-        [[nodiscard]] std::optional<std::pair<float, float>> centre(std::int64_t column,
-                                                                    std::int64_t row) const noexcept;
     };
     struct builder;
 

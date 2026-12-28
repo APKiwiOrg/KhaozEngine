@@ -123,9 +123,20 @@ struct plant_ground::builder {
         if (const auto* error = std::get_if<refusal>(&compiled))
             return plant_status_of(*error);
         const auto number = static_cast<std::uint32_t>(into.patches.size());
-        into.patches.push_back({std::move(*std::get_if<ground_shape>(&compiled)), {}});
-        if (const auto status = paint(surface, into.patches.back()); status != plant_status::complete)
+        auto& compiled_patch = into.patches.emplace_back(patch{std::get<ground_shape>(std::move(compiled)), {}, {}});
+        if (const auto status = paint(surface, compiled_patch); status != plant_status::complete)
             return status;
+        auto placed = transform_patch(scope, compiled_patch.shape.data(), into.coordinates.pose());
+        if (const auto* error = std::get_if<refusal>(&placed)) {
+            if (error->operation().view() == "Freeze")
+                return plant_status::not_representable;
+            return plant_status_of(*error);
+        }
+        auto* world = std::get_if<std::optional<posed_patch>>(&placed);
+        if (world == nullptr)
+            return plant_status::not_representable;
+        if (*world)
+            compiled_patch.placed.emplace(std::move(**world));
 
         const auto& data = cells.front().patch->data();
         const auto width = into.cells.max_x - into.cells.min_x;
@@ -175,20 +186,24 @@ struct plant_ground::builder {
         exact_value size;
         if (exact_value::make(unit.numerator, unit.denominator, size) != exact_status::ok)
             return plant_status::not_representable;
-        const auto range = cell_range(frame, minimum, maximum);
+        const plant_grid_coordinates coordinates(scope, surface, size.to_single());
+        const auto range = surface_cell_range(scope, frame, coordinates.pose(), minimum, maximum);
         if (const auto* error = std::get_if<refusal>(&range))
             return plant_status_of(*error);
         const auto* cells_at = std::get_if<lattice_rect>(&range);
         if (cells_at == nullptr)
             return plant_status::not_representable;
         auto cells = *cells_at;
+        constexpr auto low = std::numeric_limits<std::int64_t>::min(), high = std::numeric_limits<std::int64_t>::max();
+        if (cells.min_x <= low + 1 || cells.min_z <= low + 1 || cells.max_x >= high - 1 || cells.max_z >= high - 1)
+            return plant_status::not_representable;
         // One cell of margin absorbs the float floor at the edges of the rectangle.
         cells = {cells.min_x - 1, cells.min_z - 1, cells.max_x + 1, cells.max_z + 1};
         const auto area = (static_cast<double>(cells.max_x) - static_cast<double>(cells.min_x)) *
                           (static_cast<double>(cells.max_z) - static_cast<double>(cells.min_z));
         if (area > 4.0 * static_cast<double>(chunk.limits.faces) + 64.0)
             return plant_status::capacity_exceeded;
-        into = {&surface, size.to_single(), cells, {}, {}, {}, {}};
+        into = {&surface, coordinates, cells, {}, {}, {}, {}};
         into.index.assign(static_cast<std::size_t>((cells.max_x - cells.min_x) * (cells.max_z - cells.min_z)), -1);
         plant_lattice lattice(*chunk.effective, surface, chunk.layer->sampling.normal_boundary_height, cells);
         if (lattice.error() != plant_status::complete)
@@ -214,35 +229,12 @@ struct plant_ground::builder {
     }
 };
 
-plant_ground::located plant_ground::grid::locate(float_xz world) const noexcept {
-    const auto [x, z] = world;
-    const float tx = x / cell_size;
-    const float tz = surface->ground.frame.lattice.rows == row_direction::negative_z ? -z / cell_size : z / cell_size;
-    return {static_cast<std::int64_t>(std::floor(tx)), static_cast<std::int64_t>(std::floor(tz)), tx, tz};
-}
-
 std::optional<std::size_t> plant_ground::grid::find(std::int64_t column, std::int64_t row) const noexcept {
     if (column < cells.min_x || column >= cells.max_x || row < cells.min_z || row >= cells.max_z)
         return std::nullopt;
     const auto place =
         static_cast<std::size_t>((row - cells.min_z) * (cells.max_x - cells.min_x) + (column - cells.min_x));
     return index[place] < 0 ? std::nullopt : std::optional{place};
-}
-
-std::optional<std::pair<float, float>> plant_ground::grid::centre(std::int64_t column,
-                                                                  std::int64_t row) const noexcept {
-    constexpr auto limit = static_cast<std::int64_t>(std::uint64_t{1} << 61U);
-    const auto unit = surface->ground.frame.lattice.cell_unit_metres;
-    exact_value size, x, z;
-    if (column >= limit || column <= -limit || row >= limit || row <= -limit ||
-        exact_value::make(unit.numerator, unit.denominator, size) != exact_status::ok ||
-        exact_value::make(column * 2 + 1, 2, x) != exact_status::ok || x.multiply(size, x) != exact_status::ok ||
-        exact_value::make(row * 2 + 1, 2, z) != exact_status::ok || z.multiply(size, z) != exact_status::ok)
-        return std::nullopt;
-    if (surface->ground.frame.lattice.rows == row_direction::negative_z &&
-        exact_value{}.subtract(z, z) != exact_status::ok)
-        return std::nullopt;
-    return std::pair{x.to_single(), z.to_single()};
 }
 
 plant_cell_probe plant_ground::grid::probe(exact_xz point) const noexcept {
@@ -297,18 +289,11 @@ std::variant<plant_ground, plant_status> plant_ground::prepare(const fp::FpScope
                 floors.push_back(&surface);
         std::ranges::sort(floors, ordinal_less{}, [](const auto* floor) { return floor->ground.id; });
 
-        double centre = 0, neighbour = 0;
-        for (const auto* floor : floors) {
-            if (floor->pose)
-                return plant_status::not_built;
-            const auto unit = floor->ground.frame.lattice.cell_unit_metres;
-            exact_value size;
-            if (exact_value::make(unit.numerator, unit.denominator, size) != exact_status::ok)
+        plant_read_reach padding;
+        for (const auto* floor : floors)
+            if (!padding.include(scope, *floor))
                 return plant_status::not_representable;
-            centre = std::max(centre, 0.5 * size.to_double(scope));
-            neighbour = std::max(neighbour, 1.5 * size.to_double(scope));
-        }
-        const double reach = layer.edge_fade > 0 ? neighbour + centre : centre;
+        const auto reach = padding.distance(layer.edge_fade);
 
         const auto rectangle = plant_chunk_rectangle(scope, chunk);
         if (!rectangle)
@@ -338,7 +323,7 @@ std::variant<plant_ground, plant_status> plant_ground::prepare(const fp::FpScope
                 return status;
         }
         // Only fallback faces can pass the allowance here, and the grids never pass it themselves.
-        auto space = plant_space::prepare(chunk, wanted.minimum, wanted.maximum,
+        auto space = plant_space::prepare(scope, chunk, wanted.minimum, wanted.maximum,
                                           static_cast<std::size_t>(chunk.limits.faces - build.fallback_faces));
         if (const auto* status = std::get_if<plant_status>(&space))
             return *status;
@@ -346,7 +331,7 @@ std::variant<plant_ground, plant_status> plant_ground::prepare(const fp::FpScope
         if (cache_cells && grids.size() == 1 && !grids.front().rows.empty()) {
             auto& only = grids.front();
             try {
-                if (auto proof = ready.cell_proof(*only.surface, layer.support, wanted))
+                if (auto proof = ready.cell_proof(scope, *only.surface, layer.support, wanted))
                     only.proved.emplace(std::move(*proof), only.rows.size());
             } catch (const std::bad_alloc&) {
                 only.proved.reset();
@@ -394,14 +379,14 @@ plant_surface_point plant_ground::decide(const fp::FpScope& scope, float_xz worl
         chosen_grid = &of;
         chosen = &of.rows[static_cast<std::size_t>(of.index[*place])];
         // The fractions inside the chosen cell, even when the point itself rounds out of it.
-        const auto at = of.locate(world);
+        const auto at = of.coordinates.locate(world);
         fx = at.tx - static_cast<float>(column);
         fz = at.tz - static_cast<float>(row);
         return true;
     };
     if (named) {
         for (const auto& candidate : grids_) {
-            const auto at = candidate.locate(world);
+            const auto at = candidate.coordinates.locate(world);
             if (take(candidate, at.column, at.row))
                 owner = candidate.surface->ground.id;
         }
@@ -432,7 +417,7 @@ plant_surface_point plant_ground::decide(const fp::FpScope& scope, float_xz worl
     if (!ground)
         return plant_refused(plant_status::not_representable);
     const auto& patch = chosen_grid->patches[chosen->patch];
-    const auto& shape = patch.shape.data();
+    const auto& shape = patch.world();
     const auto answer = ground_parent_face(shape, {chosen->slot_cell, ground->parent}, point);
     if (answer.status != answer_status::hit)
         return plant_refused(plant_status::not_representable);
@@ -443,8 +428,23 @@ plant_surface_point plant_ground::decide(const fp::FpScope& scope, float_xz worl
     result.reason = plant_material_reason(*chunk_->layer, coverage, chosen->data.flags, result.material);
     if (density <= 0.0F)
         result.reason = plant_reason::raster_zero;
+    float height = ground->height;
+    auto normal = ground->normal;
+    if (const auto* pose = chosen_grid->coordinates.pose()) {
+        exact_value local;
+        if (exact_value::from_single(height, local) != exact_status::ok)
+            return plant_refused(plant_status::not_representable);
+        const auto placed_height = pose->height(scope, local);
+        const auto placed_normal = pose->normal(scope, normal);
+        const auto* raised = std::get_if<exact_value>(&placed_height);
+        const auto* turned = std::get_if<float3>(&placed_normal);
+        if (raised == nullptr || turned == nullptr)
+            return plant_refused(plant_status::not_representable);
+        height = raised->to_single();
+        normal = *turned;
+    }
     if (named) {
-        const auto seen = space_.occupied(scope, point, ground->height, worker, chosen_grid->probe(point));
+        const auto seen = space_.occupied(scope, point, height, worker, chosen_grid->probe(point));
         if (seen.status != plant_status::complete)
             return plant_refused(seen.status);
         occupied = seen.space;
@@ -452,8 +452,8 @@ plant_surface_point plant_ground::decide(const fp::FpScope& scope, float_xz worl
     result.owner = owner;
     result.space = occupied;
     result.face = key;
-    result.height = ground->height;
-    result.normal = ground->normal;
+    result.height = height;
+    result.normal = normal;
     result.density = result.reason == plant_reason::accepted ? std::clamp(density, 0.0F, 1.0F) : 0.0F;
     return result;
 }

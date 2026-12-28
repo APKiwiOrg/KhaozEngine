@@ -15,7 +15,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
 {
     internal MapExactXz[] Centres { get; init; } = [];
 
-    internal static MapPreparedSpaceFixture Make(int index, string fault = "", MapQueryLimits? limits = null)
+    internal static MapPreparedSpaceFixture Make(int index, string fault = "", MapQueryLimits? limits = null, bool posed = false)
     {
         var dice = new MapGroundRandom(0x6d656d626572UL, index);
         long x = dice.Below(129) - 64, z = dice.Below(129) - 64;
@@ -281,7 +281,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             floor.Records.Reverse();
         bool effective = fault is "parent-cycle" or "broken-parent" or "child-cave";
         var poses = new Dictionary<string, MapEffectiveTransform>();
-        if (fault.StartsWith("pose-", StringComparison.Ordinal))
+        if (posed || fault.StartsWith("pose-", StringComparison.Ordinal))
         {
             var pivot = frame.WorldXz(MapLatticeAddress.Corner(lx, lz));
             MapEffectiveTransform About(MapEffectiveTransform pose)
@@ -299,7 +299,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 poses.Add("Surface:floor", floorPose);
                 poses.Add("Surface:ceiling", fault == "pose-mixed" ? About(new(0, .25, 0, -.25, .875)) : floorPose);
             }
-            if (fault is "pose-room" or "pose-record-namespace")
+            if (posed || fault is "pose-room" or "pose-record-namespace")
                 poses.Add("Record:room-prism", About(new(0, .25, 0, -.2, .75)));
         }
         var view = room || effective || limits is not null || poses.Count != 0

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <memory>
 #include <memory_resource>
+#include <numbers>
 
 namespace map_plant_tests {
 namespace {
@@ -285,11 +286,11 @@ struct ground_case::maker {
     }
 
     /// A plant layer over one of the scenes of the prepared spaces.
-    void make_spaces(int index) {
+    void make_spaces(int index, bool posed) {
         const auto number = static_cast<std::size_t>(index);
         const bool budget = theme == ground_theme::budget;
         of.fixture_ = std::make_unique<map_space_tests::prepared_fixture>(
-            index, budget ? std::string_view{} : space_faults[number % space_faults.size()]);
+            index, budget ? std::string_view{} : space_faults[number % space_faults.size()], std::nullopt, posed);
         of.effective = of.fixture_->view;
         const auto corner = of.fixture_->portal_points[0];
         const auto* floor = of.effective.surface("floor");
@@ -322,6 +323,13 @@ struct ground_case::maker {
             of.layer_.support = {map::foliage::support_kind::surface, "floor"};
             of.layer_.edge_fade = 0.0F;
             of.view.limits.faces = dice.below(40);
+        }
+        if (posed && index % 4 == 0) {
+            const auto centre = of.fixture_->centres.front();
+            of.layer_.origin_x = centre.x.to_single() - 0.25F;
+            of.layer_.origin_z = centre.z.to_single() - 0.25F;
+            of.layer_.support = {map::foliage::support_kind::space, "a-cave", 0.75F, 2.0F, 1.0F};
+            of.layer_.edge_fade = 0;
         }
         for (const auto& surface : of.effective.surfaces)
             if (surface.ground.role == 0)
@@ -389,17 +397,32 @@ struct ground_case::maker {
     }
 };
 
-ground_case::ground_case(ground_theme of, int index) {
+ground_case::ground_case(ground_theme of, int index, bool posed) {
     maker made{*this, {0x67726f756e64ULL + static_cast<std::uint64_t>(of) * 0x100000001b3ULL, index}, of};
     view.effective = &effective;
     view.layer = &layer_;
     if (of == ground_theme::spaces || of == ground_theme::budget) {
-        made.make_spaces(index);
+        made.make_spaces(index, posed);
         view.densities = resident_;
         view.declared_floors = declared_;
         return;
     }
     made.make();
+    if (posed) {
+        const khaoz::fp::FpScope scope;
+        const double centre_x = static_cast<double>(layer_.origin_x) + static_cast<double>(layer_.cell_size) * 16;
+        const double centre_z = static_cast<double>(layer_.origin_z) + static_cast<double>(layer_.cell_size) * 16;
+        const double yaw = of == ground_theme::legacy ? std::numbers::pi / 2 : 0.125;
+        const double scale = index % 2 == 0 ? 0.75 : 1.125;
+        const auto [sine, cosine] = map::yaw_sin_cos(scope, yaw);
+        const auto x = centre_x * scale, z = centre_z * scale;
+        for (auto& surface : surfaces_)
+            if (surface.ground.role == 0 && (of != ground_theme::layered || surfaces_.size() == 1 || index % 2 != 0 ||
+                                             surface.ground.id != layer_.support.id))
+                surface.pose = map::space_pose{centre_x - (cosine * x + sine * z), 0.25,
+                                               centre_z - (-sine * x + cosine * z), yaw, scale};
+        effective.has_effective_context = true;
+    }
     std::ranges::sort(surfaces_, [](const auto& a, const auto& b) { return a.ground.id < b.ground.id; });
     std::ranges::sort(reads_, [](const auto& a, const auto& b) { return map::key_compare(a.key, b.key) < 0; });
     effective.surfaces = surfaces_;

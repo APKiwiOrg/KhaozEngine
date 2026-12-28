@@ -15,8 +15,10 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 public sealed class MapPlantInstanceTraceTests
 {
     private const int Cases = 120;
-    private static readonly (string Name, MapPlantGroundTheme Ground)[] Themes =
-        [("plain", MapPlantGroundTheme.Plain), ("layered", MapPlantGroundTheme.Layered), ("spaces", MapPlantGroundTheme.Spaces)];
+    private static readonly (string Name, MapPlantGroundTheme Ground, bool Posed)[] Themes =
+        [("plain", MapPlantGroundTheme.Plain, false), ("layered", MapPlantGroundTheme.Layered, false),
+         ("spaces", MapPlantGroundTheme.Spaces, false), ("posed-plain", MapPlantGroundTheme.Plain, true),
+         ("posed-layered", MapPlantGroundTheme.Layered, true), ("posed-spaces", MapPlantGroundTheme.Spaces, true)];
     private static readonly string[] Names = ["tuft", "fern", "reed", "moss"];
 
     [Fact]
@@ -36,12 +38,12 @@ public sealed class MapPlantInstanceTraceTests
             using var cells = cellWork.ObserveForTests();
             var group = new MapGroundGroup();
             long decisions = 0;
-            for (int index = 0; index < Cases; index++)
+            for (int index = 0; index < (Themes[theme].Posed ? 32 : Cases); index++)
             {
-                var made = MapPlantGroundCase.Make(Themes[theme].Ground, index);
-                var dress = new Dress(theme, index);
+                var made = MapPlantGroundCase.Make(Themes[theme].Ground, index, Themes[theme].Posed);
+                var dress = new Dress(theme % 3, index);
                 MapFoliageLayer layer = null!;
-                var scene = new MapPlantClearanceTraceTests.Scene(made, theme, index, drawn => layer = dress.Apply(drawn))
+                var scene = new MapPlantClearanceTraceTests.Scene(made, theme % 3, index, drawn => layer = dress.Apply(drawn))
                 { Models = assets };
                 scene.Captured = dress.Captured;
                 scene.Limits = dress.Apply(scene.Limits);

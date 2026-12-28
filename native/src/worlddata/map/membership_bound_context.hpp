@@ -54,6 +54,7 @@ class membership_bound_context {
 
     [[nodiscard]] const map_effective_view& view() const noexcept { return *view_; }
     [[nodiscard]] const validated_ground* validated(std::size_t read) const noexcept;
+    [[nodiscard]] const ground_shape_view* physical_patch(std::size_t read) const noexcept;
     [[nodiscard]] const ground_shape_view* local(membership_cell_demand cell) const noexcept;
     [[nodiscard]] const ground_shape_view* physical(membership_cell_demand cell) const noexcept;
     [[nodiscard]] const membership_prepared_triangles* opening(record_ref ref,

@@ -11,7 +11,7 @@
 
 namespace khaoz::worlddata::map {
 
-/// MapFoliageStatus with its numbers. The last one is not C#'s: a posed surface or record has no answer yet.
+/// MapFoliageStatus with its numbers.
 enum class plant_status : std::uint8_t {
     complete,
     missing_support,
@@ -20,8 +20,7 @@ enum class plant_status : std::uint8_t {
     ambiguous,
     capacity_exceeded,
     not_representable,
-    invalid,
-    not_built
+    invalid
 };
 
 /// MapFoliageReason with its numbers.

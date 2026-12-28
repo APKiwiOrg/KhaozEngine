@@ -108,7 +108,8 @@ std::string refusal_row(const map::space_refusal& error) {
     return row;
 }
 
-prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optional<map::space_query_limits> limits) {
+prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optional<map::space_query_limits> limits,
+                                   bool posed) {
     map_ground_tests::random_source dice(0x6d656d626572ULL, index);
     const auto x = static_cast<std::int64_t>(dice.below(129) - 64);
     const auto z = static_cast<std::int64_t>(dice.below(129) - 64);
@@ -522,7 +523,7 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         if (status != map::surface_patch_status::known_empty)
             view.status = map::space_acquire_status::incomplete;
     }
-    if (fault.starts_with("pose-")) {
+    if (posed || fault.starts_with("pose-")) {
         const khaoz::fp::FpScope scope;
         map::exact_xz pivot;
         REQUIRE(map::frame_world(frame, {lx, lz, 1}, pivot) == map::exact_status::ok);
@@ -543,7 +544,7 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             surfaces_[0].pose =
                 fault == "pose-mixed" ? std::optional{about({0, 0.25, 0, -0.25, 0.875})} : surfaces_[1].pose;
         }
-        if (fault == "pose-room" || fault == "pose-record-namespace")
+        if (posed || fault == "pose-room" || fault == "pose-record-namespace")
             for (auto& witness : records_)
                 if (witness.reference.id == "room-prism")
                     witness.pose = about({0, 0.25, 0, -0.2, 0.75});

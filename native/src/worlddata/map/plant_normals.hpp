@@ -3,7 +3,9 @@
 #include "plant_chunk_view.hpp"
 
 #include "ground_shape.hpp"
+#include "resource_pose.hpp"
 
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -32,23 +34,18 @@ class plant_lattice {
     [[nodiscard]] plant_status error() const noexcept { return error_; }
 
   private:
-    struct slot {
-        std::int64_t x;
-        std::int64_t z;
-        const surface_patch* patch;
-    };
-
-    [[nodiscard]] std::optional<float> height(std::int64_t x, std::int64_t z);
-    [[nodiscard]] std::optional<const surface_patch*> patch(std::int64_t slot_x, std::int64_t slot_z,
-                                                            const lattice_address& corner);
-    [[nodiscard]] bool in_scope(const lattice_address& corner) noexcept;
+    [[nodiscard]] std::optional<float> height(const fp::FpScope& scope, std::int64_t x, std::int64_t z);
+    [[nodiscard]] std::optional<const surface_patch*> patch(const fp::FpScope& scope, std::int64_t slot_x,
+                                                            std::int64_t slot_z, const lattice_address& corner);
+    [[nodiscard]] bool in_scope(const fp::FpScope& scope, const lattice_address& corner) noexcept;
 
     const map_effective_view* view_;
     const effective_surface* surface_;
+    std::optional<resource_pose> pose_;
     float boundary_;
     float span_ = 0;
     lattice_rect cells_;
-    std::vector<slot> slots_;
+    std::map<std::pair<std::int64_t, std::int64_t>, const surface_patch*> slots_;
     std::vector<std::optional<float3>> normals_;
     plant_status error_ = plant_status::complete;
 };

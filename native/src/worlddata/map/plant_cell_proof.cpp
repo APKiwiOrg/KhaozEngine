@@ -1,6 +1,7 @@
 #include "plant_cell_proof.hpp"
 
 #include "ground_lattice.hpp"
+#include "map_text.hpp"
 
 #include <algorithm>
 #include <array>
@@ -24,31 +25,6 @@ std::optional<plant_exact_rect> unit_cell(row_direction rows, plant_cell_address
     exact_value::make(at.x + 1, 1, result.maximum.x);
     exact_value::make(negative ? -next_z : at.z, 1, result.minimum.z);
     exact_value::make(negative ? -at.z : next_z, 1, result.maximum.z);
-    return result;
-}
-
-std::optional<plant_exact_rect> room_bounds(const water_domain& domain) noexcept {
-    const ground_frame frame{domain.frame, 0};
-    std::optional<plant_exact_rect> result;
-    const auto include = [&](lattice_address address) {
-        exact_xz point;
-        if (frame_world(frame, address, point) != exact_status::ok)
-            return false;
-        if (!result)
-            result = plant_exact_rect{point, point};
-        else {
-            result->minimum = {std::min(result->minimum.x, point.x), std::min(result->minimum.z, point.z)};
-            result->maximum = {std::max(result->maximum.x, point.x), std::max(result->maximum.z, point.z)};
-        }
-        return true;
-    };
-    for (const auto& rect : domain.rects)
-        if (!include({rect.min_x, rect.min_z, 1}) || !include({rect.max_x, rect.max_z, 1}))
-            return std::nullopt;
-    for (const auto ring : domain.rings)
-        for (const auto address : ring)
-            if (!include(address))
-                return std::nullopt;
     return result;
 }
 
@@ -165,11 +141,11 @@ std::optional<plant_cell_address> plant_cell_at(row_direction rows, exact_xz poi
     return plant_cell_address{point.x.floor(), -ceiling};
 }
 
-std::optional<plant_cell_proof> plant_cell_proof::create(const membership_cold_view& input,
+std::optional<plant_cell_proof> plant_cell_proof::create(const fp::FpScope& fp, const membership_cold_view& input,
                                                          const membership_bound_context& context,
                                                          const effective_surface& grid, const foliage::binding& binding,
                                                          plant_exact_rect window) {
-    const auto& view = input.source();
+    const auto& view = input.indexed();
     const auto unit = grid.ground.frame.lattice.cell_unit_metres;
     const bool by_space = binding.kind == foliage::support_kind::space;
     if (by_space) {
@@ -207,27 +183,75 @@ std::optional<plant_cell_proof> plant_cell_proof::create(const membership_cold_v
             return std::nullopt;
     }
     for (const auto* record : input.prisms()) {
-        if (input.prism_pose(record->id) != nullptr)
-            return std::nullopt;
-        const auto room = room_bounds(std::get<prism_domain>(record->value).footprint);
+        const auto& domain = std::get<prism_domain>(record->value).footprint;
+        const ground_frame frame{domain.frame};
+        const auto room = plant_pose_bounds(fp, frame, input.prism_pose(record->id)).room(domain);
         if (!room)
             return std::nullopt;
         proof.rooms_.push_back(*room);
     }
+
+    std::vector<const effective_surface*> unaligned;
     for (const auto& surface : view.surfaces) {
         if (!is_floor(surface))
             continue;
-        if (!aligned(surface, grid))
-            return std::nullopt;
-        proof.floors_.push_back(&surface);
+        if (aligned(surface, grid))
+            proof.floors_.push_back(&surface);
+        else
+            unaligned.push_back(&surface);
     }
+    std::vector<membership_rect> other_reads;
     for (const auto* record : input.footprints()) {
         const auto& footprint = std::get<space_footprint>(record->value);
         const auto* surface = view.surface(footprint.lattice.surface_id);
-        if (surface == nullptr || !aligned(*surface, grid))
+        if (surface == nullptr)
             return std::nullopt;
-        proof.footprints_.push_back(&footprint);
+        if (aligned(*surface, grid)) {
+            proof.footprints_.push_back(&footprint);
+            continue;
+        }
+        const auto pose = pose_for(surface->pose);
+        if (!pose)
+            return std::nullopt;
+        unaligned.push_back(surface);
+        if (!footprint.slot_cells.empty()) {
+            const auto bounds = plant_pose_bounds(fp, surface->ground.frame, pose_ptr(pose))
+                                    .slots(footprint.lattice, footprint.slot_cells);
+            if (!bounds)
+                return std::nullopt;
+            other_reads.push_back(*bounds);
+        }
     }
+    std::ranges::sort(unaligned, {}, [](const auto* entry) { return entry->ground.id; });
+    const auto duplicates = std::ranges::unique(unaligned);
+    unaligned.erase(duplicates.begin(), duplicates.end());
+    for (const auto* surface : unaligned) {
+        const auto pose = pose_for(surface->pose);
+        if (!pose)
+            return std::nullopt;
+        const auto range =
+            surface_cell_range(fp, surface->ground.frame, pose_ptr(pose), proof.window_.minimum, proof.window_.maximum);
+        const auto* possible = std::get_if<lattice_rect>(&range);
+        const plant_pose_bounds geometry(fp, surface->ground.frame, pose_ptr(pose));
+        if (possible == nullptr || !geometry.certified(*possible))
+            return std::nullopt;
+        if (!is_floor(*surface))
+            continue;
+        const auto first = std::ranges::lower_bound(
+            view.reads, surface->ground.id,
+            [](std::string_view a, std::string_view b) { return ordinal_compare(a, b) < 0; },
+            [](const auto& row) { return row.key.surface_id; });
+        for (auto read = first; read != view.reads.end() && read->key.surface_id == surface->ground.id; ++read) {
+            const auto* shape = context.physical_patch(static_cast<std::size_t>(&*read - view.reads.data()));
+            if (shape == nullptr || shape->faces.empty())
+                continue;
+            const auto bounds = geometry.physical(*shape);
+            if (!bounds)
+                return std::nullopt;
+            other_reads.push_back(*bounds);
+        }
+    }
+    proof.other_reads_.build(std::move(other_reads));
     return proof;
 }
 
@@ -241,16 +265,17 @@ plant_cell_check plant_cell_proof::check(const plant_proof_cell& cell) const noe
     if (area->minimum.x < window_.minimum.x || area->maximum.x > window_.maximum.x ||
         area->minimum.z < window_.minimum.z || area->maximum.z > window_.maximum.z)
         return scope;
-    for (const auto& box : rooms_)
-        if (box.minimum.x <= area->maximum.x && box.maximum.x >= area->minimum.x && box.minimum.z <= area->maximum.z &&
-            box.maximum.z >= area->minimum.z)
-            return room;
+    const membership_rect cell_bounds{area->minimum, area->maximum};
+    if (std::ranges::any_of(rooms_, [&](const auto& room_bounds) { return room_bounds.touches(cell_bounds); }))
+        return room;
+    if (other_reads_.touches(cell_bounds))
+        return other_lattice;
 
     const auto by_space = kind_ == foliage::support_kind::space;
     const space_footprint* covering = nullptr;
     for (const auto* candidate : footprints_) {
         if (candidate->lattice.slot_x != cell.patch.slot_x || candidate->lattice.slot_z != cell.patch.slot_z ||
-            std::ranges::find(candidate->slot_cells, cell.slot) == candidate->slot_cells.end())
+            !std::ranges::binary_search(candidate->slot_cells, static_cast<std::int32_t>(cell.slot)))
             continue;
         if (covering != nullptr ||
             (candidate->lower.kind != bound_kind::support_floor &&

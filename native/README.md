@@ -3932,21 +3932,26 @@ supplies one density entry per advertised chunk and one owner entry per exceptio
 density chunk has a null entry, and a mask whose owner is outside the captured window has an empty
 entry. Preparation refuses a mismatched length or fewer placement candidates than supplied blockers.
 World paint targets come from the acquired surface records. Posed paint is handled by the supplied
-partial-paint regions. Posed geometry that participates in support or membership still returns
-`not_built`. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a
-capacity refusal because the refusal can come from a temporary allocation failure.
+partial-paint regions. A posed floor applies world paint before transforming the logical faces. Its
+grid locates samples in local cell units and interpolates height and normal in binary32 before applying
+the pose. Clearance uses the transformed centres and scales cardinal distances by the effective cell
+size. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a capacity
+refusal because the refusal can come from a temporary allocation failure.
 
 A single unit-metre support grid can share a proved support decision per present cell. The flat array
 records either a constant occupied space or the reason exact selection must continue. Only a matching
 physical face can start a proof. The proof checks the prepared window, touching rooms, aligned
-footprints, other floor faces, the cell's triangles and the height interval in managed order. Posed
-lattices cannot reach the proof in the native reader. Allocation and capacity refusals are retryable.
+footprints, other floor faces, the cell's triangles and the height interval in managed order. A posed
+sample grid goes through exact selection. On a plain grid, the proof checks a posed room's bounds and
+rejects cells touching the certified bounds of other posed lattices. Allocation and capacity refusals
+are retryable.
 Both binding kinds and the cardinal fade neighbours use this path.
 
-The plant trace fixtures compare seven ground themes, three clearance themes and three instance
-themes against managed output. The plant-cell fixtures add the count of each proof result per theme.
-Directed proof rows cover 25 cell shapes and exclusions, six two-point sequences, 13 warmed edge samples
-and eight line scenes sampled on each side of their boundaries.
+The plant trace fixtures compare eight ground themes and six clearance and instance themes against
+managed output. The posed themes reuse 32 seeds each. A turned legacy floor exercises the logical
+fallback path. The plant-cell fixtures count each proof result per theme. Directed proof rows cover
+28 cell shapes and exclusions, six two-point sequences, 13 warmed edge samples and eight line scenes
+sampled on each side of their boundaries.
 The same decision fixtures also run with both implementations' cell caches disabled.
 
 **Ground shapes and answers**

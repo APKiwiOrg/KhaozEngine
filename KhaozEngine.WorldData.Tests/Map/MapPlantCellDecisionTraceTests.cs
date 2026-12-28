@@ -25,7 +25,7 @@ public sealed class MapPlantCellDecisionTraceTests
         "constant", "touching-room", "touching-ring", "window-edge", "second-footprint", "other-floor",
         "reference-height", "search-band", "near-zero", "fallback", "space-without-footprint",
         "opening", "portal", "link", "seam", "indoor-span", "half-metre", "other-unit", "other-rows", "posed",
-        "unavailable", "constant-space", "acquired-edge", "unprepared-other-floor", "minimum-coordinate",
+        "unavailable", "constant-space", "acquired-edge", "unprepared-other-floor", "minimum-coordinate", "other-lattice", "other-lattice-clear", "posed-room-clear",
     ];
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class MapPlantCellDecisionTraceTests
             scene == "fallback" ? MapPresencePolicy.LegacyTileWorld : MapPresencePolicy.Native, null, null, "");
         set.Refs.Add(floorRef);
         set.Patches.Add(floor.Key, floor);
-        if (scene is "other-floor" or "other-unit" or "other-rows" or "unavailable" or "unprepared-other-floor")
+        if (scene is "other-floor" or "other-unit" or "other-rows" or "unavailable" or "unprepared-other-floor" or "other-lattice" or "other-lattice-clear")
         {
             var other = new MapPatchKey("other", 0, 0);
             var frame = scene == "other-unit" ? Frame with { CellUnitMetres = new(2, 1) }
@@ -131,6 +131,11 @@ public sealed class MapPlantCellDecisionTraceTests
 
         var transforms = new Dictionary<string, MapEffectiveTransform>();
         if (scene == "posed") transforms.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, FloorKey.SurfaceId), new(0, 0, 0, 0, 1));
+        if (scene is "other-lattice" or "other-lattice-clear")
+            transforms.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "other"),
+                new(scene == "other-lattice" ? -.5 : 20, 0, .625, .125, 1));
+        if (scene == "posed-room-clear")
+            transforms.Add(MapEffectiveContext.Key(MapPrefabChildKind.Record, "prism"), new(1, 0, 0, 0, 1));
         var view = transforms.Count == 0 ? MapScopedSurfaces.CompleteView(set)
             : MapScopedSurfaces.CompleteEffective(new(set, transforms, new string('0', 64)));
         if (scene == "near-zero")
@@ -231,10 +236,10 @@ public sealed class MapPlantCellDecisionTraceTests
             patch.Records.Add(footprint);
             if (scene == "second-footprint") patch.Records.Add(footprint with { Id = "b" });
         }
-        if (scene is "touching-room" or "touching-ring" or "indoor-span")
+        if (scene is "touching-room" or "touching-ring" or "indoor-span" or "posed-room-clear")
         {
             patch.Records.Add(new MapSpaceDoc(Room.Id, MapSpaceKind.Room, Outside, null, [], [], [], []));
-            if (scene == "touching-room")
+            if (scene is "touching-room" or "posed-room-clear")
                 patch.Records.Add(new MapPrismDomain("prism", 1, Room, Outside, "instance", "storey", new(Frame, [new(6, 5, 7, 6)], []), 0f, 2f));
             if (scene == "touching-ring")
                 patch.Records.Add(new MapPrismDomain("prism", 1, Room, Outside, "instance", "storey", new(Frame, [],

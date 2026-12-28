@@ -286,10 +286,15 @@ const ground_shape_view* membership_bound_context::local(membership_cell_demand 
     return patch.shape && patch.mask.contains(cell.slot) ? &patch.shape->data() : nullptr;
 }
 
+const ground_shape_view* membership_bound_context::physical_patch(std::size_t read) const noexcept {
+    const auto& patch = patches_[read];
+    if (patch.world)
+        return &patch.world->data();
+    return patch.shape ? &patch.shape->data() : nullptr;
+}
+
 const ground_shape_view* membership_bound_context::physical(membership_cell_demand cell) const noexcept {
-    const auto* geometry = local(cell);
-    const auto& patch = patches_[cell.read];
-    return geometry != nullptr && patch.world ? &patch.world->data() : geometry;
+    return patches_[cell.read].mask.contains(cell.slot) ? physical_patch(cell.read) : nullptr;
 }
 
 const membership_prepared_triangles* membership_bound_context::opening(record_ref ref,

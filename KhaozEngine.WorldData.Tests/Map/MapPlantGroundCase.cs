@@ -59,16 +59,16 @@ internal sealed class MapPlantGroundCase
         _dice = new(0x67726f756e64UL + (ulong)theme * 0x100000001b3UL, index);
     }
 
-    internal static MapPlantGroundCase Make(MapPlantGroundTheme theme, int index)
+    internal static MapPlantGroundCase Make(MapPlantGroundTheme theme, int index, bool posed = false)
     {
         var made = new MapPlantGroundCase(theme, index);
         if (theme >= MapPlantGroundTheme.Spaces)
         {
-            made.OverSpaces(index);
+            made.OverSpaces(index, posed);
             return made;
         }
         made.Choose();
-        made.Publish();
+        made.Publish(index, posed);
         return made;
     }
 
@@ -130,10 +130,10 @@ internal sealed class MapPlantGroundCase
     }
 
     // A plant layer over one of the scenes of the prepared spaces.
-    private void OverSpaces(int index)
+    private void OverSpaces(int index, bool posed)
     {
         bool budget = _theme == MapPlantGroundTheme.Budget;
-        var fixture = MapPreparedSpaceFixture.Make(index, budget ? "" : SpaceFaults[index % SpaceFaults.Length]);
+        var fixture = MapPreparedSpaceFixture.Make(index, budget ? "" : SpaceFaults[index % SpaceFaults.Length], posed: posed);
         View = fixture.View;
         _cellSize = 0.03125f;
         var corner = fixture.PortalPoints[0];
@@ -160,6 +160,17 @@ internal sealed class MapPlantGroundCase
             bound = 0;
             _edgeFade = 0f;
             Limits = Limits with { MaxFaces = _dice.Below(40) };
+        }
+        if (posed && index % 4 == 0)
+        {
+            var centre = fixture.Centres[0];
+            _originX = centre.X.ToSingle() - .25f;
+            _originZ = centre.Z.ToSingle() - .25f;
+            bound = 1;
+            reference = .75f;
+            below = 2f;
+            above = 1f;
+            _edgeFade = 0f;
         }
         Layer = Build(SpaceBindings[bound] == "floor"
             ? new(MapSupportBindingKind.Surface, SpaceBindings[bound], null, null, null, null)
@@ -359,12 +370,26 @@ internal sealed class MapPlantGroundCase
         list.Add(new(face, "paint", 0, new(face, underlay, overlay, covers, false), corners));
     }
 
-    private void Publish()
+    private void Publish(int index, bool posed)
     {
         foreach (var (target, list) in _regions.OrderBy(r => r.Key, StringComparer.Ordinal))
             Paint.Add(target, new(list, new string('0', 64)));
-        View = _effective
-            ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(_set, new Dictionary<string, MapEffectiveTransform>(),
+        var poses = new Dictionary<string, MapEffectiveTransform>();
+        if (posed)
+        {
+            double centreX = (double)_originX + (double)_cellSize * 16, centreZ = (double)_originZ + (double)_cellSize * 16;
+            double yaw = _theme == MapPlantGroundTheme.Legacy ? Math.PI / 2 : .125;
+            double scale = index % 2 == 0 ? .75 : 1.125;
+            var (sine, cosine) = MapYawMath.SinCos(yaw);
+            double x = centreX * scale, z = centreZ * scale;
+            foreach (var surface in _set.Refs)
+                if (surface.Role == MapSurfaceRole.SupportFloor &&
+                    (_theme != MapPlantGroundTheme.Layered || _set.Refs.Count == 1 || index % 2 != 0 || surface.Id != _bound))
+                    poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, surface.Id),
+                        new(centreX - (cosine * x + sine * z), .25, centreZ - (-sine * x + cosine * z), yaw, scale));
+        }
+        View = _effective || posed
+            ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(_set, poses,
                 new string('0', 64), []))
             : MapScopedSurfaces.CompleteView(_set);
         foreach (MapPatchKey key in _missing)

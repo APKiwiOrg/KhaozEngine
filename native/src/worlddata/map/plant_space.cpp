@@ -4,12 +4,14 @@
 #include "map_text.hpp"
 #include "membership_chain.hpp"
 #include "membership_cold_geometry.hpp"
+#include "plant_pose_geometry.hpp"
 #include "support_reach.hpp"
 #include "support_selection.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <new>
 #include <set>
 #include <string>
@@ -65,6 +67,7 @@ plant_status preparation_status(const membership_cold_failure& failure) noexcept
 /// The demands of one chunk in MapFoliageCandidateSupport.Context's order. It stops at the first one it cannot name,
 /// which wins over a full budget.
 struct demand_list {
+    const fp::FpScope& scope;
     const map_effective_view& view;
     exact_xz minimum;
     exact_xz maximum;
@@ -72,12 +75,11 @@ struct demand_list {
     std::optional<plant_status> stopped;
 
     [[nodiscard]] std::optional<lattice_rect> range(const effective_surface& surface) {
-        if (surface.pose) {
-            stopped = plant_status::not_built;
-            return std::nullopt;
-        }
-        const auto found = cell_range(surface.ground.frame, minimum, maximum);
-        if (const auto* cells = std::get_if<lattice_rect>(&found))
+        const auto pose = pose_for(surface.pose);
+        const auto found = surface_cell_range(scope, surface.ground.frame, pose_ptr(pose), minimum, maximum);
+        if (const auto* cells = std::get_if<lattice_rect>(&found);
+            cells && cells->min_x != std::numeric_limits<std::int64_t>::min() &&
+            cells->min_z != std::numeric_limits<std::int64_t>::min())
             return *cells;
         stopped = plant_status::not_representable;
         return std::nullopt;
@@ -85,17 +87,20 @@ struct demand_list {
 
     [[nodiscard]] static bool addressable(patch_key_view key) noexcept {
         constexpr auto limit = static_cast<std::int64_t>(std::uint64_t{1} << 55U);
-        return std::abs(key.slot_x) < limit && std::abs(key.slot_z) < limit;
+        return key.slot_x > -limit && key.slot_x < limit && key.slot_z > -limit && key.slot_z < limit;
     }
 
     void surface(const effective_surface& of) {
         const auto cells = range(of);
         if (!cells)
             return;
-        for (std::size_t i = 0; i < view.reads.size(); ++i) {
-            const auto& read = view.reads[i];
-            if (read.status != surface_patch_status::present || read.key.surface_id != of.ground.id ||
-                read.payload == nullptr)
+        const auto first = std::ranges::lower_bound(
+            view.reads, of.ground.id, [](std::string_view a, std::string_view b) { return ordinal_compare(a, b) < 0; },
+            [](const auto& row) { return row.key.surface_id; });
+        for (auto it = first; it != view.reads.end() && it->key.surface_id == of.ground.id; ++it) {
+            const auto& read = *it;
+            const auto i = static_cast<std::size_t>(&read - view.reads.data());
+            if (read.status != surface_patch_status::present || read.payload == nullptr)
                 continue;
             if (!addressable(read.key)) {
                 stopped = plant_status::not_representable;
@@ -182,8 +187,9 @@ struct plant_space::state {
     float search_above = 0;
 };
 
-std::variant<plant_space, plant_status> plant_space::prepare(const plant_chunk_view& chunk, exact_xz minimum,
-                                                             exact_xz maximum, std::size_t faces) try {
+std::variant<plant_space, plant_status> plant_space::prepare(const fp::FpScope& scope, const plant_chunk_view& chunk,
+                                                             exact_xz minimum, exact_xz maximum,
+                                                             std::size_t faces) try {
     const auto& effective = *chunk.effective;
     const auto& support = chunk.layer->support;
     auto made = std::make_shared<state>(effective);
@@ -199,7 +205,7 @@ std::variant<plant_space, plant_status> plant_space::prepare(const plant_chunk_v
         records.push_back(entry.reference);
     std::ranges::stable_sort(records, ordinal_less{}, [](record_ref reference) { return reference.id; });
     for (const auto reference : records) {
-        const auto found = effective.record(reference);
+        const auto found = input.indexed().record(reference);
         if (found.record == nullptr)
             continue;
         const auto* space = std::get_if<space_record>(&found.record->value);
@@ -225,14 +231,14 @@ std::variant<plant_space, plant_status> plant_space::prepare(const plant_chunk_v
         if (footprint.upper.surface_id)
             bounding.insert(*footprint.upper.surface_id);
     }
-    demand_list demands{effective, minimum, maximum, {}, {}};
+    demand_list demands{scope, input.indexed(), minimum, maximum, {}, {}};
     for (const auto& surface : effective.surfaces) {
         const bool floor = surface.ground.role == static_cast<std::uint8_t>(surface_role::support_floor);
         if (!demands.stopped && (floor || surface.indoor || bounding.contains(surface.ground.id)))
             demands.surface(surface);
     }
     for (const auto reference : records) {
-        const auto found = effective.record(reference);
+        const auto found = input.indexed().record(reference);
         const auto* opening = found.record == nullptr ? nullptr : std::get_if<horizontal_opening>(&found.record->value);
         if (!demands.stopped && opening != nullptr)
             demands.opening(reference, *opening);
@@ -273,10 +279,10 @@ std::variant<plant_space, plant_status> plant_space::prepare(const plant_chunk_v
     return plant_status::capacity_exceeded;
 }
 
-std::optional<plant_cell_proof> plant_space::cell_proof(const effective_surface& surface,
+std::optional<plant_cell_proof> plant_space::cell_proof(const fp::FpScope& scope, const effective_surface& surface,
                                                         const foliage::binding& binding,
                                                         plant_exact_rect window) const {
-    return plant_cell_proof::create(state_->view, state_->context, surface, binding, window);
+    return plant_cell_proof::create(scope, state_->view, state_->context, surface, binding, window);
 }
 
 plant_space_choice plant_space::bound(const fp::FpScope& scope, exact_xz point, plant_worker& worker,
@@ -368,7 +374,7 @@ plant_occupied_space plant_space::occupied(const fp::FpScope& scope, exact_xz po
 
 plant_target plant_space::target(const fp::FpScope& scope, const foliage::binding& of, exact_xz point) const {
     const auto& input = state_->view;
-    const auto& effective = input.source();
+    const auto& effective = input.indexed();
     const bool named = of.kind == foliage::support_kind::surface;
     exact_point world{point.x, {}, point.z};
     support_request request;
@@ -394,16 +400,16 @@ plant_target plant_space::target(const fp::FpScope& scope, const foliage::bindin
     const auto* surface = named ? effective.surface(of.id) : nullptr;
     if (surface == nullptr || surface->ground.role != static_cast<std::uint8_t>(surface_role::support_floor))
         return {};
-    if (surface->pose)
-        return {plant_status::not_built, {}};
     const auto unit = surface->ground.frame.lattice.cell_unit_metres;
     exact_value size;
     if (exact_value::make(unit.numerator, unit.denominator, size) != exact_status::ok)
         return {plant_status::not_representable, {}};
-    const float x = point.x.to_single() / size.to_single(), z = point.z.to_single() / size.to_single();
-    const auto column = static_cast<std::int64_t>(std::floor(x));
-    const auto row =
-        static_cast<std::int64_t>(std::floor(surface->ground.frame.lattice.rows == row_direction::negative_z ? -z : z));
+    const plant_grid_coordinates grid(scope, *surface, size.to_single());
+    const auto at = grid.locate({point.x.to_single(), point.z.to_single()});
+    const auto column = at.column, row = at.row;
+    if (column == std::numeric_limits<std::int64_t>::min() || column == std::numeric_limits<std::int64_t>::max() ||
+        row == std::numeric_limits<std::int64_t>::min() || row == std::numeric_limits<std::int64_t>::max())
+        return {};
     const patch_key_view key{surface->ground.id, floor_slot(column), floor_slot(row)};
     const auto found = effective.patch(key);
     if (found.payload == nullptr)

@@ -24,3 +24,6 @@ constant-space	1
 acquired-edge	7
 unprepared-other-floor	5
 minimum-coordinate	5
+other-lattice	3
+other-lattice-clear	1
+posed-room-clear	1

@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 public sealed class MapPlantGroundTraceTests
 {
     private const int Cases = 160;
-    private static readonly string[] Themes = ["plain", "legacy", "paint", "layered", "limits", "spaces", "budget"];
+    private static readonly string[] Themes = ["plain", "legacy", "paint", "layered", "limits", "spaces", "budget", "posed-legacy"];
 
     [Fact]
     public void SupportPointsOfAChunkMatchTheNativeSupport()
@@ -30,9 +30,10 @@ public sealed class MapPlantGroundTraceTests
             using var cells = cellWork.ObserveForTests();
             var group = new MapGroundGroup();
             long points = 0;
-            for (int index = 0; index < Cases; index++)
+            bool posed = theme == Themes.Length - 1;
+            for (int index = 0; index < (posed ? 32 : Cases); index++)
             {
-                var made = MapPlantGroundCase.Make((MapPlantGroundTheme)theme, index);
+                var made = MapPlantGroundCase.Make(posed ? MapPlantGroundTheme.Legacy : (MapPlantGroundTheme)theme, index, posed);
                 var scope = made.View.Scope;
                 scopes.Add(FormattableString.Invariant(
                     $"{Themes[theme]}\t{index}\t{scope.Frame.X}\t{scope.Frame.Z}\t{Bits(scope.LocalMin.X)}\t{Bits(scope.LocalMin.Y)}\t{Bits(scope.LocalMax.X)}\t{Bits(scope.LocalMax.Y)}"));

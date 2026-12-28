@@ -244,13 +244,16 @@ TEST_SUITE("map_plants") {
         auto dump = details("ground.native.tsv");
         const bool use_cache = cache_cells();
         std::vector<std::string> cell_rows{std::string(cell_columns)};
-        for (std::size_t theme = 0; theme < map_plant_tests::ground_theme_names.size(); ++theme) {
-            const auto name = map_plant_tests::ground_theme_names[theme];
+        for (std::size_t theme = 0; theme <= map_plant_tests::ground_theme_names.size(); ++theme) {
+            const bool posed = theme == map_plant_tests::ground_theme_names.size();
+            const auto name = posed ? std::string_view{"posed-legacy"} : map_plant_tests::ground_theme_names[theme];
             map_ground_tests::group group;
             map::plant_cell_metrics metrics;
             long long points = 0;
-            for (int index = 0; index < ground_cases; ++index) {
-                map_plant_tests::ground_case made(static_cast<map_plant_tests::ground_theme>(theme), index);
+            for (int index = 0; index < (posed ? 32 : ground_cases); ++index) {
+                const auto ground =
+                    posed ? map_plant_tests::ground_theme::legacy : static_cast<map_plant_tests::ground_theme>(theme);
+                map_plant_tests::ground_case made(ground, index, posed);
                 load_scope(scopes, made.effective.scope);
                 INFO(name, " case ", index);
                 const auto prepared = map::plant_ground::prepare(scope, made.view, use_cache);
@@ -326,7 +329,8 @@ TEST_SUITE("map_plants") {
             map_ground_tests::group group;
             map::plant_cell_metrics metrics;
             long long points = 0;
-            for (int index = 0; index < clearance_cases; ++index) {
+            for (int index = 0; index < (map_plant_tests::clearance_themes[theme].posed ? 32 : clearance_cases);
+                 ++index) {
                 map_plant_tests::clearance_case made(static_cast<int>(theme), index);
                 load_scope(scopes, made.ground.effective.scope);
                 const auto& view = made.ground.view;
@@ -404,7 +408,8 @@ TEST_SUITE("map_plants") {
             map::plant_cell_metrics metrics;
             const map::plant_instance_options options{.cache_cells = use_cache, .cell_metrics = &metrics};
             long long decisions = 0;
-            for (int index = 0; index < clearance_cases; ++index) {
+            for (int index = 0; index < (map_plant_tests::clearance_themes[theme].posed ? 32 : clearance_cases);
+                 ++index) {
                 map_plant_tests::instance_case made(static_cast<int>(theme), index);
                 load_scope(scopes, made.cleared.ground.effective.scope);
                 const auto& view = made.cleared.ground.view;
@@ -584,26 +589,6 @@ TEST_SUITE("map_plants") {
             point(b, expected);
             CHECK(a.digest() == b.digest());
         }
-    }
-
-    TEST_CASE("a posed non-floor surface with indoor geometry has no plant context yet") {
-        const khaoz::fp::FpScope scope;
-        const map_plant_tests::reviewed_case made("posed-participant");
-        const auto refused = map::plant_ground::prepare(scope, made.view);
-        REQUIRE(std::holds_alternative<map::plant_status>(refused));
-        CHECK(std::get<map::plant_status>(refused) == map::plant_status::not_built);
-    }
-
-    TEST_CASE("a posed floor has no support yet") {
-        const khaoz::fp::FpScope scope;
-        map_plant_tests::ground_case made(map_plant_tests::ground_theme::plain, 0);
-        std::vector<map::effective_surface> posed(made.effective.surfaces.begin(), made.effective.surfaces.end());
-        for (auto& surface : posed)
-            surface.pose = map::space_pose{0, 0, 0, 0, 1};
-        made.effective.surfaces = posed;
-        const auto prepared = map::plant_ground::prepare(scope, made.view);
-        REQUIRE(std::holds_alternative<map::plant_status>(prepared));
-        CHECK(std::get<map::plant_status>(prepared) == map::plant_status::not_built);
     }
 
 } // TEST_SUITE

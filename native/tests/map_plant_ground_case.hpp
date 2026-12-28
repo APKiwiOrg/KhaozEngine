@@ -22,7 +22,7 @@ inline constexpr std::array<std::string_view, 7> ground_theme_names{"plain",  "l
 /// One chunk with its floors, as the managed driver makes it from the same seed.
 class ground_case {
   public:
-    ground_case(ground_theme of, int index);
+    ground_case(ground_theme of, int index, bool posed = false);
     ground_case(const ground_case&) = delete;
 
     map::map_effective_view effective{};

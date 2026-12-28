@@ -31,10 +31,13 @@ class water_block final : public root_block {
     [[nodiscard]] std::span<const water_body> bodies() const noexcept { return bodies_; }
     void write(form_writer& out) const override;
 
+    [[nodiscard]] static std::unique_ptr<const root_block> retain_views(std::span<const water_medium> media,
+                                                                        std::span<const water_body> bodies);
+
   private:
     friend std::unique_ptr<const root_block> read_water(const json_value&, std::string_view);
 
-    water_block();
+    explicit water_block(bool owning);
     struct storage;
     std::unique_ptr<storage> storage_;
     std::span<const water_medium> media_;

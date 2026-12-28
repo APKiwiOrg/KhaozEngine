@@ -107,22 +107,43 @@ struct support_targets {
     }
 };
 
+prefab_reference read_slot_target(prefab_wire::dto_reading& reading, const json_value& target, std::string_view path) {
+    prefab_reference value{};
+    if (target.kind() == json_kind::null)
+        return value;
+    const auto& [scope_field, kind_field, id_field] = prefab_wire::dto<prefab_reference>::fields;
+    prefab_wire::read_fields(target, path, [&](std::string_view name, const json_value& member, std::string_view at) {
+        if (name == scope_field.name)
+            value.scope = prefab_wire::read_dto_field(reading, member, at, scope_field);
+        else if (name == kind_field.name)
+            value.kind = prefab_wire::read_dto_field(reading, member, at, kind_field);
+        else if (name == id_field.name)
+            value.id = read_dto<std::optional<std::string_view>>(reading, member, at).value_or(std::string_view{});
+        else
+            return false;
+        return true;
+    });
+    return value;
+}
+
 std::vector<prefab_reference_slot> read_slots(prefab_wire::dto_reading& reading, const json_value& value) {
     if (value.kind() == json_kind::null)
         reject(refusal(reason::schema_value_required).field_path("$"));
     require_dto<std::vector<prefab_reference_slot>>(value, "$.references");
     return prefab_wire::list(value, "$", [&](const json_value& item, std::string_view path) {
+        prefab_reference_slot slot{};
         if (item.kind() == json_kind::null)
-            return prefab_reference_slot{};
-        constexpr std::array<std::string_view, 2> fields{"path", "target"};
-        if (item.kind() == json_kind::object) {
-            const prefab_wire::object_fields members(item, fields);
-            const auto text = read_dto<std::optional<std::string_view>>(reading, members[0], member_path(path, "path"));
-            const auto target =
-                read_dto<std::optional<prefab_reference>>(reading, members[1], member_path(path, "target"));
-            return prefab_reference_slot{text.value_or(std::string_view{}), target.value_or(prefab_reference{})};
-        }
-        return read_dto<prefab_reference_slot>(reading, item, path);
+            return slot;
+        prefab_wire::read_fields(item, path, [&](std::string_view name, const json_value& member, std::string_view at) {
+            if (name == "path")
+                slot.path = read_dto<std::optional<std::string_view>>(reading, member, at).value_or(std::string_view{});
+            else if (name == "target")
+                slot.target = read_slot_target(reading, member, at);
+            else
+                return false;
+            return true;
+        });
+        return slot;
     });
 }
 

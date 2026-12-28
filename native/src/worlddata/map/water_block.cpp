@@ -35,8 +35,16 @@ struct water_block::storage {
     std::set<std::string, std::less<>> strings;
 };
 
-water_block::water_block() : storage_(std::make_unique<storage>()) {}
+water_block::water_block(bool owning) : storage_(owning ? std::make_unique<storage>() : nullptr) {}
 water_block::~water_block() = default;
+
+std::unique_ptr<const root_block> water_block::retain_views(std::span<const water_medium> media,
+                                                          std::span<const water_body> bodies) {
+    auto result = std::unique_ptr<water_block>(new water_block(false));
+    result->media_ = media;
+    result->bodies_ = bodies;
+    return result;
+}
 
 namespace {
 
@@ -84,7 +92,7 @@ water_body body(const fp::FpScope& scope, const json_value& value, std::string_v
 std::unique_ptr<const root_block> read_water(const json_value& value, std::string_view path) {
     try {
         const fields members(value, std::array<std::string_view, 2>{"media", "bodies"}, "$");
-        auto result = std::unique_ptr<water_block>(new water_block);
+        auto result = std::unique_ptr<water_block>(new water_block(true));
         auto& storage = *result->storage_;
         const fp::FpScope scope;
         result->media_ = rows(storage, members[0], "$.media", [&](const json_value& item, std::string_view at) {

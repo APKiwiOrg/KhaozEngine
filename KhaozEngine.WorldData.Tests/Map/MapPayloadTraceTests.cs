@@ -149,6 +149,8 @@ public sealed class MapPayloadTraceTests
         yield return With(support, "slots-null-row", root => root["references"]![0] = null);
         yield return With(support, "slots-null-path", root => root["references"]![0]!["path"] = null);
         yield return With(support, "slots-null-target", root => root["references"]![0]!["target"] = null);
+        yield return With(support, "slot-null-id", root => Slot(root, "/patches/0/key/surfaceId")["target"]!["id"] = null);
+        yield return With(support, "slot-unknown-member", root => root["references"]![0]!["extra"] = true);
         yield return With(support, "slots-duplicate-before-count", root =>
             root["references"]!.AsArray().Add(root["references"]![0]!.DeepClone()));
         yield return With(support, "slots-count-before-kind", root =>
@@ -236,7 +238,7 @@ public sealed class MapPayloadTraceTests
         }
     }
 
-    static byte[] Prefab(int seed, string id)
+    internal static byte[] Prefab(int seed, string id)
     {
         var random = new Dice((uint)seed);
         var children = new List<MapPrefabChild>();
@@ -326,7 +328,7 @@ public sealed class MapPayloadTraceTests
 
     static byte[] Light(int seed, int exclusion) => MapLightFile.Write(Lamp(seed, exclusion));
 
-    static byte[] Support(int seed)
+    internal static byte[] Support(int seed)
     {
         var set = new MapSurfaceSet();
         string[] ids = ["a-floor", "\uE000", "🧱"];

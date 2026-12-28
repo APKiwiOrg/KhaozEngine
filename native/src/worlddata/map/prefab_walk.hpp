@@ -28,6 +28,11 @@ class prefab_path {
     explicit prefab_path(std::string_view root = {}) noexcept : root_(root) {}
     [[nodiscard]] prefab_path at(std::string_view list, std::size_t index) const noexcept;
     [[nodiscard]] prefab_path field(std::string_view name, std::string_view member = {}) const noexcept;
+    [[nodiscard]] prefab_path with_member(std::string_view name) const noexcept {
+        auto result = *this;
+        result.member_ = name;
+        return result;
+    }
     [[nodiscard]] prefab_path_text text() const noexcept;
 
   private:

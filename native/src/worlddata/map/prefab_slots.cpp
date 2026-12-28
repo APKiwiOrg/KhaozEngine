@@ -2,7 +2,6 @@
 
 #include "map_json.hpp"
 
-#include <array>
 #include <map>
 #include <stdexcept>
 
@@ -77,14 +76,10 @@ struct slot_check {
         return {};
     }
 
-    bool same_anchor_scope(std::string_view id_path, std::string_view scope) const noexcept {
-        constexpr std::string_view suffix = "/anchor/surfaceId";
-        std::array<char, 192> bytes;
-        const auto parent = id_path.substr(0, id_path.size() - std::string_view("/id").size());
-        auto* next = std::ranges::copy(parent, bytes.data()).out;
-        next = std::ranges::copy(suffix, next).out;
-        const auto anchor = by_path.find(std::string_view(bytes.data(), static_cast<std::size_t>(next - bytes.data())));
-        return anchor != by_path.end() && anchor->second->target.scope == scope;
+    bool same_anchor_scope(prefab_path id_path, std::string_view scope) const noexcept {
+        const auto path = id_path.with_member("/anchor/surfaceId").text();
+        const auto found = by_path.find(path.view());
+        return found != by_path.end() && found->second->target.scope == scope;
     }
 
     static std::optional<reason> parent_error(const prefab_occurrence& occurrence, bool local) noexcept {
@@ -116,7 +111,7 @@ struct slot_check {
         if (occurrence.role == role::patch_key && !local && path.view().starts_with("/patches/") &&
             path.view().ends_with("/key/surfaceId"))
             return failure(reason::authored_ownership_mismatch, &occurrence, &slot);
-        if (occurrence.role == role::record_id && !same_anchor_scope(path.view(), target.scope))
+        if (occurrence.role == role::record_id && !same_anchor_scope(occurrence.path, target.scope))
             return failure(reason::authored_ownership_mismatch, &occurrence, &slot);
         if (occurrence.id == prefab_parent_id ||
             (occurrence.role == role::record_anchor && occurrence.record->id == prefab_parent_id)) {

@@ -255,11 +255,19 @@ void ground_material_store::require_program(const ground_use& use) const {
 }
 
 ground_surface ground_material_store::surface(const ground_use& use) const noexcept {
+    uint64_t key{};
+    const auto* set = surface_binding(use, key);
+    return {use.program, key, set != nullptr ? set->borrow() : gfx::set_handle{}};
+}
+
+const ground_material_store::set_owner* ground_material_store::surface_binding(const ground_use& use,
+                                                                               uint64_t& material_key) const noexcept {
     const auto found = materials_.find(use.material);
     if (found == materials_.end() || !found->second.published)
-        return {use.program, 0, {}};
+        return nullptr;
     const auto& held = found->second;
-    return {use.program, held.caller_key, held.sets[place(shape_of(use.program))].borrow()};
+    material_key = held.caller_key;
+    return &held.sets[place(shape_of(use.program))];
 }
 
 void ground_material_store::abandon() noexcept {

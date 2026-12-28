@@ -1241,7 +1241,7 @@ heavy build slot, without a validation layer, with `KE_NATIVE_RENDER_TESTS=1`, `
 and `KE_METAL_TEST_PROVIDER=candidate` or `KE_VULKAN_TEST_PROVIDER=candidate`.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The
-managed run writes a frame packet for comparison and the native run returns its digest from prepare.
+managed run writes a frame packet for comparison and the native run reads its digest on demand after prepare.
 A frame's first view must match digests before native recording. A later view captures its packet
 when drawn, so its digests are compared after the draw and before the full-resolution RGBA8 comparison.
 Every native frame also compares the published frame statistics, shadow workload and point shadow layout,

@@ -50,6 +50,49 @@ public sealed partial class NativeSceneRendererTests
         AssertSceneProgram(device);
     }
 
+    [MetalCandidateFact]
+    public void PacketDigestIsAvailableOnlyAfterTheCurrentPacketPrepares()
+    {
+        using var device = new CppMetalProvider().CreateHeadless().Device;
+        using var texture = MakeTarget(device);
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var renderer = new NativeSceneRenderer(device, target.Outputs, keepUploads: false);
+        renderer.RegisterPrograms();
+
+        var identity = Matrix4x4.Identity;
+        var view = new FrameView(identity, identity, identity, identity, Vector3.Zero, Width, Height, 0, Vector2.Zero);
+        var inputs = new NativeFrameViewInputs(0, 0, Width, Height, Width, Height, Vector3.Zero, false, 0);
+        var environment = new khaoz_render_environment_settings
+        {
+            flags = (uint)khaoz_render_environment_flags.KHAOZ_RENDER_ENVIRONMENT_SKY,
+        };
+        var post = new PixelPostProcessSettings();
+
+        Assert.Null(renderer.LastPacketDigest);
+        Write(new NativeFrameSettings(post, environment: environment));
+        Assert.Null(renderer.LastPacketDigest);
+        renderer.Prepare(in inputs, default, 0);
+        ulong before = Assert.IsType<ulong>(renderer.LastPacketDigest);
+
+        environment.disc_count = KhaozNative.KHAOZ_RENDER_MAX_SKY_DISCS + 1;
+        Write(new NativeFrameSettings(post, environment: environment));
+        Assert.Null(renderer.LastPacketDigest);
+        var refusal = Assert.Throws<NativeRendererException>(() => renderer.Prepare(in inputs, default, 0));
+        Assert.Equal(NativeRendererRefusal.PacketMalformed, refusal.Reason);
+        Assert.Equal((uint)khaoz_render_block_kind.KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS, refusal.PacketBlockKind);
+        Assert.Null(renderer.LastPacketDigest);
+
+        environment.disc_count = 0;
+        inputs = inputs with { EffectTimeSeconds = 1 };
+        Write(new NativeFrameSettings(post, environment: environment));
+        Assert.Null(renderer.LastPacketDigest);
+        renderer.Prepare(in inputs, default, 0);
+        Assert.NotEqual(before, Assert.IsType<ulong>(renderer.LastPacketDigest));
+
+        void Write(NativeFrameSettings settings) => renderer.Write(in view, in inputs, [], default, in settings,
+            default, default, default, default, default, default, default, default);
+    }
+
     static unsafe void AssertSceneProgram(IGpuDevice device)
     {
         using var texture = MakeTarget(device);

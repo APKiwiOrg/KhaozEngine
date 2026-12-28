@@ -32,6 +32,13 @@ def linux_entries(*extra):
     ]
 
 
+def shared_with_worlddata(compiler, *options):
+    """The compile commands of the targets that render and worlddata share."""
+    return [{"file": source, "output": f"CMakeFiles/{target}.dir/{source}.o", "arguments": [compiler, *options, "-c", source]}
+            for target, source in (("khaoz_native_matrix_inverse_objects", "matrix_inverse.cpp"), ("khaoz_yyjson", "yyjson.c"),
+                                   ("khaoz_native_json_objects", "json_reader.cpp"))]
+
+
 class ReleaseFloatingPointFlags(unittest.TestCase):
     def test_worlddata_targets_require_precise_fp_without_contraction(self):
         entries = [
@@ -86,6 +93,7 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
         }
         core_math = {
             "file": "sinf.c",
+            "directory": "build/worldmath-core-math",
             "output": "CMakeFiles/khaoz_core_math.dir/sinf.c.obj",
             "command": 'clang-cl.exe /MT /clang:-fno-fast-math /clang:-ffp-contract=off /c sinf.c',
         }
@@ -115,23 +123,54 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
                 audit("win-x64", [*base, changed], ("worlddata",))
 
     def test_render_requires_the_shared_inverse_and_json_targets(self):
-        entries = [
-            {"file": source, "output": f"CMakeFiles/{target}.dir/{source}.o",
-             "arguments": ["clang++", "-ffp-contract=off", "-c", source]}
-            for target, source in (
-                ("khaoz_native_matrix_inverse_objects", "matrix_inverse.cpp"),
-                ("khaoz_yyjson", "yyjson.c"),
-                ("khaoz_native_json_objects", "json_reader.cpp"),
-            )
-        ]
+        entries = shared_with_worlddata("clang++", "-ffp-contract=off")
+        poses = [{"file": f"/source/native/src/render/animation/{name}",
+                  "output": f"CMakeFiles/khaoz_render_objects.dir/animation/{name}.o",
+                  "arguments": ["clang++", "-ffp-contract=off", "-c", name]} for name in AUDIT["POSE_PASSES"]]
         selection = ("gpu", "render")
         audit = AUDIT["audit_release_fp"]
-        audit("linux-x64", entries, selection)
+        audit("linux-x64", [*entries, *poses], selection)
         for index, entry in enumerate(entries):
-            with self.subTest(missing=entry["output"]), self.assertRaises(ValueError):
-                audit("linux-x64", [*entries[:index], *entries[index + 1:]], selection)
+            with self.subTest(missing=entry["output"]), self.assertRaisesRegex(ValueError, "missing targets"):
+                audit("linux-x64", [*entries[:index], *entries[index + 1:], *poses], selection)
+        with self.assertRaisesRegex(ValueError, "compiled once"):
+            audit("linux-x64", [*entries, entries[0], *poses], selection)
+
+    def test_requires_both_pose_passes_precise_static_and_without_contraction(self):
+        def row(name, target, compiler, options):
+            folder = "render-pose-passes" if compiler == "clang-cl.exe" else "."
+            return {"file": f"/build/source/native/src/render/animation/{name}", "directory": f"/build/{folder}",
+                    "output": f"CMakeFiles/{target}.dir/animation/{name}.obj",
+                    "arguments": [compiler, *options, "-c", name]}
+
+        plain = ("pose_passes.cpp", "khaoz_render_objects")
+        fast = ("pose_passes_fma.cpp", "khaoz_render_objects")
+        clang = ("pose_passes_fma.cpp", "khaoz_pose_passes")
+        cl_bad = (("/MT",), ("/MT", "/fp:precise", "/fp:contract"), ("/MD", "/fp:precise"), ("/MT", "/fp:fast"))
+        gnu_bad = ((), ("-ffp-contract=fast",), ("-ffp-contract=off", "-ffast-math"))
+        off = "/clang:-ffp-contract=off"
+        clang_bad = (("/MT",), ("/MT", off, "/fp:precise"), ("/MD", off), ("/MT", off, "/clang:-ffast-math"))
+        audit = AUDIT["audit_release_fp"]
+        for rid, passes in (
+            ("win-x64", ((plain, "cl.exe", ("/MT", "/fp:precise"), cl_bad), (clang, "clang-cl.exe", ("/MT", off), clang_bad))),
+            ("linux-x64", ((plain, "c++", ("-ffp-contract=off",), gnu_bad), (fast, "c++", ("-ffp-contract=off",), gnu_bad))),
+        ):
+            shared = shared_with_worlddata(*(("cl.exe", "/MT", "/fp:precise") if rid == "win-x64" else ("c++", "-ffp-contract=off")))
+            entries = [*(row(*names, compiler, good) for names, compiler, good, _ in passes), *shared]
+            audit(rid, entries, ("render",))
+            for index, (names, compiler, _, bad) in enumerate(passes):
+                others = [*entries[:index], *entries[index + 1:]]
+                with self.subTest(rid=rid, missing=names), self.assertRaises(ValueError):
+                    audit(rid, others, ("render",))
+                for options in bad:
+                    with self.subTest(rid=rid, source=names, options=options), self.assertRaises(ValueError):
+                        audit(rid, [*others, row(*names, compiler, options)], ("render",))
+
+    def test_refuses_clang_cl_outside_a_listed_sub_build(self):
+        stray = {"file": "stray.cpp", "directory": "build/other", "output": "CMakeFiles/other.dir/stray.cpp.obj",
+                 "command": "clang-cl.exe /MT /clang:-ffp-contract=off /c stray.cpp"}
         with self.assertRaises(ValueError):
-            audit("linux-x64", [*entries, entries[0]], selection)
+            AUDIT["audit_release_fp"]("win-x64", [*windows_entries(), stray])
 
     def test_accepts_precise_and_strict_modes_and_excludes_fixture_from_jolt_define(self):
         AUDIT["audit_release_fp"]("win-x64", windows_entries(("/fp:strict",)))

@@ -470,7 +470,6 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_render_abi_layout(uint32_t member) {
         OFFSET(ground_draw, program),
         OFFSET(ground_draw, instance_count),
         SIZE(prepare_results),
-        OFFSET(prepare_results, packet_digest),
         OFFSET(prepare_results, block_count),
         OFFSET(prepare_results, rigid_instance_count),
         OFFSET(prepare_results, drawn_skinned_count),

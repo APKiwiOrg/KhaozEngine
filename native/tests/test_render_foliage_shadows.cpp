@@ -155,7 +155,7 @@ class lamp {
     }
 
     uint64_t signature(const grove& scene, std::span<const casting_patch> plants) {
-        casters_.collect({}, plants, scene.assets(), {});
+        casters_.collect({}, plants, scene.assets(), {}, {});
         auto request = make_point_shadow_request(source_, {});
         casters_.classify(request);
         CHECK_FALSE(request.touches_moving);
@@ -165,7 +165,7 @@ class lamp {
     // The plants of a row and the draws they join to.
     std::array<std::size_t, 2> row(const grove& scene, std::span<const casting_patch> plants,
                                    const point_shadow_shape& shape) {
-        casters_.collect({}, plants, scene.assets(), {});
+        casters_.collect({}, plants, scene.assets(), {}, {});
         std::vector<point_caster_span> rigid;
         CHECK(casters_.append_spans(shape, point_caster_layer::moving, rigid).empty());
         const auto numbers = casters_.append_spans(shape, point_caster_layer::still, rigid);
@@ -180,7 +180,7 @@ class lamp {
         khaoz_render_point_shadow_settings settings{};
         settings.enabled = 1;
         settings.static_budget = 1;
-        casters_.collect({}, plants, scene.assets(), {});
+        casters_.collect({}, plants, scene.assets(), {}, {});
         schedule_.prepare(history_, {}, settings, std::span{&source_, 1}, casters_, 0, {});
         schedule_.finish();
         history_ = schedule_.history();
@@ -211,7 +211,7 @@ class foliage_probe final : public recording_pass {
 
     pass_access access(const pass_context&) const override { return {}; }
     void prepare(pass_context& context) override { found = uploads_.access(context).active; }
-    void record(pass_context& context) override {
+    void record(record_context& context) override {
         if (refuses)
             context.commands.set_framebuffer({});
     }

@@ -11,8 +11,6 @@ from compile_commands import read_compile_commands, windows_tokens
 COMPILE_RULE = re.compile(r"(?:C|CXX|OBJC|OBJCXX|ASM)_COMPILER__")
 LINK_RULE = re.compile(r"(?:C|CXX|OBJC|OBJCXX|ASM)_(?:STATIC|SHARED|MODULE)_LIBRARY_LINKER__")
 COMPILE_EVIDENCE = "qualified-compile-commands.json"
-WORLDMATH_BUILD = "worldmath-core-math"
-WORLDMATH_ARCHIVE = f"{WORLDMATH_BUILD}/khaoz_core_math.lib"
 
 
 def wayland_generation_commands(build):
@@ -40,8 +38,8 @@ def ninja_tool(build, name, *args):
     return subprocess.check_output([ninja_program(build), "-t", name, *args], cwd=build)
 
 
-def worldmath_build_command(build):
-    command = ninja_tool(build, "commands", WORLDMATH_ARCHIVE).decode("utf-8").strip()
+def sub_build_command(build, sub_build):
+    command = ninja_tool(build, "commands", sub_build.archive).decode("utf-8").strip()
     if os.name == "nt":
         shell = re.fullmatch(r'(?i)"?(?:[^"]*[\\/])?cmd\.exe"? /C "([^\r\n]+)"', command)
         tokens = tuple(windows_tokens(shell[1])) if shell else ()
@@ -49,26 +47,25 @@ def worldmath_build_command(build):
     else:
         tokens = tuple(shlex.split(command))
         prefix = ("cd",)
-    invocation = ("-C", WORLDMATH_BUILD, "khaoz_core_math")
+    invocation = ("-C", sub_build.directory, sub_build.target)
     if (len(tokens) != len(prefix) + 6 or tokens[:len(prefix)] != prefix
             or Path(tokens[len(prefix)]).resolve() != build.resolve()
             or tokens[-5] != "&&"
             or Path(tokens[-4]).resolve() != Path(ninja_program(build)).resolve()
             or tokens[-3:] != invocation):
-        raise ValueError(f"Unexpected command for the Windows CORE-MATH archive: {command}")
+        raise ValueError(f"Unexpected command for the {sub_build.target} archive: {command}")
     return command
 
 
-def shipping_compile_commands(build, *, worldmath_subbuild=False):
+def shipping_compile_commands(build, *, sub_builds=()):
     nested = {}
-    if worldmath_subbuild:
-        command = worldmath_build_command(build)
-        commands = target_compile_commands(build / WORLDMATH_BUILD, "khaoz_core_math")
-        vendor = build / "source/native/third_party/core-math"
+    for sub_build in sub_builds:
+        command = sub_build_command(build, sub_build)
+        commands = target_compile_commands(build / sub_build.directory, sub_build.target)
         inputs = {(Path(entry["directory"]) / entry["file"]).resolve() for entry in commands}
-        retained = {path.resolve() for path in vendor.rglob("*.c")}
+        retained = {path.resolve() for path in (build / "source/native").glob(sub_build.sources)}
         if len(commands) != len(inputs) or inputs != retained:
-            raise ValueError("The Windows CORE-MATH archive must compile exactly the retained C sources")
+            raise ValueError(f"The {sub_build.target} archive must compile exactly {sub_build.sources}")
         nested[command] = commands
     return target_compile_commands(build, "khaoz_native", nested=nested)
 
@@ -103,7 +100,7 @@ def target_compile_commands(build, target, *, nested=None):
                                                 tuple(shlex.split(command)) not in allowed_generation):
             raise ValueError(f"Unexpected command in the native shipping closure: {command}")
     if nested:
-        raise ValueError("Ninja did not link the qualified CORE-MATH archive into the shipping library")
+        raise ValueError("Ninja did not link every qualified clang-cl archive into the shipping library")
     if not selected:
         raise ValueError("Ninja reported no compile operations in the shipping closure")
     return selected

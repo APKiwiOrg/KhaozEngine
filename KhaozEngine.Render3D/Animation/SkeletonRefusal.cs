@@ -15,4 +15,6 @@ public enum SkeletonRefusal
     BonePaletteCountMismatch,
     /// <summary>Refuses ambiguous name lookup on duplicated named nodes.</summary>
     DuplicateNodeName,
+    /// <summary>Refuses composing a node whose parent does not stand before it.</summary>
+    InvalidParent,
 }

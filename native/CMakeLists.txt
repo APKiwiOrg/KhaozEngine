@@ -70,6 +70,7 @@ endif()
 if("render" IN_LIST KHAOZ_NATIVE_DOMAINS OR "worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Json.cmake")
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/MatrixInverse.cmake")
+    include(src/worlddata/math/core-math.cmake)
 endif()
 
 foreach(domain IN LISTS KHAOZ_NATIVE_DOMAINS)

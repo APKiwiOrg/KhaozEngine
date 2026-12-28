@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using KhaozEngine.Render3D.Internal.Animation;
 
 namespace KhaozEngine.Render3D
 {
@@ -12,10 +14,15 @@ namespace KhaozEngine.Render3D
     /// clamps to the end keys (the loop wrap is the caller's, via <see cref="AnimationSampler.Wrap"/>).</summary>
     public sealed class Vector3Track
     {
+        /// <summary>The key times. A later element write to a track the engine's loader made can go unnoticed.</summary>
         public float[] Times { get; }
+        /// <summary>The key values. A later element write to a track the engine's loader made can go unnoticed.</summary>
         public Vector3[] Values { get; }
         public InterpolationMode Mode { get; }
         public float Duration => Times.Length == 0 ? 0f : Times[Times.Length - 1];
+
+        // The loader's tracks count as fixed, so their native upload is not compared key by key.
+        internal bool Loaded { get; init; }
 
         public Vector3Track(float[] times, Vector3[] values, InterpolationMode mode)
         {
@@ -42,10 +49,15 @@ namespace KhaozEngine.Render3D
     /// (re-normalized); Step holds the left key. Clamps to the end keys.</summary>
     public sealed class QuaternionTrack
     {
+        /// <summary>The key times. A later element write to a track the engine's loader made can go unnoticed.</summary>
         public float[] Times { get; }
+        /// <summary>The key values. A later element write to a track the engine's loader made can go unnoticed.</summary>
         public Quaternion[] Values { get; }
         public InterpolationMode Mode { get; }
         public float Duration => Times.Length == 0 ? 0f : Times[Times.Length - 1];
+
+        // The loader's tracks count as fixed, so their native upload is not compared key by key.
+        internal bool Loaded { get; init; }
 
         public QuaternionTrack(float[] times, Quaternion[] values, InterpolationMode mode)
         {
@@ -55,7 +67,9 @@ namespace KhaozEngine.Render3D
             Mode = mode;
         }
 
-        public Quaternion Sample(float t)
+        public Quaternion Sample(float t) => Sample(t, AnimationEngine.Managed);
+
+        internal Quaternion Sample(float t, AnimationEngine engine)
         {
             int n = Times.Length;
             if (n == 0) return Quaternion.Identity;
@@ -64,7 +78,7 @@ namespace KhaozEngine.Render3D
             int i = KeyframeMath.SegmentIndex(Times, t);
             if (Mode == InterpolationMode.Step) return Values[i];
             float f = KeyframeMath.SegmentFraction(Times, i, t);
-            return Quaternion.Normalize(Quaternion.Slerp(Values[i], Values[i + 1], f));
+            return Quaternion.Normalize(PoseMath.Slerp(Values[i], Values[i + 1], f, engine));
         }
     }
 
@@ -76,18 +90,39 @@ namespace KhaozEngine.Render3D
         /// <summary>The glTF logical node index this track targets (resolved to a skeleton node by
         /// <see cref="Skeleton.NodeForLogicalIndex"/>).</summary>
         public int TargetNode { get; }
-        public Vector3Track? Translation { get; set; }
-        public QuaternionTrack? Rotation { get; set; }
-        public Vector3Track? Scale { get; set; }
+        Vector3Track? _translation;
+        QuaternionTrack? _rotation;
+        Vector3Track? _scale;
+        LoadedJointTracks.ChannelRevision? _channelRevision;
+
+        public Vector3Track? Translation { get => _translation; set => SetChannel(ref _translation, value); }
+        public QuaternionTrack? Rotation { get => _rotation; set => SetChannel(ref _rotation, value); }
+        public Vector3Track? Scale { get => _scale; set => SetChannel(ref _scale, value); }
 
         public JointTrack(int targetNode) { TargetNode = targetNode; }
 
+        internal void TrackChannelChanges(LoadedJointTracks.ChannelRevision revision)
+        {
+            if (_channelRevision is not null)
+                throw new InvalidOperationException("This joint track already belongs to a loaded track list.");
+            _channelRevision = revision;
+        }
+
+        void SetChannel<T>(ref T? field, T? value) where T : class
+        {
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            _channelRevision?.Advance();
+        }
+
         /// <summary>This joint's local pose at time <paramref name="t"/>: each present channel sampled, each absent
         /// channel taken from <paramref name="rest"/>.</summary>
-        public JointPose SampleLocal(in JointPose rest, float t) => new JointPose
+        public JointPose SampleLocal(in JointPose rest, float t) => SampleLocal(rest, t, AnimationEngine.Managed);
+
+        internal JointPose SampleLocal(in JointPose rest, float t, AnimationEngine engine) => new JointPose
         {
             Translation = Translation is { } tr ? tr.Sample(t) : rest.Translation,
-            Rotation = Rotation is { } ro ? ro.Sample(t) : rest.Rotation,
+            Rotation = Rotation is { } ro ? ro.Sample(t, engine) : rest.Rotation,
             Scale = Scale is { } sc ? sc.Sample(t) : rest.Scale,
         };
 
@@ -103,13 +138,18 @@ namespace KhaozEngine.Render3D
     {
         public string Name { get; }
         public float Duration { get; }
+        /// <summary>Tracks in this clip. Loaded clips have read-only list membership and editable joint channels.</summary>
         public IReadOnlyList<JointTrack> Tracks { get; }
+
+        internal ConditionalWeakTable<Skeleton, NativeClipUpload>? NativeUploads;
+        internal volatile bool MayBeSingleKeyPose;
 
         public AnimationClip(string name, float duration, IReadOnlyList<JointTrack> tracks)
         {
             Name = name ?? string.Empty;
             Duration = duration;
             Tracks = tracks ?? throw new ArgumentNullException(nameof(tracks));
+            MayBeSingleKeyPose = SingleKeyPose.CanSample(tracks);
         }
     }
 

@@ -31,7 +31,7 @@ void skinned_upload::prepare(pass_context& context) {
     }
 }
 
-void skinned_upload::record(pass_context& context) {
+void skinned_upload::record(record_context& context) {
     const auto& skins = context.frame.images.skins;
     upload(context.commands, headers_.buffer(), skins.headers);
     upload(context.commands, palettes_.buffer(), palette_image_);

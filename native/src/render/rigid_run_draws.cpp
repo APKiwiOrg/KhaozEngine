@@ -1,6 +1,6 @@
 #include "rigid_run_draws.hpp"
 
-#include "asset_store.hpp"
+#include "recording_meshes.hpp"
 
 #include <algorithm>
 #include <span>
@@ -12,13 +12,21 @@ bool in_main_pass(const packed_rigid_instances& instances, const rigid_run& run)
     return std::ranges::any_of(slots, [](auto bit) { return bit != 0; });
 }
 
-uint32_t draw_main_pass(pass_context& context, const rigid_run& run, const mesh_view& mesh,
-                        gfx::buffer_handle instances) {
+void rigid_geometry_binding::bind(const gfx::recorder& commands, const recording_mesh& mesh) {
+    if (vertex_.id() != mesh.vertices.id()) {
+        commands.set_vertex_buffer(0, mesh.vertices);
+        vertex_ = mesh.vertices;
+    }
+    if (index_.id() != mesh.indices.id() || format_ != mesh.index_format) {
+        commands.set_index_buffer(mesh.indices, mesh.index_format);
+        index_ = mesh.indices;
+        format_ = mesh.index_format;
+    }
+}
+
+uint32_t draw_main_pass(pass_context& context, const rigid_run& run, const recording_mesh& mesh) {
     const auto& commands = context.commands;
     auto& result = context.result;
-    commands.set_vertex_buffer(0, mesh.vertices);
-    commands.set_vertex_buffer(1, instances);
-    commands.set_index_buffer(mesh.indices, mesh.index_format);
     const auto visible = std::span{context.frame.images.rigid.main_pass}.subspan(run.start, run.count);
     uint32_t drawn = 0;
     uint32_t start = 0;

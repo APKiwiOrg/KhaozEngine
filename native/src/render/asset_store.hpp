@@ -146,6 +146,8 @@ class asset_store {
     [[nodiscard]] static gfx::sampler_desc material_sampling(int32_t requested, bool supported) noexcept;
 
   private:
+    friend class recording_meshes;
+
     // A token carries its generation below its tag.
     [[nodiscard]] bool in_packet(uint64_t generation) const noexcept {
         return (generation & asset_generation_mask) <= packet_newest_;
@@ -255,6 +257,10 @@ class asset_store {
     [[nodiscard]] held_stream instances_of(resource_token batch, uint32_t stream) const;
     void keep_material(resource_token token, material_entry& material);
     void require_ground_arrays(const khaoz_assets_ground_material_desc& desc) const;
+    [[nodiscard]] const mesh_name* packet_mesh_name(uint64_t key) const noexcept {
+        const auto found = mesh_keys_.find(key);
+        return found != mesh_keys_.end() && in_packet(found->second.given) ? &found->second : nullptr;
+    }
     [[nodiscard]] std::map<uint64_t, mesh_name>::iterator claim_mesh_key(uint64_t key, resource_token token);
     resource_token begin_texture(const khaoz_assets_texture_desc& desc);
     void require_texture_key(uint32_t key) const;

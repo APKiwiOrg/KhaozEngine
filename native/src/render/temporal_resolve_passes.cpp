@@ -68,7 +68,7 @@ void temporal_uniform_upload::prepare(pass_context& context) {
         debug_mode.ensure(gpu);
 }
 
-void temporal_uniform_upload::record(pass_context& context) {
+void temporal_uniform_upload::record(record_context& context) {
     const auto& packed = context.frame.images.temporal_resolve;
     const auto images = recorded_uniforms(packed, context.temporal->history_valid != 0, context.history->visibility());
     upload(context.commands, resolve.buffer(), images.resolve);
@@ -96,7 +96,7 @@ void temporal_opaque_copy::prepare(pass_context& context) {
         opaque_image, internal_image(context, context.targets.layout().key().output.color));
 }
 
-void temporal_opaque_copy::record(pass_context& context) {
+void temporal_opaque_copy::record(record_context& context) {
     const auto& key = context.targets.layout().key();
     const gfx::texture_copy base_level{key.width, key.height};
     context.commands.copy_texture(context.targets.texture(color), copy_, &base_level);
@@ -120,7 +120,7 @@ void temporal_outline_inputs::prepare(pass_context& context) {
                                            uniforms_.edge.binding(), binding{scratch.image(opaque_image).id()}});
 }
 
-void temporal_outline_inputs::record(pass_context& context) {
+void temporal_outline_inputs::record(record_context& context) {
     context.commands.set_framebuffer(framebuffer_);
     fullscreen(context.commands, *pipeline_, set_);
     ++context.result.recorded_pass_count;
@@ -303,7 +303,7 @@ temporal_draw temporal_resolve_pass::replay(pass_context& context, const resolve
     return draw;
 }
 
-void temporal_resolve_pass::record(pass_context& context) {
+void temporal_resolve_pass::record(record_context& context) {
     const bool fine = resolves_fine(context);
     for (const auto& item : fine ? fine_.draws() : std::span<const temporal_draw>{draws_}) {
         item.record(context);

@@ -677,6 +677,10 @@ def check_split_job_verdict():
     assert jobs['native-managed']['runs-on'] == jobs['native-build']['runs-on']
     assert jobs['native-managed']['strategy'] == jobs['native-build']['strategy']
     assert 'native-build' in jobs['native-managed']['needs']
+    artifacts = {step['with']['name']: step['with']['retention-days'] for step in jobs['native-build']['steps']
+                 if step.get('uses', '').startswith('actions/upload-artifact@')}
+    assert artifacts['native-managed-fixtures-${{ matrix.rid }}'] == artifacts['khaoz-native-stage-${{ matrix.rid }}'] == 7
+    assert artifacts['metal-cocoa-test-fixture'] == 1
     for case, action, outputs, build, required in (
         ('every suite', 'synchronize', {'full': 'true', 'water': 'true', 'native': 'true'}, 'success', split | native),
         ('the script tests alone', 'synchronize', {'segments': '["tooling"]'}, 'skipped', {'linux', 'tooling'}),
@@ -684,12 +688,13 @@ def check_split_job_verdict():
         ('prose', 'synchronize', {}, 'skipped', {'linux'}),
         ('other RID build failed', 'synchronize', {'native': 'true'}, 'failure', native),
         ('tested tree', 'synchronize', {'reuse': 'true', 'full': 'true', 'water': 'true', 'native': 'true'}, 'skipped', set()),
-        ('label removal', 'unlabeled', {'full': 'true', 'water': 'true', 'native': 'true'}, 'success', set()),
+        ('label removal with a stage miss', 'unlabeled', {'native': 'true'}, 'success', {'native-managed'}),
+        ('label removal with a retained stage', 'unlabeled', {}, 'skipped', set()),
     ):
         outputs = {'reuse': 'false', 'group-reuse': 'false', 'full': 'false', 'segments': '[]', 'water': 'false',
                    'native': 'false', 'candidate': 'false', **outputs}
         run = ScopedRun({
-            'github.event_name': 'pull_request', 'github.event.action': action, 'github.event.label.name': 'ci/product-only',
+            'github.event_name': 'pull_request', 'github.event.action': action, 'github.event.label.name': 'ci/gpu-by-dispatch',
             'needs.scope.result': 'success', 'needs.native-build.result': build,
             **{f'needs.scope.outputs.{name}': value for name, value in outputs.items()}})
         assert {job for job in split | native if run.holds(run.condition(jobs[job]['if']))} == required, case

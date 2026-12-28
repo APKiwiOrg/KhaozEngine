@@ -18,9 +18,7 @@ from native_stage import LIBRARIES, library_path, read_inventory, sha256, write_
 
 RID = "linux-x64"
 ROOT = Path(__file__).resolve().parents[2]
-CHECKOUT = "Run actions/checkout@" + "a" * 40
-SETUP = "Run actions/setup-dotnet@" + "b" * 40
-UPLOAD = "Run actions/upload-artifact@" + "c" * 40
+UPLOAD = fixtures["UPLOAD"]
 
 
 class ResolveHostTests(unittest.TestCase):
@@ -134,55 +132,13 @@ else:
             write_inventory(part, {rid: inventory[rid]})
 
     def publish(self, *, substituted=False, run_id=42, commit=None, checkout=None, event="push", stage=None, branch="main"):
-        def api(path):
-            return self.hosted / path.replace("/", "_")
-
-        commit = commit or self.commit
-        parts = self.hosted
-        if stage:
-            parts = self.temp / f"parts {run_id}"
-            self.write_parts(stage, parts)
-        identity = dict(id=run_id, head_sha=commit, head_branch=branch, event=event, path=".github/workflows/product-ci.yml",
-                        status="completed", conclusion="success", run_attempt=1,
-                        repository=dict(id=9, full_name="APKiwiOrg/KhaozEngine"), head_repository=dict(id=9))
-        run = f"actions/runs/{run_id}"
-        attempt = run + "/attempts/1"
-        for endpoint in (run, attempt):
-            api(endpoint).write_text(json.dumps(identity))
-
-        names = {"Package: native": "khaoz-native-package",
-                 **{f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}}
-        jobs = []
-        for job_id, (job, name) in enumerate(names.items(), start=100 + (42 - run_id) * 10):
-            steps = [dict(number=i, name=step, status="completed", conclusion="success")
-                     for i, step in enumerate((CHECKOUT, SETUP, UPLOAD), start=2)]
-            jobs.append(dict(id=job_id, name=job, run_id=run_id, run_attempt=1, head_sha=commit,
-                             status="completed", conclusion="success", steps=steps))
-            artifact_id = job_id + 100
-            archive = api(f"actions/artifacts/{artifact_id}/zip")
-            with ZipFile(archive, "w") as zip_file:
-                if job == "Package: native":
-                    zip_file.write((stage or self.hosted) / "inventory.json", "inventory.json")
-                else:
-                    root = parts / name
-                    for asset in sorted(root.rglob("*")):
-                        if asset.is_file():
-                            zip_file.write(asset, asset.relative_to(root))
-            rows = [
-                f"##[group]{CHECKOUT}", "Syncing repository: APKiwiOrg/KhaozEngine",
-                "[command]/usr/bin/git log -1 --format=%H", checkout or commit, f"##[group]{SETUP}",
-                f"##[group]{UPLOAD}", f"  name: {name}", "##[endgroup]",
-                f"SHA256 digest of uploaded artifact is {sha256(archive)}",
-                f"Artifact {name} has been successfully uploaded! Final size is "
-                f"{archive.stat().st_size} bytes. Artifact ID is {artifact_id}",
-            ]
-            api(f"actions/jobs/{job_id}/logs").write_text(
-                "".join(f"2026-01-01T00:00:00Z {row}\n" for row in rows))
-            if substituted and name == f"khaoz-native-stage-{RID}":
-                with ZipFile(archive, "a") as zip_file:
-                    zip_file.comment = b"Replacement archive with identical inventory and library bytes"
-        api(attempt + "/jobs?per_page=100").write_text(json.dumps(dict(total_count=len(jobs), jobs=jobs)))
-        return {job["name"]: job["id"] for job in jobs}
+        jobs = fixtures["publish_stage"](self.hosted, run_id, stage or self.stage, commit or self.commit,
+                                         checkout=checkout, event=event, branch=branch)
+        if substituted:
+            artifact = jobs[f"Build: native-{RID}"] + 100
+            with ZipFile(self.hosted / f"actions_artifacts_{artifact}_zip", "a") as zip_file:
+                zip_file.comment = b"Replacement archive with identical inventory and library bytes"
+        return jobs
 
     def install_fake_build(self):
         scripts = self.repo / "native/scripts"
@@ -777,13 +733,55 @@ sys.exit(main())
         self.assertEqual(result.returncode, 0, result.stderr)
         return output, runner
 
-    def test_legacy_full_lookup_can_still_use_named_artifacts(self):
-        self.publish()
+    def resolve_local_pack(self, code=0, **environment):
         result = subprocess.run([sys.executable, "-B", "scripts/resolve-native-stage.py"], cwd=self.repo,
-                                env={**self.env, "FIXTURE_HOSTED": "true", "FIXTURE_NAMED": "true"},
+                                env={**self.env, "FIXTURE_HOSTED": "true", **environment},
                                 capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(read_inventory(Path(result.stdout.strip())), read_inventory(self.stage))
+        self.assertEqual(result.returncode, code, result.stderr)
+        cache = Path(environment.get("XDG_CACHE_HOME", self.env["XDG_CACHE_HOME"])) / "khaozengine/native-stage" / self.source
+        if code == 0:
+            self.assertEqual(Path(result.stdout.strip()), cache)
+            self.assertEqual(read_inventory(cache), read_inventory(self.stage))
+        else:
+            self.assertFalse(cache.exists())
+
+    def test_local_pack_uses_the_producers_covered_by_the_successful_attempt(self):
+        self.publish(event="schedule")
+        run = self.hosted / "actions_runs_42"
+        first = self.hosted / "actions_runs_42_attempts_1"
+        first_jobs = self.hosted / "actions_runs_42_attempts_1_jobs?per_page=100"
+        identity = json.loads(first.read_text())
+        producers = json.loads(first_jobs.read_text())["jobs"]
+        events = dict(FIXTURE_EVENTS='{"42":"schedule"}')
+        self.resolve_local_pack(**events)
+
+        def job(name, number, attempt, conclusion):
+            return dict(id=number, run_id=42, run_attempt=attempt, head_sha=self.commit, name=name,
+                        status="completed", conclusion=conclusion, steps=[])
+
+        managed = f"Test: native-managed-{RID}"
+        original_jobs = [*producers, job("Scope", 105, 1, "success"), job(managed, 106, 1, "failure"),
+                         job("CI passed", 107, 1, "failure")]
+        first_jobs.write_text(json.dumps(dict(total_count=len(original_jobs), jobs=original_jobs)))
+        first.write_text(json.dumps(dict(identity, conclusion="failure")))
+        retry = json.dumps(dict(identity, run_attempt=2))
+        run.write_text(retry)
+        (self.hosted / "actions_runs_42_attempts_2").write_text(retry)
+        retry_jobs = self.hosted / "actions_runs_42_attempts_2_jobs?per_page=100"
+        verdict = job("CI passed", 108, 2, "success")
+
+        partial = [job(managed, 109, 2, "success"), verdict]
+        retry_jobs.write_text(json.dumps(dict(total_count=len(partial), jobs=partial)))
+        self.resolve_local_pack(XDG_CACHE_HOME=str(self.temp / "partial"), **events)
+
+        reused = [job("Scope", 110, 2, "success"), job("Package: native", 111, 2, "skipped"),
+                  job("Build: native-", 112, 2, "skipped"), verdict]
+        retry_jobs.write_text(json.dumps(dict(total_count=len(reused), jobs=reused)))
+        self.resolve_local_pack(code=22, XDG_CACHE_HOME=str(self.temp / "reused"), FIXTURE_NAMED="true", **events)
+
+    def test_local_pack_refuses_an_unbound_archive_even_with_matching_named_artifacts(self):
+        self.publish(substituted=True)
+        self.resolve_local_pack(code=22, FIXTURE_NAMED="true")
 
     def test_local_fallback_after_hosted_miss_uses_separate_cache(self):
         self.toolchain()

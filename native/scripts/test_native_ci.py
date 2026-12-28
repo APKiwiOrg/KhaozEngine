@@ -16,7 +16,6 @@ import sys
 import tarfile
 import tempfile
 import textwrap
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
@@ -1896,26 +1895,23 @@ class NativeHandoffTests(unittest.TestCase):
                     write_package(extra)
                     check(package, root, "1.2.3")
 
-    def test_historical_pr_checkout_survives_a_moved_merge_ref(self):
-        with self.pr_checkout_fixture() as (verify, run, historical, _):
-            self.assertTrue(verify(run, historical))
-            self.assertFalse(verify(run, {**historical, "tree": "1" * 40}))
-            self.assertFalse(verify(run, {**historical, "native_inputs": "2" * 40}))
-
     def test_pr_stage_refuses_another_checkout_from_the_same_parents(self):
-        with self.pr_checkout_fixture() as (verify, run, historical, newer):
-            self.assertFalse(verify(run, newer))
+        self.check_hosted_pr_stage("other-checkout")
+
+    def test_pr_stage_refuses_inventory_that_differs_from_the_logged_checkout_tree(self):
+        for field in ("tree", "native_inputs"):
+            with self.subTest(field=field):
+                self.check_hosted_pr_stage(field)
 
     def test_pr_stage_refuses_incomplete_run_attempt_evidence(self):
         for changes in ({"job_attempt": 1}, {"checkout_seen": False}, {"head_is_parent": False}, {"fork": True}):
-            with self.subTest(changes=changes), self.pr_checkout_fixture(**changes) as (verify, run, source, _):
-                self.assertFalse(verify(run, source))
+            with self.subTest(changes=changes):
+                self.check_hosted_pr_stage(**changes)
 
     @staticmethod
     @contextmanager
     def pr_checkout_fixture(*, job_attempt=2, checkout_seen=True, head_is_parent=True, fork=False, stage_setup=None, event="pull_request"):
         resolver = runpy.run_path(str(SCRIPTS.parents[1] / "scripts/resolve-native-stage.py"))
-        verify = resolver["verified_checkout"]
         head, base, merge, tree, native, other, other_tree = (letter * 40 for letter in "abcdef0")
         checkout_sha = merge if event == "pull_request" else head
         source = {"commit": checkout_sha, "tree": tree, "native_inputs": native}
@@ -1951,10 +1947,9 @@ class NativeHandoffTests(unittest.TestCase):
         hooks = {"checkout_identity": lambda commit, _native=None: identities[commit],
                  "github_object": responses.__getitem__,
                  "github_text": logs.__getitem__}
-        if stage_setup:
-            hooks.update(stage_setup(run, source, responses, logs, job))
-        with patch.dict(verify.__globals__, hooks):
-            yield verify, run, source, newer
+        hooks.update(stage_setup(run, source, newer, responses, logs, job))
+        with patch.dict(resolver["hosted_stage"].__globals__, hooks):
+            yield resolver, source
 
     def test_pr_stage_rejects_a_rid_upload_from_another_attempt(self):
         self.check_hosted_pr_stage("previous-attempt")
@@ -1968,38 +1963,40 @@ class NativeHandoffTests(unittest.TestCase):
     def test_pr_stage_skips_a_log_with_an_upload_that_no_step_made(self):
         self.check_hosted_pr_stage("unlisted-upload")
 
-    def test_pr_stage_uses_each_exact_producer_archive(self):
+    def test_pr_stage_uses_each_exact_producer_archive_after_the_merge_ref_moves(self):
         self.check_hosted_pr_stage()
 
     def test_hosted_only_stage_rejects_a_named_upload_from_another_attempt(self):
         for event in ("push", "schedule", "workflow_dispatch"):
             with self.subTest(event=event):
-                self.check_hosted_pr_stage("previous-attempt", event=event, hosted_only=True)
+                self.check_hosted_pr_stage("previous-attempt", event=event)
 
     def test_hosted_only_stage_uses_exact_producers_for_all_events(self):
         for event in ("push", "schedule", "workflow_dispatch"):
             with self.subTest(event=event):
-                self.check_hosted_pr_stage(event=event, hosted_only=True)
+                self.check_hosted_pr_stage(event=event)
 
     def test_hosted_only_stage_rejects_a_different_head_repository(self):
-        self.check_hosted_pr_stage(event="push", hosted_only=True, fork=True)
+        self.check_hosted_pr_stage(event="push", fork=True)
 
-    def check_hosted_pr_stage(self, fault=None, *, event="pull_request", hosted_only=False, fork=False):
+    def check_hosted_pr_stage(self, fault=None, *, event="pull_request", **evidence):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
 
-            def setup(run, source, responses, logs, package_job):
-                return self.stub_pr_stage(root, fault, run, source, responses, logs, package_job)
+            def setup(run, source, newer, responses, logs, package_job):
+                inventory_source = newer if fault == "other-checkout" else source
+                if fault in ("tree", "native_inputs"):
+                    inventory_source = {**source, fault: "1" * 40}
+                return self.stub_pr_stage(root, fault, run, inventory_source, responses, logs, package_job)
 
-            with self.pr_checkout_fixture(stage_setup=setup, event=event, fork=fork) as (verify, _, source, _):
-                resolver = verify.__globals__
+            with self.pr_checkout_fixture(stage_setup=setup, event=event, **evidence) as (resolver, source):
                 cache = root / "cache" / "stage"
-                if fault or fork:
+                if fault or evidence:
                     with self.assertRaises(resolver["StageUnavailable"]):
-                        resolver["hosted_stage"](cache, [], source, verify_repository=hosted_only)
+                        resolver["hosted_stage"](cache, [], source)
                     self.assertFalse(cache.exists())
                 else:
-                    self.assertEqual(resolver["hosted_stage"](cache, [], source, verify_repository=hosted_only), cache)
+                    self.assertEqual(resolver["hosted_stage"](cache, [], source), cache)
                     self.assertTrue((cache / "inventory.json").is_file())
 
     @staticmethod
@@ -2069,17 +2066,11 @@ class NativeHandoffTests(unittest.TestCase):
                     archive.comment = b"different uploaded bytes with identical inventory"
                 archive_bytes[artifact_id] = buffer.getvalue()
 
-        def download_by_name(run_id, selector, name, destination):
-            if fault is None:
-                raise AssertionError("Verified PR reuse must select artifacts by producer ID")
-            shutil.copytree(package if selector == "--name" else parts, destination)
-            return SimpleNamespace(returncode=0)
-
         def download_by_id(artifact_id, destination):
             destination.write_bytes(archive_bytes[artifact_id])
 
         return {"successful_runs": lambda: [run], "trusted_run": lambda _run, _native=None: True,
-                "download": download_by_name, "github_archive": download_by_id}
+                "github_archive": download_by_id}
 
     def test_receipt_binds_package_bytes_and_checkout_identity(self):
         inspector = runpy.run_path(str(SCRIPTS / "check-native-package.py"))

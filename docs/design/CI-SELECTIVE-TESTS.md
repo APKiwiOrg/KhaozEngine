@@ -258,7 +258,8 @@ Product CI reuses the landing verdict.
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.
 The release test lane takes the host part from the full stage used for packing. A fresh hosted
-lookup binds the archives to the producing Product CI attempt's logged artifact IDs and digests.
+lookup binds the archives to the Product CI producer jobs' logged artifact IDs and digests. The run's
+latest attempt must have succeeded. A partial retry can carry forward producers from an earlier attempt.
 Before requesting producer evidence, hosted lookups filter by the consumer's committed native
 tree. Push, schedule, dispatch and merge-group runs package their head, so that tree must match.
 A merge-group producer is eligible once its head is an ancestor of the consuming checkout. A pull request

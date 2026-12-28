@@ -693,8 +693,12 @@ The local-feed wrapper validates an explicit `KHAOZ_NATIVE_STAGE`. When unset, i
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/`, keyed by the Git
 tree ID of `native/`. On a cache miss it uses `gh` to download and validate artifacts from the
 newest successful Product CI run with matching inventory, then caches the verified stage.
-A pull request artifact is eligible only if its head is reachable from the packing commit or a
-fetched ref from the canonical origin.
+The lookup reads the package and four build job logs and verifies each download against the artifact ID
+and digest logged by its producer. A partial retry can carry forward successful producer jobs. When
+Scope reruns, the stage must come from that attempt or a later one. If `gh` uses a fine-grained
+token, give it Actions read access to the repository. Explicit stages and cache hits need no GitHub
+access. A pull request run must come from this repository, and its head must be reachable from the
+packing commit or a fetched ref from the canonical origin.
 `--dry-run` resolves and reports the stage and feed. If the stage is unavailable, dispatch
 `product-ci.yml` on the ref and wait for it to pass before retrying. Product CI retains the
 artifacts for seven days. The release workflow resolves the same stage before packing.

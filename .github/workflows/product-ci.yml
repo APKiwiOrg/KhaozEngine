@@ -958,13 +958,13 @@ jobs:
           name: native-managed-fixtures-${{ matrix.rid }}
           path: ${{ runner.temp }}/native-managed-fixtures.tar
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
 
   native-managed:
     name: 'Test: native-managed-${{ matrix.rid }}'
     needs: [scope, native-build]
-    if: ${{ !cancelled() && github.event.action != 'unlabeled' && needs.native-build.result != 'skipped' }}
+    if: ${{ !cancelled() && needs.native-build.result != 'skipped' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -1989,8 +1989,8 @@ jobs:
                 needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7} {8} {9}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-x64 water-arm64' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-managed native-physics native-lint native-pack native-smoke native-smoke-unsupported' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-managed' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-physics native-lint native-pack native-smoke native-smoke-unsupported' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'gpu-test-output native-gpu-linux-x64 native-gpu-osx-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false' || needs.scope.outputs.native == 'false') && 'native-gpu-faults-linux-x64 native-gpu-sanitized-linux-x64' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',

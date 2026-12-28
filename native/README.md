@@ -5880,7 +5880,8 @@ List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repos
 project path per line. Each `native-managed` row runs the listed projects against the shipping
 library from its native build job. The build also uploads the `native-managed-fixtures-<rid>` tar
 with the fixture libraries, tile ordinal executable and `CMakeCache.txt`. The tar preserves the
-executable mode on Unix. A path followed by `physics` runs in `native-physics` on Linux and Windows
+executable mode on Unix and lasts as long as the shipping stage, so a retry after seven days needs
+the native build again. A path followed by `physics` runs in `native-physics` on Linux and Windows
 and in the physics step of `native-managed` on macOS, using the uploaded library alone. Use the label
 for long physics suites that need neither test-only fixtures nor the Render3D shader build.
 Both jobs set `KE_NATIVE_TESTS=1` and use the filter
@@ -5967,15 +5968,13 @@ package, with two uninterrupted runs and one restore in each worker mode.
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/` and populates
-a cache miss from matching artifacts on a successful Product CI run.
-A pull request run counts only
-when its head repository is this repository, because a fork's pull request runs the fork's workflow
-and its logged checkout and uploads cannot be trusted. If the stage is unavailable,
-dispatch `product-ci.yml` on the ref to regenerate the artifacts. The release workflow resolves and
-validates the stage before packing. A host-only stage supports development builds and tests.
+a cache miss from a successful Product CI run. See
+[Version, package and release rules](../docs/CONTRIBUTOR-RULES.md#version-package-and-release-rules) for hosted lookup requirements.
+A host-only stage supports development builds and tests.
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
-jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
+build jobs builds once and runs CTest. The managed jobs run the registered tests against the staged
+shipping library.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with

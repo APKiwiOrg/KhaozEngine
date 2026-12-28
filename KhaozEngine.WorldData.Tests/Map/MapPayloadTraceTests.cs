@@ -176,10 +176,10 @@ public sealed class MapPayloadTraceTests
             root["space"]!["id"] = "absent";
             Slot(root, "/space/id")["target"]!["id"] = "absent";
         });
-        yield return With(support, "slot-wrong-record-anchor", root => root["space"]!["anchor"]!["slotZ"] = 33);
+        yield return With(support, "slot-wrong-record-anchor", root => root["space"]!["anchor"]!["slotZ"] = "33");
         yield return With(support, "slot-world-record", root =>
         {
-            root["space"]!["anchor"]!["slotZ"] = 33;
+            root["space"]!["anchor"]!["slotZ"] = "33";
             Slot(root, "/space/id")["target"]!["scope"] = "World";
             Slot(root, "/space/anchor/surfaceId")["target"]!["scope"] = "World";
         });

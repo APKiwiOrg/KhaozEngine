@@ -134,6 +134,8 @@ public sealed class MapPrefabRemapTraceTests
         var floor = resource.Surfaces.Patches.Values.First();
         floor.Records.Add(new MapSpaceDoc("target", MapSpaceKind.Room, null, null, [], [], [], []));
         var containing = resource.Surfaces.Patches.Values.Single(p => p.Records.Any(r => r.Id == "room"));
+        containing.CornerDependencies.Add(new(0, 0,
+            new(new($"{Placement}/{Resource}/outside", 0, 0), MapLatticeAddress.Corner(0, 0))));
         var original = (MapSpaceDoc)containing.Records.Single(r => r.Id == "room");
         var goal = new MapRecordRef("target", floor.Key);
         var sameText = new MapRecordRef($"{Placement}/{Resource}/target", floor.Key with

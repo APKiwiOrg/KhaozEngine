@@ -143,7 +143,7 @@ internal sealed class TileRefusalDetails
         return word;
     }
 
-    private Exception? Cause(int? plane)
+    private Exception? Cause(int? plane, string? sourceName)
     {
         if (!TryField(KHAOZ_TILES_FIELD_INNER_CAUSE, KHAOZ_TILES_WIRE_ROWS, out var payload)) return null;
         var cause = payload.Span;
@@ -199,16 +199,23 @@ internal sealed class TileRefusalDetails
             },
             4 => new ArgumentNullException(Text(KHAOZ_TILES_FIELD_PARAM_NAME)),
             5 => new FormatException(),
+            7 => new FileNotFoundException("The tile file was not found.", sourceName),
+            8 => new DirectoryNotFoundException($"{sourceName}: tile file directory was not found."),
+            9 => new UnauthorizedAccessException($"{sourceName}: access to the tile file was denied."),
+            10 => new IOException($"{sourceName}: could not read the tile file."),
+            11 => new EndOfStreamException($"{sourceName}: the tile file ended before all bytes were read."),
             _ => throw new InvalidDataException(),
         };
     }
 
-    internal TileWorldException World(in khaoz_tiles_refusal error)
+    internal TileWorldException World(in khaoz_tiles_refusal error, string? logicalSource = null)
     {
         var reason = (TileWorldRefusal)error.reason;
         int? plane = TileNativeRefusal.Has(error, KHAOZ_TILES_HAS_PLANE) ? error.plane : null;
         static int Word(ReadOnlyMemory<byte> data, int offset) => BinaryPrimitives.ReadInt32LittleEndian(data.Span[offset..]);
-        return new TileWorldException(reason, $"Native tiles refused the world operation ({reason}).", Cause(plane)!)
+        string? source = logicalSource ?? Text(KHAOZ_TILES_FIELD_SOURCE);
+        string message = source is null ? $"Tile operation refused ({reason})." : $"{source}: tile operation refused ({reason}).";
+        return new TileWorldException(reason, message, Cause(plane, source)!)
         {
             Region = TileNativeRefusal.Has(error, KHAOZ_TILES_HAS_REGION) ? new(error.rx, error.rz) : null,
             Plane = plane,
@@ -217,7 +224,7 @@ internal sealed class TileRefusalDetails
                 ? new(Word(key, 0), Word(key, 4)) : null,
             Tile = TryField(KHAOZ_TILES_FIELD_TILE, KHAOZ_TILES_WIRE_TILE_COORD, out var tile)
                 ? new(Word(tile, 0), Word(tile, 4), Word(tile, 8)) : null,
-            SourceName = Text(KHAOZ_TILES_FIELD_SOURCE),
+            SourceName = source,
             FirstSourceName = Text(KHAOZ_TILES_FIELD_FIRST_SOURCE),
             MaterialName = Text(KHAOZ_TILES_FIELD_MATERIAL_NAME),
             CollisionKind = (TileCollisionKind?)Int(KHAOZ_TILES_FIELD_COLLISION_KIND),
@@ -240,6 +247,10 @@ internal sealed class TileRefusalDetails
             ActualHash = Text(KHAOZ_TILES_FIELD_ACTUAL_HASH),
             FormatVersion = Int(KHAOZ_TILES_FIELD_FORMAT_VERSION),
             SupportedFormatVersion = Int(KHAOZ_TILES_FIELD_SUPPORTED_FORMAT_VERSION),
+            MigrationFrom = Int(KHAOZ_TILES_FIELD_MIGRATION_FROM),
+            MigrationTo = Int(KHAOZ_TILES_FIELD_MIGRATION_TO),
+            Limit = Long(KHAOZ_TILES_FIELD_LIMIT),
+            Actual = Long(KHAOZ_TILES_FIELD_ACTUAL),
             PlaneCount = Int(KHAOZ_TILES_FIELD_PLANE_COUNT),
             TileSize = Float(KHAOZ_TILES_FIELD_TILE_SIZE),
             LayerId = Text(KHAOZ_TILES_FIELD_LAYER_ID),

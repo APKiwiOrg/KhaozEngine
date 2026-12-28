@@ -521,12 +521,10 @@ public sealed class TileLayerTests
         document.AddObject("tree", document.GetOrCreateRegion(default).Coord.OriginX + 1, 2, 0, 1);
         document.SetMarker("spawn", 3, 3, 0);
         TileWorldFile.Save(document, empty);
-        document = TileWorldFile.Load(empty);
         Assert.Equal((0, 300, 0), (document.CornerHeightCm(5, 5, 0), document.CornerHeightCm(5, 5, 1), document.GetUnderlay(5, 5, 0)));
         Assert.Equal("tree", Assert.Single(document.AllObjects()).ArchetypeId);
 
         var region = document.GetRegion(default)!;
-        var streamed = TileWorldSource.Open(world);
         Action[] first =
         [
             () => _ = new TileLayer<short>(Count), () => _ = new TileLayer<byte>(0), () => _ = new TileLayer<ushort>(new ushort[3]),
@@ -535,7 +533,8 @@ public sealed class TileLayerTests
             () => document.SetOverlayShape(1, 1, 0, TileOverlayShape.CornerQuarter), () => document.SetOverlayRotation(1, 1, 0, 2),
             () => document.SetSettings(1, 1, 0, TileSettings.Blocked), () => document.SetCornerHeightCm(1, 1, 0, 5),
             () => document.SetCornerHeightCm(1, 1, 1, 5), () => document.FillDerivedHeights(region, 1),
-            () => TileWorldFile.Load(world), () => streamed.EnsureLoaded(default(RegionCoord)),
+            () => TileWorldFile.Load(world), () => TileWorldFile.Load(empty),
+            () => TileWorldSource.Open(world), () => TileWorldFiles.Open(empty),
         ];
         foreach (var make in first)
         {
@@ -544,8 +543,6 @@ public sealed class TileLayerTests
             Assert.False(region.Dirty);
             Assert.All(region.Planes, plane => Assert.True(plane.IsEmpty));
         }
-        Assert.Empty(streamed.Document.Regions);
-        Assert.Equal((true, false), (streamed.IsKnown(default), streamed.IsLoaded(default)));
         CheckEditsWithoutLibrary();
         CheckQuestionsWithoutLibrary();
         CheckRowsWithoutLibrary(empty);
@@ -596,9 +593,11 @@ public sealed class TileLayerTests
         Assert.False(region.ObjectRows.IsMarked);
         Assert.False(region.MarkerRows.IsMarked);
         TileWorldFile.Save(doc, output);
-        var loaded = TileWorldFile.Load(output);
-        Assert.Equal("shrub", Assert.Single(loaded.AllObjects()).ArchetypeId);
-        Assert.Equal(new[] { "entry" }, Assert.Single(loaded.AllMarkers()).Tags);
+        Assert.True(TileWorldFile.Exists(output));
+        Assert.Equal(NativeProbeStatus.LoadFailed,
+            Assert.Throws<NativeLibraryUnavailableException>(() => TileWorldFile.Load(output)).Reason);
+        Assert.Equal("shrub", Assert.Single(doc.AllObjects()).ArchetypeId);
+        Assert.Equal(new[] { "entry" }, Assert.Single(doc.AllMarkers()).Tags);
     }
 
     // An edit whose first layer is refused after its first object comes back whole, and an undo needs no layer.

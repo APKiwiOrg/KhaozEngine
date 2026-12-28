@@ -145,11 +145,40 @@ public static partial class TileWorldFile
     /// file path in <see cref="TileWorldException.SourceName"/> and distinguish JSON, version, migration and
     /// field refusals through <see cref="TileWorldException.Reason"/>. I/O failures keep the original cause,
     /// and <see cref="TileWorldRefusal.RegionReadFailed"/> also identifies the region coordinate.</summary>
-    public static TileWorldDocument Load(string directory, TileWorldLoadOptions? options = null)
+    public static TileWorldDocument Load(string directory, TileWorldLoadOptions? options = null) =>
+        LoadWithRegionReader(directory, options, TileWorldSource.ReadManagedRegion);
+
+    internal static TileWorldDocument LoadWithRegionReader(string directory, TileWorldLoadOptions? options, TileRegionReader readRegion)
     {
-        TileWorldSource source = TileWorldSource.Open(directory, options);
-        foreach (RegionCoord c in source.KnownRegions.ToList()) source.EnsureLoaded(c);
-        return source.Document;
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        string absoluteDirectory = Path.GetFullPath(directory);
+        TileLoadedManifest manifest;
+        using (var capture = TileManifestCapture.Read(directory, absoluteDirectory))
+            manifest = capture.Open(options);
+        try { return LoadRegions(manifest); }
+        catch (TileWorldException first) when (first.Reason is TileWorldRefusal.RegionReadFailed or TileWorldRefusal.RegionHashMismatch)
+        {
+            TileLoadedManifest next;
+            using (var second = CaptureAgain(directory, absoluteDirectory))
+            {
+                if (second is null || second.ReadRevision() == manifest.Revision) throw;
+                next = second.Open(options);
+            }
+            return LoadRegions(next);
+        }
+
+        TileWorldDocument LoadRegions(TileLoadedManifest opened)
+        {
+            var source = TileWorldSource.FromRows(directory, opened.Rows, [], absoluteDirectory);
+            foreach (RegionCoord coord in source.KnownRegions) source.EnsureLoaded(coord, readRegion);
+            return source.Document;
+        }
+    }
+
+    private static TileManifestCapture? CaptureAgain(string directory, string absoluteDirectory)
+    {
+        try { return TileManifestCapture.Read(directory, absoluteDirectory); }
+        catch (TileWorldException) { return null; }
     }
 
     internal static TileWorldManifest ReadManifest(string directory, TileWorldLoadOptions options)
@@ -216,10 +245,10 @@ public static partial class TileWorldFile
         return m;
     }
 
-    internal static byte[] ReadRegionBytes(string directory, RegionCoord c)
+    internal static byte[] ReadRegionBytes(string directory, RegionCoord c, string? absoluteDirectory = null)
     {
         string path = RegionPath(directory, c);
-        try { return File.ReadAllBytes(path); }
+        try { return File.ReadAllBytes(absoluteDirectory is null ? path : RegionPath(absoluteDirectory, c)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new TileWorldException(TileWorldRefusal.RegionReadFailed, $"{path}: cannot read region {c}. {ex.Message}", ex)
@@ -347,3 +376,5 @@ public static partial class TileWorldFile
         return true;
     }
 }
+
+internal delegate TileRegion TileRegionReader(string directory, string absoluteDirectory, RegionCoord coord, string? expectedHash, int planes);

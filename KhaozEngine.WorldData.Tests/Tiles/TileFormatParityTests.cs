@@ -579,6 +579,10 @@ public sealed partial class TileFormatParityTests
         if (failure.GetType() == typeof(InvalidOperationException)) return Refusal(failure, path);
         var e = Assert.IsType<TileWorldException>(failure);
         Assert.Equal(path, e.SourceName);
+        if (e.Reason == TileWorldRefusal.ManifestJsonMalformed && e.InnerException is NullReferenceException)
+            return ManifestOracle.Refused(untyped: 5);
+        if (e.Reason == TileWorldRefusal.ManifestJsonMalformed && e.InnerException?.GetType() == typeof(InvalidOperationException))
+            return ManifestOracle.Refused(untyped: ManifestOracle.UnicodeDecodeFailure);
         if (e.Reason is TileWorldRefusal.ManifestJsonMalformed or TileWorldRefusal.ManifestIdMissing
             or TileWorldRefusal.ManifestPlaneCountInvalid or TileWorldRefusal.ManifestTileSizeInvalid)
             return Refusal(e, path);

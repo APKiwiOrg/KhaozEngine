@@ -427,9 +427,18 @@ On Windows, the same process serializes file replacement so concurrent writers c
 `TileWorldException.SourceName` identifies the first disagreeing file, `Region` identifies its coordinate,
 and `ExpectedHash` and `ActualHash` carry the manifest and file-byte hashes.
 
+Opening a world requires the matching `khaoz_native` library with the worlddata domain. The native loader
+captures and admits the manifest once. Registered migrations run on that capture in version order, and an
+exception thrown by a callback reaches the caller. A full load retries once after a region read or hash refusal
+when a new capture proves the manifest changed. The retry can run migration callbacks again. Streaming keeps
+the original manifest and resolves its directory at open, so a later change to the working directory has no effect.
+`TileWorldFiles.Open` exposes the original decoded `ManifestText` and its ordered `Regions` after admission.
+
 Manifest loading distinguishes read, JSON, format-version, migration and field admission failures through
-`TileWorldRefusal`. Each carries the manifest path in `SourceName`. `ManifestJsonMalformed` retains the
-original `JsonException` and its nullable JSON path in `Field`. Required or invalid manifest fields use
+`TileWorldRefusal`. Each carries the caller's manifest path in `SourceName`. `ManifestJsonMalformed` carries
+the parser cause in `InnerException` and the nullable JSON path in `Field`. Broken root encoding, duplicate
+root keys and null manifest rows use that same refusal with their original exception types as causes.
+Required or invalid manifest fields use
 their property name in `Field`, with the refused `PlaneCount` or `TileSize` where applicable.
 `ManifestFormatVersionUnsupported` carries the requested `FormatVersion` and `SupportedFormatVersion`.
 `ManifestMigrationMissing` carries the original `FormatVersion` and the missing step's `MigrationFrom`
@@ -538,7 +547,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `WorldStaleRegionDeleteFailed` | A save whose stale region file cannot be deleted | `SourceName`, `Region`, original `InnerException` |
 | `ManifestReadFailed` | A world manifest that cannot be read | `SourceName`, original `InnerException` |
 | `ManifestNotObject` | A manifest whose JSON root is not an object | `SourceName` |
-| `ManifestJsonMalformed` | Manifest JSON that cannot be parsed or deserialized | `SourceName`, nullable parser path in `Field`, original `JsonException` in `InnerException` |
+| `ManifestJsonMalformed` | Invalid manifest JSON, including duplicate root keys, invalid root encoding and null rows | `SourceName`, nullable parser path in `Field`, parser cause in `InnerException` |
 | `ManifestFormatVersionMissing` | A manifest with no format version | `SourceName`, `Field` = `formatVersion` |
 | `ManifestFormatVersionNotInteger` | A manifest whose format version is not an integer | `SourceName`, `Field` = `formatVersion` |
 | `ManifestFormatVersionUnsupported` | A manifest newer than the supported format | `SourceName`, `FormatVersion`, `SupportedFormatVersion` |
@@ -548,6 +557,8 @@ region file and is null for these in-memory attachment, restoration and save che
 | `ManifestPlaneCountInvalid` | A manifest whose plane count is below one | `SourceName`, `Field` = `planeCount`, `PlaneCount` |
 | `ManifestTileSizeInvalid` | A manifest whose tile size is not positive | `SourceName`, `Field` = `tileSize`, `TileSize` |
 | `ManifestIdMissing` | A manifest with a missing or blank world id | `SourceName`, `Field` = `id` |
+| `WorldFileLimitExceeded` | A tile file exceeds an admission limit | `SourceName`, `Field`, `Actual`, `Limit`, plus `Region` for a region file |
+| `WorldFilePathUnsafe` | A tile file path cannot be traversed safely under the world directory | `SourceName`, plus `Region` for a region file |
 | `RegionReadFailed` | A region file that cannot be read | `SourceName`, `Region`, original `InnerException` |
 | `RegionPlaneCountMismatch` | A region whose plane count differs from the document | `Region`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on parse |
 | `RegionObjectOutsideBounds` | An object anchored outside its containing region | `Region`, `ObjectId`, `ArchetypeId`, `Tile`, plus `SourceName` on parse |

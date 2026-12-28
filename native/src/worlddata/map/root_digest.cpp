@@ -6,8 +6,6 @@
 #include "refusal_error.hpp"
 #include "root_table.hpp"
 
-#include "common/fp_scope.hpp"
-
 #include <algorithm>
 #include <memory>
 #include <utility>
@@ -333,7 +331,7 @@ std::string source_fingerprint(const map_root& root, std::span<const root_tile> 
     return hex_text(hash.digest());
 }
 
-std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& root) noexcept {
+std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& root, const fp::FpScope& scope) noexcept {
     using reason = refusal_reason;
     try {
         if (root.patches().empty()) {
@@ -343,7 +341,6 @@ std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& ro
                 return *failed->detail;
             return refusal(reason::prefab_state_unreadable);
         }
-        const fp::FpScope scope;
         value_reading reading{scope, {}};
         digest_source source;
         for (const auto& member : members_of(type_named("MapDocument")))

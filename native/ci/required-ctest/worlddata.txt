@@ -179,3 +179,6 @@ worlddata.MapExpansion
 worlddata.MapSceneGeneration
 worlddata.MapSceneDemand
 worlddata.MapSceneGenerationAllocations
+worlddata.MapFoliagePack
+worlddata.MapFoliagePackSeeds
+worlddata.MapSceneFoliage

@@ -38,7 +38,34 @@ bool on_raster(const foliage::layer& layer, float u, float v) noexcept {
              v > static_cast<float>(layer.depth - 1));
 }
 
+std::optional<std::pair<std::int32_t, std::int32_t>> density_axis(float origin, float cell_size, std::int32_t length,
+                                                                  std::int32_t key) noexcept {
+    const auto first = edge(origin, cell_size, key);
+    const auto last = std::nextafter(edge(origin, cell_size, static_cast<std::int64_t>(key) + 1),
+                                     -std::numeric_limits<float>::infinity());
+    if (!std::isfinite(first) || !std::isfinite(last) || first > last)
+        return {};
+    const auto low = raster_coordinate(first, origin, cell_size);
+    const auto high = raster_coordinate(last, origin, cell_size);
+    const auto end = length - 1;
+    if (!(high >= 0 && low <= static_cast<float>(end)))
+        return {};
+    const auto minimum = static_cast<std::int32_t>(std::floor(std::max(0.0F, low)));
+    const auto maximum =
+        std::min(static_cast<std::int32_t>(std::floor(std::min(static_cast<float>(end), high))) + 1, end);
+    return std::pair(minimum / foliage::chunk_size, maximum / foliage::chunk_size);
+}
+
 } // namespace
+
+std::optional<plant_density_rect> plant_density_dependencies(const fp::FpScope&, const foliage::layer& layer,
+                                                             foliage::coord chunk) noexcept {
+    const auto xs = density_axis(layer.origin_x, layer.cell_size, layer.width, chunk.x);
+    const auto zs = density_axis(layer.origin_z, layer.cell_size, layer.depth, chunk.z);
+    if (!xs || !zs)
+        return {};
+    return plant_density_rect{{xs->first, zs->first}, {xs->second, zs->second}};
+}
 
 std::optional<plant_rect> plant_chunk_rectangle(const fp::FpScope&, const plant_chunk_view& chunk) noexcept {
     const auto& layer = *chunk.layer;

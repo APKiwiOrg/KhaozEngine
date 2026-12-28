@@ -568,11 +568,11 @@ forces a FULL selective CI run.
 `Product CI` handles main pushes, pull requests into main, merge groups, the nightly schedule and manual
 validation. Its dependency map selects Release build roots and the corresponding headless, live SQL
 Server and water tests. The Linux job runs convention and doc-version guards even on a prose-only
-change. It shares its build with the selected tests. Both the Linux x64 and macOS ARM64 water legs run on
-full runs and changes that reach the water inputs. A change to ignored prose omits both legs. The
+change. It shares its build with the selected tests. The Linux x64 and macOS ARM64 water jobs run on
+full runs and changes that reach the water inputs. A change to ignored prose omits both. The
 ARM64 differential uses the osx-arm64 native stage. Linux and ARM64 tests that need native physics
 or world data use same-run artifacts or parts verified by Scope, which schedules a native build when retained parts
-are unavailable. The script and hook fixtures run on full runs and
+are unavailable. The script and hook fixtures have a job of their own, `Test: tooling`, on full runs and
 changes that reach their inputs. `CI passed` reports the verdict. A full-scope merge group or
 full-scope PR without hold labels validates all of its lanes and records the tested tree after the full audit passes.
 A merge group that reuses a PR run gives a scoped verdict and records no tree.

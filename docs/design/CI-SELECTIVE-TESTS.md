@@ -182,13 +182,13 @@ determinism rerun under tiering 0 and 1 when their assemblies are selected.
 Live catalog, account and journal/world-store/commerce tests use the same build and one disposable
 SQL Server. Each suite has its own database environment, with separate journal and commerce
 databases for the server suite. Each selected filter must execute every fact. The water segment
-checks the same frozen differential corpus in both tiering modes on Linux x64 and macOS ARM64,
-with one two-root Release build on ARM64. Linux also checks census output isolation against its
-already built ordinary physics DLL, a separate census build and a private test package. The
-package verifies that the normal DLL stays unchanged and free of census code.
+checks the same frozen differential corpus in both tiering modes in the jobs `Linux x64 water` and
+`macOS ARM64 water`, each with a Release build of the water roots alone. Linux also checks census
+output isolation against its already built ordinary physics DLL, a separate census build and a
+private test package. The package verifies that the normal DLL stays unchanged and free of census code.
 
-The Linux `Test: tooling` stage runs the script and hook fixtures on full runs and changes that
-reach their inputs. The native build recipe is one of those inputs because the Gate 3 roster test reads
+The job `Test: tooling` runs the script and hook fixtures on full runs and changes that
+reach their inputs. It reads no build output and starts right after Scope. The native build recipe is one of those inputs because the Gate 3 roster test reads
 the native job names and runners from it. Package wrappers and their shared policy scripts force a full
 run because the census proof exercises their refusal to pack a census build.
 
@@ -225,7 +225,9 @@ renderer legs require passing TRX rows. Full runs and explicit native selections
 validate the native artifacts. The resolver refuses unverifiable or expired
 stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
 driver rosters and sanitizer tests. The sanitized GPU scenes have their own Linux job, which a run
-without a native build skips. The additional candidate build roots are included when Product CI
+without a native build skips. The native GPU jobs take the managed test output from
+`Build: GPU test output`, which builds only their two test projects, because they are the last jobs
+of a run and must not wait for the product tests. The additional candidate build roots are included when Product CI
 requests its candidate gate. The foliage workflow builds the roots selected for foliage.
 
 The last job, `CI passed`, waits on every job and writes the run summary. A full-scope merge group

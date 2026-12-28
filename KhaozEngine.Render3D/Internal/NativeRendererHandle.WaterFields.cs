@@ -72,7 +72,7 @@ internal sealed unsafe partial class NativeRendererHandle
     {
         RequireAssetOwner();
         khaoz_render_refusal refusal;
-        CheckAssetCall(KhaozNative.khaoz_assets_water_field_unpublish(Token, field, &refusal), refusal);
+        CheckReleaseCall(KhaozNative.khaoz_assets_water_field_unpublish(Token, field, &refusal), refusal);
     }
 
     internal void ReadWaterField(ulong field, Span<byte> texels)

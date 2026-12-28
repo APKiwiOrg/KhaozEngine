@@ -34,6 +34,30 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Null(capture.GpuTimeMs);
         }
 
+        [GpuTheory]
+        [InlineData(null)]
+        [InlineData("managed")]
+        public void SnapshotsAndPreviewsDrawNativeWithATokenUnlessAskedForManaged(string? renderer)
+        {
+            string? previous = Environment.GetEnvironmentVariable("KE_RENDERER");
+            try
+            {
+                Environment.SetEnvironmentVariable("KE_RENDERER", renderer);
+                using var context = GpuDeviceContext.CreateHeadless();
+                RendererKind expected = renderer is null && context.GpuDevice is INativeGpuToken
+                    ? RendererKind.Native : RendererKind.Managed;
+
+                var (setup, draw) = CreateScene();
+                Assert.Equal(expected, Render3DSnapshot.CaptureWithBackend(Width, Height, setup, draw, default).Renderer);
+                using var preview = new Render3DPreview(context.GpuDevice, Width, Height);
+                Assert.Equal(expected, preview.Scene.SelectedRenderer);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("KE_RENDERER", previous);
+            }
+        }
+
         [NativeRendererFaultTheory]
         [InlineData(RendererKind.Managed, false)]
         [InlineData(RendererKind.Managed, true)]

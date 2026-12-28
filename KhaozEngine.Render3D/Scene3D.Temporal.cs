@@ -61,14 +61,17 @@ namespace KhaozEngine.Render3D
             Vector2 AmbientOcclusion);
 
         /// <summary>Whether this frame's history can be read, and why it was last reset.</summary>
-        internal TemporalHistory TemporalHistory { get; } = new();
+        readonly TemporalHistory _temporalHistory = new();
+        internal TemporalHistory TemporalHistory => ManagedOnly()._temporalHistory;
 
         /// <summary>The previous frame's view rebased to this frame's render origin (<c>T(d) * M</c>, see
         /// <see cref="FrameView.RebasedTo"/>), or null whenever <see cref="TemporalHistory"/> is invalid: the first
         /// temporal frame, every frame a reset fired on, every frame with temporal rendering off, and the rest of a
         /// frame once a later <see cref="TemporalHistory.Invalidate"/> inside it drops the history after the advance.
         /// A consumer reads null as no previous state, which for motion means zero motion.</summary>
-        internal FrameView? PreviousFrameView => TemporalHistory.IsValid ? _previousFrameView : null;
+        internal FrameView? PreviousFrameView => ManagedOnly().ValidPreviousFrameView;
+
+        FrameView? ValidPreviousFrameView => _temporalHistory.IsValid ? _previousFrameView : null;
 
         /// <summary>The last rendered frame's temporal state: its index, jitter phase and offset, the keyed draws,
         /// whether history was valid with the reason it was last reset, its internal and display sizes, the preset and
@@ -101,27 +104,27 @@ namespace KhaozEngine.Render3D
             _previousFrameView = null;
             if (active && _historyActive && _historyView is FrameView last)
             {
-                TemporalHistory.MarkValidAfterFrame();   // the last frame rendered, so the history now holds it
+                _temporalHistory.MarkValidAfterFrame();   // the last frame rendered, so the history now holds it
                 TemporalResetReason reason = DetectTemporalReset(last, view, key, eye, forward);
                 if (reason == TemporalResetReason.None) _previousFrameView = last.RebasedTo(view.RenderOrigin);
-                else TemporalHistory.Invalidate(reason);
+                else _temporalHistory.Invalidate(reason);
             }
             else
-                TemporalHistory.Invalidate(TemporalResetReason.FirstFrame);   // outranks every trigger, so none is compared
+                _temporalHistory.Invalidate(TemporalResetReason.FirstFrame);   // outranks every trigger, so none is compared
             _cameraCutRequested = false;   // consumed by the frame it lands on, whatever that frame reports
             _historyActive = active;
             _historyView = view;
             _historyKey = key;
             _historyEye = eye;
             _historyForward = forward;
-            (int keyedRigid, int keyedSkinned, int keyCollisions) = MotionKeyCounts;
+            (int keyedRigid, int keyedSkinned, int keyCollisions) = ManagedMotionKeyCounts;
             _lastTemporalDiagnostics = new TemporalDiagnostics(
                 frameIndex: view.FrameIndex,
                 jitterPhase: TemporalJitter.Phase(view.FrameIndex, _framePhaseCount),
                 jitterPixels: view.JitterPixels,
                 keyedRigid: keyedRigid, keyedSkinned: keyedSkinned, keyCollisions: keyCollisions,
-                historyValid: TemporalHistory.IsValid,
-                lastReset: TemporalHistory.LastReset);
+                historyValid: _temporalHistory.IsValid,
+                lastReset: _temporalHistory.LastReset);
         }
 
         /// <summary>

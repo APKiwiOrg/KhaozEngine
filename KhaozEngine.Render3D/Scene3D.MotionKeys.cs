@@ -28,14 +28,16 @@ public sealed partial class Scene3D
     /// two <see cref="Begin"/> calls, and it is empty after a <see cref="Begin"/> with temporal rendering off. A frame
     /// that turns temporal rendering on after such a <see cref="Begin"/> therefore reads no previous transform for any
     /// key, which a consumer treats as a first sighting.</summary>
-    internal MotionHistory? ActiveMotionHistory => TemporalActive ? _motionHistory : null;
+    internal MotionHistory? ActiveMotionHistory => ManagedOnly().TemporalActive ? _motionHistory : null;
 
     /// <summary>The history whether or not it is active this frame, null until temporal rendering first runs. For
     /// tests.</summary>
-    internal MotionHistory? MotionHistoryForTests => _motionHistory;
+    internal MotionHistory? MotionHistoryForTests => ManagedOnly()._motionHistory;
 
     /// <summary>This frame's keyed rigid and skinned submissions and key collisions, all zero with temporal off.</summary>
-    internal (int KeyedRigid, int KeyedSkinned, int KeyCollisions) MotionKeyCounts
+    internal (int KeyedRigid, int KeyedSkinned, int KeyCollisions) MotionKeyCounts => ManagedOnly().ManagedMotionKeyCounts;
+
+    (int KeyedRigid, int KeyedSkinned, int KeyCollisions) ManagedMotionKeyCounts
         => TemporalActive && _motionHistory is { } history
             ? (history.KeyedRigid, history.KeyedSkinned, history.Collisions)
             : (0, 0, 0);

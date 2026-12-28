@@ -78,7 +78,7 @@ namespace KhaozEngine.Tests.Gpu
             IGpuDevice inner, bool suppressFences)
         {
             var spy = new SpyGpuDevice(inner, suppressFences);
-            using var preview = new Render3DPreview(spy, W, H);
+            using var preview = new Render3DPreview(spy, W, H, null, RendererKind.Managed);
             Scene3D scene = preview.Scene;
             scene.Post.Starfield = false;
             scene.Camera.Frame(Vector3.Zero, new Vector3(6f, 6f, 6f));

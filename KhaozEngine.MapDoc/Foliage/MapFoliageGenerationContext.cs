@@ -217,7 +217,7 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
             minX = Math.Min(minX, 0) - reach; minZ = Math.Min(minZ, 0) - reach;
             maxX = Math.Max(maxX, 0) + reach; maxZ = Math.Max(maxZ, 0) + reach;
         }
-        double c = Math.Cos(pose.YawRadians), s = Math.Sin(pose.YawRadians);
+        var (s, c) = MapYawMath.SinCos(pose.YawRadians);
         Bounds? result = null;
         foreach (var (x, z) in new[] { (minX, minZ), (maxX, minZ), (maxX, maxZ), (minX, maxZ) })
         {
@@ -264,8 +264,14 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
             for (int i = 0; i < _bounds.Length; i++)
             {
                 int level = 0;
-                var (x0, z0, x1, z1) = Range(_bounds[i], level);
-                while (Cells(x0, z0, x1, z1) > MaxSpanCells) (x0, z0, x1, z1) = Range(_bounds[i], ++level);
+                double size = Cell;
+                var (x0, z0, x1, z1) = Range(_bounds[i], size);
+                while (Cells(x0, z0, x1, z1) > MaxSpanCells)
+                {
+                    level++;
+                    size *= Branch;
+                    (x0, z0, x1, z1) = Range(_bounds[i], size);
+                }
                 while (_levels.Count <= level) _levels.Add(new());
                 foreach (var cell in Walk(x0, z0, x1, z1))
                 {
@@ -280,11 +286,12 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
         {
             var seen = new HashSet<int>();
             var hits = new List<int>();
-            for (int level = 0; level < _levels.Count; level++)
+            double size = Cell;
+            for (int level = 0; level < _levels.Count; level++, size *= Branch)
             {
                 Dictionary<(long X, long Z), List<int>> cells = _levels[level];
                 if (cells.Count == 0) continue;
-                var (x0, z0, x1, z1) = Range(query, level);
+                var (x0, z0, x1, z1) = Range(query, size);
                 if (Cells(x0, z0, x1, z1) > cells.Count)
                 {
                     foreach (var (cell, list) in cells)
@@ -321,10 +328,7 @@ public sealed class MapFoliageGenerationContext : IMapFoliageInputs
             }
         }
 
-        static (long, long, long, long) Range(Bounds b, int level)
-        {
-            double size = Cell * Math.Pow(Branch, level);
-            return ((long)Math.Floor(b.MinX / size), (long)Math.Floor(b.MinZ / size), (long)Math.Floor(b.MaxX / size), (long)Math.Floor(b.MaxZ / size));
-        }
+        static (long, long, long, long) Range(Bounds b, double size) =>
+            ((long)Math.Floor(b.MinX / size), (long)Math.Floor(b.MinZ / size), (long)Math.Floor(b.MaxX / size), (long)Math.Floor(b.MaxZ / size));
     }
 }

@@ -8,7 +8,7 @@ public readonly record struct CoverageEquipmentCommand(uint CommandId, CoverageS
 
 public sealed partial class Scene3D
 {
-    /// <summary>Stage a complete rigid material snapshot without queuing any draw. Storage is reserved at cold equip.</summary>
+    /// <summary>Stage a complete rigid material snapshot without queuing a draw. Native scenes return false with UnsupportedAdapter.</summary>
     public bool TryStageCoverageEquipment(MotionKey actorKey, ulong equipmentInstanceId,
         ReadOnlySpan<CoverageEquipmentCommand> commands, ReadOnlySpan<RigidInstanceDraw> draws,
         Span<RigidInstanceDraw> frozenDraws, out CoverageFailure failure)

@@ -100,7 +100,7 @@ public sealed class TemporalDetailStillResidualProbeGpuTests(ITestOutputHelper o
             {
                 fx.Frame(Draw);
                 if (n == 0) continue;
-                MotionTargetReadback motion = fx.Scene.ReadMotionTargetForTests();
+                MotionTargetReadback motion = SkinnedFixturePreview.ReadMotion(fx.Scene);
                 int drawn = 0, nonzero = 0, atGate = 0;
                 float steps = 0f, pixels = 0f;
                 foreach (Vector2 m in motion.Motion)

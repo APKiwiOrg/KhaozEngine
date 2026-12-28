@@ -7,9 +7,7 @@ using KhaozEngine.MapDoc.Surfaces;
 
 namespace KhaozEngine.MapDoc.Water;
 
-/// <summary>A prefab or instance transform for a water domain. A local XZ point (x, z) maps to
-/// <c>Vector3.Transform(new Vector3(x, 0, z) * Scale, Quaternion.CreateFromAxisAngle(Vector3.UnitY, Yaw)) + Position</c>
-/// in float. <see cref="Scale"/> is positive.</summary>
+/// <summary>Water placement scales local XZ by positive Scale, rotates with the correctly rounded binary32 half-yaw quaternion in two separately rounded products, and adds Position.</summary>
 public readonly record struct MapWaterPlacement(Vector3 Position, float Yaw, float Scale)
 {
     public float SurfaceY(float local) => Kernel.ReleasedWaterHeight(local);

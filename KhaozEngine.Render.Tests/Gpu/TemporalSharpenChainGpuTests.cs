@@ -54,14 +54,23 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
-        static byte[] Render(AntiAliasing aa, float sharpness, bool outline, out bool sharpenBuilt, bool hdr = true, RendererKind? renderer = null)
+        static byte[] Render(AntiAliasing aa, float sharpness, bool outline, bool hdr = true,
+            RendererKind? renderer = null, Action<Scene3D>? read = null)
         {
             var rig = new Rig();
             using var fx = new TemporalFixture(W, H, s => rig.Setup(s, aa, sharpness, outline, hdr), renderer);
             byte[] last = Array.Empty<byte>();
             for (int i = 0; i < 16; i++) last = fx.Frame(rig.Draw);
-            sharpenBuilt = fx.Scene.TemporalSharpenBuiltForTests;
+            read?.Invoke(fx.Scene);
             return last;
+        }
+
+        // Whether the pass was built is a managed object, so the rows that ask for it name that renderer.
+        static bool SharpenBuilt(AntiAliasing aa, float sharpness, bool hdr = true)
+        {
+            bool built = false;
+            Render(aa, sharpness, false, hdr, RendererKind.Managed, s => built = s.TemporalSharpenBuiltForTests);
+            return built;
         }
 
         static float Luma(byte[] p, int i) => (0.2126f * p[i] + 0.7152f * p[i + 1] + 0.0722f * p[i + 2]) / 255f;
@@ -85,10 +94,10 @@ namespace KhaozEngine.Tests.Gpu
         [GpuFact]
         public void TheSharpenIsBuiltOnlyWhileTemporalSharpens()
         {
-            Render(AntiAliasing.Temporal, 0f, outline: false, out bool atZero, renderer: RendererKind.Managed);
-            Render(AntiAliasing.Temporal, 0.25f, outline: false, out bool atDefault, renderer: RendererKind.Managed);
-            Render(AntiAliasing.Temporal, 0.25f, outline: false, out bool inLegacy, hdr: false, renderer: RendererKind.Managed);
-            Render(AntiAliasing.Fxaa, 0.25f, outline: false, out bool underFxaa, renderer: RendererKind.Managed);
+            bool atZero = SharpenBuilt(AntiAliasing.Temporal, 0f);
+            bool atDefault = SharpenBuilt(AntiAliasing.Temporal, 0.25f);
+            bool inLegacy = SharpenBuilt(AntiAliasing.Temporal, 0.25f, hdr: false);
+            bool underFxaa = SharpenBuilt(AntiAliasing.Fxaa, 0.25f);
             Assert.False(atZero, "Sharpness 0 must skip the pass without building it");
             Assert.True(atDefault, "Sharpness 0.25 under temporal anti-aliasing must build and run the pass");
             Assert.True(inLegacy, "the legacy order must build and run the pass too");
@@ -100,8 +109,8 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData(false)]
         public void SharpeningKeepsTheFrameUpright(bool hdr)
         {
-            var plain = RedCentroid(Render(AntiAliasing.Temporal, 0f, false, out _, hdr));
-            var sharp = RedCentroid(Render(AntiAliasing.Temporal, 0.25f, false, out _, hdr));
+            var plain = RedCentroid(Render(AntiAliasing.Temporal, 0f, false, hdr));
+            var sharp = RedCentroid(Render(AntiAliasing.Temporal, 0.25f, false, hdr));
             Assert.True(Math.Abs(plain.X - sharp.X) < 0.5 && Math.Abs(plain.Y - sharp.Y) < 0.5,
                 $"the tall red box moved when the sharpen joined the chain: {plain} against {sharp}");
             Assert.True(sharp.Y < H / 2, $"the tall red box must sit in the upper half, found y {sharp.Y:0.0}");
@@ -112,8 +121,8 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData(false)]
         public void SharpeningKeepsTheOutlineOnTheSilhouette(bool hdr)
         {
-            byte[] plain = Render(AntiAliasing.Temporal, 0f, true, out _, hdr);
-            byte[] sharp = Render(AntiAliasing.Temporal, 0.25f, true, out _, hdr);
+            byte[] plain = Render(AntiAliasing.Temporal, 0f, true, hdr);
+            byte[] sharp = Render(AntiAliasing.Temporal, 0.25f, true, hdr);
             int both = 0, either = 0;
             for (int i = 0; i < plain.Length; i += 4)
             {
@@ -139,16 +148,17 @@ namespace KhaozEngine.Tests.Gpu
                         sum += Math.Abs(Luma(p, (y * W + x + 1) * 4) - Luma(p, (y * W + x) * 4));
                 return sum;
             }
-            double g0 = Gradient(Render(AntiAliasing.Temporal, 0f, false, out _, hdr));
-            double g1 = Gradient(Render(AntiAliasing.Temporal, 1f, false, out _, hdr));
+            double g0 = Gradient(Render(AntiAliasing.Temporal, 0f, false, hdr));
+            double g1 = Gradient(Render(AntiAliasing.Temporal, 1f, false, hdr));
             Assert.True(g1 > g0 * 1.05, $"Sharpness 1 must raise the summed edge gradient by 5%: {g0:0.0} to {g1:0.0}");
         }
 
         [GpuFact]
         public void ANaNSharpnessIsOffAndLeavesTheFrameAsSharpnessZeroDoes()
         {
-            byte[] zero = Render(AntiAliasing.Temporal, 0f, false, out _, renderer: RendererKind.Managed);
-            byte[] nan = Render(AntiAliasing.Temporal, float.NaN, false, out bool built, renderer: RendererKind.Managed);
+            byte[] zero = Render(AntiAliasing.Temporal, 0f, false);
+            byte[] nan = Render(AntiAliasing.Temporal, float.NaN, false);
+            bool built = SharpenBuilt(AntiAliasing.Temporal, float.NaN);
             Assert.False(built, "a NaN sharpness must not build the pass");
             Assert.True(zero.AsSpan().SequenceEqual(nan), "a NaN sharpness changed the frame a sharpness of 0 renders");
         }

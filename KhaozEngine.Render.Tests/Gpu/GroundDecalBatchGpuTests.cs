@@ -98,7 +98,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new Render3DPreview(gd, W, H, null, RendererKind.Managed);
             preview.Scene.Post.Outline = true;
             // Pin the legacy (non-HDR) post chain. This test proves the decal BATCH path: footprint bounding is
             // pixel-neutral and the per-instance attributes carry each decal's own colour (the additive green run,

@@ -46,6 +46,7 @@ public sealed partial class Scene3D
     {
         get
         {
+            ManagedOnly();
             var sets = new List<IGpuResourceSet>();
             CollectLiveMaterialSets(sets);
             return sets.ConvertAll(TestObservationIdentity.For).AsReadOnly();

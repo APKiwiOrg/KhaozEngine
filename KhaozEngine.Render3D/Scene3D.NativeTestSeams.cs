@@ -12,15 +12,15 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
-    internal ModelRenderer ModelForTests => _model;
-    internal object BoundedWaterBufferIdentityForTests(MeshHandle mesh) => _water.DomainBufferIdentityForTests(mesh);
+    internal ModelRenderer ModelForTests => ManagedOnly()._model;
+    internal object BoundedWaterBufferIdentityForTests(MeshHandle mesh) => ManagedOnly()._water.DomainBufferIdentityForTests(mesh);
     internal static bool BufferMatchesIdentityForTests(IGpuBuffer buffer, object identity) => ReferenceEquals(TestObservationIdentity.For(buffer), identity);
     internal IReadOnlyList<(MeshHandle Mesh, RenderAnchor Anchor, Matrix4x4 LocalTransform, float? Opacity,
         float? SwellAmplitude, float? SwellWavelength, WaterWaveSource? WaveSource, Color? DeepColor)> BoundedWaterForTests =>
         Array.AsReadOnly(_boundedWater.Select(w => (w.Mesh, w.Anchor, w.LocalTransform, w.Look.Opacity,
             w.Look.SwellAmplitude, w.Look.SwellWavelength, w.Look.WaveSource, w.Look.DeepColor)).ToArray());
     internal IReadOnlyList<ModelRenderer.PointLightData> LightsForTests => Array.AsReadOnly(_lights.ToArray());
-    internal IReadOnlyList<ModelRenderer.InstanceData> RelativeInstancesForTests => Array.AsReadOnly(_instanceDataRelative.ToArray());
+    internal IReadOnlyList<ModelRenderer.InstanceData> RelativeInstancesForTests => Array.AsReadOnly(ManagedOnly()._instanceDataRelative.ToArray());
     /// <summary>Has every packet ask for the visibility attachment native never draws, without a managed target for it.</summary>
     internal bool DeclareLitVisibilityForTests { get; set; }
     internal void ResetCaptureFrameIndexForTests() => _frameIndex = 0;
@@ -34,6 +34,7 @@ public sealed partial class Scene3D
     /// <summary>The foliage patch that managed draws from these buffers, this set at slot 1 and this instance on, or null for any other draw.</summary>
     internal (ulong Batch, uint Patch, bool Solid)? FoliagePatchForTests(IGpuBuffer vertices, IGpuBuffer instances, IGpuResourceSet? second, uint first)
     {
+        ManagedOnly();
         // A lamp draws anchored plants from the same buffer, with their anchor where a view binds its submission.
         foreach (var draw in _foliageDraws.Concat(_foliageShadowDraws))
             if (ReferenceEquals(draw.Batch.Buffer, instances) && draw.Patch.Start == first && !AnchorIn(draw.Batch, second)
@@ -45,6 +46,7 @@ public sealed partial class Scene3D
     /// <summary>The batch and the mesh of the resting plant that managed draws into a point face, or null for any other draw.</summary>
     internal (ulong Batch, ulong Mesh)? FoliageProxyForTests(IGpuBuffer vertices, IGpuBuffer instances, IGpuResourceSet? second, uint first)
     {
+        ManagedOnly();
         foreach (var (batch, stream) in _foliagePointStreams)
         {
             if (!ReferenceEquals(stream.Buffer, instances) || (batch.AnchorSet is not null && !AnchorIn(batch, second))) continue;
@@ -58,20 +60,26 @@ public sealed partial class Scene3D
     static bool AnchorIn(FoliageBatch batch, IGpuResourceSet? set) => batch.AnchorSet is { } anchor && ReferenceEquals(anchor, set);
 
     internal bool HoldsFoliageProxiesForTests(IGpuBuffer buffer) =>
-        _foliagePointStreams.Values.Any(stream => ReferenceEquals(stream.Buffer, buffer));
-    internal bool HoldsFoliageAnchorForTests(IGpuBuffer buffer) => _foliageBatches.Any(batch => ReferenceEquals(batch.AnchorBuffer, buffer));
+        ManagedOnly()._foliagePointStreams.Values.Any(stream => ReferenceEquals(stream.Buffer, buffer));
+    internal bool HoldsFoliageAnchorForTests(IGpuBuffer buffer) => ManagedOnly()._foliageBatches.Any(batch => ReferenceEquals(batch.AnchorBuffer, buffer));
 
     internal IReadOnlyList<int> FoliageCacheCountsForTests => Array.AsReadOnly(new[]
     {
-        _foliagePointSources.Count, _foliagePointPending.Count, _foliagePointSourceOrder.Count,
+        ManagedOnly()._foliagePointSources.Count, _foliagePointPending.Count, _foliagePointSourceOrder.Count,
         _foliagePointFaceRuns.Count, _foliageDraws.Count, _foliageShadowDraws.Count,
     });
     internal int TileGroundMaterialSlotsForTests => _tileGroundMaterials.Count;
-    internal object? TileGroundMaterialIdentityForTests(int index) => _tileGroundMaterials[index] is { } value ? TestObservationIdentity.For(value) : null;
-    internal IGpuTexture TileGroundArrayForTests(TileGroundMaterialHandle material, bool surface) =>
-        surface ? _tileGroundMaterials[material.ListIndex]!.SurfaceArray! : _tileGroundMaterials[material.ListIndex]!.AlbedoArray;
-    internal IGpuTexture SplatArrayForTests(SplatMaterialHandle material, bool normals) =>
-        normals ? _splatMaterials[material.ListIndex]!.NormalArray : _splatMaterials[material.ListIndex]!.AlbedoArray;
+    internal object? TileGroundMaterialIdentityForTests(int index) => ManagedOnly()._tileGroundMaterials[index] is { } value ? TestObservationIdentity.For(value) : null;
+    internal IGpuTexture TileGroundArrayForTests(TileGroundMaterialHandle material, bool surface)
+    {
+        var entry = ManagedOnly()._tileGroundMaterials[material.ListIndex]!;
+        return surface ? entry.SurfaceArray! : entry.AlbedoArray;
+    }
+    internal IGpuTexture SplatArrayForTests(SplatMaterialHandle material, bool normals)
+    {
+        var entry = ManagedOnly()._splatMaterials[material.ListIndex]!;
+        return normals ? entry.NormalArray : entry.AlbedoArray;
+    }
     internal void ReadNativeMesh(MeshHandle mesh, khaoz_assets_stream stream, Span<byte> destination) =>
         _nativeRenderer!.Assets.ReadMesh(mesh, stream, destination);
     internal void ReadNativeTexture(TextureHandle texture, Span<byte> destination) =>
@@ -82,6 +90,7 @@ public sealed partial class Scene3D
     /// <summary>The ground runs managed draws in the prepared frame, in their order. Splat ground has no program of a tile.</summary>
     internal IReadOnlyList<(ulong Mesh, ulong Material, TileGroundProgram? Program, int Instances)> GroundDrawsForTests()
     {
+        ManagedOnly();
         var draws = new List<(ulong, ulong, TileGroundProgram?, int)>();
         foreach (bool splat in new[] { true, false })
             foreach (var run in _runs)
@@ -91,7 +100,7 @@ public sealed partial class Scene3D
                 if (slot.Index < 0 || (splat ? _splatMaterials[slot.Index] is null : _tileGroundMaterials[slot.Index] is null)) continue;
                 int visible = Enumerable.Range((int)run.Start, (int)run.Count).Count(instance => _instanceVisible[instance]);
                 if (visible > 0)
-                    draws.Add((NativeSceneAssets.MeshKey(run.Mesh), slot.Key, splat ? null : TileGroundProgramForTests(run.Mesh), visible));
+                    draws.Add((NativeSceneAssets.MeshKey(run.Mesh), slot.Key, splat ? null : TileGroundProgramOf(run.Mesh), visible));
             }
         return draws;
     }

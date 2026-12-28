@@ -15,6 +15,10 @@ public sealed partial class Scene3D
     internal ulong NativeTextureToken(TextureHandle texture) =>
         texture.IsValid ? _nativeRenderer?.Assets.TextureToken(texture.ListIndex) ?? 0 : 0;
 
+    /// <summary>Mip levels of the texture behind <paramref name="h"/> on either renderer, 0 for an empty slot.</summary>
+    internal uint MipLevelsOf(TextureHandle h) => !h.IsValid ? 0u
+        : _nativeRenderer is { } native ? native.Assets.TextureLevels(h.ListIndex) : _textures[h.ListIndex]?.MipLevels ?? 0u;
+
     /// <summary>Number of texture slots with a live GPU texture.</summary>
     internal int LiveTextureCount
     {

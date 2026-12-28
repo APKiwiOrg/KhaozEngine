@@ -352,7 +352,7 @@ public static class NativeMapPlacements
         const double submissionAllowance = .0001;
         double minX = double.PositiveInfinity, minY = double.PositiveInfinity, minZ = double.PositiveInfinity;
         double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity, maxZ = double.NegativeInfinity;
-        var (sin, cos) = Math.SinCos(pose.YawRadians);
+        var (sin, cos) = MapYawMath.SinCos(pose.YawRadians);
         foreach (var bounds in new MapLocalBounds?[] { asset.RenderBounds, asset.LodBounds, includeLights ? asset.LightBounds : null })
         {
             if (bounds is not { } box) continue;

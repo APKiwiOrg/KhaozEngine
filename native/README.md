@@ -2754,7 +2754,8 @@ and the whole ordered sequence, excluding file headers. World data uses ARMv8 SH
 supported Linux arm64 processors, and the x86 SHA extensions on supported Windows and Linux x64 processors.
 The scalar HACL* implementation handles other processors. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
 identify the source. The [worlddata notices](notices/worlddata.json) include the attribution and
-both licence files.
+both licence files. `sha256_stream` in [sha256.hpp](src/worlddata/common/sha256.hpp) takes the same input piece by
+piece, for a reader that never holds a whole file, and gives the digest of everything it has so far.
 
 Before a runner replays a command, and before the CI gate accepts a receipt, a validator compares the
 inventory's declarations with its own registry. The registries are written by hand in
@@ -3475,7 +3476,7 @@ direct and the captured build of the renderer.
 | --- | --- | --- |
 | 2 `build-cover` | The counted worlds, then the queries that each of them answers. A world is one of steps 24001 to 24020, then for each layer the seed, spacing, scale range, root offset and counted models as key and weight, then a flag that is one when the captured build of the managed side has other rows. A query is region x and z, a flag for smooth normals and a quality | 1 to 3, then 10 to 21 for each instance, 30 to 33 for each layer and 40 for each model |
 | 3 `lay-lattice` | Counted rows of region x and z, tile size and spacing | 50 to 54 for each |
-| 4 `transform-cover` | Counted rows of position, normal, scale and yaw, then the 16 elements that .NET 10 made of them on macOS with ARM64 | 60 to 75 for each |
+| 4 `transform-cover` | Counted rows of position, normal, scale and yaw, then the 16 elements that the managed evaluator made of them | 60 to 75 for each |
 
 | Fields | Value |
 | --- | --- |
@@ -3661,7 +3662,7 @@ Use the array visitor for a full pass because indexed access can walk from the f
 Lookup chooses last-wins or duplicate refusal and uses either exact names or .NET ordinal
 case-insensitive matching for ASCII keys.
 
-The TileWorld manifest reader uses [ordinal casing from .NET 10 with invariant globalization](src/worlddata/tiles/ordinal_fold_table.inc)
+The TileWorld manifest reader uses [ordinal casing from .NET 10 with invariant globalization](src/worlddata/common/ordinal_fold_table.inc)
 so every native build compares Unicode member names the same way. Original roots reject duplicate
 keys, including unknown extensions. Migrated roots bind in source order. The managed loader uses
 the host's ICU data when ICU is enabled. It can treat a case pair newer than that data as distinct
@@ -3677,6 +3678,8 @@ names. When a document has marks, the [JSON reader](src/worlddata/json/json_read
 yyjson a same-length copy with only the marked spans blanked. In-situ parsing preserves each
 string's byte position, so a checked read can identify a mark even when another string has the
 same spelling. This keeps syntax checks independent of when a managed loader decodes text.
+The token reader gives names and strings as their raw text, and `unescaped` in
+[js_escape.cpp](src/worlddata/json/js_escape.cpp) takes the escapes out for every caller that reads with it.
 
 - Manifest and world metadata reads materialize root names during the format version lookup.
   A duplicate or an invalid name fails there in source order. After version admission,
@@ -4737,13 +4740,15 @@ indented modes share .NET shortest round-trip numbers and default JavaScript str
 Indented output defaults to LF on every host. The caller supplies key spelling and order
 and chooses which properties to emit.
 
-A document has one writer. Its first draft of a key copies the published block, and
-subsequent drafts before publication use the same copy. A draft after a pending removal
-starts with a default block. A draft reference is valid until the key is removed, the writer discards its drafts,
-or the next publication succeeds. When edits and residency changes touch the same key
-before a publication, the edit cause wins.
+### The block store
 
-Publication assigns a new generation and shares unchanged blocks with older versions.
+A document has one writer. Its first draft of a key copies the block of the newest version, prepared or published, and
+subsequent drafts before the next version use the same copy. A draft after a pending removal
+starts with a default block. A draft reference is valid until the key is removed, the writer discards or abandons its
+drafts, or the next version is prepared. When edits and residency changes touch the same key
+before the next version is shown, the edit cause wins, also over versions that were only prepared.
+
+A new version gets a new generation and shares unchanged blocks with older versions.
 Readers acquire immutable versions using leases, including across document destruction.
 Acquiring a lease and swapping the current version share a mutex. Building a version
 and releasing retired blocks take place outside that mutex. The internal
@@ -4770,12 +4775,53 @@ including when it was older than the other inputs. Reuse requires matching depen
 and their change stamp. A caller can give the generation itself instead of a list. Then the generation alone decides, so it
 has to change whenever the product does, and such a product never answers a request with a list. For each product key and
 type, the cache retains the result used by the
-latest requested snapshot within the document, even when that snapshot reuses an older product.
+latest requested snapshot that has been published within the document, even when that snapshot reuses an older product.
 A matching historical product stays reusable while a caller holds it and can be rebuilt on the
 next request after release.
 Builders and dependency scans run outside the cache lock. Concurrent misses can each build,
 and publication reuses an existing matching product if another caller publishes first. A failed
 build leaves no new history. Builders borrow the snapshot and can return products that outlive it.
+
+#### Versions that nobody else sees yet
+
+A writer of the internal C++ store can build a version, check it and only then show it, or throw it away. The exports
+have no such calls.
+
+| Call of the writer | Effect |
+| --- | --- |
+| `prepare` | Makes a version of the drafts that `lease_current` does not give out. The next drafts start from it |
+| `publish(checked)` | Shows that version to everybody, without a copy. Returns false and changes nothing unless it is the newest version of this document and no draft waits |
+| `publish()` | Prepares the drafts and shows the result. Without drafts it shows the newest prepared version. With nothing prepared it shows a new version with the same blocks, which terrain relies on |
+| `discard_drafts` | Drops the drafts. A prepared version stays |
+| `abandon` | Forgets the drafts and every version that was prepared since the last publication |
+| `next_generation` | Gives the generation of the next prepared version, for a block that has to name it |
+
+`draft`, `remove` and these calls belong to the one writer. Any thread may call `lease_current`. The lease of a prepared
+version is an ordinary one, which the writer hands to whoever checks it. Any thread may read it, and it may outlive the
+document. There is one newest prepared version, and an older one lives only as long as somebody leases it.
+
+`publish(checked)` refuses after another `prepare`, a waiting draft, an `abandon` or a newer publication, so nobody shows
+by accident a version that was not checked. For the published version that is still the newest it returns true and does
+nothing.
+
+Generations come from a counter that only goes up, so they can have gaps. The number of an abandoned version is never
+given again, because the product cache and the shared builds recognise contents by document and generation. A generation
+that a caller gives to the cache itself has to keep the same promise. `diff` works between any two versions of one
+document, abandoned ones too.
+
+`abandon` lets go at once. Blocks that only the abandoned versions had are freed when their last lease ends, on the
+thread that ends it. When `prepare` runs out of memory, the drafts and both versions stay as they were.
+
+The product cache holds a product strongly only for a published version. Otherwise the product of a version under check
+would push out the one of the visible version, and a reader of that would build it again on every read, after an
+`abandon` until the next edit. A reader of a prepared version holds its product itself, and a second reader finds it as
+long as the first does. Without a holder every read builds again. Once the version is published, its products count like
+those of any other. To keep a product of the check, read it once more after the publish before letting go of it.
+
+The tile and terrain writers start from the visible version and publish at once, so none of them may run while a prepared
+version waits.
+
+#### The exports of the store
 
 Create a document with a sized descriptor carrying the library ABI version.
 Keep its token with the single writer. Only that token can publish, acquire the current
@@ -4789,6 +4835,8 @@ prevents accidental writes through a reader within the process.
 `khaoz_worldstore_read_changes` takes two live leases from the same document.
 On a short read, the required count is reported in rows and the destination is left
 untouched. Release each lease with `khaoz_worldstore_release_lease`.
+
+### Terrain reads
 
 Terrain uses an ordinary worldstore document. Area 1 holds the config at kind 0,
 sculpt cell size at kind 1 when tiles exist, and individual Z-major delta tiles at
@@ -4853,7 +4901,7 @@ path. Calling either cache from a replacement allocation function or a new-handl
 unsupported and can deadlock, because publication allocates while it holds the product lock.
 Calls for different keys or snapshot generations can build independently.
 
-The product cache keeps the newest snapshot's grid strong and keeps older grids while readers
+The product cache keeps the newest published snapshot's grid strong and keeps older grids while readers
 hold them. An older snapshot may rebuild after its last reader releases the grid. Unchanged
 inputs produce identical sample bits. Retiring a key drops the cache's retention. Reads
 already in flight can finish for their callers, and held grids stay valid.
@@ -4893,6 +4941,174 @@ zero-density decisions read no channels. Density rejection reads density only.
 Acceptance reads all five remaining channels and returns the normalized normal,
 root position, model index, scale, yaw and rank. The caller clips to its area,
 samples the surface, notifies observers and builds instance matrices.
+
+### Public map oracles
+
+`tests/fixtures/map/maps/` holds five generated scenes. Each scene has a monolithic
+`whole.json`, a paged `tiled/` directory and the shared asset root at the scene
+directory. The managed builder also supplies the original in-memory document.
+WorldData.Tests checks the bytes regenerated by that builder, reads the same
+logical products from all three forms and checks the answers against `answers.tsv`.
+The tiled read measures the pinned source directly for root, authored content,
+patches and whole identity. The world hash comes from the fully loaded document.
+The builder inputs for whole identity are `public-map-scenes`, version 1,
+`map-scenes/1` and resolver version 2.
+
+The tests specify their windows and probes in
+[MapScenesWindow.cs](../KhaozEngine.WorldData.Tests/Map/MapScenesWindow.cs) and
+[MapScenesQueries.cs](../KhaozEngine.WorldData.Tests/Map/MapScenesQueries.cs).
+The full window spans world XZ (-8, -8) to (16, 12) and draw Y -64 to 32.
+The point queries run in world frame zero. Ground selection allows a 60 m drop
+and zero step up. The grid visits X first, then Z, then elevation. Exact border
+probes follow the grid. The scenes cover a portal, shaft and room in a cave
+column, a river spanning four patches, rotated two-storey prefab copies with a
+roof group, shore plants on two supports and a flooded cave below a river.
+
+Each answer row starts with map, product and part. Both tables sort all rows
+by that key using ordinal comparison at each level, including refusals.
+The remaining fields are the value. Lines beginning with `#` are comments.
+Digest rows quote the C# digest directly. Other successful rows contain the
+lowercase SHA-256 of a UTF-8 stream without a BOM. In the tables and hash
+streams, fields use single tabs with no trailing tab and every row ends in
+LF, including the last.
+
+In a hash stream, integers and enum values are decimal and booleans are
+`0` or `1`. Binary32 and binary64 are eight and sixteen lowercase hex
+digits respectively, with sign and payload bits intact. A rational is
+numerator then denominator. A vector is binary32 X, Y, Z. An exact point is
+three rationals in X, Y, Z order. A bounds value is binary64 min X, Y, Z
+then max X, Y, Z.
+
+A string starts with a presence byte. `-` stands alone for null and `+`
+precedes the bytes of a present string. Bytes 32 through 126 are literal
+except for percent. Percent and all other bytes use percent followed by
+two lowercase hex digits. A nullable number or structure starts with a
+separate boolean field. `0` has no payload fields and `1` is followed by
+the fields of the value.
+
+Each compound value occupies fields in a single row.
+
+- A patch key contains surface ID, slot X and slot Z.
+- A face key contains owner ID, optional patch key, primitive index, parent
+  triangle, child index, side.
+- An occupied fragment starts with a presence boolean, then ID, space ID,
+  lower owner, lower role, lower semantic digest, upper owner, upper role,
+  upper semantic digest when present.
+- A compatibility tag starts with a presence boolean, then patch key, slot
+  cell and policy string when present.
+- A placement contains placement ID, asset ID, kind, optional numeric ID,
+  position vector, binary32 yaw in radians, binary32 scale, tag count and
+  that many tag strings in list order.
+
+#### World-data hash streams
+
+Every variable-length list begins with its decimal count, in the header or
+record named below. A zero count adds no list entries. Lists follow the
+order published by the measured C# operation unless specified otherwise.
+A product with no keyed items emits no item rows, such as `plants` for a
+map with no layers. Summary parts such as `water/status` still emit their
+header and zero counts.
+
+- **Acquisition.** The parts are `border` and `full`. The header is status,
+  scope digest, complete-for-scope flag, whole-world-complete flag and four
+  counts in required, present, known-empty, unavailable order. Each list
+  writes one row per key with its group name as a string, resource kind,
+  resource ID and optional metadata digest. The group strings are `required`,
+  `present`, `known-empty` and `unavailable`.
+- **Patch faces.** The part is `surface/slot-x/slot-z`. The header is patch
+  key, role, integer anchor X, Y, Z and counts for vertices, faces and paint.
+  Each vertex row is surface ID, lattice X, Z and denominator, exact world
+  point and submission offset vector. Each face row is face key, role, vertex
+  indices A, B, C and normal vector. Each paint row is face key, underlay,
+  overlay, overlay covers and feather.
+- **Wall faces.** The part is `wall/strip-id`. The header is integer anchor
+  X, Y, Z and counts for vertices and faces. Vertex rows are exact world
+  point and submission offset vector. Face rows have the same layout as patch
+  face rows.
+- **Points.** The parts are `space`, `ground` and `water`. Each stream begins
+  with a row containing the probe count. Every probe row begins with the
+  position vector and the status of the corresponding query. Space then
+  writes space ID, optional occupied fragment, parent count and parent IDs,
+  domain-key count and domain keys, and the lower compatibility tag. Ground
+  writes binary32 world Y, space ID, optional face key, optional normal
+  vector, optional Via record, and the compatibility tag. A present Via
+  record is the referenced ID and its anchor patch key after the presence
+  boolean. Water writes body ID, space ID, medium, binary32 lower Y, upper Y
+  and nominal surface Y, the upper-is-free-surface flag, lower and upper
+  boundary IDs and the optional occupied fragment.
+- **Placements and roofs.** The part is `roofs`. The first row is the
+  placement count, followed by one placement per row. The next row is the
+  count of roof queries, one per observer and mode, with observers in fixture
+  order and mode in numeric enum order. Each query row writes the observer
+  vector, mode, status, space ID and roof count. Each roof row writes
+  placement ID and the colour-visible, cast-shadows, camera-boom-blocks and
+  sky-picking-blocks flags, in that order. With no placements or roof queries
+  the stream is two rows, each containing only `0`.
+- **Plants.** The part is `layer-id/chunk-x/chunk-z`. The header is layer ID,
+  chunk X, chunk Z, status, dependency digest, decision count and sample
+  count. All decision rows precede the sample rows. Both row types start with
+  candidate address (layer ID, support owner ID, X, Z). A decision continues
+  with occupied space ID, reason and distribution kind. A sample continues
+  with distribution version, policy ID, policy version, binary32 policy
+  normal-boundary height, occupied space ID, asset ID, optional face key,
+  visible material, material-resource count and material resource IDs,
+  position vector, binary32 rotation X, Y, Z, W, scale and thinning rank,
+  then the sixteen binary32 transform components in row-major order.
+- **Water cells.** The `status` part has one row with compile status and cell
+  count. Each cell part is the lowercase digest of the canonical water cell
+  key as defined by
+  [MapWaterScopedCompiler.CellId](../KhaozEngine.MapDoc/Water/MapWaterScopedCompiler.cs).
+  Its stream begins with body ID, space ID, fragment ID, storage-owner tile
+  X, Z, cell X, Z, geometry policy, binary32 surface Y, medium key, medium
+  kind, binary32 wade-speed scale, render material, payload digest and region
+  count. Each region starts with a row of space ID, kind, optional occupied
+  fragment and triangle count. Each triangle row contains exact points A, B,
+  C.
+
+Refusal values are readable `name=value` fields. Their order is `reason`, `source`, `path`, `field`, `line`, `byte-in-line`, `patch`,
+`status`, `subject`, `expected`, `actual`, `expected-bytes`,
+`actual-bytes`, `version`, `supported`. Reasons, statuses and subject
+kinds are enum names. The patch is surface ID, slot X and slot Z joined
+by slashes. Supported versions are comma-separated decimals. Source and
+storage paths use forward slashes and are relative to the test copy when
+absolute. Exception prose is excluded. The three malformed monolithic
+files are under `refusals/`. To test a tiled refusal, copy the river
+directory and replace the payload of floor slot (-1, -1) with
+`refusals/wrong-hash.json`, or remove that payload for `missing-payload`.
+
+#### CPU render hash streams
+
+Render.Tests owns `render-answers.tsv` because its existing references and
+friend access reach the optional MapDoc.Render3D adapter. The world-data
+test project remains GPU-free. The render oracle uses CPU placement-cell
+inventory, terrain preparation and water preparation.
+
+- **Placement cells.** The `count` part is a row with the cell count. A cell
+  part is `layer-id/x/z/plane/cohort` and starts with layer ID, cell X, cell
+  Z, plane, cohort, coverage bounds and member count. Each member row
+  contains a placement, its roof flag and its effective pose as binary64 X,
+  Y, Z, yaw in radians and scale.
+- **Meshes.** The part is `owner-id/part-id/lod`. The header is owner ID,
+  part ID, LOD, resource bounds, payload digest, vertex count and index
+  count. Each vertex row contains binary32 position XYZ, normal XYZ, colour
+  RGBA, UV and tangent XYZW. Each index row has one unsigned decimal 32-bit
+  index. A terrain mesh then emits one face-key row per triangle (index count
+  divided by three) and one row per material layer through end of stream. A
+  material row is material ID, resource ID, binary32 tint RGBA and binary32
+  tiles per metre. A water mesh ends with one string of lowercase hex for its
+  clip bytes, two digits per byte in byte order.
+
+The render motion padding is 1 m and its water look has zero swell and
+procedural waves. The render window allows 4,096 candidate patches because
+a roof placement-cell read spans a full placement region.
+
+Set `KE_MAP_SCENES_RENEW` to an empty directory when running `MapScenesTests`
+to write the fixtures and answers there. Set `KE_MAP_SCENES_PRINT` to
+`map|product|part` with detailed console test logging to print the unhashed
+rows of that result, or its value when it has none. Set `KE_MAP_SCENES_RENDER_RENEW` to an output
+file when running `MapScenesRenderTests` to emit the render answers, or set
+`KE_MAP_SCENES_RENDER_PRINT` to `map|product|part` with detailed console test
+logging to print a specific underlying render stream.
 
 ### Tile region read interface v1
 
@@ -5037,7 +5253,8 @@ Anything else that chooses a list would need a new proof.
 #### The product cache
 
 One `tile_product_cache` serves one document. The first read that passes the check binds it, and a refused one does not. It
-holds the newest product of each channel for each region and plane that was read, under the key exactly as it was asked. So
+holds the newest product of each channel for each region and plane that was read from a published version, under the key
+exactly as it was asked. So
 a region key whose origin wraps has products of its own. Cover and CoverFlat have one product for all planes of a region.
 Materials, Archetypes, the world description and the interiors have one product each for the whole cache. Nothing else
 limits it, and a region that unloads keeps its products until `retire`. For one region and plane Height takes about
@@ -5055,12 +5272,13 @@ version then remembers.
 A refused read builds nothing. A read that fails in one channel returns no slot and leaves no entry for that channel, so the
 next read tries again. The channels are built in the order of their mask bits, and those before the failed one stay.
 
-Reads on several threads share their builds, in [channel_flight.cpp](src/worlddata/tiles/channel_flight.cpp). A read takes
+Reads on several threads share their builds, in [product_flight.cpp](src/worlddata/store/product_flight.cpp). A read takes
 its channels one by one. It looks for the finished product, then waits for a running build of the same channel, region,
 plane and version, and otherwise builds. So two reads share exactly the channels that both ask for, and reads of one batch
-from two planes share it too. Reads of two versions
-never wait for each other. When both build a channel with the same generation, the cache keeps one of the two products. A
-read never waits while a build of its own runs, so two reads cannot wait for each other either.
+from two planes share it too. Reads of two versions never wait for each other. A running build is found by its key,
+product type and version, as the cache tells products apart by key and type, so a reader never gets a product of another
+type. When both build a channel with the same generation, the cache keeps one of the two products. A read never waits
+while a build of its own runs, so two reads cannot wait for each other either.
 
 A read that waits gets the same product, or the status of the failed build. It never gets a refusal from another read,
 because it has passed its own check before. The text of an error stays on the thread that built. After a failure the next
@@ -5380,20 +5598,8 @@ sample allocates nothing.
 
 `cover_transform` scales, turns about Y, tilts the Y axis onto the normal and moves to the position, for row vectors.
 It has to equal `SurfaceTransform` of the [managed evaluator](../KhaozEngine.Terrain/GroundCoverCandidateEvaluator.cs)
-in every bit.
-
-Portable arithmetic cannot do that, because the managed matrix differs between platforms. `Matrix4x4.CreateRotationY`
-takes sine and cosine from the C library of the platform, and .NET fuses the sums of a matrix product where the
-processor can. The native function takes the portable sine and cosine, so that all platforms draw the same matrix, and
-fuses the same sums. The cross products and the normalisation of the two side axes stay plain, as in .NET. Where .NET
-fuses too, few matrices then differ. On a processor without fused sums about a third do. Both differ only in the last
-bits, within this bound:
-
-- M11, M12, M13, M31, M32 and M33 differ by at most four times the distance from `scale` to the next larger float.
-- Every other element has equal bits.
-
-The distance belongs to the scale and not to the element, because the two products of an element can cancel and leave
-a value whose own last place is far smaller.
+in every bit. Both take the portable sine and cosine and add the terms of each product with exact fused steps on every
+processor. The cross products and the normalisation of the two side axes stay plain, as in .NET.
 
 ##### What refuses a batch
 

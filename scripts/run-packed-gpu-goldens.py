@@ -21,7 +21,7 @@ from vulkan_suite_results import discoveries, reconcile, result_rows
 
 WINDOWS_ENV = ("KE_VULKAN_SUITE_LOADER", "KE_VULKAN_SUITE_SYSTEM_LOADER", "KHAOZ_NATIVE_VULKAN_LOADER",
                "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_LAYER_PATH")
-BASE_ENV = {"KE_GPU_TESTS": "1", "KE_RENDERER": "managed", "KE_RUNTIME_IMAGE_CODEC": "managed"}
+BASE_ENV = {"KE_GPU_TESTS": "1", "KE_RUNTIME_IMAGE_CODEC": "managed"}
 
 
 def dotnet_path():
@@ -87,6 +87,7 @@ def windows(args):
     selection = tool("gpu-test-shards.py", "comparison-filter", selection).stdout.strip() + "&VulkanFixture!=Window"
     environment = {**process_env(WINDOWS_ENV), "KE_GRAPHICS_BACKEND": "vulkan-native", "KE_VULKAN_DEVICE": "llvmpipe",
                    "KE_VULKAN_REQUIRED": "1", "KE_VULKAN_VALIDATION": "strict", "KE_NATIVE_PHYSICS": "1",
+                   "KE_RENDERER": "managed",
                    "KE_VULKAN_GOLDEN_REFERENCE": str(args.reference.resolve() / "grids")}
     problems = []
     for provider in ("control", "candidate"):

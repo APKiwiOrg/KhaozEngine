@@ -731,20 +731,62 @@ order a game sees is unchanged (`OnUpdate` still precedes `OnDraw3D`, which stil
 `GameApp3D` runs `Scene.BeginFrame(frame.Submission)` -> `OnDraw3D(Scene)` -> `Scene.PrepareFrame(width, height)` with the frame size
 in `OnPrepareWorld`, leaving
 `Surface3D.Render(frame)` in `OnRenderWorld` - so `Render3DSurface.Render`'s own `PrepareFrame` call finds the
-frame already prepared and no-ops, which is exactly what its documented idempotency is for. Override
+frame already prepared and no-ops, which is exactly what its documented idempotency is for. A frame without a
+size draws no 3D. Override
 `OnPrepareWorld` yourself only if you have per-frame GPU work of your own that needs its own command list.
 
-**3D renderer selection.** `GameAppOptions.Renderer` or a `RendererKind` passed to `Render3DSurface`
-takes precedence over `KE_RENDERER=managed|native`. The environment values are case-insensitive and
-unrecognized values are logged once and ignored. The engine defaults to `Managed` today. A device without
-a native GPU token refuses an explicit `Native` request. If the engine default changes to `Native`, such
-devices will use `Managed` and log the reason once. `GameApp3D.CreatePreview` uses the app's renderer.
-Standalone previews without an explicit renderer and snapshots use the environment and engine default.
-See the [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
+**3D renderer selection.** The native renderer draws 3D by default. It needs a native token from the GPU device,
+which the C++ Vulkan and Metal backends carry. A device without one, such as Direct3D 11 or a test double, draws with
+the managed renderer and logs that once per process. `GameAppOptions.Renderer`, or a `RendererKind` passed to
+`Render3DSurface`, takes precedence over `KE_RENDERER=managed|native`. The environment values are case-insensitive and
+unrecognized values are logged once and ignored. A device without a native token refuses an explicit `Native`
+request. `GameApp3D.CreatePreview` uses the app's renderer. Standalone previews without an explicit renderer and
+snapshots use the environment and the default. See the
+[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
 
-A custom host queues draws and calls `PrepareFrame(width, height)` before opening the frame command list.
-After native 3D recording, bind the window framebuffer again before recording subsequent passes on the list.
-`GameApp3D` and `Render3DSurface` handle those steps in their normal frame flow.
+#### Moving to the native renderer
+
+A game that names no renderer draws with the native one after it repins. To go back, set
+`GameAppOptions.Renderer = RendererKind.Managed` or `KE_RENDERER=managed`. The option covers `GameApp3D`, its surface
+and `CreatePreview`. A `Render3DSurface` or `Render3DPreview` the game builds itself takes the renderer as a
+constructor argument. `Render3DSnapshot` captures have no argument, so only the variable reaches them. Check these
+differences before repinning:
+
+- A `Render3DSnapshot` capture of one frame draws two on the native renderer, so the draw callback runs twice.
+- A golden bake is refused on the native renderer with `GoldenBakeRequiresManaged`. Set `KE_RENDERER=managed` for it.
+- A refused frame throws `NativeRendererException` with its `Reason`. A game that does not catch it ends.
+- A lost device refuses no frame. The native scene skips its 3D draw, its frame results read empty and unloads stay
+  quiet, while creating or loading an asset refuses with `DeviceUnavailable`.
+- Begin, prepare and record frames, upload assets (including `LoadSurfaceMaps`), release resources, unload assets
+  and dispose the native scene on the thread that created it. A call refused with `WrongThread` can be repeated
+  on that thread.
+- If a GPU device supplies a native token but starting the native renderer fails, the scene constructor throws.
+  To use the managed renderer, select it before recreating the scene. The constructor has no automatic fallback
+  for a failed native startup.
+- `DebugReadSplatAlbedoMip` requires the managed renderer. On a native scene it throws
+  `NativeRendererException` with reason `SplatAlbedoReadbackRequiresManaged`.
+- A custom host calls `PrepareFrame(width, height)` before it opens the frame command list. The call without a size
+  prepares nothing natively, and the draw is then refused with `FrameNotPrepared`. After native 3D recording, bind the
+  window framebuffer again before recording later passes on the list. `GameApp3D` does both.
+  `Render3DSurface.Render` only binds the framebuffer again, so its host calls `PrepareFrame(width, height)` first.
+- Queue every draw and set the camera, `Post` and time before `PrepareFrame(width, height)`. The native renderer
+  draws what it captured there, and later changes are not in the frame.
+- A host that wraps the command list or the framebuffer in a class of its own has no native token to pass, so the
+  draw is refused with `HostTokenUnavailable`. A wrapped GPU device has none either and draws managed.
+- `Scene3D.PassObserver` reports only the `device.scene.begin` CPU phase. Native render passes emit no observer
+  boundaries. `PassObserverFailure` still reports an exception thrown by a scene-begin callback.
+- `LastWaterStats.OceanStalls`, `LastWaterStats.OceanStallMs` and `PassTimingsMs.WaterSyncMs` are always zero.
+  Native ocean priming schedules GPU commands without the managed drain. `LastWaterStats.ClipmapRebuilds`
+  still reports rebuilt grids.
+- `PassTimingsMs` measures CPU time for the native groups' preparation, binding and recording.
+  The managed recorder measures its own brackets. Compare timings within the same renderer.
+- `LastFrameStats` reflects the recording path. Native counts individual draws in several passes where
+  managed counts a pass submission, and also counts native ambient occlusion and temporal draws.
+  Native instance and triangle totals include foliage draws. Native streaming byte counts use the native
+  buffer formats, so a given instance or skin can contribute different byte totals after the switch.
+  Use `LastShadowPassDiagnostics.PointFaceDrawCalls` for point-shadow face draws.
+- `TryStageCoverageEquipment` returns false with `CoverageFailureCode.UnsupportedAdapter`.
+  `CoverageFailureFor` reports that reason for any actor on a native scene.
 
 A native scene uploads GPU assets to
 the native renderer through both the direct loads and `PrepareResourceUpload`. The native renderer draws splat terrain, tile ground
@@ -4453,11 +4495,13 @@ scene.UnloadSharedTexture("art/hull.png");     // false when nothing was cached 
   On the managed renderer, a frame with no bound water keeps the legacy late binding on either form.
   A native scene captures its first view at the first sized preparation of a `Begin` and each later view when
   it is drawn, as the [Render3D renderer contract describes](../KhaozEngine.Render3D/README.md#renderer-selection).
-  Every host the engine ships prepares for you, so a game needs no change. `GameApp3D` prepares with its frame size.
-  `Render3DPreview.Capture` and the `Render3DSnapshot` captures call `Begin` themselves and prepare with their own
-  target size, so a draw callback needs no preparation, and one that also calls `PrepareFrame` with that size is a
-  latched no-op. `Render3DSurface.Render` records inside the frame's open list, so its call is the no-argument
-  safety net and bound water must already be prepared at the frame's size. The record entry point itself is
+  `GameApp3D`, `Render3DPreview.Capture` and the `Render3DSnapshot` captures prepare for you, so a game on them
+  needs no change. `GameApp3D` prepares with its frame size. The preview and the snapshot captures call `Begin`
+  themselves and prepare with their own target size, so a draw callback needs no preparation, and one that also
+  calls `PrepareFrame` with that size is a latched no-op. `Render3DSurface.Render` only binds the framebuffer
+  again, so its host calls `PrepareFrame(width, height)` first. It records inside the frame's open list, so its own
+  call is the no-argument safety net, which prepares nothing natively, and bound water must already be prepared at
+  the frame's size. The record entry point itself is
   internal, so those are the only ways a `Scene3D` is rendered. A custom host calls `PrepareFrame(width, height)`
   after queueing and before recording. The order it enforces, the same order those hosts follow, is:
 
@@ -11717,6 +11761,9 @@ namespace import. Replace `new BepuPhysicsWorld(gravity)` with
 `JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = gravity })`. The parameterless
 constructor maps to `JoltPhysicsWorld.Create(JoltWorldOptions.Default)`, with gravity
 `(0, -9.81, 0)`. Use `Gravity = Vector3.Zero` for zero gravity.
+
+Mesh triangles keep their winding. The front of a triangle is the side `Cross(C - A, B - A)` points to, as
+it was with Bepu.
 
 The defaults are 65,536 `BodyCapacity` slots, 8,192 `PairCapacity` pairs, 8,192
 `ContactCapacity` constraints, 16 MiB of `ScratchCapacity` in bytes, and
@@ -21259,12 +21306,10 @@ RenderFrameStats frame = twoD + threeD;                   // whole-frame total
 var section = DiagnosticsOverlay.DrawStatsSection(frame); // KhaozEngine.Gui
 ```
 
-`Scene3D.LastFrameStats` counts the geometry passes exactly (rigid instanced, terrain splat, CPU-skinned, and
-the shadow-caster depth pass carry precise draw-call / instance / triangle numbers) plus one draw-call increment
-per effect/overlay submission (decals, water, sky, billboards, beams, trails, debug fills/lines). It is
-finalized inside the render pass (like `DrawnInstances` / `PassTimingsMs`), so read it after the scene rendered.
-The fullscreen post-process blits are **not** itemized in the draw-call count - their CPU encode time shows in
-the Pass-timings **post** row instead.
+`Scene3D.LastFrameStats` reports the rendered view's always-on draw, instance, triangle and upload totals.
+Read it after rendering. The counters use the recording path's draw accounting and buffer formats.
+See [Moving to the native renderer](#moving-to-the-native-renderer) for the differences. Ordinary final
+post-process blits are excluded from the draw totals. Their CPU encode time appears in the post timing row.
 
 **The pass-timing caveat (read it).** The per-pass numbers are **CPU encode time** (wall-clock spent recording a
 pass's commands), **not** true GPU execution time. The optional `IGpuTimestampPool` seam described under
@@ -21543,9 +21588,11 @@ retains its value across untimed or refused views, and a successful timed view i
 
 Native timings include the work each pass does to prepare, bind and record its commands. Admission,
 frame target allocation and publication sit outside those groups. Managed timings follow the recorder's
-own brackets. A timed view that draws water reports the stall in `LastWaterStats.OceanStallMs` as
-`WaterSyncMs`. A dry view reports zero. The native renderer does not wait for ocean priming and reports
-zero. The scene's output blit belongs to post. The window's presentation happens later, in
+own brackets. A timed managed view that draws water reports `LastWaterStats.OceanStallMs` as `WaterSyncMs`.
+The managed ocean waits once when first drawn, after a sea-state change or after a wave-clock jump.
+The managed stall counters and clipmap rebuilds retain the last water draw's values on a dry view, and
+the timing's water-sync field is zero. Native scenes always report zero for the ocean wait counters.
+The scene's output blit belongs to post. The window's presentation happens later, in
 `KhaozEngine.Windowing.AppWindow.Run`.
 
 To measure scene GPU execution in a headless capture, call `Render3DSnapshot.CaptureWithGpuTime`,
@@ -22263,7 +22310,10 @@ device stays lost, which is what the liveness token makes safe.
 
 The C++ Vulkan and Metal devices keep the same promise. After a loss, submits, uploads, recording, waits
 and presents do nothing and throw nothing, fences read as signaled, and the device disposes and lets its window
-close. `DeviceLossReason` names the first call that reported the loss, such as
+close. A `Scene3D` keeps the promise on either renderer. Once the native one sees the loss it draws nothing more,
+its frame results read empty and unloads stay quiet, while creating or loading an asset refuses. The managed one
+refuses where a frame has to create something, such as a target that grows.
+`DeviceLossReason` names the first call that reported the loss, such as
 `VK_ERROR_DEVICE_LOST at vkQueueSubmit2`. A Vulkan map or creation, a fenced read, a timestamp and a Vulkan
 pipeline compiler read still refuse, and the Vulkan refusals name that first call too. A Metal map returns its
 memory as it was.
@@ -22709,16 +22759,16 @@ consumer's own list gets whatever its backend does. And the register is per DEVI
 contract is: recording on two threads at once is refused here exactly as it is on one, even on a backend whose
 own object model would allow it.
 
-**A `Render3DSurface` driven off a raw `AppWindow.Run(onFrame)`, with no `onPrepare`, still nests, and that is
-the whole of what happens (18.0.0, issue #690).** `Render3DSurface.Render` calls `Scene3D.PrepareFrame` as a
-safety net, but by then the frame's list is open, so a scene with a producer that owns a command list (today: the
+**On the managed renderer, a `Render3DSurface` driven off a raw `AppWindow.Run(onFrame)`, with no `onPrepare`,
+still nests, and that is the whole of what happens (18.0.0, issue #690).** `Render3DSurface.Render` calls
+`Scene3D.PrepareFrame` as a safety net, but by then the frame's list is open, so a scene with a producer that owns a command list (today: the
 FFT ocean, and `Scene3D.Begin`'s retire barrier once a retirement is pending) gets `GpuNestedRecordingException`
 with `Reason = GpuNestedRecordingRefusal.RecordingAlreadyOpen`. `Owner` identifies the open recording and
 `Attempted` the refused producer. The register refuses before any list begins, with the same reason and
 identifiers on all three backends. Queue and prepare the scene in `onPrepare`, then call `Render` from
 `onFrame`, or subclass `GameApp3D`, which supplies those phases. The data-dependence above
 applies here too, so a raw-`AppWindow` host with no ocean can run for a long time before the first unload turns
-its missing phase into an exception.
+its missing phase into an exception. A native scene refuses that host's first draw with `FrameNotPrepared`.
 
 ### Uniform buffers on the native Direct3D 11 backend (17.32.0)
 
@@ -27414,8 +27464,9 @@ GoldenResult result = GoldenImage.Check(
     captureBackend: capture.Backend);
 ```
 
-Set `KE_UPDATE_GOLDENS=1` to write the canonical golden instead of comparing. Only the exact value `1` enables a
-write. Every other value follows the normal compare or missing-golden path. A read, parse or write failure returns
+Set `KE_UPDATE_GOLDENS=1` to write the canonical golden instead of comparing. Set `KE_RENDERER=managed` as well
+when baking a 3D capture. Only the exact value `1` enables a write. Every other value follows the normal compare or
+missing-golden path. A read, parse or write failure returns
 `Pass = false`, leaves `SkipReason` null, and includes the path plus the concrete failure in `Detail`.
 
 ### Localization coverage (`KhaozEngine.Localization.TestKit`)

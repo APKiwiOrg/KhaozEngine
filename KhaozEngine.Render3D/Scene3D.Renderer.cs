@@ -25,12 +25,13 @@ public sealed partial class Scene3D
     public RendererKind? LastFrameRenderer { get; private set; }
 
     internal ulong? LastNativePacketDigest => _nativeRenderer?.LastPacketDigest;
-    internal ulong? LastManagedPacketDigest { get; private set; }
+    ulong? _lastManagedPacketDigest;
+    internal ulong? LastManagedPacketDigest => ManagedOnly()._lastManagedPacketDigest;
 
-    internal void EnableManagedFrameDigestCapture() => _managedFramePacket ??= new();
+    internal void EnableManagedFrameDigestCapture() => ManagedOnly()._managedFramePacket ??= new();
 
     internal ReadOnlySpan<byte> LastManagedFramePacket =>
-        _managedFramePacket is { } packet ? packet.Packet : default;
+        ManagedOnly()._managedFramePacket is { } packet ? packet.Packet : default;
 
     internal ReadOnlySpan<byte> LastNativeFramePacket => _nativeRenderer is { } native ? native.LastPacket : default;
 
@@ -93,7 +94,7 @@ public sealed partial class Scene3D
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
             CaptureNativePointClusterView(water.DimsReceivers), CaptureScreenEffects(), CaptureGroundDecals(), water, CaptureNativeEffects());
         NotePacketDraws();
-        LastManagedPacketDigest = packet.ComputeDigest();
+        _lastManagedPacketDigest = packet.ComputeDigest();
     }
 
     internal void RenderInternal(IGpuCommandList commands, int width, int height, IGpuFramebuffer target)
@@ -108,14 +109,15 @@ public sealed partial class Scene3D
             return;
         }
 
-        if (!TryRecordNativeFrame(commands, width, height, target, out var failure))
-            throw failure.ToException();
+        if (_deviceLost) SkipNativeView(_nativeRenderer, commands, width, height, target);
+        else RecordNativeView(commands, width, height, target);
         _profiling?.ThrowIfFailed();
     }
 
     void PrepareNativeFrame(NativeSceneRenderer native, int width, int height)
     {
         native.RequireOwnerThread();
+        if (_deviceLost) native.RequireLiveDevice();
         if (_viewRecordedThisFrame)
         {
             native.NoteViewport(width, height);
@@ -128,19 +130,28 @@ public sealed partial class Scene3D
         }
 
         RequireClosedForPreparation();
-        var saved = new NativeViewState(this, ActiveCamera);
-        try
+        if (!_deviceLost)
         {
-            CaptureNativeView(native, width, height, in saved, first: true);
-            HarvestNativeTemporalCounts(native);
+            var saved = new NativeViewState(this, ActiveCamera);
+            try
+            {
+                CaptureNativeView(native, width, height, in saved, first: true);
+                HarvestNativeTemporalCounts(native);
+            }
+            catch (Exception error)
+            {
+                _cameraCutRequested |= _pendingNativeCut;
+                _pendingNativeCut = false;
+                saved.Restore(this);
+                native.Assets.ReportFailures();
+                if (!TakeDeviceLoss(error)) throw;
+            }
         }
-        catch
+        if (_deviceLost)
         {
-            _cameraCutRequested |= _pendingNativeCut;
-            _pendingNativeCut = false;
-            saved.Restore(this);
-            native.Assets.ReportFailures();
-            throw;
+            // Game code projects through this camera whether or not the scene draws.
+            Camera.AspectRatio = (float)width / height;
+            native.NoteViewport(width, height);
         }
         _framePrepared = true;
     }

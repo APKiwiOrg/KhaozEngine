@@ -14,7 +14,7 @@ from packed_gpu_assets import LIBRARIES, check_hash, contained_file, read_json, 
 from native_host_stage import host_rid
 from packed_gpu_receipt import check_stage, check_startup
 import packed_gpu_window
-from packed_gpu_window import PROFILES, WINDOW_HOSTS, check_window_driver, check_window_host, check_window_validation
+from packed_gpu_window import PROFILES, WINDOW_HOSTS, check_window_driver, check_window_host, check_window_validation, host_suffix
 
 RID = "win-x64"
 PROFILE = PROFILES["win32-lavapipe"]
@@ -23,6 +23,16 @@ MODES = ["BorderlessFullscreen", "ExclusiveFullscreen", "Windowed"]
 # The window device feature bit of each route that retires presented images.
 COMPLETIONS = {0x10: "KhrFence", 0x20: "ExtFence", 0x40: "QueueIdle"}
 STEPS = ["world", "resize", "maximize", "restore", "F10", "F10", "F10", "F7", "F7", "F9", "F9", "F9"]
+
+
+def evidence_file(evidence, stem, host, extension="json", renderer=None):
+    suffix = host_suffix(host) + ("" if renderer is None else f"-{renderer}")
+    return evidence / f"{stem}{suffix}.{extension}"
+
+
+def launches():
+    """Each window host with the default renderer, and the stock host again with the managed renderer."""
+    return [(host, None) for host in WINDOW_HOSTS] + [(packed_gpu_window.STOCK_HOST, "managed")]
 
 
 def digest(value):
@@ -232,8 +242,8 @@ def check_environment(report, requested, hosted, renderer=None):
 def check_renderer(report, renderer):
     """The receipt names what Scene3D.LastFrameRenderer reported for the room frames."""
     drew = report.get("renderers")
-    expected = [["Native"]] if renderer == "native" else [["Managed"], ["Native"]]
-    require(drew in expected, "RENDERER", requested=renderer, actual=drew)
+    expected = ["Managed"] if renderer == "managed" else ["Native"]
+    require(drew == expected, "RENDERER", requested=renderer, actual=drew)
 
 
 def check_bundle(receipt, player, player_hash, *, requested, hosted, images, launch, renderer=None):

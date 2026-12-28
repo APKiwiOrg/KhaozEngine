@@ -86,7 +86,7 @@ internal static class VulkanSuiteObservation
             (uint)caps.SupportedMsaaSampleCounts, caps.SupportsCompute, caps.SupportsTimestamps,
             caps.MaxFragmentStorageBuffers, caps.AttachmentUsages?.ToDictionary(row => row.Key.ToString(),
                 row => row.Value.Select(usage => (uint)usage).ToArray()),
-            device is CppGpuDevice ? NativeDigest() : null);
+            device is CppGpuDevice ? NativeDigest() : null, Environment.GetEnvironmentVariable("KE_RENDERER"));
     }
 
     static string NativeDigest()
@@ -101,5 +101,5 @@ internal static class VulkanSuiteObservation
     internal sealed record DeviceProof(string? Provider, string Device, string Adapter, bool Software,
         bool Armed, uint Errors, bool CompletionFences, bool MsaaFour, uint SampleMask, bool Compute, bool Timestamps,
         int FragmentStorageBuffers, System.Collections.Generic.Dictionary<string, uint[]>? AttachmentUsages,
-        string? NativeSha256);
+        string? NativeSha256, string? Renderer);
 }

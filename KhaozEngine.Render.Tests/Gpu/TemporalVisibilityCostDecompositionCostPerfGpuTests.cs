@@ -109,7 +109,8 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
             if (variant.RequiresFrozenDraw) _frozenDraws = new TemporalSubmittedPrograms();
             Fx = new TemporalFixture(W, H, s => stage.Setup(s,
                 entry is null ? AntiAliasing.Off : AntiAliasing.Temporal, preset), device,
-                _frozenDraws, recordProgramSets: _frozenDraws is not null);
+                _frozenDraws, recordProgramSets: _frozenDraws is not null,
+                renderer: RendererKind.Managed);
             Action<Scene3D, int> draw = field ? TemporalResolveCostPerfGpuTests.FieldScene(stage)
                 : TemporalResolveCostPerfGpuTests.BoxesScene(stage);
             _draw = (s, n) => { LastFrame = n; draw(s, n); };

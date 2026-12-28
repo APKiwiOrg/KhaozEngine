@@ -1,6 +1,7 @@
 #include "manifest.hpp"
 
 #include "../common/base64.hpp"
+#include "../common/ordinal_fold.hpp"
 #include "../json/json_reader.hpp"
 #include "common/fp_scope.hpp"
 

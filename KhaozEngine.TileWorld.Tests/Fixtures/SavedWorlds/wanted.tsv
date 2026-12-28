@@ -1,4 +1,34 @@
 # Differences that a change is meant to make: key, control answer, candidate answer, separated by tabs.
+# Malformed tile files keep legacy argument, decoding and null-row errors inside a typed file refusal.
+base/format1/2005/opened	refused ArgumentException	refused ManifestJsonMalformed
+base/format1/2006/opened	refused ArgumentException	refused ManifestJsonMalformed
+base/format1/2021/opened	refused ArgumentNullException	refused ManifestJsonMalformed
+base/format1/2024/opened	refused InvalidOperationException	refused ManifestJsonMalformed
+base/format1/2025/opened	refused ArgumentException	refused ManifestJsonMalformed
+base/format1/2027/opened	refused ArgumentException	refused ManifestJsonMalformed
+base/format1/2033/opened	refused InvalidOperationException	refused ManifestJsonMalformed
+base/format1/2034/opened	refused InvalidOperationException	refused ManifestJsonMalformed
+base/format1/2035/opened	refused InvalidOperationException	refused ManifestJsonMalformed
+base/format1/2036/opened	refused InvalidOperationException	refused ManifestJsonMalformed
+base/format1/2037/opened	refused InvalidOperationException	refused ManifestJsonMalformed
+base/format1/2039/opened	refused InvalidOperationException	refused ManifestJsonMalformed
+base/format1/2040/opened	refused InvalidOperationException	refused ManifestJsonMalformed
+base/format1/2041/opened	refused ArgumentException	refused ManifestJsonMalformed
+base/format1/4052/opened	refused ArgumentNullException	refused ManifestJsonMalformed
+base/format1/4053/opened	refused NullReferenceException	refused ManifestJsonMalformed
+base/format1/4054/opened	refused ArgumentNullException	refused ManifestJsonMalformed
+base/format1/4055/opened	refused NullReferenceException	refused ManifestJsonMalformed
+base/format1/4065/opened	refused InvalidOperationException	refused ManifestJsonMalformed
+base/format1/4066/opened	refused InvalidOperationException	refused ManifestJsonMalformed
+base/format1/4067/opened	refused InvalidOperationException	refused ManifestJsonMalformed
+base/format1/4068/opened	refused InvalidOperationException	refused ManifestJsonMalformed
+base/format1/4069/opened	refused InvalidOperationException	refused ManifestJsonMalformed
+base/format1/5031/loaded	refused NullReferenceException	refused RegionJsonMalformed
+base/format1/5032/loaded	refused NullReferenceException	refused RegionJsonMalformed
+base/format1/5033/loaded	refused NullReferenceException	refused RegionJsonMalformed
+base/format1/5034/loaded	refused NullReferenceException	refused RegionJsonMalformed
+base/format1/5035/loaded	refused NullReferenceException	refused RegionJsonMalformed
+base/format1/5070/loaded	refused NullReferenceException	refused RegionJsonMalformed
 # Issue 2209, place 1. Home rejoins last. The East obstacle stops the save before Home is rewritten.
 stopped/behind a region that was removed and added again/stopped/regions/r_0_0.json	written 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
 stopped/behind a region that was removed and added again/what a load says	refused TileWorldException ActualHash=11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193 ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json	refused TileWorldException Reason=RegionReadFailed Region=(1, 0) SourceName=/world/regions/r_1_0.json caused by the system

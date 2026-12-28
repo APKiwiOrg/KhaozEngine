@@ -19,12 +19,7 @@ internal static unsafe class TileDetachedFile
         {
             fixed (char* chars = absolutePath)
             {
-                var input = new khaoz_tiles_file_path
-                {
-                    byte_size = (uint)sizeof(khaoz_tiles_file_path),
-                    abi_version = KHAOZ_NATIVE_ABI_VERSION,
-                    path = TileManifestCapture.TextView(chars, absolutePath.Length),
-                };
+                var input = TileFileHandle.PathView(chars, absolutePath.Length);
                 ulong token;
                 khaoz_tiles_refusal refusal;
                 int status = open(&input, &token, &refusal);

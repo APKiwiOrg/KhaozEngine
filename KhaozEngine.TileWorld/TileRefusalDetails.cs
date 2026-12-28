@@ -214,16 +214,14 @@ internal sealed class TileRefusalDetails
         int? plane = TileNativeRefusal.Has(error, KHAOZ_TILES_HAS_PLANE) ? error.plane : null;
         static int Word(ReadOnlyMemory<byte> data, int offset) => BinaryPrimitives.ReadInt32LittleEndian(data.Span[offset..]);
         string? source = logicalSource ?? Text(KHAOZ_TILES_FIELD_SOURCE);
-        string message = source is null ? $"Tile operation refused ({reason})." : $"{source}: tile operation refused ({reason}).";
-        Exception? cause = Cause(plane, source);
+        RegionCoord? region = TileNativeRefusal.Has(error, KHAOZ_TILES_HAS_REGION) ? new(error.rx, error.rz) : null;
+        var cause = Cause(plane, source);
         if (diagnostic is not null)
-        {
-            message = $"{source}: {diagnostic.Message}";
             cause = new JsonException(diagnostic.Message, Text(KHAOZ_TILES_FIELD_FIELD), diagnostic.LineNumber, diagnostic.BytePositionInLine);
-        }
+        string message = Describe(reason, source, region, cause);
         return new TileWorldException(reason, message, cause!)
         {
-            Region = TileNativeRefusal.Has(error, KHAOZ_TILES_HAS_REGION) ? new(error.rx, error.rz) : null,
+            Region = region,
             Plane = plane,
             ObjectId = TileNativeRefusal.Has(error, KHAOZ_TILES_HAS_OBJECT_ID) ? error.object_id : null,
             ActualRegion = TryField(KHAOZ_TILES_FIELD_ACTUAL_REGION, KHAOZ_TILES_WIRE_REGION_COORD, out var key)
@@ -301,5 +299,35 @@ internal sealed class TileRefusalDetails
             ActualByteCount = Int(KHAOZ_TILES_FIELD_ACTUAL_BYTE_COUNT),
             ExpectedByteCount = Int(KHAOZ_TILES_FIELD_EXPECTED_BYTE_COUNT),
         };
+    }
+
+    private string Describe(TileWorldRefusal reason, string? source, RegionCoord? region, Exception? cause)
+    {
+        string location = source ?? "Tile world";
+        if (region is { } key) location += $": region {key}";
+        string? field = Text(KHAOZ_TILES_FIELD_FIELD);
+        string diagnostic = reason switch
+        {
+            TileWorldRefusal.RegionHashMismatch =>
+                $"region hash {Text(KHAOZ_TILES_FIELD_ACTUAL_HASH)} does not match the manifest hash {Text(KHAOZ_TILES_FIELD_EXPECTED_HASH)} (an interrupted save or a hand edit without updating the manifest).",
+            TileWorldRefusal.ManifestFormatVersionUnsupported =>
+                $"formatVersion {Int(KHAOZ_TILES_FIELD_FORMAT_VERSION)} is newer than this engine's {Int(KHAOZ_TILES_FIELD_SUPPORTED_FORMAT_VERSION)}.",
+            TileWorldRefusal.ManifestMigrationMissing =>
+                $"formatVersion {Int(KHAOZ_TILES_FIELD_FORMAT_VERSION)} needs a migration from {Int(KHAOZ_TILES_FIELD_MIGRATION_FROM)} to {Int(KHAOZ_TILES_FIELD_MIGRATION_TO)}.",
+            TileWorldRefusal.RegionPlaneCountMismatch =>
+                $"region has {Int(KHAOZ_TILES_FIELD_ACTUAL_PLANE_COUNT)} planes, the world has {Int(KHAOZ_TILES_FIELD_EXPECTED_PLANE_COUNT)}.",
+            TileWorldRefusal.ManifestPlaneCountInvalid =>
+                $"planeCount {Int(KHAOZ_TILES_FIELD_PLANE_COUNT)} must be at least 1.",
+            TileWorldRefusal.ManifestTileSizeInvalid =>
+                $"tileSize {Float(KHAOZ_TILES_FIELD_TILE_SIZE)} must be positive.",
+            TileWorldRefusal.WorldFileLimitExceeded =>
+                $"{field} {Long(KHAOZ_TILES_FIELD_ACTUAL)} exceeds the limit of {Long(KHAOZ_TILES_FIELD_LIMIT)}.",
+            TileWorldRefusal.WorldFilePathUnsafe => "the file path cannot be traversed safely within the world directory.",
+            TileWorldRefusal.ManifestReadFailed => "cannot read world manifest.",
+            TileWorldRefusal.RegionReadFailed => "cannot read region file.",
+            _ when field is not null => $"tile operation refused ({reason}) at {field}.",
+            _ => $"tile operation refused ({reason}).",
+        };
+        return cause is null ? $"{location}: {diagnostic}" : $"{location}: {diagnostic} {cause.Message}";
     }
 }

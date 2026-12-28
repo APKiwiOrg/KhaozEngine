@@ -14959,13 +14959,13 @@ objects and named markers. GPU-free, in the `Foundation` umbrella, so the client
 read one document through one path. TileWorld needs `khaoz_native` with the worlddata domain at run time, including
 on servers. The `KhaozEngine.Native` package supplies it for the four supported RIDs. Source-run heads must stage
 the matching host library. The [native tiles reader and publication API](../native/README.md#world-data-domain)
-is used only for comparisons, including streaming reconstruction, ordered catalog loads,
+also supports comparisons for streaming reconstruction, ordered catalog loads,
 scheme 2 world, catalog and combined identities, and the
 [derived products](../KhaozEngine.TileWorld/README.md#compared-products) such as heights, meshes, collision, paths,
 water and clearance.
 Games continue to read and edit the managed document, and every public query answers from it. The
-[layers](../KhaozEngine.TileWorld/README.md#layers) of its regions are memory of that library, so the first tile that is
-written or loaded needs it. See [placement and collection migration](#migrate-tile-world-placements-and-collections)
+[layers](../KhaozEngine.TileWorld/README.md#layers) of its regions are memory of that library, so loading a world or
+allocating a layer needs it. See [placement and collection migration](#migrate-tile-world-placements-and-collections)
 and [migration from arrays](#migrate-tile-layers-from-arrays).
 [Native tile world reads](design/TILEWORLD-NATIVE-READS.md) gives the reason and the costs.
 
@@ -15092,9 +15092,12 @@ blind: `GetOrCreateRegion` and `RequireRegion` both throw for it, so a save can 
 
 Opening uses the native worlddata domain, including for worlds without tile layers. Each open captures the
 manifest once and runs any registered migrations on that capture. `TileWorldFiles.Open(dir)` exposes the
-original decoded `ManifestText` and the ordered region keys and hashes. A full load retries once after a region
-read or hash failure if the manifest changed, which can run migration callbacks again. A stream keeps the
-revision it opened and uses the directory resolved at open.
+original decoded `ManifestText` and the ordered region keys and hashes. Its `ReadRegionFile(coord)` returns
+owned bytes matching the captured hash or null for an unlisted region. A full load retries once after a region
+read or hash failure if the manifest changed, which can run migration callbacks again. A stream uses the
+directory resolved at open and the source's current hash for each region. A native region read attaches its
+blocks for the next handover. The source and raw view set `UsedStagedRegion` once they read a hash-matching
+staging file, which callers can log. Loading, streaming and reading the raw view leave the world folder untouched.
 
 These refusals keep the exact `TileWorldException` type. Inspect `Reason` as a `TileWorldRefusal`, with
 `RegionMissing` for a required region that does not exist, `RegionNotLoaded` for a known but unloaded region,

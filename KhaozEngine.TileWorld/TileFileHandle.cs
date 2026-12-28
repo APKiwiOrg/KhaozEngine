@@ -29,6 +29,12 @@ internal sealed class TileFileHandle() : SafeHandle(IntPtr.Zero, ownsHandle: tru
 
     internal byte[] Read(khaoz_tiles_file_data_kind kind) => Borrow(token => Read(token, kind));
 
+    internal static unsafe khaoz_tiles_file_path PathView(char* path, int length) =>
+        new() { byte_size = (uint)sizeof(khaoz_tiles_file_path), abi_version = KHAOZ_NATIVE_ABI_VERSION, path = TextView(path, length) };
+
+    internal static unsafe khaoz_tiles_text_view TextView(char* text, int length) =>
+        new() { units = (ushort*)text, count = (uint)length, present = 1 };
+
     private static unsafe byte[] Read(ulong token, khaoz_tiles_file_data_kind kind)
     {
         uint required;

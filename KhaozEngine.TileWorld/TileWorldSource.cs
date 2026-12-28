@@ -21,6 +21,8 @@ public sealed class TileWorldSource
     public TileWorldDocument Document { get; }
     /// <summary>Every region the manifest lists, loaded or not.</summary>
     public IReadOnlyCollection<RegionCoord> KnownRegions { get; }
+    /// <summary>True once a region for this source was loaded from a staging file.</summary>
+    public bool UsedStagedRegion { get; private set; }
 
     /// <summary>Every marker the manifest indexes, in name order, without a region read. Empty for a world saved
     /// by an engine older than the index.</summary>
@@ -116,27 +118,16 @@ public sealed class TileWorldSource
 
     /// <summary>Materialises the region, checking its bytes against the manifest hash. Null when the manifest
     /// does not list it.</summary>
-    public TileRegion? EnsureLoaded(RegionCoord c) => EnsureLoaded(c, ReadManagedRegion);
+    public TileRegion? EnsureLoaded(RegionCoord c) => EnsureLoaded(c, TileRegionDiskReader.Load);
 
     internal TileRegion? EnsureLoaded(RegionCoord c, TileRegionReader read)
     {
         if (Document.GetRegion(c) is TileRegion loaded) return loaded;
         if (!_known.TryGetValue(c, out string? expectedHash)) return null;
-        var region = read(Directory, _absoluteDirectory, c, expectedHash, Document.PlaneCount);
+        var (region, usedStaged) = read(Directory, _absoluteDirectory, c, expectedHash, Document.PlaneCount);
         Document.AttachRegion(region);
+        UsedStagedRegion |= usedStaged;
         return region;
-    }
-
-    internal static TileRegion ReadManagedRegion(string directory, string absoluteDirectory, RegionCoord c, string? expectedHash, int planes)
-    {
-        string path = TileWorldFile.RegionPath(directory, c);
-        byte[] bytes = TileWorldFile.ReadRegionBytes(directory, c, absoluteDirectory);
-        string actual = TileWorldHash.OfRegionBytes(bytes);
-        if (!string.Equals(actual, expectedHash, StringComparison.OrdinalIgnoreCase))
-            throw new TileWorldException(TileWorldRefusal.RegionHashMismatch,
-                $"{path}: region {c} hash {actual} does not match the manifest's {expectedHash} (torn write, or a hand edit that skipped the manifest)")
-            { SourceName = path, Region = c, ActualHash = actual, ExpectedHash = expectedHash };
-        return TileRegionFile.Parse(bytes, c, planes, path);
     }
 
     /// <summary>True when the manifest lists this region, loaded or not.</summary>

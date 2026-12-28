@@ -43,7 +43,7 @@ public sealed class TileWorldFileCaptureTests
         var refused = new TileWorldException(TileWorldRefusal.RegionReadFailed, "First region refused.");
         var refusedAgain = new TileWorldException(TileWorldRefusal.RegionHashMismatch, "Second region refused.");
 
-        TileRegion Read(string _, string __, RegionCoord coord, string? hash, int planes)
+        TileRegionFileRead Read(string _, string __, RegionCoord coord, string? hash, int planes)
         {
             if (hash == "first")
             {
@@ -56,7 +56,7 @@ public sealed class TileWorldFileCaptureTests
                 File.WriteAllText(fixture.Path, first);
                 throw refusedAgain;
             }
-            return new TileRegion(coord, planes);
+            return new(new TileRegion(coord, planes), false);
         }
 
         if (scenario == "changed")
@@ -76,6 +76,7 @@ public sealed class TileWorldFileCaptureTests
     [InlineData("""{"formatVersion":1,"id":"valid","ID":"duplicate"}""", typeof(ArgumentException))]
     [InlineData("""{"formatVersion":1,"id":"valid","regions":[null]}""", typeof(NullReferenceException))]
     [InlineData("""{"formatVersion":1,"id":"valid","\uD800":1}""", typeof(InvalidOperationException))]
+    [InlineData("""{"formatVersion":1,"id":"valid","markers":[{"name":null}]}""", typeof(ArgumentNullException))]
     public void BrokenManifestRetainsItsLegacyCauseInsideTheFileRefusal(string text, Type cause)
     {
         using var fixture = new TileFormatParityTests.ManifestFile(Encoding.UTF8.GetBytes(text));
@@ -85,5 +86,6 @@ public sealed class TileWorldFileCaptureTests
         Assert.Equal(TileWorldFile.ManifestPath(supplied), failure.SourceName);
         Assert.Null(failure.Region);
         Assert.IsType(cause, failure.InnerException);
+        if (failure.InnerException is ArgumentException argument) Assert.Equal("key", argument.ParamName);
     }
 }

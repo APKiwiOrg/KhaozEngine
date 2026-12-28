@@ -59,12 +59,7 @@ public sealed class TilePrefabAdmissionTests
         using var owner = new TileFileHandle();
         fixed (char* path = fixture.Path)
         {
-            var input = new khaoz_tiles_file_path
-            {
-                byte_size = (uint)sizeof(khaoz_tiles_file_path),
-                abi_version = KHAOZ_NATIVE_ABI_VERSION,
-                path = TileManifestCapture.TextView(path, fixture.Path.Length),
-            };
+            var input = TileFileHandle.PathView(path, fixture.Path.Length);
             ulong token;
             status = khaoz_tiles_open_prefab(&input, &token, &refusal);
             owner.Own(token);

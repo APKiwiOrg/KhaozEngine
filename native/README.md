@@ -4126,6 +4126,18 @@ The managed trace covers 47 whole-map, tiled-manifest, captured and generated ca
 modes. It checks the ordered rows, exact pose bits, descriptor pins and installed digests.
 
 
+**Effective annotations**
+
+The annotation stages read the admitted authored rows and the remapped prefab children. Generated
+water stores its raised binary32 height and exact world corners. Local lights use their explicit
+frame when present, then their placement owner for authored lights. Prefab lights use their final
+frame. Authored entries precede generated entries.
+
+Roof intent filters inactive world placements before sorting and checking its references against
+live placements and room records. A live transferred placement wins over an inactive reservation.
+Marker capture keeps the authored order, follows it with prefab markers in ordinal order, and
+collects duplicate IDs before duplicate names. Support sampling runs after marker capture.
+
 **Map foliage**
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk

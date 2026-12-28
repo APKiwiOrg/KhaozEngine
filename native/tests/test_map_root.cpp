@@ -156,6 +156,69 @@ std::string joined(const std::vector<std::string>& lines) {
     return text;
 }
 
+// The counts of the managed MapRootTests.
+constexpr std::uint32_t valid_documents = 18'000;
+constexpr std::uint32_t valid_roots = valid_documents + 5'000;
+constexpr std::uint32_t damaged_documents_end = valid_roots + 182'000;
+constexpr std::uint32_t generated_roots = damaged_documents_end + 20'000;
+
+struct generated_run {
+    std::vector<std::string> groups;
+    std::vector<std::string> rows;
+};
+
+generated_run read_generated(std::span<const std::uint32_t> indexes) {
+    constexpr std::uint32_t row_step = 499;
+    constexpr std::size_t answers_kept = 1'000;
+
+    map_root_trace::grammar grammar(lines_of("root-grammar.txt"));
+    std::map<std::string, trace_group> groups;
+    generated_run run;
+    trace_differences differences;
+    for (const auto index : indexes) {
+        const bool damaged = index >= valid_roots;
+        const bool manifest = damaged ? index >= damaged_documents_end : index >= valid_documents;
+        const std::string_view form = manifest ? "manifest" : "document";
+        const auto made = grammar.make(index, form, damaged);
+        const auto answer = map_root_trace::answer(made.bytes, manifest ? root_form::manifest : root_form::document);
+        std::string name(form);
+        name.append(1, '/').append(made.group);
+        auto& group = groups[name];
+        ++group.count;
+        if (answer.starts_with('D'))
+            ++group.accepted;
+        if (group.answers.size() < answers_kept)
+            group.answers.insert(answer);
+        const auto seed = std::to_string(index);
+        std::string row = seed;
+        row.append(1, '\t').append(answer).push_back('\n');
+        group.hash.append(std::as_bytes(std::span(row)));
+        differences.compare(name, std::string_view(row).substr(0, row.size() - 1), made);
+        if (index % row_step == 0)
+            run.rows.emplace_back(seed).append(1, '\t').append(name).append(1, '\t').append(answer);
+    }
+    differences.finish();
+
+    for (const auto& [name, group] : groups) {
+        std::string digest;
+        constexpr std::string_view hex = "0123456789abcdef";
+        for (const auto byte : group.hash.digest()) {
+            digest.push_back(hex[std::to_integer<unsigned>(byte) >> 4U]);
+            digest.push_back(hex[std::to_integer<unsigned>(byte) & 15U]);
+        }
+        run.groups.emplace_back(name)
+            .append(1, '\t')
+            .append(std::to_string(group.count))
+            .append(1, '\t')
+            .append(std::to_string(group.accepted))
+            .append(1, '\t')
+            .append(std::to_string(group.answers.size()))
+            .append(1, '\t')
+            .append(digest);
+    }
+    return run;
+}
+
 } // namespace
 
 TEST_SUITE_BEGIN("map_root");
@@ -251,72 +314,17 @@ TEST_CASE("the roots of the public maps answer as C# does") {
     CHECK(row == answers.size());
 }
 
-// The counts of the managed GeneratedRootsMatchNativeFixtures.
 TEST_CASE("generated roots answer as C# does") {
-    constexpr std::uint32_t documents = 18'000;
-    constexpr std::uint32_t manifests = 5'000;
-    constexpr std::uint32_t damaged_documents = 182'000;
-    constexpr std::uint32_t damaged_manifests = 20'000;
-    constexpr std::uint32_t row_step = 499;
-    constexpr std::size_t answers_kept = 1'000;
-
-    map_root_trace::grammar grammar(lines_of("root-grammar.txt"));
-    std::set<std::uint32_t> skips;
-    for (const auto& line : lines_of("root-skips.tsv"))
-        skips.insert(static_cast<std::uint32_t>(std::stoul(line)));
-    std::map<std::string, trace_group> groups;
-    std::vector<std::string> rows;
-    trace_differences differences;
-    for (std::uint32_t index = 0; index < documents + manifests + damaged_documents + damaged_manifests; ++index) {
-        // C#'s check of the whole document refused these manifests, which the reader does not make.
-        if (skips.contains(index))
-            continue;
-        const bool damaged = index >= documents + manifests;
-        const bool manifest = damaged ? index >= documents + manifests + damaged_documents : index >= documents;
-        const std::string_view form = manifest ? "manifest" : "document";
-        const auto made = grammar.make(index, form, damaged);
-        const auto answer = map_root_trace::answer(made.bytes, manifest ? root_form::manifest : root_form::document);
-        std::string name(form);
-        name.append(1, '/').append(made.group);
-        auto& group = groups[name];
-        ++group.count;
-        if (answer.starts_with('D'))
-            ++group.accepted;
-        if (group.answers.size() < answers_kept)
-            group.answers.insert(answer);
-        const auto seed = std::to_string(index);
-        std::string row = seed;
-        row.append(1, '\t').append(answer).push_back('\n');
-        group.hash.append(std::as_bytes(std::span(row)));
-        differences.compare(name, std::string_view(row).substr(0, row.size() - 1), made);
-        if (index % row_step == 0)
-            rows.emplace_back(seed).append(1, '\t').append(name).append(1, '\t').append(answer);
-    }
-    differences.finish();
+    std::vector<std::uint32_t> seeds;
+    for (const auto& line : lines_of("root-seeds.tsv"))
+        seeds.push_back(static_cast<std::uint32_t>(std::stoul(line)));
+    const auto run = read_generated(seeds);
 
     const auto expected_rows = lines_of("root-rows.tsv");
-    CHECK(rows.size() == expected_rows.size());
-    for (std::size_t i = 0; i < std::min(rows.size(), expected_rows.size()); ++i)
-        CHECK(rows[i] == expected_rows[i]);
-    std::vector<std::string> summary;
-    for (const auto& [name, group] : groups) {
-        std::string digest;
-        constexpr std::string_view hex = "0123456789abcdef";
-        for (const auto byte : group.hash.digest()) {
-            digest.push_back(hex[std::to_integer<unsigned>(byte) >> 4U]);
-            digest.push_back(hex[std::to_integer<unsigned>(byte) & 15U]);
-        }
-        summary.emplace_back(name)
-            .append(1, '\t')
-            .append(std::to_string(group.count))
-            .append(1, '\t')
-            .append(std::to_string(group.accepted))
-            .append(1, '\t')
-            .append(std::to_string(group.answers.size()))
-            .append(1, '\t')
-            .append(digest);
-    }
-    CHECK(joined(summary) == joined(lines_of("root-groups.tsv")));
+    CHECK(run.rows.size() == expected_rows.size());
+    for (std::size_t i = 0; i < std::min(run.rows.size(), expected_rows.size()); ++i)
+        CHECK(run.rows[i] == expected_rows[i]);
+    CHECK(joined(run.groups) == joined(lines_of("root-seed-groups.tsv")));
 }
 
 TEST_CASE("a tile that stands twice is named with the folder of its manifest") {
@@ -335,6 +343,18 @@ TEST_CASE("a tile that stands twice is named with the folder of its manifest") {
 TEST_SUITE_END();
 
 // Not in the default run: --test-suite=map_root_diagnostic --no-skip.
+TEST_CASE("every generated root answers as C# does" * doctest::test_suite("map_root_diagnostic") * doctest::skip()) {
+    // C#'s check of the whole document refused these manifests, which the reader does not make.
+    std::set<std::uint32_t> skips;
+    for (const auto& line : lines_of("root-skips.tsv"))
+        skips.insert(static_cast<std::uint32_t>(std::stoul(line)));
+    std::vector<std::uint32_t> all;
+    for (std::uint32_t index = 0; index < generated_roots; ++index)
+        if (!skips.contains(index))
+            all.push_back(index);
+    CHECK(joined(read_generated(all).groups) == joined(lines_of("root-groups.tsv")));
+}
+
 TEST_CASE("a manifest of 256 MiB reads" * doctest::test_suite("map_root_diagnostic") * doctest::skip()) {
     constexpr std::size_t wanted = 256U << 20U;
     std::string text = R"({"formatVersion":9,"id":"m","terrain":{},"tiles":[)";

@@ -4045,17 +4045,21 @@ The first two seeded scenes and the nine directed scenes have readable rows. The
 the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` refreshes these files.
 
 The prepared roof buffer admits the borrowed scene header before checking the roof inventory and acquired
-geometry. It reserves raised span and chart faces before compiling physical patches and openings against the
-remaining scene allowance. Complete-policy prism coverage reports a dedicated unavailable stage.
+geometry. The header uses the C# byte formula. The planner, compiler and intent index spend the remaining
+allowance using native storage sizes, so borderline byte allowances can produce different capacity decisions
+across runtimes. It reserves raised span and chart faces before compiling physical patches and openings against
+the remaining face allowance. A refusal retains the completed geometry counts. Complete-policy prism coverage
+reports a dedicated unavailable stage.
 
-A shared roof buffer keeps its geometry and concealment rules immutable. Each worker makes one scratch
-object and reads its live rows until that worker's next query. Auto conceals a roof when a resolved room is
-named by a link or one of its groups and the observer's exact Y is strictly below the link's height.
+A shared roof buffer keeps its geometry and concealment rules immutable. Each worker's scratch retains the
+prepared state and exposes live rows until its next query. The acquisition and authored IDs outlive the state
+and the results. Sorted room and group references let the buffer visit only the links reachable from a
+resolved room. Auto conceals a roof when the observer's exact Y is strictly below any of those links' heights.
 Concealment switches off colour and camera boom blocking. Shadow casting and sky picking stay enabled.
 The two explicit modes select the same visible or concealed channels independently of membership.
 
 `MapPreparedRoofTraceTests` writes `roof-scenes.tsv`, `roof-cases.tsv` and `roof-groups.tsv` with the
-same update setting. `worlddata.MapRoofs` compares 612 admission and observation rows over 49 scenes,
+same update setting. `worlddata.MapRoofs` compares 668 admission and observation rows over 57 scenes,
 including preparation counts and the four channels in every mode.
 `worlddata.MapRoofAllocations` checks the first query and scratch reuse across a change of membership.
 

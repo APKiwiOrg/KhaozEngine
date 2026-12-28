@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -15,7 +16,7 @@ namespace map_space_tests {
 class prepared_roof_fixture {
   public:
     prepared_roof_fixture(int seed, std::string_view geometry = {}, std::string_view fault = {})
-        : spaces(seed, geometry, fault == "query-failure" ? query_failure_limits() : std::nullopt) {
+        : spaces(seed, geometry, fault == "query-failure" ? query_failure_limits() : std::nullopt), fault_(fault) {
         if (seed % 5 == 4)
             return;
         roofs_.assign({roof("a"), roof("b"), roof("c")});
@@ -31,7 +32,7 @@ class prepared_roof_fixture {
                   {"c", roof("a"), {}, {group("inner")}, 1.25F}};
         if (fault == "duplicate-roof")
             roofs_[1] = roofs_[0];
-        if (fault == "duplicate-group")
+        if (fault == "duplicate-group" || fault == "duplicate-header")
             groups_[1] = groups_[0];
         if (fault == "nested-group")
             groups_[1].rooms = {group("inner")};
@@ -52,22 +53,46 @@ class prepared_roof_fixture {
         }
         if (fault.starts_with("header-") && geometry.empty())
             links_[0].above_y = 1e-25F;
+        if (fault == "later-higher")
+            links_[2].above_y = 1.75F;
+        if (fault == "nan" || fault == "cold-reference-first")
+            links_[0].above_y = std::numeric_limits<float>::quiet_NaN();
+        if (fault == "positive-infinity")
+            links_[0].above_y = std::numeric_limits<float>::infinity();
+        if (fault == "negative-infinity")
+            links_[0].above_y = -std::numeric_limits<float>::infinity();
+        if (fault == "cold-overflow")
+            links_[0].above_y = 1e-25F;
+        if (fault == "cold-reference-first")
+            links_[0].roof = roof("missing");
+        if (fault == "empty-ids") {
+            const auto placement = std::ranges::find(roofs_, "a", &map::prefab_reference::id);
+            *placement = roof("");
+            groups_[0].id = "";
+            links_[0].roof = links_[2].roof = roof("");
+            links_[2].groups = {group("")};
+        }
     }
 
     [[nodiscard]] map::roof_intent_view intent() const noexcept { return {roofs_, groups_, links_}; }
 
-    [[nodiscard]] std::array<map::membership_frame_point, 6> points() const {
+    [[nodiscard]] std::vector<map::membership_frame_point> points() const {
         const auto& scope = spaces.view.scope;
         const auto frame = scope.frame;
         const auto x = spaces.centres[0].x.to_single() - static_cast<float>(frame.x) * 128.0F;
         const auto z = spaces.centres[0].z.to_single() - static_cast<float>(frame.z) * 128.0F;
         const map::membership_frame other{static_cast<std::int16_t>(frame.x + 1), frame.z};
-        return {{{frame, x, std::nextafter(1.5F, 1.0F), z},
-                 {frame, x, 1.5F, z},
-                 {frame, x, std::nextafter(1.5F, 2.0F), z},
-                 {other, x - 128.0F, 1.25F, z},
-                 {frame, x, -1.0F, z},
-                 {frame, scope.minimum.x - 2.0F, 1.25F, z}}};
+        std::vector<map::membership_frame_point> points{{frame, x, std::nextafter(1.5F, 1.0F), z},
+                                                        {frame, x, 1.5F, z},
+                                                        {frame, x, std::nextafter(1.5F, 2.0F), z},
+                                                        {other, x - 128.0F, 1.25F, z},
+                                                        {frame, x, -1.0F, z},
+                                                        {frame, scope.minimum.x - 2.0F, 1.25F, z}};
+        if (fault_ == "missing-room" || fault_ == "later-higher") {
+            points.push_back({frame, x, 1.125F, z});
+            points.push_back({frame, x, fault_ == "missing-room" ? 1.375F : 1.625F, z});
+        }
+        return points;
     }
 
     prepared_fixture spaces;
@@ -85,6 +110,7 @@ class prepared_roof_fixture {
     std::vector<map::prefab_reference> roofs_;
     std::vector<map::prefab_roof_group> groups_;
     std::vector<map::prefab_roof_link> links_;
+    std::string_view fault_;
 };
 
 } // namespace map_space_tests

@@ -409,9 +409,17 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
                        .first_face = patch.cells.size() + 1,
                        .paint = faces,
                        .text = patch.key.surface_id.size()};
+    const auto bytes = sizes.bytes();
+    if (request.storage != nullptr) {
+        constexpr auto scratch =
+            (corner_slots + 2 * edge_slots) * sizeof(std::uint32_t) + max_parent_children * sizeof(boundary_point);
+        request.storage->requested = bytes + scratch;
+        if (request.storage->requested > request.storage->limit)
+            return refusal(work_capacity_exceeded).patch(patch.key).surface_id(id).budget("MaxCompileBytes");
+    }
     ground_shape shape;
     shape.memory_ = &memory;
-    shape.size_ = sizes.bytes();
+    shape.size_ = bytes;
     shape.block_ = memory.allocate(shape.size_, alignof(exact_point));
     const auto out = carve_all(shape.block_, sizes);
     std::copy(patch.key.surface_id.begin(), patch.key.surface_id.end(), out.text.begin());

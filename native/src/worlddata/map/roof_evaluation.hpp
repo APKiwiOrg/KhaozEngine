@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -35,21 +36,9 @@ struct roof_scene_header {
     std::size_t parts = 0;
 };
 
-struct roof_preparation_counts {
+struct roof_preparation_counts : membership_geometry_counts {
     roof_scene_header header;
     membership_demand_counts plan;
-    std::size_t failed_bound_associations = 0;
-    std::size_t unique_cell_products = 0;
-    std::size_t unique_footprint_polygons = 0;
-    std::size_t polygons = 0;
-    std::size_t polygon_corners = 0;
-    std::size_t triangles = 0;
-    std::size_t span_triangles = 0;
-    std::size_t legacy_triangles = 0;
-    std::size_t opening_faces = 0;
-    std::size_t opening_triangles = 0;
-    std::size_t portal_triangles = 0;
-    std::size_t face_key_rows = 0;
 };
 
 enum class roof_prepare_status : std::uint8_t {
@@ -75,6 +64,7 @@ struct roof_capacity {
 
 struct roof_prepare_result;
 class roof_evaluation_scratch;
+struct roof_evaluation_state;
 
 struct roof_observation {
     membership_status status;
@@ -93,10 +83,9 @@ class roof_evaluation_buffer {
 
   private:
     friend class roof_evaluation_scratch;
-    roof_evaluation_buffer(membership_prepared_view geometry, roof_intent intent);
+    explicit roof_evaluation_buffer(std::shared_ptr<const roof_evaluation_state> state) noexcept;
 
-    membership_prepared_view geometry_;
-    roof_intent intent_;
+    std::shared_ptr<const roof_evaluation_state> state_;
 };
 
 /// One worker owns the scratch and uses its result rows until its next question.
@@ -108,7 +97,7 @@ class roof_evaluation_scratch {
   private:
     friend class roof_evaluation_buffer;
 
-    const roof_evaluation_buffer& buffer_;
+    std::shared_ptr<const roof_evaluation_state> state_;
     membership_observer observer_;
     std::vector<roof_intent_row> rows_;
 };

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "membership_coordinates.hpp"
+#include "membership_geometry_counts.hpp"
 #include "membership_preflight.hpp"
 #include "membership_triangle.hpp"
 
@@ -43,7 +44,7 @@ class membership_cells {
     [[nodiscard]] static std::variant<membership_cells, membership_prepare_failure>
     build(const fp::FpScope& scope, const map_effective_view& view, const membership_inventory& inventory,
           const membership_demands& demands, membership_prepare_limits limits,
-          membership_face_allowance* faces = nullptr);
+          membership_face_allowance* faces = nullptr, membership_geometry_counts* counts = nullptr);
 
     [[nodiscard]] std::size_t find(membership_cell_demand demand) const noexcept;
     [[nodiscard]] std::size_t find(const map_effective_view& view, const effective_surface& surface,
@@ -62,6 +63,7 @@ class membership_cells {
 
 [[nodiscard]] membership_prepare_status prepare_triangles(const fp::FpScope& scope,
                                                           std::span<const std::array<exact_point, 3>> triangles,
-                                                          std::size_t& bytes, membership_prepared_triangles& result);
+                                                          std::size_t& bytes, membership_prepared_triangles& result,
+                                                          membership_byte_refusal* byte_refusal = nullptr);
 
 } // namespace khaoz::worlddata::map

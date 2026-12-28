@@ -17,9 +17,11 @@ internal sealed class MapPreparedRoofFixture
     internal MapPreparedSpaceFixture Geometry { get; }
     internal MapScopedScene Scene { get; }
     internal MapEffectiveResources Resources { get; }
+    readonly string _fault;
 
     internal MapPreparedRoofFixture(MapSceneSource source, int seed, string geometry, string fault, bool complete, bool whole)
     {
+        _fault = fault;
         Geometry = MapPreparedSpaceFixture.Make(seed, geometry, fault == "query-failure" ? new(MaxRecordReads: 0) : null);
         var view = Geometry.View;
         var context = view.EffectiveContext ?? new MapEffectiveContext(new(), new Dictionary<string, MapEffectiveTransform>(), new string('0', 64));
@@ -57,6 +59,25 @@ internal sealed class MapPreparedRoofFixture
                 capturedLinks[fault == "bad-first-link" ? 1 : 0] = capturedLinks[fault == "bad-first-link" ? 1 : 0] with { AboveY = 1e-25f };
             if (fault is "missing-group" or "duplicate-roof" or "duplicate-group")
                 capturedLinks[0] = capturedLinks[0] with { Groups = [Group("missing")], AboveY = fault == "missing-group" ? 1.5f : 1e-25f };
+            if (fault == "duplicate-header")
+                capturedGroups[1] = capturedGroups[0];
+            if (fault == "later-higher")
+                capturedLinks[2] = capturedLinks[2] with { AboveY = 1.75f };
+            if (fault is "nan" or "positive-infinity" or "negative-infinity" or "cold-overflow" or "cold-reference-first")
+                capturedLinks[0] = capturedLinks[0] with { AboveY = fault switch
+                {
+                    "positive-infinity" => float.PositiveInfinity,
+                    "negative-infinity" => float.NegativeInfinity,
+                    "cold-overflow" => 1e-25f,
+                    _ => float.NaN,
+                }, Roof = fault == "cold-reference-first" ? Roof("missing") : capturedLinks[0].Roof };
+            if (fault == "empty-ids")
+            {
+                authored[Array.FindIndex(authored, r => r.Id == "a")] = Roof("");
+                capturedGroups[Array.FindIndex(capturedGroups, g => g.Id == "inner")] = new("", rooms);
+                capturedLinks[0] = capturedLinks[0] with { Roof = Roof("") };
+                capturedLinks[2] = capturedLinks[2] with { Roof = Roof(""), Groups = [Group("")] };
+            }
         }
         var scope = new MapSceneScope(view.Scope, new(0, 0, 0, 0, 0, 0), MapSceneChannels.All);
         var witness = new MapSceneWitness("", "", "", [], [], [], [], complete, whole);
@@ -85,6 +106,11 @@ internal sealed class MapPreparedRoofFixture
         yield return new(otherFrame, new(localX - WorldFrame.Grid, 1.25f, localZ));
         yield return new(frame, new(localX, -1, localZ));
         yield return new(frame, new(Scene.SurfaceView.Scope.LocalMin.X - 2, 1.25f, localZ));
+        if (_fault is "missing-room" or "later-higher")
+        {
+            yield return new(frame, new(localX, 1.125f, localZ));
+            yield return new(frame, new(localX, _fault == "missing-room" ? 1.375f : 1.625f, localZ));
+        }
     }
 
     static MapPrefabReference Roof(string id) => new(MapPrefabReferenceScope.World, MapPrefabChildKind.Placement, id);

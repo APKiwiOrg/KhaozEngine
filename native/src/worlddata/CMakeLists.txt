@@ -101,6 +101,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/membership_prepared_view.cpp
     map/roof_evaluation.cpp
     map/roof_intent.cpp
+    map/roof_intent_index.cpp
     map/membership_prism.cpp
     map/membership_record_index.cpp
     map/membership_space_index.cpp
@@ -593,7 +594,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapSpaces 7 --test-suite=map_spaces)
-    khaoz_add_doctest(worlddata.MapRoofs 2 --test-suite=map_roofs)
+    khaoz_add_doctest(worlddata.MapRoofs 6 --test-suite=map_roofs)
     khaoz_add_doctest(worlddata.MapPlants 10 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapSupport 1 --test-suite=map_support)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)

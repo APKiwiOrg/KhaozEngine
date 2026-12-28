@@ -36,6 +36,9 @@ public sealed class MapPreparedRoofTraceTests
             (6, "far-unloaded", "view-incomplete"),
             (6, "prism-precision", "complete-policy-bad"), (6, "", "complete-policy"),
             (6, "missing-space", "header-below"),
+            (6, "", "duplicate-header"), (6, "", "later-higher"), (6, "", "empty-ids"),
+            (6, "", "nan"), (6, "", "positive-infinity"), (6, "", "negative-infinity"),
+            (6, "", "cold-overflow"), (6, "", "cold-reference-first"),
         ];
         using var documents = MapDocumentSource.FromDocument(new MapDocument());
         var captured = MapPreparedRoofFixture.Capture(documents);
@@ -50,6 +53,11 @@ public sealed class MapPreparedRoofTraceTests
             var witness = view.ReadWitness;
             var limits = new MapSceneLimits();
             var measured = MapMembershipPreparation.Measure(scene, out var demand, out _);
+            if (fault == "duplicate-header")
+            {
+                Assert.Equal(MapSceneStatus.CompleteForScope, measured);
+                limits = limits with { MaxPreparedBytes = demand.Bytes - 1 };
+            }
             if (fault.StartsWith("header-", StringComparison.Ordinal))
             {
                 Assert.Equal(MapSceneStatus.CompleteForScope, measured);
@@ -99,6 +107,13 @@ public sealed class MapPreparedRoofTraceTests
                 Assert.Throws<ArgumentException>(() => MapRoofPolicy.Evaluate(fixture.Resources, view, fixture.Points().ElementAt(3), MapRoofMode.Auto));
                 Add(Observation(index, 19, MapRoofPolicy.Evaluate(fixture.Resources, view, point, MapRoofMode.Auto)));
             }
+            if (fault is "nan" or "positive-infinity" or "negative-infinity" or "cold-overflow" or "cold-reference-first")
+            {
+                void ObserveCold() => MapRoofPolicy.Evaluate(fixture.Resources, view, fixture.Points().First(), MapRoofMode.Auto);
+                if (fault == "cold-overflow") Assert.Throws<MapExactOverflowException>(ObserveCold);
+                else if (fault == "cold-reference-first") Assert.Throws<KeyNotFoundException>(ObserveCold);
+                else Assert.Throws<ArgumentException>(ObserveCold);
+            }
 
             void Add(string row)
             {
@@ -123,7 +138,6 @@ public sealed class MapPreparedRoofTraceTests
         if (deferred) return Join([.. header, .. new long[21]]);
         long[] planned = [.. header, c.UniqueTargetSlots, c.FootprintTargetSlots, c.IndoorTargetSlots, c.PortalTargetSlots,
             c.FaceFreeTargetSlots, c.PhysicalFaces, c.SpanFaces, c.ChartFaces, c.BoundAssociations];
-        if (result.Buffer is null) return Join([.. planned, .. new long[12]]);
         return Join([.. planned, c.FailedBoundAssociations, c.UniqueCellProducts, c.UniqueFootprintPolygons, c.Polygons,
             c.PolygonCorners, c.Triangles, c.SpanTriangles, c.LegacyTriangles, c.OpeningFaces, c.OpeningTriangles,
             c.PortalTriangles, c.FaceKeyRows]);

@@ -14,13 +14,6 @@ using enum membership_prepare_status;
 const membership_prepare_failure capacity{capacity_exceeded, {}};
 const membership_prepare_failure precision{not_representable, {}};
 
-bool charge(std::size_t count, std::size_t size, std::size_t& bytes) noexcept {
-    if (count > bytes / size)
-        return false;
-    bytes -= count * size;
-    return true;
-}
-
 std::span<const ground_face> cell_faces(const ground_shape_view& shape, std::int32_t slot) noexcept {
     const auto& rect = shape.rectangle;
     const auto offset = static_cast<std::size_t>((slot / 64 - rect.min_z) * rect.width + slot % 64 - rect.min_x);
@@ -30,7 +23,7 @@ std::span<const ground_face> cell_faces(const ground_shape_view& shape, std::int
 
 std::optional<membership_prepare_failure> raise_spans(const fp::FpScope& scope, const ground_shape_view& shape,
                                                       std::span<const ground_face> faces, membership_cell_product& cell,
-                                                      std::size_t& bytes) {
+                                                      membership_prepare_limits& limits) {
     if (!cell.surface->indoor || faces.empty())
         return std::nullopt;
     const auto& indoor = *cell.surface->indoor;
@@ -49,7 +42,8 @@ std::optional<membership_prepare_failure> raise_spans(const fp::FpScope& scope, 
                 if (point.y.add(offset, point.y) != exact_status::ok)
                     return precision;
         }
-        const auto status = prepare_triangles(scope, std::span{triangles}.first(faces.size()), bytes, cell.spans[side]);
+        const auto status = prepare_triangles(scope, std::span{triangles}.first(faces.size()), limits.bytes,
+                                              cell.spans[side], limits.byte_refusal);
         if (status != complete)
             return membership_prepare_failure{status, {}};
     }
@@ -79,8 +73,9 @@ bool centre_and_bounds(const effective_surface& surface, patch_key_view key, std
 
 membership_prepare_status prepare_triangles(const fp::FpScope& scope,
                                             std::span<const std::array<exact_point, 3>> triangles, std::size_t& bytes,
-                                            membership_prepared_triangles& result) {
-    if (!charge(triangles.size(), sizeof(membership_triangle), bytes))
+                                            membership_prepared_triangles& result,
+                                            membership_byte_refusal* byte_refusal) {
+    if (!reserve_membership_bytes(triangles.size(), sizeof(membership_triangle), bytes, byte_refusal))
         return capacity_exceeded;
     result.faces.resize(triangles.size());
     std::size_t overflow = 0;
@@ -92,7 +87,7 @@ membership_prepare_status prepare_triangles(const fp::FpScope& scope,
             return not_representable;
     }
     constexpr auto stride = 4 * exact_affine::storage_bytes;
-    if (!charge(overflow, stride, bytes))
+    if (!reserve_membership_bytes(overflow, stride, bytes, byte_refusal))
         return capacity_exceeded;
     if (overflow == 0)
         return complete;
@@ -120,10 +115,11 @@ bool membership_cell_product::contains(exact_xz point) const noexcept {
 std::variant<membership_cells, membership_prepare_failure>
 membership_cells::build(const fp::FpScope& scope, const map_effective_view& view, const membership_inventory& inventory,
                         const membership_demands& demands, membership_prepare_limits limits,
-                        membership_face_allowance* face_allowance) {
+                        membership_face_allowance* face_allowance, membership_geometry_counts* counts) {
     membership_cells result;
-    if (!charge(demands.cells, sizeof(membership_cell_product), limits.bytes) ||
-        !charge(demands.patches.size(), sizeof(membership_patch_product), limits.bytes))
+    if (!reserve_membership_bytes(demands.cells, sizeof(membership_cell_product), limits.bytes, limits.byte_refusal) ||
+        !reserve_membership_bytes(demands.patches.size(), sizeof(membership_patch_product), limits.bytes,
+                                  limits.byte_refusal))
         return capacity;
     result.cells_.reserve(demands.cells);
     result.patches_.resize(demands.patches.size());
@@ -137,26 +133,39 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
         if (surface->pose)
             return membership_prepare_failure{pose_not_built, {}};
         const auto count = static_cast<std::size_t>(count_faces(*validated, demand.cells));
-        if (face_allowance != nullptr)
+        if (face_allowance != nullptr) {
             if (const auto failure = face_allowance->reserve(count))
                 return *failure;
-        const auto charges = surface->indoor ? 3 * count : count;
-        if (charges > remaining_faces ||
-            !charge(count,
-                    sizeof(ground_face) + sizeof(paint_coverage) +
-                        3 * (sizeof(exact_point) + sizeof(lattice_address) + sizeof(float3)),
-                    limits.bytes))
+        } else {
+            const auto charges = surface->indoor ? 3 * count : count;
+            if (charges > remaining_faces)
+                return capacity;
+            remaining_faces -= charges;
+        }
+        constexpr auto face_bytes = sizeof(ground_face) + sizeof(paint_coverage) +
+                                    3 * (sizeof(exact_point) + sizeof(lattice_address) + sizeof(float3));
+        if (limits.byte_refusal == nullptr && !reserve_membership_bytes(count, face_bytes, limits.bytes))
             return capacity;
-        remaining_faces -= charges;
-        auto shape = compile_ground(*validated, {demand.cells});
+        ground_compile_storage storage{limits.bytes};
+        ground_compile request{demand.cells};
+        if (limits.byte_refusal != nullptr)
+            request.storage = &storage;
+        auto shape = compile_ground(*validated, request);
         if (const auto* error = std::get_if<refusal>(&shape)) {
+            if (limits.byte_refusal != nullptr && storage.requested > storage.limit) {
+                *limits.byte_refusal = membership_byte_request{storage.requested, limits.bytes};
+                return capacity;
+            }
             space_refusal reason{error->reason};
             reason.detail = *error;
             const auto status = error->reason == refusal_reason::out_of_memory ? capacity_exceeded : not_representable;
             return membership_prepare_failure{status, reason};
         }
         auto& patch = result.patches_[read];
-        patch.physical = std::get<ground_shape>(std::move(shape));
+        auto& compiled = std::get<ground_shape>(shape);
+        if (limits.byte_refusal != nullptr)
+            limits.bytes -= compiled.storage_bytes();
+        patch.physical = std::move(compiled);
         patch.first = result.cells_.size();
         patch.rank = result.patch_count_++;
         for (std::size_t row = 0; row < 64; ++row) {
@@ -178,8 +187,17 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
                                              indoor,       {}};
                 if (!centre_and_bounds(*surface, validated->patch().key, slot, cell))
                     return precision;
-                if (const auto failure = raise_spans(scope, geometry, faces, cell, limits.bytes))
+                if (const auto failure = raise_spans(scope, geometry, faces, cell, limits))
                     return *failure;
+                if (counts != nullptr) {
+                    const auto span = cell.spans[0].faces.size() + cell.spans[1].faces.size();
+                    ++counts->unique_cell_products;
+                    ++counts->polygons;
+                    counts->polygon_corners += 4;
+                    counts->face_key_rows += faces.size();
+                    counts->span_triangles += span;
+                    counts->triangles += faces.size() + span;
+                }
                 result.cells_.push_back(std::move(cell));
             }
         }

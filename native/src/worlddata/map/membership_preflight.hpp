@@ -14,6 +14,7 @@ namespace khaoz::worlddata::map {
 struct membership_prepare_limits {
     std::size_t faces = 262144;
     std::size_t bytes = std::size_t{64} * 1024 * 1024;
+    membership_byte_refusal* byte_refusal = nullptr;
 };
 
 struct membership_inventory {

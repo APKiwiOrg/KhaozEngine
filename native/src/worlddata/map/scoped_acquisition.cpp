@@ -629,6 +629,11 @@ void acquisition_run::references(const record_payload& payload, std::int64_t dep
         payload);
 }
 
+std::shared_ptr<const surface_patch> scoped_acquisition::patch_owner(patch_key_view key) const noexcept {
+    const auto* read = data_->facts ? data_->facts->read_at(key) : nullptr;
+    return read ? read->patch : nullptr;
+}
+
 scoped_acquisition_result scoped_acquisition::acquire(acquisition_source& source,
                                                       const acquisition_request& request) noexcept {
     return acquire_window(source, request, native_window{});

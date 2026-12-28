@@ -3898,6 +3898,26 @@ the JSON array of those entry strings. Float fields are eight lowercase hex digi
 or sixteen for binary64, including signed zero. Dictionary entries with identifier keys use
 ordinal order. Work columns retain their numeric values, and finding text is excluded.
 
+**Native scene dependencies**
+
+[Scene-native acquisition](src/worlddata/map/scene_native.hpp) takes the selected patch keys
+from a pinned generation. It visits them in surface, Z and X order, skipping any already
+returned by an earlier window. Each remaining key opens one full 64 by 64 cell window on its
+surface and follows the normal scoped dependencies across surfaces. Only that surface counts
+toward discovery metadata. Record and page allowances still apply to the full dependency
+traversal. The first unavailable window stops the acquisition, with corrupt ahead of missing
+within the window.
+
+The result borrows descriptors in first-arrival order and holds each verified patch payload
+and digest in key order. Directory, index and payload cells keep their usual generation
+ownership. The reader makes no additional cache of completed windows.
+
+`worlddata.MapSceneNative` compares 42 managed answers on five public maps, a dense tiled map
+and a resident record chain. It checks three patch damages and their precedence, keys
+covered by one window, and tight scope, page, patch and record allowances. The allocation
+suite sweeps the native reader and checks that another call can still use the same generation.
+`MapSceneNativeTraceTests` writes the inputs and answers with `KE_MAP_SCENE_OUTPUT`.
+
 **Scene discovery**
 
 Discovery projects resource corners in binary64, expands each XZ side by the freeze quantum and

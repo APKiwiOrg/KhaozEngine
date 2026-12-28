@@ -1017,8 +1017,8 @@ endif()
 add_subdirectory(math)
 
 target_sources(khaoz_native_worlddata_objects PRIVATE
-    map/acquisition_facts.cpp map/native_bound_slots.cpp map/scoped_acquisition.cpp)
-set_property(SOURCE map/scoped_acquisition.cpp APPEND PROPERTY
+    map/acquisition_facts.cpp map/native_bound_slots.cpp map/scoped_acquisition.cpp map/scene_native.cpp)
+set_property(SOURCE map/scoped_acquisition.cpp map/scene_native.cpp APPEND PROPERTY
     COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapAcquisition 2 --test-suite=map_acquisition)
@@ -1029,6 +1029,20 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.MapAcquisition worlddata.MapAcquisitionSeeds worlddata.MapAcquisitionAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture acquisition-directed.tsv acquisition-seeds.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+endif()
+
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_native.cpp")
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_native_memory.cpp")
+    khaoz_add_doctest(worlddata.MapSceneNative 2 --test-suite=map_scene_native)
+    khaoz_add_doctest(worlddata.MapSceneNativeAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_scene_native_allocations)
+    set_tests_properties(worlddata.MapSceneNative worlddata.MapSceneNativeAllocations
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture scene-native.tsv scene-native-ladder.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()

@@ -263,6 +263,8 @@ std::optional<membership_cold_failure> plan_cold_membership(const fp::FpScope& f
     result.demands.clear();
     result.incident.clear();
     result.validated.clear();
+    if (std::ranges::any_of(extra, [&](const auto& demand) { return !demand.cell.valid_for(view); }))
+        return membership_cold_failure{invalid, {}};
     // A shared context has checked its patches already.
     if (shared == nullptr)
         result.validated.resize(view.reads.size());

@@ -190,7 +190,7 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
     std::size_t count = 0;
     for (const auto& demand : requests) {
         const auto cell = demand.cell;
-        if (cell.read >= view.reads.size() || cell.slot < 0 || cell.slot >= 4096)
+        if (!cell.valid_for(view))
             return membership_cold_failure{invalid, {}};
         const auto key = view.reads[cell.read].key;
         const auto patch_result =
@@ -286,6 +286,8 @@ std::optional<membership_cold_failure> count_membership_point_faces(const member
     tally.cells.clear();
     tally.openings.clear();
     tally.unheld.clear();
+    if (std::ranges::any_of(demands, [&](const auto& demand) { return !demand.cell.valid_for(view); }))
+        return membership_cold_failure{invalid, {}};
     std::size_t total = 0;
     for (const auto& demand : demands) {
         const auto cell = demand.cell;

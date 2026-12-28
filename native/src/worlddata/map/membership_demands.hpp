@@ -30,6 +30,10 @@ struct membership_cell_demand {
     std::int32_t slot;
 
     auto operator<=>(const membership_cell_demand&) const noexcept = default;
+
+    [[nodiscard]] bool valid_for(const map_effective_view& view) const noexcept {
+        return read < view.reads.size() && slot >= 0 && slot < 4096;
+    }
 };
 
 struct membership_bound_demand {

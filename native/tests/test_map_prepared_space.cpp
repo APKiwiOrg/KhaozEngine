@@ -5,7 +5,8 @@
 
 #include "map_ground_trace.hpp"
 #include "worlddata/map/ground_query.hpp"
-#include "worlddata/map/membership_cold_input.hpp"
+#include "worlddata/map/membership_cold_geometry.hpp"
+#include "worlddata/map/membership_cold_query.hpp"
 #include "worlddata/map/membership_observer.hpp"
 
 #include <doctest/doctest.h>
@@ -154,6 +155,37 @@ static_assert(context_from<const map::map_effective_view&> && !context_from<map:
 } // namespace
 
 TEST_SUITE("map_spaces") {
+
+    TEST_CASE("extra point demands refuse an invalid read or slot") {
+        map_space_tests::prepared_fixture fixture(2);
+        fixture.view.scope.minimum = {-1e6F, -1e6F};
+        fixture.view.scope.maximum = {1e6F, 1e6F};
+        const map::membership_cold_view cold(fixture.view);
+        const khaoz::fp::FpScope fp;
+        const auto point = fixture.centres.front();
+        map::exact_value height;
+        REQUIRE(map::exact_value::make(3, 2, height) == map::exact_status::ok);
+        const map::exact_point world{point.x, height, point.z};
+        const auto frame = map::cold_presentation(fp, fixture.view.scope, world);
+        const auto control = map::query_cold_membership(cold, frame, world);
+        REQUIRE(control.prepared);
+        const auto& context = map::filled(control.prepared);
+        const std::array invalid_demands{map::membership_cell_demand{0, -1}, map::membership_cell_demand{0, 4096},
+                                         map::membership_cell_demand{fixture.view.reads.size(), 0}};
+        for (const auto cell : invalid_demands) {
+            CAPTURE(cell.read);
+            CAPTURE(cell.slot);
+            const std::array extra{map::membership_bound_request{cell, {}}};
+            for (const auto* shared : {&context, static_cast<const map::membership_bound_context*>(nullptr)}) {
+                const auto result = map::query_cold_membership(cold, frame, world, extra, shared, false, true);
+                REQUIRE(result.observation.status == map::membership_status::invalid);
+            }
+            map::membership_face_tally tally;
+            const auto failure = map::count_membership_point_faces(context, extra, 4096, tally);
+            REQUIRE(failure);
+            CHECK(map::filled(failure).status == map::membership_status::invalid);
+        }
+    }
 
     TEST_CASE("prepared cell ranks bounds spans and portal joints match C#") {
         std::vector<std::string> rows{"case\tanswer"};

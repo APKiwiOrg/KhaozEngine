@@ -85,8 +85,8 @@ internal sealed class OceanRepeatCapture(bool hasOcean) : OceanSnapshotDiagnosti
                 size * size * cascades * 4 * sizeof(float));
             AddSpectrum(spectrum, size, cascades);
             var map = scene.ManagedOceanMap;
-            Assert.Equal((uint)(2 * cascades), map.ArrayLayers);
-            for (uint layer = 0; layer < map.ArrayLayers; layer++)
+            Assert.Equal(((uint)size, (uint)size, 1u), (map.Width, map.Height, map.MipLevels));
+            for (uint layer = 0; layer < 2 * cascades; layer++)
                 _images.Add(new($"ocean-map-{layer}", size, size, 4, OceanScalar.Half,
                     OceanReferenceMaps.ReadSubresource(device, map, 0, layer)));
         }

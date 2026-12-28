@@ -1624,6 +1624,9 @@ jobs:
             git fetch --no-tags --depth=1 origin "$base"
           fi
           python3 -B native/scripts/check-native-abi-bump.py --base "$base"
+      # Its other tests run after a change of the scripts, but this one reads the native build files.
+      - name: Check that the local gate knows every source for a Mac alone
+        run: python3 -B scripts/tests/native-gate.test.py MacSources
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: |

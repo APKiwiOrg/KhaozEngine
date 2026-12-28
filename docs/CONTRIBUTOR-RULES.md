@@ -394,9 +394,10 @@ new files included, with the commit the branch left `--base` at, `origin/main` u
 
 `--final` takes the native build, tests and checks, every Metal and Vulkan suite of the host, the guards over the whole
 tree, and lint of the sources the branch changed and of all that only a Mac compiles. Those are Objective-C sources, and
-sources with `metal` or `cocoa` in their path or `__APPLE__` in their text. It leaves out whole areas only. After a
-change of nothing but prose it runs the checks of the documents and the tree. Without a change under `native/`,
-`build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
+sources with `metal` or `cocoa` in their path or `__APPLE__` or `metal_stdlib` in their text. The native lint job of
+Product CI fails when a build file names a source for a Mac alone that this rule misses. The gate leaves out whole areas
+only. After a change of nothing but prose it runs the checks of the documents and the tree. Without a change under
+`native/`, `build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
 
 Nearly every native change reaches all managed test projects that load the library, over three hours of tests. A
 working run takes the tests of the projects that changed themselves and then the shortest ones, 15 minutes by their

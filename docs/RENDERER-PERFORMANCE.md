@@ -167,7 +167,7 @@ After admission, the free `renderer-tooling-validation` prerequisite validates b
 authorization SHA B and the trusted `github.workflow_sha` implementation, deduplicating identical refs.
 Its reusable `tooling-validation.yml` matrix runs the entire headless tooling suite on Ubuntu lavapipe,
 Windows and macOS Metal. The Ubuntu and macOS rows then run the single native FFT bound correctness fact with
-zero skips. The Windows row stays headless, since a hosted Windows runner has no software driver for it.
+zero skips. The Windows row stays headless, because it does not set up the software driver that the Windows Vulkan leg uses.
 Checkout credentials are read-only and measurement opt-in is removed. The paid `renderer-bench` matrix
 requires both admission and this validation to succeed. Failed, skipped or cancelled validation refuses
 allocation, including reruns. The reusable workflow also refuses completion if its required renderer matrix was skipped, failed or

@@ -44,7 +44,7 @@
     },
     {
       "test": "KhaozEngine.Tests.Gpu.FoliageNativeMutationGpuTests.ExactReadbackDetectsChangedFoliageVertexInputsOrShiver",
-      "reason": "Runs in the Vulkan and Metal full managed-renderer suites.",
+      "reason": "Runs in the full Vulkan and Metal suites, with the managed renderer that the test names itself.",
       "runs": "Weekly full suite, and Gate 3 with legs=all."
     },
     {

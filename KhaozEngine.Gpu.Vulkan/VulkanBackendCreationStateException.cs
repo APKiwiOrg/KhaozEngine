@@ -67,7 +67,8 @@ public sealed class VulkanBackendCreationStateException : InvalidOperationExcept
             or VulkanBackendCreationRefusal.WindowSwapchainExtensionMissing
             or VulkanBackendCreationRefusal.WindowPresentQueueMissing
             or VulkanBackendCreationRefusal.WindowSurfaceProfileUnsupported
-            or VulkanBackendCreationRefusal.WindowAdaptersRejected;
+            or VulkanBackendCreationRefusal.WindowAdaptersRejected
+            or VulkanBackendCreationRefusal.WindowAdapterSelectionDeclined;
 
     void IGpuDriverStartupRefusal.ReportRedirect(GpuBackendKind requestedBackend) => RequestedBackend = requestedBackend;
 }

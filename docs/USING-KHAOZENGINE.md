@@ -249,7 +249,7 @@ Its title is `GameAppOptions.Title`. Its text says what is wrong, what helps and
 | `startup.failure.driverTooOld` | The graphics driver offers only a Vulkan before 1.3. |
 | `startup.failure.driverLacksFeature` | A graphics driver is there and lacks something else the engine needs, or its Vulkan loader is broken. |
 | `startup.failure.driverMissingOnLinux`, `startup.failure.driverTooOldOnLinux`, `startup.failure.driverLacksFeatureOnLinux` | The same three on Linux, where the help comes from the packages of the distribution and not from the maker of the card. |
-| `startup.failure.direct3D11Retired` | A stored or environment Direct3D 11 choice redirected to Vulkan on Windows and the driver or adapter could not support it. |
+| `startup.failure.direct3D11Retired` | A stored or environment Direct3D 11 choice led to Vulkan on Windows, and Vulkan refused. This sentence stands before the text for the reason of that refusal. |
 | `startup.failure.graphicsCards` | Vulkan found adapters during that redirect. The label precedes their reported names. |
 | `startup.failure.gameFilesIncomplete` | `khaoz_native` is missing, doesn't load or belongs to another build. |
 | `startup.failure.general` | Anything else, a window that can't be created included. |

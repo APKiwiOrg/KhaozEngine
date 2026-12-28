@@ -38,7 +38,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - A Direct3D 11 kind named in code throws `GpuBackendRetiredException`. Its `RetirementVersion` is 25.0.0 for
     `Direct3D11Native` and stays 18.0.0 for `Direct3D11`.
   - A Windows PC without usable Vulkan gets the Vulkan refusal when a stored preference or environment
-    override asked for Direct3D 11. The error and log explain the retirement and the driver requirement.
+    override asked for Direct3D 11. The error, the log and the startup box say that Direct3D 11 is gone and then give
+    the reason of the refusal. `RequestedBackend` on `VulkanBackendCreationStateException` and
+    `VulkanBackendCreationUnsupportedException` holds the old choice, and `StartupFailureStrings.Direct3D11Retired`
+    and `GraphicsCards` are two new texts to translate.
   - Removed: the package `KhaozEngine.Gpu.D3D11`, which `KhaozEngine.Game2D` and `KhaozEngine.Gpu.TestKit` no longer
     bring, with `KhaozEngineD3D11`, `ID3D11InvocationDiagnostics`, `D3D11InvocationBlock`, `D3D11InvocationReport`,
     the `D3D11*` exception and reason types and the

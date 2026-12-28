@@ -58,7 +58,8 @@ public sealed class VulkanBackendCreationUnsupportedException : NotSupportedExce
 
     bool IGpuDriverStartupRefusal.CanReportRedirect => Reason is VulkanBackendCreationRefusal.DriverMissing or VulkanBackendCreationRefusal.DriverTooOld
             or VulkanBackendCreationRefusal.LoaderUnavailable or VulkanBackendCreationRefusal.MachineUnsupported
-            or VulkanBackendCreationRefusal.WindowInstanceExtensionMissing;
+            or VulkanBackendCreationRefusal.WindowInstanceExtensionMissing
+        || Reason is VulkanBackendCreationRefusal.WindowSurfaceUnavailable && MissingRequirement is not null;
 
     void IGpuDriverStartupRefusal.ReportRedirect(GpuBackendKind requestedBackend) => RequestedBackend = requestedBackend;
 }

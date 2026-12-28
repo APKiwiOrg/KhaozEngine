@@ -2181,6 +2181,9 @@ where the guard has those values. Mapping-state and staging-usage refusals stay 
 including when consumer code initializes them. Neither source mutation nor a cast of the exposed list can
 change the captured diagnostics.
 
+`RequestedBackend` on both creation exceptions names the Direct3D 11 kind that a stored setting or the environment
+asked for, when that choice led to Vulkan and the driver or adapter refused. Otherwise it is null.
+
 Both Vulkan providers tell a machine without a usable driver apart by the reason alone, on the
 headless and on the window path. A message on screen can pick its text from this table. The reason
 stands on `VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationStateException`.

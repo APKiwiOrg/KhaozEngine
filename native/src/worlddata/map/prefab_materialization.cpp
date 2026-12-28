@@ -149,6 +149,7 @@ struct materialization_structure {
             reject(context.fail(reason::prefab_materialized_frame_mismatch, path + ".placementFrame")
                        .actual_transform(diagnostic_pose(row.placement_frame))
                        .expected_transform(diagnostic_pose(frame->second)));
+        frame->second = row.placement_frame;
         std::set<std::string_view> surfaces;
         for (const auto& captured : row.children)
             if (captured.child.kind == "Surface")

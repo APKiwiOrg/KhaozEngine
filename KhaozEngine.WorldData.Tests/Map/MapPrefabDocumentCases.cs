@@ -178,6 +178,12 @@ internal sealed class MapPrefabDocumentCases(string fixture)
             record["worldId"] = (string?)prism["id"];
             Set(root)["transfers"] = Array(Transfer("standalone", record));
         });
+        yield return Edit("prism-transferred-twice", prismScene, root =>
+        {
+            var record = Parse("""{"child":{"kind":"Record","key":"prism"},"worldId":"p","numericId":null,"removed":false}""");
+            record["worldId"] = (string?)prism["id"];
+            Set(root)["transfers"] = Array(Transfer("standalone", record), Transfer("second", Copy(record)));
+        });
     }
 
     internal JsonObject CanonicalSize()

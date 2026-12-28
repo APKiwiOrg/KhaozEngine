@@ -178,6 +178,14 @@ void written_capacity(const fp::FpScope& scope, const root_block& block) {
     prefab_wire::require_payload_bytes(static_cast<std::int64_t>(bytes), prefab_wire::max_prefab_payload_bytes);
 }
 
+/// C# names the document when a state fails outside of its own refusals.
+refusal unreadable(const map_root& document) noexcept {
+    refusal error(reason::prefab_state_unreadable);
+    if (document.id())
+        error.document_id(std::string_view(*document.id()));
+    return error;
+}
+
 } // namespace
 
 std::optional<prefab_child_refusal> validate_prefab_document(const map_root& document,
@@ -210,7 +218,7 @@ std::optional<prefab_child_refusal> validate_prefab_document(const map_root& doc
     } catch (collected_refusal& error) {
         return std::move(error.detail);
     } catch (const refusal_error& error) {
-        return error.detail;
+        return error.detail.reason == reason::prefab_state_unreadable ? unreadable(document) : error.detail;
     } catch (const digest_refusal_error& error) {
         return error.detail;
     } catch (const std::bad_alloc&) {
@@ -218,9 +226,9 @@ std::optional<prefab_child_refusal> validate_prefab_document(const map_root& doc
     } catch (const std::length_error&) {
         return refusal(reason::out_of_memory);
     } catch (const std::out_of_range&) {
-        return refusal(reason::prefab_state_unreadable);
+        return unreadable(document);
     } catch (const std::bad_variant_access&) {
-        return refusal(reason::prefab_state_unreadable);
+        return unreadable(document);
     }
 }
 

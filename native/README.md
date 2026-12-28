@@ -3567,6 +3567,309 @@ KETT_ROWS=/tmp/rows dotnet test KhaozEngine.WorldData.Tests -c Release --no-buil
 python3 native/scripts/compare-tile-rows.py /tmp/rows
 ```
 
+**Map surface pages**
+
+The private world data reader opens directory, index and patch files by their lowercase SHA-256
+names. It checks the opened file's length, end of stream and raw byte digest before using the bytes.
+The folder source resolves its UTF-8 root at construction, using the current working directory and
+normalizing relative segments before it follows links. A folder, pipe or device at the payload path
+is a corrupt store. The reader refuses pipes without waiting for a writer. On Windows ordinary roots
+are normalized before joining the digest path, which is given the `\\?\`
+prefix for deep roots. An already extended root is kept verbatim. A file where an ancestor folder is
+expected reports a missing payload. An unresolvable root reports `Corrupt` on read. C# expands
+existing Windows 8.3 names when it opens the map, while the native source retains the alias.
+The memory source uses the same snapshot checks.
+
+The directory and index decoders use the shared JSON reader in strict mode with a depth limit of
+16. They check the closed tree before reading typed fields. Directory entries and patch metadata
+retain their stored order. Index entries must be in patch-key order. The sparse manifest index
+treats a covering unread page as unloaded. The lookup visits pages in managed traversal order
+and charges metadata checks before testing node bounds. For an input of N bytes, the supported 64-bit
+Release builds request at most `(45 + 24 + 16 + 3)N + 16 KiB` of live decoder heap. The terms cover
+JSON parsing, simultaneous child-vector blocks, duplicate names and path growth. The later typed
+rows and uniqueness checks fit within 40N plus the same fixed space. The root reserves its child
+slots once to avoid growing a large flat list.
+Manifest overlap detection uses a reverse sweep of compressed X intervals. It finds the earliest
+overlapping page in the managed manifest order, then scans its successors once for the second page.
+
+The Release `worlddata.MapPages` and managed `MapPageTests` suites compare grouped SHA-256
+traces over the same generated inputs. `pages-recipes.tsv` covers 117 directed recipes over 2,074
+inputs. Two seeded groups cover 10,000 valid directory pages and 10,000 valid index pages. Ten other
+groups cover 80,000 directory pages and 20,000 index pages, with one to three edits to each input. `pages.tsv` and `page-questions.tsv` include a sample
+answer per group. `page-killer.tsv` holds the two manifests that drive the managed sort into heap sort. With `KE_MAP_PAGES_ROWS` set to an existing directory both
+drivers write the rows of the seeded pages there.
+With `KE_MAP_PAGES_OUTPUT` set to an existing directory, the tests write the traces there for
+comparison or an intentional fixture refresh.
+
+**Map root**
+
+`read_map_root` in [map_root.hpp](src/worlddata/map/map_root.hpp) reads a `map.json`, a whole map or
+the manifest of a tiled one, into an unchangeable `map_root` or returns the first refusal. It builds
+no tree of the file, and no exception leaves it. A file above 256 MiB is refused by its size before it is
+read, which C# does not do. Then it refuses in C#'s order:
+
+1. Text that is no JSON, comments and trailing commas allowed, depth 64.
+2. A root that is no object.
+3. Two member names of one object that differ only in case, outer objects first. The ordinal
+   comparison folds names only up to the first differing scalar. An object with a name outside of ASCII
+   has each name folded once instead, before the names are sorted.
+4. The format version. An older map is refused as a missing migration, since the migrations are C#'s.
+5. The schema, for unknown, missing and null members.
+6. In a whole map the embedded patches, within 256 patches and 8,388,608 bytes.
+7. Text that no `string` can hold, anywhere in what is left to read, without a path. C#'s serializer writes the
+   rest of the root before its first converter runs. The members that a manifest keeps apart and the embedded
+   patches are no part of that rest. A manifest's foliage is written out and read on its own before it.
+8. Values of the wrong type or range, in the order of the file.
+
+It does not make C#'s check of the whole document. A root that only that check refuses is read.
+
+The result holds the id, version, bounds, tile size, sculpt cell size, surfaces and embedded patches.
+A manifest also holds directory pages ordered by ordinal surface ID, minimum Z and minimum X, and
+tiles ordered by (z, x). The refusal of a tile that a manifest lists twice names
+`root_options::source_directory`, which the caller passes normalized as C# does. `member` gives
+the place of any other root member.
+
+Two digests come with it, C#'s `OfManifest` and the native root digest `kemap/native-root/2`, both
+byte for byte. The one exception is a hand-written number that C# itself rounds wrongly
+([#2373](https://github.com/APKiwiOrg/KhaozEngine/issues/2373), described with the JSON reader below).
+A value C# cannot write leaves a reason in place of the digest. If preparing the
+canonical input refuses, the digest carries that typed refusal, as C# refuses a surface that it
+cannot hash, such as a paint priority on a support floor.
+
+`root_options::feature_types` names the terrain features the game registers, the engine's four when it
+is empty. A feature of the game's own is copied as the file has it and `unknown_feature` says so. Its
+digests equal C#'s for a file that C# saved, because the reader cannot know the members that the
+game's class would add or reorder.
+
+Refusals carry C#'s reason and identifiers. Text that is no JSON also has C#'s line and byte position.
+A wrong value has no position, since C# counts it in a copy of its own.
+
+The syntax pass keeps where each larger container ends in [json_spans](src/worlddata/map/json_spans.hpp), and
+later passes step over it. Without that every pass would read a value once for each container around it, so a
+small file with deep nesting would take minutes. The digest of an embedded patch is computed once for the root
+and its identity, however many surfaces have its id.
+
+The reader keeps a copy of the file and streams each root and surface digest in 64 KiB pieces.
+For a file of F bytes of valid UTF-8 the requested heap is bounded by
+
+    F + 1 + 65,536 + 6 (65,536 + 12 L + 72) + 12 L + 3 J
+      + N name + 3 E + T tile + H + S surface + U tag + A asset + 4 R
+      + P patch + B patch_byte + D page + M member + 3 K + 24 C + 5 Q
+
+L is the longest token and J the longest field path, both in bytes. N is the most members in one
+object and E the most bytes of escaped names in one object. T counts manifest tiles and H covers
+their heap-allocated hash strings. S, U, A and D count surfaces, domain tags, native assets and
+directory pages. R covers retained text such as surface identifiers, tags and asset identifiers.
+P and B count embedded patches and their payload bytes. M and K count the members and name bytes
+held along a path while writing open objects such as a game's terrain feature. C counts the containers whose
+end is kept, fewer than one for each 56 bytes of the file. Q is the most bytes of names in one object that has
+a name outside of ASCII.
+
+The per-item costs and peak allocation checks are in
+[`test_map_root_memory.cpp`](tests/test_map_root_memory.cpp). A file in another encoding or with
+ill-formed UTF-8 can take up to 6 F bytes to decode.
+
+`root-public.tsv` holds C#'s answer for both forms of each of the five
+[public maps](#public-map-oracles).
+
+The type table `root_types.inc` and the schema table `root_schema.inc` are generated from the C#
+serializer and schema. `MapTypeTableTests` fails when they differ, and writes them again with
+`KE_MAP_TYPES_UPDATE` set to `native/src/worlddata/map`. `MapRootTests` does the same for the
+answers in `tests/fixtures/map/root-*` with `KE_MAP_ROOT_OUTPUT`. Both sides generate the trace's
+documents from `root-grammar.txt`. The full trace has 22,900 roots generated as valid and 201,502
+with one to three of 13 damages. The default test reads the ones in `root-seeds.tsv`, a tenth of
+them: one for each pair of damage, reason and field path, an even spread, and the ones in
+`MapRootTests.Kept`, whose fault C#'s answer alone does not tell apart. `EveryGeneratedRootMatchesNativeFixtures`
+(category `Diagnostic`) reads all of them and writes the list again with `KE_MAP_ROOT_OUTPUT`. The
+native full run is `--test-suite=map_root_diagnostic --no-skip`.
+
+**Map root blocks**
+
+A block of `map.json` with a C# converter of its own is read through
+[root_block.hpp](src/worlddata/map/root_block.hpp). Its reader gets a
+[json_value](src/worlddata/map/json_value.hpp), which is the shared token reader just before the
+value, so no tree of the file is built. The text behind it is already checked for syntax, depth,
+UTF-8 and member names that differ only in case, and it outlives the block, so a block may keep
+views into it. The reader also gets the path of the value using the submitted member name.
+The root retains the decoded blocks after computing both digests.
+
+- A reader refuses through `reject` with C#'s reason and identifiers, including a field path
+  only where the C# document reader reports one.
+- C# converters compare member names exactly, after their escapes are read.
+- A JSON null reaches a reader only where the schema allows it, which is `foliage`.
+- `write` gives the members to [form_writer](src/worlddata/map/normal_form.hpp) in C#'s written
+  order. The writer sorts them for the native root digest, so a block has one writer for both.
+- C# measures a block's byte limit on its own compact copy of the value. `copy` in written order
+  into a string gives that length.
+
+`supportRecipe` is the smallest of the six readers and the example for another one.
+
+**Map tile files**
+
+The internal tile codec reads placements, NPC and player spawns, and sculpt tiles into typed
+lists in file order. Record strings occupy one UTF-8 buffer. The byte order mark selects the
+input encoding, and ill-formed byte sequences become U+FFFD, as with `File.ReadAllText`.
+The reader checks JSON syntax, duplicate members, the closed schema, DTO values, and sculpt
+delta counts in that order. It keeps binary32 values as read, including negative zero and
+subnormals. Invalid JSON has the authored line and byte position. A wrong value
+has no position because C# counts it in its normalized DTO copy. C# fails on `"sculpt": null` and
+`"sculpt": [null]` with a bare exception and no refusal
+([#2379](https://github.com/APKiwiOrg/KhaozEngine/issues/2379)), and the C++ reader refuses both.
+
+In a whole-map file the same record codec reads the members retained by `map_root`.
+The terrain override converter recognizes exact member names and keeps the last sculpt
+tile at a repeated coordinate. The list exposes those tiles in ascending (Z, X) order.
+
+The tile validator gives findings in managed order. It checks each row's IDs and values before
+ownership, then moves to the next row. Ownership uses binary32 division and floor, and the origin
+corner owns a sculpt tile even if its other cells cross the document tile edge.
+
+The tile hash streams the compact managed tile body into SHA-256. Entity rows sort by
+UTF-16 ordinal ID, sculpt rows sort by (Z, X), and tags retain their authored order.
+The hash omits the schema annotation and null optional record members.
+
+The tile loader accepts exactly 64 lowercase hex digits before constructing a path.
+Tiles use signed decimal coordinates under `tiles/s_<x >> 4>_<z >> 4>/`. The loader opens
+a file once and checks the size on that handle against the 64 MiB budget, which the parser has as well.
+C# has no such limit. Like .NET, it resolves
+the dot segments of the directory by text before it opens the file, and a refusal keeps the
+path as given.
+A checked read validates the tile and can opt into canonical digest verification.
+A pinned read always verifies the canonical digest before the identity checks.
+Pinned content and identity retain the ordered tile findings. Only the outer
+refusal adds the expected hash and corrupt status.
+
+The world hash composes the manifest digest and one coordinate-and-hash row per occupied
+tile, strictly ascending by (Z, X). A tiled world uses the pinned index without opening
+files. The whole-map path buckets authored records by tile and hashes the same tile bodies.
+
+The authored content digest keeps IDs and per-record digests while processing one pinned tile
+at a time. It covers the four content lists independently of the tile size, with placement
+display names omitted, and refuses the first duplicate within each record kind.
+
+The authored identity combines the native root digest, authored content digest, patch digests
+in key order, a caller-supplied asset closure hash, and resolver and builder options. Pinned
+reads take verified patch facts from their caller. Whole authored identity refuses an
+unloaded tile index before evaluating resolver or builder options. A manifest without
+tile entries is complete. The world hash uses the index when tiles are unloaded.
+
+For F encoded bytes, the tile parser's requested heap is bounded by 144 F + 128 KiB
+on the supported Release libraries. An empty row takes three bytes of the file and up to
+264 bytes of heap, so a list is counted first and allocated once. The decoder's temporary
+strings, the retained text and the names of one object take less. The row size limits used
+in this bound are checked in [the allocation suite](tests/test_map_tile_memory.cpp).
+Validation stores up to four findings in one byte per invalid row, with shared
+identifiers and a copy of the ID capped at 193 bytes. The first finding is the tile
+refusal, and the others materialize on request in managed order. The requested
+validation heap is bounded by a further 96 F + 4 KiB, including the duplicate sets,
+owned ID bytes and both buffers during growth. The allocation suite
+checks full invalid tiles and injects failure in tile parsing, validation and digesting, in the
+tile storage, the split of a world into tiles, the content digest and both identities.
+
+The seeded trace compares authored-order fields, tile and world hashes, the content
+digest and the authored identity projection. For each file form it covers 1,000 valid
+inputs, seven member-edit kinds over 2,000 inputs, and two byte-edit kinds over 1,000
+inputs, including 500 that decode with replacement. The wide trace compares 12 maps
+with one to 12 occupied tiles, a cross-tile duplicate, and 50 member-edit kinds across
+150 inputs. It compares every finding's authored identifiers and each accepted
+record snapshot, tile and world hash, content digest and identity. The 12-tile map
+runs through whole, fully loaded and pinned storage at the same grid size. The
+directed tests cover signed shard names, binary32 ownership and wrong hashes.
+
+**Water**
+
+The root retains the water media, bodies, domains and cover anchors in authored order.
+The root codec and patch prism codec share the domain reader and writer. The water writer sorts media
+by key and bodies by id in UTF-16 ordinal order, preserving the order of equal keys. Rectangles,
+rings, vertices and covers keep their authored order. Ring addresses reduce before the denominator
+limit is checked. Body levels and medium speed scales write either sign of zero as zero, and a
+missing display name stays absent.
+
+The water trace compares the compact block digest and both root digests against C#. For each root
+form it covers 1,000 valid roots, 2,000 roots with one to three member edits, and 1,000 roots with
+one to three byte edits. The directed fixture covers 50 kinds in each form. The allocation suite
+checks the retained block's live heap against a linear input bound and injects failure at every
+allocation of a whole-root read with water.
+
+**Standalone resource transforms**
+
+The root retains authored pose order and binary64 components, including signed zero. The codec
+writes poses by kind name and owner ID in UTF-16 ordinal order. Equal keys keep their authored
+order. The prefab capacity pass counts the compact submitted JSON and visits collections before
+the serializer checks values.
+
+**Building intent**
+
+The root retains roof links, groups, lights, markers, roofs and storeys in authored order. The writer
+sorts each collection by ID, except references, which sort by scope, kind and ID. Equal keys retain
+authored order. Tags retain authored order, empty optional roof and storey collections are omitted,
+and marker bindings write the members of their submitted kind.
+
+**Prefabs**
+
+The root retains authored instances, bindings, overrides and transfers. The writer orders instances
+by ID, bindings and overrides by child kind and key, binding transfers by instance and bound child,
+and attachments by placement, kind and resource ID. Attached children sort by local child key.
+Overrides retain their authored payloads. Children supply identity local transforms and empty
+reference lists when omitted. The shared patch codec reads and writes embedded patches and the
+one-cell envelope used for standalone topology records.
+
+The native digest checks the managed clone's written-byte ceiling. A canonical scalar uses at
+most 32 bytes in place of at least one submitted byte, or retains its compact escaped string.
+The writer adds at most 96 bytes of defaults per child, which has at least eight distinct submitted
+syntax bytes. A 64-fold bound therefore skips counting for small sets. Larger sets are counted as
+written, including embedded raw patches and escaped strings in bounded chunks. A clone refusal leaves the root and its
+blocks available with a typed refusal in place of the native digest. The manifest digest is written without a clone and
+keeps its value. Nested overrides are bounded by the JSON reader depth. A set
+can be read at that limit even when the serializer cannot write it inside the root digest.
+
+The prefab block trace compares all three compact block digests and both root digests with the
+managed document and manifest readers. Each form covers 1,000 valid inputs, 2,000 with one to three
+member edits, and 1,000 with one to three byte edits. The 81 directed kinds cover all three blocks, nine topology
+record types and both embedded patch codec routes. Seventeen paired capacity cases exercise admission
+at the limit and the first count over it. The allocation suite injects failure at each allocation
+of a root read and checks short invalid rows against the block heap bound.
+
+Prefab read storage grows with admitted rows. A valid vector row uses its own input token text:
+a 144-byte override has at least 24 bytes of wrapper, a 400-byte boxed child at least 36 bytes,
+an ordinary building, attachment or pose row at least 24 bytes for at most 224 bytes, and a
+16-byte string view at least two bytes. Even when a vector's old and doubled storage coexist,
+32 times the compact input covers these disjoint row costs. A child payload is boxed only for
+an Add or Replace, so a Remove or Transform does not carry its storage.
+
+For a block with compact input size `N`, the other local admission costs fit within
+`96N + 128 KiB`. Intern nodes and their text take at most 40 bytes per input byte.
+The depth-bounded walk uses one path, short frames and one escape buffer. Temporary normalized
+object members, sorted pointers and the writer buffer use the rest. A wrapped patch or topology
+record has an additional arena of at most `128P + 8704` bytes for `P` encoded bytes, plus scratch
+of at most `96Pmax` for the largest current decode, from the shared patch bound. Each standalone
+record adds at most 256 bytes to its written envelope. Water children use the separate water bound
+on their wrapped text. A set that takes the digest copy can also hold its written bytes and a
+second admitted set. The allocation tests exercise the early bad row, path growth and the full
+set with nested overrides, attachments, transfers and both patch routes.
+
+**Map foliage**
+
+The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk
+references and checks their counts, lengths, digests and offsets. Both root digests cover the same
+authored projection with the raw density digest for each chunk. The projection preserves authored layer
+and metadata order and writes chunks by Z then X. Stored packs sort by UTF-16 ordinal layer ID, Z and X.
+Stored references carry each pack's region, digest and byte length for the residency pass.
+Inline records with repeated chunk keys keep their authored order within the key. C#'s clone refuses them
+when computing the native root digest, so that digest carries the refusal.
+
+The foliage codec measures the compact section before it materializes records. It preflights list counts
+across the layers and checks the decoded density budget before reserving any layer data.
+The codec's heap bound is 216 times the input bytes plus 64 KiB of fixed scratch. The allocation suite
+checks both complete forms and worst-case reserves from tiny chunk, pack and metadata entries. Its fault
+injection checks that each failed allocation leaves the root unpublished.
+
+The Release fixtures compare the pre-validation document and manifest loaders on both sides.
+The direct codec rows separately exercise refusals that the root reader handles first. Each trace compares
+canonical storage and authored bytes, any root digests, and the refusal fields supplied by C#. The absence
+of a field remains part of the comparison. Each form has 1,000 valid roots, 4,000 roots with one to
+three member edits and 2,000 roots with one to three byte edits. The generated trace covers 14,000 inputs across 38 form and edit groups.
+
 **Map number traces**
 
 The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as the reference.
@@ -3574,6 +3877,13 @@ The [map number fixtures](tests/fixtures/map/) use the C# exact arithmetic as th
 each operation and operand class. Both drivers recreate the operands from the group seed and
 hash little-endian signed 64-bit result words. `numbers-edges.tsv` shows individual border cases
 with input parts, status, exact-path flag and result words. Floating-point results are stored as bits.
+
+`refusals.tsv` records the managed document refusal names and numeric values.
+The private native map readers use those values and allocate storage only for identifiers that are set.
+A failed allocation reports out of memory, and copying a refusal makes an independent record.
+Each diagnostic string retains up to 192 UTF-8 bytes on a code point boundary and marks truncation.
+Refresh the table with `KE_MAP_REFUSALS_UPDATE` set to the fixture directory when the managed enum changes,
+then run `worlddata.MapRefusals` and the managed `MapRefusalTests`.
 
 To refresh the fixtures after an intentional reference change, run the managed test in Release
 with `KE_MAP_NUMBERS_UPDATE` set to the absolute fixture directory. Rebuild the managed test to copy
@@ -3612,6 +3922,51 @@ the files, and use the same dump variables to diagnose a differing operation and
 KE_WIDE_RATIONALS_UPDATE="$PWD/native/tests/fixtures/map" dotnet test KhaozEngine.WorldData.Tests -c Release -p:KhaozNativeLibPath="$build" --filter 'FullyQualifiedName~WideRationalTests'
 ctest --test-dir "$build" -R '^worlddata\.MapWideNumbers$'
 ```
+
+**Surface patch payloads**
+
+The private map patch codec reads one bounded JSON payload against an expected patch key.
+It checks the 1 MiB input cap and the 16-container depth limit before building a JSON tree.
+The decoded patch owns packed heights, cells and presence words and shares one copy of each metadata string.
+The patch writer preserves the managed field order, stable UTF-16 ordinal record ordering and little-endian arrays.
+Both the patch digest and one-record envelope digest use the managed `kemap/surface-patch/1` domain.
+
+Decoder arena allocations have a limit of 128 times the input bytes plus 8 KiB. The JSON tree
+and Base64 scratch are temporary. Managed malformed-JSON coordinates are absent from native refusals
+because the shared JSON reader reports a parse result without coordinates.
+For an input of N bytes, the patch decoder requests at most `(45 + 128 + 3 + 32 + 3 + 5)N + 16 KiB`
+of live heap on supported 64-bit Release builds. The terms cover JSON parsing, arena blocks,
+record IDs, findings, Base64 scratch and diagnostics. Both decoder bounds exclude caller storage
+and allocator bookkeeping. The 45N JSON term covers up to 20N for simultaneous yyjson value
+buffers, 22N for saved text faults and 3N for the input copy. The tests hold the bounds against
+dense inputs and fail each allocation in turn on valid, damaged and folder-backed reads.
+The writer checks its size where the managed codec does: after each record, after every 64 entries of
+a record list and at the end of that list. Capacity also wins when the bytes already written exceed
+the limit as a writer refusal unwinds. Numeric properties are validated before their names are
+emitted. Allocation failure stays out-of-memory. The byte count depends on when the writer empties
+its buffer, so the traces compare the reason and omit that count.
+A prism outside the binary32 range fails during encoding. C++ reports `ValueNonfinite` and
+the managed writer throws an untyped `ArgumentException`.
+
+The patch traces compare encoded bytes, patch and record digests, refusal identifiers and finding order.
+`patch-inputs.tsv` contains directed input payloads. `patch-cases.tsv` contains their expected replies,
+including the count and size boundaries generated by the test drivers.
+`patch-groups.tsv` pins the seed, case count and digest for each group. Both sides make the seeded cases
+with the same integer generator. The valid corpus covers all nine record kinds, corner and edge
+entries, and small pools of shuffled IDs, surfaces, slots and addresses, so that each sort key of the
+encoder decides between entries. A damaged patch is such a patch with one to three damages, to its JSON
+members and elements or to its bytes.
+
+A case count says how many patches one seeded rule ran over, not how many checks differ. `dimensions`
+is one rule over 4,096 sizes, `rich` one generator over 12,000 patches, `members` ten kinds of member
+damage over 25,000 patches. Four byte-damage groups cover 10,000 patches each, and `bytes-cut`
+covers 200 seeded truncations.
+With `KE_MAP_PATCH_OUTPUT` set to an existing directory both drivers also write the rows of each group
+there, for a text diff.
+Set `KE_MAP_PATCH_UPDATE` to the fixture directory and run the managed `MapPatchTraceTests` to refresh.
+Then copy the refreshed fixtures with a managed build, reconfigure the CMake build and run
+`worlddata.MapPatch` and `MapPatchTraceTests` without the update setting.
+
 
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a publication of a live document against frozen control rows and a separately loaded
@@ -3695,13 +4050,26 @@ order, and removing the last stray can scan other loaded regions. Publication it
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
-commas allowed and a maximum depth of 64. Only whitespace can separate a property name from its
+commas allowed and a maximum depth of 64. A caller can change this with the options `strict`, which
+refuses comments and trailing commas and is off by default, and `max_depth`, which is 64 by default
+and cannot go higher. Only whitespace can separate a property name from its
 colon. A raw U+2028 or U+2029 in a single-line comment is invalid. Both are allowed in strings
-and block comments. Nodes and their text views borrow the document during the read callback.
+and block comments. The token reader also gives the text of `true`, `false` and `null`, and `position()`
+is the byte offset where it stands. After a refusal that is the offset at which System.Text.Json reports
+the fault. yyjson takes its memory from `operator new`, so a failed allocation throws `std::bad_alloc`
+and never looks like bad JSON. The writer counts its bytes in `bytes_written()` and has no limit
+of its own.
+Nodes and their text views borrow the document during the read callback.
 Number nodes preserve their original tokens. Within that callback, fast_float rounds complete
 JSON numbers directly to the requested IEEE width on every RID, including signed zero,
-subnormals and signed infinity. Malformed tokens and valid numeric prefixes followed by extra
-input have distinct statuses and leave the destination unchanged. Object and array traversal
+subnormals and signed infinity. `Utf8JsonReader` rounds some exact halves away from the even
+neighbour: a whole number written with 20 digits or more, trailing zeros included, such as
+`16777217.000000000000` for a single, and a number near zero written with at least 113 digits for a
+single or 768 for a double, where the zeros after the point count. The core keeps the correct
+rounding everywhere, so such a hand-written number can differ from C# in its last bit
+([#2373](https://github.com/APKiwiOrg/KhaozEngine/issues/2373)). No writer of the engine makes one.
+Malformed tokens and valid numeric
+prefixes followed by extra input have distinct statuses and leave the destination unchanged. Object and array traversal
 visit each member or element in source order.
 Use the array visitor for a full pass because indexed access can walk from the first element.
 Lookup chooses last-wins or duplicate refusal and uses either exact names or .NET ordinal
@@ -3723,6 +4091,8 @@ names. When a document has marks, the [JSON reader](src/worlddata/json/json_read
 yyjson a same-length copy with only the marked spans blanked. In-situ parsing preserves each
 string's byte position, so a checked read can identify a mark even when another string has the
 same spelling. This keeps syntax checks independent of when a managed loader decodes text.
+`faulty_raw_text` gives the bytes of a marked string as they stand in the input. Nothing has checked
+them, so they never go to `unescaped`.
 The token reader gives names and strings as their raw text, and `unescaped` in
 [js_escape.cpp](src/worlddata/json/js_escape.cpp) takes the escapes out for every caller that reads with it.
 
@@ -5925,7 +6295,9 @@ the standard setting too, so both settings act alike:
 - A second release stops with `0xc0000421` and stop code `7`.
 
 Its 294 tests take 11.5 seconds with page heap and 9.4 without
-([#2260](https://github.com/APKiwiOrg/KhaozEngine/issues/2260)).
+([#2260](https://github.com/APKiwiOrg/KhaozEngine/issues/2260)). A test with millions of small blocks takes 10 to 40
+times as long with it. So the comparisons over the generated map files run in `khaoz_native_map_seed_tests`, from the
+same objects. AddressSanitizer covers them on Linux.
 
 A crash of this program leaves a crash report in the job log and in the `native-crash-report-win-x64` artifact. The other
 native test programs leave none. They run without page heap, and a crash in one of them is red and prints the name of its

@@ -156,6 +156,132 @@ void check_lookup_rows(std::string_view group, duplicate_policy duplicates, name
     }));
 }
 
+void check_reader_modes() {
+    struct syntax_case {
+        std::string_view text;
+        bool jsonc;
+        bool strict;
+    };
+    constexpr syntax_case rows[] = {
+        {"/* lead */{}", true, false},
+        {"{}// tail\n", true, false},
+        {R"({/* before name */"x":0})", true, false},
+        {R"({"x"/* before colon */:0})", false, false},
+        {R"({"x":/* after colon */0})", true, false},
+        {R"({"x":0/* before comma */,"y":0})", true, false},
+        {R"({"x":0,/* after comma */"y":0})", true, false},
+        {R"({"x":0/* before close */})", true, false},
+        {"[/* before element */0]", true, false},
+        {"[0,/* between elements */1]", true, false},
+        {R"({"x":0,})", true, false},
+        {"[0,]", true, false},
+        {R"({"x":"a,]/*text*/"})", true, true},
+    };
+    const auto ignore = [](const khaoz::fp::FpScope&, node) {};
+    for (const auto& row : rows) {
+        CAPTURE(row.text);
+        CHECK(reader::read(row.text, ignore) == row.jsonc);
+        CHECK(reader::read(row.text, ignore, {.strict = true}) == row.strict);
+    }
+
+    constexpr std::size_t depth_rows[] = {16, 17, 64, 65};
+    for (const auto depth : depth_rows) {
+        const auto nested = std::string(depth, '[') + "0" + std::string(depth, ']');
+        CAPTURE(depth);
+        CHECK(reader::read(nested, ignore) == (depth <= 64));
+        CHECK(reader::read(nested, ignore, {.strict = true, .max_depth = 16}) == (depth <= 16));
+        CHECK(reader::read(nested, ignore, {.strict = true, .max_depth = 64}) == (depth <= 64));
+        CHECK(reader::read(nested, ignore, {.strict = true, .max_depth = 0}) == (depth <= 64));
+    }
+    CHECK_FALSE(reader::read("0", ignore, {.strict = true, .max_depth = 65}));
+}
+
+void check_faulty_raw_text() {
+    REQUIRE(
+        reader::read("[\"a\\ud800\",\"plain\",{\"b\xff\":\"c\\udc00d\"}]", [](const khaoz::fp::FpScope&, node root) {
+            // A caller checks the fault before it decodes: unescaped() takes no surrogate fault.
+            CHECK((root.at(0).fault() == text_fault::surrogate));
+            CHECK_THROWS_AS(static_cast<void>(root.at(0).string()), invalid_text);
+            CHECK(root.at(0).faulty_raw_text() == R"(a\ud800)");
+            CHECK(root.at(1).faulty_raw_text().empty());
+            root.at(2).for_each_member_node([](node name, node value) {
+                CHECK(name.faulty_raw_text() == "b\xff");
+                CHECK(value.faulty_raw_text() == R"(c\udc00d)");
+            });
+        }));
+}
+
+void check_literal_text() {
+    token_reader tokens("[1,true,false,null]");
+    std::vector<std::string_view> texts;
+    for (auto kind = tokens.read(); kind != token::end; kind = tokens.read()) {
+        if (kind == token::boolean || kind == token::null)
+            texts.push_back(tokens.text());
+    }
+    CHECK(texts == std::vector<std::string_view>{"true", "false", "null"});
+}
+
+void check_positions() {
+    struct position_case {
+        std::string_view text;
+        std::size_t offset;
+        bool strict = true;
+    };
+    // Each offset is where Utf8JsonReader reports the same fault.
+    constexpr position_case rows[] = {
+        {R"({"a":tru})", 8},
+        {R"({"a":"\q"})", 7},
+        {R"({"a":"\u12G4"})", 10},
+        {R"(["\u12)", 6},
+        {R"({"a":"abc)", 9},
+        {R"({"a":1,})", 7},
+        {R"({"a" 1})", 5},
+        {R"({"a":01})", 6},
+        {"{} {}", 3},
+        {"{\n \"a\": x}", 8},
+        {"[tr", 3},
+        {"[[[[[[[[[[[[[[[[[1", 16},
+        {"", 0},
+        {"[1", 2},
+        {"[1,", 2},
+        {R"({"a":1,)", 6},
+        {"[[1,", 3},
+        {"[1, ", 4},
+        {"[1,\n", 4},
+        {R"({"a":)", 5},
+        {R"({"a": )", 6},
+        {"[", 1},
+        {"{", 1},
+        {"[1,", 2, false},
+        {R"({"a":1,)", 6, false},
+        {"[1,/*x*/", 8, false},
+        {"[1/*x*/,", 7, false},
+    };
+    for (const auto& row : rows) {
+        CAPTURE(row.text);
+        token_reader tokens(row.text, {.strict = row.strict, .max_depth = 16});
+        CHECK_THROWS_AS(while (tokens.read() != token::end){}, read_error);
+        CHECK(tokens.position() == row.offset);
+    }
+}
+
+void check_wide_object() {
+    constexpr std::size_t members = 1'000'000;
+    std::string object = "{";
+    object.reserve(members * 6 + 1);
+    for (std::size_t index = 0; index < members; ++index)
+        object += "\"a\":0,";
+    object.back() = '}';
+    std::size_t visited = 0;
+    REQUIRE(reader::read(object,
+                         [&](const khaoz::fp::FpScope&, node root) {
+                             CHECK(root.size() == members);
+                             root.for_each_member([&](std::string_view, node) { ++visited; });
+                         },
+                         {.strict = true, .max_depth = 16}));
+    CHECK(visited == members);
+}
+
 void write_sample(writer& json) {
     json.begin_object();
     json.name("label<");
@@ -275,6 +401,14 @@ TEST_SUITE("worlddata_json") {
             CAPTURE(indented);
             REQUIRE(actual == expected);
         }
+        const auto counted = writer::write({}, [](writer& output) {
+            output.begin_array();
+            CHECK(output.bytes_written() == 1);
+            output.value("ab");
+            CHECK(output.bytes_written() == 5);
+            output.end_array();
+        });
+        CHECK(counted.size() == 6);
     }
 
     TEST_CASE("FloatParseNeverDoubleRounds") {
@@ -334,6 +468,11 @@ TEST_SUITE("worlddata_json") {
             CHECK_THROWS_AS(static_cast<void>(item.value.string()), invalid_text);
             CHECK(root.at(5).number_text() == "-0.25");
         }));
+        check_faulty_raw_text();
+        check_literal_text();
+        check_positions();
+        check_reader_modes();
+        check_wide_object();
     }
 
     TEST_CASE("JsonDocumentsRestoreTheCallerFloatingPointEnvironment") {

@@ -24,11 +24,12 @@ public sealed class MapFoliageInstanceBatchTestsLayout
         ];
         foreach (var layout in layouts)
         {
-            object held = RuntimeHelpers.GetUninitializedObject(layout.Type);
-            long actual = AllocationMeasurement.Measure("native foliage control " + layout.Type.Name,
-                () => held = RuntimeHelpers.GetUninitializedObject(layout.Type));
+            object? held = null;
+            void Create() => held = RuntimeHelpers.GetUninitializedObject(layout.Type);
+            // The region starts with a collection, which can take the type's creation cache from an earlier warm call.
+            long[] actual = AllocationMeasurement.Measure("native foliage control " + layout.Type.Name, Create, [Create]);
             GC.KeepAlive(held);
-            Assert.Equal(layout.Bytes, actual);
+            Assert.Equal([layout.Bytes], actual);
         }
     }
 }

@@ -1,0 +1,56 @@
+name: glTF loader branch check
+
+# Temporary, for one work branch. It never reaches main.
+on:
+  push:
+    branches: [feature/native-core-m2-hosted-loader]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: gltf-loader-branch-check
+  cancel-in-progress: false
+
+jobs:
+  loader:
+    name: Loader refusals on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        runner: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install spirv-val
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq spirv-tools
+      - uses: ./.github/actions/slangc-cache
+        with:
+          save: 'false'
+      - name: Build and test the loader refusals
+        shell: bash
+        run: |
+          mkdir -p local-feed
+          project=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+          sh scripts/build-release-tests.sh "$project"
+          dotnet test "$project" -c Release --no-build \
+            --logger "console;verbosity=normal" \
+            --filter "FullyQualifiedName~GltfLoaderRefusalTests|FullyQualifiedName~GltfIndexValidationTests"

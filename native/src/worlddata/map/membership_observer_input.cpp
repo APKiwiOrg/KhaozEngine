@@ -38,7 +38,7 @@ bool membership_observer_input::ancestor(std::size_t ancestor, std::size_t child
 }
 
 exact_status membership_observer_input::height(const membership_bound_plan& bound,
-                                               std::optional<exact_value>& result) const noexcept {
+                                               std::optional<exact_value>& result) const {
     result.reset();
     if (bound.cell == no_membership_cell)
         return exact_status::ok;
@@ -63,7 +63,7 @@ exact_status membership_observer_input::height(const membership_bound_plan& boun
                     return exact_status::overflow;
                 return pose->height(fp_, local);
             }();
-            const auto* placed = std::get_if<exact_value>(&sampled);
+            const auto* placed = prepared_geometry_value(sampled);
             if (placed == nullptr)
                 return exact_status::overflow;
             result = *placed;

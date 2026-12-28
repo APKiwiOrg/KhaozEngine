@@ -1,5 +1,7 @@
 #include "membership_cell_index.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include "membership_cells.hpp"
 #include "space_geometry.hpp"
 
@@ -9,12 +11,17 @@ namespace khaoz::worlddata::map {
 
 bool membership_cell_index::build(std::span<const membership_cell_product> cells, std::size_t& bytes,
                                   membership_byte_refusal* refusal) {
+    static_assert(sizeof(root) <= membership_byte_sizes::cell_index_root);
+    static_assert(sizeof(node) <= membership_byte_sizes::cell_index_node);
     const auto count = static_cast<std::size_t>(
         std::ranges::count_if(cells, [](const auto& cell) { return cell.surface->pose.has_value(); }));
     if (count == 0)
         return true;
     auto transient = bytes;
-    if (!reserve_membership_bytes(count, sizeof(std::size_t) + sizeof(root) + 2 * sizeof(node), transient, refusal))
+    if (!reserve_membership_bytes(count,
+                                  membership_byte_sizes::rank + membership_byte_sizes::cell_index_root +
+                                      2 * membership_byte_sizes::cell_index_node,
+                                  transient, refusal))
         return false;
     std::vector<std::size_t> ranks;
     ranks.reserve(count);
@@ -38,7 +45,8 @@ bool membership_cell_index::build(std::span<const membership_cell_product> cells
         roots_.push_back({id, add(cells, {start, end})});
         start = end;
     }
-    bytes -= nodes_.size() * sizeof(node) + roots_.size() * sizeof(root);
+    bytes -=
+        nodes_.size() * membership_byte_sizes::cell_index_node + roots_.size() * membership_byte_sizes::cell_index_root;
     return true;
 }
 

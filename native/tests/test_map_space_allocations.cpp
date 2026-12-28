@@ -223,11 +223,11 @@ TEST_SUITE("map_space_allocations") {
             for (bool same_size : {false, true}) {
                 CAPTURE(same_size);
                 map::membership_cold_scratch scratch;
-                scratch.work.reserve(small_parts, large_view.prisms().size());
+                scratch.work.reserve(small_parts, large_view.prisms().size(), large_view.spaces().spaces().size());
                 counted::fail_allocation_after(allowed);
                 bool failed = false;
                 try {
-                    scratch.work.reserve(large_parts, large_view.prisms().size());
+                    scratch.work.reserve(large_parts, large_view.prisms().size(), large_view.spaces().spaces().size());
                 } catch (const std::bad_alloc&) {
                     failed = true;
                 }

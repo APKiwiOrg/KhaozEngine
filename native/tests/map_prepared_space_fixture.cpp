@@ -121,6 +121,13 @@ std::string refusal_row(const map::space_refusal& error) {
     return row;
 }
 
+std::vector<map::effective_surface> with_datum(const map::map_effective_view& view, std::string_view surface) {
+    std::vector<map::effective_surface> surfaces(view.surfaces.begin(), view.surfaces.end());
+    for (auto& row : surfaces)
+        row.ground.frame.datum = row.ground.id == surface ? 1 : 0;
+    return surfaces;
+}
+
 prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optional<map::space_query_limits> limits,
                                    bool posed) {
     map_ground_tests::random_source dice(0x6d656d626572ULL, index);

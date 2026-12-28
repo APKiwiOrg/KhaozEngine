@@ -1,5 +1,7 @@
 #include "membership_cells.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include "membership_patch_geometry.hpp"
 #include "space_geometry.hpp"
 
@@ -8,6 +10,17 @@
 #include <limits>
 
 namespace khaoz::worlddata::map {
+
+static_assert(sizeof(membership_triangle) <= membership_byte_sizes::triangle);
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_cell_product) <= membership_byte_sizes::cell_product);
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_patch_product) <= membership_byte_sizes::patch_product);
+static_assert(sizeof(exact_point) <= membership_byte_sizes::exact_point);
+static_assert(sizeof(ground_face) <= membership_byte_sizes::ground_face);
+static_assert(sizeof(float3) <= membership_byte_sizes::float3);
+static_assert(sizeof(lattice_address) <= membership_byte_sizes::lattice_address);
+static_assert(sizeof(paint_coverage) <= membership_byte_sizes::paint_coverage);
 namespace {
 
 using enum membership_prepare_status;
@@ -94,7 +107,7 @@ membership_prepare_status prepare_triangles(const fp::FpScope& scope,
                                             std::span<const std::array<exact_point, 3>> triangles, std::size_t& bytes,
                                             membership_prepared_triangles& result,
                                             membership_byte_refusal* byte_refusal) {
-    if (!reserve_membership_bytes(triangles.size(), sizeof(membership_triangle), bytes, byte_refusal))
+    if (!reserve_membership_bytes(triangles.size(), membership_byte_sizes::triangle, bytes, byte_refusal))
         return capacity_exceeded;
     result.faces.resize(triangles.size());
     std::size_t overflow = 0;
@@ -133,13 +146,17 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
                         const membership_demands& demands, membership_prepare_limits limits,
                         membership_face_allowance* face_allowance, membership_geometry_counts* counts) {
     membership_cells result;
-    if (!reserve_membership_bytes(demands.cells, sizeof(membership_cell_product), limits.bytes, limits.byte_refusal) ||
-        !reserve_membership_bytes(demands.patches.size(), sizeof(membership_patch_product), limits.bytes,
+    if (!reserve_membership_bytes(demands.cells, membership_byte_sizes::cell_product, limits.bytes,
+                                  limits.byte_refusal) ||
+        !reserve_membership_bytes(demands.patches.size(), membership_byte_sizes::patch_product, limits.bytes,
                                   limits.byte_refusal))
         return capacity;
     if (limits.byte_refusal != nullptr) {
         const auto chart_count = demands.chart_faces / 4;
-        if (!reserve_membership_bytes(chart_count, sizeof(legacy_chart), limits.bytes, limits.byte_refusal))
+        static_assert(!membership_byte_sizes::release_container_layout ||
+                      sizeof(legacy_chart) <= membership_byte_sizes::legacy_chart);
+        if (!reserve_membership_bytes(chart_count, membership_byte_sizes::legacy_chart, limits.bytes,
+                                      limits.byte_refusal))
             return capacity;
         result.legacy_charts_.reserve(chart_count);
     }
@@ -163,12 +180,14 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
                 return capacity;
             remaining_faces -= charges;
         }
-        constexpr auto face_bytes = sizeof(ground_face) + sizeof(paint_coverage) +
-                                    3 * (sizeof(exact_point) + sizeof(lattice_address) + sizeof(float3));
+        constexpr auto face_bytes = membership_byte_sizes::ground_face + membership_byte_sizes::paint_coverage +
+                                    3 * (membership_byte_sizes::exact_point + membership_byte_sizes::lattice_address +
+                                         membership_byte_sizes::float3);
         if (limits.byte_refusal == nullptr) {
             if (!reserve_membership_bytes(count, face_bytes, limits.bytes))
                 return capacity;
-            constexpr auto placed_face_bytes = sizeof(ground_face) + 3 * (sizeof(exact_point) + sizeof(float3));
+            constexpr auto placed_face_bytes = membership_byte_sizes::ground_face +
+                                               3 * (membership_byte_sizes::exact_point + membership_byte_sizes::float3);
             if (pose && !reserve_membership_bytes(count, placed_face_bytes, limits.bytes))
                 return capacity;
         }
@@ -178,7 +197,8 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
             request.storage = &storage;
         auto shape = compile_ground(*validated, request);
         if (const auto* error = std::get_if<refusal>(&shape)) {
-            if (limits.byte_refusal != nullptr && storage.requested > storage.limit) {
+            if (limits.byte_refusal != nullptr && storage.requested > storage.limit &&
+                error->reason != refusal_reason::out_of_memory) {
                 *limits.byte_refusal = membership_byte_request{storage.requested, limits.bytes};
                 return capacity;
             }
@@ -189,16 +209,17 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
         auto& patch = result.patches_[read];
         auto& compiled = std::get<ground_shape>(shape);
         if (limits.byte_refusal != nullptr)
-            limits.bytes -= compiled.storage_bytes();
+            limits.bytes -= storage.retained;
         patch.validated = validated;
         patch.physical.emplace(std::move(compiled));
         const auto& local_shape = patch.physical->data();
         if (pose && limits.byte_refusal != nullptr &&
-            (!reserve_membership_bytes(local_shape.exact.size(), sizeof(exact_point), limits.bytes,
+            (!reserve_membership_bytes(local_shape.exact.size(), membership_byte_sizes::exact_point, limits.bytes,
                                        limits.byte_refusal) ||
-             !reserve_membership_bytes(local_shape.faces.size(), sizeof(ground_face), limits.bytes,
+             !reserve_membership_bytes(local_shape.faces.size(), membership_byte_sizes::ground_face, limits.bytes,
                                        limits.byte_refusal) ||
-             !reserve_membership_bytes(local_shape.exact.size(), sizeof(float3), limits.bytes, limits.byte_refusal)))
+             !reserve_membership_bytes(local_shape.exact.size(), membership_byte_sizes::float3, limits.bytes,
+                                       limits.byte_refusal)))
             return capacity;
         auto world = transform_patch(scope, local_shape, pose_ptr(pose));
         if (const auto* error = std::get_if<refusal>(&world)) {

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
 using KhaozEngine.Imaging;
 using KhaozEngine.Render3D;
 
@@ -29,6 +30,19 @@ public sealed partial class WaterOpticsTriangleFullRenderScene
 {
     WaterOpticsDiagnosticState _diagnosticState;
     internal string? DiagnosticRenderer => _scene?.LastFrameRenderer?.ToString();
+
+    internal void WriteFailureAtlas(string label, WaterOpticsFullRenderMode mode)
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KE_WATER_OPTICS_OUTPUT"))) return;
+        bool thirtyTwo = mode == WaterOpticsFullRenderMode.Triangles32;
+        byte[] expected = MemoryMarshal.AsBytes(TriangleField(thirtyTwo ? 16 : 1).AtlasScalars).ToArray();
+        File.WriteAllBytes(Path.Combine(DirectoryPath, $"{label}-{mode}-expected.r32"), expected);
+        if (_scene is not { LastFrameRenderer: RendererKind.Native } scene) return;
+
+        var actual = new byte[expected.Length];
+        scene.ReadNativeWaterOptics(thirtyTwo ? _thirtyTwo : _two, actual);
+        File.WriteAllBytes(Path.Combine(DirectoryPath, $"{label}-{mode}-retained.r32"), actual);
+    }
 
     internal WaterOpticsImage CaptureDiagnostic(WaterOpticsFullRenderMode mode, string label,
         WaterOpticsDiagnosticState state = WaterOpticsDiagnosticState.Nominal,

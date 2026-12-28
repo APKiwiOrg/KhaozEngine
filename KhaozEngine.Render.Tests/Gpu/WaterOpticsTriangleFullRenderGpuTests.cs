@@ -57,7 +57,14 @@ public sealed class WaterOpticsTriangleFullRenderGpuTests(WaterOpticsTriangleFul
             foreach ((string name, float coverage) in coverages)
             {
                 if (name is "wet" or "object" or "coverage")
-                    Assert.InRange(coverage, .96f, 1.04f);
+                {
+                    try { Assert.InRange(coverage, .96f, 1.04f); }
+                    catch (Xunit.Sdk.InRangeException)
+                    {
+                        CaptureFailureAtlas($"Coverage-{name}", mode);
+                        throw;
+                    }
+                }
                 if (name == "feather")
                     Assert.InRange(coverage, ExpectedFeatherCoverage - FeatherCoverageTolerance,
                         ExpectedFeatherCoverage + FeatherCoverageTolerance);
@@ -113,11 +120,22 @@ public sealed class WaterOpticsTriangleFullRenderGpuTests(WaterOpticsTriangleFul
             float reversal = MaximumRgbDifference(mixed, reversed);
             comparisons.Add(new { Grid = grid.ToString(), MaximumRgbDistance = delta, ReversalDistance = reversal });
             Write("mixed-capabilities", comparisons);
-            Assert.True(delta <= EquivalentRgbTolerance, $"{grid} mixed capability RGB distance {delta:R}.");
+            try { Assert.True(delta <= EquivalentRgbTolerance, $"{grid} mixed capability RGB distance {delta:R}."); }
+            catch (Xunit.Sdk.TrueException)
+            {
+                CaptureFailureAtlas($"Mixed-{grid}", WaterOpticsFullRenderMode.Triangles2);
+                throw;
+            }
             Assert.Equal(mixed.Rgba, reversed.Rgba);
             // Nonvacuity. The triangle strip crosses genuinely wet bed, beside the submerged object.
             Assert.True(Vector3.Distance(mixed.Sample("object"), fixture.Captures[WaterOpticsFullRenderMode.Opaque].Image.Sample("object")) > .12f);
         }
+    }
+
+    void CaptureFailureAtlas(string label, WaterOpticsFullRenderMode mode)
+    {
+        try { fixture.WriteFailureAtlas(label, mode); }
+        catch (Exception error) { output.WriteLine($"Water atlas diagnostic failed: {error}"); }
     }
 
     internal static float MaximumRgbDifference(WaterOpticsImage a, WaterOpticsImage b)

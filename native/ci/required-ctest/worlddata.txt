@@ -181,3 +181,4 @@ worlddata.MapSceneFoliageWindowSeeds
 worlddata.MapFoliagePack
 worlddata.MapFoliagePackSeeds
 worlddata.MapSceneFoliage
+worlddata.MapSceneFoliageKernelSeeds

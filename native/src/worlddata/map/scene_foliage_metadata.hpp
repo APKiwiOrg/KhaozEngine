@@ -47,6 +47,7 @@ class scene_foliage_metadata {
 
   private:
     friend class scene_foliage_capture;
+    friend class scene_foliage_kernel;
 
     struct layer_index {
         std::vector<scene_dependency_key> owners;

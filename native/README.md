@@ -4289,6 +4289,10 @@ outside the raster count without opening a support scope. The selected read rect
 scopes and named bindings feed scene discovery under the same prepared-byte allowance. The
 window trace compares 90 scopes and six capacity refusals.
 
+The retained foliage kernel accepts the acquired product, density packs and witness counts.
+It serves floor, paint and clearance lookups through spatial indexes, narrows future surface
+requests to the retained query allowances, and hashes the input and window identities separately.
+
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk
 references and checks their counts, lengths, digests and offsets. Both root digests cover the same
 authored projection with the raw density digest for each chunk. The projection preserves authored layer

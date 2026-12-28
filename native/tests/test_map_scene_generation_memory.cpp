@@ -2,6 +2,7 @@
 #include "failing_allocations.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "worlddata/map/scene_demand.hpp"
+#include "worlddata/map/scene_foliage_kernel.hpp"
 
 #include <doctest/doctest.h>
 
@@ -91,4 +92,70 @@ TEST_CASE("an interrupted foliage index can be captured again from the same gene
     REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(retried));
     const auto& after = std::get<std::shared_ptr<const scene_generation>>(retried)->foliage_metadata();
     CHECK(after.placement_candidates(bounds) == candidates);
+}
+
+TEST_CASE("an interrupted foliage kernel releases its draft and retries with the same pinned inputs" *
+          doctest::test_suite("map_scene_generation_allocations")) {
+    const auto opened = open_map::from_file("fixtures/map/maps/shore/whole.json");
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+    const auto root = map.lease().picture().root;
+    const auto assets = verify_assets(source(*root, "shore"));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(assets));
+    const auto verified = std::get<std::shared_ptr<const verified_assets>>(assets);
+    const auto scene = scene_generation::capture(map, verified);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(scene));
+    const auto generation = std::get<std::shared_ptr<const scene_generation>>(scene);
+    constexpr static std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
+    const scene_scope scope{{{}, {-2, -2}, {4, 4}, {}, {}, roles, {}, {}}, {-2, -4, -2, 4, 4, 4}, scene_channels::all};
+    const auto planned = plan_scene_foliage(map, generation, scope);
+    REQUIRE(std::holds_alternative<scene_foliage_window>(planned));
+    const auto& window = std::get<scene_foliage_window>(planned);
+    bool planning_clean = true;
+    counted::fail_each_allocation([] {},
+                                  [&] {
+                                      const auto before = counted::live_bytes();
+                                      const auto failed = [&] {
+                                          const auto draft = plan_scene_foliage(map, generation, scope);
+                                          const auto* failure = std::get_if<scene_foliage_window_failure>(&draft);
+                                          return failure && failure->status == scene_status::out_of_memory;
+                                      }();
+                                      planning_clean &= counted::live_bytes() == before;
+                                      return failed;
+                                  });
+    CHECK(planning_clean);
+    const auto discovery = discover_scene(map, generation, window.dependency_scope, window.limits, window.demand(),
+                                          scene_merge_mode::defer);
+    REQUIRE(discovery.status == scene_status::ready);
+    const auto foliage = std::make_shared<const scene_foliage_result>(
+        acquire_scene_foliage(discovery, window.limits, std::span(window.chunks)));
+    REQUIRE(foliage->status == scene_status::ready);
+    const auto expanded = enumerate_effective_children(root, verified);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const effective_enumeration>>(expanded));
+    const auto context = build_effective_context(std::get<std::shared_ptr<const effective_enumeration>>(expanded));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const effective_context>>(context));
+    const auto baked = build_effective_product(std::get<std::shared_ptr<const effective_context>>(context));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const effective_product>>(baked));
+    const auto product = std::get<std::shared_ptr<const effective_product>>(baked);
+    const auto install = [&] { return build_scene_foliage_kernel(window, product, foliage, {}); };
+    const auto initial = install();
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_foliage_kernel>>(initial));
+    const auto snapshot = std::get<std::shared_ptr<const scene_foliage_kernel>>(initial)->snapshot_id();
+
+    bool clean = true;
+    counted::fail_each_allocation([] {},
+                                  [&] {
+                                      const auto before = counted::live_bytes();
+                                      const auto failed = [&] {
+                                          const auto draft = install();
+                                          const auto* failure = std::get_if<scene_foliage_window_failure>(&draft);
+                                          return failure && failure->status == scene_status::out_of_memory;
+                                      }();
+                                      clean &= counted::live_bytes() == before;
+                                      return failed;
+                                  });
+    CHECK(clean);
+    const auto repeated = install();
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_foliage_kernel>>(repeated));
+    CHECK(std::get<std::shared_ptr<const scene_foliage_kernel>>(repeated)->snapshot_id() == snapshot);
 }

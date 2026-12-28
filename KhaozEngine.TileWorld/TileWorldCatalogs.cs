@@ -260,7 +260,7 @@ public sealed class TileWorldCatalogs
             throw MalformedCatalog(sourceName, ex);
         }
         if (!report.IsValid)
-            throw new TileWorldException(TileWorldRefusal.CatalogSchemaMismatch, $"{sourceName}: catalog has {report.Errors.Count} schema errors: {string.Join("; ", report.Errors.Take(5).Select(TileRefusalDetails.Preview))}")
+            throw new TileWorldException(TileWorldRefusal.CatalogSchemaMismatch, $"{TileRefusalDetails.Location(sourceName)}: catalog has {report.Errors.Count} schema errors: {string.Join("; ", report.Errors.Take(5).Select(TileRefusalDetails.Preview))}")
             {
                 SourceName = sourceName,
                 SchemaFields = report.Findings.Select(finding => finding.InstanceLocation).Distinct().ToArray(),
@@ -335,10 +335,10 @@ public sealed class TileWorldCatalogs
     void AddMaterial(GroundMaterial m, string source, bool sourceIsFile = false, bool admitted = false)
     {
         if (!admitted && m.Id == 0)
-            throw new TileWorldException(TileWorldRefusal.CatalogMaterialIdReserved, $"{source}: material id 0 is reserved for void")
+            throw new TileWorldException(TileWorldRefusal.CatalogMaterialIdReserved, $"{TileRefusalDetails.Location(source)}: material id 0 is reserved for void")
             { SourceName = source, MaterialId = m.Id };
         if (_materials.ContainsKey(m.Id))
-            throw new TileWorldException(TileWorldRefusal.CatalogMaterialDuplicate, $"{source}: material {m.Id} ('{TileRefusalDetails.Preview(m.Name)}') is already defined in {_materialSources[m.Id].Name}")
+            throw new TileWorldException(TileWorldRefusal.CatalogMaterialDuplicate, $"{TileRefusalDetails.Location(source)}: material {m.Id} ('{TileRefusalDetails.Preview(m.Name)}') is already defined in {TileRefusalDetails.Location(_materialSources[m.Id].Name)}")
             { SourceName = source, FirstSourceName = _materialSources[m.Id].Name, MaterialId = m.Id, MaterialName = m.Name };
         _materials.Add(m.Id, m);
         _materialSources[m.Id] = (source, sourceIsFile);
@@ -347,10 +347,10 @@ public sealed class TileWorldCatalogs
     void AddArchetype(TileObjectArchetype a, string source, bool sourceIsFile = false, bool admitted = false)
     {
         if (!admitted && string.IsNullOrWhiteSpace(a.Id))
-            throw new TileWorldException(TileWorldRefusal.CatalogArchetypeIdMissing, $"{source}: an archetype has no id")
+            throw new TileWorldException(TileWorldRefusal.CatalogArchetypeIdMissing, $"{TileRefusalDetails.Location(source)}: an archetype has no id")
             { SourceName = source, ArchetypeId = a.Id };
         if (_archetypes.ContainsKey(a.Id))
-            throw new TileWorldException(TileWorldRefusal.CatalogArchetypeDuplicate, $"{source}: archetype '{TileRefusalDetails.Preview(a.Id)}' is already defined in {_archetypeSources[a.Id].Name}")
+            throw new TileWorldException(TileWorldRefusal.CatalogArchetypeDuplicate, $"{TileRefusalDetails.Location(source)}: archetype '{TileRefusalDetails.Preview(a.Id)}' is already defined in {TileRefusalDetails.Location(_archetypeSources[a.Id].Name)}")
             { SourceName = source, FirstSourceName = _archetypeSources[a.Id].Name, ArchetypeId = a.Id };
         if (!admitted)
         {
@@ -375,7 +375,7 @@ public sealed class TileWorldCatalogs
         if (a.WalkSurfaces is not { } surfaces) return;
         for (int i = 0; i < surfaces.Count; i++)
         {
-            string at = $"{source}: archetype '{TileRefusalDetails.Preview(a.Id)}' walk surface {i}";
+            string at = $"{TileRefusalDetails.Location(source)}: archetype '{TileRefusalDetails.Preview(a.Id)}' walk surface {i}";
             if (surfaces[i] is not { } s)
                 throw new TileWorldException(TileWorldRefusal.CatalogWalkSurfaceNull, $"{at} is null")
                 { SourceName = source, ArchetypeId = a.Id, SurfaceIndex = i };
@@ -395,7 +395,7 @@ public sealed class TileWorldCatalogs
     {
         if (a.CollisionHeight is { } h && !(float.IsFinite(h) && h > 0f))
             throw new TileWorldException(TileWorldRefusal.CatalogCollisionHeightInvalid,
-                $"{source}: archetype '{TileRefusalDetails.Preview(a.Id)}': collisionHeight {h.ToString(CultureInfo.InvariantCulture)} is not a finite number above 0")
+                $"{TileRefusalDetails.Location(source)}: archetype '{TileRefusalDetails.Preview(a.Id)}': collisionHeight {h.ToString(CultureInfo.InvariantCulture)} is not a finite number above 0")
             { SourceName = source, ArchetypeId = a.Id, Field = "collisionHeight", Value = h };
     }
 

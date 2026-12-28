@@ -18,11 +18,11 @@ internal static class TileCollisionBoxRules
         TileCollisionKind kind = a.CollisionKind;
         if (kind is not (TileCollisionKind.Solid or TileCollisionKind.Diagonal))
             throw new TileWorldException(TileWorldRefusal.CatalogCollisionBoxKindUnsupported,
-                $"{source}: archetype '{a.Id}' lists collision boxes, but its collisionKind {kind} builds no object collider. Boxes need Solid or Diagonal.")
+                $"{TileRefusalDetails.Location(source)}: archetype '{TileRefusalDetails.Preview(a.Id)}' lists collision boxes, but its collisionKind {kind} builds no object collider. Boxes need Solid or Diagonal.")
             { SourceName = source, ArchetypeId = a.Id, CollisionKind = kind };
         for (int i = 0; i < boxes.Count; i++)
         {
-            string at = $"{source}: archetype '{a.Id}' collision box {i}";
+            string at = $"{TileRefusalDetails.Location(source)}: archetype '{TileRefusalDetails.Preview(a.Id)}' collision box {i}";
             if (boxes[i] is not { } box)
                 throw new TileWorldException(TileWorldRefusal.CatalogCollisionBoxNull, $"{at} is null")
                 { SourceName = source, ArchetypeId = a.Id, CollisionBoxIndex = i };

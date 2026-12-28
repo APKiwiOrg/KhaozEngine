@@ -4019,7 +4019,9 @@ lower-cell classification still use the authored patch and slot.
 The space primitives convert observer coordinates to exact world coordinates, prepare affine edges and triangle
 planes, and classify lower cells before compilation. Preparation indexes anchored records, resolves space
 owners, and makes sparse patch masks for closed footprint contact, indoor spans and portal chain endpoints.
-It validates the borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
+Measurement checks each acquired ground cell before adding its physical faces. The first cell over the
+patch limit stops the walk before any later cell can produce a diagnostic. Preparation validates the
+borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
 segments and room rings once. Closed footprint contact uses exact polygon tests when either lattice is posed.
 A posed target cell must be at least four coordinate quanta wide to certify the search range. The scene
 allowance charges span faces and four chart faces per selected posed legacy fallback before compilation.

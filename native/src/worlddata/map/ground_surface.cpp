@@ -1,11 +1,9 @@
 #include "ground_surface.hpp"
 
 namespace khaoz::worlddata::map {
-namespace {
-
 using enum refusal_reason;
 
-std::optional<refusal> check_surface(const ground_surface& surface, patch_key_view key) noexcept {
+std::optional<refusal> validated_ground::check_surface(const ground_surface& surface, patch_key_view key) noexcept {
     constexpr auto paint = static_cast<std::uint8_t>(surface_role::paint_override);
     if (surface.role != paint && surface.paint_priority != 0)
         return refusal(surface_paint_priority_misplaced)
@@ -33,8 +31,8 @@ std::optional<refusal> check_surface(const ground_surface& surface, patch_key_vi
     return std::nullopt;
 }
 
-std::optional<refusal> check_cell(const ground_surface& surface, const surface_patch_view& patch,
-                                  std::size_t index) noexcept {
+std::optional<refusal> validated_ground::check_cell(const ground_surface& surface, const surface_patch_view& patch,
+                                                   std::size_t index) noexcept {
     const auto& [min_x, min_z, width, depth] = patch.rectangle;
     const auto x = static_cast<std::int32_t>(index % static_cast<std::size_t>(width));
     const auto z = static_cast<std::int32_t>(index / static_cast<std::size_t>(width));
@@ -51,6 +49,7 @@ std::optional<refusal> check_cell(const ground_surface& surface, const surface_p
     return std::nullopt;
 }
 
+namespace {
 std::size_t cell_total(const surface_patch_view& patch) noexcept {
     return static_cast<std::size_t>(patch.rectangle.width) * static_cast<std::size_t>(patch.rectangle.depth);
 }
@@ -60,25 +59,12 @@ std::size_t cell_total(const surface_patch_view& patch) noexcept {
 std::variant<validated_ground, refusal> validate_ground(const ground_surface& surface,
                                                         const surface_patch& patch) noexcept {
     const auto& data = patch.data();
-    if (const auto error = check_surface(surface, data.key))
+    if (const auto error = validated_ground::check_surface(surface, data.key))
         return *error;
     for (std::size_t index = 0; index < cell_total(data); ++index)
-        if (const auto error = check_cell(surface, data, index))
+        if (const auto error = validated_ground::check_cell(surface, data, index))
             return *error;
     return validated_ground{surface, data};
-}
-
-std::optional<std::size_t> leading_valid_cells(const ground_surface& surface, const surface_patch& patch) noexcept {
-    const auto& data = patch.data();
-    auto fault = check_surface(surface, data.key);
-    std::size_t index = 0;
-    while (!fault && index < cell_total(data)) {
-        fault = check_cell(surface, data, index);
-        index += fault ? 0U : 1U;
-    }
-    if (fault && fault->reason == refusal_reason::out_of_memory)
-        return std::nullopt;
-    return index;
 }
 
 } // namespace khaoz::worlddata::map

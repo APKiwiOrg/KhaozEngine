@@ -130,6 +130,32 @@ TEST_SUITE("map_space_allocations") {
             });
     }
 
+    TEST_CASE("the first face over the limit ends preparation before the next cell diagnostic") {
+        namespace counted = khaoz::test;
+        using status = map::membership_prepare_status;
+        const map_space_tests::prepared_fixture prefix(2, "face-limit-plus-one");
+        const auto start = counted::scalar_allocations();
+        const auto full = map::membership_prepared_view::build(prefix.view);
+        const auto before_diagnostic = counted::scalar_allocations() - start;
+        REQUIRE(std::holds_alternative<map::membership_prepare_failure>(full));
+        REQUIRE(std::get<map::membership_prepare_failure>(full).status() == status::capacity_exceeded);
+        for (const std::string_view fault : {"face-limit-plus-one-then-bad", "face-limit-then-bad", "bad-then-crowded"}) {
+            CAPTURE(fault);
+            const map_space_tests::prepared_fixture fixture(2, fault);
+            counted::fail_allocation_after(before_diagnostic);
+            const auto answer = map::membership_prepared_view::build(fixture.view);
+            const bool untouched = counted::allocation_failure_pending();
+            counted::cancel_allocation_failure();
+            const auto* failure = std::get_if<map::membership_prepare_failure>(&answer);
+            REQUIRE(failure != nullptr);
+            CHECK(failure->status() == status::capacity_exceeded);
+            const bool over = fault == "face-limit-plus-one-then-bad";
+            CHECK(untouched == over);
+            CHECK(failure->reason().has_value() == !over);
+            CHECK(failure->out_of_memory() == !over);
+        }
+    }
+
     TEST_CASE("a preparation ends where a dropped refusal finds no memory") {
         const auto build = [](const map::map_effective_view& of) { return map::membership_prepared_view::build(of); };
         for (const auto& [seed, fault] : {std::pair{0, std::string_view{"alias-chain"}},

@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -525,9 +526,9 @@ TEST_SUITE("map_spaces") {
                 const auto* surface = fixture.view.surface(patch.key.surface_id);
                 REQUIRE(surface != nullptr);
                 REQUIRE(patch.payload != nullptr);
-                const auto cells = map::leading_valid_cells(surface->ground, *patch.payload);
-                const auto faces = fault.find("plus-one") == std::string_view::npos ? 65'536 : 65'537;
-                CHECK(map::count_leading_faces(surface->ground, *patch.payload, map::filled(cells)) == faces);
+                std::int64_t faces = 0;
+                static_cast<void>(map::validated_ground::for_membership(surface->ground, *patch.payload, faces));
+                CHECK(faces == (fault.find("plus-one") == std::string_view::npos ? 65'536 : 65'537));
                 if (fault == "face-limit") {
                     CHECK(refusal == nullptr);
                     if (refusal == nullptr) {

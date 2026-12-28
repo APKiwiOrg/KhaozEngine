@@ -131,12 +131,9 @@ std::optional<membership_prepare_failure> membership_preparation::preflight(cons
     return preflight_membership(scope, records_.bind(*source_), records(), spaces_, inventory_);
 }
 
-std::optional<membership_prepare_failure> membership_preparation::preflight_geometry(const fp::FpScope& scope) const {
-    return preflight_membership_geometry(scope, records_.bind(*source_), records(), spaces_, inventory_);
-}
-
-bool membership_preparation::reserve_scene_lookup(std::size_t bytes) noexcept {
-    return bytes == 0 || reserve_membership_bytes(bytes, 1, limits_.bytes, limits_.byte_refusal);
+std::optional<membership_prepare_failure>
+membership_preparation::preflight_geometry(const fp::FpScope& scope, membership_prepare_limits workspace) const {
+    return preflight_membership_geometry(scope, records_.bind(*source_), records(), spaces_, inventory_, workspace);
 }
 
 void membership_preparation::admit_scene_bytes(std::size_t bytes, membership_byte_refusal& refusal) noexcept {
@@ -199,15 +196,23 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
             return *failure;
         result.footprints_.push_back(std::get<membership_footprint>(std::move(built)));
     }
-    membership_portal_bands bands;
-    for (const auto* row : ordered)
-        if (std::holds_alternative<cave_portal>(row->value)) {
-            auto built = prepare_portal(scope, indexed_view, *row, demands_.prisms, bands, inventory_, result.cells_,
-                                        available.bytes, available.byte_refusal, counts);
-            if (const auto* failure = std::get_if<membership_prepare_failure>(&built))
-                return *failure;
-            result.portals_.push_back(std::get<membership_prepared_portal>(std::move(built)));
-        }
+    if (portals != 0) {
+        constexpr auto node_bytes = membership_byte_sizes::band_entry + membership_byte_sizes::tree_links;
+        if (available.byte_refusal != nullptr &&
+            !reserve_membership_bytes(1, node_bytes, available.bytes, available.byte_refusal))
+            return capacity;
+        membership_portal_bands bands;
+        for (const auto* row : ordered)
+            if (std::holds_alternative<cave_portal>(row->value)) {
+                auto built = prepare_portal(scope, indexed_view, *row, demands_.prisms, bands, inventory_,
+                                            result.cells_, available.bytes, available.byte_refusal, counts);
+                if (const auto* failure = std::get_if<membership_prepare_failure>(&built))
+                    return *failure;
+                result.portals_.push_back(std::get<membership_prepared_portal>(std::move(built)));
+            }
+        if (available.byte_refusal != nullptr)
+            available.bytes += (bands.size() + 1) * node_bytes;
+    }
     for (const auto* row : ordered) {
         const auto* prism = std::get_if<prism_domain>(&row->value);
         if (prism == nullptr)

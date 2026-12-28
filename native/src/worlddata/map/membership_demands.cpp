@@ -68,6 +68,11 @@ select_cells(const fp::FpScope& scope, const map_effective_view& view, const spa
         return precision;
 
     const auto pose = pose_for(surface->pose);
+    namespace charge = membership_byte_sizes;
+    constexpr auto node_bytes = charge::rank + charge::cell_mask + charge::tree_links;
+    auto remaining = association_bytes - plan.associations * charge::cell_demand;
+    if (byte_refusal != nullptr && !reserve_membership_bytes(1, node_bytes, remaining, byte_refusal))
+        return capacity;
     std::map<std::size_t, cell_mask> selected;
     std::size_t count = 0;
     for (const auto slot : footprint.slot_cells) {
@@ -114,8 +119,9 @@ select_cells(const fp::FpScope& scope, const map_effective_view& view, const spa
             for (auto z = std::max(closed.min_z, cells->min_z); z < std::min(closed.max_z, cells->max_z); ++z)
                 for (auto x = std::max(closed.min_x, cells->min_x); x < std::min(closed.max_x, cells->max_x); ++x) {
                     const auto cell = slot_cell(x, z);
-                    const auto previous = selected.find(index);
-                    if (previous != selected.end() && previous->second.contains(cell))
+                    const auto previous = selected.lower_bound(index);
+                    const bool known = previous != selected.end() && previous->first == index;
+                    if (known && previous->second.contains(cell))
                         continue;
                     const auto target = authored_cell(scope, *surface, patch.key, cell);
                     const auto* quad = prepared_geometry_value(target);
@@ -124,13 +130,13 @@ select_cells(const fp::FpScope& scope, const map_effective_view& view, const spa
                     if (!extent.touches(polygon_extent(*quad)) ||
                         ((surface->pose || lattice->pose) && !cells_touch(scope, *vertices, *quad)))
                         continue;
-                    constexpr auto stride = membership_byte_sizes::cell_demand;
-                    if (count == association_bytes / stride - plan.associations) {
-                        if (byte_refusal != nullptr)
-                            *byte_refusal = membership_byte_request{stride, association_bytes % stride};
+                    if (!reserve_membership_bytes(1, charge::cell_demand, remaining, byte_refusal))
                         return capacity;
-                    }
-                    static_cast<void>(selected[index].add(cell));
+                    if (!known && byte_refusal != nullptr &&
+                        !reserve_membership_bytes(1, node_bytes, remaining, byte_refusal))
+                        return capacity;
+                    const auto target_patch = known ? previous : selected.emplace_hint(previous, index, cell_mask{});
+                    static_cast<void>(target_patch->second.add(cell));
                     ++count;
                 }
         }
@@ -301,10 +307,17 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
                                       byte_refusal))
             return capacity;
         plan.prisms.build(records);
+        constexpr auto band_node_bytes = membership_byte_sizes::record_reference + membership_byte_sizes::tree_links;
+        if (byte_refusal != nullptr && !reserve_membership_bytes(1, band_node_bytes, remaining, byte_refusal))
+            return capacity;
         std::set<record_ref, record_reference_less> planned_bands;
         const auto once = [&](record_ref band) -> std::optional<membership_prepare_failure> {
-            if (!planned_bands.insert(band).second)
+            const auto at = planned_bands.lower_bound(band);
+            if (at != planned_bands.end() && compare_record_ref(*at, band) == 0)
                 return std::nullopt;
+            if (byte_refusal != nullptr && !reserve_membership_bytes(1, band_node_bytes, remaining, byte_refusal))
+                return capacity;
+            planned_bands.emplace_hint(at, band);
             ++measured.resolved_bands;
             return add_chain(view, band, plan, portal_slots);
         };

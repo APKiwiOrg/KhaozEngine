@@ -242,17 +242,33 @@ std::optional<membership_prepare_failure> preflight_membership(const fp::FpScope
     return preflight_membership_geometry(scope, view, records, spaces, inventory);
 }
 
-std::optional<membership_prepare_failure> preflight_membership_geometry(const fp::FpScope& scope,
-                                                                        const map_effective_view& view,
-                                                                        std::span<const topology_record* const> records,
-                                                                        const membership_space_index& spaces,
-                                                                        const membership_inventory& inventory) {
+std::optional<membership_prepare_failure>
+preflight_membership_geometry(const fp::FpScope& scope, const map_effective_view& view,
+                              std::span<const topology_record* const> records, const membership_space_index& spaces,
+                              const membership_inventory& inventory, membership_prepare_limits workspace) {
+    namespace charge = membership_byte_sizes;
+    static_assert(sizeof(record_ref) <= charge::record_reference);
+    if (workspace.byte_refusal != nullptr && inventory.prisms != 0 &&
+        !reserve_membership_bytes(view.building.storeys.size(), charge::rank, workspace.bytes, workspace.byte_refusal))
+        return capacity;
     const auto storeys = inventory.prisms == 0 ? std::vector<const space_storey*>{} : order_storeys(view);
-    std::set<record_ref, record_reference_less> checked_chains;
+    std::optional<std::set<record_ref, record_reference_less>> checked_chains;
     const auto once = [&](record_ref ref) -> std::optional<membership_prepare_failure> {
-        if (checked_chains.insert(ref).second)
-            return check_chain(scope, view, ref);
-        return std::nullopt;
+        constexpr auto node_bytes = charge::record_reference + charge::tree_links;
+        if (!checked_chains) {
+            if (workspace.byte_refusal != nullptr &&
+                !reserve_membership_bytes(1, node_bytes, workspace.bytes, workspace.byte_refusal))
+                return capacity;
+            checked_chains.emplace();
+        }
+        const auto at = checked_chains->lower_bound(ref);
+        if (at != checked_chains->end() && same_record(*at, ref))
+            return std::nullopt;
+        if (workspace.byte_refusal != nullptr &&
+            !reserve_membership_bytes(1, node_bytes, workspace.bytes, workspace.byte_refusal))
+            return capacity;
+        checked_chains->emplace_hint(at, ref);
+        return check_chain(scope, view, ref);
     };
     for (std::size_t i = 0; i < records.size(); ++i) {
         const auto* row = records[i];

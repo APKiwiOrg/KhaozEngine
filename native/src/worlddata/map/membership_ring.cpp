@@ -1,9 +1,11 @@
 #include "membership_ring.hpp"
 
+#include "membership_byte_sizes.hpp"
 #include "space_geometry.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <compare>
 #include <cstddef>
 #include <limits>
@@ -24,28 +26,27 @@ struct edge_span {
     std::size_t first_place;
 };
 
+namespace charge = membership_byte_sizes;
+
+template <typename Visit> void for_each_node(std::size_t size, const edge_span& span, Visit visit) {
+    for (auto l = span.low + size, r = span.high + size + 1; l < r; l /= 2, r /= 2) {
+        if (l % 2 != 0)
+            visit(l++);
+        if (r % 2 != 0)
+            visit(--r);
+    }
+}
+
 /// A segment tree over the distinct Z values. A node hands out its edges in the slot order of the .NET HashSet that
 /// the released sweep keeps there, because that order decides whether a crossing or the budget comes first.
 class ring_stab_index {
   public:
-    ring_stab_index(std::size_t points, std::pmr::memory_resource& memory)
-        : nodes_(&memory), places_(&memory), live_(&memory) {
-        while (size_ < points)
-            size_ *= 2;
-        nodes_.resize(2 * size_);
-    }
-
-    [[nodiscard]] edge_span span_of(std::size_t low, std::size_t high) {
-        const auto first = places_.size();
-        std::size_t count = 0;
-        for_each_node(low, high, [&](std::size_t) { ++count; });
-        places_.resize(first + count);
-        return {low, high, first};
-    }
+    ring_stab_index(std::size_t size, std::size_t places, std::pmr::memory_resource& memory)
+        : size_(size), nodes_(2 * size, &memory), places_(places, &memory), live_(&memory) {}
 
     void add(const edge_span& span, std::size_t edge) {
         auto place = span.first_place;
-        for_each_node(span.low, span.high, [&](std::size_t node) {
+        for_each_node(size_, span, [&](std::size_t node) {
             auto& kept = nodes_[node];
             auto& own = places_[place++];
             if (kept.freed == none) {
@@ -61,7 +62,7 @@ class ring_stab_index {
 
     void remove(const edge_span& span, std::size_t edge) {
         auto place = span.first_place;
-        for_each_node(span.low, span.high, [&](std::size_t node) {
+        for_each_node(size_, span, [&](std::size_t node) {
             auto& own = places_[place];
             live_.erase({node, own.slot, edge});
             own.next = std::exchange(nodes_[node].freed, place++);
@@ -95,25 +96,26 @@ class ring_stab_index {
         auto operator<=>(const live_edge&) const noexcept = default;
     };
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the two ends of a range.
-    template <typename Visit> void for_each_node(std::size_t low, std::size_t high, Visit visit) {
-        for (auto l = low + size_, r = high + size_ + 1; l < r; l /= 2, r /= 2) {
-            if (l % 2 != 0)
-                visit(l++);
-            if (r % 2 != 0)
-                visit(--r);
-        }
-    }
+    static_assert(sizeof(node_slots) <= charge::ring_node);
+    static_assert(sizeof(place) <= charge::ring_place);
+    static_assert(sizeof(live_edge) <= charge::ring_live_edge);
 
-    std::size_t size_ = 1;
+    std::size_t size_;
     std::pmr::vector<node_slots> nodes_;
     std::pmr::vector<place> places_;
     std::pmr::set<live_edge> live_;
 };
 
 ring_fault sweep_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_pair_budget& pairs,
-                      std::pmr::memory_resource& memory) {
+                      std::pmr::memory_resource& memory, std::size_t bytes, membership_byte_refusal* refusal) {
     const auto count = ring.size();
+    constexpr auto edge_bytes =
+        charge::exact_rectangle + 2 * charge::exact_value + 2 * charge::rank + charge::ring_span;
+    static_assert(sizeof(membership_rect) <= charge::exact_rectangle);
+    static_assert(sizeof(exact_value) <= charge::exact_value);
+    static_assert(sizeof(edge_span) <= charge::ring_span);
+    if (refusal != nullptr && !reserve_membership_bytes(count, edge_bytes, bytes, refusal))
+        return ring_fault::byte_capacity;
     std::pmr::vector<membership_rect> boxes(count, &memory);
     std::pmr::vector<exact_value> zs(&memory);
     zs.reserve(2 * count);
@@ -130,17 +132,26 @@ ring_fault sweep_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, 
         enter, [&](auto a, auto b) { return std::pair{boxes[a].minimum.x, a} < std::pair{boxes[b].minimum.x, b}; });
     std::ranges::sort(
         exit, [&](auto a, auto b) { return std::pair{boxes[a].maximum.x, a} < std::pair{boxes[b].maximum.x, b}; });
-    ring_stab_index index(zs.size(), memory);
+    const auto index_size = std::bit_ceil(zs.size());
+    std::size_t places = 0;
     std::pmr::vector<edge_span> spans(&memory);
     spans.reserve(count);
     for (const auto& box : boxes) {
-        const auto low = std::ranges::lower_bound(zs, box.minimum.z),
-                   high = std::ranges::lower_bound(zs, box.maximum.z);
-        spans.push_back(
-            index.span_of(static_cast<std::size_t>(low - zs.begin()), static_cast<std::size_t>(high - zs.begin())));
+        const auto low = static_cast<std::size_t>(std::ranges::lower_bound(zs, box.minimum.z) - zs.begin());
+        const auto high = static_cast<std::size_t>(std::ranges::lower_bound(zs, box.maximum.z) - zs.begin());
+        spans.push_back({low, high, places});
+        for_each_node(index_size, spans.back(), [&](std::size_t) { ++places; });
     }
-
-    std::pmr::set<std::pair<std::size_t, std::size_t>> by_low(&memory);
+    using low_edge = std::pair<std::size_t, std::size_t>;
+    static_assert(sizeof(low_edge) <= 2 * charge::rank);
+    if (refusal != nullptr &&
+        (!reserve_membership_bytes(2 * index_size, charge::ring_node, bytes, refusal) ||
+         !reserve_membership_bytes(places, charge::ring_place, bytes, refusal) ||
+         !reserve_membership_bytes(places + 1, charge::ring_live_edge + charge::tree_links, bytes, refusal) ||
+         !reserve_membership_bytes(count + 1, 2 * charge::rank + charge::tree_links, bytes, refusal)))
+        return ring_fault::byte_capacity;
+    ring_stab_index index(index_size, places, memory);
+    std::pmr::set<low_edge> by_low(&memory);
     auto result = ring_fault::none;
     std::size_t retired = 0;
     for (const auto current : enter) {
@@ -196,7 +207,7 @@ membership_rect ring_edge_box(exact_xz a, exact_xz b) noexcept {
 }
 
 ring_fault check_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, ring_pair_budget& pairs,
-                      std::pmr::memory_resource& scratch) {
+                      std::pmr::memory_resource& scratch, std::size_t bytes, membership_byte_refusal* refusal) {
     const auto count = ring.size();
     const auto apart = std::ranges::find_if(ring, [&](exact_xz point) { return point != ring.front(); });
     if (apart == ring.end() || std::ranges::none_of(ring, [&](exact_xz point) {
@@ -209,10 +220,11 @@ ring_fault check_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, 
     if (count == 3)
         return ring_fault::none;
     if (count > 4)
-        return sweep_ring(scope, ring, pairs, scratch);
+        return sweep_ring(scope, ring, pairs, scratch, bytes, refusal);
     alignas(std::max_align_t) std::array<std::byte, 4096> own;
-    std::pmr::monotonic_buffer_resource fixed(own.data(), own.size(), &scratch);
-    return sweep_ring(scope, ring, pairs, fixed);
+    auto* upstream = refusal == nullptr ? &scratch : std::pmr::null_memory_resource();
+    std::pmr::monotonic_buffer_resource fixed(own.data(), own.size(), upstream);
+    return sweep_ring(scope, ring, pairs, fixed, 0, nullptr);
 }
 
 } // namespace khaoz::worlddata::map

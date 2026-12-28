@@ -126,6 +126,11 @@ prefab_child remap_child(prefab_remap_storage& memory, const prefab_child& child
 
 } // namespace
 
+prefab_child remap_effective_child(prefab_remap_storage& memory, const prefab_child& child,
+                                   prefab_world_bindings bindings, std::optional<record_ref> parent) {
+    return remap_child(memory, child, bindings, parent);
+}
+
 std::string_view prefab_remap_storage::own(std::string_view text) { return intern(strings, text); }
 
 std::string_view prefab_remap_storage::scoped(std::string_view text, bool local) {
@@ -141,6 +146,8 @@ std::optional<std::string_view> prefab_remap_storage::scope(std::string_view tex
 }
 
 water_domain prefab_remap_storage::copy(water_domain source) {
+    if (borrow_geometry)
+        return source;
     auto rings = allocate<water_ring>(source.rings.size());
     std::ranges::transform(source.rings, rings.begin(), [&](water_ring ring) { return copy(ring); });
     return {source.frame, copy(source.rects), rings};

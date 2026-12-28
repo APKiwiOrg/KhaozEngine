@@ -4108,6 +4108,24 @@ charged to the remaining allowance.
 The managed trace compares 35 directed and 24 seeded cases. The native allocation suite interrupts
 compilation and checks that the same view can produce a complete answer again.
 
+**Effective prefab owners and geometry**
+
+The enumeration keeps the managed encounter order and retains the authored root and verified
+assets. It publishes resource keys as kind and ID pairs, with pre-seat poses, owners, roof
+references and attachment pins. Metadata leaves world payloads unpublished and defers missing
+external light owners. Its local reference descriptors share immutable geometry. Full
+enumeration checks captured standalone pins and publishes remapped children.
+
+The context installs the full enumeration in child kind and ordinal ID order. It shares patch
+heights, cells and presence through the retained enumeration. A changed record list gets a new
+header over those arrays. Generated surfaces and patches are rehashed before the authored
+surfaces and patches are added. The immutable context supplies the existing effective surface
+source input.
+
+The managed trace covers 43 whole-map, tiled-manifest, captured and generated cases in both
+modes. It checks the ordered rows, exact pose bits, descriptor pins and installed digests.
+
+
 **Map foliage**
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk

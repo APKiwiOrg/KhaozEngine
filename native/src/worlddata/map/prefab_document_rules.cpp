@@ -188,8 +188,9 @@ refusal unreadable(const map_root& document) noexcept {
 
 } // namespace
 
-std::optional<prefab_child_refusal> validate_prefab_document(const map_root& document,
-                                                             prefab_document_options options) noexcept {
+namespace {
+std::optional<prefab_child_refusal> validate_document(const map_root& document, prefab_document_options options,
+                                                      prefab_document::prefab_base_cache* cache) noexcept {
     try {
         const fp::FpScope scope;
         const auto* prefabs = document.prefabs();
@@ -214,6 +215,8 @@ std::optional<prefab_child_refusal> validate_prefab_document(const map_root& doc
         }
         if (closure && !options.partial)
             closure->check_marker_names(intent == nullptr ? nullptr : &intent->data());
+        if (closure && cache != nullptr)
+            closure->retain_bases(*cache);
         return std::nullopt;
     } catch (collected_refusal& error) {
         return std::move(error.detail);
@@ -229,6 +232,26 @@ std::optional<prefab_child_refusal> validate_prefab_document(const map_root& doc
         return unreadable(document);
     } catch (const std::bad_variant_access&) {
         return unreadable(document);
+    }
+}
+
+} // namespace
+
+std::optional<prefab_child_refusal> validate_prefab_document(const map_root& document,
+                                                             prefab_document_options options) noexcept {
+    return validate_document(document, options, nullptr);
+}
+
+prefab_base_result prepare_prefab_document(const map_root& document, std::shared_ptr<const verified_assets> assets,
+                                           bool partial) noexcept {
+    try {
+        auto cache = std::make_shared<prefab_document::prefab_base_cache>();
+        cache->assets = std::move(assets);
+        if (auto error = validate_document(document, {cache->assets.get(), partial}, cache.get()))
+            return std::move(*error);
+        return std::shared_ptr<const prefab_document::prefab_base_cache>(std::move(cache));
+    } catch (const std::bad_alloc&) {
+        return prefab_child_refusal{refusal(reason::out_of_memory)};
     }
 }
 

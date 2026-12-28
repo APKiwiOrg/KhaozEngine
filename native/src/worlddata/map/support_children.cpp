@@ -136,10 +136,12 @@ prefab_child record_child(split_resource& resource, topology_record record, patc
 
 } // namespace
 
-prefab_remap_result split_support_children(std::string_view placement_id, std::string_view resource_id,
-                                           const support_payload& support) noexcept {
+namespace {
+prefab_remap_result split_support(std::string_view placement_id, std::string_view resource_id,
+                                  const support_payload& support, bool borrow_geometry) noexcept {
     try {
         prefab_remap_draft output;
+        output.storage().borrow_geometry = borrow_geometry;
         std::string prefix(placement_id);
         prefix.append("/").append(resource_id).append("/");
         split_resource resource{placement_id, resource_id, std::move(prefix),
@@ -185,6 +187,18 @@ prefab_remap_result split_support_children(std::string_view placement_id, std::s
     } catch (const std::bad_variant_access&) {
         return refusal(reason::operation_kind_unsupported);
     }
+}
+
+} // namespace
+
+prefab_remap_result split_support_children(std::string_view placement_id, std::string_view resource_id,
+                                           const support_payload& support) noexcept {
+    return split_support(placement_id, resource_id, support, false);
+}
+
+prefab_remap_result split_borrowed_support_children(std::string_view placement_id, std::string_view resource_id,
+                                                    const support_payload& support) noexcept {
+    return split_support(placement_id, resource_id, support, true);
 }
 
 } // namespace khaoz::worlddata::map

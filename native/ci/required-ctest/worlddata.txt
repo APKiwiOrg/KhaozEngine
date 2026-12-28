@@ -160,3 +160,6 @@ worlddata.MapRoofSeeds
 worlddata.MapPaintRegions
 worlddata.MapPaintRegionSeeds
 worlddata.MapPaintRegionAllocations
+worlddata.MapEffectiveChildren
+worlddata.MapEffectiveChildrenSeeds
+worlddata.MapEffectiveChildrenAllocations

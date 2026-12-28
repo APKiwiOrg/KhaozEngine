@@ -356,31 +356,6 @@ void acquired_edge() {
     CHECK(metrics.hits == 0);
 }
 
-struct ownership_case {
-    float x;
-    float z;
-    bool negative_rows;
-    int step_x;
-    int step_z;
-    bool belongs;
-};
-
-float step(float value, int direction) {
-    if (direction == 0)
-        return value;
-    if (value == 0)
-        return std::ldexp(static_cast<float>(direction), -61);
-    const auto infinity = std::numeric_limits<float>::infinity();
-    return std::nextafter(value, direction < 0 ? -infinity : infinity);
-}
-
-std::optional<map::plant_cell_address> address(map::row_direction rows, map::float_xz point) {
-    map::exact_xz exact_point;
-    REQUIRE(map::exact_value::from_single(point.x, exact_point.x) == map::exact_status::ok);
-    REQUIRE(map::exact_value::from_single(point.z, exact_point.z) == map::exact_status::ok);
-    return map::plant_cell_at(rows, exact_point);
-}
-
 } // namespace
 
 TEST_SUITE("map_plants") {
@@ -414,34 +389,5 @@ TEST_SUITE("map_plants") {
         }
         CHECK(!std::getline(fixture, row));
         acquired_edge();
-    }
-
-    TEST_CASE("the cache uses the cell that owns each edge and adjacent float") {
-        constexpr std::array<ownership_case, 13> cases{{
-            {19.0F, 17.5F, false, 0, 0, true},
-            {19.0F, 17.5F, false, -1, 0, false},
-            {19.0F, 19.0F, false, 0, 0, true},
-            {19.0F, 19.0F, false, 1, -1, false},
-            {-5.0F, -5.0F, false, 0, 0, true},
-            {-5.0F, -5.0F, false, -1, 1, false},
-            {19.0F, 19.0F, true, 0, -1, true},
-            {19.0F, 19.0F, true, 0, 0, true},
-            {19.0F, 19.0F, true, 0, 1, false},
-            {32003.0F, -31997.0F, false, 0, 0, true},
-            {32003.0F, -31997.0F, false, 0, -1, false},
-            {0.0F, 1.5F, false, 1, 0, true},
-            {0.0F, 1.5F, false, -1, 0, false},
-        }};
-        for (const auto& example : cases) {
-            const auto rows = example.negative_rows ? map::row_direction::negative_z : map::row_direction::positive_z;
-            const auto warm =
-                address(rows, {example.x + 0.25F, std::floor(example.z) + (example.negative_rows ? -0.25F : 0.25F)});
-            const auto adjacent = address(rows, {step(example.x, example.step_x), step(example.z, example.step_z)});
-            if (!warm || !adjacent) {
-                FAIL("the directed points must both have cell addresses");
-                return;
-            }
-            CHECK((warm->x == adjacent->x && warm->z == adjacent->z) == example.belongs);
-        }
     }
 }

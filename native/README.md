@@ -3497,7 +3497,8 @@ Both binding kinds and the cardinal fade neighbours use this path.
 
 The plant trace fixtures compare seven ground themes, three clearance themes and three instance
 themes against managed output. The plant-cell fixtures add the count of each proof result per theme.
-Directed proof rows cover 23 cell shapes and exclusions, six two-point sequences and 13 edge inputs.
+Directed proof rows cover 25 cell shapes and exclusions, six two-point sequences, 13 warmed edge samples
+and eight line scenes sampled on each side of their boundaries.
 The same decision fixtures also run with both implementations' cell caches disabled.
 
 **Ground shapes and answers**

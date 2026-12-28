@@ -61,7 +61,7 @@ class fixture_pass final : public recording_pass {
                                             std::array{gfx::resource_binding{uniform_.borrow().id(), 0, 16}});
     }
 
-    void record(pass_context& context) override {
+    void record(record_context& context) override {
         constexpr std::array<float, 4> red{1, 0, 0, 1};
         context.commands.update_buffer(uniform_.borrow(), 0, std::as_bytes(std::span{red}));
         context.commands.set_framebuffer(framebuffer_);
@@ -91,7 +91,7 @@ class after_fixture final : public recording_pass {
     }
     void prepare(pass_context& context) override { REQUIRE(context.targets.texture(image_name).id() != 0); }
 
-    void record(pass_context& context) override {
+    void record(record_context& context) override {
         if (context.frame.view.frame_index == static_cast<int64_t>(fixture_frame::failing)) {
             constexpr std::array pending{std::byte{0x56}};
             context.diagnostics.keep_upload(diagnostic_kind, pending);
@@ -117,7 +117,7 @@ class water_input_fixture final : public recording_pass {
         return {.writes = targets};
     }
     void prepare(pass_context&) override {}
-    void record(pass_context&) override {}
+    void record(record_context&) override {}
     void abandon() noexcept override {}
 };
 

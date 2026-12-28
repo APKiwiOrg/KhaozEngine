@@ -1,5 +1,6 @@
 #pragma once
 
+#include "recording_meshes.hpp"
 #include "recording_pass.hpp"
 #include "rigid_binding_table.hpp"
 #include "temporal_history.hpp"
@@ -68,6 +69,8 @@ class frame_recording {
     temporal_history history_;
     display_post_targets display_;
     rigid_binding_table rows_;
+    recording_meshes meshes_;
+    recording_mesh_bindings mesh_sets_;
     khaoz_render_temporal_diagnostics temporal_{};
     recording_calls calls_;
     pass_list passes_;

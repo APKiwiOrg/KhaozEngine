@@ -32,7 +32,7 @@ pass_access p4_scene_resolve::access(const pass_context& context) const {
     return {depth_normal_read, depth_normal_write, multisampled};
 }
 
-void p4_scene_resolve::record(pass_context& context) {
+void p4_scene_resolve::record(record_context& context) {
     const auto resolve = [&](frame_target kind, gfx::resolve_source_store store = gfx::resolve_source_store::discard) {
         context.commands.resolve_texture(context.targets.attachment(kind), context.targets.texture(kind), store);
     };
@@ -65,7 +65,7 @@ pass_access p4_downsample::access(const pass_context& context) const {
     return {targets, targets, levels > 1 && !context.frame.temporal.resolve()};
 }
 
-void p4_downsample::record(pass_context& context) {
+void p4_downsample::record(record_context& context) {
     context.commands.generate_mipmaps(context.targets.texture(final_post_source(context.frame)));
     ++context.result.recorded_pass_count;
 }
@@ -85,7 +85,7 @@ void motion_vectors_view::prepare(pass_context& context) {
         std::array{gfx::resource_binding{source.id()}, gfx::resource_binding{sampler.id()}});
 }
 
-void motion_vectors_view::record(pass_context& context) {
+void motion_vectors_view::record(record_context& context) {
     context.commands.set_framebuffer(context.host_target);
     fullscreen(context.commands, *pipeline_, set_);
     ++context.result.recorded_pass_count;

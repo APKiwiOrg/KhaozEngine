@@ -363,13 +363,15 @@ TEST_SUITE("RenderGroundMaterials") {
 
             directional_shadow_casters cascades;
             point_shadow_casters faces;
+            recording_meshes meshes;
             const point_shadow_source light{};
             const auto counted = [&](bool terrain_casts) {
                 khaoz_render_shadow_settings settings{};
                 settings.terrain_casts_shadows = terrain_casts ? 1 : 0;
                 const auto& assets = resolve(renderer).assets;
-                cascades.collect(rigid, assets, settings);
-                faces.collect(rigid, {}, assets, {.terrain_casts = terrain_casts});
+                meshes.resolve(rigid, assets);
+                cascades.collect(rigid, meshes, settings);
+                faces.collect(rigid, {}, assets, meshes, {.terrain_casts = terrain_casts});
                 std::vector<point_caster_span> spans;
                 faces.append_spans({.radius = 10}, point_caster_layer::all, spans);
                 return std::array<size_t, 2>{cascades.candidates(), spans.size()};

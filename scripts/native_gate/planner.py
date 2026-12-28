@@ -8,7 +8,8 @@ from . import lint_steps, managed_steps, native_steps
 from .gate import NATIVE
 from .projects import INTEROP
 from .rosters import MOLTENVK
-from .suites import RENDER, VULKAN, Suites, measured
+from .suites import RENDER, VULKAN, Suites
+from .timings import measured
 from .tree import GateError, is_compiled, matches
 
 STEPS = {name: getattr(module, name) for module in (native_steps, lint_steps, managed_steps) for name in dir(module)
@@ -114,7 +115,7 @@ class Planner:
         return set() if path in BASELINES or gate.is_tooling(path) else set(projects.graph)
 
     def make(self):
-        suites, notes = Suites(self.gate, self.timings), self.plan.notes
+        suites, notes = Suites(self.gate), self.plan.notes
         groups = {
             "native-tests": self._native_tests(), "checks": self._checks(), "lint": self._lint(), "managed": self._managed(suites),
             "gpu": self._gpu(suites), "guards": self._guards()}
@@ -240,6 +241,8 @@ class Planner:
         return pending
 
     def _seconds(self, step):
+        if step.estimated_seconds is not None:
+            return step.estimated_seconds
         return self.timings.get(step.name, GUESSES.get(type(step).__name__, 10))
 
     def _add_packed(self, name, kind, steps, workers=1, **options):

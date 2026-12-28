@@ -533,12 +533,15 @@ class ReceiptTests(unittest.TestCase):
         self.assertIn(key, map(tuple, missing["missing"]))
         self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
 
-    def test_candidate_render_shard_requires_the_timestamp_admission_check(self):
-        timestamp = ("MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission", "")
-        present = self.replay("render-2", [(self.live, ""), timestamp])
+    def test_candidate_render_shard_requires_the_named_refusal_checks(self):
+        checks = [
+            ("MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission", ""),
+            ("MetalCandidateRefusalTests.AConsumerDisposingTheSharedSamplersLeavesTheDeviceTheOwner", ""),
+        ]
+        present = self.replay("render-2", [(self.live, ""), *checks])
         missing = self.replay("render-2", [(self.live, "")])
         self.assertFalse(any(missing["census"].values()))
-        self.assertEqual({(self.assembly, "KhaozEngine.Tests.Gpu." + timestamp[0])},
+        self.assertEqual({(self.assembly, "KhaozEngine.Tests.Gpu." + method) for method, _ in checks},
                          set(map(tuple, missing["missing"])) - set(map(tuple, present["missing"])))
 
     def test_a_timestamp_skip_needs_devices_without_timestamps(self):

@@ -16,7 +16,8 @@ from unittest.mock import patch
 
 NATIVE = Path(__file__).resolve().parents[1]
 SCRIPTS = ("check-native-dev-sources.py", "check-vendored-includes.py", "compile_commands.py",
-           "native_compile_sources.py", "native_file_readers.py", "native_isa.py", "ninja_qualification.py")
+           "native_compile_sources.py", "native_file_readers.py", "native_isa.py", "native_sub_builds.py",
+           "ninja_qualification.py")
 UNITS = 8
 PROJECT = """cmake_minimum_required(VERSION 3.28)
 project(dev_sources LANGUAGES CXX)

@@ -13,6 +13,7 @@ public sealed partial class CandidateTests
     [InlineData("single-fence", "fence")]
     [InlineData("fence-span", "completions")]
     [InlineData("readback", "completion")]
+    [InlineData("readback-staging", "staging")]
     [InlineData("copy-source", "src")]
     [InlineData("copy-destination", "dst")]
     [InlineData("subresource-source", "src")]
@@ -32,6 +33,7 @@ public sealed partial class CandidateTests
         using var ownFence = device.Factory.CreateFence();
         using var otherFence = foreign.Factory.CreateFence();
         using var target = Staging(device);
+        using var otherBuffer = Staging(foreign);
         const GpuTextureUsage chain = GpuTextureUsage.Sampled | GpuTextureUsage.GenerateMipmaps;
         using var ownImage = device.Factory.CreateTexture(new(2, 2, MipFormat, GpuTextureUsage.RenderTarget));
         using var ownStaging = device.Factory.CreateTexture(new(2, 2, MipFormat, GpuTextureUsage.Staging));
@@ -52,7 +54,8 @@ public sealed partial class CandidateTests
             "mip-texture" => otherChain,
             _ => null,
         };
-        ulong offender = texture is not null ? Assert.IsType<CppGpuTexture>(texture).Handle : operation == "command-list"
+        ulong offender = texture is not null ? Assert.IsType<CppGpuTexture>(texture).Handle
+            : operation == "readback-staging" ? Assert.IsType<CppGpuBuffer>(otherBuffer).Handle : operation == "command-list"
             ? Assert.IsType<CppGpuCommands>(otherList).Handle : Assert.IsType<CppGpuFence>(otherFence).Handle;
 
         void Attempt()
@@ -63,6 +66,7 @@ public sealed partial class CandidateTests
                 case "single-fence": device.Submit(ownList, otherFence); break;
                 case "fence-span": device.Submit(ownList, new[] { ownFence, otherFence }); break;
                 case "readback": device.TryReadBuffer(target, otherFence, 0, new byte[sizeof(uint)]); break;
+                case "readback-staging": device.TryReadBuffer(otherBuffer, ownFence, 0, new byte[sizeof(uint)]); break;
                 case "copy-source": recording.CopyTexture(otherImage, ownStaging); break;
                 case "copy-destination": recording.CopyTexture(ownImage, otherStaging); break;
                 case "subresource-source": recording.CopyTextureSubresource(otherStaging, 0, 0, ownImage, 0, 0, 2, 2); break;
@@ -84,7 +88,8 @@ public sealed partial class CandidateTests
         Assert.Equal(Assert.IsType<CppGpuDevice>(device).Handle, error.ExpectedOwner);
         Assert.Equal(Assert.IsType<CppGpuDevice>(foreign).Handle, error.ActualOwner);
         Assert.Equal(GpuBackendKind.VulkanNative, error.ExpectedBackend);
-        Assert.Equal(texture is not null ? "texture" : operation == "command-list" ? "command list" : "fence", error.ResourceKind);
+        Assert.Equal(texture is not null ? "texture" : operation == "command-list" ? "command list"
+            : operation == "readback-staging" ? "buffer" : "fence", error.ResourceKind);
         Assert.False(string.IsNullOrEmpty(error.Context));
         recording.End();
         device.Submit(ownList, ownFence);

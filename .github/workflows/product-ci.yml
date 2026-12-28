@@ -809,6 +809,14 @@ jobs:
             "$PYTHON" -B "$snapshot/scripts/report-sdl-build.py" "$BUILD_DIR" --rid "$RID"
           fi
           sh "$snapshot/scripts/refresh-third-party.sh" --check
+      - name: Prepare the Windows Vulkan provider
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:KhaozNativeLibPath = "$env:RUNNER_TEMP/native-stage/lib/$env:RID"
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          scripts/setup-windows-vulkan-leg.ps1 "$env:RUNNER_TEMP/windows-vulkan" -SkipTestHostStage
+          Write-Host ("Windows Vulkan setup: {0:N1} seconds" -f $timer.Elapsed.TotalSeconds)
       - name: 'Test: managed native'
         shell: bash
         run: |
@@ -1669,6 +1677,7 @@ jobs:
           python3 -B scripts/test_physics_trace_hashes.py
           python3 -B scripts/test_vendored_includes.py
           python3 -B scripts/test_floor_audit.py
+          python3 -B scripts/test_native_pose_object.py
           python3 -B scripts/test_stage_qualification.py
           python3 -B scripts/test_native_dev_sources.py
           python3 -B scripts/test_native_ci.py

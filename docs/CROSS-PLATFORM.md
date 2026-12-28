@@ -1241,7 +1241,7 @@ heavy build slot, without a validation layer, with `KE_NATIVE_RENDER_TESTS=1`, `
 and `KE_METAL_TEST_PROVIDER=candidate` or `KE_VULKAN_TEST_PROVIDER=candidate`.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The
-managed run writes a frame packet for comparison and the native run returns its digest from prepare.
+managed run writes a frame packet for comparison and the native run reads its digest on demand after prepare.
 A frame's first view must match digests before native recording. A later view captures its packet
 when drawn, so its digests are compared after the draw and before the full-resolution RGBA8 comparison.
 Every native frame also compares the published frame statistics, shadow workload and point shadow layout,
@@ -1549,6 +1549,14 @@ Direct3D 11 on an SDL window has hosted evidence only. The `Direct3D11_follows_a
 shows and resizes such a window, takes it through both fullscreen modes, minimizes and restores it, and waits for a
 shown frame after each step but the minimize. It runs in the Windows native build of Product CI, on the software adapter
 that the job log names. No packed window cell and no hardware run covers this pair.
+
+`VulkanNative_follows_an_SDL_window_through_its_life` takes a `vulkan-native` window through the same steps.
+While minimized, Vulkan withdraws the swapchain and marks the drawable unavailable. Its replay checks the live
+framebuffer size after restore. The Direct3D 11 replay also checks the retained size while minimized.
+The Windows native build of Product CI installs [pinned lavapipe](#windows-vulkan-leg) and requires both replays to pass.
+A visible step must advance the backend's present count. The completion record written after close includes the active
+adapter and driver version, and the Vulkan record must match the pin.
+The Vulkan replay reports a named skip unless Windows Vulkan testing is enabled with `KE_WINDOWS_VULKAN_TESTS=1`.
 
 Stage the branch in Product CI before dispatching the probe. Each hosted application job resolves its verified
 RID part for the committed native inputs. Both receipts must match the expected checkout, ABI, loaded library digest

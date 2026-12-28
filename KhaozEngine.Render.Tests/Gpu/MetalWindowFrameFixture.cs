@@ -26,11 +26,11 @@ internal sealed unsafe class MetalWindowFrameFixture : IDisposable
         _layer = new(create());
     }
 
-    internal CppMetalDevice Open(bool? split = null, bool vsync = true)
+    internal CppMetalDevice Open(bool? split = null, bool vsync = true, uint width = Width, uint height = Height)
     {
         Assert.False(_layer.IsNull);
         var request = new GpuWindowHostRequest(
-            new(new GpuWindowHandle(GpuWindowKind.Cocoa, _layer.Handle, 0), Width, Height, vsync), DrawableAvailable: true);
+            new(new GpuWindowHandle(GpuWindowKind.Cocoa, _layer.Handle, 0), width, height, vsync), DrawableAvailable: true);
 
         if (split is null)
         {

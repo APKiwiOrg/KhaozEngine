@@ -46,7 +46,7 @@ struct p1_frame_upload final : recording_pass {
 
     pass_access access(const pass_context&) const override { return {}; }
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void publish() noexcept override;
     void discard() noexcept override;
     void abandon() noexcept override;
@@ -90,11 +90,11 @@ class p1_opaque final : public recording_pass {
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override {}
 
   private:
-    void draw_rigid(pass_context& context) const;
+    void draw_rigid(record_context& context) const;
 
     const p1_frame_upload& buffers_;
     const directional_shadow_pass* shadows_;
@@ -117,7 +117,7 @@ class p1_starfield final : public recording_pass {
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override { uniform_.abandon(); }
 
   private:
@@ -135,7 +135,7 @@ class p1_blit final : public recording_pass {
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override {}
 
   private:
@@ -150,7 +150,7 @@ class p1_lines final : public recording_pass {
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override;
 
   private:

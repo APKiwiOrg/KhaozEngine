@@ -204,6 +204,13 @@ def check_pr_physics_routes():
     assert route_path.is_file(), 'Product Scope needs a PR route planner'
     routes = runpy.run_path(str(route_path))
     select = routes['select']
+    needs_windows_window_life = routes['needs_windows_window_life']
+    for path in ('KhaozEngine.Windowing/AppWindow.cs', 'KhaozEngine.Platform/PlatformWindow.cs',
+                 'KhaozEngine.Gpu.Vulkan/Internal/Cpp/CppGpuDevice.Presentation.cs',
+                 'KhaozEngine.Gpu.D3D11/Internal/D3D11DxgiSwapchain.cs',
+                 'KhaozEngine.Render.Tests/Windowing/AppWindowLifeReplays.cs'):
+        assert needs_windows_window_life([path]), path
+    assert not needs_windows_window_life(['KhaozEngine.Render.Tests/Gpu/DrawTests.cs'])
     nav_path = 'KhaozEngine.Movement/PhysicsNavBake.cs'
     items_path = 'tools/Items.Benchmark.Tests/ItemsBenchmarkAcceptanceTests.cs'
     for kind, labels, removed, full, segments, paths, expected in (

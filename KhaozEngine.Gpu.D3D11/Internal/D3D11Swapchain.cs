@@ -132,6 +132,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// <summary>The <c>HRESULT</c> of the last present, or null before the first one.</summary>
         internal int? LastPresentResult { get; private set; }
 
+        internal ulong ShownPresents { get; private set; }
+
         /// <summary>True while a resize is queued and not yet applied. For a diagnostic and for the tests that
         /// pin the coalescing, never needed to decide anything: <see cref="Present"/> takes the queue itself.
         /// </summary>
@@ -187,6 +189,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
 
                 int result = _surface.Present(SyncInterval);
                 LastPresentResult = result;
+                if (result == 0) ShownPresents++;
                 // The standard HRESULT reading: the sign bit is the failure bit, so a non-negative value is any
                 // form of success, S_OK and DXGI_STATUS_OCCLUDED included. An occluded present is a success that
                 // presented nothing, and a resize applied behind an occluded window is exactly as correct as one

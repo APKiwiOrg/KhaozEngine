@@ -69,6 +69,9 @@ internal sealed partial class CandidateFixture : IDisposable
         LimitAdapterVersion = 117,
         EmptyDeviceList = 118,
         FailNextTwoBufferCreations = 119,
+        ObserveReadbackCopy = 123,
+        HideCoherentMemory = 124,
+        ShowCoherentMemory = 125,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -127,6 +130,16 @@ internal sealed partial class CandidateFixture : IDisposable
     internal bool PipelinesShareACache()
         => Marshal.GetDelegateForFunctionPointer<ReadRecordedCommands>(
             NativeLibrary.GetExport(_library, "gpu_fixture_pipelines_share_cache"))() != 0;
+
+    internal enum ReadbackCopy : uint { Unseen, Copied, HostOrdered }
+
+    internal ReadbackCopy ReadbackCopyState()
+        => (ReadbackCopy)Marshal.GetDelegateForFunctionPointer<ReadTransferSourceState>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_readback_state"))();
+
+    internal uint InvalidatedRanges()
+        => Marshal.GetDelegateForFunctionPointer<ReadTransferSourceState>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_invalidated_ranges"))();
 
     internal uint TransferSourceState()
         => Marshal.GetDelegateForFunctionPointer<ReadTransferSourceState>(

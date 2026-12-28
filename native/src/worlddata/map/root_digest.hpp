@@ -18,10 +18,11 @@ struct digest_source {
     std::vector<std::optional<json_value>> found;
     root_blocks blocks;
     std::vector<surface_row> surfaces;
-    /// The surfaces whose patches are only known to a directory page that is not read.
+    /// The surfaces whose patches are only known to a directory page that is not read, sorted.
     std::vector<std::string_view> stored_surfaces;
     float sculpt_cell_size = 0.5F;
     std::span<const surface_patch> patches;
+    std::span<const patch_digest_result> patch_digests;
 };
 
 /// The MapDocument member of the type table with this name, and its value in the file.

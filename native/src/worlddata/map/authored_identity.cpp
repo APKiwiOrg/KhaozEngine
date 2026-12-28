@@ -180,13 +180,13 @@ authored_identity_result hash_map_document_identity(const map_root& root, std::s
         std::vector<authored_patch_fact> patches;
         digests.reserve(root.patches().size());
         patches.reserve(root.patches().size());
-        for (const auto& patch : root.patches()) {
-            const auto calculated = surface_patch_digest(patch);
+        for (std::size_t at = 0; at < root.patches().size(); ++at) {
+            const auto& calculated = root.patch_digests()[at];
             const auto* bytes = std::get_if<digest256>(&calculated);
             if (bytes == nullptr)
                 return *std::get_if<refusal>(&calculated);
             const auto& hex = digests.emplace_back(hex_text(*bytes));
-            patches.push_back({patch.data().key, hex});
+            patches.push_back({root.patches()[at].data().key, hex});
         }
         return project({*rooted, *authored}, patches, closure, options);
     });

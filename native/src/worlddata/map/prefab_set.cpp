@@ -182,7 +182,9 @@ void write_clone(form_writer& out, const prefab_set_records& value) {
         return write_dto(out, value);
     require_payload_bytes(static_cast<std::int64_t>(canonical.size()), max_prefab_payload_bytes);
     texts strings;
-    const auto clone = read_set(json_value::document(canonical), "$", strings);
+    json::token_reader reader(canonical);
+    const json_spans spans(reader);
+    const auto clone = read_set(json_value::document(canonical, &spans), "$", strings);
     write_dto(out, clone);
 }
 

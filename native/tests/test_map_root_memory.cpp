@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <new>
 #include <optional>
@@ -91,6 +92,9 @@ struct memory_terms {
     // Members of the objects that a digest copies as they are, such as those of a feature of the game's own.
     std::size_t copied_members = 0;
     std::size_t copied_name_bytes = 0;
+    std::size_t listed_containers = 0;
+    // The names of one object that has a name outside of ASCII, which are all folded before they are sorted.
+    std::size_t folded_name_bytes = 0;
 
     [[nodiscard]] std::size_t bound() const {
         constexpr std::size_t growth = 3;
@@ -105,12 +109,16 @@ struct memory_terms {
         constexpr std::size_t scratch_text = 2 * growth * 2;
         // The duplicate check holds a view of each name, and the text of one that has escapes.
         constexpr std::size_t name = growth * sizeof(std::string_view) + 2 * sizeof(std::string);
+        // Folding turns two bytes into three at most.
+        constexpr std::size_t folded_byte = growth * 3 / 2 + 1;
         // The index of a manifest.
         constexpr std::size_t tile = growth * sizeof(root_tile);
         // The checked rows, the result's copy and the sorted list of a digest.
         constexpr std::size_t surface = growth * (sizeof(surface_row) + sizeof(root_surface) + sizeof(void*));
-        // The parsed domain tags, the result's copy and the digest's sorted copy.
-        constexpr std::size_t tag = 2 * growth * sizeof(std::optional<std::string>);
+        // The parsed domain tags and the digest's sorted list of them.
+        constexpr std::size_t tag = growth * sizeof(std::optional<std::string>) + sizeof(void*);
+        // The start and the end of a container that later passes step over.
+        constexpr std::size_t span = growth * 2 * sizeof(std::uint32_t);
         // The sorted list of a digest holds each asset's id, place in the file and value.
         constexpr std::size_t asset =
             growth * (sizeof(std::optional<std::string>) + sizeof(json_value) + sizeof(std::size_t));
@@ -129,13 +137,16 @@ struct memory_terms {
                scratch_text * longest_token_bytes + growth * field_path_bytes + names_of_largest_object * name +
                growth * escaped_name_bytes + tiles * tile + tile_hash_bytes + surfaces * surface + domain_tags * tag +
                assets * asset + text_copies * retained_text_bytes + patches * patch + patch_bytes * patch_byte +
-               pages * page + copied_members * copied + growth * copied_name_bytes;
+               pages * page + copied_members * copied + growth * copied_name_bytes + listed_containers * span +
+               folded_name_bytes * folded_byte;
     }
 };
 
 // Reads once beside the text and checks what the read held at its peak.
 void check_bound(const std::string& text, root_options options, memory_terms terms, bool refused = false) {
     terms.file_bytes = text.size();
+    khaoz::worlddata::json::token_reader tokens(text);
+    terms.listed_containers = json_spans(tokens).size();
     CAPTURE(text.size());
     (void)read_map_root(text, options);
     const auto live = test::live_bytes();
@@ -274,6 +285,21 @@ TEST_CASE("a read holds no more beside the file than the stated bound") {
     surfaced.patch_bytes = payload;
     check_bound(map + "]}", {root_form::document, {}}, surfaced);
 
+    constexpr int tags = 50'000;
+    std::string tagged = surface_named("a");
+    tagged.pop_back();
+    tagged += R"(,"indoorSpan":{"id":"i","parentSpace":{"id":"r","anchor":{"surfaceId":"a","slotX":"0","slotZ":"0"}},)"
+              R"("lowerOffsetUnits":0,"upperOffsetUnits":1,"domainTags":[)";
+    for (int i = 0; i < tags; ++i)
+        tagged += R"("",)";
+    memory_terms spanned;
+    spanned.longest_token_bytes = 64;
+    spanned.names_of_largest_object = 16;
+    spanned.surfaces = 1;
+    spanned.domain_tags = tags;
+    check_bound(std::string(head) + R"("terrain":{},"surfaces":[)" + tagged + "]}}]}", {root_form::document, {}},
+                spanned);
+
     constexpr int names = 50'000;
     std::string wide = std::string(head) + R"("terrain":{})";
     for (int i = 0; i < names; ++i)
@@ -281,6 +307,16 @@ TEST_CASE("a read holds no more beside the file than the stated bound") {
     memory_terms broad;
     broad.names_of_largest_object = names + 8;
     check_bound(wide + "}", {root_form::document, {}}, broad, true);
+
+    std::string folded = std::string(head) + R"("terrain":{})";
+    memory_terms spelled;
+    spelled.names_of_largest_object = names + 8;
+    for (int i = 0; i < names; ++i) {
+        const auto name = "\xc9\x90\xc3\x89" + std::to_string(i);
+        folded += ",\"" + name + "\":0";
+        spelled.folded_name_bytes += name.size();
+    }
+    check_bound(folded + "}", {root_form::document, {}}, spelled, true);
 
     constexpr int assets = 5'000;
     std::string listed = std::string(head) + R"("terrain":{},"nativeAssets":[)";

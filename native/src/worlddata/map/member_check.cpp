@@ -3,6 +3,8 @@
 #include "member_name.hpp"
 #include "typed_value.hpp"
 
+#include "../common/ordinal_fold.hpp"
+
 #include <algorithm>
 #include <array>
 #include <deque>
@@ -317,6 +319,37 @@ class member_check {
     std::string path_ = "$";
 };
 
+bool plain(std::string_view name) {
+    return std::ranges::all_of(name, [](char unit) { return static_cast<unsigned char>(unit) < 0x80; });
+}
+
+/// Every name in its one spelling without case, so that no comparison folds a letter again.
+bool repeats_folded(std::span<const std::string_view> names) {
+    std::string text;
+    std::vector<std::size_t> ends;
+    ends.reserve(names.size());
+    for (const auto name : names) {
+        text.append(folded_member_name(name));
+        ends.push_back(text.size());
+    }
+    std::vector<std::string_view> folded;
+    folded.reserve(names.size());
+    std::size_t start = 0;
+    for (const auto end : ends) {
+        folded.push_back(std::string_view(text).substr(start, end - start));
+        start = end;
+    }
+    std::ranges::sort(folded);
+    return std::ranges::adjacent_find(folded) != folded.end();
+}
+
+bool repeats(std::vector<std::string_view>& names) {
+    if (!std::ranges::all_of(names, plain))
+        return repeats_folded(names);
+    std::ranges::sort(names, member_name_before);
+    return std::ranges::adjacent_find(names, same_member_name) != names.end();
+}
+
 // C# reads the names in order and fails on the first that repeats or that it cannot read. The names are held as
 // views, so that a large object costs little memory beside the file.
 void require_distinct_names(const json_value& value, std::string_view path) {
@@ -333,8 +366,7 @@ void require_distinct_names(const json_value& value, std::string_view path) {
         else
             unreadable = true;
     });
-    std::ranges::sort(names, member_name_before);
-    if (std::ranges::adjacent_find(names, same_member_name) != names.end())
+    if (repeats(names))
         reject(refusal(reason::schema_member_duplicate).field_path(path));
     if (unreadable)
         refuse_unreadable();

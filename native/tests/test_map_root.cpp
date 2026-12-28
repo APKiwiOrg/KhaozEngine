@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -340,6 +341,60 @@ TEST_CASE("a tile that stands twice is named with the folder of its manifest") {
     CHECK_FALSE(std::get<refusal>(unnamed).has(refusal_field::source_name));
 }
 
+TEST_CASE("a root above the size limit is refused before it is read") {
+    // The bytes are never written, so nothing but the size can refuse them.
+    constexpr auto size = max_map_root_bytes + 1;
+    const auto bytes = std::make_unique_for_overwrite<char[]>(size);
+    const auto result = read_map_root({bytes.get(), size});
+    const auto* const refused = std::get_if<refusal>(&result);
+    REQUIRE(refused != nullptr);
+    CHECK(refused->reason == refusal_reason::work_capacity_exceeded);
+    CHECK(refused->budget().view() == "MaxRootBytes");
+    CHECK(refused->actual_byte_count() == static_cast<std::int64_t>(size));
+    CHECK(refused->limit() == static_cast<std::int64_t>(max_map_root_bytes));
+}
+
+TEST_CASE("a root keeps the digest of each embedded patch, however many surfaces name it") {
+    const std::string unit = R"({"numerator":1,"denominator":1})";
+    const auto surface = [&](std::string_view id) {
+        std::string text = R"({"id":")";
+        text.append(id).append(R"(","frame":{"cellUnitMetres":)").append(unit);
+        text.append(R"(,"heightUnitMetres":)")
+            .append(unit)
+            .append(R"(,"rowDirection":"PositiveZ","datum":"WorldY0"},)");
+        return text.append(R"("role":"SupportFloor","presencePolicy":"Native","semanticSha256":"x"})");
+    };
+    const auto patch = [](std::string_view id, int slot) {
+        std::string text = R"({"key":{"surfaceId":")";
+        text.append(id).append(R"(","slotX":")").append(std::to_string(slot)).append(R"(","slotZ":"0"},)");
+        text.append(R"("cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==",)");
+        text.append(R"("cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],)");
+        return text.append(R"("edgeSubdivisions":[],"records":[]})");
+    };
+    const auto digest_of = [&](std::initializer_list<std::string_view> ids) {
+        std::string text = R"({"formatVersion":9,"id":"m","terrain":{},"surfaces":[)";
+        for (const auto id : ids)
+            text.append(surface(id)).append(",");
+        text.append(R"(],"surfacePatches":[)").append(patch("a", 1)).append(",");
+        text.append(patch("b", 0)).append(",").append(patch("a", 0)).append("]}");
+        const auto result = read_map_root(text);
+        REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(result));
+        const auto& root = *std::get<std::shared_ptr<const map_root>>(result);
+        REQUIRE(root.patch_digests().size() == 3);
+        for (std::size_t i = 0; i < 3; ++i) {
+            const auto expected = surface_patch_digest(root.patches()[i]);
+            REQUIRE(std::holds_alternative<khaoz::worlddata::digest256>(root.patch_digests()[i]));
+            CHECK(std::get<khaoz::worlddata::digest256>(root.patch_digests()[i]) ==
+                  std::get<khaoz::worlddata::digest256>(expected));
+        }
+        REQUIRE(std::holds_alternative<std::string>(root.native_digest()));
+        return std::get<std::string>(root.native_digest());
+    };
+    // Rows of one id share the list of its patches, so a row between them must not take it along.
+    CHECK(digest_of({"a", "b", "a"}) == digest_of({"a", "a", "b"}));
+    CHECK(digest_of({"a", "b"}) != digest_of({"a", "c"}));
+}
+
 TEST_SUITE_END();
 
 // Not in the default run: --test-suite=map_root_diagnostic --no-skip.
@@ -356,9 +411,9 @@ TEST_CASE("every generated root answers as C# does" * doctest::test_suite("map_r
 }
 
 TEST_CASE("a manifest of 256 MiB reads" * doctest::test_suite("map_root_diagnostic") * doctest::skip()) {
-    constexpr std::size_t wanted = 256U << 20U;
+    constexpr std::size_t wanted = max_map_root_bytes - 256;
     std::string text = R"({"formatVersion":9,"id":"m","terrain":{},"tiles":[)";
-    text.reserve(wanted + 256);
+    text.reserve(max_map_root_bytes);
     const std::string digest(64, 'a');
     std::size_t tiles = 0;
     for (; text.size() < wanted; ++tiles)

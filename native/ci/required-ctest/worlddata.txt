@@ -11,6 +11,7 @@ worlddata.MapMemory
 worlddata.MapPlantAllocations
 worlddata.MapSpaceAllocations
 worlddata.MapPages
+worlddata.MapJsonSpans
 worlddata.MapRoot
 worlddata.MapFoliage
 worlddata.MapFoliageAllocations

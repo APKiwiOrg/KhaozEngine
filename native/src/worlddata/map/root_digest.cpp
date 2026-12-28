@@ -86,11 +86,11 @@ std::optional<std::string> id_of(const surface_row& row) { return row.surface ? 
 // The patches of one surface with their digests.
 std::vector<patch_digest> patches_of(const digest_source& source, const std::optional<std::string>& id) {
     std::vector<patch_digest> result;
-    for (const auto& patch : source.patches) {
-        const auto key = patch.data().key;
+    for (std::size_t at = 0; at < source.patches.size(); ++at) {
+        const auto key = source.patches[at].data().key;
         if (!id || key.surface_id != *id)
             continue;
-        const auto digest = surface_patch_digest(patch);
+        const auto& digest = source.patch_digests[at];
         if (const auto* const failed = std::get_if<refusal>(&digest))
             throw digest_refusal_error{*failed};
         result.push_back({key, std::get<digest256>(digest)});
@@ -118,17 +118,22 @@ bool write_surfaces(const digest_source& source, form_writer& out, value_reading
     });
     const auto type = type_named("MapSurfaceRef");
     bool known = true;
+    // Rows of one id stand together, so the list of its patches is written once for all of them.
+    std::optional<std::string> patches;
+    const root_surface* listed = nullptr;
     out.array([&] {
         for (const auto* row : sorted) {
             const auto& surface = *row->surface;
             const bool stored =
-                surface.id && std::ranges::find(source.stored_surfaces, *surface.id) != source.stored_surfaces.end();
+                surface.id && std::ranges::binary_search(source.stored_surfaces, std::string_view(*surface.id));
             std::optional<std::string> digest = surface.semantic_sha256;
             if (!stored) {
-                const auto patches = patches_of(source, surface.id);
+                if (!patches || listed->id != surface.id)
+                    patches = patch_list_text(patches_of(source, surface.id), reading.document_fp);
+                listed = &surface;
                 if (const auto refused = surface_digest_refusal(surface))
                     throw digest_refusal_error{*refused};
-                digest = surface_digest(surface, patches, reading.document_fp);
+                digest = surface_digest(surface, *patches, reading.document_fp);
                 known = known && digest.has_value();
             }
             const auto found = table_members(type, *row->value);

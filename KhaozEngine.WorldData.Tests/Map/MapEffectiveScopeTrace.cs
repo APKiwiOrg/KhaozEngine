@@ -2,11 +2,13 @@ using System;
 
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Numerics;
 using System.Text;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Storage;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Primitives;
 using Xunit;
@@ -48,6 +50,32 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
             poses["Surface:" + row.Id] = new(0, 0, 0, 0.17, 0.00000001);
         var context = new MapEffectiveContext(source.Document.Surfaces, poses, new string('e', 64));
         scenes.Add("collapsed", new(source.Map, source.Document, context));
+    }
+
+    static void MakeIncidentScene(Dictionary<string, Scene> scenes)
+    {
+        var source = scenes["cave"];
+        var surfaces = source.Context.Surfaces.Clone();
+        var parent = source.Document.Surfaces.Patches.Values
+            .SelectMany(patch => patch.Records.OfType<MapSpaceDoc>().Select(row => new MapRecordRef(row.Id, patch.Key)))
+            .First();
+        var frame = new MapLatticeFrame(new(1, 1), new(1, 100), MapRowDirection.PositiveZ, MapHeightDatum.WorldY0);
+        var floor = new MapPatchKey("incident-floor", 1, 0);
+        var bridge = new MapPatchKey("incident-bridge", 1, 0);
+        surfaces.Refs.Add(new(floor.SurfaceId, frame, MapSurfaceRole.SupportFloor,
+            MapPresencePolicy.Native, null, null, new string('a', 64)));
+        surfaces.Refs.Add(new(bridge.SurfaceId, frame, MapSurfaceRole.Ceiling,
+            MapPresencePolicy.Native, null, null, new string('b', 64)));
+        surfaces.Patches.Add(floor, Patch(floor));
+        var incident = Patch(bridge);
+        incident.Records.Add(new MapSpaceFootprint("incident-footprint", parent, bridge, [0],
+            new(MapBoundKind.SupportFloor, floor.SurfaceId, null), new(MapBoundKind.OpenTop, null, null)));
+        surfaces.Patches.Add(bridge, incident);
+        scenes.Add("incidence", new(source.Map, source.Document,
+            new MapEffectiveContext(surfaces, source.Context.Transforms, new string('d', 64), source.Context.Storeys)));
+
+        static MapSurfacePatch Patch(MapPatchKey key) =>
+            new() { Key = key, Width = 1, Depth = 1, Heights = new int[4], Cells = new MapSurfaceCell[1], Presence = [1] };
     }
 
     static string Bits(float value) => System.BitConverter.SingleToUInt32Bits(value).ToString("x8", CultureInfo.InvariantCulture);

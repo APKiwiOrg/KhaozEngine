@@ -43,6 +43,7 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
             for (int seed = 0; seed < 4; seed++)
                 MakeTurnedScene(scenes, seed);
             MakeCollapsedScene(scenes);
+            MakeIncidentScene(scenes);
             Contexts(scenes);
             Write("effective-windows.tsv", Directed(), scenes, directory.FullName);
             Write("effective-window-seeds.tsv", Seeded(), scenes, directory.FullName);
@@ -84,6 +85,7 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
             yield return new(id, false, true, [0, -4, 12, 8], [256, 32, 0, 0]);
         }
         yield return new("collapsed", false, false, [-4, -4, 4, 4], [256, 32, 128, 8]);
+        yield return new("incidence", true, true, [64, 0, 65, 1], [256, 32, 128, 8]);
         foreach (string damage in new[] { "md0", "bi0~18", "mp0" })
             yield return new("turned-2", true, true, [0, -4, 12, 8], [256, 32, 128, 8], damage);
     }
@@ -158,7 +160,8 @@ public sealed partial class MapEffectiveAcquisitionTraceTests
 
     static MapSurfaceScope Scope(Window window) =>
         new(WorldFrame.Origin, new(window.Coordinates[0], window.Coordinates[1]),
-            new(window.Coordinates[2], window.Coordinates[3]), -12, 24, Enum.GetValues<MapSurfaceRole>(), null,
+            new(window.Coordinates[2], window.Coordinates[3]), -12, 24,
+            window.Context == "incidence" ? [MapSurfaceRole.SupportFloor] : Enum.GetValues<MapSurfaceRole>(), null,
             new(MaxCandidatePatches: window.Limits[0], MaxPageReads: window.Limits[1],
                 MaxRecordReads: window.Limits[2], MaxRecordDepth: window.Limits[3]));
 

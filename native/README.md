@@ -3872,11 +3872,11 @@ Native and effective acquisitions share reservation checks, discovery and breadt
 expansion. Effective bound collection follows the patch and cell order, checks each gross range
 before filtering it, and captures the column of each acquired posed support floor. It then reads
 fresh bound keys in key order. The published view owns its poses and storey owners and shares
-the patches it reads. The effective witness uses policy version 2. Generated discovery reports
+the patches it reads. The effective witness uses policy version 2 and includes the context digest by default. Generated discovery reports
 generic capacity at the same boundary as the managed source. Direct checks and composed native
 reads retain their named allowances where the managed source supplies them.
 
-The managed traces compare 48 directed and 60 seeded effective windows, including composed
+The managed traces compare 49 directed and 60 seeded effective windows, including composed
 resident and tiled inputs, and 24 observed local windows against the native halo. Complete
 windows also compare cold membership at three points.
 

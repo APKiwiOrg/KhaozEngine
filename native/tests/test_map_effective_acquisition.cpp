@@ -170,6 +170,7 @@ std::string answer(const scoped_acquisition_result& acquired) {
 }
 
 constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
+constexpr std::array floor_role{surface_role::support_floor};
 
 struct context_rows {
     std::unique_ptr<open_map> geometry;
@@ -258,7 +259,8 @@ space_scope request_scope(const std::vector<std::string>& row) {
     scope.maximum = {static_cast<float>(number_of<int>(corners[2])), static_cast<float>(number_of<int>(corners[3]))};
     scope.min_y = -12;
     scope.max_y = 24;
-    scope.roles = roles;
+    scope.roles =
+        row[0] == "incidence" ? std::span<const surface_role>(floor_role) : std::span<const surface_role>(roles);
     scope.limits.candidate_patches = number_of<std::int32_t>(limits[0]);
     scope.limits.page_reads = number_of<std::int32_t>(limits[1]);
     scope.limits.record_reads = number_of<std::int32_t>(limits[2]);
@@ -293,8 +295,7 @@ void compare(std::string_view fixture, std::size_t expected) {
         CAPTURE(row[4]);
         CAPTURE(row[5]);
         const auto& context = contexts.at(row[0]);
-        const std::array<std::string_view, 1> digest{context->digest};
-        const acquisition_request request{request_scope(row), digest};
+        const acquisition_request request{request_scope(row)};
         if (row[2] != "1") {
             CHECK(acquired(effective_source::build(context->input(), context), request) == row[6]);
             continue;
@@ -317,7 +318,7 @@ void compare(std::string_view fixture, std::size_t expected) {
 } // namespace
 
 TEST_CASE("effective and composed windows reproduce managed facts and rooms" * doctest::test_suite("map_effective")) {
-    compare("effective-windows.tsv", 48);
+    compare("effective-windows.tsv", 49);
 }
 
 TEST_CASE("seeded posed windows share allowances and facts" * doctest::test_suite("map_effective_seeds")) {

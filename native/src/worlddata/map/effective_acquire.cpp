@@ -50,9 +50,14 @@ template <typename Source>
 scoped_acquisition_result acquire(const Source& source, const acquisition_request& request,
                                   const effective_session_options& options) noexcept {
     auto session = source.open(request.scope, options);
-    if (auto* opened = std::get_if<std::unique_ptr<acquisition_source>>(&session))
-        return acquire_effective(**opened, request, {source.snapshot_id(), source.root_sha256()}, source.record_poses(),
+    if (auto* opened = std::get_if<std::unique_ptr<acquisition_source>>(&session)) {
+        const auto digest = source.root_sha256();
+        auto effective = request;
+        if (effective.asset_sha256.empty())
+            effective.asset_sha256 = std::span(&digest, 1);
+        return acquire_effective(**opened, effective, {source.snapshot_id(), digest}, source.record_poses(),
                                  source.storeys());
+    }
     if (auto* refused = std::get_if<refusal>(&session))
         return std::move(*refused);
     return refusal(refusal_reason::geometry_not_representable).operation("LocalScope");

@@ -40,15 +40,7 @@ namespace KhaozEngine.Tests.Gpu
     /// this: its present blocks at the backend's frames-in-flight depth (default 3), which is half the cap, so the
     /// valve stays shut and the drain count really is zero. So a non-zero reading here is the instrument working,
     /// and the shape to be alarmed by is a peak holding ABOVE the cap, which is what the gate checks.</para>
-    /// <para>Gated on KE_GPU_TESTS. This leg runs on Metal locally. The Direct3D11/WARP and Vulkan/lavapipe legs
-    /// run in CI on tag, and lavapipe is the one that matters for the crash: until it runs there, the Vulkan fence
-    /// path is unproven and only the argument plus the Metal evidence stands behind it. WHICH DIRECT3D 11 BACKEND
-    /// it is decides what happens on that WARP leg, and the two differ. The incumbent
-    /// <c>GpuBackendKind.Direct3D11</c> never took the fence path at all (its Veldrid fence was a CPU submit
-    /// receipt), so it stays on the fallback the suppressed-capability leg here exercises and the fenced test
-    /// skips by capability. The engine's own <c>Direct3D11Native</c> backend reports completion fences on both
-    /// its timeline mechanisms (decision C5), so on a process that came up on it the fenced test RUNS, which is
-    /// part of what https://github.com/APKiwiOrg/KhaozEngine/issues/460 turns on.</para>
+    /// <para>Gated on KE_GPU_TESTS. A backend without completion fences skips the fenced test by capability.</para>
     /// </summary>
     public sealed class RetireFenceGpuTests
     {

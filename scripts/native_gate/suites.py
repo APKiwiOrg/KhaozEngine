@@ -1,18 +1,14 @@
 """The test steps of a project, in parts where one takes too long, and the GPU suites."""
 
 import posixpath
-import re
 import runpy
 
 from .managed_steps import ORDINARY, REGISTERED, ManagedTests
-from .receipts import read_json, write_json
-from .tools import cache_folder
+from .timings import TEST_STARTUP, class_file, class_parts, measured
 
 RENDER = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj"
 FAULT_PARTS = "native/scripts/native_gpu_fault_parts.py"
-# A suite that takes longer runs in parts of about this many seconds.
-SPLIT_ABOVE, SPLIT = 150, 100
 
 GPU = {"KE_NATIVE_TESTS": "1", "KE_NATIVE_RENDER_TESTS": "1", "KE_GPU_TESTS": "1"}
 METAL = {**GPU, "KE_GRAPHICS_BACKEND": "metal-native", "KE_METAL_TEST_PROVIDER": "candidate", "MTL_DEBUG_LAYER": "1"}
@@ -27,16 +23,9 @@ GOLDENS = ("FullyQualifiedName~KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3
            "|FullyQualifiedName~MaterialAnisotropyGoldenTests.Golden3D_MaterialAnisotropy")
 
 
-def measured(name):
-    """Times that any worktree of this machine took."""
-    return read_json(cache_folder() / name) or {}
-
-
 class Suites:
-    def __init__(self, gate, timings):
+    def __init__(self, gate):
         self.gate = gate
-        self.timings = timings
-        # What runs in parts: the names of its steps and what to hold all their results against.
         self.divided = {}
 
     def tests(self, project):
@@ -74,51 +63,45 @@ class Suites:
                          **candidate)]
 
     def _faults(self):
-        """The renderer faults in Product CI's parts, held together against their whole roster."""
+        """Subdivide Product CI's filters and hold all results against one roster."""
         plan = runpy.run_path(str(self.gate.root / FAULT_PARTS))
         name = "Vulkan renderer faults"
         expected = self.gate.rosters.expected(name, "managed-gpu-render-faults")
         absent = [f"FullyQualifiedName!={test}" for test in expected.get("absent", ())]
-        steps = [ManagedTests(self.gate, f"{name} {part}", projects=[RENDER], expected=expected, part=part, vulkan=True,
-                              loader="khaoz_gpu_wait_fixture", filter="&".join([plan["fault_filter"](part), *absent]),
-                              environment={**VULKAN_SYNC, "KE_NATIVE_RENDER_FAULT_TESTS": "1"})
-                 for part in plan["FAULT_PARTS"]]
+        steps = []
+        parts = list(plan["FAULT_PARTS"])
+        for part in parts:
+            scope = f"{name} {part}"
+            details = {"projects": [RENDER], "expected": expected, "part": part, "timing_group": scope, "vulkan": True,
+                       "loader": "khaoz_gpu_wait_fixture", "filter": "&".join([plan["fault_filter"](part), *absent]),
+                       "environment": {**VULKAN_SYNC, "KE_NATIVE_RENDER_FAULT_TESTS": "1"}}
+            # The old cache kept the last sample of each class. Use it for the remainder until its own timings arrive.
+            steps.extend(self._class_steps(scope, details, legacy=name if part == parts[-1] else None))
         self.divided[name] = {"expected": expected, "steps": [step.name for step in steps]}
         return steps
 
     def _steps(self, name, project, choice, environment, suite=None, **details):
-        """One step, or one for each part of a long suite. The last part takes every class no other part names."""
         expected = self.gate.rosters.expected(name, suite)
         choice = "&".join([f"({choice})", *(f"FullyQualifiedName!={test}" for test in expected.get("absent", ()))])
         details |= {"projects": [project], "filter": choice, "environment": environment, "expected": expected}
-        parts = self._parts(name)
-        if len(parts) < 2:
-            return [ManagedTests(self.gate, name, **details)]
-        named = [other for part in parts[:-1] for other in part]
-        steps = [ManagedTests(self.gate, f"{name} {number}", **details, classes=classes) for number, classes in enumerate(parts[:-1], 1)]
-        steps.append(ManagedTests(self.gate, f"{name} {len(parts)}", **details, without=named))
-        self.divided[name] = {"expected": expected, "steps": [step.name for step in steps]}
+        steps = self._class_steps(name, details)
+        if len(steps) > 1:
+            self.divided[name] = {"expected": expected, "steps": [step.name for step in steps]}
         return steps
 
-    def _parts(self, name):
-        """The classes of each part. They stay as they are once chosen, since a receipt is for one choice."""
-        file = f"{re.sub(r'[^A-Za-z0-9.]+', '-', name)}.json"
-        saved = self.gate.state / "splits" / file
-        if (parts := read_json(saved)) is None:
-            weights = measured(f"classes/{file}")
-            total = self.timings.get(name) or sum(seconds for step, seconds in self.timings.items() if step.rstrip("0123456789") == f"{name} ")
-            if total <= SPLIT_ABOVE or not weights:
-                return []
-            parts = spread(weights, int(total // SPLIT) + 1)
-            write_json(saved, parts)
-        return parts
-
-
-def spread(weights, count):
-    """Give each class to the lightest part, heaviest class first."""
-    parts = [[0, []] for _ in range(count)]
-    for name, weight in sorted(weights.items(), key=lambda entry: (-entry[1], entry[0])):
-        lightest = min(parts, key=lambda part: part[0])
-        lightest[0] += weight
-        lightest[1].append(name)
-    return [sorted(part[1]) for part in parts]
+    def _class_steps(self, name, details, legacy=None):
+        weights = measured(f"classes/{class_file(name)}")
+        if not weights and legacy:
+            weights = measured(f"classes/{class_file(legacy)}")
+        parts = class_parts(name, weights)
+        if len(parts) < 2:
+            steps = [ManagedTests(self.gate, name, **details)]
+        else:
+            named = [other for part in parts[:-1] for other in part]
+            steps = [ManagedTests(self.gate, f"{name} {number}", **details, classes=classes)
+                     for number, classes in enumerate(parts[:-1], 1)]
+            steps.append(ManagedTests(self.gate, f"{name} {len(parts)}", **details, without=named))
+        if weights:
+            for step, classes in zip(steps, parts):
+                step.estimated_seconds = TEST_STARTUP + sum(weights.get(name, 0) for name in classes)
+        return steps

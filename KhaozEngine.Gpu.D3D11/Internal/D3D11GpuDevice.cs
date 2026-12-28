@@ -416,8 +416,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             _rings.BeginFrame();
         }
 
-        /// <summary>The <c>HRESULT</c> of the last windowed present, which <see cref="Present"/> reads for a lost device only.</summary>
-        internal int? LastPresentResultForTests => _swapchain?.LastPresentResult;
+        /// <summary>How many windowed presents returned <c>S_OK</c>, so an occluded or skipped one does not count.</summary>
+        internal ulong ShownPresentsForTests => _swapchain?.ShownPresents ?? 0;
 
         /// <summary>
         /// Whether presentation syncs to the vertical blank. On Direct3D 11 this is an ARGUMENT of

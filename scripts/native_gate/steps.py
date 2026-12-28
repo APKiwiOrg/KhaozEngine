@@ -20,6 +20,10 @@ STEP_ENVIRONMENT = {"KE_UPDATE_GOLDENS": "0", "SDL_VIDEO_DRIVER": "offscreen", "
 class StepFailed(Exception):
     """A step that ran and did not pass."""
 
+    def __init__(self, reason, *, data=None):
+        super().__init__(reason)
+        self.data = data
+
 
 class Unfinished(Exception):
     """A build that gave its slot back before it was done. Running the step again goes on with it."""
@@ -29,6 +33,7 @@ class Step:
     """One check with a verdict of its own. Subclasses say what decides it and how it runs."""
 
     kind = "test"
+    estimated_seconds = None
     # A final run holds every file of this area in the key.
     area = "tree"
 

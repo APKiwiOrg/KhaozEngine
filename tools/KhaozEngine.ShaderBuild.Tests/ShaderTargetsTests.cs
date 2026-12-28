@@ -136,7 +136,7 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
     [Fact]
     public void A_manifest_at_the_project_root_finds_sources_only_under_the_project_folder()
     {
-        var folder = Path.Combine(AppContext.BaseDirectory, "shader-targets-fixture", Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(AppContext.BaseDirectory, ".shader-targets-fixture", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
@@ -172,7 +172,7 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
 
         public ShaderOwnerProject()
         {
-            Folder = Path.Combine(AppContext.BaseDirectory, "shader-targets-fixture", Guid.NewGuid().ToString("N"));
+            Folder = Path.Combine(AppContext.BaseDirectory, ".shader-targets-fixture", Guid.NewGuid().ToString("N"));
             BundleBuildTests.CopyFamilyFixture(Shaders);
             BundleBuildTests.CopyFragmentTargetFixture(Path.Combine(Shaders, "fragmentTargets"));
             File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "sprite.slang"), Path.Combine(Shaders, "sprite.slang"));

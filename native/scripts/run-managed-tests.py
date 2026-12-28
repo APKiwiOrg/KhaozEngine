@@ -30,8 +30,10 @@ REQUIRED_SUITES = {
 }
 # Only a Windows host collects these cases, so only there can their absence be a failure.
 WINDOWS_SUITES = {RENDER_PROJECT: "managed-render-windows"}
-# Written by the Direct3D 11 window case. The console logger drops the output of a passing test.
-ADAPTER_LINE = "Direct3D 11 adapter: "
+NATIVE_FILTER = "(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required"
+WINDOWS_RENDER_FILTER = f"({NATIVE_FILTER})|WindowsVulkan=Required"
+# The console logger drops the output of a passing test.
+ADAPTER_LINES = ("Direct3D 11 adapter: ", "Vulkan adapter: ")
 JOBS = ("build", "physics")
 
 
@@ -79,8 +81,9 @@ def run_managed_tests(projects, library, fixtures=None, *, job="build", windows=
     with tempfile.TemporaryDirectory(prefix="ke-native-managed-") as directory:
         for index, project in enumerate(projects):
             results = (kept / job if kept else Path(directory)) / str(index)
+            selected = WINDOWS_RENDER_FILTER if windows and project == RENDER_PROJECT else NATIVE_FILTER
             subprocess.run(
-                ["dotnet", "test", project, "-c", "Release", "--filter", "(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required",
+                ["dotnet", "test", project, "-c", "Release", "--filter", selected,
                  *properties, "--logger", "trx;LogFileName=native.trx", "--results-directory", str(results)],
                 check=True, cwd=ROOT, env=environment,
             )
@@ -90,7 +93,7 @@ def run_managed_tests(projects, library, fixtures=None, *, job="build", windows=
             print(f"{project}: verified {count} passing native cases", flush=True)
             for output in report.iterfind(".//{*}UnitTestResult/{*}Output/{*}StdOut"):
                 for line in (output.text or "").splitlines():
-                    if line.startswith(ADAPTER_LINE):
+                    if line.startswith(ADAPTER_LINES):
                         print(line, flush=True)
 
 

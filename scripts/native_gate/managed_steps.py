@@ -131,23 +131,29 @@ class ManagedTests(ManagedStep):
         failed = [result for result in ran if result.outcome != "Passed"]
         expected = self.details["expected"]
         known = expected.get("failures", {})
-        unknown = [result.name for result in failed if result.name not in known or known[result.name] not in result.message]
-        if unknown:
-            more = f" and {len(unknown) - 3} more" if len(unknown) > 3 else ""
-            raise StepFailed(f"{len(unknown)} of {len(ran)} tests failed: {', '.join(unknown[:3])}{more}")
         if code != 0 and not failed:
             raise StepFailed(f"vstest exited with {code} although no test failed")
-        # A part may have no test by now. The run counts the tests of all parts together.
-        divided = any(label in self.details for label in ("classes", "without", "part"))
-        if not ran and not divided:
-            raise StepFailed("no test ran")
         classes = {}
         for result in ran:
             name = class_of(result.name)
             classes[name] = round(classes.get(name, 0) + result.seconds, 3)
-        data = {"tests": len(ran), "skipped": len(results) - len(ran), "classes": classes, "known failures": len(failed)}
+        timings = {"classes": classes}
+        if group := self.details.get("timing_group"):
+            timings["timing group"] = group
+        unknown = [result.name for result in failed if result.name not in known or known[result.name] not in result.message]
+        if unknown:
+            more = f" and {len(unknown) - 3} more" if len(unknown) > 3 else ""
+            raise StepFailed(f"{len(unknown)} of {len(ran)} tests failed: {', '.join(unknown[:3])}{more}", data=timings)
+        # A part may have no test by now. The run counts the tests of all parts together.
+        divided = any(label in self.details for label in ("classes", "without", "part"))
+        if not ran and not divided:
+            raise StepFailed("no test ran")
+        data = {**timings, "tests": len(ran), "skipped": len(results) - len(ran), "known failures": len(failed)}
         if expected and divided:
             data["cases"] = [[result.name, result.outcome] for result in results]
         elif expected:
-            data["fixed"] = self.gate.rosters.check(expected, root)
+            try:
+                data["fixed"] = self.gate.rosters.check(expected, root)
+            except StepFailed as error:
+                raise StepFailed(str(error), data=timings) from error
         return data

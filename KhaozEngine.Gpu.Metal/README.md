@@ -775,7 +775,7 @@ creation fallback swaps the backend without telling the calling code.
 The narrowing is written down here so the first person to want parallel recording (a streaming upload thread, a
 parallel pass builder) meets a decision rather than a surprise. The answer then is not to delete the register:
 it is an opt-in that keeps the refusal for everything else, either a per-device concurrency budget or an explicit
-escape naming the backend the caller has checked and the list they own. 
+escape naming the backend the caller has checked and the list they own.
 
 **One creation-time refusal follows from all of it**, and it is the divergence named above: a buffer declaring
 both `UniformBuffer` and a structured usage throws, because the ring rebases every bind of it and a structured
@@ -1531,7 +1531,7 @@ A nonzero dynamic offset without a declared dynamic element uses the portable
 A resource of the declared logical kind from another backend uses `GpuResourceOwnershipRefusal.ForeignBackend`
 in resource-set admission. A genuinely different logical kind keeps `GpuResourceSetRefusal.ResourceKindMismatch`.
 The ownership carrier records `ElementName`, `ResourceIndex`, `ResourceKind`, `ExpectedBackend`, `ActualType`
-and `ExpectedType` where the guard has them. 
+and `ExpectedType` where the guard has them.
 
 Timestamp pools and completion fences use `GpuResourceOwnershipArgumentException` with `ForeignBackend`
 for another backend or `DifferentDevice` for another device/timeline. Their ownership identifiers retain

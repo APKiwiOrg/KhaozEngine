@@ -63,7 +63,7 @@ flowchart TD
 
     subgraph back["Engine-owned backend, chosen at runtime"]
         MTL["KhaozEngine.Gpu.Metal (macOS)"]
-        
+
         VK["KhaozEngine.Gpu.Vulkan (Windows and Linux)"]
     end
 
@@ -119,7 +119,7 @@ flowchart LR
     SLANG["Slang<br/>(authored once)"] -->|slangc at build time| BUNDLE["Embedded graphics and compute bundle<br/>SPIR-V + MSL + HLSL + bindings<br/>Workgroup size for compute"]
     BUNDLE -->|SPIR-V| BSPV["VkShaderModule (Vulkan)"]
     BUNDLE -->|Compile MSL| BMSL["MTLLibrary (Metal)"]
-    
+
 ```
 
 ## The same path in words

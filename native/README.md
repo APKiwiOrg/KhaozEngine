@@ -5889,7 +5889,7 @@ renderer warm-up. The build job requires the WorldData test project
 when the fixture build includes `worlddata`. The physics job requires the TileWorld physics test project and its suite.
 Each listed project must produce a passing, nonempty result
 with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
-case cannot hide an omitted witness. 
+case cannot hide an omitted witness.
 
 Product CI stages verified host parts before building selected physics or world-data tests.
 Release CI uses verified Product CI artifacts for packaging. Standalone foliage, terrain and tooling

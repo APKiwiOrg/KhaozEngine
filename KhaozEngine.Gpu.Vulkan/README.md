@@ -736,7 +736,7 @@ creation fallback swaps the backend without telling the calling code.
 The narrowing is written down here so the first person to want parallel recording (a streaming upload thread, a
 parallel pass builder) meets a decision rather than a surprise. The answer then is not to delete the register:
 it is an opt-in that keeps the refusal for everything else, either a per-device concurrency budget or an explicit
-escape naming the backend the caller has checked and the list they own. 
+escape naming the backend the caller has checked and the list they own.
 
 **A list disposed with submissions outstanding hands its pools to the retire list** at the highest timeline value
 any of its slots was submitted at, and they are destroyed once the counter passes it. The incumbent used a
@@ -1142,7 +1142,7 @@ It renders every golden upside down.
 **A non-zero scissor index is refused by name.** The seam carries an output index because Veldrid used one
 scissor per colour target, nothing in the engine passes a non-zero one, and honouring it would mean enabling
 `multiViewport` and matching every pipeline's viewport count to its attachment count for a shape no shipped
-renderer has. 
+renderer has.
 
 **Where the rest of it landed.** The attachment layout transitions a begin owes are the barrier row's
 ([#524](https://github.com/APKiwiOrg/KhaozEngine/issues/524)), emitted inside the begin off the `VkImage` the
@@ -1177,7 +1177,7 @@ splits them and both of the seam's depth formats are combined ones. The sample c
 sample-count field.
 
 **Managed Vulkan takes vertex input state from the caller's layouts.**
-The `GpuVertexLayoutDescription` list supplies the locations, formats and strides. 
+The `GpuVertexLayoutDescription` list supplies the locations, formats and strides.
 
 - **Locations count across ALL slots, not within one.** Slot 1's first element continues where slot 0's last one
   left off. Vertex locations form one sequence across the stream bindings. Restarting per slot reads the instance stream's first
@@ -2313,7 +2313,7 @@ admission differences remain as described above.
 A resource of the declared logical kind from another backend uses `GpuResourceOwnershipRefusal.ForeignBackend`
 in resource-set admission. A genuinely different logical kind keeps `GpuResourceSetRefusal.ResourceKindMismatch`.
 The ownership carrier records `ElementName`, `ResourceIndex`, `ResourceKind`, `ExpectedBackend`, `ActualType`
-and `ExpectedType` where the guard has them. 
+and `ExpectedType` where the guard has them.
 
 Timestamp pools and completion fences use `GpuResourceOwnershipArgumentException` with `ForeignBackend`
 for another backend or `DifferentDevice` for another device/timeline. Their ownership identifiers retain

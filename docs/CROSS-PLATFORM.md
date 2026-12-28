@@ -2462,7 +2462,7 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   `KhaozEngine.Movement.Tests`. Their assemblies took 8.55 and 8.03 of the serial non-Render suite's 15.25 and
   14.99 minutes in runs `39039926687` and `39072468288`, whose `rest` jobs reached 20m03s and 20m00s.
   The generated `rest` solution excludes those projects.
-  
+
 - `render-1` to `render-N` each run one slice of `KhaozEngine.Render.Tests`. Each backend has its own slice
   table in `scripts/gpu-test-shards.py`, because the rasterizers disagree about what is expensive:
   `metal-native` has 2 slices, `vulkan-native` and the managed renderer row 11 and `windows-vulkan-native` 9. The
@@ -2485,7 +2485,7 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   starts a class only as one of the runner's 3 workers frees, the longer half of the chain started 10 minutes
   in, and the named collections run one at a time after every parallel class. The halves are now 15 and 14.5
   minutes and `render-1` also takes the `TemporalD` and `TemporalE` classes, for an estimated 22 and 23 test
-  minutes at the median class order. 
+  minutes at the median class order.
   `ShadowCascadeCullPerfGpuTests.A_small_caster_fixture_draws_fewer_instances_with_culling` now uses a
   small near/far fixture and fixed draw-count observations. It runs in Windows' catch-all `render-4` and
   Vulkan's S-prefix `render-9`. Its dedicated Windows `render-1` and Vulkan `render-2` slices are removed,
@@ -2794,7 +2794,7 @@ instability above - all of which the former golden-only filter had been hiding.
 
 Metal and Vulkan refuse `Draw` and `DrawIndexed` without a bound framebuffer with
 `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.FramebufferNotBound` and the corresponding
-`Command`. 
+`Command`.
 `Begin` resets the recorded target, so every recording binds its own framebuffer
 ([#1688](https://github.com/APKiwiOrg/KhaozEngine/issues/1688)).
 

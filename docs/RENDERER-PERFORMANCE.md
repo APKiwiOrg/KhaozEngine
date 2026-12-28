@@ -558,7 +558,7 @@ ordering can conceal physical synchronization defects, and a green run does not 
 
 ## Cold backend evidence
 
-Vulkan and Metal implement the optional pipeline/compiler and resource-memory contracts. 
+Vulkan and Metal implement the optional pipeline/compiler and resource-memory contracts.
 
 The [Metal package reference](../KhaozEngine.Gpu.Metal/README.md#optional-compiler-and-memory-diagnostics)
 owns its exact source/state/configuration identities, bounded cold counter metadata, compute limits

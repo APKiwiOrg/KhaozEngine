@@ -156,7 +156,7 @@ public sealed class MapSurfaceSessionTraceTests
     static string Key(MapPatchKey key) => FormattableString.Invariant($"{key.SurfaceId},{key.SlotX},{key.SlotZ}");
 
     /// <summary>One request as text, so that both sides build the same one.</summary>
-    sealed record ScopeText(int[] Frame, float[] Corners, float? MinY, float? MaxY, int[] Roles, string[]? Spaces, int[] Limits, int[]? Refinement)
+    internal sealed record ScopeText(int[] Frame, float[] Corners, float? MinY, float? MaxY, int[] Roles, string[]? Spaces, int[] Limits, int[]? Refinement)
     {
         internal MapSurfaceScope Make() => new(new((short)Frame[0], (short)Frame[1]), new(Corners[0], Corners[1]), new(Corners[2], Corners[3]),
             MinY, MaxY, Roles.Select(r => (MapSurfaceRole)r).ToArray(), Spaces,

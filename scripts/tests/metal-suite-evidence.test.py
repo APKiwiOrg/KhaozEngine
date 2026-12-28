@@ -122,7 +122,20 @@ class StageTests(unittest.TestCase):
     def test_cocoa_contracts_have_a_gpu_product_image_when_the_hosted_stage_is_unavailable(self):
         repo = Path(__file__).resolve().parents[2]
         workflow = (repo / ".github/workflows/cross-platform-gpu.yml").read_text()
-        producer = workflow.split("\n  metal-window-fixture:\n", 1)[1].split("\n  gpu-golden:\n", 1)[0]
+        fallback = workflow.split("\n  metal-window-fixture:\n", 1)[1].split("\n  # FXC", 1)[0]
+        product = (repo / ".github/workflows/product-ci.yml").read_text()
+        native = product.split("\n  native-build:\n", 1)[1].split("\n  native-managed:\n", 1)[0]
+        calls = NativeLibraryTests()
+        for trigger, inputs, builds in (
+            ("workflow_call", {"pr-stage-source": "current", "legs": "metal-native"}, False),
+            ("workflow_call", {"pr-stage-source": "retained", "legs": "metal-native"}, True),
+            ("workflow_dispatch", {"legs": "metal-native"}, True),
+        ):
+            with self.subTest(trigger=trigger, inputs=inputs):
+                call = calls.call("cross-platform-gpu.yml", trigger, **inputs)
+                self.assertEqual(builds, call.runs("metal-window-fixture"))
+                self.assertTrue(call.runs("gpu-golden"))
+
         fetch = workflow.split("      - name: Fetch the Metal Cocoa test fixture\n", 1)[1]
         fetch, run = fetch.split("      - name: 'Test: Metal Cocoa window contracts'\n", 1)
         run = run.split("\n      # Linux:", 1)[0]
@@ -145,10 +158,13 @@ class StageTests(unittest.TestCase):
             self.assertEqual("if: matrix.metalWindowContracts", step.splitlines()[0].strip())
         artifact = next(line.strip()[len("name: "):] for line in fetch.splitlines()
                         if line.strip().startswith("name: "))
-        upload = producer.split(f"          name: {artifact}\n", 1)[1]
+        fallback_upload = fallback.split(f"          name: {artifact}\n", 1)[1]
+        product_upload = native.split(f"          name: {artifact}\n", 1)[1]
+        self.assertIn("if: matrix.rid == 'osx-arm64'\n        with:", native.split(f"          name: {artifact}\n")[0])
         for variable, library in (("KE_METAL_WINDOW_PRODUCT_LIBRARY", "libkhaoz_native.dylib"),
                                   ("KE_METAL_WINDOW_FIXTURE_LIBRARY", "libkhaoz_gpu_window_fixture.dylib")):
-            self.assertIn(f"${{{{ runner.temp }}}}/metal-window-fixture/{library}", upload)
+            self.assertIn(f"${{{{ runner.temp }}}}/metal-window-fixture/{library}", fallback_upload)
+            self.assertIn(f"${{{{ env.BUILD_DIR }}}}/{library}", product_upload)
             self.assertIn(f"{variable}: ${{{{ runner.temp }}}}/metal-window-fixture/{library}", run)
 
         required = runpy.run_path(str(repo / "native/scripts/check-required-tests.py"))["REQUIRED"]

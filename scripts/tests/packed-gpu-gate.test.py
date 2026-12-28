@@ -140,6 +140,8 @@ class ReceiptTests(unittest.TestCase):
         self.assertIn("all/vulkan/candidate/render-10", result["required"])
         self.assertNotIn("all/vulkan/candidate/render-2", result["required"])
         self.assertIn("desktop-packed/window/win32-swiftshader", result["required"])
+        for rid in ("linux-x64", "linux-arm64", "osx-arm64", "win-x64"):
+            self.assertIn(f"product/managed/{rid}", result["required"])
         self.assertNotIn(str(self.campaign.root), json.dumps(result))
         row = next(row for row in self.rows if row.key == "all/vulkan/candidate/render-10")
         run = self.runs[row.route]

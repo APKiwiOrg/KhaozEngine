@@ -723,7 +723,7 @@ jobs:
   metal-window-fixture:
     name: 'Build: Metal window fixture'
     needs: legs
-    if: needs.legs.outputs.metal_window_contracts == 'true'
+    if: inputs.pr-stage-source != 'current' && needs.legs.outputs.metal_window_contracts == 'true'
     runs-on: macos-26
     timeout-minutes: 15
     permissions:
@@ -755,6 +755,7 @@ jobs:
             ${{ runner.temp }}/metal-window-fixture/libkhaoz_gpu_window_fixture.dylib
           if-no-files-found: error
           retention-days: 1
+          overwrite: ${{ github.run_attempt > 1 }}
 
   # FXC is d3dcompiler, so only Windows runs these tests, and they need no device. One job per run holds them for
   # every Windows leg, and the planner keeps them out of the full Windows suites.

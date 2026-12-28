@@ -13,6 +13,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
 from types import SimpleNamespace
@@ -1567,9 +1568,54 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             with self.assertRaises(ValueError):
                 managed(root)
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        for job, expected in (("native-build", ["build", "physics"]), ("native-physics", ["physics"])):
+        for job, expected in (("native-build", []), ("native-managed", ["build", "physics"]),
+                              ("native-physics", ["physics"])):
             commands = re.findall(r"run-managed-tests\.py (.+)", self.workflow_job(workflow, job))
             self.assertEqual([command.partition(" --job ")[2] or "build" for command in commands], expected)
+
+    def test_managed_fixture_archive_transfers_all_and_only_the_inputs(self):
+        from native_stage import LIBRARIES
+
+        tool = runpy.run_path(str(SCRIPTS / "managed-test-fixtures.py"))
+        managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
+        root = SCRIPTS.parents[1]
+        paths = [root / project for project in managed(root, "build")]
+        paths.append(root / "KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets")
+        assets = set()
+        for path in paths:
+            text = path.read_text(encoding="utf-8")
+            for reference in re.findall(r'\$\(KhaozNativeFixturePath\)/([^"]+)"', text):
+                if reference == "$(_ImageCodecAbiFixture)":
+                    reference = ET.fromstring(text).findtext(".//_ImageCodecAbiFixture")
+                assets.add(reference)
+
+        for rid in LIBRARIES:
+            prefix, suffix, executable = {
+                "osx-arm64": ("lib", ".dylib", ""), "win-x64": ("", ".dll", ".exe"),
+                "linux-x64": ("lib", ".so", ""), "linux-arm64": ("lib", ".so", ""),
+            }[rid]
+            expected = {"CMakeCache.txt", *(reference.replace("$(_KhaozNativePrefix)", prefix)
+                                           .replace("$(_KhaozNativeExtension)", suffix)
+                                           .replace("$(_TileOrdinalExtension)", executable) for reference in assets)}
+            with self.subTest(rid=rid), tempfile.TemporaryDirectory() as temp:
+                folder = Path(temp)
+                source = folder / "build"
+                source.mkdir()
+                archive, extracted = folder / "fixtures.tar", folder / "fixtures"
+                for name in expected | {LIBRARIES[rid], "ctest.xml"}:
+                    (source / name).write_text(name, encoding="utf-8")
+                program = f"khaoz_native_tiles_ordinal_fixture{executable}"
+                (source / program).chmod(0o755)
+                tool["pack"](rid, source, archive)
+                with tarfile.open(archive) as bundle:
+                    self.assertCountEqual(bundle.getnames(), expected)
+                    self.assertTrue(bundle.getmember(program).mode & 0o100)
+                tool["unpack"](rid, extracted, archive)
+                self.assertEqual({path.name: path.read_text(encoding="utf-8") for path in extracted.iterdir()},
+                                 {name: name for name in expected})
+                (source / program).unlink()
+                with self.assertRaises(ValueError):
+                    tool["pack"](rid, source, archive)
 
     def test_showcase_registration_requires_a_named_passing_case(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
@@ -2003,13 +2049,14 @@ class NativeHandoffTests(unittest.TestCase):
             if name == "khaoz-native-stage-linux-x64":
                 kept = "native-results-linux-x64"
                 # The listing shows a named step by its name, and the log shows every upload by its action.
-                for number, extra, step in ((8, "native-gpu-fixtures-linux-x64", upload), (9, kept, "Keep test results: " + kept)):
+                for number, extra, step in ((7, "native-gpu-fixtures-linux-x64", upload), (8, kept, "Keep test results: " + kept),
+                                            (9, "native-managed-fixtures-linux-x64", upload)):
                     if fault != "unlisted-upload" or extra != kept:
                         job["steps"].append({"number": number, "name": step, "status": "completed", "conclusion": "success"})
                     rows.extend(("##[group]" + upload, "with:", f"  name: {extra}", "##[endgroup]",
                                  "SHA256 digest of uploaded artifact is " + "a" * 64,
                                  f"Artifact {extra} has been successfully uploaded! Final size is 12 bytes. Artifact ID is 19{number}",
-                                 "##[group]Run native managed tests", "##[endgroup]"))
+                                 "##[group]Run another native build step", "##[endgroup]"))
             rows.extend(("##[group]" + upload, "with:", f"  name: {name}", "##[endgroup]"))
             if fault != "missing-digest" or name != "khaoz-native-stage-linux-arm64":
                 rows.append(f"SHA256 digest of uploaded artifact is {digest}")

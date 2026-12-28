@@ -49,8 +49,13 @@ def product():
     yield Row("product", "lint", "Test: native-lint", "linux-x64", tier="sanitizers",
               steps=("Check and test native sources offline", "Test: native pack contract", "Check generated bindings"))
     for rid in LIBRARIES:
-        yield Row("product", rid, f"Build: native-{rid}", rid, tier="ABI and managed native",
-                  artifacts=(f"khaoz-native-stage-{rid}",), steps=("Test: native GPU ABI", "Test: managed native"))
+        yield Row("product", rid, f"Build: native-{rid}", rid, tier="ABI",
+                  artifacts=(f"khaoz-native-stage-{rid}",), steps=("Test: native GPU ABI",))
+        managed = ("Test: managed native",)
+        if rid == "osx-arm64":
+            managed += ("Test: native physics",)
+        yield Row("product", f"managed/{rid}", f"Test: native-managed-{rid}", rid, tier="managed native",
+                  steps=managed)
         smoke = ("Verify native package receipt", "Test: native package JIT and NativeAOT on hosted runtime")
         if rid.startswith("linux-"):
             smoke += ("Test: native package JIT on headless Linux SDK",)

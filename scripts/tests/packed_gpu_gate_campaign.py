@@ -103,7 +103,11 @@ class Campaign:
         for rid in RUNNERS:
             name = "khaoz-native-stage-" + rid
             shutil.copytree(stage / "lib" / rid, self.root / "product" / name)
-            uploads[rid] = self.job("product", "Build: native-"+rid, ["Test: managed native", "Test: native GPU ABI"], [name])
+            uploads[rid] = self.job("product", f"Build: native-{rid}", ["Test: native GPU ABI"], [name])
+            managed = ["Test: managed native"]
+            if rid == "osx-arm64":
+                managed.append("Test: native physics")
+            self.job("product", f"Test: native-managed-{rid}", managed)
             steps = ["Verify native package receipt", "Test: native package JIT and NativeAOT on hosted runtime"]
             if rid.startswith("linux-"):
                 steps.append("Test: native package JIT on headless Linux SDK")

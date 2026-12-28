@@ -5849,8 +5849,8 @@ Physics test projects require the host library with the `physics` domain. Test p
 restored references reach Terrain, TileWorld or MapDoc also require `worlddata`. The build checks
 the actual exports before compiling, and a no-build run checks the copies in the test output. The Audio,
 BugReports.Client, Native, Physics.Jolt, Render and WorldData test projects copy
-test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
-`KhaozNativeLibPath` points to a separate verified stage. Physics lanes set `KhaozNativeLibraryOnly=true`
+test-only fixtures. When `KhaozNativeLibPath` points to a separate verified stage, set
+`KhaozNativeFixturePath` to the native build directory or the extracted managed fixture archive. Physics lanes set `KhaozNativeLibraryOnly=true`
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
 The Render platform replays run on the child process's main thread. They load the test fixture
 built with the shipping platform objects and SDL event injectors. The offscreen presentation
@@ -5862,7 +5862,7 @@ capture replay uses SDL's headless dummy driver, which supports relative mouse m
 replay and both [SDL window life replays](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
 The Direct3D 11 replay opens that backend on the staged shipping library. The job pins no adapter for it, so the engine takes
 the one DXGI ranks first for performance. The Vulkan replay runs on the pinned software driver. `run-managed-tests.py`
-requires both replays in the Windows native build. Each replay records fresh presents for the visible steps and none
+requires both replays in the Windows managed native job. Each replay records fresh presents for the visible steps and none
 while minimized. The required-results checker verifies the completion record written after close, including the selected
 adapter and driver. The Vulkan receipt must match the pinned lavapipe version and compiler.
 The host state replay and the two window life replays stay in the serial `NativeDeviceLifecycle` collection. The other window
@@ -5877,11 +5877,12 @@ and the next host that makes a copy removes it. On macOS and Linux a child that 
 only protects the files already there. Have a child write to a temporary directory of its own.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Each RID's native build runs the listed projects against its staged shipping
-library. On Linux and Windows a path followed by `physics` runs in the `native-physics` job instead,
-against the uploaded stage. Use the label for long physics suites, because every job that needs the
-stage waits for the native build. Leave it off a suite that needs test-only fixtures, which the stage
-omits, or references Render3D, whose shaders the second job would compile again.
+project path per line. Each `native-managed` row runs the listed projects against the shipping
+library from its native build job. The build also uploads the `native-managed-fixtures-<rid>` tar
+with the fixture libraries, tile ordinal executable and `CMakeCache.txt`. The tar preserves the
+executable mode on Unix. A path followed by `physics` runs in `native-physics` on Linux and Windows
+and in the physics step of `native-managed` on macOS, using the uploaded library alone. Use the label
+for long physics suites that need neither test-only fixtures nor the Render3D shader build.
 Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
 The Windows Render invocation also selects `WindowsVulkan=Required`.

@@ -19,7 +19,7 @@ import textwrap
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
-from packed_gpu_gate_workflows import Context, Document
+from packed_gpu_gate_workflows import Context, Document, status_checked
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -673,21 +673,38 @@ def check_split_job_verdict():
     allow, = [step['with']['allow-skipped'] for step in jobs['ci-passed']['steps'] if 'allow-skipped' in step.get('with', {})]
     assert set(jobs['ci-passed']['needs']) == set(jobs) - {'ci-passed'}
     split = {'linux', 'tooling', 'water-x64', 'water-arm64'}
-    for case, action, outputs, required in (
-        ('every suite', 'synchronize', {'full': 'true', 'water': 'true'}, split),
-        ('the script tests alone', 'synchronize', {'segments': '["tooling"]'}, {'linux', 'tooling'}),
-        ('the water tests alone', 'synchronize', {'segments': '["water-kernel"]', 'water': 'true'}, split - {'tooling'}),
-        ('prose', 'synchronize', {}, {'linux'}),
-        ('tested tree', 'synchronize', {'reuse': 'true', 'full': 'true', 'water': 'true'}, set()),
-        ('label removal', 'unlabeled', {'full': 'true', 'water': 'true'}, set()),
+    native = {'native-managed', 'native-physics'}
+    assert jobs['native-managed']['runs-on'] == jobs['native-build']['runs-on']
+    assert jobs['native-managed']['strategy'] == jobs['native-build']['strategy']
+    assert 'native-build' in jobs['native-managed']['needs']
+    for case, action, outputs, build, required in (
+        ('every suite', 'synchronize', {'full': 'true', 'water': 'true', 'native': 'true'}, 'success', split | native),
+        ('the script tests alone', 'synchronize', {'segments': '["tooling"]'}, 'skipped', {'linux', 'tooling'}),
+        ('the water tests alone', 'synchronize', {'segments': '["water-kernel"]', 'water': 'true'}, 'skipped', split - {'tooling'}),
+        ('prose', 'synchronize', {}, 'skipped', {'linux'}),
+        ('other RID build failed', 'synchronize', {'native': 'true'}, 'failure', native),
+        ('tested tree', 'synchronize', {'reuse': 'true', 'full': 'true', 'water': 'true', 'native': 'true'}, 'skipped', set()),
+        ('label removal', 'unlabeled', {'full': 'true', 'water': 'true', 'native': 'true'}, 'success', set()),
     ):
         outputs = {'reuse': 'false', 'group-reuse': 'false', 'full': 'false', 'segments': '[]', 'water': 'false',
                    'native': 'false', 'candidate': 'false', **outputs}
         run = ScopedRun({
             'github.event_name': 'pull_request', 'github.event.action': action, 'github.event.label.name': 'ci/product-only',
-            'needs.scope.result': 'success', **{f'needs.scope.outputs.{name}': value for name, value in outputs.items()}})
-        assert {job for job in split if run.holds(run.condition(jobs[job]['if']))} == required, case
-        assert split - set(run.value(allow).split()) == required, (case, run.value(allow))
+            'needs.scope.result': 'success', 'needs.native-build.result': build,
+            **{f'needs.scope.outputs.{name}': value for name, value in outputs.items()}})
+        assert {job for job in split | native if run.holds(run.condition(jobs[job]['if']))} == required, case
+        verdict_requires = required | ({"linux"} if build == "failure" else set())
+        assert (split | native) - set(run.value(allow).split()) == verdict_requires, (case, run.value(allow))
+
+    physics, = (step for step in jobs['native-managed']['steps'] if step.get('name') == 'Test: native physics')
+    for os, stage, runs in (
+        ('macOS', 'success', True), ('macOS', 'failure', False),
+        ('Linux', 'success', False), ('Windows', 'success', False),
+    ):
+        run = ScopedRun({'runner.os': os, 'steps.stage.outcome': stage})
+        condition = run.condition(physics['if'])
+        assert status_checked(condition)
+        assert run.holds(condition) == runs, (os, stage)
 
 
 def merge_group_scope(scratch):
@@ -775,7 +792,7 @@ def check_merge_group_jobs(scratch):
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     finish = workflow_job(workflow, 'ci-passed')
     needs = set(re.search(r'^    needs: \[(.*)\]$', finish, re.M).group(1).split(', '))
-    assert {'scope', 'gpu-pr', 'tooling-pr'} <= needs
+    assert {'scope', 'gpu-pr', 'tooling-pr', 'native-managed', 'native-physics'} <= needs
     allow = finish.split('          allow-skipped: >-\n', 1)[1].split('\n          allow-skipped-always:', 1)[0]
     assert allow.strip().startswith("${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' "
                                     "&& steps.carried-skips.outputs.jobs ||"), allow
@@ -788,6 +805,7 @@ def check_merge_group_jobs(scratch):
                       ('gpu-test-output', "group-reuse != 'true'"),
                       ('water-x64', "group-reuse != 'true'"), ('water-arm64', "group-reuse != 'true'"),
                       ('terrain-pr', "group-reuse != 'true'"), ('native-build', "native == 'true'"),
+                      ('native-managed', "needs.native-build.result != 'skipped'"),
                       ('native-physics', "needs.native-build.result != 'skipped'"),
                       ('native-lint', "native == 'true'"), ('native-pack', "native == 'true'"),
                       ('native-smoke', 'needs: [scope, native-pack]'),

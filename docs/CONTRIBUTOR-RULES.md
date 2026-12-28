@@ -362,6 +362,11 @@ fallback full scope, a newer failed attempt, a retained-stage miss or any lookup
 in full. The rules are in
 [Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).
 
+Product CI runs the managed native tests in `Test: native-managed-<rid>` against the shipping stage
+and fixture archive uploaded by `Build: native-<rid>`. Both jobs are required when native build scope
+is selected. The build uploads the stage for other jobs in the same run. Retained-stage consumers
+require a successful producer run.
+
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
 normally while the [held validation lanes](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
 their PR jobs. M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches GPU

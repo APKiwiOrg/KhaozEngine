@@ -200,11 +200,14 @@ independently of scope and prior-verdict reuse because the same tree can have di
 [Repository secret scanning](../SECURITY-BASELINE.md#repository-secret-scanning) for handling findings.
 
 Native build runs cover the four hosted RIDs, native lint, the verified package and its supported
-and unsupported RID smokes. Each build tests the linked C ABI and the managed loader against its
-native artifact. On Linux and Windows the long physics suites then run in their own job against the
-uploaded stage, so the jobs that wait for the stage start sooner. macOS runs them in its build, because
-few hosted macOS jobs can run at once and a second one waits for a runner. The shipping recipe lives
-under `native/` and is part of the stage identity.
+and unsupported RID smokes. Each build runs CTest, the native desktop checks and the linked GPU ABI
+checks, then uploads the shipping stage. Jobs that need the stage can start alongside
+`Test: native-managed-<rid>`, which tests the uploaded library with the managed test fixtures from
+the same build. Linux and Windows run the long physics suites in `Test: native-physics-<rid>`.
+macOS runs those suites in its managed job after the stage is available, including when managed tests
+fail, to keep one hosted Mac for both. The build archives CTest reports in `native-results-<rid>`.
+The managed and physics jobs keep their TRX reports in `native-managed-results-<rid>` and
+`native-physics-results-<rid>`. The shipping recipe lives under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
 
 Linux product builds stage a verified host part when they include a physics test or a test project
@@ -522,10 +525,11 @@ routes, the headless Vulkan and packed Metal routes and `desktop-packed`, run on
 Windows Vulkan golden, Showcase and size jobs share one authenticated feed. The size job requires both
 publish inventories from every headless RID. The [Gate 3 collector](../CROSS-PLATFORM.md#gate-3-receipt)
 runs locally to keep physical evidence private. Its fixtures run in the full Product CI tooling step.
-The full PR verdict allows each skipped caller job by display name through `FULL_PR_NON_TEST_SKIPS`,
-and the build-only Metal window fixture job, which only the dispatched Metal window contracts consume.
-The Product CI tooling fixture checks that this list covers every dispatch-only caller job and every
-job gated on those contracts. Route inputs and receipts are documented in the cross-platform guide for
+The full PR verdict allows the skipped setup and dispatch-only caller jobs by display name through
+`FULL_PR_NON_TEST_SKIPS`. This includes the Metal window fixture build, which a current-stage GPU
+call skips because the native macOS build already uploads the pair. Dispatches and retained-stage
+calls build the pair when they select the Cocoa window contracts. Route inputs and receipts are documented
+in the cross-platform guide for
 the [headless routes](../CROSS-PLATFORM.md#dedicated-hosted-headless-qualification) and the
 [packed desktop cells](../CROSS-PLATFORM.md#packed-desktop-gpu-cells).
 

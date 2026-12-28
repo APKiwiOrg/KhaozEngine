@@ -62,8 +62,9 @@ void close_file(std::intptr_t handle) noexcept {
 open_result open_read(const std::filesystem::path& path) {
     if (path.native().find(L'\0') != std::wstring::npos)
         return failed_read(ERROR_INVALID_NAME);
+    // With the backup privilege, which a service has, FILE_FLAG_BACKUP_SEMANTICS skips sharing and access rights.
     const HANDLE handle = CreateFileW(extended_path(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
-                                      nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE)
         return failed_read(GetLastError());
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): The owner stores the Win32 HANDLE as an integer.

@@ -77,6 +77,47 @@ TEST_CASE("a pipe with no writer is rejected as nonregular" * doctest::test_suit
 #endif
 }
 
+#ifdef _WIN32
+class backup_privilege {
+  public:
+    backup_privilege() {
+        REQUIRE(ImpersonateSelf(SecurityImpersonation) != 0);
+        HANDLE token = nullptr;
+        TOKEN_PRIVILEGES change{1, {{{}, SE_PRIVILEGE_ENABLED}}};
+        const bool enabled = OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES, TRUE, &token) != 0 &&
+                             LookupPrivilegeValueW(nullptr, L"SeBackupPrivilege", &change.Privileges[0].Luid) != 0 &&
+                             AdjustTokenPrivileges(token, FALSE, &change, 0, nullptr, nullptr) != 0 &&
+                             GetLastError() == ERROR_SUCCESS;
+        if (token != nullptr)
+            CloseHandle(token);
+        if (!enabled)
+            MESSAGE("this account has no backup privilege");
+    }
+
+    backup_privilege(const backup_privilege&) = delete;
+    backup_privilege& operator=(const backup_privilege&) = delete;
+
+    ~backup_privilege() { RevertToSelf(); }
+};
+
+TEST_CASE("a file that is held alone stays closed to an account that may back it up" *
+          doctest::test_suite("file_read")) {
+    const temporary_folder folder;
+    const auto path = folder.path / "held";
+    put_file(path, "data");
+    const HANDLE held =
+        CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(held != INVALID_HANDLE_VALUE);
+    const auto answer = [&] {
+        const backup_privilege privilege;
+        return read_file(path, 4);
+    }();
+    CloseHandle(held);
+    check_failure(answer, read_reason::sharing_violation);
+    CHECK(std::get<read_failure>(answer).system_error == ERROR_SHARING_VIOLATION);
+}
+#endif
+
 TEST_CASE("a changing extent reports bytes consumed or the single extra byte" * doctest::test_suite("file_read")) {
     const auto snapshot = [](std::uint64_t extent, std::string_view remaining) {
         return read_snapshot(extent, extent, [&](std::span<std::byte> chunk, std::uint64_t offset) -> chunk_result {

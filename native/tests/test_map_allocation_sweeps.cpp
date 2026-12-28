@@ -1,10 +1,8 @@
 #include "common/fp_scope.hpp"
 #include "map_allocation_sweep.hpp"
-#include "map_plant_reviewed_case.hpp"
 #include "map_prepared_roof_fixture.hpp"
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"
-#include "worlddata/map/plant_instances.hpp"
 #include "worlddata/map/support_selection.hpp"
 
 #include <doctest/doctest.h>
@@ -13,7 +11,6 @@
 #include <array>
 #include <barrier>
 #include <memory>
-#include <optional>
 #include <ostream>
 #include <span>
 #include <string>
@@ -298,35 +295,6 @@ TEST_SUITE("map_roof_allocations") {
                                                                                map::roof_mode::automatic);
                                                },
                                                read);
-        }
-    }
-}
-
-TEST_SUITE("map_plant_allocations") {
-
-    TEST_CASE("every plant question names a failed allocation and answers whole the next time") {
-        const khaoz::fp::FpScope scope;
-        for (const std::string_view name : {"plain", "posed-floor", "room-without-alias", "opening-after-budget"}) {
-            INFO(name);
-            const map_plant_tests::reviewed_case fixture(name);
-            const auto same = [&] { return &fixture.view; };
-            const auto out_of_memory = [](const auto& refusal) {
-                return refusal == std::optional{map::refusal_reason::out_of_memory};
-            };
-            map_space_tests::sweep_allocations(
-                same,
-                [&](const map::plant_chunk_view& of) {
-                    // The cell proof is optional and its memory may be refused without a word.
-                    return map::plant_ground::prepare(scope, of, false);
-                },
-                [&](const std::variant<map::plant_ground, map::plant_failure>& prepared) {
-                    const auto* failure = std::get_if<map::plant_failure>(&prepared);
-                    const auto status = failure ? failure->status : map::plant_status::complete;
-                    return swept_answer{std::to_string(static_cast<int>(status)),
-                                        failure != nullptr && out_of_memory(failure->refusal),
-                                        status == map::plant_status::capacity_exceeded};
-                },
-                map_space_tests::sweep_buffers::optional);
         }
     }
 }

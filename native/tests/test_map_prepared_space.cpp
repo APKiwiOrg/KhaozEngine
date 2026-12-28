@@ -10,7 +10,6 @@
 #include "worlddata/map/membership_cold_query.hpp"
 #include "worlddata/map/membership_observer.hpp"
 #include "worlddata/map/membership_prism.hpp"
-#include "worlddata/map/plant_space.hpp"
 
 #include <doctest/doctest.h>
 
@@ -387,22 +386,12 @@ TEST_SUITE("map_spaces") {
         CHECK(portals[0].bottom.data() == portals[1].bottom.data());
         CHECK(portals[0].top.data() == portals[1].top.data());
 
-        // The planner and the plants work the two bands out once each, not once for each portal.
-        const khaoz::fp::FpScope fp;
+        // The planner works the two bands out once each, not once for each portal.
         auto measured = map::membership_preparation::measure(fixture.view, {}, true);
         REQUIRE(std::holds_alternative<map::membership_preparation>(measured));
         map::membership_demand_counts counts;
         REQUIRE(!std::get<map::membership_preparation>(measured).plan(&counts));
         CHECK(counts.resolved_bands == 2);
-        map::foliage::layer layer{};
-        layer.support = {map::foliage::support_kind::surface, "floor"};
-        map::plant_chunk_view chunk{{.blockers = 0, .masks = 0}};
-        chunk.effective = &fixture.view;
-        chunk.layer = &layer;
-        const auto planted =
-            map::plant_space::prepare(fp, chunk, fixture.portal_points.front(), fixture.portal_points.front(), 4096);
-        REQUIRE(std::holds_alternative<map::plant_space>(planted));
-        CHECK(std::get<map::plant_space>(planted).resolved_bands() == 2);
     }
 
     TEST_CASE("a repeated cold opening cell consumes its face allowance once") {

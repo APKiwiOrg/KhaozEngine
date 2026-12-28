@@ -24,6 +24,7 @@ public sealed class WaterOpticsFaultCaptureGpuTests(WaterOpticsFaultControls con
     [InlineData(WaterOpticsDiagnosticState.ThirtyTwoAtlas)]
     [InlineData(WaterOpticsDiagnosticState.ZeroCandidates)]
     [InlineData(WaterOpticsDiagnosticState.ZeroCandidateOrdinals)]
+    [InlineData(WaterOpticsDiagnosticState.ZeroFirstDepthOfLastCandidate)]
     [InlineData(WaterOpticsDiagnosticState.ZeroTriangleDepths)]
     [InlineData(WaterOpticsDiagnosticState.UnuploadedAtlas)]
     [InlineData(WaterOpticsDiagnosticState.Clipmap)]

@@ -19,6 +19,7 @@ public enum WaterOpticsDiagnosticState
     ThirtyTwoAtlas,
     ZeroCandidates,
     ZeroCandidateOrdinals,
+    ZeroFirstDepthOfLastCandidate,
     ZeroTriangleDepths,
     UnuploadedAtlas,
     Clipmap
@@ -104,6 +105,10 @@ public sealed partial class WaterOpticsTriangleFullRenderScene
                 break;
             case WaterOpticsDiagnosticState.ZeroCandidateOrdinals:
                 atlas.Slice(first, count).Clear();
+                break;
+            case WaterOpticsDiagnosticState.ZeroFirstDepthOfLastCandidate:
+                int lastTriangle = (int)atlas[first + count - 1];
+                atlas[triangles + lastTriangle * 12 + 2] = 0;
                 break;
             case WaterOpticsDiagnosticState.ZeroTriangleDepths:
                 for (int i = 0; i < field.TriangleCount; i++)

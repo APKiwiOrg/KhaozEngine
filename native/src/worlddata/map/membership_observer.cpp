@@ -21,7 +21,9 @@ bool above(std::size_t value, std::int32_t limit) noexcept {
 } // namespace
 
 membership_observer::membership_observer(const membership_prepared_view& scene)
-    : scene_(scene), indexed_(scene.indexed_view()), work_(scene.parts(), scene.prisms().size()),
+    : scene_(scene), indexed_(scene.indexed_view()),
+      work_(scene.parts(), scene.prisms().size(),
+            scene.source().has_effective_context ? scene.spaces().spaces().size() : 0),
       portal_bands_(scene.portals().size()), patch_stamps_(scene.cells().patch_count()),
       cell_stamps_(scene.cells().rows().size()), recount_stamps_(scene.cells().rows().size()),
       opening_stamps_(scene.openings().size()), patch_faces_(scene.cells().patch_count()) {

@@ -260,9 +260,11 @@ roof_policy_result evaluate_roof_policy(const roof_resources& resources, const r
     const membership_cold_view view(acquired.view);
     const auto query = query_cold_membership(view, point);
     const auto& observed = query.observation;
-    auto rows = evaluate_cold_roof_intent(resources.intent,
-                                          {observed.status(), observed.space, observed.point, observed.witness}, mode);
-    return {{observed.status(), observed.reason()}, observed.space, observed.witness, std::move(rows), {}};
+    roof_policy_result answer{{observed.status(), observed.reason()}, observed.space, observed.witness, {}, {}};
+    require_memory(answer);
+    answer.rows = evaluate_cold_roof_intent(
+        resources.intent, {observed.status(), observed.space, observed.point, observed.witness}, mode);
+    return answer;
 } catch (const std::bad_alloc&) {
     return roof_policy_without_memory(acquired.view);
 }

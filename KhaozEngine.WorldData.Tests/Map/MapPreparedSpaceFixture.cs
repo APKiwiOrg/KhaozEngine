@@ -261,7 +261,12 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             floor.Records.Add(new MapSpaceDoc(self.Id, MapSpaceKind.Cave, FloorRef("missing"), self, [], [], [], []));
             Parent(cave.Id, self);
         }
-        if (fault == "child-cave")
+        if (fault == "child-halls")
+            // Each span names its space on the wrong patch, the lower surface id the farther ancestor.
+            foreach (var (id, parent) in new[] { ("hall-a", cave.Id), ("hall-b", "e-child") })
+                surfaces.Refs.Add(new(id, frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null,
+                    new MapIndoorSpan(id + "-span", CeilingRef(parent), 0, 1, []), ""));
+        if (fault is "child-cave" or "child-halls")
         {
             var child = FloorRef("e-child");
             floor.Records.Add(new MapSpaceDoc(child.Id, MapSpaceKind.Cave, cave, null, [], [], [], []));
@@ -305,7 +310,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             Chain("bottom", c => c with { Kind = MapChainKind.Authored });
         if (index % 2 == 0)
             floor.Records.Reverse();
-        bool effective = fault is "parent-cycle" or "broken-parent" or "child-cave";
+        bool effective = fault is "parent-cycle" or "broken-parent" or "child-cave" or "child-halls";
         var poses = new Dictionary<string, MapEffectiveTransform>();
         if (posed || fault.StartsWith("pose-", StringComparison.Ordinal))
         {
@@ -332,11 +337,12 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             if (fault.StartsWith("pose-prism-", StringComparison.Ordinal))
                 poses.Add("Record:room-prism", fault == "pose-prism-height" ? new(0, 0, 0, 0, 1)
                     : fault == "pose-prism-later-record" ? new(.25, 0, .5, 0, 1)
+                    : fault == "pose-prism-frozen" ? new(1_001_000, 0, 0, 0, 1)
                     : new(1_000_000 - Math.ScaleB(1, -20), 0, 0, 0, Math.ScaleB(1, -22)));
         }
         var view = room || effective || limits is not null || poses.Count != 0
             ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(surfaces, poses,
-                new string('0', 64), [new MapStoreyDoc(1, "storey", "Storey", null)]), limits)
+                new string('0', 64), [new MapStoreyDoc(fault == "storey-version" ? 2 : 1, "storey", "Storey", fault == "storey-owner" ? "other" : null)]), limits)
             : MapScopedSurfaces.CompleteView(surfaces);
         var points = new MapExactXz[5];
         long shift = wide ? 4 : 0;

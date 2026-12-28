@@ -411,6 +411,7 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     "${PROJECT_SOURCE_DIR}/tests/test_map_plant_allocations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_allocation_sweeps.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_interruptions.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_primitives.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_rings.cpp"
@@ -617,8 +618,8 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapResourcePose 4 --test-suite=map_resource_pose)
     khaoz_add_doctest(worlddata.MapPosedSurface 3 --test-suite=map_posed_surface)
-    khaoz_add_doctest(worlddata.MapSpaces 13 --test-suite=map_spaces)
-    khaoz_add_doctest(worlddata.MapSpaceGrowth 5 --test-suite=map_space_growth)
+    khaoz_add_doctest(worlddata.MapSpaces 15 --test-suite=map_spaces)
+    khaoz_add_doctest(worlddata.MapSpaceGrowth 7 --test-suite=map_space_growth)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
     khaoz_add_doctest(worlddata.MapRoofs 7 --test-suite=map_roofs)
     khaoz_add_doctest(worlddata.MapPlants 8 --test-suite=map_plants)
@@ -853,9 +854,11 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_patch_rich.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_allocation_sweeps.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_interruptions.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_roof_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plant_allocations.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/map_plant_reviewed_case.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_plant_reviewed_case.cpp" "${PROJECT_SOURCE_DIR}/tests/map_plant_ground_case.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_plant_clearance_case.cpp" "${PROJECT_SOURCE_DIR}/tests/map_plant_instance_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_case.cpp" "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_row.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
@@ -890,9 +893,9 @@ if(BUILD_TESTING)
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
-    khaoz_add_doctest(worlddata.MapPlantAllocations 3 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapPlantAllocations 7 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
-    khaoz_add_doctest(worlddata.MapSpaceAllocations 16 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSpaceAllocations 20 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)
     khaoz_add_doctest(worlddata.MapRoofAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_roof_allocations)

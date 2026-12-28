@@ -4058,8 +4058,9 @@ the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` r
 
 The prepared roof buffer admits the borrowed scene header before checking the roof inventory and acquired
 geometry. The header uses the C# byte formula and funds the native intent rows and their ID index. The
-planner and compiler spend the remaining allowance using fixed native row sizes. Refusal byte demands
-are stable across platforms, and scoped scenes admitted by C# also fit the same byte limit here.
+planner and compiler spend the remaining allowance using fixed native row sizes so refusal byte demands
+are stable across platforms. A scoped scene's native byte demand is at most its C# demand, so the native
+reader admits the scene at the same limit that C# does.
 Measurement, lookup and sweep storage is admitted before allocation and can refuse before the header
 is ready. Raised span and chart faces are reserved before physical patches and openings are compiled
 against the remaining face allowance. A posed patch charges transformed vertices, faces and offsets
@@ -4085,8 +4086,11 @@ uses the storage accounting of each runtime and compares the refusal kind.
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
 deduplicate those cells before compilation. A failed allocation refuses with capacity exceeded and leaves the
-boundary or prism cache available for a later attempt. A point budget
-counts only the demanded cells of acquired patches outside the shared context. The raw
+boundary or prism cache available for a later attempt. Missing memory in a part of a question ends the
+whole question, since the refusal it replaced may have been one that the managed code reads on past. A point budget
+counts only the demanded cells of acquired patches outside the shared context. A portal source patch past
+that budget refuses only when the context is prepared, so an earlier rule still wins, while a footprint cell
+past it refuses at once. The raw
 column preserves portal order and carved room intervals. Reused results keep room paths across outside
 answers, refusals and shorter columns. Support inspects all captured floors, groups
 reachable spaces through incident apertures, and applies the height, normal, seam and current-face rules.
@@ -4096,7 +4100,8 @@ managed entries. The trace includes exact bounds, fragment and boundary digests,
 height and normal bits, and the first aperture used to reach a support owner. `worlddata.MapSupportSeeds`
 replays the trace. `space-cold-refusals.tsv` checks typed refusals and names the outcomes C# reports as
 text, with their native reasons and identifiers, including the surviving owners of an occupied overlap.
-Refresh both with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`.
+Refresh both with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`. `space-point-refusals.tsv` holds the
+refusal that a point gives first, with every field. `MapSpacePointRefusalTests` refreshes it.
 
 
 

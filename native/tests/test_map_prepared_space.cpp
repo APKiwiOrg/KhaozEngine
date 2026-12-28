@@ -5,6 +5,7 @@
 
 #include "map_ground_trace.hpp"
 #include "worlddata/map/ground_query.hpp"
+#include "worlddata/map/membership_byte_sizes.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"
 #include "worlddata/map/membership_cold_query.hpp"
 #include "worlddata/map/membership_observer.hpp"
@@ -449,6 +450,43 @@ TEST_SUITE("map_spaces") {
         CHECK(std::holds_alternative<std::vector<map::membership_ring_storage>>(cold));
     }
 
+    TEST_CASE("the ceiling scratch asks for the reads it keeps") {
+        const khaoz::fp::FpScope scope;
+        const map_space_tests::prepared_fixture fixture(1, "ceiling-other-context-limit");
+        const auto built = map::membership_prepared_view::build(fixture.view);
+        REQUIRE(std::holds_alternative<map::membership_prepared_view>(built));
+        const auto& scene = std::get<map::membership_prepared_view>(built);
+        const auto index = map::membership_record_index::build(fixture.view, map::membership_prepare_limits{}.bytes);
+        const auto& records = std::get<map::membership_record_index>(index);
+        const auto view = records.bind(fixture.view);
+        const auto planned =
+            map::plan_membership_demands(view, records.witness_order(), map::membership_prepare_limits{}.bytes);
+        const auto& bounds = std::get<map::membership_demands>(planned).bounds;
+        REQUIRE(bounds.size() == 1);
+        const auto& cells = bounds.front().cells;
+        const auto reads = std::min(scene.cells().patch_count() + 1, cells[1].size());
+        REQUIRE(reads > 1);
+        namespace charge = map::membership_byte_sizes;
+        const auto& footprint = std::get<map::space_footprint>(bounds.front().footprint->value);
+        const auto held =
+            footprint.slot_cells.size() * charge::cell_polygon + (cells[0].size() + cells[1].size()) * charge::bound;
+        const auto scratch = reads * 8;
+        const auto prepare = [&](std::size_t bytes, map::membership_byte_refusal& refused) {
+            return map::prepare_footprint(scope, view, bounds.front(), scene.cells(), scene.openings(), bytes,
+                                          &refused);
+        };
+        map::membership_byte_refusal refused;
+        CHECK(std::holds_alternative<map::membership_footprint>(prepare(held + scratch, refused)));
+        CHECK_FALSE(refused);
+        const auto limited = prepare(held + scratch - 1, refused);
+        const auto* failure = std::get_if<map::membership_prepare_failure>(&limited);
+        REQUIRE(failure != nullptr);
+        CHECK(failure->status() == map::membership_prepare_status::capacity_exceeded);
+        REQUIRE(refused);
+        CHECK(map::filled(refused).asked == scratch);
+        CHECK(map::filled(refused).remaining == scratch - 1);
+    }
+
     TEST_CASE("prepared-scene refusals match C# preflight") {
         constexpr std::array<std::pair<int, std::string_view>, 33> cases{{
             {0, "incomplete"},
@@ -500,7 +538,7 @@ TEST_SUITE("map_spaces") {
                 REQUIRE(patch.payload != nullptr);
                 const auto cells = map::leading_valid_cells(surface->ground, *patch.payload);
                 const auto faces = fault.find("plus-one") == std::string_view::npos ? 65'536 : 65'537;
-                CHECK(map::count_leading_faces(surface->ground, *patch.payload, cells) == faces);
+                CHECK(map::count_leading_faces(surface->ground, *patch.payload, map::filled(cells)) == faces);
                 if (fault == "face-limit") {
                     CHECK(refusal == nullptr);
                     if (refusal == nullptr) {

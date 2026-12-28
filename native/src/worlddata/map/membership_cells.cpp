@@ -197,7 +197,8 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
             request.storage = &storage;
         auto shape = compile_ground(*validated, request);
         if (const auto* error = std::get_if<refusal>(&shape)) {
-            if (limits.byte_refusal != nullptr && storage.requested > storage.limit) {
+            if (limits.byte_refusal != nullptr && storage.requested > storage.limit &&
+                error->reason != refusal_reason::out_of_memory) {
                 *limits.byte_refusal = membership_byte_request{storage.requested, limits.bytes};
                 return capacity;
             }

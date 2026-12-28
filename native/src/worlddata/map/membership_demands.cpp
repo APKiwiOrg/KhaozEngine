@@ -189,7 +189,7 @@ std::size_t count_slots(const cell_mask& mask) noexcept {
 }
 
 std::optional<membership_prepare_failure> count_planned_faces(const map_effective_view& view, membership_demands& plan,
-                                                              membership_demand_counts& counts) noexcept {
+                                                              membership_demand_counts& counts) {
     for (std::size_t read = 0; read < plan.patches.size(); ++read) {
         if (!plan.patches[read].used)
             continue;
@@ -206,7 +206,7 @@ std::optional<membership_prepare_failure> count_planned_faces(const map_effectiv
                 const auto slot = static_cast<std::int32_t>(row * 64 + column);
                 bits &= bits - 1;
                 const auto counted = count_acquired_cell_faces(surface->ground, patch, slot);
-                const auto* faces = std::get_if<std::int64_t>(&counted);
+                const auto* faces = prepared_geometry_value(counted);
                 if (faces == nullptr)
                     return membership_prepare_failure{invalid, {}};
                 const auto physical = static_cast<std::size_t>(*faces);

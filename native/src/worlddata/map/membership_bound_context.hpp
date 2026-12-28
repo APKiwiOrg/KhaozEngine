@@ -134,5 +134,8 @@ count_membership_point_faces(const membership_bound_context& context, std::span<
 [[nodiscard]] membership_cold_failure unprepared_membership(const map_effective_view& view, membership_cell_demand cell,
                                                             std::string_view operation,
                                                             std::optional<record_ref> opening = {}) noexcept;
+/// The same mistake for a read of a whole patch, which has no slot to name.
+[[nodiscard]] membership_cold_failure unprepared_patch(const map_effective_view& view, std::size_t read,
+                                                       std::string_view operation) noexcept;
 
 } // namespace khaoz::worlddata::map

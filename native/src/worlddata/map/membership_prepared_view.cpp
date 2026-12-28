@@ -8,6 +8,7 @@
 #include "space_geometry.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <new>
 #include <stdexcept>
 #include <utility>
@@ -20,6 +21,9 @@ static_assert(!membership_byte_sizes::release_container_layout ||
               sizeof(membership_prepared_portal) <= membership_byte_sizes::portal);
 static_assert(!membership_byte_sizes::release_container_layout ||
               sizeof(membership_prepared_prism) <= membership_byte_sizes::prism);
+
+static_assert(sizeof(membership_part) <= membership_byte_sizes::membership_part);
+static_assert(sizeof(std::uint8_t) <= membership_byte_sizes::membership_flag);
 
 static_assert(sizeof(membership_patch_demand) <= membership_byte_sizes::patch_demand);
 static_assert(!membership_byte_sizes::release_container_layout ||
@@ -119,10 +123,11 @@ membership_preparation::measure(const map_effective_view& view, membership_prepa
         return *failure;
     auto& inventory = std::get<membership_inventory>(measured);
     if (mode == measurement::membership) {
-        if (inventory.prisms > limits.bytes ||
-            inventory.parts > (limits.bytes - inventory.prisms) / membership_point_work::bytes_per_part())
+        namespace charge = membership_byte_sizes;
+        constexpr auto part_bytes = 2 * charge::membership_part + charge::rank + charge::membership_flag;
+        if (!reserve_membership_bytes(inventory.prisms, charge::membership_flag, limits.bytes) ||
+            !reserve_membership_bytes(inventory.parts, part_bytes, limits.bytes))
             return capacity;
-        limits.bytes -= inventory.prisms + inventory.parts * membership_point_work::bytes_per_part();
     }
     return membership_preparation(view, std::move(record_index), std::move(spaces), std::move(inventory), limits);
 }

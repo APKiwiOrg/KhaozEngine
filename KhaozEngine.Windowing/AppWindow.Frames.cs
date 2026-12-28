@@ -121,7 +121,8 @@ namespace KhaozEngine.Windowing
             }
             finally { _insideFrame = false; }
 
-            double wait = Pace.WaitAfter(plan, _device, begun, clock.Elapsed.TotalSeconds);
+            Pace.Follow(plan, _device, begun);
+            double wait = Pace.WaitBeforeNext(clock.Elapsed.TotalSeconds);
             if (wait > 0) PreciseIdle(clock, wait);
 
             if (_maxFrames > 0 && ++_frameCount >= _maxFrames) Close();

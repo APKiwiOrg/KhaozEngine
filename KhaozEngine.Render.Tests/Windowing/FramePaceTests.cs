@@ -20,7 +20,7 @@ public sealed class FramePaceTests
         var device = new PresentCountDevice { Shows = shown };
         var pace = new FramePace(() => displayHz);
         device.Present();
-        pace.WaitAfter(new(RenderAndPresent: true, capHz), device, 0, 0);
+        pace.Follow(new(RenderAndPresent: true, capHz), device, begun: 0);
         Assert.Equal(expected, pace.Hz);
     }
 
@@ -36,25 +36,25 @@ public sealed class FramePaceTests
             device.Shows = frame % 2 == 0;
             device.Present();
             now += 0.001;
-            now += pace.WaitAfter(new(RenderAndPresent: true, CapHz: 144), device, begun, now);
+            pace.Follow(new(RenderAndPresent: true, CapHz: 144), device, begun);
+            now += pace.WaitBeforeNext(now);
             Assert.Equal(device.Shows ? 1.0 / 144 : 1.0 / 60, now - begun, 9);
         }
     }
 
     [Fact]
-    public void The_display_is_asked_again_after_a_shown_frame()
+    public void A_covered_window_follows_the_display_it_moves_to()
     {
-        var device = new PresentCountDevice();
-        int displayHz = 60;
+        var device = new PresentCountDevice { Shows = false };
+        int displayHz = 0;
         var pace = new FramePace(() => displayHz);
-        foreach (bool shown in new[] { false, true, false })
+        foreach (int hz in new[] { 120, 60 })
         {
-            device.Shows = shown;
+            displayHz = hz;
             device.Present();
-            pace.WaitAfter(new(RenderAndPresent: true, CapHz: 0), device, 0, 0);
-            displayHz = 120;
+            pace.Follow(new(RenderAndPresent: true, CapHz: 0), device, begun: 0);
+            Assert.Equal(hz, pace.Hz);
         }
-        Assert.Equal(120, pace.Hz);
     }
 }
 

@@ -3,6 +3,7 @@
 #include "answer_errors.hpp"
 #include "effective_annotation_geometry.hpp"
 #include "membership_cold_input.hpp"
+#include "plant_dependencies.hpp"
 #include "plant_pose_geometry.hpp"
 #include "plant_space.hpp"
 #include "scene_capture_checks.hpp"
@@ -162,7 +163,7 @@ foliage_masks scene_foliage_kernel::masks_in(const foliage::layer& layer, foliag
 
 std::optional<plant_owner> scene_foliage_kernel::owner_for(const fp::FpScope& fp, const foliage::layer& layer,
                                                            scene_dependency_key key, const plant_limits& limits,
-                                                           plant_work& work) const {
+                                                           plant_work& work, plant_dependency_parts* dependencies) const {
     const auto found = owner_rows_.find(key);
     if (found == owner_rows_.end())
         return std::nullopt;
@@ -172,6 +173,9 @@ std::optional<plant_owner> scene_foliage_kernel::owner_for(const fp::FpScope& fp
     if (owner.support) {
         row.seat = stable_surface_id(supported_surface(*owner.support));
         row.refused = row.seat.empty() ? missing(owner.support->status()) : plant_status::complete;
+        if (dependencies != nullptr)
+            dependencies->add("owner-seat", key.kind, key.id, row.seat, owner.support->space.value_or(""),
+                              plant_face_identity(*owner.support));
         return row;
     }
     const auto layer_row = mask_layers_.find(layer.id);
@@ -201,7 +205,10 @@ std::optional<plant_owner> scene_foliage_kernel::owner_for(const fp::FpScope& fp
     const auto view = product_->bind_building_intent(facts.view());
     const membership_cold_view prepared(view);
     const exact_xz xz{point.x, point.z};
-    auto bounds = prepare_plant_bounds(fp, prepared, {xz, xz}, static_cast<std::size_t>(limits.faces - work.faces));
+    std::size_t charged = 0;
+    auto bounds = prepare_plant_bounds(fp, prepared, {xz, xz}, static_cast<std::size_t>(limits.faces - work.faces),
+                                       &charged);
+    work.faces += static_cast<std::int64_t>(charged);
     if (const auto* failure = std::get_if<plant_failure>(&bounds)) {
         if (failure->refusal == refusal_reason::out_of_memory)
             throw std::bad_alloc();
@@ -209,7 +216,6 @@ std::optional<plant_owner> scene_foliage_kernel::owner_for(const fp::FpScope& fp
         return row;
     }
     const auto& shared = std::get<plant_bounds>(bounds).context;
-    work.faces += static_cast<std::int64_t>(shared.face_count());
     ++work.surface_queries;
     const auto& binding = *binding_row->second;
     const auto named = binding.kind == foliage::support_kind::surface;
@@ -229,6 +235,14 @@ std::optional<plant_owner> scene_foliage_kernel::owner_for(const fp::FpScope& fp
         seat = legacy_floor(fp, view, binding.id, {x, z});
     row.seat = stable_surface_id(seat);
     row.refused = row.seat.empty() ? missing(resolved.result.status()) : plant_status::complete;
+    if (dependencies != nullptr) {
+        dependencies->add("owner-binding", key.kind, key.id, plant_binding_digest(fp, binding));
+        for (const auto& read : view.reads)
+            if (read.status == surface_patch_status::present)
+                dependencies->add("owner-patch", plant_patch_identity(read.key), read.digest);
+        dependencies->add("owner-seat", key.kind, key.id, row.seat, resolved.result.space.value_or(""),
+                          plant_face_identity(resolved.result));
+    }
     return row;
 }
 

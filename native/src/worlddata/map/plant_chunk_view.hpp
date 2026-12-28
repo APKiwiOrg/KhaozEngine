@@ -77,6 +77,7 @@ struct plant_work {
 };
 
 class scene_foliage_kernel;
+class plant_dependency_parts;
 
 /// An owner of clearing as the managed side prepared it: its pose, and the surface it is seated on or the status
 /// that its seat refused with.
@@ -137,6 +138,7 @@ struct plant_chunk_view {
     /// False for a chunk outside the window a window context captured, which MapWindowFoliageContext refuses.
     bool captured = true;
     const scene_foliage_kernel* kernel = nullptr;
+    plant_dependency_parts* dependencies = nullptr;
 };
 
 } // namespace khaoz::worlddata::map

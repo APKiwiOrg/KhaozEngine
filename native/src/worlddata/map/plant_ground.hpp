@@ -70,6 +70,7 @@ class plant_ground {
         std::vector<patch> patches;
         std::optional<plant_cell_cache> proved;
         [[nodiscard]] plant_cell_probe probe(exact_xz point) const noexcept;
+        [[nodiscard]] bool meets_binding_band(const fp::FpScope& scope, const foliage::binding& binding) const;
 
         /// The place in the index of a cell that stands, empty without one.
         [[nodiscard]] std::optional<std::size_t> find(std::int64_t column, std::int64_t row) const noexcept;

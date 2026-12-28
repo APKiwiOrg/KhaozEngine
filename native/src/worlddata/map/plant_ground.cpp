@@ -1,10 +1,13 @@
 #include "plant_ground.hpp"
 
+#include "plant_dependencies.hpp"
+
 #include "ground_query.hpp"
 #include "map_text.hpp"
 #include "plant_raster.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <new>
@@ -227,6 +230,13 @@ struct plant_ground::builder {
                 return status;
             first = last;
         }
+        if (chunk.dependencies != nullptr)
+            for (const auto& [slot, payload] : lattice.slots()) {
+                const patch_key_view key{surface.ground.id, slot.first, slot.second};
+                const auto* read = chunk.effective->read(key);
+                chunk.dependencies->add("normal-slot", plant_patch_part(key),
+                                        payload != nullptr && read != nullptr ? read->digest : "absent");
+            }
         return plant_status::complete;
     }
 };
@@ -268,7 +278,7 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
     auto& meter = work != nullptr ? *work : unused;
     const auto& view = *chunk.effective;
     const auto& layer = *chunk.layer;
-    if (chunk.densities.size() != layer.chunks.size())
+    if (chunk.kernel == nullptr && chunk.densities.size() != layer.chunks.size())
         return plant_status::invalid;
     if (chunk.limits.prepare_scopes < 1)
         return plant_status::capacity_exceeded;
@@ -317,6 +327,8 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
             if (wanted.minimum.x < acquired->minimum.x || wanted.minimum.z < acquired->minimum.z ||
                 wanted.maximum.x > acquired->maximum.x || wanted.maximum.z > acquired->maximum.z)
                 return plant_status::unavailable;
+            if (chunk.dependencies != nullptr)
+                chunk.dependencies->add("context-reach", std::bit_cast<std::int64_t>(reach));
         }
 
         std::vector<grid> grids;

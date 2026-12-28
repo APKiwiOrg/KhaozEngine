@@ -36,6 +36,8 @@ struct membership_context_bound {
 struct membership_context_limits {
     std::size_t patches;
     std::size_t faces;
+    std::size_t* compiled_faces = nullptr;
+    bool admit_only = false;
 };
 
 /// The patches one plan has validated, with their number carried along.

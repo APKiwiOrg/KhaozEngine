@@ -4416,8 +4416,14 @@ Then copy the refreshed fixtures with a managed build, reconfigure the CMake bui
 
 **Map foliage chunk preparation**
 
-The internal native plant reader borrows a validated foliage layer and the acquired map view. The caller
-supplies one density entry per advertised chunk and one owner entry per exception mask. An unloaded
+The retained window can generate one chunk of compact plant columns from a layer and key. It acquires
+support and clearance on the first in-raster candidate, or when an empty in-raster chunk needs its digest.
+Each call owns its preparation, columns and admission work, so calls can share a window across threads.
+The dependency digest covers the selected support and clearance inputs, density, models and their resources.
+A wholly off-raster chunk prepares nothing and binds the raster and policy.
+
+The isolated plant reader tests can also supply a validated layer and effective view directly. These inputs
+include one density entry per advertised chunk and one owner entry per exception mask. An unloaded
 density chunk has a null entry, and a mask whose owner is outside the captured window has an empty
 entry. Preparation refuses a mismatched length or fewer placement candidates than supplied blockers.
 World paint targets come from the acquired surface records. Posed paint is handled by the supplied

@@ -115,7 +115,7 @@ public sealed class MapPlantInstanceTraceTests
     }
 
     // A refused batch has no columns, and reads as an empty one.
-    private static void Write(MapGroundWords words, MapFoliageInstanceBatch batch)
+    internal static void Write(MapGroundWords words, MapFoliageInstanceBatch batch)
     {
         words.Add((int)batch.Status);
         words.Add(batch.Count);

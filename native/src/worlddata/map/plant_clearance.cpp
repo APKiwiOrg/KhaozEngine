@@ -3,6 +3,7 @@
 #include "answer_errors.hpp"
 #include "map_text.hpp"
 #include "member_name.hpp"
+#include "plant_dependencies.hpp"
 #include "plant_raster.hpp"
 #include "refusal_error.hpp"
 #include "scene_capture_checks.hpp"
@@ -10,6 +11,7 @@
 #include "worlddata/math/portable_math.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <new>
@@ -146,7 +148,7 @@ struct plant_clearance::builder {
         const auto found = seats.find(key);
         if (found != seats.end())
             return found->second;
-        const auto selected = chunk.kernel->owner_for(scope, *chunk.layer, key, chunk.limits, work);
+        const auto selected = chunk.kernel->owner_for(scope, *chunk.layer, key, chunk.limits, work, chunk.dependencies);
         if (!selected)
             return {fallback.pose, {}, plant_status::missing_support};
         if (selected->refused == plant_status::complete)
@@ -206,7 +208,10 @@ struct plant_clearance::builder {
         for (const auto& rule : layer.rules)
             rules_by_asset[rule.asset_id].push_back(&rule);
         for (auto& [asset, rules] : rules_by_asset)
-            std::ranges::stable_sort(rules, ordinal_less{}, [](const auto* rule) { return rule->id; });
+            std::ranges::sort(rules, [](const auto* a, const auto* b) {
+                const auto by_id = ordinal_compare(a->id, b->id);
+                return by_id == 0 ? a < b : by_id < 0;
+            });
         for (const auto& blocker : blockers) {
             const auto rules = rules_by_asset.find(blocker.asset_id);
             if (rules == rules_by_asset.end())
@@ -224,9 +229,37 @@ struct plant_clearance::builder {
                 if (const auto status = add(owner, rule->kind, rule->footprint, nullptr);
                     status != plant_status::complete)
                     return status;
+                if (auto* parts = chunk.dependencies) {
+                    parts->add("rule", rule->id, rule->asset_id, rule->placement_tag.value_or(""),
+                               foliage::clearance_names[static_cast<std::size_t>(rule->kind)],
+                               plant_footprint_part(rule->footprint));
+                    describe_plant_pose(*parts, "clearance-owner", "Placement", blocker.id, owner.pose);
+                }
             }
         }
         return plant_status::complete;
+    }
+
+    void describe() const {
+        auto* parts = into.chunk_->dependencies;
+        if (parts == nullptr)
+            return;
+        const auto& layer = *into.chunk_->layer;
+        if (!into.entries_.empty()) {
+            std::set<std::string_view, ordinal_less> consulted;
+            for (const auto& row : into.entries_)
+                consulted.insert(row.seated);
+            for (const auto& grid : into.ground_->grids_)
+                if (!grid.rows.empty() && grid.meets_binding_band(scope, layer.support))
+                    consulted.insert(grid.surface->ground.id);
+            for (const auto id : consulted) {
+                const auto ordinal = ordinal_of(layer, id);
+                parts->add("ordinal", id, ordinal ? std::to_string(*ordinal) : "absent");
+            }
+        }
+        parts->add("clearance", layer.exclude_indoors ? "True" : "False",
+                   layer.exclude_solid_objects ? "True" : "False", std::bit_cast<std::int32_t>(layer.door_clearance),
+                   std::bit_cast<std::int32_t>(layer.edge_fade));
     }
 
     /// The layer's masks whose proxy meets the read rectangle, by id.
@@ -246,6 +279,12 @@ struct plant_clearance::builder {
                 if (const auto status = add(owner, mask->kind, mask->footprint, &mask->support);
                     status != plant_status::complete)
                     return status;
+                if (auto* parts = chunk.dependencies) {
+                    parts->add("mask", mask->id, kind, mask->owner.id,
+                               foliage::clearance_names[static_cast<std::size_t>(mask->kind)],
+                               plant_footprint_part(mask->footprint), plant_binding_digest(scope, mask->support));
+                    describe_plant_pose(*parts, "clearance-owner", kind, mask->owner.id, owner.pose);
+                }
             }
             return plant_status::complete;
         }
@@ -312,6 +351,7 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
         return status;
     if (const auto status = build.masks(read); status != plant_status::complete)
         return status;
+    build.describe();
     std::ranges::stable_sort(made.entries_, {}, &entry::level);
     if (layer.edge_fade > 0) {
         made.cardinals_.reserve(ground.grids_.size());
@@ -324,10 +364,22 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
 } catch (const not_exact&) {
     return plant_status::not_representable;
 } catch (const scene_refused& error) {
-    return error.detail ? plant_failure{plant_status_of(*error.detail), error.detail->reason}
-                        : plant_failure{plant_status::not_representable};
+    if (error.status == scene_status::out_of_memory)
+        return plant_allocation_failure();
+    if (error.status == scene_status::capacity_exceeded)
+        return plant_status::capacity_exceeded;
+    return error.status == scene_status::not_representable ? plant_status::not_representable : plant_status::unavailable;
 } catch (const refusal_error& error) {
-    return plant_failure{plant_status_of(error.detail), error.detail.reason};
+    switch (scene_classify(error.detail)) {
+    case scene_status::out_of_memory:
+        return plant_allocation_failure();
+    case scene_status::capacity_exceeded:
+        return plant_status::capacity_exceeded;
+    case scene_status::not_representable:
+        return plant_status::not_representable;
+    default:
+        return plant_status::unavailable;
+    }
 } catch (const std::bad_alloc&) {
     return plant_allocation_failure();
 } catch (const std::length_error&) {

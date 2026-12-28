@@ -26,25 +26,32 @@ public sealed class MapSceneFoliageKernelTraceTests
     public void Scoped_foliage_inputs_agree_over_the_retained_product()
     {
         var trace = new StringBuilder();
+        var chunkTrace = new StringBuilder();
         foreach (string name in new[] { "cave", "river", "rooms", "shore", "stacked" })
         foreach (string form in new[] { "whole", "tiled", "loaded" })
         {
             string folder = Path.Combine(Fixture, "maps", name);
             string json = form == "whole" ? File.ReadAllText(Path.Combine(folder, "whole.json")) :
                 MapDocumentFile.SaveText(MapDocumentFile.LoadTiled(Path.Combine(folder, "tiled")));
-            Capture(trace, name, form, json, folder);
+            Capture(trace, chunkTrace, name, form, json, folder);
         }
         string paint = File.ReadLines(Path.Combine(Fixture, "effective-products.tsv"))
             .Single(row => row.StartsWith("partial-paint-product\t", StringComparison.Ordinal)).Split('\t')[2];
-        Capture(trace, "cave", "paint", paint, Path.Combine(Fixture, "maps", "cave"));
+        Capture(trace, chunkTrace, "cave", "paint", paint, Path.Combine(Fixture, "maps", "cave"));
 
-        if (Environment.GetEnvironmentVariable("KE_MAP_FOLIAGE_WINDOW_UPDATE") is { } directory)
-            File.WriteAllText(Path.Combine(directory, TraceFile), trace.ToString());
-        else
-            Assert.Equal(File.ReadAllText(Path.Combine(Fixture, TraceFile)).ReplaceLineEndings("\n"), trace.ToString());
+        Save(TraceFile, trace);
+        Save("scene-plant-chunks.tsv", chunkTrace);
     }
 
-    static void Capture(StringBuilder trace, string name, string form, string json, string folder)
+    static void Save(string file, StringBuilder trace)
+    {
+        if (Environment.GetEnvironmentVariable("KE_MAP_FOLIAGE_WINDOW_UPDATE") is { } directory)
+            File.WriteAllText(Path.Combine(directory, file), trace.ToString());
+        else
+            Assert.Equal(File.ReadAllText(Path.Combine(Fixture, file)).ReplaceLineEndings("\n"), trace.ToString());
+    }
+
+    static void Capture(StringBuilder trace, StringBuilder chunkTrace, string name, string form, string json, string folder)
     {
         json = JsonNode.Parse(json)!.ToJsonString();
         var doc = MapDocumentFile.LoadText(json);
@@ -75,6 +82,20 @@ public sealed class MapSceneFoliageKernelTraceTests
         var window = new MapWindowFoliageContext(kernel, generation, scope, witness, chunks, new(0, chunks.Length, 0, 0, 0, 0, 0));
         Row(trace, "G", name, form, Number(new MapSceneInventory().Product(product)), Number(window.InventoryBytes),
             kernel.SnapshotId, window.SnapshotId, json);
+        if (foliage is not null)
+        {
+            foreach (string mode in new[] { "scoped", "roomy", "seat-refusal" })
+            {
+                var query = mode == "scoped" ? caps : mode == "roomy" ? new MapQueryLimits() :
+                    new MapQueryLimits(MaxSupportIntersections: 0);
+                var inputs = new MapFoliageInputKernel(foliage, assets, product, product.SurfaceSource,
+                    generation.Data.FoliageMetadata, query);
+                var chunkWindow = new MapWindowFoliageContext(inputs, generation, scope, witness, chunks, window.Work);
+                Row(chunkTrace, "G", name, form, mode);
+                foreach (var layer in foliage.Layers)
+                    CaptureChunks(chunkTrace, chunkWindow, layer, mode == "roomy");
+            }
+        }
         IMapFoliageInputs input = window;
         var read = input.Acquire(surfaceScope with { Limits = new() });
         Row(trace, "A", Number(read.Scope.Limits.MaxCandidatePatches), Number(read.Scope.Limits.MaxRecordReads));
@@ -94,6 +115,51 @@ public sealed class MapSceneFoliageKernelTraceTests
                 Number(blockers), Field(masks.Select(mask => Seat(input, layer, mask))), Number(maskCount),
                 Number((int)offWindow.Status));
         }
+    }
+
+    static void CaptureChunks(StringBuilder trace, MapWindowFoliageContext window, MapFoliageLayer layer, bool boundaries)
+    {
+        var keys = window.ChunksFor(layer.Id).ToArray();
+        var centre = new MapFoliageChunkKey(0, 0);
+        var limits = new MapFoliageLimits();
+        foreach (var key in keys.Append(new(10_000, 10_000)))
+            CaptureChunk(trace, window, layer.Id, key, limits);
+        if (!boundaries || !keys.Contains(centre)) return;
+        long bytes = 0, peak = 0;
+        var measured = MapFoliageDistribution.GenerateInstances(window, layer.Id, centre, limits with
+        {
+            AllocateInstances = charge => { bytes += charge; peak = Math.Max(bytes, peak); },
+            ReleaseInstances = charge => bytes -= charge,
+        });
+        var work = measured.Work;
+        foreach (int difference in new[] { -1, 0 })
+        {
+            if (work.Candidates > 0)
+                CaptureChunk(trace, window, layer.Id, centre, limits with { MaxCandidates = (int)work.Candidates + difference });
+            if (work.Samples > 0)
+                CaptureChunk(trace, window, layer.Id, centre, limits with { MaxSamples = (int)work.Samples + difference });
+            if (work.PrepareScopes > 0)
+                CaptureChunk(trace, window, layer.Id, centre, limits with { MaxPrepareScopes = (int)work.PrepareScopes + difference });
+            if (work.Faces > 0)
+                CaptureChunk(trace, window, layer.Id, centre, limits with { MaxFaces = (int)work.Faces + difference });
+            if (peak > 0)
+                CaptureChunk(trace, window, layer.Id, centre, limits with { MaxQueryRetainedBytes = peak + difference });
+        }
+        CaptureChunk(trace, window, layer.Id, centre, limits with { MaxQueryRetainedBytes = 255 });
+    }
+
+    static void CaptureChunk(StringBuilder trace, MapWindowFoliageContext window, string layer, MapFoliageChunkKey key,
+        MapFoliageLimits limits)
+    {
+        var batch = MapFoliageDistribution.GenerateInstances(window, layer, key, limits);
+        var words = new MapGroundWords();
+        MapPlantInstanceTraceTests.Write(words, batch);
+        var work = batch.Work;
+        Row(trace, "C", layer, Number(key.X), Number(key.Z), Number(limits.MaxCandidates), Number(limits.MaxSamples),
+            Number(limits.MaxPrepareScopes), Number(limits.MaxFaces), Number(limits.MaxQueryRetainedBytes),
+            Number((int)batch.Status), Number(batch.Count), words.Digest(), batch.DependencyDigest,
+            Field(new[] { work.Candidates, work.Samples, work.PrepareScopes, work.Faces, work.RuleCandidates,
+                work.MaskCandidates, work.SurfaceQueries, work.RetainedBytes }.Select(Number)));
     }
 
     static string Seat(IMapFoliageInputs input, MapFoliageLayer layer, MapFoliageOwners.MaskOwner mask)

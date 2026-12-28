@@ -1,5 +1,8 @@
 #include "plant_instances.hpp"
 
+#include "plant_retention.hpp"
+#include "scene_plant_input.hpp"
+
 #include <algorithm>
 #include <new>
 
@@ -9,15 +12,20 @@ namespace {
 /// The one preparation of a chunk, made for the first candidate that asks.
 class preparation {
   public:
-    [[nodiscard]] plant_failure ensure(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                       bool cache_cells) noexcept {
+    [[nodiscard]] plant_failure ensure(const fp::FpScope& scope, plant_chunk_view& chunk,
+                                       plant_work& work, plant_instance_options options) {
         if (clearance_)
             return plant_status::complete;
-        auto ground = plant_ground::prepare(scope, chunk, cache_cells);
+        if (options.inputs != nullptr) {
+            const auto status = options.inputs->prepare(scope, chunk, work);
+            if (status.status != plant_status::complete)
+                return status;
+        }
+        auto ground = plant_ground::prepare(scope, chunk, options.cache_cells, &work);
         if (const auto* refused = std::get_if<plant_failure>(&ground))
             return *refused;
         ground_.emplace(std::move(*std::get_if<plant_ground>(&ground)));
-        auto clearance = plant_clearance::prepare(scope, *ground_);
+        auto clearance = plant_clearance::prepare(scope, *ground_, &work);
         if (const auto* refused = std::get_if<plant_failure>(&clearance))
             return *refused;
         clearance_.emplace(std::move(*std::get_if<plant_clearance>(&clearance)));
@@ -55,7 +63,7 @@ std::int32_t place_of(std::vector<std::string>& table, name_places& places, std:
     return place;
 }
 
-plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
+plant_batch generate(const fp::FpScope& scope, plant_chunk_view chunk,
                      const std::function<void(const plant_decision&)>& observe, plant_instance_options options) {
     const auto& layer = *chunk.layer;
     const auto rectangle = plant_chunk_rectangle(scope, chunk);
@@ -63,10 +71,14 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
         return {plant_status::not_representable, {}, {}, {}};
     if (!chunk.captured)
         return {plant_status::unavailable, {}, {}, {}};
-    auto begun = plant_scan::of(scope, chunk);
+    auto begun = plant_scan::of(scope, chunk, options.clip);
     if (const auto* refused = std::get_if<plant_status>(&begun))
         return {*refused, {}, {}, {}};
     auto& scan = std::get<plant_scan>(begun);
+    plant_work unused;
+    auto& work = options.work != nullptr ? *options.work : unused;
+    if (options.retention != nullptr && !options.retention->begin())
+        return refused_batch(plant_status::capacity_exceeded);
 
     std::vector<float> weights;
     float total = 0.0F;
@@ -92,6 +104,7 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
     worker.cell_metrics = options.cell_metrics;
     plant_candidate candidate{};
     while (scan.next(scope, candidate)) {
+        ++work.candidates;
         std::optional<plant_surface_point> point;
         terrain::cover_surface surface{};
         const auto x = candidate.at.world_x, z = candidate.at.world_z;
@@ -101,7 +114,7 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
             if (layer.support.kind == foliage::support_kind::surface)
                 point->owner = layer.support.id;
         } else if (candidate.place == plant_candidate_place::on_raster) {
-            if (const auto status = made.ensure(scope, chunk, options.cache_cells);
+            if (const auto status = made.ensure(scope, chunk, work, options);
                 status.status != plant_status::complete)
                 return refused_batch(status);
             if (options.cell_metrics != nullptr)
@@ -122,13 +135,21 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
         auto reason = point ? point->reason : plant_reason::outside_domain;
         const plant_instance* instance = nullptr;
         if (decision.kind == KHAOZ_TERRAIN_COVER_ACCEPTED) {
-            if (static_cast<std::int64_t>(batch.instances.size()) >= retained)
-                return {plant_status::capacity_exceeded, {}, {}, {}};
             if (!point)
-                return {plant_status::invalid, {}, {}, {}};
+                return refused_batch(plant_status::invalid);
+            const auto model_id = layer.models[decision.model_index].asset_id;
+            if (options.retention != nullptr) {
+                const auto* asset = options.inputs->assets().find_asset(model_id);
+                if (asset == nullptr)
+                    return refused_batch(plant_status::invalid);
+                if (!options.retention->sample(point->owner, *asset))
+                    return refused_batch(plant_status::capacity_exceeded);
+            } else if (static_cast<std::int64_t>(batch.instances.size()) >= retained) {
+                return refused_batch(plant_status::capacity_exceeded);
+            }
             const float3 position{decision.position.x, decision.position.y, decision.position.z};
             const auto support = place_of(batch.supports, support_places, point->owner.value_or(std::string_view{}));
-            const auto model = place_of(batch.models, model_places, layer.models[decision.model_index].asset_id);
+            const auto model = place_of(batch.models, model_places, model_id);
             const auto transform =
                 tiles::cover_transform(scope, {position,
                                                {decision.normal.x, decision.normal.y, decision.normal.z},
@@ -139,6 +160,7 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
                                                decision.model_index});
             instance = &batch.instances.emplace_back(
                 plant_instance{transform, position, decision.rank, candidate.at.x, candidate.at.z, support, model});
+            ++work.samples;
         } else if (decision.kind == KHAOZ_TERRAIN_COVER_DENSITY_REJECTED) {
             reason = plant_reason::density_rejected;
         }
@@ -147,7 +169,7 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
     }
     // The managed digest of a chunk prepares it when no candidate did, and may refuse the whole batch.
     if (!plant_known_off_raster(scope, layer, *rectangle)) {
-        if (const auto status = made.ensure(scope, chunk, options.cache_cells); status.status != plant_status::complete)
+        if (const auto status = made.ensure(scope, chunk, work, options); status.status != plant_status::complete)
             return refused_batch(status);
     }
     return batch;

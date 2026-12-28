@@ -1,0 +1,81 @@
+#include "scene_plant_input.hpp"
+
+#include "answer_errors.hpp"
+#include "plant_dependencies.hpp"
+#include "plant_paint.hpp"
+#include "plant_raster.hpp"
+#include "refusal_error.hpp"
+#include "scene_capture_checks.hpp"
+
+#include <new>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+plant_failure scope_failure(const refusal& detail) noexcept {
+    if (detail.reason == refusal_reason::geometry_not_representable)
+        return {plant_status::not_representable, detail.reason};
+    switch (scene_classify(detail)) {
+    case scene_status::capacity_exceeded:
+        return {plant_status::capacity_exceeded, detail.reason};
+    case scene_status::not_representable:
+        return {plant_status::not_representable, detail.reason};
+    default:
+        return {plant_status::unavailable, detail.reason};
+    }
+}
+
+} // namespace
+
+const asset_graph& scene_plant_input::assets() const noexcept { return kernel_.generation_->assets().graph(); }
+
+plant_failure scene_plant_input::prepare(const fp::FpScope& scope, plant_chunk_view& chunk, plant_work& work) {
+    const auto rectangle = plant_chunk_rectangle(scope, chunk);
+    if (!rectangle)
+        return plant_status::not_representable;
+    space_scope read;
+    try {
+        const auto floors = kernel_.floors_.floors_for(scope, *chunk.layer, chunk.chunk);
+        const auto halo = 3.0 * floors.cell + 0.01 + floors.clearance;
+        const foliage_bounds bounds{rectangle->min_x, rectangle->min_z, rectangle->max_x, rectangle->max_z};
+        read = foliage_scope(bounds.padded(halo), kernel_.limits_);
+    } catch (const not_exact&) {
+        return plant_status::not_representable;
+    } catch (const refusal_error&) {
+        return plant_status::not_representable;
+    }
+    if (chunk.limits.prepare_scopes < 1)
+        return plant_status::capacity_exceeded;
+    ++work.prepare_scopes;
+    try {
+        auto acquired = kernel_.acquire(read);
+        if (const auto* failure = std::get_if<refusal>(&acquired))
+            return scope_failure(*failure);
+        acquired_ = std::get<std::shared_ptr<const scoped_acquisition>>(std::move(acquired));
+        view_ = kernel_.product_->bind_building_intent(acquired_->view());
+        paint_ = kernel_.paint_for(read);
+        for (const auto& target : paint_)
+            regions_.insert(regions_.end(), target.regions.begin(), target.regions.end());
+        for (const auto& surface : kernel_.declared_surfaces())
+            if (surface.ground.role == static_cast<std::uint8_t>(surface_role::support_floor))
+                declared_.push_back(surface.ground.id);
+        chunk.effective = &view_;
+        chunk.paint_regions = regions_;
+        chunk.declared_floors = declared_;
+        if (chunk.dependencies != nullptr)
+            describe_plant_support(*chunk.dependencies, scope, chunk, kernel_.density_digests(chunk.layer->id), paint_);
+        --work.prepare_scopes;
+        return plant_status::complete;
+    } catch (const limit_reached&) {
+        return plant_status::capacity_exceeded;
+    } catch (const not_exact&) {
+        return plant_status::not_representable;
+    } catch (const refusal_error& failure) {
+        return scope_failure(failure.detail);
+    } catch (const scene_refused& failure) {
+        return failure.detail ? scope_failure(*failure.detail)
+                              : plant_failure{plant_status::not_representable};
+    }
+}
+
+} // namespace khaoz::worlddata::map

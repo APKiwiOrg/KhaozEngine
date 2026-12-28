@@ -1,5 +1,7 @@
 #include "plant_raster.hpp"
 
+#include "scene_foliage_kernel.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -15,18 +17,25 @@ float edge(float origin, float cell_size, std::int64_t key) noexcept {
 /// Nothing for a sample of a chunk that is advertised and not resident.
 std::optional<float> sample(const plant_chunk_view& chunk, std::int32_t x, std::int32_t z) noexcept {
     const foliage::coord key{x / foliage::chunk_size, z / foliage::chunk_size};
+    const auto index = static_cast<std::size_t>((z % foliage::chunk_size) * foliage::chunk_size + x % foliage::chunk_size);
+    if (chunk.kernel != nullptr) {
+        const auto* layer = chunk.kernel->captured_layer(chunk.layer->id);
+        if (layer == nullptr)
+            return std::nullopt;
+        const auto found = std::ranges::lower_bound(layer->densities, key, foliage::before,
+                                                    [](const auto& row) { return row.chunk->key; });
+        return found == layer->densities.end() || found->chunk->key != key
+                   ? 0.0F
+                   : static_cast<float>(std::to_integer<std::uint8_t>(found->chunk->values[index]));
+    }
     const auto& rows = chunk.layer->chunks;
-    const auto found =
-        std::lower_bound(rows.begin(), rows.end(), key, [](const foliage::chunk& row, foliage::coord wanted) {
-            return row.key.z < wanted.z || (row.key.z == wanted.z && row.key.x < wanted.x);
-        });
+    const auto found = std::ranges::lower_bound(rows, key, foliage::before, &foliage::chunk::key);
     if (found == rows.end() || found->key != key)
         return 0.0F;
     const auto* samples = chunk.densities[static_cast<std::size_t>(found - rows.begin())];
     if (samples == nullptr)
         return std::nullopt;
-    const auto index = (z % foliage::chunk_size) * foliage::chunk_size + x % foliage::chunk_size;
-    return static_cast<float>(std::to_integer<std::uint8_t>((*samples)[static_cast<std::size_t>(index)]));
+    return static_cast<float>(std::to_integer<std::uint8_t>((*samples)[index]));
 }
 
 float lerp(float a, float b, float t) noexcept { return a + (b - a) * t; }

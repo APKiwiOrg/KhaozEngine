@@ -194,7 +194,8 @@ struct demand_list {
 
 std::variant<plant_bounds, plant_failure> prepare_plant_bounds(const fp::FpScope& scope,
                                                                const membership_cold_view& input,
-                                                               plant_exact_rect bounds, std::size_t faces) {
+                                                               plant_exact_rect bounds, std::size_t faces,
+                                                               std::size_t* compiled_faces) {
     const auto& effective = input.source();
     std::set<std::string_view> bounding;
     for (const auto* row : input.footprints()) {
@@ -210,17 +211,20 @@ std::variant<plant_bounds, plant_failure> prepare_plant_bounds(const fp::FpScope
         if (!demands.stopped && (floor || surface.indoor || bounding.contains(surface.ground.id)))
             demands.surface(surface);
     }
-    std::vector<std::pair<record_ref, const horizontal_opening*>> openings;
+    std::vector<std::pair<const space_record_read*, const horizontal_opening*>> openings;
     for (const auto& row : effective.records) {
         const auto found = input.indexed().record(row.reference);
         if (found.record != nullptr)
             if (const auto* opening = std::get_if<horizontal_opening>(&found.record->value))
-                openings.emplace_back(row.reference, opening);
+                openings.emplace_back(&row, opening);
     }
-    std::ranges::stable_sort(openings, ordinal_less{}, [](const auto& row) { return row.first.id; });
-    for (const auto& [reference, opening] : openings)
+    std::ranges::sort(openings, [](const auto& a, const auto& b) {
+        const auto by_id = ordinal_compare(a.first->reference.id, b.first->reference.id);
+        return by_id == 0 ? a.first < b.first : by_id < 0;
+    });
+    for (const auto& [row, opening] : openings)
         if (!demands.stopped)
-            demands.opening(reference, *opening);
+            demands.opening(row->reference, *opening);
     for (const auto* row : input.portals()) {
         const auto& portal = std::get<cave_portal>(row->value);
         if (!demands.stopped)
@@ -230,7 +234,8 @@ std::variant<plant_bounds, plant_failure> prepare_plant_bounds(const fp::FpScope
     }
 
     const auto patches = static_cast<std::size_t>(effective.scope.limits.candidate_patches);
-    auto prepared = membership_bound_context::prepare(effective, demands.rows, {patches, faces});
+    auto prepared = membership_bound_context::prepare(effective, demands.rows,
+                                                      {patches, faces, compiled_faces, demands.stopped.has_value()});
     if (const auto* failure = std::get_if<membership_cold_failure>(&prepared)) {
         const auto refused = preparation_failure(*failure);
         if (refused.refusal || refused.status != plant_status::capacity_exceeded)

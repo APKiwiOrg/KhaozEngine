@@ -1,12 +1,15 @@
+#include "map_ground_trace.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/scene_foliage_kernel.hpp"
+#include "worlddata/map/scene_plant_chunk.hpp"
 
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <future>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -42,7 +45,7 @@ struct kernel_rows {
     std::shared_ptr<const map_root> root;
 };
 
-kernel_rows capture(std::span<const std::string_view, 8> row) {
+kernel_rows capture(std::span<const std::string_view, 8> row, std::string_view mode = "scoped") {
     const auto parsed = read_map_root(row[7]);
     REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(parsed));
     const auto root = std::get<std::shared_ptr<const map_root>>(parsed);
@@ -57,7 +60,12 @@ kernel_rows capture(std::span<const std::string_view, 8> row) {
     const auto scene = scene_generation::capture(map, verified);
     REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(scene));
     const auto generation = std::get<std::shared_ptr<const scene_generation>>(scene);
-    const auto demand = plan_scene_foliage(map, generation, window_scope());
+    auto scope = window_scope();
+    if (mode != "scoped")
+        scope.surfaces.limits = {};
+    if (mode == "seat-refusal")
+        scope.surfaces.limits.support_intersections = 0;
+    const auto demand = plan_scene_foliage(map, generation, scope);
     REQUIRE(std::holds_alternative<scene_foliage_window>(demand));
     const auto& window = std::get<scene_foliage_window>(demand);
 
@@ -78,9 +86,12 @@ kernel_rows capture(std::span<const std::string_view, 8> row) {
     REQUIRE(plants->status == scene_status::ready);
     const foliage_window_witness witness{.required = 1, .present = 1, .product_bytes = integer<std::size_t>(row[3])};
     const auto bytes = integer<std::size_t>(row[4]);
-    auto result = build_scene_foliage_kernel(window, product, plants, witness, bytes);
+    auto result = mode == "scoped" ? build_scene_foliage_kernel(window, product, plants, witness, bytes)
+                                   : build_scene_foliage_kernel(window, product, plants, witness);
     REQUIRE(std::holds_alternative<std::shared_ptr<const scene_foliage_kernel>>(result));
     auto kernel = std::get<std::shared_ptr<const scene_foliage_kernel>>(std::move(result));
+    if (mode != "scoped")
+        return {std::move(kernel), root};
     CHECK(kernel->inventory_bytes() == bytes);
     CHECK(kernel->input_snapshot_id() == row[5]);
     CHECK(kernel->snapshot_id() == row[6]);
@@ -171,4 +182,104 @@ TEST_CASE("the foliage window supplies the managed retained product inputs" *
         }
     }
     CHECK(count == 16);
+}
+
+namespace {
+
+std::string column_digest(const scene_plant_batch& answer) {
+    map_ground_tests::words words;
+    const auto& columns = answer.columns;
+    words.add(static_cast<std::uint8_t>(answer.status));
+    words.add(columns.xs.size());
+    words.add(columns.models.size());
+    const auto text = [&](std::string_view value) {
+        words.add(value.size());
+        words.text(value);
+    };
+    for (const auto& model : columns.models)
+        text(model);
+    words.add(columns.supports.size());
+    for (const auto& support : columns.supports)
+        text(support);
+    for (std::size_t i = 0; i < columns.xs.size(); ++i) {
+        words.add(columns.xs[i]);
+        words.add(columns.zs[i]);
+        text(columns.supports[static_cast<std::size_t>(columns.support_indices[i])]);
+        words.add(columns.model_indices[i]);
+        words.add(columns.positions[i]);
+        for (const auto& matrix_row : columns.transforms[i].rows)
+            for (const auto item : matrix_row)
+                words.add(item);
+        words.add(columns.ranks[i]);
+    }
+    return words.digest();
+}
+
+std::string work_text(const plant_work& work) {
+    const std::array measured{work.candidates, work.samples, work.prepare_scopes, work.faces, work.rule_candidates,
+                              work.mask_candidates, work.surface_queries, work.retained_bytes};
+    return field(measured, [](auto count) { return std::to_string(count); });
+}
+
+void compare_chunk(const scene_foliage_kernel& kernel, std::span<const std::string_view, 14> row) {
+    scene_plant_limits limits;
+    limits.chunk.candidates = integer<std::int32_t>(row[4]);
+    limits.chunk.samples = integer<std::int32_t>(row[5]);
+    limits.chunk.prepare_scopes = integer<std::int32_t>(row[6]);
+    limits.chunk.faces = integer<std::int32_t>(row[7]);
+    limits.bytes = integer<std::int64_t>(row[8]);
+    const foliage::coord key{integer<std::int32_t>(row[2]), integer<std::int32_t>(row[3])};
+    const auto batch = generate_scene_plant_chunk(kernel, row[1], key, limits);
+    CHECK(batch.status == static_cast<plant_status>(integer<std::uint8_t>(row[9])));
+    CHECK(batch.columns.xs.size() == integer<std::size_t>(row[10]));
+    CHECK(column_digest(batch) == row[11]);
+    CHECK(batch.digest == row[12]);
+    CHECK(work_text(batch.work) == row[13]);
+}
+
+} // namespace
+
+TEST_CASE("a window generates the managed foliage columns and admits the same work" *
+          doctest::test_suite("map_scene_plant_chunk_seeds")) {
+    std::ifstream source("fixtures/map/scene-foliage-kernel.tsv");
+    std::ifstream trace("fixtures/map/scene-plant-chunks.tsv");
+    REQUIRE(source.good());
+    REQUIRE(trace.good());
+    std::vector<std::string> captures;
+    for (std::string line; std::getline(source, line);)
+        if (line.starts_with("G\t"))
+            captures.push_back(std::move(line));
+    kernel_rows current;
+    for (std::string line; std::getline(trace, line);) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        CAPTURE(line);
+        if (line.starts_with("G\t")) {
+            const auto group = columns<4>(line, '\t');
+            const auto authored = std::ranges::find_if(captures, [&](const auto& item) {
+                const auto row = columns<8>(item, '\t');
+                return row[1] == group[1] && row[2] == group[2];
+            });
+            REQUIRE(authored != captures.end());
+            current = capture(columns<8>(*authored, '\t'), group[3]);
+            if (group[2] == "whole" && group[3] == "roomy") {
+                const auto run = [&](std::string_view layer) {
+                    return generate_scene_plant_chunk(*current.kernel, layer, {});
+                };
+                const auto bank = run("bank"), deck = run("deck");
+                auto parallel_bank = std::async(std::launch::async, run, "bank");
+                auto parallel_deck = std::async(std::launch::async, run, "deck");
+                const auto first = parallel_bank.get(), second = parallel_deck.get();
+                CHECK(first.digest == bank.digest);
+                CHECK(second.digest == deck.digest);
+                CHECK(first.work == bank.work);
+                CHECK(second.work == deck.work);
+                CHECK(column_digest(first) == column_digest(bank));
+                CHECK(column_digest(second) == column_digest(deck));
+            }
+        } else {
+            REQUIRE(current.kernel != nullptr);
+            compare_chunk(*current.kernel, columns<14>(line, '\t'));
+        }
+    }
 }

@@ -58,7 +58,7 @@ class scene_foliage_kernel {
     [[nodiscard]] foliage_masks masks_in(const foliage::layer& layer, foliage_bounds bounds) const;
     [[nodiscard]] std::optional<plant_owner> owner_for(const fp::FpScope& scope, const foliage::layer& layer,
                                                         scene_dependency_key key, const plant_limits& limits,
-                                                        plant_work& work) const;
+                                                        plant_work& work, plant_dependency_parts* dependencies = nullptr) const;
     [[nodiscard]] plant_status require_chunk(std::string_view layer, foliage::coord key) const noexcept;
     [[nodiscard]] scoped_acquisition_result acquire(space_scope scope) const noexcept;
 
@@ -67,6 +67,8 @@ class scene_foliage_kernel {
                                                                   std::shared_ptr<const effective_product>,
                                                                   std::shared_ptr<const scene_foliage_result>,
                                                                   foliage_window_witness, std::size_t) noexcept;
+
+    friend class scene_plant_input;
 
     struct paint_entry {
         std::string_view target;

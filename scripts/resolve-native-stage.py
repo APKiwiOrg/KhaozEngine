@@ -307,7 +307,7 @@ def matches_run(metadata, run):
     return all(metadata.get(key) == value for key, value in expected.items()) and same_repository(metadata)
 
 
-def stage_producer_jobs(run, names):
+def attempt_jobs(run):
     run_id = run["databaseId"]
     if type(run_id) is not int or run_id <= 0:
         return None
@@ -321,17 +321,9 @@ def stage_producer_jobs(run, names):
     selected = github_object(attempt_path)
     if not matches_run(selected, run) or selected.get("run_attempt") != attempt:
         return None
-    missing = set(names)
-    producers = []
-    for number in range(attempt, 0, -1):
-        jobs = jobs_in_attempt(run_id, number, run["headSha"])
-        matching = [job for job in jobs if job["name"] in missing]
-        producers.extend(job for job in matching if successful_job(job))
-        missing.difference_update(job["name"] for job in matching)
-        # Partial retries carry forward jobs that did not rerun. A new Scope selects all producers again.
-        if not missing or any(job["name"] == "Scope" for job in jobs):
-            break
-    return producers
+    # A rerun of the failed jobs lists the others again under this attempt, with their first log.
+    jobs = jobs_in_attempt(run_id, attempt, run["headSha"])
+    return [job for job in jobs if successful_job(job)]
 
 
 def jobs_in_attempt(run_id, attempt, head_sha):
@@ -551,7 +543,7 @@ def check_stage(stage, domains, source):
 def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None,
                            pinned_jobs=None, authenticate_upload=None):
     builds = {job: name for job, name in RID_ARTIFACTS.items() if rid is None or name == f"khaoz-native-stage-{rid}"}
-    jobs = stage_producer_jobs(run, {PACKAGE_JOB, *builds}) if pinned_jobs is None else pinned_jobs
+    jobs = attempt_jobs(run) if pinned_jobs is None else pinned_jobs
     pack_job = producer(jobs, PACKAGE_JOB)
     build_jobs = {name: producer(jobs, job) for job, name in builds.items()}
     rows = rows_for_job(pack_job)

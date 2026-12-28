@@ -694,9 +694,9 @@ The local-feed wrapper validates an explicit `KHAOZ_NATIVE_STAGE`. When unset, i
 tree ID of `native/`. On a cache miss it uses `gh` to download and validate artifacts from the
 newest successful Product CI run with matching inventory, then caches the verified stage.
 The lookup reads the package and four build job logs and verifies each download against the artifact ID
-and digest logged by its producer. A partial retry can carry forward successful producer jobs. When
-Scope reruns, the stage must come from that attempt or a later one. If `gh` uses a fine-grained
-token, give it Actions read access to the repository. Explicit stages and cache hits need no GitHub
+and digest logged by its producer. The producers have to be green in the run's latest attempt. A rerun
+of only the failed jobs keeps them, a full rerun that skipped them offers no stage. If `gh` uses a
+fine-grained token, give it Actions read access to the repository. Explicit stages and cache hits need no GitHub
 access. A pull request run must come from this repository, and its head must be reachable from the
 packing commit or a fetched ref from the canonical origin.
 `--dry-run` resolves and reports the stage and feed. If the stage is unavailable, dispatch

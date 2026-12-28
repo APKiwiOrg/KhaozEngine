@@ -770,7 +770,12 @@ sys.exit(main())
         retry_jobs = self.hosted / "actions_runs_42_attempts_2_jobs?per_page=100"
         verdict = job("CI passed", 108, 2, "success")
 
-        partial = [job(managed, 109, 2, "success"), verdict]
+        # GitHub lists the jobs that did not run again under new IDs, and their logs name the first uploads.
+        carried = [dict(producer, id=producer["id"] + 1000, run_attempt=2) for producer in producers]
+        for producer in producers:
+            shutil.copy(self.hosted / f"actions_jobs_{producer['id']}_logs",
+                        self.hosted / f"actions_jobs_{producer['id'] + 1000}_logs")
+        partial = [*carried, job("Scope", 1105, 2, "success"), job(managed, 109, 2, "success"), verdict]
         retry_jobs.write_text(json.dumps(dict(total_count=len(partial), jobs=partial)))
         self.resolve_local_pack(XDG_CACHE_HOME=str(self.temp / "partial"), **events)
 

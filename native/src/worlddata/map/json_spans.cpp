@@ -28,6 +28,8 @@ json_spans::json_spans(json::token_reader& reader) {
             open[reader.depth() - 1] = {reader.position() - 1, 0};
             continue;
         }
+        if (token == json::token::name || token == json::token::string)
+            readable_ = readable_ && reader.fault() == json::text_fault::none;
         if (token != json::token::end_object && token != json::token::end_array)
             continue;
         const auto depth = reader.depth();

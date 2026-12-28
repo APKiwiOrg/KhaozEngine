@@ -112,6 +112,15 @@ constexpr auto any_of = std::to_array<schema_alternative>({
 #include "root_schema.inc"
 });
 
+constexpr auto has_alternatives = [] {
+    std::array<bool, nodes.size()> found{};
+    for (const auto& entry : one_of)
+        found[static_cast<std::size_t>(entry.node)] = true;
+    for (const auto& entry : any_of)
+        found[static_cast<std::size_t>(entry.node)] = true;
+    return found;
+}();
+
 constexpr auto constants = std::to_array<schema_constant>({
 #define KHAOZ_SCHEMA_CONSTANT(index, kind, text) {constant_kind::kind, text},
 #include "root_schema.inc"
@@ -179,6 +188,8 @@ decimal decimal_of(std::string_view text) {
     return result.digits.empty() ? decimal{} : result;
 }
 
+bool scalar(json_kind kind) noexcept { return kind != json_kind::object && kind != json_kind::array; }
+
 bool equals_constant(int constant, const json_value& actual) {
     const auto& expected = constants[static_cast<std::size_t>(constant)];
     if (expected.kind == constant_kind::string)
@@ -208,10 +219,16 @@ class member_check {
                 reject(refusal(reason::schema_member_null).field_path(std::string_view(path_)));
             return;
         }
-        check_union(value, one_of, index, native);
-        check_union(value, any_of, index, native);
+        if (has_alternatives[static_cast<std::size_t>(index)]) {
+            check_union(value, one_of, index, native);
+            check_union(value, any_of, index, native);
+        }
         if (kind == json_kind::array && node.items >= 0) {
+            const bool several = has_alternatives[static_cast<std::size_t>(node.items)];
             value.for_each_element([&](std::size_t element, const json_value& child) {
+                // Most elements of a map are numbers, and the schema says no more about them.
+                if (!several && scalar(child.kind()) && child.kind() != json_kind::null)
+                    return;
                 const auto length = path_.size();
                 path_.append("[").append(std::to_string(element)).append("]");
                 check(child, node.items, native);
@@ -376,6 +393,8 @@ void require_unique(const json_value& value, std::string& path) {
     const auto length = path.size();
     if (value.kind() == json_kind::array) {
         value.for_each_element([&](std::size_t index, const json_value& child) {
+            if (scalar(child.kind()))
+                return;
             path.append("[").append(std::to_string(index)).append("]");
             require_unique(child, path);
             path.resize(length);

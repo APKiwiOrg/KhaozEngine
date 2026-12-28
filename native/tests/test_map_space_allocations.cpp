@@ -270,7 +270,8 @@ TEST_SUITE("map_space_allocations") {
             CAPTURE(refuse);
             const auto before = counted::scalar_allocations();
             const auto extra = refuse ? std::span{&invalid, 1} : std::span<const map::membership_bound_request>{};
-            map::query_cold_membership(cold, frame, refuse ? point : above, extra, &shared, false, false, scratch, answer);
+            map::query_cold_membership(cold, frame, refuse ? point : above, extra, &shared, false, false, scratch,
+                                       answer);
             const auto status = answer.observation.status;
             const auto hidden = !answer.observation.selected;
             ask_room();

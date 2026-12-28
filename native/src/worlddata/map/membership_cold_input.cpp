@@ -31,7 +31,7 @@ membership_cold_failure bound_field(const topology_record& row, const space_foot
 }
 
 space_refusal bound_cell_refusal(const topology_record& row, patch_key_view patch, std::int32_t slot,
-                                refusal_reason reason = space_coverage_missing_bound) noexcept {
+                                 refusal_reason reason = space_coverage_missing_bound) noexcept {
     space_refusal error{reason};
     error.detail.record_id(row.id).patch(patch).slot_cell(slot);
     return error;
@@ -94,7 +94,8 @@ bound_result plan_bound(const map_effective_view& view, const topology_record& r
         if (classified.kind == lower_cell_kind::invalid_recipe)
             return membership_cold_failure{invalid, classified.failure};
         if (classified.kind != lower_cell_kind::physical && classified.kind != lower_cell_kind::legacy_non_capture)
-            return membership_cold_failure{missing_geometry, classified.failure.value_or(bound_cell_refusal(row, key, slot))};
+            return membership_cold_failure{missing_geometry,
+                                           classified.failure.value_or(bound_cell_refusal(row, key, slot))};
         legacy = classified.tag;
     } else if (opening == nullptr && (lower || bound.kind != bound_kind::ceiling)) {
         return membership_cold_failure{invalid, {}};

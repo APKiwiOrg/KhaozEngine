@@ -37,7 +37,7 @@ membership_status classification_status(lower_cell_kind kind) noexcept {
 }
 
 membership_status ceiling_cell(const map_effective_view& view, const effective_surface& surface,
-                                exact_xz point) noexcept {
+                               exact_xz point) noexcept {
     if (surface.pose)
         return membership_status::pose_not_built;
     lattice_cell cell{};
@@ -49,7 +49,7 @@ membership_status ceiling_cell(const map_effective_view& view, const effective_s
     const auto& patch = acquired.payload->data();
     const auto local = patch_coordinates(patch, slot_cell(cell.x, cell.z));
     return patch_has_cell(patch, local) && patch_present(patch, local) ? membership_status::resolved
-                                                                    : membership_status::missing_geometry;
+                                                                       : membership_status::missing_geometry;
 }
 
 membership_bound_plan classify_bound(const map_effective_view& view, const topology_record& row, const bound_ref& bound,

@@ -313,8 +313,9 @@ std::optional<membership_cold_failure> count_membership_point_faces(const member
             data = &acquired.payload->data();
         }
         if (fresh_cell) {
-            const auto measured = held == nullptr ? count_acquired_cell_faces(*surface, *data, cell.slot)
-                                                  : std::variant<std::int64_t, refusal>{count_cell_faces(*held, cell.slot)};
+            const auto measured = held == nullptr
+                                      ? count_acquired_cell_faces(*surface, *data, cell.slot)
+                                      : std::variant<std::int64_t, refusal>{count_cell_faces(*held, cell.slot)};
             if (const auto* failure = std::get_if<refusal>(&measured))
                 return with_reason(*failure);
             total += static_cast<std::size_t>(std::get<std::int64_t>(measured));

@@ -405,7 +405,10 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
         const auto acquired = view.patch(key);
         if (acquired.status != surface_patch_status::present && acquired.status != surface_patch_status::known_empty) {
             space_refusal reason{refusal_reason::patch_unavailable};
-            reason.detail.patch(key).surface_id(surface->ground.id).slot_cell(slot_cell(cell.x, cell.z)).record_id(indoor.id);
+            reason.detail.patch(key)
+                .surface_id(surface->ground.id)
+                .slot_cell(slot_cell(cell.x, cell.z))
+                .record_id(indoor.id);
             reason.patch_status = acquired.status;
             throw membership_cold_failure{missing_geometry, reason};
         }

@@ -513,9 +513,8 @@ std::int64_t count_cell_faces(const validated_ground& ground, std::int32_t cell)
     return cell_faces(patch, at, cell_segments(patch, at));
 }
 
-std::variant<std::int64_t, refusal> count_acquired_cell_faces(const ground_surface& surface,
-                                                              const surface_patch_view& patch,
-                                                              std::int32_t slot) noexcept {
+std::variant<std::int64_t, refusal>
+count_acquired_cell_faces(const ground_surface& surface, const surface_patch_view& patch, std::int32_t slot) noexcept {
     const auto& [min_x, min_z, width, depth] = patch.rectangle;
     const auto x = slot % 64 - min_x, z = slot / 64 - min_z;
     if (slot < 0 || slot >= 4096 || x < 0 || x >= width || z < 0 || z >= depth)

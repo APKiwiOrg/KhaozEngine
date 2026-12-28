@@ -300,7 +300,8 @@ support_outcome select_support(const membership_cold_view& input, const support_
                 std::ranges::find_if(eligible, [&](const auto& row) { return row.height != eligible.front().height; });
             const auto highest = std::span{eligible.data(), static_cast<std::size_t>(stop - eligible.begin())};
             if (!one_support_seam_owner(fp, input, highest, xz))
-                return {fail(ambiguous, space_refusal{refusal_reason::space_support_coincident}).result, std::move(eligible)};
+                return {fail(ambiguous, space_refusal{refusal_reason::space_support_coincident}).result,
+                        std::move(eligible)};
             const auto current =
                 std::ranges::find(highest, request.current, [](const auto& row) { return std::optional{row.face}; });
             const auto answer = supported_result(current == highest.end() ? highest.front() : *current);

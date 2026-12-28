@@ -162,9 +162,9 @@ concept query_into_from = requires(map::membership_cold_scratch& scratch, map::m
 };
 static_assert(query_into_from<const map::membership_cold_view&> && !query_into_from<map::membership_cold_view>);
 
-#define BORROWS_FROM_LVALUE(accessor, ...)                                                                            \
-    template <typename View>                                                                                         \
-    concept accessor##_from = requires { std::declval<View>().accessor(__VA_ARGS__); };                               \
+#define BORROWS_FROM_LVALUE(accessor, ...)                                                                             \
+    template <typename View>                                                                                           \
+    concept accessor##_from = requires { std::declval<View>().accessor(__VA_ARGS__); };                                \
     static_assert(accessor##_from<const map::membership_cold_view&> && !accessor##_from<map::membership_cold_view>)
 BORROWS_FROM_LVALUE(source);
 BORROWS_FROM_LVALUE(indexed);
@@ -175,7 +175,8 @@ BORROWS_FROM_LVALUE(portals);
 BORROWS_FROM_LVALUE(prisms);
 BORROWS_FROM_LVALUE(indoor_surfaces);
 BORROWS_FROM_LVALUE(boundary, "floor", "canonical-floor");
-BORROWS_FROM_LVALUE(prism_rings, std::declval<const khaoz::fp::FpScope&>(), std::declval<const map::topology_record&>());
+BORROWS_FROM_LVALUE(prism_rings, std::declval<const khaoz::fp::FpScope&>(),
+                    std::declval<const map::topology_record&>());
 #undef BORROWS_FROM_LVALUE
 
 } // namespace
@@ -247,15 +248,33 @@ TEST_SUITE("map_spaces") {
 
     TEST_CASE("prepared-scene refusals match C# preflight") {
         constexpr std::array<std::pair<int, std::string_view>, 27> cases{{
-            {0, "incomplete"},           {1, "present-opening"},    {2, "missing-space"},
-            {3, "missing-storey"},       {6, "wrong-parent"},       {9, "prism-precision"},
-            {12, "pair-capacity"},       {6, "null-instance"},      {1, "ceiling-unnamed-opening"},
-            {1, "chain-vertical"},       {2, "chain-twice"},        {2, "crowded-then-bad"},
-            {2, "bad-then-crowded"},     {1, "opening-wrong-kind"}, {1, "opening-missing"},
-            {1, "opening-unreferenced"}, {2, "chain-mid"},          {2, "chain-other-surface"},
-            {2, "chain-twice-mid"},      {2, "far-unloaded"},
-            {1, "ceiling-unknown-surface"}, {1, "ceiling-other-surface"}, {1, "ceiling-other-empty"},
-            {2, "face-limit"}, {2, "face-limit-plus-one"}, {2, "face-limit-then-bad"}, {2, "face-limit-plus-one-then-bad"},
+            {0, "incomplete"},
+            {1, "present-opening"},
+            {2, "missing-space"},
+            {3, "missing-storey"},
+            {6, "wrong-parent"},
+            {9, "prism-precision"},
+            {12, "pair-capacity"},
+            {6, "null-instance"},
+            {1, "ceiling-unnamed-opening"},
+            {1, "chain-vertical"},
+            {2, "chain-twice"},
+            {2, "crowded-then-bad"},
+            {2, "bad-then-crowded"},
+            {1, "opening-wrong-kind"},
+            {1, "opening-missing"},
+            {1, "opening-unreferenced"},
+            {2, "chain-mid"},
+            {2, "chain-other-surface"},
+            {2, "chain-twice-mid"},
+            {2, "far-unloaded"},
+            {1, "ceiling-unknown-surface"},
+            {1, "ceiling-other-surface"},
+            {1, "ceiling-other-empty"},
+            {2, "face-limit"},
+            {2, "face-limit-plus-one"},
+            {2, "face-limit-then-bad"},
+            {2, "face-limit-plus-one-then-bad"},
         }};
         std::vector<std::string> rows{"case\tseed\tstatus\tnative-status\tdetail"};
         for (const auto& [seed, fault] : cases) {
@@ -287,8 +306,10 @@ TEST_SUITE("map_spaces") {
                 map::membership_observer observer(prepared);
                 const auto at = fixture.centres.front();
                 const auto seen = observer.query(fixture.view, {{}, at.x.to_single(), 1.5F, at.z.to_single()});
-                rows.push_back(std::string(fault) + "\t" + std::to_string(seed) + "\tCompleteForScope\tCompleteForScope\tobserved|" +
-                               std::to_string(static_cast<int>(seen.status)) + "|" + std::string(seen.space.value_or("-")));
+                rows.push_back(std::string(fault) + "\t" + std::to_string(seed) +
+                               "\tCompleteForScope\tCompleteForScope\tobserved|" +
+                               std::to_string(static_cast<int>(seen.status)) + "|" +
+                               std::string(seen.space.value_or("-")));
                 continue;
             }
             REQUIRE(refusal != nullptr);

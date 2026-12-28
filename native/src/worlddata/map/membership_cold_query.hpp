@@ -88,6 +88,7 @@ query_cold_membership(const membership_cold_view& view, membership_frame_point p
 membership_cold_result query_cold_membership(const membership_cold_view&&, membership_frame_point,
                                              std::optional<exact_point> = {},
                                              std::span<const membership_bound_request> = {},
-                                             const membership_bound_context* = nullptr, bool = false, bool = false) = delete;
+                                             const membership_bound_context* = nullptr, bool = false,
+                                             bool = false) = delete;
 
 } // namespace khaoz::worlddata::map

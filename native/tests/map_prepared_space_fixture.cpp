@@ -203,7 +203,8 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     if (other_ceiling) {
         surfaces_[2] = {{other_ceiling_key.surface_id, frame, 1, 0}, {}, {}};
         const auto other_row = fault == "ceiling-other-empty" ? row + 2 : row;
-        patches_[2] = map::patch_storage::finish(patch_of(other_ceiling_key, column, other_row, 110 + drift, false, false));
+        patches_[2] =
+            map::patch_storage::finish(patch_of(other_ceiling_key, column, other_row, 110 + drift, false, false));
     }
     const map::patch_key_view peer_key{"peer-floor", x, z};
     if (second_floor) {
@@ -227,9 +228,9 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     const map::patch_key_view crowd_key{"floor", x + 1, z};
     if (crowded_cells) {
         const int bad = fault == "bad-then-crowded" ? 0 : fault.ends_with("then-bad") ? 639 : -1;
-        const auto size = !face_limit                                 ? crowd_size::full
+        const auto size = !face_limit                                        ? crowd_size::full
                           : fault.find("plus-one") == std::string_view::npos ? crowd_size::at_limit
-                                                                            : crowd_size::above_limit;
+                                                                             : crowd_size::above_limit;
         patches_[2] = map::patch_storage::finish(crowded_patch(crowd_key, bad, size));
     }
     const map::patch_key_view next_floor{"floor", x + 1, z}, next_ceiling{"ceiling", x + 1, z},

@@ -513,6 +513,14 @@ TEST_SUITE("map_plants") {
         compare("plant-reviewed-cases.tsv", rows);
     }
 
+    TEST_CASE("a posed non-floor surface with indoor geometry has no plant context yet") {
+        const khaoz::fp::FpScope scope;
+        const map_plant_tests::reviewed_case made("posed-participant");
+        const auto refused = map::plant_ground::prepare(scope, made.view);
+        REQUIRE(std::holds_alternative<map::plant_status>(refused));
+        CHECK(std::get<map::plant_status>(refused) == map::plant_status::not_built);
+    }
+
     TEST_CASE("a posed floor has no support yet") {
         const khaoz::fp::FpScope scope;
         map_plant_tests::ground_case made(map_plant_tests::ground_theme::plain, 0);

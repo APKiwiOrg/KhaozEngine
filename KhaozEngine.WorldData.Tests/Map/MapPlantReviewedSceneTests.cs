@@ -25,6 +25,7 @@ public sealed class MapPlantReviewedSceneTests
         "plain", "tiny-footprint", "high-pose", "room-without-alias", "bound-after-budget", "bound-alias-after-budget",
         "opening-elsewhere",
         "opening-after-budget", "patch-fault-after-budget", "paint-over-face-limit", "edge-of-fade",
+        "world-paint", "posed-paint", "index-level", "far-mask", "tag-ignore-case",
     ];
 
     [Fact]
@@ -67,15 +68,29 @@ public sealed class MapPlantReviewedSceneTests
         if (scene is "opening-elsewhere" or "opening-after-budget")
             floor.Records.Add(new MapHorizontalOpening("opening", new("gone", 0, 0), [5 * 64 + 5]));
         if (scene == "paint-over-face-limit") AddPaint(set, 24, checkered: true);
+        if (scene is "world-paint" or "posed-paint") AddPaint(set, 16, checkered: false);
 
         const float origin = 4f;
         var density = Enumerable.Repeat((byte)255, MapFoliageChunk.ByteLength).ToArray();
         var chunks = new List<MapFoliageChunk>();
         for (int z = 0; z < 2; z++)
             for (int x = 0; x < 2; x++) chunks.Add(new(new(x, z), density));
-        var footprint = scene == "tiny-footprint"
-            ? new MapFoliageRect(1.2246468e-16f, -1f, 2f, 1f)
-            : new MapFoliageRect(-1f, -1f, 1f, 1f);
+        var footprint = scene switch
+        {
+            "tiny-footprint" => new MapFoliageRect(1.2246468e-16f, -1f, 2f, 1f),
+            "index-level" => new MapFoliageRect(-300f, -300f, 300f, 300f),
+            _ => new MapFoliageRect(-1f, -1f, 1f, 1f),
+        };
+        MapFoliageMask[] masks = scene switch
+        {
+            "index-level" => [new("mask", MapFoliageOwners.World(MapPrefabChildKind.Placement, "p"),
+                new(MapSupportBindingKind.Space, null, "gone", 1f, 2f, 1f), MapFoliageClearanceKind.Solid,
+                new(-1f, -1f, 1f, 1f))],
+            "far-mask" => [new("mask", MapFoliageOwners.World(MapPrefabChildKind.Placement, "q"),
+                new(MapSupportBindingKind.Surface, "floor", null, null, null, null), MapFoliageClearanceKind.Solid,
+                new(-1f, -1f, 1f, 1f))],
+            _ => [],
+        };
         var binding = scene is "bound-after-budget" or "bound-alias-after-budget"
             ? new MapSupportBinding(MapSupportBindingKind.Space, null, "room", 1f, 2f, 1f)
             : new MapSupportBinding(MapSupportBindingKind.Surface, "floor", null, null, null, null);
@@ -83,12 +98,13 @@ public sealed class MapPlantReviewedSceneTests
             1f, 1f, 0f, [new("tuft", 1f)], [],
             [new(1, "g", MapFoliageMaterialKind.Ordinary), new(3, "g", MapFoliageMaterialKind.Water)],
             new("legacy-tile", 1, 0f), false, true, 0f, scene == "edge-of-fade" ? 0.5f : 0f, [],
-            [new("r", "house", null, MapFoliageClearanceKind.Solid, footprint)], [], [], chunks);
+            [new("r", "house", scene == "tag-ignore-case" ? "café" : null, MapFoliageClearanceKind.Solid, footprint)],
+            masks, [], chunks);
         var limits = new MapFoliageLimits();
         // The floor grid takes 128 faces. The shared context also counts the second surface.
         if (scene.EndsWith("-after-budget", StringComparison.Ordinal))
             limits = limits with { MaxFaces = 150 };
-        var inputs = new Inputs(set, layer, new(origin + 2, scene == "high-pose" ? 2e6 : 0, origin + 2, 0, 1));
+        var inputs = new Inputs(set, layer, new(origin + 2, scene == "high-pose" ? 2e6 : 0, origin + 2, 0, 1), scene);
         var made = MapFoliageClearance.Prepare(inputs, layer, new(0, 0), limits);
 
         var tally = new SortedDictionary<(int Status, int Reason, int Material), int>();
@@ -153,15 +169,19 @@ public sealed class MapPlantReviewedSceneTests
         private readonly MapSurfaceSet _set;
         private readonly List<MapResolvedPlacement> _placements;
 
-        internal Inputs(MapSurfaceSet set, MapFoliageLayer layer, MapEffectiveTransform pose)
+        internal Inputs(MapSurfaceSet set, MapFoliageLayer layer, MapEffectiveTransform pose, string scene)
         {
-            _view = MapScopedSurfaces.CompleteView(set);
             _set = set;
             Foliage = new(1, [layer]);
             var poses = new Dictionary<string, MapEffectiveTransform>
             { [MapEffectiveContext.Key(MapPrefabChildKind.Placement, "p")] = pose };
-            _placements = [new("p", "prop", "house", null, new(Vector3.Zero, 0, 1), [])];
-            var context = new MapEffectiveContext(new MapSurfaceSet(), poses, new string('0', 64), []);
+            if (scene == "far-mask")
+                poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Placement, "q"), new(1000, 0, 1000, 0, 1));
+            if (scene == "posed-paint")
+                poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "paint"), new(0, 0, 0, 0, 1));
+            _placements = [new("p", "prop", "house", null, new(Vector3.Zero, 0, 1), scene == "tag-ignore-case" ? ["CAFÉ"] : [])];
+            var context = new MapEffectiveContext(scene == "posed-paint" ? set : new(), poses, new string('0', 64), []);
+            _view = scene == "posed-paint" ? MapScopedSurfaces.CompleteEffective(context) : MapScopedSurfaces.CompleteView(set);
             var face = new MapFaceKey("floor", new MapPatchKey("floor", 0, 0), 0, 0, 0, MapSide.Front);
             var seat = new MapPlacementSupport("p",
                 new MapSupportResult(MapSupportStatus.Supported, face, 0, null, null, null, null, null, _view.ReadWitness));

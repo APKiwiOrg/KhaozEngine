@@ -3483,7 +3483,10 @@ The internal native plant reader borrows a validated foliage layer and the acqui
 supplies one density entry per advertised chunk and one owner entry per exception mask. An unloaded
 density chunk has a null entry, and a mask whose owner is outside the captured window has an empty
 entry. Preparation refuses a mismatched length or fewer placement candidates than supplied blockers.
-World paint targets come from the acquired surface records.
+World paint targets come from the acquired surface records. Posed paint is handled by the supplied
+partial-paint regions. Posed geometry that participates in support or membership still returns
+`not_built`. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a
+capacity refusal because the refusal can come from a temporary allocation failure.
 
 **Ground shapes and answers**
 

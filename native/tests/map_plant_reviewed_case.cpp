@@ -70,9 +70,10 @@ reviewed_case::reviewed_case(std::string_view scene) {
     patches_.reserve(3);
     add_patch("floor", 16, 1, scene);
     surfaces_.push_back({{"floor", frame, 0, 0, 0}, {}, {}});
-    if (scene == "paint-over-face-limit") {
-        add_patch("paint", 24, 3, scene);
-        surfaces_.push_back({{"paint", frame, 2, 0, 0}, {}, {}, "floor"});
+    if (scene == "paint-over-face-limit" || scene == "world-paint" || scene == "posed-paint") {
+        add_patch("paint", scene == "paint-over-face-limit" ? 24 : 16, 3, scene);
+        const auto pose = scene == "posed-paint" ? std::optional{map::space_pose{0, 0, 0, 0, 1}} : std::nullopt;
+        surfaces_.push_back({{"paint", frame, 2, 0, 0}, {}, pose, "floor"});
     }
     if (scene == "opening-after-budget" || scene == "patch-fault-after-budget") {
         add_patch("second-floor", 16, 1, scene);
@@ -82,10 +83,11 @@ reviewed_case::reviewed_case(std::string_view scene) {
         add_patch("z-floor", 16, 1, scene);
         surfaces_.push_back({{"z-floor", frame, 0, 0, 0}, {}, {}});
     }
-    if (scene == "bound-after-budget" || scene == "bound-alias-after-budget") {
+    if (scene == "bound-after-budget" || scene == "bound-alias-after-budget" || scene == "posed-participant") {
         add_patch("roof", 16, 1, scene);
         const map::space_indoor_span span{"inside", {"room", {"floor", 0, 0}}, 1, 2, {}};
-        surfaces_.push_back({{"roof", frame, 1, 0, 0}, span, {}});
+        const auto pose = scene == "posed-participant" ? std::optional{map::space_pose{0, 0, 0, 0, 1}} : std::nullopt;
+        surfaces_.push_back({{"roof", frame, 1, 0, 0}, span, pose});
     }
     for (const auto& patch : patches_) {
         reads_.push_back({patch.data().key, map::surface_patch_status::present, &patch, {}});
@@ -117,11 +119,32 @@ reviewed_case::reviewed_case(std::string_view scene) {
         for (std::int32_t x = 0; x < 2; ++x)
             layer_.chunks.push_back({{x, z}, {}, layer_.chunks.size()});
     resident_.assign(layer_.chunks.size(), &full_);
-    const foliage::rect footprint = scene == "tiny-footprint" ? foliage::rect{1.2246468e-16F, -1.0F, 2.0F, 1.0F}
-                                                              : foliage::rect{-1.0F, -1.0F, 1.0F, 1.0F};
-    layer_.rules.push_back({"r", "house", {}, foliage::clearance_kind::solid, footprint});
+    foliage::rect footprint{-1.0F, -1.0F, 1.0F, 1.0F};
+    if (scene == "tiny-footprint")
+        footprint = {1.2246468e-16F, -1.0F, 2.0F, 1.0F};
+    if (scene == "index-level")
+        footprint = {-300.0F, -300.0F, 300.0F, 300.0F};
+    const auto tag = scene == "tag-ignore-case" ? std::optional<std::string_view>{"caf\xc3\xa9"} : std::nullopt;
+    layer_.rules.push_back({"r", "house", tag, foliage::clearance_kind::solid, footprint});
 
     blockers_.push_back({"house", {}, {{origin + 2.0, scene == "high-pose" ? 2e6 : 0.0, origin + 2.0, 0, 1}, "floor"}});
+    static constexpr std::array<std::string_view, 1> blocker_tags{"CAF\xc3\x89"};
+    if (scene == "tag-ignore-case")
+        blockers_.front().tags = blocker_tags;
+    if (scene == "index-level" || scene == "far-mask") {
+        const bool far = scene == "far-mask";
+        const foliage::binding target = far ? foliage::binding{foliage::support_kind::surface, "floor"}
+                                            : foliage::binding{foliage::support_kind::space, "gone", 1.0F, 2.0F, 1.0F};
+        layer_.masks.push_back({"mask",
+                                {foliage::reference_scope::world, foliage::child_kind::placement, far ? "q" : "p"},
+                                target,
+                                foliage::clearance_kind::solid,
+                                {-1.0F, -1.0F, 1.0F, 1.0F}});
+        mask_owners_.push_back(far ? map::plant_owner{{1000, 0, 1000, 0, 1}, {}, map::plant_status::missing_support}
+                                   : blockers_.front().owner);
+        view.masks_inspected = far ? 0 : 1;
+        view.mask_owners = mask_owners_;
+    }
     view.effective = &effective;
     view.layer = &layer_;
     view.densities = resident_;

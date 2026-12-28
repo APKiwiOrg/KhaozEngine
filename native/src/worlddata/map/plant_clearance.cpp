@@ -1,6 +1,7 @@
 #include "plant_clearance.hpp"
 
 #include "map_text.hpp"
+#include "member_name.hpp"
 #include "plant_raster.hpp"
 #include "worlddata/math/portable_math.hpp"
 
@@ -104,22 +105,6 @@ std::int32_t index_level(const bounds& of) noexcept {
     }
 }
 
-char lower_ascii(char value) noexcept {
-    return value >= 'A' && value <= 'Z' ? static_cast<char>(value - 'A' + 'a') : value;
-}
-
-/// OrdinalIgnoreCase. Empty where it would take the case table of text beyond ASCII, which is not ported.
-std::optional<bool> same_tag(std::string_view left, std::string_view right) noexcept {
-    if (left == right)
-        return true;
-    const auto ascii = [](std::string_view text) {
-        return std::ranges::all_of(text, [](char value) { return static_cast<unsigned char>(value) < 0x80; });
-    };
-    if (!ascii(left) || !ascii(right))
-        return std::nullopt;
-    return std::ranges::equal(left, right, {}, lower_ascii, lower_ascii);
-}
-
 bool enabled(const foliage::layer& layer, clearance_kind kind) noexcept {
     switch (kind) {
     case clearance_kind::solid:
@@ -200,18 +185,10 @@ struct plant_clearance::builder {
                     return plant_status::capacity_exceeded;
                 if (!enabled(layer, rule->kind))
                     continue;
-                if (rule->placement_tag) {
-                    bool tagged = false;
-                    for (const auto tag : blocker.tags) {
-                        const auto same = same_tag(tag, *rule->placement_tag);
-                        if (!same)
-                            return plant_status::not_built;
-                        if ((tagged = *same))
-                            break;
-                    }
-                    if (!tagged)
-                        continue;
-                }
+                if (rule->placement_tag && std::ranges::none_of(blocker.tags, [&](std::string_view tag) {
+                        return same_member_name(tag, *rule->placement_tag);
+                    }))
+                    continue;
                 if (const auto status = add(blocker.owner, rule->kind, rule->footprint, nullptr);
                     status != plant_status::complete)
                     return status;

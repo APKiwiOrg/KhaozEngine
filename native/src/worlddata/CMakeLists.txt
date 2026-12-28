@@ -5,6 +5,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_boxes_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_catalog_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_cells_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_file_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_format_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_height_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_ground_ray_abi.cpp"
@@ -70,6 +71,9 @@ add_library(khaoz_native_worlddata_objects OBJECT
     terrain/queries.cpp
     terrain/scatter.cpp
     terrain/sculpt.cpp
+    tiles/file_admission.cpp
+    tiles/file_text.cpp
+    tiles/world_file.cpp
     tiles/admission.cpp
     tiles/ground_height.cpp
     tiles/ground_lattice.cpp
@@ -184,6 +188,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_boxes_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_catalog_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_cells_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_file_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_format_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_height_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_ground_ray_abi.cpp"
@@ -353,6 +358,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_handles.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_manifest.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_world_file.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
         "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp"
@@ -474,6 +480,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesGroundRay 4 --test-suite=tiles_ground_ray)
     khaoz_add_doctest(worlddata.TilesHandles 6 --test-suite=tiles_handles)
     khaoz_add_doctest(worlddata.TilesManifest 3 --test-suite=tiles_manifest)
+    khaoz_add_doctest(worlddata.TilesWorldFile 5 --test-suite=tiles_world_file)
     khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)
     khaoz_add_doctest(worlddata.TilesRegions 2 --test-suite=tiles_regions)
     khaoz_add_doctest(worlddata.TilesSchema 1 --test-suite=tiles_schema)

@@ -55,3 +55,7 @@ khaoz_tiles_write_manifest
 khaoz_tiles_write_prefab
 khaoz_tiles_write_region
 khaoz_tiles_yaw_radians
+khaoz_tiles_capture_world
+khaoz_tiles_open_world
+khaoz_tiles_file_data
+khaoz_tiles_release_file

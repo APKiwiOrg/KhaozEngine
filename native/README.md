@@ -2732,6 +2732,15 @@ The [tiles ABI](include/khaoz/khaoz_tiles.h) hashes counted bytes and exposes ch
 details. A semantic refusal uses `KHAOZ_OK` with its presence flag set. Transport errors use the core
 status codes. Detail reads report the required byte count without copying a prefix into a short buffer.
 The caller releases the detail token after reading or discarding the refusal.
+
+`khaoz_tiles_capture_world` keeps the original `world.json` bytes and their disk revision in
+memory. `khaoz_tiles_open_world` admits that snapshot with the file's BOM and replacement
+decoding, or with the optional UTF-8 output of a migration. The opened token provides the
+manifest rows and the original bytes even after the capture is released. The reader admits
+up to 128 MiB of manifest bytes and 256 planes. Above 1 MiB it counts JSON values and names
+before the tree is built, up to 2,097,152. A limit refusal identifies the bound, its maximum
+and the observed value.
+
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
 Math calls preserve those controls and may raise IEEE status flags. The managed

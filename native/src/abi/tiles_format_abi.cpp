@@ -92,6 +92,11 @@ khaoz_status khaoz::worlddata::tiles::input_result(khaoz_status status, const re
     detail.add(KHAOZ_TILES_FIELD_ACTUAL_HASH, error.actual_hash);
     detail.add(KHAOZ_TILES_FIELD_FORMAT_VERSION, error.format_version);
     detail.add(KHAOZ_TILES_FIELD_SUPPORTED_FORMAT_VERSION, error.supported_format_version);
+    detail.add(KHAOZ_TILES_FIELD_MIGRATION_FROM, error.migration_from);
+    detail.add(KHAOZ_TILES_FIELD_MIGRATION_TO, error.migration_to);
+    detail.add(KHAOZ_TILES_FIELD_LIMIT, error.limit);
+    detail.add(KHAOZ_TILES_FIELD_ACTUAL, error.actual);
+    detail.add(KHAOZ_TILES_FIELD_FILE_SYSTEM_ERROR, error.file_system_error);
     detail.add(KHAOZ_TILES_FIELD_PLANE_COUNT, error.plane_count);
     detail.add(KHAOZ_TILES_FIELD_TILE_SIZE, error.tile_size);
     detail.add(KHAOZ_TILES_FIELD_PARAM_NAME, error.param_name);

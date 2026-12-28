@@ -37,8 +37,8 @@ refusal domain_budget(std::string_view budget, std::size_t actual, std::size_t l
 }
 
 std::optional<membership_prepare_failure> check_piece(const fp::FpScope& scope, std::span<const exact_xz> ring,
-                                                      ring_pair_budget& pairs, std::size_t part, std::size_t bytes,
-                                                      membership_byte_refusal* byte_refusal) {
+                                                      ring_pair_budget& pairs, std::size_t part,
+                                                      membership_byte_refusal* byte_refusal, std::size_t bytes) {
     const auto fault = check_ring(scope, ring, pairs, *std::pmr::new_delete_resource(), bytes, byte_refusal);
     if (fault == ring_fault::none)
         return std::nullopt;
@@ -183,7 +183,7 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
                            : precision;
         if ((cold_checks || pose != nullptr) && piece.rectangle() == nullptr)
             if (const auto failure =
-                    check_piece(scope, row.vertices, pairs, i - domain.rects.size(), byte_limit, sweep_refusal))
+                    check_piece(scope, row.vertices, pairs, i - domain.rects.size(), sweep_refusal, byte_limit))
                 return *failure;
         if (winding(scope, row.vertices) < 0)
             std::ranges::reverse(row.vertices);
@@ -205,7 +205,7 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
         ring_pair_budget world_pairs;
         for (std::size_t i = 0; i < result.size(); ++i) {
             auto& row = result[i];
-            if (const auto failure = check_piece(scope, row.vertices, world_pairs, i, byte_limit, sweep_refusal))
+            if (const auto failure = check_piece(scope, row.vertices, world_pairs, i, sweep_refusal, byte_limit))
                 return *failure;
             if (winding(scope, row.vertices) < 0)
                 std::ranges::reverse(row.vertices);

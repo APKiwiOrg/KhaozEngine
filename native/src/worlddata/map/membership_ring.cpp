@@ -41,7 +41,7 @@ template <typename Visit> void for_each_node(std::size_t size, const edge_span& 
 /// the released sweep keeps there, because that order decides whether a crossing or the budget comes first.
 class ring_stab_index {
   public:
-    ring_stab_index(std::size_t size, std::size_t places, std::pmr::memory_resource& memory)
+    ring_stab_index(std::size_t size, std::pmr::memory_resource& memory, std::size_t places)
         : size_(size), nodes_(2 * size, &memory), places_(places, &memory), live_(&memory) {}
 
     void add(const edge_span& span, std::size_t edge) {
@@ -150,7 +150,7 @@ ring_fault sweep_ring(const fp::FpScope& scope, std::span<const exact_xz> ring, 
          !reserve_membership_bytes(places + 1, charge::ring_live_edge + charge::tree_links, bytes, refusal) ||
          !reserve_membership_bytes(count + 1, 2 * charge::rank + charge::tree_links, bytes, refusal)))
         return ring_fault::byte_capacity;
-    ring_stab_index index(index_size, places, memory);
+    ring_stab_index index(index_size, memory, places);
     std::pmr::set<low_edge> by_low(&memory);
     auto result = ring_fault::none;
     std::size_t retired = 0;

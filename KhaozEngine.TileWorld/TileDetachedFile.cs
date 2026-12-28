@@ -27,10 +27,11 @@ internal static unsafe class TileDetachedFile
         return file.Read(kind);
     }
 
-    internal static JsonException? Diagnose(string path, khaoz_tiles_file_data_kind kind)
+    internal static JsonException? Diagnose(string path, khaoz_tiles_file_data_kind kind, string? field)
     {
         const int MiB = 1024 * 1024;
         bool prefab = kind == KHAOZ_TILES_FILE_PREFAB_ROWS;
+        JsonException? diagnostic = null;
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -39,11 +40,28 @@ internal static unsafe class TileDetachedFile
             if (length > (prefab ? 128 * MiB : 64 * MiB)) return null;
             byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length);
             stream.ReadExactly(bytes);
-            return stream.Length == length ? TileFileJsonDiagnostic.SyntaxError(bytes, decodeText: !prefab) : null;
+            if (stream.Length != length) return null;
+            if (prefab)
+                TilePrefabFile.ReadJsonForDiagnosis(bytes);
+            else
+            {
+                using var reader = new StreamReader(new MemoryStream(bytes, writable: false));
+                _ = TileWorldCatalogs.LoadJson(reader.ReadToEnd(), path);
+            }
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or OutOfMemoryException)
+        catch (JsonException error) when (prefab)
+        {
+            diagnostic = error;
+        }
+        catch (TileWorldException error) when (!prefab && error.Reason == TileWorldRefusal.CatalogJsonMalformed &&
+            error.InnerException is JsonException json)
+        {
+            diagnostic = json;
+        }
+        catch (Exception)
         {
             return null;
         }
+        return diagnostic?.Path == field ? diagnostic : null;
     }
 }

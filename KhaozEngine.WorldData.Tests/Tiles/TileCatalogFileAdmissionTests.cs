@@ -28,6 +28,49 @@ public sealed class TileCatalogFileAdmissionTests
     }
 
     [NativeFact]
+    public void CatalogDtoConversionKeepsTheManagedReaderLocation()
+    {
+        const string source = """{"materials":[{"id":1.0,"name":"grass","color":"#112233"}]}""";
+        using var fixture = new TileFormatParityTests.ManifestFile(Encoding.UTF8.GetBytes(source));
+        var legacy = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.LoadJson(source, fixture.Path));
+        var expected = Assert.IsAssignableFrom<JsonException>(legacy.InnerException);
+
+        var error = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load([fixture.Path]));
+
+        Assert.Equal(TileWorldRefusal.CatalogJsonMalformed, error.Reason);
+        Assert.Equal((fixture.Path, "$.materials[0].id"), (error.SourceName, error.Field));
+        var json = Assert.IsAssignableFrom<JsonException>(error.InnerException);
+        Assert.Equal((expected.Path, expected.LineNumber, expected.BytePositionInLine),
+            (json.Path, json.LineNumber, json.BytePositionInLine));
+    }
+
+    [NativeFact]
+    public void InvalidCatalogStringKeepsTheLegacyCauseInsideTheFileRefusal()
+    {
+        const string source = """{"materials":[{"id":1,"name":"\ud800","color":"#112233"}]}""";
+        using var fixture = new TileFormatParityTests.ManifestFile(Encoding.UTF8.GetBytes(source));
+        Assert.Throws<InvalidOperationException>(() => TileWorldCatalogs.LoadJson(source, fixture.Path));
+
+        var error = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load([fixture.Path]));
+
+        Assert.Equal((TileWorldRefusal.CatalogJsonMalformed, fixture.Path), (error.Reason, error.SourceName));
+        Assert.IsType<InvalidOperationException>(error.InnerException);
+    }
+
+    [NativeFact]
+    public void CatalogReadPreservesPermissionDeniedOnUnix()
+    {
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root") return;
+        using var fixture = new TileFormatParityTests.ManifestFile("{}"u8.ToArray());
+        File.SetUnixFileMode(fixture.Path, UnixFileMode.None);
+
+        var error = Assert.Throws<TileWorldException>(() => TileWorldCatalogs.Load([fixture.Path]));
+
+        Assert.Equal((TileWorldRefusal.CatalogReadFailed, fixture.Path), (error.Reason, error.SourceName));
+        Assert.IsType<UnauthorizedAccessException>(error.InnerException);
+    }
+
+    [NativeFact]
     public void CatalogSchemaFindingsPrecedeDuplicateMaterialIds()
     {
         using var fixture = new TileFormatParityTests.ManifestFile("""

@@ -15167,7 +15167,7 @@ with `ResourceName` if its embedded catalog schema is absent.
 
 Catalog admission keeps `TileWorldException` and uses the `Catalog*` reasons in the
 [TileWorld refusal table](../KhaozEngine.TileWorld/README.md#refusals). `CatalogJsonMalformed` and
-`CatalogReadFailed` carry `SourceName` and the original cause, with the parser path in nullable `Field` for
+`CatalogReadFailed` carry `SourceName` and the corresponding cause, with the parser path in nullable `Field` for
 malformed JSON. Duplicate reasons add `FirstSourceName` and the material or archetype id. Semantic walk-surface
 and collision-height refusals carry `SourceName`, `ArchetypeId` and their typed field, index and value members.
 `CatalogSchemaMismatch` carries owned read-only `SchemaFields` (distinct JSON Pointer instance locations) and
@@ -15275,9 +15275,10 @@ or `PrefabMarkerOutsideBounds` with the object or marker identity, full relative
 Hand-built layer lengths use `PrefabLayerCountMismatch`, with `Plane`, `LayerName`, `ActualCount`,
 `ExpectedCount`, `Width` and `Height`. Serialized layer errors keep the codec reasons described above.
 `PrefabEmpty`, `PrefabJsonMalformed` and `PrefabReadFailed` identify file admission failures with `SourceName`
-and no known `PrefabName`. Malformed JSON carries the parser path in `Field` and a
-`JsonException` in `InnerException`. Syntax errors include the line and byte position when the file still
-exhibits the error. A read failure carries the corresponding I/O exception in `InnerException`.
+and no known `PrefabName`. Malformed JSON carries the parser path in `Field` when available and the
+corresponding parser or placement exception in `InnerException`. A `JsonException` includes the line
+and byte position when a bounded reread confirms the same failure. A read failure carries the
+corresponding I/O exception in `InnerException`.
 Use these members and the [refusal table](../KhaozEngine.TileWorld/README.md#refusals) instead of message text.
 
 A stamp is additive per layer, so clear the rect first if you want a replace. Full API summary: the
@@ -16002,10 +16003,10 @@ Catalog file loading requires native worlddata. Use `TileWorldFiles.ResolveCatal
 to resolve manifest references before loading them, including sibling catalogs that are inside the chosen root.
 The resolved paths follow links within the root and preserve manifest order.
 
-Three rules the loader enforces. A RELATIVE `texture` resolves against the directory of the catalog FILE that
-declared it, through `TileWorldCatalogs.MaterialSource(id)`, so the catalogs have to have come from
-`TileWorldCatalogs.Load(paths)`: one built by `LoadJson`, `Merge` or `Greybox` has no directory and a relative
-texture on it throws. Every textured file must be the same pixel size, because the set is one texture array, and
+Three rules the loader enforces. A relative `texture` resolves against the directory of the catalog file that
+declared it, through `TileWorldCatalogs.MaterialSource(id)`. `Merge` retains that directory for entries loaded from files.
+A relative texture throws if its entry has no file provenance, as with `LoadJson` or `Greybox`.
+Every textured file must be the same pixel size, because the set is one texture array, and
 the first textured material fixes it. And every layer costs that size whether it carries a texture or not (a flat
 colour layer is a full-size fill), so a 1024 texture makes each untextured material in the same catalog a 4 MB
 layer. 256 is plenty at this grain. Leave `GroundMaterials` null and the view builds the all-flat set itself,

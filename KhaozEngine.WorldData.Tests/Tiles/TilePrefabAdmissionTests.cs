@@ -26,16 +26,19 @@ public sealed class TilePrefabAdmissionTests
         Assert.Equal(16_777_216L, error.Limit);
     }
 
-    [NativeFact]
-    public void PrefabDtoConversionPrecedesLaterSyntaxFailure()
+    [NativeTheory]
+    [InlineData("""{"width":"wrong","height":}""")]
+    [InlineData("""{"width":"wrong"}""")]
+    public void PrefabDtoConversionKeepsItsOwnLocation(string source)
     {
-        using var fixture = Prefab("""{"width":"wrong","height":}""");
+        using var fixture = Prefab(source);
 
         var error = Assert.Throws<TileWorldException>(() => TilePrefabFile.Load(fixture.Path));
 
         Assert.Equal(TileWorldRefusal.PrefabJsonMalformed, error.Reason);
         Assert.Equal("$.width", error.Field);
-        Assert.IsType<JsonException>(error.InnerException);
+        var json = Assert.IsAssignableFrom<JsonException>(error.InnerException);
+        Assert.Equal(("$.width", 0L, 16L), (json.Path, json.LineNumber, json.BytePositionInLine));
     }
 
     [NativeFact]
@@ -50,8 +53,10 @@ public sealed class TilePrefabAdmissionTests
         Assert.Equal((2L, 11L), (json.LineNumber, json.BytePositionInLine));
     }
 
-    [NativeFact]
-    public unsafe void PrefabRepairedAfterTheNativeReadStillReportsThatRefusal()
+    [NativeTheory]
+    [InlineData("""{"width":1,"height":1,"planeCount":1,"planes":[null]}""")]
+    [InlineData("""{"width":"wrong"}""")]
+    public unsafe void PrefabChangedAfterTheNativeReadStillReportsThatRefusal(string replacement)
     {
         using var fixture = Prefab("{\n  \"width\":1,\n  \"height\":@\n}");
         khaoz_tiles_refusal refusal;
@@ -65,7 +70,7 @@ public sealed class TilePrefabAdmissionTests
             owner.Own(token);
         }
         Assert.Equal((int)KHAOZ_OK, status);
-        File.WriteAllText(fixture.Path, """{"width":1,"height":1,"planeCount":1,"planes":[null]}""");
+        File.WriteAllText(fixture.Path, replacement);
 
         var captured = refusal;
         var error = Assert.Throws<TileWorldException>(
@@ -114,13 +119,29 @@ public sealed class TilePrefabAdmissionTests
     {
         using var fixture = Prefab("{}");
         string directory = missingParent ? Path.Combine(fixture.Directory, "missing") : fixture.Directory;
-        string path = Path.Combine(directory, "prefab.json");
+        string absolutePath = Path.Combine(directory, "prefab.json");
+        string path = Path.GetRelativePath(System.Environment.CurrentDirectory, absolutePath);
 
         var error = Assert.Throws<TileWorldException>(() => TilePrefabFile.Load(path));
 
         Assert.Equal(TileWorldRefusal.PrefabReadFailed, error.Reason);
         Assert.Equal(path, error.SourceName);
         Assert.IsType(cause, error.InnerException);
+        if (error.InnerException is FileNotFoundException missing)
+            Assert.Equal(absolutePath, missing.FileName);
+    }
+
+    [NativeFact]
+    public void PrefabReadPreservesPathTooLongOnUnix()
+    {
+        if (System.OperatingSystem.IsWindows()) return;
+        using var fixture = Prefab("{}");
+        string path = Path.Combine(fixture.Directory, new string('a', 1100));
+
+        var error = Assert.Throws<TileWorldException>(() => TilePrefabFile.Load(path));
+
+        Assert.Equal((TileWorldRefusal.PrefabReadFailed, path), (error.Reason, error.SourceName));
+        Assert.IsType<PathTooLongException>(error.InnerException);
     }
 
     private static TileFormatParityTests.ManifestFile Prefab(string body) => new(Encoding.UTF8.GetBytes(body));

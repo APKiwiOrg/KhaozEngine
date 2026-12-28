@@ -73,4 +73,7 @@ public static class TilePrefabFile
 
     /// <summary>Reads an editable prefab from a file through the native worlddata reader.</summary>
     public static TilePrefab Load(string path) => TilePrefabRows.Read(path);
+
+    internal static void ReadJsonForDiagnosis(byte[] bytes) =>
+        _ = JsonSerializer.Deserialize<PrefabDto>(bytes, TileWorldJson.Manifest);
 }

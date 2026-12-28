@@ -7,6 +7,7 @@
 #include <array>
 #include <filesystem>
 #include <ostream>
+#include <string>
 
 namespace {
 
@@ -70,6 +71,54 @@ TEST_CASE("A catalog file token returns the original row tags without duplicatin
     CHECK(rows.front().id == std::uint16_t{2});
     CHECK(rows.front().is_file);
     CHECK(file_text(rows.front().source_name) == "");
+}
+
+TEST_CASE("Detached files refuse one byte beyond their own extent without a token" *
+          doctest::test_suite("tiles_detached_file")) {
+    file_fixture fixture;
+    file_token_owner owner;
+    const auto path = fixture.folder.path / "input.json";
+    const file_path input(path);
+    auto open = khaoz_tiles_open_prefab;
+    int64_t limit = int64_t{128} * 1024 * 1024;
+    SUBCASE("Prefab") {}
+    SUBCASE("Catalog") {
+        open = khaoz_tiles_open_catalog;
+        limit = int64_t{64} * 1024 * 1024;
+    }
+    files::test::put_file(path, "{}");
+    std::filesystem::resize_file(path, static_cast<uintmax_t>(limit) + 1);
+
+    REQUIRE(open(&input.wire, &owner.token, &fixture.refusal) == KHAOZ_OK);
+    CHECK(owner.token == 0);
+    check_file_bound(fixture.refusal, "bytes", limit);
+    CHECK(file_refusal_text(fixture.refusal, KHAOZ_TILES_FIELD_SOURCE) == path.string());
+}
+
+TEST_CASE("Prefab files admit exactly 256 planes and refuse the next plane" *
+          doctest::test_suite("tiles_detached_file")) {
+    file_fixture fixture;
+    file_token_owner owner;
+    const auto path = fixture.folder.path / "prefab.json";
+    const file_path input(path);
+    constexpr int limit = 256;
+    int count = limit;
+    SUBCASE("At the limit") {}
+    SUBCASE("One plane beyond the limit") { ++count; }
+    std::string text = R"({"width":1,"height":1,"planeCount":)" + std::to_string(count) + R"(,"planes":[null)";
+    for (int plane = 1; plane < count; ++plane)
+        text += ",null";
+    files::test::put_file(path, text + "]}");
+
+    REQUIRE(khaoz_tiles_open_prefab(&input.wire, &owner.token, &fixture.refusal) == KHAOZ_OK);
+    if (count == limit) {
+        REQUIRE(owner.token != 0);
+        CHECK(fixture.refusal.present == 0);
+    } else {
+        CHECK(owner.token == 0);
+        check_file_bound(fixture.refusal, "planeCount", limit);
+        CHECK(file_refusal_text(fixture.refusal, KHAOZ_TILES_FIELD_SOURCE) == path.string());
+    }
 }
 
 TEST_CASE("Resolving a content path reports the size without writing into a short buffer" *

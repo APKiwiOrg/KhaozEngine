@@ -88,7 +88,7 @@ struct slot_check {
         const bool record = occurrence.role == role::record_id || occurrence.role == role::record_anchor;
         if (!occurrence.space || (!record && occurrence.role != role::space_text))
             return reason::authored_reference_kind_invalid;
-        if (record && (occurrence.record->id != prefab_parent_id ||
+        if (record && (!occurrence.record || occurrence.record->id != prefab_parent_id ||
                        occurrence.record->anchor != patch_key_view{prefab_parent_id, 0, 0}))
             return reason::authored_ownership_mismatch;
         return {};
@@ -114,7 +114,7 @@ struct slot_check {
         if (occurrence.role == role::record_id && !same_anchor_scope(occurrence.path, target.scope))
             return failure(reason::authored_ownership_mismatch, &occurrence, &slot);
         if (occurrence.id == prefab_parent_id ||
-            (occurrence.role == role::record_anchor && occurrence.record->id == prefab_parent_id)) {
+            (occurrence.role == role::record_anchor && occurrence.record && occurrence.record->id == prefab_parent_id)) {
             if (const auto code = parent_error(occurrence, local))
                 return failure(*code, &occurrence, &slot);
             return {};
@@ -126,7 +126,7 @@ struct slot_check {
             return failure(reason::reference_missing, &occurrence, &slot);
         if (occurrence.role == role::record_id && (!targets.deferred || !targets.deferred(targets.context, key))) {
             const auto actual = targets.anchor ? targets.anchor(targets.context, target.id) : std::nullopt;
-            if (actual != occurrence.record->anchor) {
+            if (!occurrence.record || actual != occurrence.record->anchor) {
                 auto result = failure(reason::authored_ownership_mismatch, &occurrence, &slot);
                 if (actual)
                     result.actual_anchor(*actual);
@@ -134,7 +134,7 @@ struct slot_check {
             }
         }
         if ((occurrence.role == role::patch_key || occurrence.role == role::record_anchor) &&
-            (!targets.has_patch || !targets.has_patch(targets.context, *occurrence.patch)))
+            (!occurrence.patch || !targets.has_patch || !targets.has_patch(targets.context, *occurrence.patch)))
             return failure(reason::reference_missing, &occurrence, &slot);
         if (record_pose && (target.kind == "Record" || target.kind == "Surface")) {
             const auto pose = targets.pose ? targets.pose(targets.context, key) : std::nullopt;

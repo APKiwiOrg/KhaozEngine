@@ -4,11 +4,13 @@
 #include "prefab_reference_edit.hpp"
 #include "water_block.hpp"
 
+#include <exception>
 #include <utility>
 
 namespace khaoz::worlddata::map::prefab_walk_detail {
 
-struct stopped {
+struct stopped final : std::exception {
+    explicit stopped(refusal&& error) noexcept : detail(std::move(error)) {}
     refusal detail;
 };
 

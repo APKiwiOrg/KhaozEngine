@@ -28,10 +28,15 @@ struct record_walker {
                 visit.vertex(path, to, value.to)};
     }
 
-    bound_ref bound(bound_ref value, std::string_view surface, std::string_view opening) const {
+    struct bound_paths {
+        std::string_view surface;
+        std::string_view opening;
+    };
+
+    bound_ref bound(bound_ref value, bound_paths paths) const {
         if (value.surface_id)
-            value.surface_id = visit.text(path.field(surface), "Surface", *value.surface_id, role::surface_text);
-        value.opening = optional(opening, value.opening);
+            value.surface_id = visit.text(path.field(paths.surface), "Surface", *value.surface_id, role::surface_text);
+        value.opening = optional(paths.opening, value.opening);
         return value;
     }
 
@@ -131,8 +136,8 @@ struct record_walker {
     record_payload operator()(space_footprint value) const {
         value.space = ref("/space", value.space, true);
         value.lattice = visit.key(path, "/lattice", value.lattice);
-        value.lower = bound(value.lower, "/lower/surfaceId", "/lower/opening");
-        value.upper = bound(value.upper, "/upper/surfaceId", "/upper/opening");
+        value.lower = bound(value.lower, {"/lower/surfaceId", "/lower/opening"});
+        value.upper = bound(value.upper, {"/upper/surfaceId", "/upper/opening"});
         if (visit.edit)
             value.slot_cells = visit.edit->memory.copy(value.slot_cells);
         return value;

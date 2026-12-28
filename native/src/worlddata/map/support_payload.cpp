@@ -198,7 +198,7 @@ void validate_support(const support_payload& value, bool has_version, std::strin
     }
     if (auto error = validate_support_slots(value.references, targets.view(), value.surfaces, value.patches,
                                             value.space, resource_id))
-        reject(std::move(*error));
+        reject(*error);
 }
 
 void write_support(form_writer& out, const support_payload& value) {

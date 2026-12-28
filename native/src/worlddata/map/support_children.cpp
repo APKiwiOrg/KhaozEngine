@@ -5,6 +5,7 @@
 #include "prefab_slots.hpp"
 #include "prefab_walk_record.hpp"
 
+#include <cassert>
 #include <charconv>
 #include <stdexcept>
 
@@ -61,18 +62,29 @@ class split_edit final : public prefab_reference_edit {
   private:
     std::string translate(std::string_view path) const {
         if (record_edit_) {
-            if (path == "/anchor/surfaceId")
-                return std::string(patch_prefix) + std::to_string(first_patch_) + "/key/surfaceId";
-            return base_ + std::string(path.substr(std::string_view("/value").size()));
+            if (path == "/anchor/surfaceId") {
+                std::string patch(patch_prefix);
+                patch.append(std::to_string(first_patch_)).append("/key/surfaceId");
+                return patch;
+            }
+            constexpr std::string_view value_prefix = "/value";
+            assert(path.starts_with(value_prefix));
+            path.remove_prefix(value_prefix.size());
+            return std::string(base_).append(path);
         }
-        if (path.starts_with("/surface/"))
-            return base_ + std::string(path.substr(surface_prefix.size()));
-        const auto ordinal = path.substr(patch_prefix.size());
-        const auto end = ordinal.find('/');
-        const auto digits = ordinal.substr(0, end);
+        if (path.starts_with("/surface/")) {
+            path.remove_prefix(surface_prefix.size());
+            return std::string(base_).append(path);
+        }
+        assert(path.starts_with(patch_prefix));
+        path.remove_prefix(patch_prefix.size());
+        const auto digits = path.substr(0, path.find('/'));
         std::size_t index = 0;
         std::from_chars(digits.data(), digits.data() + digits.size(), index);
-        return std::string(patch_prefix) + std::to_string(first_patch_ + index) + std::string(ordinal.substr(end));
+        path.remove_prefix(digits.size());
+        std::string patch(patch_prefix);
+        patch.append(std::to_string(first_patch_ + index)).append(path);
+        return patch;
     }
 
     split_resource& resource_;
@@ -83,7 +95,9 @@ class split_edit final : public prefab_reference_edit {
 
 prefab_child surface_child(split_resource& resource, const prefab_surface& source, std::size_t ordinal,
                            std::span<const surface_patch* const> patches, std::size_t first_patch) {
-    split_edit edit(resource, "/surfaces/" + std::to_string(ordinal), first_patch, false);
+    std::string source_path("/surfaces/");
+    source_path.append(std::to_string(ordinal));
+    split_edit edit(resource, std::move(source_path), first_patch, false);
     const walk visit{{}, &edit};
     prefab_surface_child mapped{walk_surface(visit, prefab_path(surface_prefix), source), {}};
     mapped.patches.reserve(patches.size());
@@ -101,10 +115,9 @@ prefab_child surface_child(split_resource& resource, const prefab_surface& sourc
 
 prefab_child record_child(split_resource& resource, topology_record record, patch_key_view key,
                           std::size_t patch_ordinal, std::size_t record_ordinal) {
-    split_edit edit(resource,
-                    std::string(patch_prefix) + std::to_string(patch_ordinal) + "/records/" +
-                        std::to_string(record_ordinal),
-                    patch_ordinal, true);
+    std::string source_path(patch_prefix);
+    source_path.append(std::to_string(patch_ordinal)).append("/records/").append(std::to_string(record_ordinal));
+    split_edit edit(resource, std::move(source_path), patch_ordinal, true);
     const walk visit{{}, &edit};
     const auto anchor = visit.key(prefab_path{}, "/anchor", key);
     auto mapped = visit.record(prefab_path("/value"), record);
@@ -121,7 +134,9 @@ prefab_remap_result split_support_children(std::string_view placement_id, std::s
                                           const support_payload& support) noexcept {
     try {
         prefab_remap_draft output;
-        split_resource resource{placement_id, resource_id, std::string(placement_id) + "/" + std::string(resource_id) + "/",
+        std::string prefix(placement_id);
+        prefix.append("/").append(resource_id).append("/");
+        split_resource resource{placement_id, resource_id, std::move(prefix),
                                 index_prefab_remap_slots(support.references), output.storage()};
         const auto surfaces = stable_row_order(std::span(support.surfaces), [](const auto& left, const auto& right) {
             return ordinal_compare(left.id, right.id);
@@ -161,6 +176,8 @@ prefab_remap_result split_support_children(std::string_view placement_id, std::s
         return refusal(reason::out_of_memory);
     } catch (const std::length_error&) {
         return refusal(reason::out_of_memory);
+    } catch (const std::bad_variant_access&) {
+        return refusal(reason::operation_kind_unsupported);
     }
 }
 

@@ -32,8 +32,9 @@ std::string hex(std::string_view value) {
     std::string result;
     result.reserve(2 * value.size());
     for (unsigned char byte : value) {
-        result.push_back(digits[byte >> 4]);
-        result.push_back(digits[byte & 15u]);
+        const auto bits = static_cast<unsigned int>(byte);
+        result.push_back(digits[bits >> 4u]);
+        result.push_back(digits[bits & 15u]);
     }
     return result;
 }
@@ -65,13 +66,19 @@ prefab_child read_fixture_child(prefab_wire::dto_reading& reading, std::string_v
     return prefab_wire::converter<prefab_child>::read(reading, root, "$");
 }
 
+struct remap_case {
+    std::string_view mode;
+    std::string_view source;
+    std::string_view keys;
+};
+
 constexpr patch_key_view slot_floor{"floor", 1, -1};
 constexpr patch_key_view slot_alias{"floor", -5, 9};
 constexpr prefab_transform slot_pose{{1, -2, 3}, 0.5F, 2};
 
-std::optional<refusal> check_slots(std::string_view source, std::string_view mode) {
+std::optional<refusal> check_slots(const remap_case& row) {
     const prefab_slot_targets targets{
-        &mode,
+        &row.mode,
         [](const void*, prefab_child_key key) noexcept {
             return (key.kind == "Record" && key.key == "target") || (key.kind == "Surface" && key.key == "floor");
         },
@@ -94,24 +101,24 @@ std::optional<refusal> check_slots(std::string_view source, std::string_view mod
     const khaoz::fp::FpScope scope;
     prefab_wire::texts strings;
     prefab_wire::dto_reading reading{scope, strings};
-    const auto child = read_fixture_child(reading, source);
+    const auto child = read_fixture_child(reading, row.source);
     return validate_prefab_slots(child, targets, slot_pose, "resource");
 }
 
 constexpr record_ref fixture_parent{"outside", {"world-floor", -46, 107}};
 
-prefab_asset_remap_result remap_asset(std::string_view source, std::string_view keys) {
-    const auto parsed = read_prefab_asset({source, "asset"});
+prefab_asset_remap_result remap_asset(const remap_case& row) {
+    const auto parsed = read_prefab_asset({row.source, "asset"});
     const auto* file = std::get_if<std::unique_ptr<const payload_file<prefab_asset>>>(&parsed);
     REQUIRE(file != nullptr);
-    const bindings table(keys);
+    const bindings table(row.keys);
     return remap_prefab_asset((*file)->data(), table.view(), fixture_parent);
 }
 
-prefab_remap_result remap(std::string_view source, std::string_view keys, std::string_view mode) {
-    if (mode == "split") {
+prefab_remap_result remap(const remap_case& row) {
+    if (row.mode == "split") {
         constexpr std::string_view resource_id = "stone";
-        const auto resource = read_support_payload({source, resource_id});
+        const auto resource = read_support_payload({row.source, resource_id});
         const auto* payload = std::get_if<std::unique_ptr<const payload_file<support_payload>>>(&resource);
         REQUIRE(payload != nullptr);
         return split_support_children("owner/北", resource_id, (*payload)->data());
@@ -119,10 +126,10 @@ prefab_remap_result remap(std::string_view source, std::string_view keys, std::s
     const khaoz::fp::FpScope scope;
     prefab_wire::texts strings;
     prefab_wire::dto_reading reading{scope, strings};
-    const auto child = read_fixture_child(reading, source);
-    const bindings table(keys);
+    const auto child = read_fixture_child(reading, row.source);
+    const bindings table(row.keys);
     return remap_prefab_child(child, table.view(),
-                              mode == "missing-parent" ? std::nullopt : std::optional(fixture_parent));
+                              row.mode == "missing-parent" ? std::nullopt : std::optional(fixture_parent));
 }
 
 std::string refusal_answer(const refusal& error) {
@@ -175,8 +182,8 @@ std::string child_rows(std::span<const prefab_child> children) {
     return result;
 }
 
-std::string asset_rows(std::string_view source, std::string_view keys) {
-    const auto mapped = remap_asset(source, keys);
+std::string asset_rows(const remap_case& row) {
+    const auto mapped = remap_asset(row);
     if (const auto* error = std::get_if<refusal>(&mapped))
         return refusal_answer(*error);
     const auto& asset = std::get<std::unique_ptr<const prefab_asset_product>>(mapped)->data();
@@ -187,10 +194,10 @@ std::string asset_rows(std::string_view source, std::string_view keys) {
     };
     for (const auto roof : asset.roofs)
         annotation("roof", roof);
-    for (const auto& row : asset.materialized_attachments) {
-        annotation("attachment", row.placement);
-        result.append("~").append(row.resource_id).append("~").append(row.resource_sha256);
-        for (const auto& child : row.children) {
+    for (const auto& attachment : asset.materialized_attachments) {
+        annotation("attachment", attachment.placement);
+        result.append("~").append(attachment.resource_id).append("~").append(attachment.resource_sha256);
+        for (const auto& child : attachment.children) {
             annotation("capture", child.child);
             result.append("~").append(child.source_digest);
         }
@@ -198,14 +205,14 @@ std::string asset_rows(std::string_view source, std::string_view keys) {
     return result;
 }
 
-std::string answer(std::string_view source, std::string_view keys, std::string_view mode) {
-    if (mode.starts_with("slots-")) {
-        const auto error = check_slots(source, mode);
+std::string answer(const remap_case& row) {
+    if (row.mode.starts_with("slots-")) {
+        const auto error = check_slots(row);
         return error ? refusal_answer(*error) : "ok";
     }
-    if (mode.starts_with("asset"))
-        return asset_rows(source, keys);
-    const auto mapped = remap(source, keys, mode);
+    if (row.mode.starts_with("asset"))
+        return asset_rows(row);
+    const auto mapped = remap(row);
     if (const auto* error = std::get_if<refusal>(&mapped))
         return refusal_answer(*error);
     return child_rows(std::get<std::unique_ptr<const prefab_child_product>>(mapped)->children());
@@ -223,7 +230,7 @@ void compare(std::string_view group) {
         if (cols[0] != group)
             continue;
         CAPTURE(cols[1]);
-        const auto actual = answer(cols[3], cols[4], cols[2]);
+        const auto actual = answer({cols[2], cols[3], cols[4]});
         if (actual != cols[5]) {
             const auto first = std::ranges::mismatch(actual, cols[5]);
             const auto offset = static_cast<std::size_t>(first.in1 - actual.begin());

@@ -211,6 +211,8 @@ std::optional<refusal> walk_prefab_child(const prefab_child& child, prefab_occur
         return refusal(refusal_reason::out_of_memory);
     } catch (const std::length_error&) {
         return refusal(refusal_reason::out_of_memory);
+    } catch (const std::bad_variant_access&) {
+        return refusal(refusal_reason::operation_kind_unsupported);
     }
 }
 
@@ -243,6 +245,8 @@ std::optional<refusal> walk_prefab_support(std::span<const prefab_surface> surfa
         return refusal(refusal_reason::out_of_memory);
     } catch (const std::length_error&) {
         return refusal(refusal_reason::out_of_memory);
+    } catch (const std::bad_variant_access&) {
+        return refusal(refusal_reason::operation_kind_unsupported);
     }
 }
 

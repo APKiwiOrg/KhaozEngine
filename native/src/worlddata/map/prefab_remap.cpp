@@ -66,7 +66,7 @@ class world_edit final : public prefab_reference_edit {
         if (!parent_) {
             auto error = missing_parent(path.field(name), "Record", value.id);
             error.record_id(value.id).patch(value.anchor);
-            reject(std::move(error));
+            reject(error);
         }
         auto result = *parent_;
         result.id = memory.own(result.id);
@@ -185,7 +185,7 @@ std::vector<prefab_reference_slot> remapped_prefab_slots(const prefab_child& chi
         }
     }});
     if (error)
-        reject(std::move(*error));
+        reject(*error);
     std::ranges::sort(state.slots, [](const auto& left, const auto& right) { return left.path < right.path; });
     return std::move(state.slots);
 }
@@ -202,6 +202,8 @@ prefab_remap_result remap_prefab_child(const prefab_child& child, prefab_world_b
         return refusal(reason::out_of_memory);
     } catch (const std::length_error&) {
         return refusal(reason::out_of_memory);
+    } catch (const std::bad_variant_access&) {
+        return refusal(reason::operation_kind_unsupported);
     }
 }
 
@@ -243,6 +245,8 @@ prefab_asset_remap_result remap_prefab_asset(const prefab_asset& asset, prefab_w
         return refusal(reason::out_of_memory);
     } catch (const std::length_error&) {
         return refusal(reason::out_of_memory);
+    } catch (const std::bad_variant_access&) {
+        return refusal(reason::operation_kind_unsupported);
     }
 }
 

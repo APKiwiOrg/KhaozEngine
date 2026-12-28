@@ -4,7 +4,9 @@
 #include "worlddata/tiles/save_plan.hpp"
 
 #if defined(_WIN32)
-#include "worlddata/files/file_windows.hpp"
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 #else
 #include <csignal>
 #include <unistd.h>

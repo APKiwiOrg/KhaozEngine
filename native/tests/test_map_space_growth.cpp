@@ -162,8 +162,8 @@ TEST_SUITE("map_space_growth") {
         REQUIRE(footprints.size() == 1);
         const auto& upper = footprints.front().bounds[1].by_cell;
         REQUIRE(upper.size() == many);
-        CHECK(std::ranges::all_of(
-            upper, [](const auto& plan) { return plan.status == map::membership_status::resolved; }));
+        CHECK(std::ranges::all_of(upper,
+                                  [](const auto& plan) { return plan.status == map::membership_status::resolved; }));
         CHECK(counts.ceiling_validations == many);
         CHECK(counts.ceiling_read_writes >= many);
         CHECK(counts.ceiling_read_writes <= reads.size() + many);

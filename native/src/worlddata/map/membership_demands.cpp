@@ -47,10 +47,11 @@ std::optional<lattice_rect> patch_cells(const surface_patch_view& patch) noexcep
     return lattice_rect{low_int64(x0), low_int64(z0), low_int64(x1), low_int64(z1)};
 }
 
-std::optional<membership_prepare_failure>
-select_cells(const fp::FpScope& scope, const map_effective_view& view, const space_footprint& footprint,
-             const bound_ref& bound, membership_demands& plan, std::vector<membership_cell_demand>& out,
-             std::size_t& remaining, membership_byte_refusal* byte_refusal) {
+std::optional<membership_prepare_failure> select_cells(const fp::FpScope& scope, const map_effective_view& view,
+                                                       const space_footprint& footprint, const bound_ref& bound,
+                                                       membership_demands& plan,
+                                                       std::vector<membership_cell_demand>& out, std::size_t& remaining,
+                                                       membership_byte_refusal* byte_refusal) {
     if (bound.kind == bound_kind::open_top)
         return std::nullopt;
     auto id = bound.surface_id;
@@ -249,7 +250,7 @@ std::optional<membership_prepare_failure> count_planned_faces(const map_effectiv
 } // namespace
 
 membership_patch_demand* membership_demands::touch(std::size_t read, std::size_t& remaining,
-                                                    membership_byte_refusal* refusal) {
+                                                   membership_byte_refusal* refusal) {
     auto& patch = patches[read];
     if (!patch) {
         if (!reserve_membership_bytes(1, membership_byte_sizes::patch_demand, remaining, refusal))

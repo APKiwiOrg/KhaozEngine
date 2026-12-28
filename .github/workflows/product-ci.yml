@@ -585,7 +585,8 @@ jobs:
         if: runner.os == 'Linux' && contains(format(';{0};', env.DOMAINS), ';platform;')
         shell: bash
         run: |
-          # The mirror can stall or crawl, so apt retries on short timeouts and downloads while the build runs
+          # The mirror can stall or crawl, so apt retries on short timeouts, ends after four minutes and downloads
+          # while the build runs. The test step waits for the lock and installs what is missing
           # (https://github.com/APKiwiOrg/KhaozEngine/issues/1537).
           printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "10";' 'APT::Install-Recommends "false";' |
             sudo tee /etc/apt/apt.conf.d/99-desktop-tests > /dev/null
@@ -593,7 +594,8 @@ jobs:
           exec 9> "$RUNNER_TEMP/desktop-packages.lock"
           flock 9
           {
-            sudo apt-get update && sudo apt-get install -y --download-only "${packages[@]}" &&
+            sudo timeout -k 10 240 apt-get update &&
+              sudo timeout -k 10 240 apt-get install -y --download-only "${packages[@]}" &&
               touch "$RUNNER_TEMP/desktop-packages.fetched"
           } > "$RUNNER_TEMP/desktop-packages.log" 2>&1 < /dev/null &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -673,9 +675,14 @@ jobs:
         shell: bash
         run: |
           flock "$RUNNER_TEMP/desktop-packages.lock" cat "$RUNNER_TEMP/desktop-packages.log"
-          [[ -e "$RUNNER_TEMP/desktop-packages.fetched" ]] || sudo apt-get update
+          bounded_apt() {
+            sudo timeout -k 10 240 apt-get "$@" && return
+            echo "::error::apt-get $1 for the desktop tests failed or had no end after four minutes, the package server may hang."
+            return 1
+          }
+          [[ -e "$RUNNER_TEMP/desktop-packages.fetched" ]] || bounded_apt update
           read -ra packages <<< "$DESKTOP_PACKAGES"
-          sudo apt-get install -y "${packages[@]}"
+          bounded_apt install -y "${packages[@]}"
           python3 -B native/scripts/test-platform-linux.py "$BUILD_DIR/khaoz_native_tests"
       - name: Build and test macOS
         if: runner.os == 'macOS'

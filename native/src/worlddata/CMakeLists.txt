@@ -1032,7 +1032,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapVerifiedAssets 1 --test-suite=map_verified_assets)
     khaoz_add_doctest(worlddata.MapVerifiedAssetSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_verified_asset_seeds)
-    khaoz_add_doctest(worlddata.MapVerifiedAssetAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapVerifiedAssetAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_verified_asset_allocations)
     set_tests_properties(worlddata.MapVerifiedAssets worlddata.MapVerifiedAssetSeeds worlddata.MapVerifiedAssetAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

@@ -36,7 +36,11 @@ int prefab_asset_targets::name::compare(const name& other) const noexcept {
         if (left.empty() || right.empty())
             return left.empty() ? (right.empty() ? 0 : -1) : 1;
         const auto extent = std::min(left.size(), right.size());
-        if (const auto order = left.substr(0, extent).compare(right.substr(0, extent)); order != 0)
+        auto left_prefix = left;
+        auto right_prefix = right;
+        left_prefix.remove_suffix(left.size() - extent);
+        right_prefix.remove_suffix(right.size() - extent);
+        if (const auto order = left_prefix.compare(right_prefix); order != 0)
             return order;
         left.remove_prefix(extent);
         right.remove_prefix(extent);
@@ -159,16 +163,23 @@ const prefab_child* prefab_asset_targets::owner(prefab_child_key query) const no
         return nullptr;
     const std::string_view kind = query.kind == "Light" ? "Light" : "Support";
     auto next = query.key.rfind('/');
-    if (next == std::string_view::npos || blank(query.key.substr(next + 1)))
+    if (next == std::string_view::npos)
+        return nullptr;
+    auto tail = query.key;
+    tail.remove_prefix(next + 1);
+    if (blank(tail))
         return nullptr;
     while (next > 0) {
         const auto split = query.key.rfind('/', next - 1);
         if (split == std::string_view::npos)
             return nullptr;
-        const auto resource = query.key.substr(split + 1, next - split - 1);
+        auto resource = query.key;
+        resource.remove_suffix(query.key.size() - next);
+        resource.remove_prefix(split + 1);
         if (blank(resource))
             return nullptr;
-        const auto prefix = query.key.substr(0, split);
+        auto prefix = query.key;
+        prefix.remove_suffix(query.key.size() - split);
         if (const auto at = placements_.find(prefix);
             at != placements_.end() && !suppressed_.contains({prefix, kind, resource}))
             return at->second;
@@ -221,9 +232,12 @@ prefab_slot_anchor prefab_asset_targets::anchor(std::string_view id, patch_key_v
         return {};
     }
     const auto at = implicit_.find({"Record", {{id}}});
-    if (at == implicit_.end() || !at->second.symbol.anchor)
+    if (at == implicit_.end())
         return {};
-    const auto patch = *at->second.symbol.anchor;
+    const auto anchor = at->second.symbol.anchor;
+    if (!anchor)
+        return {};
+    const auto& patch = *anchor;
     auto surface = at->first.id;
     surface.pieces.back() = patch.surface_id;
     refusal_key diagnostic{{patch.surface_id, patch.slot_x, patch.slot_z}};

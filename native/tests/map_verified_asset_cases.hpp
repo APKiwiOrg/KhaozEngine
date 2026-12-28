@@ -52,6 +52,7 @@ struct scene_case {
 
     [[nodiscard]] std::shared_ptr<const asset_graph> load() const {
         std::vector<std::optional<asset_reference_input>> submitted;
+        submitted.reserve(roots.size());
         for (const auto& root : roots)
             submitted.emplace_back(asset_reference_input{root.id, root.path, root.sha256, root.payload_version});
         asset_requests request(submitted);

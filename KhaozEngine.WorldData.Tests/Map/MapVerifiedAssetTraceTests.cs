@@ -43,7 +43,7 @@ public sealed class MapVerifiedAssetTraceTests
         "roof-duplicate", "implicit-collision", "undeclared-dependency", "water-kind", "missing-asset",
         "opaque-support", "typed-order", "prefab-registration", "id-before-slots", "source-before-dependency",
         "unadvertised-typed", "implicit-before-duplicate", "typed-asset-order", "typed-edge-order",
-        "record-world-anchor", "dependency-order",
+        "record-world-anchor", "dependency-order", "cache-suppression",
     ];
 
     static void Public(StringBuilder output, string scene, string form)
@@ -132,9 +132,11 @@ public sealed class MapVerifiedAssetTraceTests
             case "roof-duplicate": asset["roofs"]!.AsArray().Add(asset["roofs"]![0]!.DeepClone()); break;
             case "implicit-collision":
             case "implicit-before-duplicate":
+            case "cache-suppression":
                 var other = children.Single(c => (string?)c!["type"] == "Light")!.DeepClone();
-                other["key"]!["key"] = "top/light/glow";
-                other["value"]!["id"] = "top/light/glow";
+                string implicitLight = damage == "cache-suppression" ? "top/light-a/glow" : "top/light/glow";
+                other["key"]!["key"] = implicitLight;
+                other["value"]!["id"] = implicitLight;
                 children.Add(other);
                 if (damage == "implicit-before-duplicate")
                     Replace(scene, source.Add("light-z", "assets/light-z", "{}"u8.ToArray()));
@@ -234,6 +236,19 @@ public sealed class MapVerifiedAssetTraceTests
                 foreach (var captured in row.Children)
                     Row(output, "F", MapPrefabJson.Digest("kemap/effective-frame/1",
                         new { captured.SourceDigest, row.PlacementFrame, captured.OwnerLocalPose }));
+                if (name.EndsWith("/cache-suppression", StringComparison.Ordinal))
+                {
+                    for (int instance = 0; instance < 8; instance++)
+                    {
+                        try { MapPrefabValidation.RequireAsset(asset, assets, instance == 7 ? [] : null); }
+                        catch (MapDocumentException error)
+                        {
+                            Row(output, "V", instance.ToString(CultureInfo.InvariantCulture));
+                            Error(output, "M", error);
+                            break;
+                        }
+                    }
+                }
                 try { MapPrefabLocalMaterializations.Validate(asset, assets); }
                 catch (MapDocumentException error) { Error(output, "M", error); }
             }

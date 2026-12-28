@@ -28,7 +28,7 @@ std::string error_row(std::string_view phase, const refusal& error) {
 }
 
 void append_asset(std::vector<std::string>& output, std::string_view resource_id, const prefab_asset& asset,
-                  const verified_assets& verified) {
+                  const verified_assets& verified, bool instance_sequence) {
     for (const auto& child : asset.children) {
         const auto digest = prefab_child_digest(child);
         REQUIRE(std::holds_alternative<std::string>(digest));
@@ -43,6 +43,20 @@ void append_asset(std::vector<std::string>& output, std::string_view resource_id
         }
     CHECK_FALSE(validate_prefab_asset(asset, &verified));
     CHECK(verified.find_prefab(resource_id) == &asset);
+    if (instance_sequence) {
+        for (std::size_t instance = 0; instance < 8; ++instance) {
+            const auto suppression =
+                instance == 7 ? std::optional(std::span<const prefab_local_materialization>{}) : std::nullopt;
+            if (auto failed = validate_prefab_asset(asset, &verified, suppression)) {
+                output.push_back(row({"V", std::to_string(instance)}));
+                if (const auto* error = std::get_if<refusal>(&*failed))
+                    output.push_back(error_row("M", *error));
+                else
+                    output.push_back(error_row("M", std::get<findings_refusal>(*failed).first));
+                break;
+            }
+        }
+    }
     if (const auto error = validate_prefab_materializations(asset, verified))
         output.push_back(error_row("M", *error));
 }
@@ -73,7 +87,7 @@ std::vector<std::string> answer(const map_verified_trace::scene_case& input) {
         if (resource.kind == asset_resource_kind::prefab) {
             const auto* asset = verified.find_prefab(id);
             REQUIRE(asset != nullptr);
-            append_asset(output, id, *asset, verified);
+            append_asset(output, id, *asset, verified, input.name.ends_with("/cache-suppression"));
         }
     }
     return output;

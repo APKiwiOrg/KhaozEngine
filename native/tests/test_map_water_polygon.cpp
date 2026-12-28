@@ -52,13 +52,6 @@ std::string part(const std::optional<std::vector<wide_point>>& rows) {
     return result;
 }
 
-std::string owned(std::span<const wide_xz> polygon, std::span<const wide_xz> points) {
-    std::string result;
-    for (const auto& probe : points)
-        result += water::ring_contains(polygon, probe) ? '1' : '0';
-    return result;
-}
-
 std::string ratio(exact_value value) {
     auto result = std::to_string(value.numerator());
     if (value.denominator() != 1)
@@ -87,11 +80,17 @@ std::string trace() {
     const std::array diagonal{xz(-1, 0), xz(7, 1), xz(3, 5)};
     const std::array reversed{diagonal[2], diagonal[1], diagonal[0]};
     const std::array probes{xz(0, 0), xz(4, 0), xz(0, 4), xz(4, 4), xz(2, 2), xz(3, 2), xz(2, 3), xz(3, 3), xz(1, 3)};
+    const auto owned = [&](std::span<const wide_xz> polygon) {
+        std::string result;
+        for (const auto& probe : probes)
+            result += water::ring_contains(polygon, probe) ? '1' : '0';
+        return result;
+    };
     const std::array straight{xz(1, 2), xz(1, 2), xz(2, 4), xz(-1, -2)};
     const water::bounds box{xz(0, 0), xz(4, 4)};
     std::ostringstream rows;
-    rows << "elbow-ownership\t" << owned(elbow, probes) << '\n';
-    rows << "square-ownership\t" << owned(square, probes) << '\n';
+    rows << "elbow-ownership\t" << owned(elbow) << '\n';
+    rows << "square-ownership\t" << owned(square) << '\n';
     rows << "edge-directions\t";
     for (std::size_t i = 0; i < square.size(); ++i)
         rows << water::edge_owns(square[i], square[(i + 1) % square.size()]);
@@ -106,11 +105,11 @@ std::string trace() {
 
     const std::array hole{xz(1, 1), xz(1, 3), xz(3, 3), xz(3, 1)};
     const std::array touch{xz(4, 1), xz(6, 1), xz(6, 3), xz(4, 3)};
-    std::vector<wide_xz> long_ring;
-    for (std::int64_t x = 0; x < 40; ++x)
-        long_ring.push_back(xz(x, 1));
-    long_ring.push_back(xz(39, 4));
-    long_ring.push_back(xz(0, 4));
+    std::array<wide_xz, 42> long_ring;
+    for (std::size_t x = 0; x < 40; ++x)
+        long_ring[x] = xz(static_cast<std::int64_t>(x), 1);
+    long_ring[40] = xz(39, 4);
+    long_ring[41] = xz(0, 4);
     rows << "area-long-ring\t" << map_wide_tests::describe(water::signed_area(storage, long_ring)) << '\n';
     rows << "clip-convex-ordered\t" << ring(water::clip_convex(storage, {diagonal, square})) << '\n';
     rows << "clip-convex-contact\t" << ring(water::clip_convex(storage, {square, touch})) << '\n';

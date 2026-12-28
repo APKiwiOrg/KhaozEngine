@@ -46,8 +46,7 @@ std::int32_t added_count(std::int32_t current, std::int32_t added) {
     return current + added;
 }
 
-std::int32_t charged_count(std::int32_t current, std::int32_t added, std::int32_t limit, std::string_view limit_name) {
-    const auto requested = static_cast<std::int64_t>(current) + added;
+std::int32_t charged_count(std::int64_t requested, std::int32_t limit, std::string_view limit_name) {
     if (requested > limit)
         capacity(limit_name, uint128::from(static_cast<std::uint64_t>(requested)), limit);
     return static_cast<std::int32_t>(requested);
@@ -113,8 +112,8 @@ void water_work_meter::charge_domain(const water_domain& domain) {
 }
 
 void water_work_meter::charge_footprint_cells(std::int32_t cells) {
-    counts_.footprint_cells =
-        charged_count(counts_.footprint_cells, cells, limits_.footprint_cells, "MaxFootprintCells");
+    counts_.footprint_cells = charged_count(static_cast<std::int64_t>(counts_.footprint_cells) + cells,
+                                            limits_.footprint_cells, "MaxFootprintCells");
 }
 
 void water_work_meter::count_footprint_rects(std::int32_t rects) {
@@ -147,7 +146,8 @@ void water_work_meter::count_lower_faces(std::int32_t faces) {
 }
 
 void water_work_meter::charge_triangles(std::int32_t triangles) {
-    counts_.triangles = charged_count(counts_.triangles, triangles, limits_.triangles, "MaxTriangles");
+    counts_.triangles =
+        charged_count(static_cast<std::int64_t>(counts_.triangles) + triangles, limits_.triangles, "MaxTriangles");
 }
 
 water_work water_work_meter::work() const noexcept {

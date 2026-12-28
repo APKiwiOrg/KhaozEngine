@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <memory_resource>
 #include <set>
 #include <utility>
@@ -18,7 +19,7 @@ bool overlaps(const membership_rect& a, const membership_rect& b) {
            b.minimum.z < a.maximum.z;
 }
 
-enum class edge_state { queued, active, retired };
+enum class edge_state : std::uint8_t { queued, active, retired };
 
 template <typename Visit>
 bool sweep(std::span<water_domain_piece* const> pieces, water_pair_budget& pairs, std::pmr::memory_resource& memory,

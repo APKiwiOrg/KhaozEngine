@@ -5,8 +5,10 @@
 #include "space_effective_view.hpp"
 
 #include <cstdint>
+#include <exception>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 
@@ -40,12 +42,15 @@ struct water_work {
     std::int32_t bound_cells = 0;
 };
 
-struct water_work_refusal {
+struct water_work_refusal final : std::exception {
+    water_work_refusal(refusal reason, std::optional<uint128> requested) noexcept
+        : finding(std::move(reason)), capacity_requested(requested) {}
+
     refusal finding;
     std::optional<uint128> capacity_requested;
 };
 
-enum class water_budget_mode { compile, validation };
+enum class water_budget_mode : std::uint8_t { compile, validation };
 
 class water_pair_budget {
   public:

@@ -7,6 +7,7 @@ namespace {
 
 constexpr std::int64_t world_frame_grid = 128;
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 exact_status axis_world(float local, std::int32_t frame, exact_value& result) noexcept {
     exact_value offset, anchor;
     auto status = exact_value::from_single(local, offset);

@@ -48,6 +48,8 @@ class validated_ground {
 /// MapSurfaceCompiler.Validate. The patch passed its local rules when it was decoded.
 [[nodiscard]] std::variant<validated_ground, refusal> validate_ground(const ground_surface& surface,
                                                                       const surface_patch& patch) noexcept;
+/// The cells before the first that validate_ground refuses, in z then x order. None for a refused surface.
+[[nodiscard]] std::size_t leading_valid_cells(const ground_surface& surface, const surface_patch& patch) noexcept;
 
 [[nodiscard]] inline std::int32_t corner_height(const surface_patch_view& patch, std::int32_t x,
                                                 std::int32_t z) noexcept {

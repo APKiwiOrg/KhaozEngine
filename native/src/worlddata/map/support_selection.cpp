@@ -1,4 +1,5 @@
 #include "support_selection.hpp"
+#include "common/fp_scope.hpp"
 
 #include "ground_query.hpp"
 #include "membership_cold_geometry.hpp"
@@ -147,6 +148,11 @@ support_outcome select_support(const membership_cold_view& input, const support_
     const auto fail = [&](support_status status, std::optional<space_refusal> failure = {}) {
         return support_outcome{{status, view.witness, {}, 0, {}, {}, {}, {}, failure}, {}};
     };
+    const auto fail_membership = [&](membership_cold_observation& observation) {
+        auto answer = fail(project(observation.status), observation.refusal);
+        answer.result.overlap_owners = std::move(observation.overlap_owners);
+        return answer;
+    };
     const auto supported_result = [&](const support_candidate& candidate) {
         return support_result{supported,
                               view.witness,
@@ -171,7 +177,7 @@ support_outcome select_support(const membership_cold_view& input, const support_
     if (view.status == space_acquire_status::not_representable)
         return fail(not_representable);
     if (view.status == space_acquire_status::incomplete)
-        return fail(missing_geometry);
+        return fail(missing_geometry, space_refusal{refusal_reason::acquisition_incomplete});
     try {
         exact_point point;
         if (exact)
@@ -191,14 +197,14 @@ support_outcome select_support(const membership_cold_view& input, const support_
         auto membership = query_cold_membership(input, request.point, exact, floors, shared, false, shared != nullptr);
         const auto* context = shared != nullptr ? shared : membership.prepared ? &*membership.prepared : nullptr;
         if (!membership.context_available || context == nullptr)
-            return fail(project(membership.observation.status), membership.observation.refusal);
+            return fail_membership(membership.observation);
         std::vector<support_candidate> intersections;
         for (const auto& floor : floors) {
             if (auto hit = intersect(*context, floor.cell, xz, request.current)) {
                 if (intersections.size() >= static_cast<std::size_t>(view.scope.limits.support_intersections)) {
                     space_refusal reason{refusal_reason::work_capacity_exceeded};
                     reason.detail.budget("MaxSupportIntersections")
-                        .actual_count(static_cast<std::int64_t>(intersections.size() + 1))
+                        .actual_count(static_cast<std::int64_t>(intersections.size()) + 1)
                         .limit(view.scope.limits.support_intersections);
                     return fail(capacity_exceeded, reason);
                 }
@@ -207,7 +213,7 @@ support_outcome select_support(const membership_cold_view& input, const support_
         }
         if (membership.observation.status != membership_status::resolved &&
             membership.observation.status != membership_status::outside)
-            return fail(project(membership.observation.status), membership.observation.refusal);
+            return fail_membership(membership.observation);
 
         const auto footprints = covering_footprints(input, xz);
         if (named_surface_only) {
@@ -222,11 +228,11 @@ support_outcome select_support(const membership_cold_view& input, const support_
             if (footprint != footprints.end())
                 selected.space = support_owner(input, std::get<space_footprint>((*footprint)->value).space);
             if (!input.prisms().empty()) {
-                const auto at =
+                auto at =
                     query_cold_membership(input, request.point, exact_point{xz.x, selected.height, xz.z}, {}, context);
                 if (at.observation.status != membership_status::resolved &&
                     at.observation.status != membership_status::outside)
-                    return fail(project(at.observation.status), at.observation.refusal);
+                    return fail_membership(at.observation);
                 selected.space = at.observation.space;
             }
             return {supported_result(selected), {selected}};
@@ -249,12 +255,12 @@ support_outcome select_support(const membership_cold_view& input, const support_
         const auto owner = support_owner(input, anchor->reference);
         const auto reach = support_reachable(fp, input, owner, footprints, xz);
         const auto room = std::get<space_record>(index_row.record->value).kind == space_kind::room;
-        std::vector<membership_occupied_part> column;
+        membership_cold_column column;
         if (room) {
             auto occupied = query_cold_membership(input, request.point, exact, {}, context, true);
             if (occupied.observation.status != membership_status::resolved &&
                 occupied.observation.status != membership_status::outside)
-                return fail(project(occupied.observation.status), occupied.observation.refusal);
+                return fail_membership(occupied.observation);
             column = std::move(occupied.column);
         }
 
@@ -265,10 +271,9 @@ support_outcome select_support(const membership_cold_view& input, const support_
             if (room && std::ranges::any_of(column, [&](const auto& part) {
                     return part.owner == owner && hit.height >= part.lower && (!part.upper || hit.height < *part.upper);
                 })) {
-                const auto at =
-                    query_cold_membership(input, request.point, exact_point{xz.x, hit.height, xz.z}, {}, context);
+                auto at = query_cold_membership(input, request.point, exact_point{xz.x, hit.height, xz.z}, {}, context);
                 if (at.observation.status != membership_status::resolved)
-                    return fail(project(at.observation.status), at.observation.refusal);
+                    return fail_membership(at.observation);
                 if (at.observation.space == owner && slope_allows(hit, low, high, request.slope)) {
                     hit.space = owner;
                     eligible.push_back(hit);
@@ -299,10 +304,12 @@ support_outcome select_support(const membership_cold_view& input, const support_
                 std::ranges::find_if(eligible, [&](const auto& row) { return row.height != eligible.front().height; });
             const auto highest = std::span{eligible.data(), static_cast<std::size_t>(stop - eligible.begin())};
             if (!one_support_seam_owner(fp, input, highest, xz))
-                return {fail(ambiguous).result, std::move(eligible)};
+                return {fail(ambiguous, space_refusal{refusal_reason::space_support_coincident}).result,
+                        std::move(eligible)};
             const auto current =
                 std::ranges::find(highest, request.current, [](const auto& row) { return std::optional{row.face}; });
-            return {supported_result(current == highest.end() ? highest.front() : *current), std::move(eligible)};
+            const auto answer = supported_result(current == highest.end() ? highest.front() : *current);
+            return {answer, std::move(eligible)};
         }
         if (const auto& legacy = membership.observation.legacy;
             legacy && membership.observation.space == owner &&

@@ -15,6 +15,10 @@ using namespace khaoz::worlddata::map;
 
 namespace {
 
+constexpr std::int64_t power_of_two(int exponent) {
+    return static_cast<std::int64_t>(std::uint64_t{1} << static_cast<unsigned>(exponent));
+}
+
 exact_value ratio(std::int64_t numerator, std::int64_t denominator = 1) {
     exact_value value;
     REQUIRE(exact_value::make(numerator, denominator, value) == exact_status::ok);
@@ -49,11 +53,11 @@ ground_sample sample_ground(int i, std::uint64_t& seed) {
     const auto sample_int = [&](int range) { return static_cast<int>(next(seed) % static_cast<std::uint64_t>(range)); };
     const auto signed_bits = [&](int width) {
         const auto raw = next(seed);
-        const auto value = static_cast<std::int64_t>(raw & ((std::uint64_t{1} << width) - 1));
+        const auto value = static_cast<std::int64_t>(raw & ((std::uint64_t{1} << static_cast<unsigned>(width)) - 1));
         return (raw >> 63U) == 0 ? value : -value;
     };
     const auto positive_bits = [&](int width) {
-        return static_cast<std::int64_t>((next(seed) & ((std::uint64_t{1} << width) - 1)) + 1);
+        return static_cast<std::int64_t>((next(seed) & ((std::uint64_t{1} << static_cast<unsigned>(width)) - 1)) + 1);
     };
     const auto x_width = band.first_coordinate_bit + sample_int(band.coordinate_range);
     const auto z_width = band.first_coordinate_bit + sample_int(band.coordinate_range);
@@ -62,7 +66,7 @@ ground_sample sample_ground(int i, std::uint64_t& seed) {
     const auto skew = signed_bits(x_width) / 4;
     const auto max_point_bits = std::min(band.point_bits, std::max(0, 59 - std::max(x_width, z_width)));
     const auto exponent = i % 7 == 0 ? max_point_bits : sample_int(max_point_bits + 1);
-    const auto denominator = std::int64_t{1} << exponent;
+    const auto denominator = power_of_two(exponent);
     const auto select = [&](std::int64_t size) {
         return static_cast<std::int64_t>(next(seed) % static_cast<std::uint64_t>(size));
     };
@@ -103,7 +107,7 @@ ground_sample sample_ground(int i, std::uint64_t& seed) {
         exact_point{ratio(x + skew), height(2), ratio(z + projected_dz)},
     };
     std::rotate(corners.begin(), corners.begin() + sample_int(3), corners.end());
-    const auto role = (i & 1) == 0 ? surface_role::support_floor : surface_role::ceiling;
+    const auto role = i % 2 == 0 ? surface_role::support_floor : surface_role::ceiling;
     if (role == surface_role::support_floor)
         std::swap(corners[1], corners[2]);
     return {corners,
@@ -174,16 +178,16 @@ TEST_CASE("bounded ground retains the exact answer on both roads" * doctest::tes
 TEST_CASE("bounded ground preserves sign and the 126-bit eligibility boundary" * doctest::test_suite("map_ground")) {
     const khaoz::fp::FpScope scope;
     const auto origin = vertex(0, 0, 0);
-    const auto edge = vertex(0, 100, std::int64_t{1} << 60U);
+    const auto edge = vertex(0, 100, power_of_two(60));
     const exact_xz point{ratio(1), ratio(1)};
-    const auto last_bounded = vertex(std::int64_t{1} << 59U, 100, 0);
-    const auto first_wide = vertex(std::int64_t{1} << 60U, 100, 0);
+    const auto last_bounded = vertex(power_of_two(59), 100, 0);
+    const auto first_wide = vertex(power_of_two(60), 100, 0);
     REQUIRE(compare_face(scope, origin, last_bounded, edge, point, surface_role::ceiling).status ==
             bounded_exact::face_status::hit);
     CHECK(compare_face(scope, origin, first_wide, edge, point, surface_role::ceiling).status ==
           bounded_exact::face_status::fallback);
-    const auto odd_x = vertex((std::int64_t{1} << 59U) + 1, 100, 0);
-    const auto odd_z = vertex(0, 100, (std::int64_t{1} << 59U) + 3);
+    const auto odd_x = vertex((power_of_two(59)) + 1, 100, 0);
+    const auto odd_z = vertex(0, 100, (power_of_two(59)) + 3);
     REQUIRE(compare_face(scope, origin, odd_x, odd_z, point, surface_role::ceiling).status ==
             bounded_exact::face_status::not_representable);
     CHECK(compare_face(scope, origin, last_bounded, edge, {ratio(1, 3), ratio(1)}, surface_role::ceiling).status ==
@@ -192,13 +196,12 @@ TEST_CASE("bounded ground preserves sign and the 126-bit eligibility boundary" *
 
 TEST_CASE("bounded affine sides and values match the filtered and wide roads" * doctest::test_suite("map_numbers")) {
     const khaoz::fp::FpScope scope;
-    constexpr std::array boundary_coefficients{std::int64_t{1} << 60U, std::int64_t{}, std::int64_t{}, std::int64_t{1}};
-    const auto z = ratio(1, std::int64_t{1} << 14U);
+    constexpr std::array boundary_coefficients{power_of_two(60), std::int64_t{}, std::int64_t{}, std::int64_t{1}};
+    const auto z = ratio(1, power_of_two(14));
     int128 numerator, denominator;
-    CHECK(bounded_exact::affine(boundary_coefficients, {ratio(std::int64_t{1} << 47U), z}, false, numerator,
-                                denominator));
-    CHECK_FALSE(bounded_exact::affine(boundary_coefficients, {ratio(std::int64_t{1} << 48U), z}, false, numerator,
-                                      denominator));
+    CHECK(bounded_exact::affine(boundary_coefficients, {ratio(power_of_two(47)), z}, false, numerator, denominator));
+    CHECK_FALSE(
+        bounded_exact::affine(boundary_coefficients, {ratio(power_of_two(48)), z}, false, numerator, denominator));
 
     std::uint64_t seed = 0xf29180651851b716;
     for (int i = 0; i < 200000; ++i) {
@@ -208,7 +211,8 @@ TEST_CASE("bounded affine sides and values match the filtered and wide roads" * 
             const auto raw = next(seed);
             if (i % 17 == 0)
                 return std::int64_t{};
-            const auto magnitude = static_cast<std::int64_t>(raw & ((std::uint64_t{1} << width) - 1));
+            const auto magnitude =
+                static_cast<std::int64_t>(raw & ((std::uint64_t{1} << static_cast<unsigned>(width)) - 1));
             return (raw >> 63U) == 0 ? magnitude : -magnitude;
         };
         const std::array coefficients{wide_integer{pick(coefficient_bits)}, wide_integer{pick(coefficient_bits)},
@@ -216,8 +220,8 @@ TEST_CASE("bounded affine sides and values match the filtered and wide roads" * 
         std::array<std::byte, exact_affine::storage_bytes> storage{};
         exact_affine affine;
         REQUIRE(exact_affine::make(coefficients, storage, affine) == exact_status::ok);
-        const auto x_denominator = std::int64_t{1} << ((i % 5 == 0) ? 24 : 2);
-        const auto z_denominator = std::int64_t{1} << ((i % 7 == 0) ? 26 : 3);
+        const auto x_denominator = power_of_two(((i % 5 == 0) ? 24 : 2));
+        const auto z_denominator = power_of_two(((i % 7 == 0) ? 26 : 3));
         const exact_xz point{ratio(pick(coordinate_bits), x_denominator),
                              ratio(pick(coordinate_bits), (i % 2 == 0) ? z_denominator : -z_denominator)};
         CAPTURE(i);

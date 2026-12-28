@@ -33,24 +33,26 @@ std::optional<refusal> check_surface(const ground_surface& surface, patch_key_vi
     return std::nullopt;
 }
 
-std::optional<refusal> check_cells(const ground_surface& surface, const surface_patch_view& patch) noexcept {
+std::optional<refusal> check_cell(const ground_surface& surface, const surface_patch_view& patch,
+                                  std::size_t index) noexcept {
     const auto& [min_x, min_z, width, depth] = patch.rectangle;
-    for (std::int32_t z = 0; z < depth; ++z) {
-        for (std::int32_t x = 0; x < width; ++x) {
-            const auto index = static_cast<std::size_t>(std::int64_t{z} * width + x);
-            const auto& cell = patch.cells[index];
-            if (surface.policy == 0 && (cell.flags & cell_no_draw) != 0)
-                return refusal(surface_native_no_draw_unsupported)
-                    .surface_id(surface.id)
-                    .patch(patch.key)
-                    .slot_cell(slot_cell(min_x + x, min_z + z))
-                    .field_path(indexed_path("Cells", static_cast<std::int32_t>(index), ".Flags"));
-            const auto split = split_sw_ne(heights_of(patch, x, z), {cell.cut, cell.rotation, cell.topology});
-            if (const auto* error = std::get_if<refusal>(&split))
-                return *error;
-        }
-    }
+    const auto x = static_cast<std::int32_t>(index % static_cast<std::size_t>(width));
+    const auto z = static_cast<std::int32_t>(index / static_cast<std::size_t>(width));
+    const auto& cell = patch.cells[index];
+    if (surface.policy == 0 && (cell.flags & cell_no_draw) != 0)
+        return refusal(surface_native_no_draw_unsupported)
+            .surface_id(surface.id)
+            .patch(patch.key)
+            .slot_cell(slot_cell(min_x + x, min_z + z))
+            .field_path(indexed_path("Cells", static_cast<std::int32_t>(index), ".Flags"));
+    const auto split = split_sw_ne(heights_of(patch, x, z), {cell.cut, cell.rotation, cell.topology});
+    if (const auto* error = std::get_if<refusal>(&split))
+        return *error;
     return std::nullopt;
+}
+
+std::size_t cell_total(const surface_patch_view& patch) noexcept {
+    return static_cast<std::size_t>(patch.rectangle.width) * static_cast<std::size_t>(patch.rectangle.depth);
 }
 
 } // namespace
@@ -60,9 +62,20 @@ std::variant<validated_ground, refusal> validate_ground(const ground_surface& su
     const auto& data = patch.data();
     if (const auto error = check_surface(surface, data.key))
         return *error;
-    if (const auto error = check_cells(surface, data))
-        return *error;
+    for (std::size_t index = 0; index < cell_total(data); ++index)
+        if (const auto error = check_cell(surface, data, index))
+            return *error;
     return validated_ground{surface, data};
+}
+
+std::size_t leading_valid_cells(const ground_surface& surface, const surface_patch& patch) noexcept {
+    const auto& data = patch.data();
+    if (check_surface(surface, data.key))
+        return 0;
+    std::size_t index = 0;
+    while (index < cell_total(data) && !check_cell(surface, data, index))
+        ++index;
+    return index;
 }
 
 } // namespace khaoz::worlddata::map

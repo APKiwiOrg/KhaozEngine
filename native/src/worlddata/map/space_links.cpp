@@ -33,7 +33,7 @@ space_chain_result space_chain(const map_effective_view& view, const topology_re
             return error;
         }
         scratch[count++] = current;
-        const auto& space = std::get<space_record>(current->value);
+        const auto& space = (*std::get_if<space_record>(&current->value));
         const auto reference = link == space_link::alias ? space.alias_of : space.parent;
         if (!reference)
             return std::span<const topology_record* const>{scratch.first(count)};

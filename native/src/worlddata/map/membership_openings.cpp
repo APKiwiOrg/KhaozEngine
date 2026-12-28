@@ -1,5 +1,6 @@
 #include "membership_openings.hpp"
 
+#include "filled.hpp"
 #include "map_text.hpp"
 #include "membership_patch_geometry.hpp"
 
@@ -22,7 +23,7 @@ cell_mask opening_demands(const map_effective_view& view, const membership_deman
                           std::size_t read, const cell_mask& allowed) noexcept {
     cell_mask selected;
     for (const auto& space : demands.bounds) {
-        const auto& footprint = std::get<space_footprint>(space.footprint->value);
+        const auto& footprint = *std::get_if<space_footprint>(&space.footprint->value);
         const std::array bounds{footprint.lower, footprint.upper};
         for (std::size_t i = 0; i < bounds.size(); ++i) {
             if (!names_opening(view, bounds[i], row))
@@ -80,7 +81,7 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
     std::vector<membership_opening> result;
     result.reserve(sets);
     for (const auto& plane : selected) {
-        const auto& validated = *inventory.patches[plane.read];
+        const auto& validated = filled(inventory.patches[plane.read]);
         const auto anchored = submission_anchor_of(validated);
         const auto* anchor = std::get_if<submission_anchor>(&anchored);
         if (anchor == nullptr)

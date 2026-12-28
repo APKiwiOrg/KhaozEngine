@@ -78,7 +78,7 @@ lower_cell_classification classify_lower_cell(const map_effective_view& view, st
     }
     const auto* surface = footprint.lower.surface_id ? view.surface(*footprint.lower.surface_id) : nullptr;
     if (auto recipe = check_legacy_exterior(id, footprint, found.record->id, *space, surface))
-        return {invalid_recipe, patch, slot, {}, std::move(recipe)};
+        return {invalid_recipe, patch, slot, {}, recipe};
     if (surface == nullptr)
         return {unavailable, patch, slot, {}, cell_failure(reference_missing, id, footprint, patch, slot)};
 
@@ -100,7 +100,7 @@ lower_cell_classification classify_lower_patch(std::string_view id, const space_
     const auto x = slot % 64 - r.min_x, z = slot / 64 - r.min_z;
     if (x < 0 || x >= r.width || z < 0 || z >= r.depth)
         return {known_hole, patch.key, slot, {}, {}};
-    const auto index = static_cast<std::size_t>(z * r.width + x);
+    const auto index = static_cast<std::size_t>(z) * static_cast<std::size_t>(r.width) + static_cast<std::size_t>(x);
     if ((patch.presence[index / 64] & (std::uint64_t{1} << (index % 64))) == 0)
         return {known_hole, patch.key, slot, {}, {}};
     const auto& cell = patch.cells[index];

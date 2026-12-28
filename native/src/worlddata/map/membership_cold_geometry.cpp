@@ -1,5 +1,6 @@
 #include "membership_cold_geometry.hpp"
 
+#include "filled.hpp"
 #include "ground_query.hpp"
 #include "membership_patch_geometry.hpp"
 #include "space_geometry.hpp"
@@ -12,7 +13,7 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using enum membership_status;
-constexpr membership_cold_failure precision{not_representable, {}};
+const membership_cold_failure precision{not_representable, {}};
 
 // A chain of the wrong kind is Invalid. A vertex that does not resolve leaves the ground missing.
 [[noreturn]] void unresolved(const membership_cold_chain& plan, bool wrong_kind = false) {
@@ -45,7 +46,7 @@ std::optional<exact_value> first_physical_height(const membership_bound_context&
 
 std::span<const membership_triangle> opening_triangles(const membership_bound_context& context,
                                                        const membership_bound_request& request) {
-    const auto* plane = context.opening(*request.opening, request.cell);
+    const auto* plane = context.opening(filled(request.opening), request.cell);
     if (plane == nullptr)
         throw unprepared_membership(context.view(), request.cell, "Opening", request.opening);
     return plane->faces;
@@ -68,6 +69,8 @@ exact_point surface_chain_point(const fp::FpScope& fp, const membership_bound_co
                                 const membership_cold_chain& plan, std::span<const membership_cell_demand> cells,
                                 const chain_vertex& vertex) {
     const auto& chain = std::get<boundary_chain>(plan.source->value);
+    if (!chain.source_patch)
+        unresolved(plan);
     const auto key = *chain.source_patch;
     if (vertex.height_units || vertex.vertex.surface_id != key.surface_id)
         unresolved(plan);
@@ -204,7 +207,8 @@ int cold_bound_direction(const fp::FpScope& fp, const membership_bound_context& 
     const auto x = slot % 64 - rect.min_x, z = slot / 64 - rect.min_z;
     if (x < 0 || z < 0 || x >= rect.width || z >= rect.depth)
         return 0;
-    const auto offset = static_cast<std::size_t>(z * rect.width + x);
+    const auto offset =
+        static_cast<std::size_t>(z) * static_cast<std::size_t>(rect.width) + static_cast<std::size_t>(x);
     std::array<std::byte, 4 * exact_affine::storage_bytes> bytes;
     for (auto i = shape->first_face[offset]; i < shape->first_face[offset + 1]; ++i) {
         const auto& face = shape->faces[i];

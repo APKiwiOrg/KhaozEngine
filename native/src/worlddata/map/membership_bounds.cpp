@@ -2,6 +2,7 @@
 
 #include "membership_patch_geometry.hpp"
 #include "space_geometry.hpp"
+#include "space_links.hpp"
 
 #include <algorithm>
 
@@ -35,14 +36,50 @@ membership_status classification_status(lower_cell_kind kind) noexcept {
     }
 }
 
+struct ceiling_patch_checks {
+    std::size_t limit;
+    std::vector<patch_key_view> validated;
+};
+
+std::variant<membership_status, membership_prepare_failure> ceiling_cell(const map_effective_view& view,
+                                                                         const effective_surface& surface,
+                                                                         exact_xz point, ceiling_patch_checks& checks) {
+    if (surface.pose)
+        return membership_status::pose_not_built;
+    lattice_cell cell{};
+    if (cell_under(surface.ground.frame, point, cell) != exact_status::ok)
+        return membership_status::not_representable;
+    const auto key = patch_for_cell(surface.ground.id, cell);
+    const auto acquired = view.patch(key);
+    if (acquired.status != surface_patch_status::present || acquired.payload == nullptr)
+        return membership_status::missing_geometry;
+    const auto& patch = acquired.payload->data();
+    const auto local = patch_coordinates(patch, slot_cell(cell.x, cell.z));
+    if (!patch_has_cell(patch, local))
+        return membership_status::missing_geometry;
+    if (std::ranges::find(checks.validated, key) == checks.validated.end()) {
+        if (checks.validated.size() >= checks.limit)
+            return membership_status::capacity_exceeded;
+        const auto validated = validate_ground(surface.ground, *acquired.payload);
+        if (const auto* detail = std::get_if<refusal>(&validated)) {
+            space_refusal reason{detail->reason};
+            reason.detail = *detail;
+            return membership_prepare_failure{invalid, reason};
+        }
+        checks.validated.push_back(key);
+    }
+    return patch_present(patch, local) ? membership_status::resolved : membership_status::missing_geometry;
+}
+
 membership_bound_plan classify_bound(const map_effective_view& view, const topology_record& row, const bound_ref& bound,
                                      const topology_record* opening, std::size_t rank,
                                      const membership_cell_product& cell,
                                      std::span<const membership_opening> openings) noexcept {
-    const auto& footprint = std::get<space_footprint>(row.value);
+    const auto& footprint = *std::get_if<space_footprint>(&row.value);
     const bool lower = same_bound(footprint.lower, bound);
     membership_bound_plan plan;
     plan.cell = rank;
+    plan.counts_again = opening == nullptr && bound.opening.has_value();
     if (!lower && bound.kind == bound_kind::legacy_exterior_v1) {
         plan.status = membership_status::invalid;
         return plan;
@@ -68,7 +105,7 @@ membership_bound_plan classify_bound(const map_effective_view& view, const topol
     }
     plan.validates_patch = !lower;
     if (opening != nullptr) {
-        const auto& source = std::get<horizontal_opening>(opening->value);
+        const auto& source = *std::get_if<horizontal_opening>(&opening->value);
         if (source.patch != patch.key ||
             std::ranges::find(source.slot_cells, cell.demand.slot) == source.slot_cells.end())
             return plan;
@@ -90,14 +127,13 @@ build_bound(const map_effective_view& view, const topology_record& row, const bo
         return std::nullopt;
     }
     auto id = bound.surface_id;
-    const topology_record* opening = nullptr;
+    const topology_record* referenced_opening = nullptr;
     if (bound.opening) {
         const auto found = view.record(*bound.opening);
         if (found.record != nullptr)
             if (const auto* record = std::get_if<horizontal_opening>(&found.record->value)) {
                 id = record->patch.surface_id;
-                if (bound.kind == bound_kind::horizontal_opening)
-                    opening = found.record;
+                referenced_opening = found.record;
             }
     }
     const auto& footprint = std::get<space_footprint>(row.value);
@@ -111,19 +147,64 @@ build_bound(const map_effective_view& view, const topology_record& row, const bo
         }
         return std::nullopt;
     }
+    const auto* planned = into.surface;
+    if (bound.kind == bound_kind::ceiling && bound.surface_id) {
+        const auto ceiling = *bound.surface_id;
+        planned = view.surface(ceiling);
+        if (planned == nullptr && !demands.empty()) {
+            space_refusal reason{refusal_reason::reference_missing};
+            reason.detail.surface_id(ceiling);
+            return membership_prepare_failure{invalid, reason};
+        }
+    }
     if (demands.size() > bytes / sizeof(membership_bound_plan))
         return capacity;
     bytes -= demands.size() * sizeof(membership_bound_plan);
     into.by_cell.reserve(demands.size());
+    const bool lower = same_bound(footprint.lower, bound);
+    const auto* opening = bound.kind == bound_kind::horizontal_opening ? referenced_opening : nullptr;
+    ceiling_patch_checks checks{cells.patch_count() + 1, {}};
     for (const auto demand : demands) {
         const auto rank = cells.find(demand);
         if (rank == no_membership_cell)
             return bad;
-        if (bound.kind == bound_kind::horizontal_opening && opening == nullptr)
-            return bad;
-        auto plan = classify_bound(view, row, bound, opening, rank, cells.rows()[rank], openings);
+        if (bound.kind == bound_kind::horizontal_opening && opening == nullptr) {
+            if (!bound.opening) {
+                space_refusal reason{refusal_reason::schema_value_required};
+                reason.detail.record_id(row.id).field_path(lower ? "Lower.Opening" : "Upper.Opening");
+                reason.space_id = footprint.space.id;
+                return membership_prepare_failure{invalid, reason};
+            }
+            return membership_prepare_failure{
+                invalid, record_refusal(*bound.opening, view.record(*bound.opening), "MapHorizontalOpening")};
+        }
+        // Only an opening face may take its surface from the opening. A missing floor is classified below.
+        if (!bound.surface_id && bound.kind != bound_kind::horizontal_opening &&
+            !(lower ? floor_kind(bound.kind) : bound.kind == bound_kind::legacy_exterior_v1)) {
+            space_refusal reason{refusal_reason::schema_value_required};
+            reason.detail.record_id(row.id).field_path(lower ? "Lower.SurfaceId" : "Upper.SurfaceId");
+            reason.space_id = footprint.space.id;
+            return membership_prepare_failure{invalid, reason};
+        }
+        const auto& cell = cells.rows()[rank];
+        membership_bound_plan plan;
+        if (!lower && bound.kind == bound_kind::ceiling && planned != cell.surface) {
+            const auto checked = ceiling_cell(view, *planned, cell.centre, checks);
+            if (const auto* failure = std::get_if<membership_prepare_failure>(&checked))
+                return *failure;
+            plan.status = std::get<membership_status>(checked);
+            plan.cell = rank;
+            plan.validates_patch = true;
+            if (plan.status == membership_status::resolved && referenced_opening != nullptr)
+                plan.opening = find_opening(openings, *referenced_opening, rank);
+            plan.counts_again = bound.opening.has_value() && plan.opening == no_membership_cell;
+        } else {
+            plan = classify_bound(view, row, bound, opening, rank, cell, openings);
+        }
         if (plan.status == membership_status::not_representable)
             return precision;
+        if (plan.status == membership_status::pose_not_built)
+            return membership_prepare_failure{pose_not_built, {}};
         into.by_cell.push_back(plan);
     }
     return std::nullopt;
@@ -141,7 +222,7 @@ const membership_bound_plan& membership_bound_table::plan(const map_effective_vi
 }
 
 bool membership_footprint::contains(const map_effective_view& view, exact_xz point) const noexcept {
-    const auto& footprint = std::get<space_footprint>(record->value);
+    const auto& footprint = *std::get_if<space_footprint>(&record->value);
     const auto slot = footprint_cell(view, footprint, point);
     if (const auto* result = std::get_if<std::optional<std::int32_t>>(&slot))
         return result->has_value();

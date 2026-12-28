@@ -1,5 +1,6 @@
 #include "membership_demands.hpp"
 
+#include "filled.hpp"
 #include "map_text.hpp"
 #include "membership_chain.hpp"
 #include "space_geometry.hpp"
@@ -74,9 +75,9 @@ std::optional<membership_prepare_failure> select_cells(const map_effective_view&
             return precision;
         const lattice_rect closed{range->min_x - 1, range->min_z - 1, range->max_x + 1, range->max_z + 1};
         const auto first = std::ranges::lower_bound(
-            view.reads, patch_key_view{*id, std::numeric_limits<std::int64_t>::min(), floor_slot(closed.min_z)},
+            view.reads, patch_key_view{filled(id), std::numeric_limits<std::int64_t>::min(), floor_slot(closed.min_z)},
             [](patch_key_view a, patch_key_view b) { return key_compare(a, b) < 0; }, &space_patch_read::key);
-        for (auto read = first; read != view.reads.end() && read->key.surface_id == *id &&
+        for (auto read = first; read != view.reads.end() && read->key.surface_id == filled(id) &&
                                 read->key.slot_z <= floor_slot(closed.max_z - 1);
              ++read) {
             if (read->status != surface_patch_status::present || read->payload == nullptr ||
@@ -130,7 +131,7 @@ std::optional<membership_prepare_failure> add_chain(const map_effective_view& vi
     const auto result = membership_chain_cells(view, *chain, chain->vertices);
     if (const auto* failure = std::get_if<membership_prepare_failure>(&result))
         return *failure;
-    const auto& demand = std::get<membership_chain_demand>(result);
+    const auto& demand = *std::get_if<membership_chain_demand>(&result);
     if (demand.read) {
         auto& patch = plan.patches[*demand.read];
         patch.used = true;
@@ -177,7 +178,8 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
         const auto& rect = patch.rectangle;
         for (std::int32_t z = 0; z < rect.depth; ++z)
             for (std::int32_t x = 0; x < rect.width; ++x) {
-                const auto& cell = patch.cells[static_cast<std::size_t>(z * rect.width + x)];
+                const auto& cell = patch.cells[static_cast<std::size_t>(z) * static_cast<std::size_t>(rect.width) +
+                                               static_cast<std::size_t>(x)];
                 if ((cell.flags & 2U) == 0)
                     continue;
                 static_cast<void>(plan.patches[read].cells.add(slot_cell(rect.min_x + x, rect.min_z + z)));

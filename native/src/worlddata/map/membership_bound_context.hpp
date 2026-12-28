@@ -4,14 +4,19 @@
 #include "space_lower_cell.hpp"
 
 #include <cstddef>
+#include <exception>
 #include <optional>
 #include <span>
+#include <utility>
 #include <variant>
 #include <vector>
 
 namespace khaoz::worlddata::map {
 
-struct membership_cold_failure {
+struct membership_cold_failure final : std::exception {
+    membership_cold_failure(membership_status status_value, std::optional<space_refusal> refusal_reason_value) noexcept
+        : status(status_value), reason(refusal_reason_value) {}
+
     membership_status status;
     std::optional<space_refusal> reason;
 };
@@ -38,6 +43,8 @@ class membership_bound_context {
     [[nodiscard]] static std::variant<membership_bound_context, membership_cold_failure>
     prepare(const map_effective_view& view, std::span<const membership_bound_request> requests,
             membership_context_limits limits, membership_patch_validation validated = {});
+    static void prepare(const map_effective_view&&, std::span<const membership_bound_request>,
+                        membership_context_limits, membership_patch_validation = {}) = delete;
 
     [[nodiscard]] const map_effective_view& view() const noexcept { return *view_; }
     [[nodiscard]] const validated_ground* validated(std::size_t read) const noexcept;
@@ -71,10 +78,9 @@ validate_membership_patch(const map_effective_view& view, patch_key_view key, me
 struct membership_face_tally {
     std::vector<membership_cell_demand> cells;
     std::vector<membership_bound_request> openings;
-    membership_patch_validation unheld;
 };
 
-/// Counts the faces one point's own context would hold, from the patches a shared context has already checked.
+/// Counts the faces one point's own context would hold, checking only the requested cells of unheld patches.
 [[nodiscard]] std::optional<membership_cold_failure>
 count_membership_point_faces(const membership_bound_context& context, std::span<const membership_bound_request> demands,
                              std::size_t max_faces, membership_face_tally& tally);

@@ -91,6 +91,7 @@ namespace int128_detail {
 inline constexpr auto half_word_base = std::uint64_t{1} << 32U;
 inline constexpr auto half_word_mask = half_word_base - 1;
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 constexpr std::uint64_t divide_digit(std::uint64_t prefix, std::uint64_t digit, std::uint64_t divisor) noexcept {
     const auto divisor_high = divisor >> 32U;
     const auto divisor_low = divisor & half_word_mask;
@@ -110,25 +111,23 @@ constexpr std::uint64_t divide_word_portable(uint128 dividend, std::uint64_t div
                                              std::uint64_t& remainder) noexcept {
     const auto shift = std::countl_zero(divisor);
     const auto normalized = dividend << shift;
-    const auto d = divisor << shift;
+    const auto d = divisor << static_cast<unsigned>(shift);
     const auto high_digit = normalized.low >> 32U;
     const auto low_digit = normalized.low & half_word_mask;
     const auto high_quotient = divide_digit(normalized.high, high_digit, d);
     const auto middle = (normalized.high << 32U) + high_digit - high_quotient * d;
     const auto low_quotient = divide_digit(middle, low_digit, d);
-    remainder = ((middle << 32U) + low_digit - low_quotient * d) >> shift;
+    remainder = ((middle << 32U) + low_digit - low_quotient * d) >> static_cast<unsigned>(shift);
     return (high_quotient << 32U) | low_quotient;
 }
 
 #if defined(_MSC_VER) && !defined(__clang__) && defined(_M_X64)
-inline std::uint64_t divide_word_intrinsic(uint128 dividend, std::uint64_t divisor,
-                                           std::uint64_t& remainder) noexcept {
+inline std::uint64_t divide_word_intrinsic(uint128 dividend, std::uint64_t divisor, std::uint64_t& remainder) noexcept {
     return _udiv128(dividend.high, dividend.low, divisor, &remainder);
 }
 #endif
 
-template <auto divide_word>
-inline uint128_division divide_normalized(uint128 dividend, uint128 divisor) noexcept {
+template <auto divide_word> inline uint128_division divide_normalized(uint128 dividend, uint128 divisor) noexcept {
     if (divisor.high == 0) {
         const auto high_quotient = dividend.high / divisor.low;
         const auto high_remainder = dividend.high % divisor.low;
@@ -142,7 +141,7 @@ inline uint128_division divide_normalized(uint128 dividend, uint128 divisor) noe
     const auto shift = std::countl_zero(divisor.high);
     const auto n = dividend << shift;
     const auto d = divisor << shift;
-    const auto carry = shift == 0 ? 0 : dividend.high >> (64 - shift);
+    const auto carry = shift == 0 ? 0 : dividend.high >> static_cast<unsigned>(64 - shift);
     std::uint64_t remainder;
     auto quotient = divide_word({carry, n.high}, d.high, remainder);
     // For a two-word dividend and divisor the normalized estimate exceeds the quotient by at most one.

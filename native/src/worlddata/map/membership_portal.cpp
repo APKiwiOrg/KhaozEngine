@@ -1,5 +1,6 @@
 #include "membership_portal.hpp"
 
+#include "filled.hpp"
 #include "membership_chain.hpp"
 #include "membership_patch_geometry.hpp"
 #include "space_geometry.hpp"
@@ -34,6 +35,12 @@ std::optional<membership_prepare_failure> prepare_line(membership_portal_segment
 
 using portal_point = std::variant<exact_point, membership_prepare_failure>;
 
+membership_prepare_failure unresolved_chain(record_ref reference) noexcept {
+    space_refusal reason{refusal_reason::space_chain_unresolved};
+    reason.detail.record_id(reference.id).patch(reference.anchor);
+    return {invalid, reason};
+}
+
 portal_point authored_point(const map_effective_view& view, const lattice_vertex& vertex, std::int32_t units) noexcept {
     const auto* surface = view.surface(vertex.surface_id);
     if (surface == nullptr)
@@ -49,10 +56,10 @@ portal_point authored_point(const map_effective_view& view, const lattice_vertex
     return exact_point{xz.x, world_y, xz.z};
 }
 
-portal_point source_point(const map_effective_view& view, const boundary_chain& chain, const chain_vertex& vertex,
-                          const membership_patch_geometry& geometry) {
-    if (vertex.vertex.surface_id != chain.source_patch->surface_id)
-        return bad;
+portal_point source_point(const map_effective_view& view, record_ref reference, const boundary_chain& chain,
+                          const chain_vertex& vertex, const membership_patch_geometry& geometry) {
+    if (vertex.vertex.surface_id != filled(chain.source_patch).surface_id)
+        return unresolved_chain(reference);
     const auto demands = membership_chain_cells(view, chain, {&vertex, 1});
     if (const auto* failure = std::get_if<membership_prepare_failure>(&demands))
         return *failure;
@@ -93,7 +100,7 @@ portal_point source_point(const map_effective_view& view, const boundary_chain& 
             }
         }
     }
-    return result ? portal_point{*result} : portal_point{bad};
+    return result ? portal_point{*result} : portal_point{unresolved_chain(reference)};
 }
 
 std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scope, const map_effective_view& view,
@@ -126,17 +133,20 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
     }
     const auto point = [&](std::size_t vertex) -> portal_point {
         const auto& row = chain->vertices[vertex];
-        return source ? source_point(view, *chain, row, *source)
+        return source ? source_point(view, reference, *chain, row, *source)
                       : authored_point(view, row.vertex, row.height_units.value_or(0));
     };
-    auto first = point(0);
+    // The whole chain resolves before any segment is built, so a later vertex wins over an earlier segment.
+    std::vector<exact_point> points;
+    points.reserve(chain->vertices.size());
+    for (std::size_t i = 0; i < chain->vertices.size(); ++i) {
+        const auto found = point(i);
+        if (const auto* failure = std::get_if<membership_prepare_failure>(&found))
+            return *failure;
+        points.push_back(std::get<exact_point>(found));
+    }
     for (std::size_t i = 0; i < length; ++i) {
-        if (const auto* failure = std::get_if<membership_prepare_failure>(&first))
-            return *failure;
-        auto last = point(i + 1);
-        if (const auto* failure = std::get_if<membership_prepare_failure>(&last))
-            return *failure;
-        const auto a = std::get<exact_point>(first), b = std::get<exact_point>(last);
+        const auto a = points[i], b = points[i + 1];
         auto& segment = segments[i];
         if (const auto failure = prepare_line(segment, horizontal(a), horizontal(b), bytes))
             return failure;
@@ -157,8 +167,12 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
                 }
             }
         }
-        if (horizontal(a) == horizontal(b))
-            return bad;
+        // The released height plane of a segment with no horizontal run has no divisor.
+        if (horizontal(a) == horizontal(b)) {
+            space_refusal reason{refusal_reason::geometry_not_representable};
+            reason.detail.field_path("D").actual_integer(0).operation("Membership.PreparePlane");
+            return membership_prepare_failure{not_representable, reason};
+        }
         exact_value one;
         exact_value::make(1, 1, one);
         const auto third = a.x != b.x ? exact_point{a.x, a.y, a.z == exact_value{} ? one : exact_value{}}
@@ -167,7 +181,6 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
         const auto status = prepare_triangles(scope, {&triangle, 1}, bytes, segment.height);
         if (status != complete)
             return membership_prepare_failure{status, {}};
-        first = last;
     }
     return std::nullopt;
 }

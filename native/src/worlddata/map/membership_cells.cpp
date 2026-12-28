@@ -166,7 +166,9 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
                     continue;
                 const auto& geometry = patch.physical->data();
                 const auto faces = cell_faces(geometry, slot);
-                const auto offset = static_cast<std::size_t>(local.z * validated->patch().rectangle.width + local.x);
+                const auto offset =
+                    static_cast<std::size_t>(local.z) * static_cast<std::size_t>(validated->patch().rectangle.width) +
+                    static_cast<std::size_t>(local.x);
                 const bool indoor = (validated->patch().cells[offset].flags & 2U) != 0;
                 membership_cell_product cell{{read, slot}, surface, {}, {}, static_cast<std::uint32_t>(faces.size()),
                                              indoor,       {}};

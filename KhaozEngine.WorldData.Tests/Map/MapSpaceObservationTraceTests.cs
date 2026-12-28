@@ -24,16 +24,21 @@ public sealed class MapSpaceObservationTraceTests
         var compared = new List<string>();
         var group = new MapGroundGroup();
         var words = new MapGroundWords();
-        for (int index = 0; index < seeds + 9; index++)
+        for (int index = 0; index < seeds + 21; index++)
         {
             int seed = index < seeds ? index : index switch { 64 => 2, 65 => 6, 66 => 1, 67 => 1, 68 => 1, 69 => 6, 70 => 6, 71 => 2, _ => 1 };
             string fault = index switch {
-                64 => "alias-chain", 65 => "equal-floor", 66 or 67 => "floor-hole", 71 => "competing", 72 => "short-band", _ => ""
+                64 => "alias-chain", 65 => "equal-floor", 66 or 67 => "floor-hole", 71 => "competing", 72 => "short-band",
+                >= 73 and < 78 => "ceiling-named-opening", _ => ""
             };
             MapQueryLimits? limits = index switch {
                 67 => new(MaxCandidatePatches: 0), 68 => new(MaxInspectedFaces: 0),
-                69 => new(MaxRecordReads: 0), 70 => new(MaxInspectedFaces: 3), _ => null,
+                69 => new(MaxRecordReads: 0), 70 => new(MaxInspectedFaces: 3),
+                >= 73 and < 78 => new(MaxInspectedFaces: 4 + 2 * (index - 73)), _ => null,
             };
+            if (index >= seeds + 14)
+                (seed, fault) = new[] { (2, "wide-border"), (6, "twin-rooms"), (6, "alias-twins"), (6, "prism-cycle"), (6, "concave-room"), (6, "nested-room"), (6, "deep-rooms") }[index - seeds - 14];
+            if (fault == "deep-rooms") limits = new(MaxRecordDepth: 0);
             var made = MapPreparedSpaceFixture.Make(seed, fault, limits);
             var view = made.View;
             var witness = view.ReadWitness;
@@ -56,7 +61,7 @@ public sealed class MapSpaceObservationTraceTests
                 group.Tally((int)observed.Status);
             }
         }
-        groups.Add(group.Row("observer", seeds + 9));
+        groups.Add(group.Row("observer", seeds + 21));
         if (dump is not null) File.WriteAllLines(Path.Combine(dump, "observation.managed.tsv"), compared);
         Fixture("space-observation-scopes.tsv", scopeRows);
         Fixture("space-observation-cases.tsv", readable);

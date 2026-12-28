@@ -88,6 +88,7 @@ void fragment_boundary(writer& json, std::string_view key, const membership_boun
 } // namespace
 
 std::variant<std::string, membership_cold_failure>
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 occupied_boundary(const map_effective_view& view, std::string_view owner, std::string_view role) try {
     const auto* declared = view.surface(owner);
     const topology_record* record = nullptr;

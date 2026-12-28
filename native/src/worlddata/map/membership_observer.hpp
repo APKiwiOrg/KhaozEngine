@@ -23,6 +23,7 @@ struct membership_observation {
 class membership_observer {
   public:
     explicit membership_observer(const membership_prepared_view& scene);
+    explicit membership_observer(const membership_prepared_view&&) = delete;
 
     [[nodiscard]] membership_observation query(const map_effective_view& view, membership_frame_point point);
     void query(const map_effective_view& view, std::span<const membership_frame_point> points,
@@ -45,6 +46,7 @@ class membership_observer {
     struct demand {
         std::size_t cell;
         std::size_t opening;
+        bool counts_again = false;
     };
 
     [[nodiscard]] membership_observation observe(const fp::FpScope& fp, membership_frame_point point);
@@ -68,6 +70,7 @@ class membership_observer {
     std::vector<demand> demands_;
     std::vector<std::uint64_t> patch_stamps_;
     std::vector<std::uint64_t> cell_stamps_;
+    std::vector<std::uint64_t> recount_stamps_;
     std::vector<std::uint64_t> opening_stamps_;
     std::vector<std::uint32_t> patch_faces_;
     std::uint64_t generation_ = 0;

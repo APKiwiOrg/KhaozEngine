@@ -8,7 +8,8 @@ namespace khaoz::worlddata::map {
 namespace {
 
 std::size_t patch_index(const surface_patch_view& patch, patch_cell cell) noexcept {
-    return static_cast<std::size_t>(cell.z * patch.rectangle.width + cell.x);
+    return static_cast<std::size_t>(cell.z) * static_cast<std::size_t>(patch.rectangle.width) +
+           static_cast<std::size_t>(cell.x);
 }
 
 } // namespace
@@ -97,6 +98,7 @@ patch_cell patch_coordinates(const surface_patch_view& patch, std::int32_t slot)
     return {slot % 64 - patch.rectangle.min_x, slot / 64 - patch.rectangle.min_z};
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 bool membership_normal(const fp::FpScope& scope, const ground_vertex& a, const ground_vertex& b, const ground_vertex& c,
                        bool upward) noexcept {
     const auto from_a = [&](const ground_vertex& vertex) {

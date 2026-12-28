@@ -20,9 +20,11 @@ public sealed class MapPreparedSpaceTraceTests
         string? dump = Environment.GetEnvironmentVariable("KE_MAP_SPACES_DUMP");
         var compared = new List<string>();
         const int count = 64;
-        for (int index = 0; index < count; index++)
+        (int Seed, string Fault)[] shapes = [(2, "wide-border"), (6, "twin-rooms"), (6, "alias-twins"), (6, "concave-room"), (1, "ceiling-other-context-limit")];
+        for (int index = 0; index < count + shapes.Length; index++)
         {
-            var fixture = MapPreparedSpaceFixture.Make(index);
+            var (seed, fault) = index < count ? (index, "") : shapes[index - count];
+            var fixture = MapPreparedSpaceFixture.Make(seed, fault);
             var records = MapSpaceGeometry.Records(fixture.View).ToArray();
             var demand = new MapMembershipDemandPlan(fixture.View, records);
             var prepared = new MapMembershipPreparedView(fixture.View, demand);
@@ -46,7 +48,10 @@ public sealed class MapPreparedSpaceTraceTests
                 {
                     var answer = bound.Result;
                     var height = answer.Status == MapMembershipStatus.Resolved ? bound.Height(point, prepared.Geometry, exact) : null;
-                    Emit(FormattableString.Invariant($"bound:{id}:{(int)answer.Status}:{bound.Cell?.Id ?? -1}:{Bit(bound.ValidatesPatch)}:{answer.Opening?.Id ?? "-"}:{answer.Compatibility?.Policy ?? "-"}:{Format(height)}"));
+                    string? opening = answer.Opening is { } source && bound.Cell is { } discovered &&
+                        prepared.Geometry.OpeningSets.TryGetValue(source, out var sets) &&
+                        sets.TryGetValue(discovered.Demand.SlotCell, out int faces) && faces == bound.Faces ? source.Id : null;
+                    Emit(FormattableString.Invariant($"bound:{id}:{(int)answer.Status}:{bound.Cell?.Id ?? -1}:{Bit(bound.ValidatesPatch)}:{opening ?? "-"}:{answer.Compatibility?.Policy ?? "-"}:{Format(height)}"));
                 }
             }
             foreach (var portal in prepared.Portals)
@@ -67,14 +72,14 @@ public sealed class MapPreparedSpaceTraceTests
             void Emit(string answer)
             {
                 string row = FormattableString.Invariant($"{index}\t{answer}");
-                if (index < 3) rows.Add(row);
+                if (index < 3 || index >= count) rows.Add(row);
                 if (dump is not null) compared.Add(row);
                 words.Clear();
                 words.Add(row);
                 group.Add(words.Digest());
             }
         }
-        summary.Add(group.Row("prepared", count));
+        summary.Add(group.Row("prepared", count + shapes.Length));
         if (dump is not null) File.WriteAllLines(Path.Combine(dump, "prepared.managed.tsv"), compared);
         Fixture("space-prepared-cases.tsv", rows);
         Fixture("space-prepared-groups.tsv", summary);

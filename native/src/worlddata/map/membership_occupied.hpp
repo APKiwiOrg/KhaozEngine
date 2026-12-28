@@ -38,6 +38,7 @@ struct membership_cold_observation {
     std::optional<space_legacy_tag> legacy;
     std::optional<membership_occupied_part> selected;
     std::optional<space_refusal> refusal;
+    std::vector<std::string_view> overlap_owners;
 };
 
 /// The digest of one boundary. A view makes each once and keeps it.

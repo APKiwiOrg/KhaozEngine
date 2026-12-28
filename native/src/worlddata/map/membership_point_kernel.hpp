@@ -40,12 +40,14 @@ struct membership_selection {
 class membership_point_work {
   public:
     /// A prepared view knows the room its parts need. A cold question starts from its candidates and grows.
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     membership_point_work(std::size_t parts, std::size_t prisms, bool grows = false)
         : raw(parts), included(parts), cuts(parts), visits(prisms), removed(parts), grows_(grows) {}
 
     /// Makes room for one question, keeping what an earlier one needed.
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     void reserve(std::size_t parts, std::size_t prisms) {
-        if (parts > raw.size())
+        if (parts > part_capacity())
             resize(parts);
         visits.resize(prisms);
     }
@@ -53,7 +55,7 @@ class membership_point_work {
     [[nodiscard]] bool grow() {
         if (!grows_)
             return false;
-        resize(std::max<std::size_t>(1, raw.size() * 2));
+        resize(std::max<std::size_t>(1, part_capacity() * 2));
         return true;
     }
 
@@ -68,7 +70,15 @@ class membership_point_work {
     std::vector<std::uint8_t> removed;
 
   private:
+    [[nodiscard]] std::size_t part_capacity() const noexcept {
+        return std::min({raw.size(), included.size(), cuts.size(), removed.size()});
+    }
+
     void resize(std::size_t parts) {
+        raw.reserve(parts);
+        included.reserve(parts);
+        cuts.reserve(parts);
+        removed.reserve(parts);
         raw.resize(parts);
         included.resize(parts);
         cuts.resize(parts);
@@ -81,6 +91,12 @@ class membership_point_work {
 [[nodiscard]] inline bool membership_contains(const membership_part& part, exact_value y) noexcept {
     return part.lower <= y && (!part.upper || y < *part.upper);
 }
+
+/// The prism and depth at which the parents of the prisms ran too deep or round.
+struct stopped_prism {
+    std::size_t prism;
+    std::size_t depth;
+};
 
 template <typename Input> class membership_point_kernel {
   public:
@@ -138,8 +154,17 @@ template <typename Input> class membership_point_kernel {
     [[nodiscard]] membership_status column() {
         raw_ = 0;
         status_ = membership_status::outside;
+        stopped_.reset();
         std::ranges::fill(work_.visits, 0);
         return build_raw(std::nullopt) ? membership_status::resolved : status_;
+    }
+
+    [[nodiscard]] const std::optional<stopped_prism>& stopped() const noexcept { return stopped_; }
+
+    template <typename Visit> void for_each_surviving(Visit visit) const {
+        for (std::size_t i = 0; i < included_; ++i)
+            if (work_.removed[i] == 0)
+                visit(work_.included[i]);
     }
 
     [[nodiscard]] std::span<const membership_part> raw_parts() const noexcept {
@@ -228,16 +253,19 @@ template <typename Input> class membership_point_kernel {
         return input_.carve(part, floor, ceiling, low_cut, high_cut);
     }
 
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     [[nodiscard]] bool add_prism(std::size_t prism, std::size_t depth) {
         auto& visit = work_.visits[prism];
         if (visit == 2)
             return true;
         if (depth > input_.max_depth()) {
             status_ = membership_status::capacity_exceeded;
+            stopped_ = {prism, depth};
             return false;
         }
         if (visit == 1) {
             status_ = membership_status::invalid;
+            stopped_ = {prism, depth};
             return false;
         }
         visit = 1;
@@ -255,6 +283,7 @@ template <typename Input> class membership_point_kernel {
         return true;
     }
 
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     [[nodiscard]] bool clip_prism(std::size_t prism, std::size_t parent) {
         bool parent_found = false;
         const auto count = raw_;
@@ -283,6 +312,7 @@ template <typename Input> class membership_point_kernel {
     membership_point_work& work_;
     std::size_t raw_ = 0;
     std::size_t included_ = 0;
+    std::optional<stopped_prism> stopped_;
     membership_status status_ = membership_status::outside;
 };
 

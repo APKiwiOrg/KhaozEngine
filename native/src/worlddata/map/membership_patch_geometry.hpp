@@ -35,7 +35,7 @@ class membership_patch_geometry {
 
     const validated_ground& patch_;
     vertex_builder builder_;
-    std::array<std::uint8_t, 4 * 64 * 64> subdivisions_{};
+    std::array<std::uint8_t, std::size_t{4} * 64 * 64> subdivisions_{};
 };
 
 [[nodiscard]] bool patch_has_cell(const surface_patch_view& patch, patch_cell cell) noexcept;

@@ -1,8 +1,13 @@
+#include "common/fp_scope.hpp"
 #include "map_prepared_space_fixture.hpp"
 #include "map_trace_environment.hpp"
+#include "worlddata/map/filled.hpp"
 
 #include "map_ground_trace.hpp"
 #include "worlddata/map/ground_query.hpp"
+#include "worlddata/map/membership_cold_geometry.hpp"
+#include "worlddata/map/membership_cold_query.hpp"
+#include "worlddata/map/membership_observer.hpp"
 
 #include <doctest/doctest.h>
 
@@ -13,6 +18,7 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -48,7 +54,8 @@ std::optional<map::exact_value> height(const khaoz::fp::FpScope& scope, const ma
     }
     map::face_height answer;
     const auto& patch = scene.cells().patch(cell.demand.read);
-    const auto found = map::ground_cell_heights(patch.physical->data(), cell.demand.slot, point, {&answer, 1});
+    const auto found =
+        map::ground_cell_heights(map::filled(patch.physical).data(), cell.demand.slot, point, {&answer, 1});
     return found.count == 0 ? std::nullopt : std::optional{answer.height};
 }
 
@@ -65,19 +72,20 @@ void compare(std::string_view file, const std::vector<std::string>& rows) {
     CHECK(!std::getline(from, expected));
 }
 
-void record_trace(int index, const auto& emit) {
+void record_trace(int seed, std::string_view fault, const auto& emit) {
     const khaoz::fp::FpScope scope;
-    const map_space_tests::prepared_fixture fixture(index);
+    const map_space_tests::prepared_fixture fixture(seed, fault);
     const auto& view = fixture.view;
     auto built = map::membership_prepared_view::build(view);
     const auto* failure = std::get_if<map::membership_prepare_failure>(&built);
-    INFO("seed " << index << ", setup status " << (failure == nullptr ? 0 : static_cast<int>(failure->status)));
+    INFO("seed " << seed << " " << fault << ", setup status "
+                 << (failure == nullptr ? 0 : static_cast<int>(failure->status)));
     REQUIRE(failure == nullptr);
     const auto& scene = std::get<map::membership_prepared_view>(built);
     const auto indexed = scene.indexed_view();
-    const auto record_index = map::membership_record_index::build(view, 64 * 1024 * 1024);
+    const auto record_index = map::membership_record_index::build(view, std::size_t{64} * 1024 * 1024);
     const auto& input = std::get<map::membership_record_index>(record_index);
-    const auto plan = map::plan_membership_demands(indexed, input.witness_order(), 64 * 1024 * 1024);
+    const auto plan = map::plan_membership_demands(indexed, input.witness_order(), std::size_t{64} * 1024 * 1024);
     const auto& demand = std::get<map::membership_demands>(plan);
     emit("inventory:" + std::to_string(scene.cells().patch_count()) + ":" + std::to_string(demand.cells) + ":" +
          std::to_string(demand.associations) + ":" + std::to_string(scene.prism_vertices()));
@@ -132,9 +140,79 @@ void record_trace(int index, const auto& emit) {
                  format(prism.upper) + ":" + bit(prism.contains(scope, point)));
 }
 
+// What keeps a view takes none that ends with the call.
+template <typename View>
+concept prepares_from = requires { map::membership_prepared_view::build(std::declval<View>()); };
+static_assert(prepares_from<const map::map_effective_view&> && !prepares_from<map::map_effective_view>);
+static_assert(!std::is_constructible_v<map::membership_cold_view, map::map_effective_view>);
+static_assert(!std::is_constructible_v<map::membership_observer, map::membership_prepared_view>);
+template <typename View>
+concept context_from = requires(std::span<const map::membership_bound_request> requests) {
+    map::membership_bound_context::prepare(std::declval<View>(), requests, map::membership_context_limits{});
+};
+static_assert(context_from<const map::map_effective_view&> && !context_from<map::map_effective_view>);
+
+template <typename View>
+concept query_from = requires { map::query_cold_membership(std::declval<View>(), {}); };
+static_assert(query_from<const map::membership_cold_view&> && !query_from<map::membership_cold_view>);
+
+template <typename View>
+concept query_into_from = requires(map::membership_cold_scratch& scratch, map::membership_cold_result& result) {
+    map::query_cold_membership(std::declval<View>(), {}, {}, {}, nullptr, false, false, scratch, result);
+};
+static_assert(query_into_from<const map::membership_cold_view&> && !query_into_from<map::membership_cold_view>);
+
+#define BORROWS_FROM_LVALUE(accessor, ...)                                                                             \
+    template <typename View>                                                                                           \
+    concept accessor##_from = requires { std::declval<View>().accessor(__VA_ARGS__); };                                \
+    static_assert(accessor##_from<const map::membership_cold_view&> && !accessor##_from<map::membership_cold_view>)
+BORROWS_FROM_LVALUE(source);
+BORROWS_FROM_LVALUE(indexed);
+BORROWS_FROM_LVALUE(spaces);
+BORROWS_FROM_LVALUE(ordered);
+BORROWS_FROM_LVALUE(footprints);
+BORROWS_FROM_LVALUE(portals);
+BORROWS_FROM_LVALUE(prisms);
+BORROWS_FROM_LVALUE(indoor_surfaces);
+BORROWS_FROM_LVALUE(boundary, "floor", "canonical-floor");
+BORROWS_FROM_LVALUE(prism_rings, std::declval<const khaoz::fp::FpScope&>(),
+                    std::declval<const map::topology_record&>());
+#undef BORROWS_FROM_LVALUE
+
 } // namespace
 
 TEST_SUITE("map_spaces") {
+
+    TEST_CASE("extra point demands refuse an invalid read or slot") {
+        map_space_tests::prepared_fixture fixture(2);
+        fixture.view.scope.minimum = {-1e6F, -1e6F};
+        fixture.view.scope.maximum = {1e6F, 1e6F};
+        const map::membership_cold_view cold(fixture.view);
+        const khaoz::fp::FpScope fp;
+        const auto point = fixture.centres.front();
+        map::exact_value height;
+        REQUIRE(map::exact_value::make(3, 2, height) == map::exact_status::ok);
+        const map::exact_point world{point.x, height, point.z};
+        const auto frame = map::cold_presentation(fp, fixture.view.scope, world);
+        const auto control = map::query_cold_membership(cold, frame, world);
+        REQUIRE(control.prepared);
+        const auto& context = map::filled(control.prepared);
+        const std::array invalid_demands{map::membership_cell_demand{0, -1}, map::membership_cell_demand{0, 4096},
+                                         map::membership_cell_demand{fixture.view.reads.size(), 0}};
+        for (const auto cell : invalid_demands) {
+            CAPTURE(cell.read);
+            CAPTURE(cell.slot);
+            const std::array extra{map::membership_bound_request{cell, {}}};
+            for (const auto* shared : {&context, static_cast<const map::membership_bound_context*>(nullptr)}) {
+                const auto result = map::query_cold_membership(cold, frame, world, extra, shared, false, true);
+                REQUIRE(result.observation.status == map::membership_status::invalid);
+            }
+            map::membership_face_tally tally;
+            const auto failure = map::count_membership_point_faces(context, extra, 4096, tally);
+            REQUIRE(failure);
+            CHECK(map::filled(failure).status == map::membership_status::invalid);
+        }
+    }
 
     TEST_CASE("prepared cell ranks bounds spans and portal joints match C#") {
         std::vector<std::string> rows{"case\tanswer"};
@@ -146,10 +224,18 @@ TEST_SUITE("map_spaces") {
         if (dump)
             details.open(std::filesystem::path(*dump) / "prepared.native.tsv");
         constexpr int count = 64;
-        for (int index = 0; index < count; ++index)
-            record_trace(index, [&](const std::string& answer) {
+        constexpr std::array<std::pair<int, std::string_view>, 5> shapes{{{2, "wide-border"},
+                                                                          {6, "twin-rooms"},
+                                                                          {6, "alias-twins"},
+                                                                          {6, "concave-room"},
+                                                                          {1, "ceiling-other-context-limit"}}};
+        constexpr int total = count + static_cast<int>(shapes.size());
+        for (int index = 0; index < total; ++index) {
+            const auto [seed, fault] =
+                index < count ? std::pair{index, std::string_view{}} : shapes[static_cast<std::size_t>(index - count)];
+            record_trace(seed, fault, [&](const std::string& answer) {
                 auto row = std::to_string(index) + "\t" + answer;
-                if (index < 3)
+                if (index < 3 || index >= count)
                     rows.push_back(row);
                 if (details.is_open())
                     details << row << '\n';
@@ -157,13 +243,14 @@ TEST_SUITE("map_spaces") {
                 words.text(row);
                 group.add(words.digest());
             });
-        summary.push_back(group.row("prepared", count));
+        }
+        summary.push_back(group.row("prepared", total));
         compare("space-prepared-cases.tsv", rows);
         compare("space-prepared-groups.tsv", summary);
     }
 
     TEST_CASE("prepared-scene refusals match C# preflight") {
-        constexpr std::array<std::pair<int, std::string_view>, 7> cases{{
+        constexpr std::array<std::pair<int, std::string_view>, 28> cases{{
             {0, "incomplete"},
             {1, "present-opening"},
             {2, "missing-space"},
@@ -171,14 +258,73 @@ TEST_SUITE("map_spaces") {
             {6, "wrong-parent"},
             {9, "prism-precision"},
             {12, "pair-capacity"},
+            {6, "null-instance"},
+            {1, "ceiling-unnamed-opening"},
+            {1, "chain-vertical"},
+            {2, "chain-twice"},
+            {2, "crowded-then-bad"},
+            {2, "bad-then-crowded"},
+            {1, "opening-wrong-kind"},
+            {1, "opening-missing"},
+            {1, "opening-unreferenced"},
+            {2, "chain-mid"},
+            {2, "chain-other-surface"},
+            {2, "chain-twice-mid"},
+            {2, "far-unloaded"},
+            {1, "ceiling-unknown-surface"},
+            {1, "ceiling-other-surface"},
+            {1, "ceiling-other-empty"},
+            {1, "ceiling-other-paint"},
+            {2, "face-limit"},
+            {2, "face-limit-plus-one"},
+            {2, "face-limit-then-bad"},
+            {2, "face-limit-plus-one-then-bad"},
         }};
-        std::vector<std::string> rows{"case\tseed\tstatus"};
+        std::vector<std::string> rows{"case\tseed\tstatus\tnative-status\tdetail"};
         for (const auto& [seed, fault] : cases) {
-            const map_space_tests::prepared_fixture fixture(seed, fault);
+            map_space_tests::prepared_fixture fixture(seed, fault);
+            fixture.view.scope.minimum = {-1e6F, -1e6F};
+            fixture.view.scope.maximum = {1e6F, 1e6F};
             const auto built = map::membership_prepared_view::build(fixture.view, {}, fault != "incomplete");
             const auto* refusal = std::get_if<map::membership_prepare_failure>(&built);
-            INFO("seed " << seed);
-            REQUIRE(refusal != nullptr);
+            INFO("seed " << seed << " " << fault);
+            if (fault.starts_with("face-limit")) {
+                const auto& patch = fixture.view.reads.back();
+                const auto* surface = fixture.view.surface(patch.key.surface_id);
+                REQUIRE(surface != nullptr);
+                REQUIRE(patch.payload != nullptr);
+                const auto cells = map::leading_valid_cells(surface->ground, *patch.payload);
+                const auto faces = fault.find("plus-one") == std::string_view::npos ? 65'536 : 65'537;
+                CHECK(map::count_leading_faces(surface->ground, *patch.payload, cells) == faces);
+                if (fault == "face-limit") {
+                    CHECK(refusal == nullptr);
+                    if (refusal == nullptr) {
+                        rows.push_back("face-limit\t2\tCompleteForScope\tCompleteForScope\t-");
+                        continue;
+                    }
+                }
+            }
+            if (fault == "ceiling-other-surface" || fault == "ceiling-other-empty") {
+                REQUIRE(refusal == nullptr);
+                const auto& prepared = std::get<map::membership_prepared_view>(built);
+                map::membership_observer observer(prepared);
+                const auto observe = [&](map::exact_xz at) {
+                    const auto seen = observer.query(fixture.view, {{}, at.x.to_single(), 1.5F, at.z.to_single()});
+                    return "observed|" + std::to_string(static_cast<int>(seen.status)) + "|" +
+                           std::string(seen.space.value_or("-"));
+                };
+                auto detail = observe(fixture.centres[0]);
+                if (fault == "ceiling-other-surface")
+                    detail += "|" + observe(fixture.centres[1]);
+                rows.push_back(std::string(fault) + "\t" + std::to_string(seed) +
+                               "\tCompleteForScope\tCompleteForScope\t" + detail);
+                continue;
+            }
+            if (refusal == nullptr) {
+                rows.push_back(std::string(fault) + "\t" + std::to_string(seed) +
+                               "\tCompleteForScope\tCompleteForScope\t-");
+                continue;
+            }
             std::string_view status;
             switch (refusal->status) {
             case map::membership_prepare_status::invalid:
@@ -193,7 +339,10 @@ TEST_SUITE("map_spaces") {
             default:
                 FAIL("unexpected preparation status");
             }
-            rows.push_back(std::string(fault) + "\t" + std::to_string(seed) + "\t" + std::string(status));
+            const auto managed_status = refusal->reason ? "Thrown" : status;
+            const auto detail = refusal->reason ? map_space_tests::refusal_row(*refusal->reason) : "-";
+            rows.push_back(std::string(fault) + "\t" + std::to_string(seed) + "\t" + std::string(managed_status) +
+                           "\t" + std::string(status) + "\t" + detail);
         }
         compare("space-prepared-refusals.tsv", rows);
     }

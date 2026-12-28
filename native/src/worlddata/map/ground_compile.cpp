@@ -44,6 +44,14 @@ std::size_t describe(const surface_patch_view& patch, const cell_at& at, cell_tr
     return triangulate(cut, cell.rotation, diagonal != nullptr && *diagonal, parents);
 }
 
+std::array<std::uint8_t, 4> cell_segments(const surface_patch_view& patch, const cell_at& at) noexcept {
+    std::array<std::uint8_t, 4> segments{};
+    for (const auto& item : patch.edge_subdivisions)
+        if (item.x == at.x && item.z == at.z)
+            segments[item.edge] = static_cast<std::uint8_t>(item.segments);
+    return segments;
+}
+
 /// Corners first, then the middles of edges along x, then the middles of edges along z.
 std::size_t point_slot(const surface_patch_view& patch, const cell_at& at, lattice_point point) noexcept {
     const auto width = static_cast<std::size_t>(patch.rectangle.width);
@@ -502,12 +510,41 @@ std::int64_t count_cell_faces(const validated_ground& ground, std::int32_t cell)
     const auto at = cell_of(patch, x, z);
     if (!present(patch, at.index) || ground.fallback(patch.cells[at.index]))
         return 0;
-    std::array<std::uint8_t, 4> segments{};
-    for (const auto& item : patch.edge_subdivisions) {
-        if (item.x == x && item.z == z)
-            segments[item.edge] = static_cast<std::uint8_t>(item.segments);
+    return cell_faces(patch, at, cell_segments(patch, at));
+}
+
+std::variant<std::int64_t, refusal>
+count_acquired_cell_faces(const ground_surface& surface, const surface_patch_view& patch, std::int32_t slot) noexcept {
+    const auto& [min_x, min_z, width, depth] = patch.rectangle;
+    const auto x = slot % 64 - min_x, z = slot / 64 - min_z;
+    if (slot < 0 || slot >= 4096 || x < 0 || x >= width || z < 0 || z >= depth)
+        return std::int64_t{0};
+    const auto at = cell_of(patch, x, z);
+    const auto& cell = patch.cells[at.index];
+    const bool legacy = surface.policy == static_cast<std::uint8_t>(presence_policy::legacy_tile_world);
+    if (!present(patch, at.index) || (legacy && (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0)))
+        return std::int64_t{0};
+    const auto split = split_sw_ne(heights_of(patch, x, z), {cell.cut, cell.rotation, cell.topology});
+    if (const auto* error = std::get_if<refusal>(&split))
+        return *error;
+    return cell_faces(patch, at, cell_segments(patch, at));
+}
+
+std::int64_t count_leading_faces(const ground_surface& surface, const surface_patch& patch,
+                                 std::size_t cells) noexcept {
+    const auto& data = patch.data();
+    const segment_table segments(data);
+    const auto width = static_cast<std::size_t>(data.rectangle.width);
+    const bool legacy = surface.policy == static_cast<std::uint8_t>(presence_policy::legacy_tile_world);
+    std::int64_t faces = 0;
+    for (std::size_t index = 0; index < cells; ++index) {
+        const auto at =
+            cell_of(data, static_cast<std::int32_t>(index % width), static_cast<std::int32_t>(index / width));
+        const auto& cell = data.cells[at.index];
+        if (present(data, at.index) && !(legacy && (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0)))
+            faces += cell_faces(data, at, segments.at(at.index));
     }
-    return cell_faces(patch, at, segments);
+    return faces;
 }
 
 std::size_t list_fallback_cells(const validated_ground& ground, const cell_mask& cells,

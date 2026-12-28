@@ -80,6 +80,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/region_file.cpp
     tiles/save_transaction.cpp
     tiles/save_plan.cpp
+    tiles/save_commit.cpp
+    tiles/save_failure.cpp
     tiles/save_read_back.cpp
     tiles/world_file.cpp
     tiles/admission.cpp
@@ -503,6 +505,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesDetachedFile 5 --test-suite=tiles_detached_file)
     khaoz_add_doctest(worlddata.TilesSaveRecovery 5 --test-suite=tiles_save_recovery)
     khaoz_add_doctest(worlddata.TilesSavePlan 4 --test-suite=tiles_save_plan)
+    khaoz_add_doctest(worlddata.TilesSaveCommit 2 --test-suite=tiles_save_commit)
     khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)
     khaoz_add_doctest(worlddata.TilesRegions 2 --test-suite=tiles_regions)
     khaoz_add_doctest(worlddata.TilesSchema 1 --test-suite=tiles_schema)

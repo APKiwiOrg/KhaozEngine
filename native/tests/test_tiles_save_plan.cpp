@@ -248,4 +248,64 @@ TEST_CASE("A save plan refuses invalid authored content before creating any file
     CHECK(test::file_data(capture.token, KHAOZ_TILES_FILE_MANIFEST_BYTES) == minimal_manifest);
 }
 
+TEST_CASE("A retry completes known deletions and preserves an unlisted normal file" *
+          doctest::test_suite("tiles_save_commit")) {
+    destination target;
+    target.files.write_manifest(destination_manifest(raw_region));
+    target.write_region(raw_region);
+    const auto regions = target.files.folder.path / "regions";
+    files::test::put_file(regions / "r_9_0.json", raw_region);
+    test::file_token_owner baseline;
+    const auto baseline_revision = target.capture(baseline);
+    target.files.write_manifest(minimal_manifest);
+    test::file_token_owner uncertain;
+    const auto uncertain_revision = target.capture(uncertain);
+
+    test::product_document document;
+    auto empty = test::empty_world();
+    empty.header.id = std::string("save-plan");
+    const auto world = document.publish(empty);
+    auto input = request(world);
+    input.flags = static_cast<uint32_t>(KHAOZ_TILES_SAVE_HOME) |
+                  static_cast<uint32_t>(KHAOZ_TILES_SAVE_BASELINE_KNOWN) |
+                  static_cast<uint32_t>(KHAOZ_TILES_SAVE_UNCERTAIN_KNOWN);
+    input.baseline = baseline_revision;
+    input.uncertain = uncertain_revision;
+    input.baseline_world = baseline.token;
+    input.uncertain_world = uncertain.token;
+    test::file_token_owner lock;
+    target.acquire(lock);
+    prepared_output plan;
+    require_plan(lock.token, input, plan);
+    khaoz_tiles_save_reply reply{};
+    REQUIRE(khaoz_tiles_commit_save(plan.value.plan, &reply) == KHAOZ_OK);
+    plan.refusal = reply.refusal;
+    REQUIRE(reply.outcome == static_cast<uint32_t>(KHAOZ_TILES_SAVE_SAVED));
+    CHECK_FALSE(std::filesystem::exists(regions / "r_0_0.json"));
+    CHECK(std::filesystem::exists(regions / "r_9_0.json"));
+}
+
+TEST_CASE("A manifest changed after planning refuses with both exact revision hashes" *
+          doctest::test_suite("tiles_save_commit")) {
+    destination target;
+    target.files.write_manifest(minimal_manifest);
+    test::product_document document;
+    const auto world = document.publish(save_document(true));
+    test::file_token_owner lock;
+    target.acquire(lock);
+    prepared_output plan;
+    require_plan(lock.token, request(world), plan);
+
+    const auto changed = std::string(minimal_manifest) + '\n';
+    target.files.write_manifest(changed);
+    khaoz_tiles_save_reply reply{};
+    REQUIRE(khaoz_tiles_commit_save(plan.value.plan, &reply) == KHAOZ_OK);
+    plan.refusal = reply.refusal;
+    CHECK(reply.outcome == static_cast<uint32_t>(KHAOZ_TILES_SAVE_REFUSED));
+    CHECK(plan.refusal.reason == static_cast<uint32_t>(KHAOZ_TILES_REASON_WORLD_CHANGED_ON_DISK));
+    CHECK(test::file_refusal_text(plan.refusal, KHAOZ_TILES_FIELD_EXPECTED_HASH) == raw_digest(minimal_manifest));
+    CHECK(test::file_refusal_text(plan.refusal, KHAOZ_TILES_FIELD_ACTUAL_HASH) == raw_digest(changed));
+    CHECK_FALSE(std::filesystem::exists(target.files.folder.path / "regions"));
+}
+
 } // namespace

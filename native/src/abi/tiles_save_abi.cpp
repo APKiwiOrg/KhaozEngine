@@ -32,18 +32,24 @@ struct unlock_operation {
     unlock_operation(unlock_operation&& moved) noexcept : active(std::exchange(moved.active, nullptr)) {}
     unlock_operation(const unlock_operation&) = delete;
     unlock_operation& operator=(const unlock_operation&) = delete;
-    ~unlock_operation() {
-        if (active)
-            active->clear();
+    ~unlock_operation() { end(); }
+
+    void end() noexcept {
+        if (auto* flag = std::exchange(active, nullptr))
+            flag->clear();
     }
 
     std::atomic_flag* active;
 };
 
 struct save_plan_owner {
+    save_plan_owner(std::shared_ptr<save_lock> world, unlock_operation operation, prepared_commit prepared)
+        : lock(std::move(world)), reservation(std::move(operation)), data(std::move(prepared)) {}
+
     std::shared_ptr<save_lock> lock;
     unlock_operation reservation;
     prepared_commit data;
+    std::atomic_flag spent;
 };
 
 token_table<save_plan_owner, token_kind::tile_save_plan> plans;
@@ -167,21 +173,17 @@ khaoz_status KHAOZ_CALL khaoz_tiles_plan_version_save(khaoz_worldstore_token loc
             return input_result(KHAOZ_ERROR_INVALID_ARGUMENT, detail, *refusal);
         }
         std::unique_ptr<manifest> baseline, uncertain;
-        if (const auto status = recover_save_world(input->baseline_world, input->baseline, baseline);
+        const auto id = owner->folder.identity();
+        const khaoz_tiles_folder_id folder{id.volume, id.file_id_low, id.file_id_high};
+        if (const auto status = recover_save_world(input->baseline_world, input->baseline, folder, baseline);
             status != KHAOZ_OK)
             return status;
-        if (const auto status = recover_save_world(input->uncertain_world, input->uncertain, uncertain);
+        if (const auto status = recover_save_world(input->uncertain_world, input->uncertain, folder, uncertain);
             status != KHAOZ_OK)
             return status;
         locked_save_file_ops adapter(owner->folder);
-        const auto id = owner->folder.identity();
-        const save_plan_request request{*snapshot,
-                                        owner->directory,
-                                        {id.volume, id.file_id_low, id.file_id_high},
-                                        owner->folder.guarantee(),
-                                        *input,
-                                        baseline.get(),
-                                        uncertain.get()};
+        const save_plan_request request{*snapshot, owner->directory, folder,         owner->folder.guarantee(),
+                                        *input,    baseline.get(),   uncertain.get()};
         const khaoz::fp::FpScope scope;
         std::optional<prepared_commit> data;
         refusal_detail detail;
@@ -190,7 +192,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_plan_version_save(khaoz_worldstore_token loc
         prepared_tokens tokens;
         if (const auto status = prepare_saved_worlds(data->next, data->previous, tokens.value); status != KHAOZ_OK)
             return status;
-        auto plan = std::make_shared<save_plan_owner>(save_plan_owner{owner, std::move(operation), std::move(*data)});
+        auto plan = std::make_shared<save_plan_owner>(owner, std::move(operation), std::move(*data));
         if (const auto status = plans.insert(std::move(plan), tokens.value.plan); status != KHAOZ_OK)
             return status;
         *prepared = std::exchange(tokens.value, {});
@@ -198,9 +200,23 @@ khaoz_status KHAOZ_CALL khaoz_tiles_plan_version_save(khaoz_worldstore_token loc
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_tiles_commit_save(khaoz_worldstore_token, khaoz_tiles_save_reply* reply) {
-    static_cast<void>(clear_product_records({}, {}, reply));
-    return KHAOZ_ERROR_INVALID_ARGUMENT;
+khaoz_status KHAOZ_CALL khaoz_tiles_commit_save(khaoz_worldstore_token plan, khaoz_tiles_save_reply* reply) {
+    if (!clear_product_records({}, {}, reply))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        std::shared_ptr<save_plan_owner> owner;
+        if (const auto status = plans.acquire(plan, owner); status != KHAOZ_OK)
+            return status;
+        if (owner->spent.test_and_set())
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        {
+            locked_save_file_ops adapter(owner->lock->folder);
+            *reply = commit_files(owner->data, adapter);
+        }
+        owner->reservation.end();
+        owner->lock.reset();
+        return KHAOZ_OK;
+    });
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The C ABI places the mode after the lock token.

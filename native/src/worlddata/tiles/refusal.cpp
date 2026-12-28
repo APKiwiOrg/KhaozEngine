@@ -242,6 +242,8 @@ khaoz_status read_detail(khaoz_worldstore_token token, std::span<uint8_t> dst, u
     refusal_owner owner;
     if (const auto status = details.acquire(token, owner); status != KHAOZ_OK)
         return status;
+    if (!owner)
+        return KHAOZ_ERROR_STALE_HANDLE;
     required = static_cast<uint32_t>(owner->size());
     if (dst.size() < required)
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
@@ -250,5 +252,23 @@ khaoz_status read_detail(khaoz_worldstore_token token, std::span<uint8_t> dst, u
 }
 
 khaoz_status release_detail(khaoz_worldstore_token token) { return details.erase(token); }
+
+reserved_refusal_detail::~reserved_refusal_detail() {
+    if (token_ != 0)
+        static_cast<void>(details.erase(token_));
+}
+
+khaoz_status reserved_refusal_detail::reserve(std::size_t capacity) {
+    bytes_ = std::make_shared<refusal_bytes>();
+    bytes_->reserve(capacity);
+    return details.insert({}, token_);
+}
+
+void reserved_refusal_detail::publish(khaoz_tiles_refusal& reply, std::span<const refusal_field> fields) {
+    if (token_ == 0 || !valid_summary(reply) || encode_detail(fields, *bytes_) != KHAOZ_OK)
+        return;
+    if (details.fill_reserved(token_, bytes_) == KHAOZ_OK)
+        reply.detail = std::exchange(token_, 0);
+}
 
 } // namespace khaoz::worlddata::tiles

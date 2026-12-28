@@ -63,6 +63,19 @@ template <class T, token_kind Kind, class Emplace = token_emplace> class token_t
         return KHAOZ_OK;
     }
 
+    khaoz_status fill_reserved(khaoz_worldstore_token token, std::shared_ptr<T> value) {
+        if (const auto status = check(token); status != KHAOZ_OK)
+            return status;
+        std::scoped_lock lock(mutex_);
+        const auto found = live_.find(token & max_identity);
+        if (found == live_.end())
+            return KHAOZ_ERROR_STALE_HANDLE;
+        if (found->second)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        found->second = std::move(value);
+        return KHAOZ_OK;
+    }
+
     khaoz_status erase(khaoz_worldstore_token token) {
         if (const auto status = check(token); status != KHAOZ_OK)
             return status;

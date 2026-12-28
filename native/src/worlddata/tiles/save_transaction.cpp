@@ -29,12 +29,22 @@ auto file_operation(Operation operation, files::operation step) noexcept -> decl
 
 } // namespace
 
-save_step_result locked_save_file_ops::execute(const save_step& step, std::span<const std::byte>) noexcept {
-    if (step.kind == save_file_step::promote_region) {
+save_step_result locked_save_file_ops::execute(const save_step& step, std::span<const std::byte> bytes) noexcept {
+    constexpr files::error invalid_handle{files::io_reason::invalid_state, files::operation::write, 0, {}, {}};
+    if (step.kind == save_file_step::promote_region || step.kind == save_file_step::replace_stage ||
+        step.kind == save_file_step::replace_manifest) {
         using rename = files::result<files::rename_result>;
-        const auto result =
-            file_operation([&]() -> rename { return folder_.promote_region(*step.source, *step.destination); },
-                           files::operation::rename);
+        const auto result = file_operation(
+            [&]() -> rename {
+                if (step.kind == save_file_step::promote_region)
+                    return folder_.promote_region(*step.source, *step.destination);
+                if (!sealed_)
+                    return files::rename_result{files::rename_effect::unchanged, invalid_handle};
+                auto moved = folder_.replace(*sealed_, *step.destination);
+                sealed_.reset();
+                return moved;
+            },
+            files::operation::rename);
         if (const auto* effect = std::get_if<files::rename_result>(&result))
             return {effect->effect, effect->failure};
         return {files::rename_effect::unknown, *std::get_if<files::error>(&result)};
@@ -42,8 +52,30 @@ save_step_result locked_save_file_ops::execute(const save_step& step, std::span<
     const auto result = file_operation(
         [&]() -> files::outcome {
             switch (step.kind) {
+            case save_file_step::create_directory:
+                return folder_.ensure_regions();
+            case save_file_step::create_file: {
+                auto file = folder_.create_fresh(step.folder, *step.source);
+                if (const auto* error = std::get_if<files::error>(&file))
+                    return *error;
+                fresh_.emplace(std::get<files::fresh_file>(std::move(file)));
+                return {};
+            }
+            case save_file_step::write:
+                return fresh_ ? fresh_->write(bytes) : files::outcome{invalid_handle};
             case save_file_step::flush_file:
-                return folder_.flush_existing(step.folder, *step.source, step.guarantee);
+                return fresh_ ? fresh_->flush(step.guarantee)
+                              : folder_.flush_existing(step.folder, *step.source, step.guarantee);
+            case save_file_step::seal_file: {
+                if (!fresh_)
+                    return invalid_handle;
+                auto sealed = std::move(*fresh_).seal();
+                fresh_.reset();
+                if (const auto* error = std::get_if<files::error>(&sealed))
+                    return *error;
+                sealed_.emplace(std::get<files::sealed_file>(std::move(sealed)));
+                return {};
+            }
             case save_file_step::flush_directory:
                 return folder_.flush_directory(step.folder, step.guarantee);
             case save_file_step::remove:
@@ -475,6 +507,11 @@ khaoz_tiles_save_reply recovery::run() {
 std::optional<save_region_name> save_region_entry(std::u16string_view name) { return owned_region(name); }
 
 bool save_entry_matches(std::u16string_view name, std::u16string_view expected) { return matches_name(name, expected); }
+
+bool save_scratch_entry(folder_part part, std::u16string_view name) {
+    return scratch_name(name, u".tilewrite-") ||
+           (part == folder_part::root ? scratch_name(name, u"world.json.") : region_scratch(name));
+}
 
 khaoz_tiles_save_reply finish_recovery(const prepared_recovery& plan, khaoz_tiles_finish_mode mode,
                                        save_file_ops& files) noexcept {

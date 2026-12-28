@@ -260,7 +260,7 @@ khaoz_status store_save_world(const save_disk_manifest& world, khaoz_worldstore_
 }
 
 khaoz_status recover_save_world(khaoz_worldstore_token token, const khaoz_tiles_file_revision& revision,
-                                std::unique_ptr<manifest>& decoded) {
+                                khaoz_tiles_folder_id folder, std::unique_ptr<manifest>& decoded) {
     if (token == 0)
         return KHAOZ_OK;
     std::shared_ptr<const file_token> owner;
@@ -269,7 +269,9 @@ khaoz_status recover_save_world(khaoz_worldstore_token token, const khaoz_tiles_
     const auto* world = std::get_if<opened_world>(owner.get());
     if (!world)
         return KHAOZ_ERROR_WRONG_KIND;
-    if (!same_save_revision(world->capture->revision, revision))
+    const auto identity = world->capture->folder;
+    if (identity.volume != folder.volume || identity.file_id_low != folder.file_id_low ||
+        identity.file_id_high != folder.file_id_high || !same_save_revision(world->capture->revision, revision))
         return KHAOZ_ERROR_WRONG_OWNER;
     auto result = std::make_unique<manifest>();
     if (!decode_manifest_rows(world->rows, *result))

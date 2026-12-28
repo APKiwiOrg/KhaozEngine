@@ -132,9 +132,10 @@ class planner {
     void inspect_paths();
     void check_revision(bool partially_loaded);
     void plan_region(region_coord key, bool resident, std::int32_t planes, bool changed, save_rows& rows);
-    void plan_departed();
+    void plan_remaining_recovery();
     void plan_manifest(save_rows& rows);
     void record(region_coord key, const digest256& selected, std::optional<digest256> canonical);
+    void discard_redundant_stage(region_coord key);
     std::optional<files::file_bytes> target_region(region_coord key, const entry_name& normal,
                                                    std::string_view expected);
     void validate_retained(region_coord key, std::int32_t planes, const files::file_bytes& bytes,
@@ -147,6 +148,7 @@ class planner {
     const std::string suffix_;
     prepared_commit result_;
     std::map<region_key, entry_name> stages_;
+    std::map<region_key, entry_name> redundant_stages_;
     std::map<region_key, region_receipt> receipt_;
 };
 
@@ -257,6 +259,12 @@ void planner::record(region_coord key, const digest256& selected, std::optional<
     receipt_.emplace(ordered_key(key), region_receipt{selected, canonical});
 }
 
+void planner::discard_redundant_stage(region_coord key) {
+    auto staged = redundant_stages_.extract(ordered_key(key));
+    if (!staged.empty())
+        result_.deletes.push_back({key, std::move(staged.mapped())});
+}
+
 void planner::inspect_paths() {
     const auto region_directory = engine_file_name(regions_spelling);
     std::optional<entry_name> unsafe;
@@ -273,6 +281,9 @@ void planner::inspect_paths() {
         fail(unsafe_path, folder_part::root, *unsafe, KHAOZ_TILES_REASON_WORLD_FILE_PATH_UNSAFE);
 
     std::optional<region_coord> unsafe_key;
+    const auto names_region = [](const manifest* world, region_coord key) {
+        return world && world->find_region(key.rx, key.rz);
+    };
     const auto list = fs_.visit(folder_part::regions, [&](std::u16string_view name, files::entry_kind kind) {
         const auto region = save_region_entry(name);
         if (!region)
@@ -282,9 +293,18 @@ void planner::inspect_paths() {
             unsafe_key = region->key;
             return false;
         }
-        if (kind == files::entry_kind::file && region->exact && !region->staged_hash.empty() &&
-            result_.previous.content) {
-            const auto* row = result_.previous.content->find_region(region->key.rx, region->key.rz);
+        if (kind != files::entry_kind::file || !region->exact)
+            return true;
+        const auto key = region->key;
+        const auto* previous = result_.previous.content ? &*result_.previous.content : nullptr;
+        if (region->staged_hash.empty()) {
+            const bool known = names_region(previous, key) ||
+                               (flag(KHAOZ_TILES_SAVE_BASELINE_KNOWN) && names_region(request_.baseline, key)) ||
+                               (flag(KHAOZ_TILES_SAVE_UNCERTAIN_KNOWN) && names_region(request_.uncertain, key));
+            if (known && state_of(request_.snapshot, key) == KHAOZ_TILES_ABSENT)
+                result_.deletes.push_back({key, engine_file_name(name)});
+        } else if (previous) {
+            const auto* row = previous->find_region(key.rx, key.rz);
             if (row && std::ranges::equal(valid_hash(row->hash), region->staged_hash))
                 stages_.try_emplace(ordered_key(region->key), engine_file_name(name));
         }
@@ -309,7 +329,9 @@ std::optional<files::file_bytes> planner::target_region(region_coord key, const 
         if (error->reason == io_reason::out_of_memory || error->reason == io_reason::unsafe_path)
             fail(*error, folder_part::regions, normal, KHAOZ_TILES_REASON_WORLD_SAVE_REGION_UNAVAILABLE, key);
     } else if (digest_hex(sha256(std::get<files::file_bytes>(read).bytes)) == expected) {
-        stages_.erase(ordered_key(key));
+        auto redundant = stages_.extract(ordered_key(key));
+        if (!redundant.empty())
+            redundant_stages_.insert(std::move(redundant));
         return std::get<files::file_bytes>(std::move(read));
     }
     auto candidate = stages_.extract(ordered_key(key));
@@ -383,6 +405,7 @@ void planner::plan_region(region_coord key, bool resident, std::int32_t planes, 
         validate_retained(key, planes, *retained, normal);
         rows.hashes.push_back({key.rx, key.rz, carried->text});
         record(key, sha256(retained->bytes), {});
+        discard_redundant_stage(key);
         return;
     }
 
@@ -391,14 +414,17 @@ void planner::plan_region(region_coord key, bool resident, std::int32_t planes, 
     const auto canonical_hash = digest_hex(canonical);
     const bool matches_baseline =
         flag(KHAOZ_TILES_SAVE_BASELINE_KNOWN) && same_save_revision(result_.previous.revision, request_.input.baseline);
+    const bool matches_uncertain = flag(KHAOZ_TILES_SAVE_UNCERTAIN_KNOWN) &&
+                                   same_save_revision(result_.previous.revision, request_.input.uncertain);
     const bool retain =
-        !flag(KHAOZ_TILES_SAVE_FORCE) && !changed && previous && (previous_hash == canonical_hash || matches_baseline);
+        !flag(KHAOZ_TILES_SAVE_FORCE) && !changed && previous &&
+        (flag(KHAOZ_TILES_SAVE_HOME) ? matches_baseline || matches_uncertain : previous_hash == canonical_hash);
     if (retain || stages_.contains(ordered_key(key))) {
         const auto retained = target_region(key, normal, previous_hash);
-        if (retain && retained &&
-            (previous_hash == canonical_hash || required_row(result_.previous.content).plane_count == planes)) {
+        if (retain && retained && required_row(result_.previous.content).plane_count == planes) {
             rows.hashes.push_back(*previous);
             record(key, sha256(retained->bytes), canonical);
+            discard_redundant_stage(key);
             return;
         }
     }
@@ -414,7 +440,7 @@ void planner::plan_region(region_coord key, bool resident, std::int32_t planes, 
                               ascii_entry(spelling + suffix_), std::move(bytes)});
 }
 
-void planner::plan_departed() {
+void planner::plan_remaining_recovery() {
     if (!result_.previous.content)
         return;
     for (const auto& row : required_row(result_.previous.content->regions)) {
@@ -424,8 +450,6 @@ void planner::plan_departed() {
         const auto normal = ascii_entry(region_spelling(key));
         if (stages_.contains(ordered))
             static_cast<void>(target_region(key, normal, valid_hash(previous.hash)));
-        if (!receipt_.contains(ordered))
-            result_.deletes.push_back({key, normal});
     }
 }
 
@@ -478,7 +502,7 @@ prepared_commit planner::run() {
             plan_region(entry.coord(), entry.membership == KHAOZ_TILES_RESIDENT, planes,
                         changed.contains(ordered_key(entry.coord())), rows);
     }
-    plan_departed();
+    plan_remaining_recovery();
     plan_manifest(rows);
     result_.receipt = encode_receipt(receipt_);
     return std::move(result_);

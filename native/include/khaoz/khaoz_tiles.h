@@ -1975,7 +1975,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_plan_version_save(khaoz_worldstore
                                                                 khaoz_tiles_save_prepared* prepared,
                                                                 khaoz_tiles_refusal* refusal);
 
-/* One commit per plan. The fixed reply reports the durable outcome. */
+/* Commit spends the plan once. The caller releases the plan token after every outcome. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_commit_save(khaoz_worldstore_token plan, khaoz_tiles_save_reply* reply);
 
 /* Repair completes provable work. Verify also refuses a world with missing or damaged files. */

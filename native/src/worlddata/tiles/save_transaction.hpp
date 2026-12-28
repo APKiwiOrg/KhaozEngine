@@ -20,6 +20,7 @@ struct save_region_name {
 
 [[nodiscard]] std::optional<save_region_name> save_region_entry(std::u16string_view name);
 [[nodiscard]] bool save_entry_matches(std::u16string_view name, std::u16string_view expected);
+[[nodiscard]] bool save_scratch_entry(files::folder_part part, std::u16string_view name);
 
 enum class save_file_step : std::uint8_t {
     create_directory,
@@ -28,6 +29,7 @@ enum class save_file_step : std::uint8_t {
     flush_file,
     seal_file,
     flush_directory,
+    replace_stage,
     replace_manifest,
     promote_region,
     remove
@@ -68,9 +70,14 @@ class locked_save_file_ops final : public save_file_ops {
 
   private:
     files::locked_folder& folder_;
+    std::optional<files::fresh_file> fresh_;
+    std::optional<files::sealed_file> sealed_;
 };
 
 [[nodiscard]] khaoz_tiles_save_reply finish_recovery(const prepared_recovery& plan, khaoz_tiles_finish_mode mode,
                                                      save_file_ops& files) noexcept;
+
+struct prepared_commit;
+[[nodiscard]] khaoz_tiles_save_reply commit_files(const prepared_commit& plan, save_file_ops& files) noexcept;
 
 } // namespace khaoz::worlddata::tiles

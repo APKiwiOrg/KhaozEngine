@@ -24,6 +24,7 @@ worlddata.TilesRegionFile
 worlddata.TilesDetachedFile
 worlddata.TilesSaveRecovery
 worlddata.TilesSavePlan
+worlddata.TilesSaveCommit
 worlddata.TilesMetadata
 worlddata.TilesRegions
 worlddata.TilesSchema

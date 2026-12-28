@@ -52,7 +52,7 @@ internal sealed unsafe class NativeStack
         BuildLayers(layers);
         BuildActions(slots);
         uint outputs = _wanted;
-        if (outputs != 0 && !TryResources()) outputs = 0;
+        if (outputs != 0 && (AwaitsReference() || !TryResources())) outputs = 0;
         if (!skeleton.Composable) outputs &= ~Palette;
 
         Run(khaoz_animation_operation.KHAOZ_ANIMATION_ADVANCE, skeleton, baseLocals, outputs, dt);
@@ -162,6 +162,15 @@ internal sealed unsafe class NativeStack
                 weight = slot.Layer.Weight,
             };
         }
+    }
+
+    // The first read takes an additive reference. Until then the caller may still edit the clip, so no update poses ahead.
+    bool AwaitsReference()
+    {
+        for (int i = 0; i < _rows.Count; i++)
+            if ((_acting[i] || Contributes(i)) && _rows[i].Mode != LayerMode.Override && !_rows[i].HasReference(_skeleton))
+                return true;
+        return false;
     }
 
     // The clips, masks and references of every layer that poses now or may after its action moves.

@@ -2201,8 +2201,11 @@ golden bake requires the managed renderer.
       A nonfinite scaled step, playhead or duration uses the native path to preserve the playhead's exact bits.
       A clip that has ever been observed with a different key count stays on the general path. Crossfades, loaded
       clips, and clips containing loader-created channels use native evaluation when available.
-    - Native evaluation compares writable `Skeleton` arrays and caller-built keys on use. A write to either is seen
-      by the next read.
+    - Native evaluation compares the `ParentIndices`, `RestLocal` and `JointToNode` of a `Skeleton` and caller-built
+      keys on use. A write to any of them is seen by the next read. A write to `NodeLogicalIndex` after the first
+      lookup is not.
+    - An additive layer takes its reference pose at the first read that composes it and keeps it until `SetClip`,
+      also when its keys change later.
     - A track that `GltfLoader` made counts as fixed after its first use. Replacing a channel, a track or the list
       of tracks is still seen. A write of single values into its `Times` or `Values` can go unnoticed, so build a
       track of your own to edit keys.

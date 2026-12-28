@@ -143,8 +143,9 @@ namespace KhaozEngine.Render3D
         {
             if (_logicalToNode is null)
             {
-                _logicalToNode = new Dictionary<int, int>(NodeLogicalIndex.Length);
-                for (int i = 0; i < NodeLogicalIndex.Length; i++) _logicalToNode[NodeLogicalIndex[i]] = i;
+                var logicalToNode = new Dictionary<int, int>(NodeLogicalIndex.Length);
+                for (int i = 0; i < NodeLogicalIndex.Length; i++) logicalToNode[NodeLogicalIndex[i]] = i;
+                _logicalToNode = logicalToNode;
             }
             return _logicalToNode.TryGetValue(logical, out int node) ? node : -1;
         }

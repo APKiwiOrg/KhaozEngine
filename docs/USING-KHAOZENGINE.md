@@ -7595,8 +7595,9 @@ interpolate; `InterpolationMode` is LINEAR or STEP (CUBICSPLINE is read as its v
 The sampler, the player and the layer stack evaluate in `khaoz_native` when the library is loaded, and in C#
 otherwise. With a finite playback clock, unblended caller-built single-key poses read the keys directly in C#
 with the same pose bits. The two evaluators can differ in the last bits of a blended rotation. Build your own
-track or replace the channel to edit keys from `GltfLoader`. Caller-built keys and skeleton arrays are read
-again on every use.
+track or replace the channel to edit keys from `GltfLoader`. Caller-built keys and the `ParentIndices`,
+`RestLocal` and `JointToNode` of a skeleton are read again on every use. An additive layer takes its reference
+pose at the first read and keeps it until `SetClip`.
 [Native evaluation](../KhaozEngine.Render3D/README.md) has the rules.
 
 **Directional locomotion blend (eight-way, feet in step)** (`DirectionalLocomotionBlend`, `KhaozEngine.Game`). A

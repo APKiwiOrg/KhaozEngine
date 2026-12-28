@@ -93,7 +93,7 @@ namespace KhaozEngine.Render3D
         /// state allocates nothing.</summary>
         internal JointPose[] ReferencePose(Skeleton skel, AnimationEngine engine)
         {
-            if (_referencePose is null || !ReferenceEquals(_referenceClip, Clip) || _referencePose.Length != skel.NodeCount)
+            if (_referencePose is null || !HasReference(skel))
             {
                 var sampled = new JointPose[skel.NodeCount];
                 AnimationSampler.SampleIntoWith(Clip, skel, 0f, sampled, engine);
@@ -103,5 +103,8 @@ namespace KhaozEngine.Render3D
             }
             return _referencePose;
         }
+
+        internal bool HasReference(Skeleton skel) =>
+            ReferenceEquals(_referenceClip, Clip) && _referencePose?.Length == skel.NodeCount;
     }
 }

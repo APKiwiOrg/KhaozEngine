@@ -19,10 +19,12 @@ namespace KhaozEngine.Tests.Render3D.Animation
 
         static AnimationEngine Engine(bool native) => native ? AnimationEngine.Native : AnimationEngine.Managed;
 
-        // Moves node 1 along x, one key per channel unless a second is asked for.
-        static AnimationClip Slide(float x, out Vector3Track track)
+        // Holds node 1 at x. One key is posed in C#, a second one sends the clip to native.
+        static AnimationClip Slide(float x, out Vector3Track track, int keys = 1)
         {
-            track = new Vector3Track([0f], [new Vector3(x, 0f, 0f)], InterpolationMode.Linear);
+            var at = new Vector3(x, 0f, 0f);
+            track = keys == 1 ? new Vector3Track([0f], [at], InterpolationMode.Linear)
+                : new Vector3Track([0f, 1f], [at, at], InterpolationMode.Linear);
             return new AnimationClip("slide", 1f, new List<JointTrack> { new(101) { Translation = track } });
         }
 
@@ -69,16 +71,19 @@ namespace KhaozEngine.Tests.Render3D.Animation
         }
 
         [Fact]
-        public void AForwardParentIsRefusedWhenComposedAndStillSamples() => AForwardParentIsRefused(native: false);
+        public void AForwardParentIsRefusedWhenComposedAndStillSamples() => AForwardParentIsRefused(native: false, keys: 2);
 
-        [NativeFact]
-        public void AForwardParentIsRefusedWhenComposedAndStillSamplesNatively() => AForwardParentIsRefused(native: true);
+        [NativeTheory]
+        [InlineData(1)]
+        [InlineData(2)]
+        public void AForwardParentIsRefusedWhenComposedAndStillSamplesNatively(int keys) =>
+            AForwardParentIsRefused(native: true, keys);
 
-        static void AForwardParentIsRefused(bool native)
+        static void AForwardParentIsRefused(bool native, int keys)
         {
             var skeleton = new Skeleton([1, -1], [JointPose.Identity, JointPose.Identity], [100, 101], [0, 1]);
             var player = new AnimationPlayer(skeleton, Engine(native));
-            player.Play(Slide(3f, out _));
+            player.Play(Slide(3f, out _, keys));
             player.Update(0.1f);
 
             var locals = new JointPose[2];
@@ -89,6 +94,7 @@ namespace KhaozEngine.Tests.Render3D.Animation
             Assert.Equal(SkeletonRefusal.InvalidParent, refused.Reason);
             Assert.Equal(0, refused.NodeIndex);
             Assert.Equal(1, refused.ParentIndex);
+            Assert.Equal(native && keys > 1, player.NativeCrossings > 0);
         }
 
         [Fact]
@@ -169,12 +175,14 @@ namespace KhaozEngine.Tests.Render3D.Animation
             Assert.True(player.NativeCrossings > before);
         }
 
-        [NativeFact]
-        public void ACallersRewrittenSkeletonIsSeenOnTheNextUse()
+        [NativeTheory]
+        [InlineData(1)]
+        [InlineData(2)]
+        public void ACallersRewrittenSkeletonIsSeenOnTheNextUse(int keys)
         {
             Skeleton skeleton = Two();
             var player = new AnimationPlayer(skeleton, AnimationEngine.Native);
-            player.Play(Slide(1f, out _));
+            player.Play(Slide(1f, out _, keys));
             Assert.Equal(1f, ChildX(player));
 
             skeleton.RestLocal[0].Translation = new Vector3(10f, 0f, 0f);
@@ -183,6 +191,7 @@ namespace KhaozEngine.Tests.Render3D.Animation
             Assert.Equal(1f, ChildX(player));
             skeleton.JointToNode[1] = 0;
             Assert.Equal(10f, ChildX(player));
+            Assert.Equal(keys > 1, player.NativeCrossings > 0);
         }
 
         [NativeFact]
@@ -205,8 +214,10 @@ namespace KhaozEngine.Tests.Render3D.Animation
         }
 
         // Loaded tracks in a caller's clip stay loaded, and whatever replaces one is read again.
-        [NativeFact]
-        public void AReplacedChannelTrackOrListEntryIsSeenOnTheNextUse()
+        [NativeTheory]
+        [InlineData(1)]
+        [InlineData(2)]
+        public void AReplacedChannelTrackOrListEntryIsSeenOnTheNextUse(int keys)
         {
             Skeleton skeleton = Two();
             var tracks = new List<JointTrack> { new(101) };
@@ -215,14 +226,15 @@ namespace KhaozEngine.Tests.Render3D.Animation
             player.Play(clip);
             Assert.Equal(0f, ChildX(player));
 
-            tracks[0].Translation = Slide(2f, out _).Tracks[0].Translation;
+            tracks[0].Translation = Slide(2f, out _, keys).Tracks[0].Translation;
             Assert.Equal(2f, ChildX(player));
-            tracks[0] = Slide(3f, out _).Tracks[0];
+            tracks[0] = Slide(3f, out _, keys).Tracks[0];
             Assert.Equal(3f, ChildX(player));
-            tracks.Add(Slide(4f, out _).Tracks[0]);
+            tracks.Add(Slide(4f, out _, keys).Tracks[0]);
             Assert.Equal(4f, ChildX(player));
             tracks.RemoveAt(1);
             Assert.Equal(3f, ChildX(player));
+            Assert.Equal(keys > 1, player.NativeCrossings > 0);
         }
 
         [Fact]

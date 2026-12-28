@@ -117,6 +117,34 @@ namespace KhaozEngine.Tests.Render3D.Animation
                 Assert.Equal(FusedTraceDigest, Convert.ToHexStringLower(digest.GetHashAndReset()));
         }
 
+        // An additive layer keeps the clip's first pose from its first read on, so a write before that read counts.
+        [NativeTheory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AnEditBeforeTheFirstReadReachesTheAdditiveReferenceAlike(bool action)
+        {
+            float[] expected = Offsets(AnimationEngine.Portable), actual = Offsets(AnimationEngine.Native);
+            Assert.Equal([0f, 2f], expected);
+            Assert.Equal(expected, actual);
+
+            float[] Offsets(AnimationEngine engine)
+            {
+                var track = new Vector3Track([0f, 1f], [Vector3.One, Vector3.One], InterpolationMode.Linear);
+                var clip = new AnimationClip("offset", 1f, [new JointTrack(101) { Translation = track }]);
+                var stack = new LayeredAnimator(BlendFixture.Chain2(), engine);
+                if (action) stack.PlayAction(clip, fadeIn: 0f, mode: LayerMode.Additive, hold: true);
+                else stack.AddLayer(clip, LayerMode.Additive);
+                float rest = BlendFixture.Chain2().ComposeRestPose()[1].M41;
+
+                stack.Update(0.1f);
+                track.Values[0] = track.Values[1] = new Vector3(5f, 1f, 1f);
+                float first = stack.BonePalette()[1].M41 - rest;
+                track.Values[0] = track.Values[1] = new Vector3(7f, 1f, 1f);
+                stack.Update(0.1f);
+                return [first, stack.BonePalette()[1].M41 - rest];
+            }
+        }
+
         const string FusedTraceDigest = "06651e2ef507abaea7a8b26250b946130e17f685b4804b457f1e854dc1027309";
 
         [NativeTheory]

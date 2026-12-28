@@ -24,7 +24,7 @@ namespace KhaozEngine.Windowing
             /// <summary>Let the engine pick a backend-aware default (see the type remarks). The zero value, so the
             /// default <see cref="FrameCap"/> is <see cref="Auto"/>.</summary>
             Auto = 0,
-            /// <summary>Free-run intentionally, whatever the backend. Only frames that reach no window stay at the display's rate.</summary>
+            /// <summary>Free-run intentionally. Frames that a C++ backend does not present stay at the display's rate.</summary>
             Uncapped = 1,
             /// <summary>Pace to a fixed <see cref="Value"/> Hz.</summary>
             Fixed = 2,
@@ -51,7 +51,7 @@ namespace KhaozEngine.Windowing
         /// value.</summary>
         public static FrameCap Auto => default;
 
-        /// <summary>Free-run intentionally (never cap), whatever the backend. This is the explicit "0 = uncapped" intent.</summary>
+        /// <summary>Presents frames as fast as the backend takes them, the explicit "0 = uncapped" intent.</summary>
         public static FrameCap Uncapped => new() { Kind = CapKind.Uncapped };
 
         /// <summary>Pace to a fixed <paramref name="hz"/> Hz. A non-positive value is treated as <see cref="Uncapped"/>.</summary>

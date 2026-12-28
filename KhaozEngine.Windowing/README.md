@@ -90,9 +90,9 @@ Windowing and input foundation for KhaozEngine.
     advancing. **Unfocused but visible:** render capped to `UnfocusedHz` (default 15, or lower). `Disabled` opts out
     (render full-rate in the background). `BackgroundThrottlePolicy.Plan(activity, baseCapHz)` is the pure,
     headless-tested per-frame decision (render gate + effective cap).
-  - A rendered frame that the C++ backends could not present, for example in a window that another one covers
-    completely, waits for no display. `Run` holds it to the display's refresh rate, 60 when that is unknown, or to the
-    lower cap, whatever `FrameCap` and `BackgroundThrottle` say.
+  - A rendered frame that a C++ backend did not present, for example in a window that another one covers completely,
+    skips the usual wait for the display. `Run` holds it to the display's refresh rate, 60 when that is unknown, or to
+    the lower cap, whatever `FrameCap` and `BackgroundThrottle` say.
 - **Runtime display settings** (since 9.24.0). Present mode, frame cap, window mode, and resolution are all
   changeable live mid-session (no crash, no leaked swapchain), via the cohesive `IDisplaySettings` surface that
   `AppWindow` implements (also surfaced on `GameApp.Display`):

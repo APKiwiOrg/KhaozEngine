@@ -100,6 +100,7 @@ namespace KhaozEngine.Windowing
         void RunFrame(double dt, InputState input, int width, int height, int windowWidth, int windowHeight,
             float contentScaleX, float contentScaleY, Stopwatch clock, Action<Frame>? onPrepare, Action<Frame> record)
         {
+            double begun = clock.Elapsed.TotalSeconds;
             var throttle = _backgroundThrottle;
             bool noDrawable = UsesNativeWindow && (_minimized || width <= 0 || height <= 0);
             if (noDrawable) throttle = throttle with { PauseRenderWhenMinimized = true };
@@ -120,13 +121,8 @@ namespace KhaozEngine.Windowing
             }
             finally { _insideFrame = false; }
 
-            int capHz = plan.RenderAndPresent ? _unshownPace.CapAfter(_device, plan.CapHz) : plan.CapHz;
-            if (capHz != _paceHz) { _paceHz = capHz; _paceLimiter = new FrameLimiter(capHz); }
-            if (_paceLimiter.Enabled)
-            {
-                double wait = _paceLimiter.WaitBeforeNext(clock.Elapsed.TotalSeconds);
-                if (wait > 0) PreciseIdle(clock, wait);
-            }
+            double wait = Pace.WaitAfter(plan, _device, begun, clock.Elapsed.TotalSeconds);
+            if (wait > 0) PreciseIdle(clock, wait);
 
             if (_maxFrames > 0 && ++_frameCount >= _maxFrames) Close();
         }

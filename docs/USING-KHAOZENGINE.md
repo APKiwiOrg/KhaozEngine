@@ -440,7 +440,7 @@ by default, so a client no longer free-runs a whole core plus the GPU out of the
   frame loop blocks the CPU in the drawable acquire at its first swapchain bind.
   Preparation runs before that wait. With `PresentMode.Immediate`
   (any backend) it stays uncapped, respecting the lowest-latency intent. A
-  consumer-set value always wins: `FrameCap.Uncapped` is an intentional free-run (the pre-10.96 default) and
+  consumer-set value always wins: `FrameCap.Uncapped` is an intentional free-run of the presented frames (the pre-10.96 default) and
   `FrameCap.Hz(n)` / a positive `FrameCapHz` is a fixed cap. A positive `GameAppOptions.FrameCapHz` overrides
   `FrameCap`. `FrameCap.Resolve(backend, present, displayRefreshHz)` is the pure, headless-tested resolver.
 - **`BackgroundThrottlePolicy` throttles a backgrounded window** (`GameAppOptions.BackgroundThrottle`, default ON when
@@ -451,8 +451,8 @@ by default, so a client no longer free-runs a whole core plus the GPU out of the
   wallpaper / capture source), or a custom policy with the `init` setters. On a minimized frame `Frame.RenderSuppressed`
   is set. `GameApp` honours it (runs `OnUpdate` only, skips the draw passes), and a raw `AppWindow.Run` callback must
   check it before drawing. The per-frame decision is the pure, headless-tested `BackgroundThrottlePolicy.Plan`.
-- **A rendered frame that reaches no window is held to the display's refresh rate**, or to the cap when that is lower.
-  On the C++ backends only a presented frame waits for the display, and the Metal device presents nothing while another
+- **On the C++ backends a rendered frame that was not presented is held to the display's refresh rate**, or to the cap
+  when that is lower. Such a frame skips the usual wait for the display. The Metal device presents nothing while another
   window covers the game completely, while the window is hidden and while it leaves the system's fullscreen. The game
   goes on at that rate, also with `FrameCap.Uncapped` and `BackgroundThrottlePolicy.Disabled`, and `FrameCapHz` keeps
   the value that was asked for. When the refresh rate is unknown it is 60.
@@ -501,13 +501,14 @@ that it has what the window got. On Windows and macOS it has that at once.
 `Resize` drive the window and the swapchain follows the new framebuffer via the resize hook, so the HiDPI
 framebuffer semantics are unchanged (the backbuffer always tracks the physical drawable).
 
-**Pacing on macOS.** Vsync sets `CAMetalLayer.displaySyncEnabled`, and the frame then waits for its drawable at the
-first swapchain bind, after preparation. Measured on 2026-12-28 with the C++ Metal device on an M2 Max at 120 Hz and
-macOS 27.3.1, vsync gives 120 fps without a cap, and caps of 60 and 120 are exact. `PresentMode.Immediate` is free
-only in fullscreen. In a window the system composes the picture and holds the loop at 119 to 120 fps, borderless
-fullscreen reaches 257 fps, and exclusive fullscreen reaches 149 to 158 fps with uneven frames. A cap of 144 without
-vsync is exact in both fullscreen modes. So vsync with no software cap is a healthy configuration on every live
-backend and `FrameCap.Auto` resolves to uncapped everywhere. Nothing branches on `GameApp.Backend` to set a cap.
+**Pacing on macOS.** Vsync sets `CAMetalLayer.displaySyncEnabled`, and the frame then waits for its drawable at its
+first write to the swapchain, after preparation. Measured on 2026-12-28 with the C++ Metal device on an M2 Max at
+120 Hz and macOS 27.3.1, vsync gives 120 fps without a cap, and caps of 60 and 120 are exact.
+`PresentMode.Immediate` is free only in fullscreen. In a window the system composes the picture and holds the loop
+at 119 to 120 fps, borderless fullscreen reaches 257 fps, and exclusive fullscreen reaches 149 to 158 fps with
+uneven frames. A cap of 144 without vsync is exact in both fullscreen modes. So vsync with no software cap is a
+healthy configuration on every live backend and `FrameCap.Auto` resolves to uncapped everywhere. Nothing branches on
+`GameApp.Backend` to set a cap.
 
 The one-time `Console.Error` warning is GONE at 18.0.0:
 `AppWindow.WarnIfMetalVsyncUncapped` and its one-shot latch were deleted with the backend that tripped them, so

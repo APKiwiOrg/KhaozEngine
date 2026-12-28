@@ -69,16 +69,11 @@ namespace KhaozEngine.Windowing
 
         // Software frame-rate cap for Run(). _requestedCap is the consumer intent (Auto by default). _effectiveBaseCapHz
         // is that resolved for this backend + present mode (0 = uncapped), recomputed on any cap / present change via
-        // ApplyFrameCap. The per-frame pace limiter below is derived from the base cap AND the background-throttle
-        // policy, so it can differ from the base cap while the window is unfocused / minimized.
+        // ApplyFrameCap. The pace of a frame can be lower while the window is unfocused, minimized or covered.
         FrameCap _requestedCap = FrameCap.Auto;
         int _effectiveBaseCapHz;
-        FrameLimiter _paceLimiter = new(0);
-        int _paceHz = -1;   // Hz the pace limiter was last built for (-1 forces a rebuild on the first paced frame).
-        readonly UnshownFramePace _unshownPace = new();
-
-        /// <summary>The cap the last frame was held to, 0 for none.</summary>
-        internal int PaceHz => _paceHz;
+        FramePace? _pace;
+        internal FramePace Pace => _pace ??= new(DisplayRefreshHz);
         BackgroundThrottlePolicy _backgroundThrottle = BackgroundThrottlePolicy.Default;
         PresentMode _presentMode;
         WindowMode _windowMode = WindowMode.Windowed;
@@ -288,10 +283,7 @@ namespace KhaozEngine.Windowing
         /// live backend since 18.0.0, because vsync throttles the CPU on all three
         /// (<see cref="Windowing.FrameCap.Resolve"/> carries the measurement).</summary>
         void ApplyFrameCap()
-        {
-            _unshownPace.DisplayHz = DisplayRefreshHz();
-            _effectiveBaseCapHz = _requestedCap.Resolve(Backend, _presentMode, _unshownPace.DisplayHz);
-        }
+            => _effectiveBaseCapHz = _requestedCap.Resolve(Backend, _presentMode, DisplayRefreshHz());
 
         /// <summary>The refresh rate of the window's monitor in Hz, or 0 when it is unknown.</summary>
         int DisplayRefreshHz()

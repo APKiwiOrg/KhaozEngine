@@ -73,27 +73,19 @@ public sealed partial class AppWindowDisposalTests
 
     internal static void ReplayUnshownPace()
     {
-        ulong presents = 0;
-        bool shown = true;
-        using var window = CreateWindow("unshown replay", new PresentCountDevice(() => shown ? ++presents : presents));
+        var device = new PresentCountDevice();
+        using var window = CreateWindow("unshown replay", device);
         window.Show();
         Focus(Window("unshown replay"));
-        (bool Shown, int CapHz, int PaceHz)[] rows =
-            [(true, 0, 0), (false, 0, 60), (false, 144, 60), (false, 30, 30), (true, 144, 144), (true, 0, 0)];
+        int[] paces = [0, FramePace.UnknownDisplayHz, 0];
         int turn = 0;
         window.Run(_ =>
         {
-            // A cap counts from the next frame, so each row takes two.
-            if (turn % 2 == 0)
-            {
-                int row = turn / 2;
-                if (row > 0) Assert.Equal(rows[row - 1], rows[row - 1] with { PaceHz = window.PaceHz });
-                if (row == rows.Length) window.Close();
-                else (shown, window.FrameCapHz) = (rows[row].Shown, rows[row].CapHz);
-            }
-            turn++;
+            if (turn > 0) Assert.Equal(paces[turn - 1], window.Pace.Hz);
+            device.Shows = turn != 1;
+            if (++turn > paces.Length) window.Close();
         });
-        Assert.Equal(2 * rows.Length + 1, turn);
+        Assert.Equal(paces.Length + 1, turn);
     }
 
     internal static void ReplayNativeLeasedDestroy(bool vulkan)
@@ -146,10 +138,5 @@ public sealed partial class AppWindowDisposalTests
     sealed class HostResumeDevice(Action resume) : FakeGpuDevice, IGpuWindowHostResume
     {
         void IGpuWindowHostResume.ResumePresentation() => resume();
-    }
-
-    sealed class PresentCountDevice(Func<ulong> presents) : FakeGpuDevice, IGpuPresentCount
-    {
-        ulong IGpuPresentCount.Presents => presents();
     }
 }

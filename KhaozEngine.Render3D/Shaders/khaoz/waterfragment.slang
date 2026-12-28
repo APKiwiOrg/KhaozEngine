@@ -51,6 +51,50 @@ public struct WaterSurfaceFrame
     public float3 reflection;
 };
 
+float finiteWaterFootprint(float width)
+{
+    return asuint(width) < 0x7f800000u ? width : 1e4;
+}
+
+float2 waterRayFootprints(WaterParameters water, float2 ndc, float2 size, float waveHeight)
+{
+    float3 eye = water.CameraPos.xyz;
+    float4x4 inv = water.InvViewProj;
+    float2 step = float2(2.0, -2.0) / size;
+    float4 pixelX = mul(inv, float4(step.x, 0.0, 0.0, 0.0));
+    float4 pixelY = mul(inv, float4(0.0, step.y, 0.0, 0.0));
+    float4 depthAxis = mul(inv, float4(0.0, 0.0, 1.0, 0.0));
+    float4 point = mul(inv, float4(ndc, 0.0, 1.0));
+
+    bool orthographic = abs(depthAxis.w) < 1e-8;
+    float3 ray = orthographic ? depthAxis.xyz : point.xyz - eye * point.w;
+    float3 dx = orthographic ? pixelX.xyz : pixelX.xyz - eye * pixelX.w;
+    float3 dy = orthographic ? pixelY.xyz : pixelY.xyz - eye * pixelY.w;
+
+    // A ray that grazes the plane has no bounded intersection.
+    float minY = max(max(abs(ray.x), abs(ray.z)) * 1e-4, 1e-8);
+    float absY = max(abs(ray.y), minY);
+    float safeY = ray.y < 0.0 ? -absY : absY;
+    float2 changeX = dx.xz * safeY - ray.xz * dx.y;
+    float2 changeY = dy.xz * safeY - ray.xz * dy.y;
+    float2 width = abs(changeX) + abs(changeY);
+    float largest = max(width.x, width.y);
+
+    if (orthographic)
+    {
+        // Orthographic pixel steps shift the origins of parallel rays.
+        float footprint = finiteWaterFootprint(largest / (absY * max(abs(point.w), 1e-8)));
+        return float2(footprint);
+    }
+
+    float unitFootprint = largest / (absY * absY);
+    float eyeToWave = abs(eye.y - waveHeight);
+    float eyeToStill = eye.y - water.SurfShape.z;
+    float displaced = finiteWaterFootprint(eyeToWave * unitFootprint);
+    float still = eyeToStill > 1e-4 ? finiteWaterFootprint(eyeToStill * unitFootprint) : displaced;
+    return float2(displaced, still);
+}
+
 public WaterFragmentInputs prepareWaterFragment(WaterParameters water, Texture2D<float4> bathy,
     SamplerState bathySampler, Texture2DArray<float4> ocean, SamplerState oceanSampler,
     Texture2D<float4> depth, WaterVaryings input)
@@ -59,14 +103,13 @@ public WaterFragmentInputs prepareWaterFragment(WaterParameters water, Texture2D
     float2 vRefXz = input.vRefXz, vFocusRot = input.vFocusRot;
     float2 pixel = input.position.xy;
 
-    // Evaluate derivatives before the per-fragment optics and depth branches.
-    float footprint = max(fwidth(vWorldPos.x), fwidth(vWorldPos.z));
-
-    // The still-plane footprint stays continuous across displaced triangle edges.
-    float eyeHeight = water.CameraPos.y - water.SurfShape.z;
-    float toStill = eyeHeight > 1e-4 ? eyeHeight / max(water.CameraPos.y - vWorldPos.y, eyeHeight * 1e-3) : 1.0;
-    float2 onStill = water.CameraPos.xz + (vWorldPos.xz - water.CameraPos.xz) * toStill;
-    float stillFootprint = max(fwidth(onStill.x), fwidth(onStill.y));
+    uint width, height;
+    depth.GetDimensions(width, height);
+    float2 size = float2(width, height);
+    float2 ndc = waterNdc(pixel, size);
+    float2 footprints = waterRayFootprints(water, ndc, size, vWorldPos.y);
+    float footprint = footprints.x;
+    float stillFootprint = footprints.y;
 
     float2 wpAbsXz = vWorldPos.xz + water.RenderOrigin.xz;
 
@@ -89,10 +132,7 @@ public WaterFragmentInputs prepareWaterFragment(WaterParameters water, Texture2D
     }
 
     // The pixel centre and inverse raw projection are in the same frame on each backend.
-    uint width, height;
-    depth.GetDimensions(width, height);
     float groundDepth = depth.Load(int3(int2(pixel), 0)).r;
-    float2 ndc = waterNdc(pixel, float2(width, height));
     float4 wp = mul(water.InvViewProj, float4(ndc, groundDepth, 1.0));
     float3 groundWorld;
     if (water.ColumnExtinction.w > 0.5) groundWorld = waterColumnGround(water.InvViewProj, ndc, groundDepth, vWorldPos);

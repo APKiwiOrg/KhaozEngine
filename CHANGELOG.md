@@ -8,6 +8,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- Fixed occasional flicker in a few far-water pixels on Apple GPUs. The water shader now computes the
+  footprint from each pixel's camera ray. In the reproduction scene, individual far-water pixels change
+  by up to 57/255. Near and middle water keep the same appearance.
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++
   Vulkan and Metal backends do. A device without one, such as Direct3D 11, keeps the managed renderer and logs that
   once.

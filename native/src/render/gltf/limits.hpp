@@ -16,7 +16,6 @@ struct limit {
 namespace limits {
 
 inline constexpr std::uint64_t mebibyte = std::uint64_t{1024} * 1024;
-// The largest model of the engine and its games has 4.8 MB.
 inline constexpr limit file_bytes{refusal_reason::file_too_large, 256 * mebibyte};
 // yyjson needs about 16 bytes for each value, so the document of this much text stays under 256 MiB.
 inline constexpr limit json_bytes{refusal_reason::json_too_large, 16 * mebibyte};
@@ -25,7 +24,6 @@ inline constexpr limit buffer_bytes{refusal_reason::buffers_too_large, 512 * meb
 // Every external file of a model together, buffers and images, each distinct path once.
 inline constexpr limit external_bytes{refusal_reason::external_files_too_large, 512 * mebibyte};
 inline constexpr limit json_depth{refusal_reason::json_too_deep, 64};
-// Entries of any one table. The largest table today has 81.
 inline constexpr limit table_entries{refusal_reason::table_too_long, 65536};
 inline constexpr limit primitives{refusal_reason::too_many_primitives, 65536};
 inline constexpr limit attributes{refusal_reason::too_many_attributes, 64};

@@ -19,25 +19,35 @@ class membership_cold_view {
     membership_cold_view(const membership_cold_view&) = delete;
     membership_cold_view& operator=(const membership_cold_view&) = delete;
 
-    [[nodiscard]] const map_effective_view& source() const noexcept { return source_; }
-    [[nodiscard]] const map_effective_view& indexed() const noexcept { return indexed_; }
-    [[nodiscard]] const membership_space_index& spaces() const noexcept { return spaces_; }
-    [[nodiscard]] std::span<const topology_record* const> ordered() const noexcept { return ordered_; }
-    [[nodiscard]] std::span<const topology_record* const> footprints() const noexcept { return footprints_; }
-    [[nodiscard]] std::span<const topology_record* const> portals() const noexcept { return portals_; }
-    [[nodiscard]] std::span<const topology_record* const> prisms() const noexcept { return prisms_; }
+    [[nodiscard]] const map_effective_view& source() const & noexcept { return source_; }
+    const map_effective_view& source() const && = delete;
+    [[nodiscard]] const map_effective_view& indexed() const & noexcept { return indexed_; }
+    const map_effective_view& indexed() const && = delete;
+    [[nodiscard]] const membership_space_index& spaces() const & noexcept { return spaces_; }
+    const membership_space_index& spaces() const && = delete;
+    [[nodiscard]] std::span<const topology_record* const> ordered() const & noexcept { return ordered_; }
+    std::span<const topology_record* const> ordered() const && = delete;
+    [[nodiscard]] std::span<const topology_record* const> footprints() const & noexcept { return footprints_; }
+    std::span<const topology_record* const> footprints() const && = delete;
+    [[nodiscard]] std::span<const topology_record* const> portals() const & noexcept { return portals_; }
+    std::span<const topology_record* const> portals() const && = delete;
+    [[nodiscard]] std::span<const topology_record* const> prisms() const & noexcept { return prisms_; }
+    std::span<const topology_record* const> prisms() const && = delete;
     /// The surfaces with an indoor span, by id.
-    [[nodiscard]] std::span<const effective_surface* const> indoor_surfaces() const noexcept { return indoor_; }
+    [[nodiscard]] std::span<const effective_surface* const> indoor_surfaces() const & noexcept { return indoor_; }
+    std::span<const effective_surface* const> indoor_surfaces() const && = delete;
     [[nodiscard]] std::size_t prism_vertices() const noexcept { return prism_vertices_; }
     [[nodiscard]] membership_room_failure room_failure() const noexcept { return room_failure_; }
-    [[nodiscard]] membership_boundary_result boundary(std::string_view owner, std::string_view role) const {
+    [[nodiscard]] membership_boundary_result boundary(std::string_view owner, std::string_view role) const & {
         return cache_.boundary(owner, role);
     }
+    membership_boundary_result boundary(std::string_view, std::string_view) const && = delete;
     [[nodiscard]] bool prism_posed(std::string_view id) const noexcept { return cache_.prism_posed(id); }
     [[nodiscard]] const prism_polygon_result& prism_rings(const fp::FpScope& scope,
-                                                          const topology_record& record) const {
+                                                          const topology_record& record) const & {
         return cache_.prism_rings(scope, record);
     }
+    const prism_polygon_result& prism_rings(const fp::FpScope&, const topology_record&) const && = delete;
 
   private:
     const map_effective_view& source_;

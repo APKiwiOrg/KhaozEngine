@@ -152,6 +152,32 @@ concept context_from = requires(std::span<const map::membership_bound_request> r
 };
 static_assert(context_from<const map::map_effective_view&> && !context_from<map::map_effective_view>);
 
+template <typename View>
+concept query_from = requires { map::query_cold_membership(std::declval<View>(), {}); };
+static_assert(query_from<const map::membership_cold_view&> && !query_from<map::membership_cold_view>);
+
+template <typename View>
+concept query_into_from = requires(map::membership_cold_scratch& scratch, map::membership_cold_result& result) {
+    map::query_cold_membership(std::declval<View>(), {}, {}, {}, nullptr, false, false, scratch, result);
+};
+static_assert(query_into_from<const map::membership_cold_view&> && !query_into_from<map::membership_cold_view>);
+
+#define BORROWS_FROM_LVALUE(accessor, ...)                                                                            \
+    template <typename View>                                                                                         \
+    concept accessor##_from = requires { std::declval<View>().accessor(__VA_ARGS__); };                               \
+    static_assert(accessor##_from<const map::membership_cold_view&> && !accessor##_from<map::membership_cold_view>)
+BORROWS_FROM_LVALUE(source);
+BORROWS_FROM_LVALUE(indexed);
+BORROWS_FROM_LVALUE(spaces);
+BORROWS_FROM_LVALUE(ordered);
+BORROWS_FROM_LVALUE(footprints);
+BORROWS_FROM_LVALUE(portals);
+BORROWS_FROM_LVALUE(prisms);
+BORROWS_FROM_LVALUE(indoor_surfaces);
+BORROWS_FROM_LVALUE(boundary, "floor", "canonical-floor");
+BORROWS_FROM_LVALUE(prism_rings, std::declval<const khaoz::fp::FpScope&>(), std::declval<const map::topology_record&>());
+#undef BORROWS_FROM_LVALUE
+
 } // namespace
 
 TEST_SUITE("map_spaces") {

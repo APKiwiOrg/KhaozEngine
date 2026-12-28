@@ -184,7 +184,7 @@ internal static class MapGroundTraceRow
     }
 
     /// <summary>The identifiers in the order of the native field list.</summary>
-    internal static string Refused(MapDocumentException error)
+    internal static string Refused(MapDocumentException error, bool placed = false)
     {
         var row = new StringBuilder("refused|").Append((int)error.Reason!.Value);
         void Text(string field, string? value)
@@ -207,8 +207,10 @@ internal static class MapGroundTraceRow
         Integer("minimum_integer", error.MinimumInteger);
         Integer("maximum_integer", error.MaximumInteger);
         Integer("limit", error.Limit);
+        if (placed) Integer("index", error.Index);
         Integer("resolution_status", (int?)error.ResolutionStatus);
         Text("surface_id", error.SurfaceId);
+        if (placed) Text("subject_kind", error.SubjectKind);
         Text("operation", error.Operation);
         Integer("slot_cell", error.SlotCell);
         if (error.Address is { } address)

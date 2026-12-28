@@ -29,10 +29,10 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             index % 2 == 0 ? MapRowDirection.PositiveZ : MapRowDirection.NegativeZ, MapHeightDatum.WorldY0);
         var floorKey = new MapPatchKey("floor", x, z);
         var ceilingKey = new MapPatchKey("ceiling", x, z);
-        var floor = Patch(floorKey, column, row, 30 + drift, legacy, false);
+        var floor = Patch(floorKey, column, row, 30 + drift, legacy, false, fault == "indoor-inside" ? 1 : 2);
         if (wide) Array.Fill(floor.Heights, 30);
         if (fault == "floor-hole") floor.Presence = [62];
-        if (fault == "equal-floor") Array.Fill(floor.Heights, 100);
+        if (fault is "equal-floor" or "borders") Array.Fill(floor.Heights, 100);
         var ceiling = Patch(ceilingKey, column, row, 320 + drift, false, opening && fault != "present-opening");
         if (faceMiss) Array.Fill(ceiling.Cells, default);
         if (wide) Array.Fill(ceiling.Heights, 320);
@@ -96,6 +96,14 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 var second = new MapSurfaceEdgeRef(peerKey, Peer(0), Peer(2));
                 floor.Records.Add(new MapSurfaceSeam("floor-seam", first, second, [(Vertex(0), Peer(0)), (Vertex(2), Peer(2))]));
             }
+        }
+        if (fault is "vertical-portal" or "vertical-opening")
+        {
+            var upper = FloorRef("f-upper");
+            floor.Records.Add(new MapSpaceDoc(upper.Id, MapSpaceKind.Cave, null, null, [], [], [], []));
+            floor.Records.Add(new MapVerticalLink("link", upper, cave,
+                fault == "vertical-opening" ? [CeilingRef("opening")] : [],
+                fault == "vertical-portal" ? [FloorRef("portal")] : [], []));
         }
         if (fault == "competing")
             floor.Records.Add(((MapSpaceFootprint)floor.Records.Single(r => r.Id == "footprint")) with { Id = "peer", Space = outside });
@@ -273,14 +281,14 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         return patch;
     }
 
-    private static MapSurfacePatch Patch(MapPatchKey key, int column, int row, int height, bool legacy, bool opening)
+    private static MapSurfacePatch Patch(MapPatchKey key, int column, int row, int height, bool legacy, bool opening, int indoor = 2)
     {
         var heights = new int[12];
         for (int i = 0; i < heights.Length; i++) heights[i] = height + (i * 7 % 17);
         var cells = new MapSurfaceCell[6];
         for (int i = 0; i < cells.Length; i++)
             cells[i] = new((ushort)(legacy && i == 1 ? 0 : 1), 0, default, 0,
-                i == 2 && key.SurfaceId == "floor" ? MapCellFlags.Indoor : default, default);
+                i == indoor && key.SurfaceId == "floor" ? MapCellFlags.Indoor : default, default);
         return new MapSurfacePatch {
             Key = key, CellMinX = column, CellMinZ = row, Width = 3, Depth = 2, Heights = heights,
             Cells = cells, Presence = [opening ? 61UL : 63UL],

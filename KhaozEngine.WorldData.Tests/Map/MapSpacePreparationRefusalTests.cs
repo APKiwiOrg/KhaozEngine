@@ -63,9 +63,9 @@ public sealed class MapSpacePreparationRefusalTests
             Assert.Equal(File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", name)), rows);
     }
 
-    private static string Refusal(MapDocumentException error)
+    internal static string Refusal(MapDocumentException error)
     {
-        var row = new StringBuilder(MapGroundTraceRow.Refused(error));
+        var row = new StringBuilder(MapGroundTraceRow.Refused(error, placed: true));
         void Text(string field, string? value)
         {
             if (value is not null) row.Append('|').Append(field).Append('=').Append(Convert.ToHexStringLower(Encoding.UTF8.GetBytes(value)));

@@ -523,7 +523,7 @@ if(BUILD_TESTING)
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
             root-grammar.txt root-groups.tsv root-rows.tsv root-skips.tsv
             space-primitive-cases.tsv space-primitive-groups.tsv space-prepared-cases.tsv space-prepared-groups.tsv
-            space-prepared-refusals.tsv space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
+            space-prepared-refusals.tsv space-cold-refusals.tsv space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
             space-cold-cases.tsv space-cold-groups.tsv space-cold-scopes.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)

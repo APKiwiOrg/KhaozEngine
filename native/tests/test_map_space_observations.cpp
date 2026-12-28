@@ -1,6 +1,8 @@
 #include "common/fp_scope.hpp"
 #include "map_prepared_space_fixture.hpp"
 #include "map_trace_environment.hpp"
+#include "worlddata/map/space_geometry.hpp"
+#include "worlddata/math/portable_math.hpp"
 
 #include "map_ground_trace.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"
@@ -9,6 +11,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <charconv>
@@ -19,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -268,6 +272,23 @@ std::string support_text(const map::support_outcome& outcome) {
     return result;
 }
 
+// Where C# has only a text for a refusal, the native identifiers are its own.
+void compare_reasons(std::string_view file, const std::vector<std::string>& rows) {
+    std::ifstream from("fixtures/map/" + std::string(file), std::ios::binary);
+    REQUIRE(from.is_open());
+    std::string expected;
+    for (const auto& row : rows) {
+        REQUIRE(std::getline(from, expected));
+        if (expected.ends_with('\r'))
+            expected.pop_back();
+        if (expected.ends_with("\ttext"))
+            CHECK(row.substr(0, row.rfind('\t')) + "\ttext" == expected);
+        else
+            CHECK(row == expected);
+    }
+    CHECK(!std::getline(from, expected));
+}
+
 // Everything a caller can read from an answer.
 std::string result_text(const map::membership_cold_result& a) {
     const auto& seen = a.observation;
@@ -333,8 +354,8 @@ TEST_SUITE("map_support") {
         std::ofstream details;
         if (dump)
             details.open(std::filesystem::path(*dump) / "cold.native.tsv");
-        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6, 6, 2, 2,
-                                         2, 2, 2, 2, 2, 2, 6, 2, 1, 1, 2, 2, 2, 2, 2, 2, 6, 6, 6, 6};
+        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6, 6, 2, 2, 2, 2, 2, 2, 2,
+                                         2, 6, 2, 1, 1, 2, 2, 2, 2, 2, 2, 6, 6, 6, 6, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 6};
         constexpr std::array extra_faults{"alias-chain",
                                           "equal-floor",
                                           "floor-hole",
@@ -375,9 +396,25 @@ TEST_SUITE("map_support") {
                                           "twin-rooms",
                                           "alias-twins",
                                           "prism-cycle",
-                                          "deep-rooms"};
+                                          "deep-rooms",
+                                          "tight-2",
+                                          "tight-4",
+                                          "tight-6",
+                                          "borders",
+                                          "slope",
+                                          "extra-demands",
+                                          "scope-heights",
+                                          "indoor-inside",
+                                          "vertical-portal",
+                                          "vertical-opening",
+                                          "tight-reads"};
         const khaoz::fp::FpScope fp;
         warm_worker worker;
+        // Every status each entry can give appears somewhere in these scenes.
+        map_ground_tests::group singles, columns, supports;
+        std::set<map::membership_status> single_kinds, column_kinds;
+        std::set<map::support_status> support_kinds;
+        std::vector<std::string> reasons{"scene\tplace\twhy"};
         std::vector<std::unique_ptr<kept_scene>> scenes;
         for (int scenario = 0; scenario < cold_seeds + static_cast<int>(extra_faults.size()); ++scenario) {
             const auto seed =
@@ -388,6 +425,14 @@ TEST_SUITE("map_support") {
             if (fault == "deep-rooms") {
                 map::space_query_limits wanted;
                 wanted.record_depth = 0;
+                limits = wanted;
+            }
+            if (fault.starts_with("tight-")) {
+                map::space_query_limits wanted;
+                if (fault == "tight-reads")
+                    wanted.record_reads = 0;
+                else
+                    wanted.inspected_faces = fault.back() - '0';
                 limits = wanted;
             }
             auto& scene = *scenes.emplace_back(std::make_unique<kept_scene>(seed, fault, limits));
@@ -413,9 +458,15 @@ TEST_SUITE("map_support") {
                 fixture.view.scope.limits.record_depth = 0;
             if (fault == "outside-scope")
                 fixture.view.scope.min_y = 1e-25F;
+            if (fault == "scope-heights") {
+                fixture.view.scope.min_y = 0.0F;
+                fixture.view.scope.max_y = 1.2F;
+            }
             const auto& cold = scene.cold.emplace(fixture.view);
             std::size_t place = 0;
-            const auto emit = [&](const std::string& answer) {
+            const auto emit = [&](const std::string& answer, const std::optional<map::space_refusal>& why = {}) {
+                reasons.push_back(std::to_string(scenario) + "\t" + std::to_string(place) + "\t" +
+                                  (why ? map_space_tests::refusal_row(*why) : std::string("-")));
                 auto row = std::to_string(scenario) + "\t" + std::to_string(place++) + "\t" + answer;
                 words.clear();
                 words.text(row);
@@ -425,6 +476,17 @@ TEST_SUITE("map_support") {
                 if (scenario < 3 || scenario >= cold_seeds)
                     rows.push_back(std::move(row));
             };
+            const auto single = [&](const map::membership_cold_observation& seen, std::string_view label,
+                                    bool with_part = true) {
+                singles.tally(static_cast<int>(seen.status));
+                single_kinds.insert(seen.status);
+                emit(std::string(label) + cold_text(seen, with_part), seen.refusal);
+            };
+            const auto supported = [&](std::string_view label, const map::support_outcome& chosen) {
+                supports.tally(static_cast<int>(chosen.result.status));
+                support_kinds.insert(chosen.result.status);
+                emit(std::string(label) + support_text(chosen), chosen.result.refusal);
+            };
             map::exact_value height;
             REQUIRE(map::exact_value::make(3, 2, height) == map::exact_status::ok);
             for (const auto point : {fixture.portal_points[1], fixture.portal_points[2], fixture.portal_points[3],
@@ -432,7 +494,7 @@ TEST_SUITE("map_support") {
                 const map::exact_point world{point.x, height, point.z};
                 const auto frame = map::cold_presentation(fp, fixture.view.scope, world);
                 const auto member = map::query_cold_membership(cold, frame, world);
-                emit(cold_text(member.observation, true));
+                single(member.observation, "");
                 const auto column = map::query_cold_membership(cold, frame, {}, {}, nullptr, true);
                 worker.repeat(cold, member, frame, world, nullptr, false);
                 worker.follow(cold, member, frame, world);
@@ -445,16 +507,19 @@ TEST_SUITE("map_support") {
                     first = false;
                     canonical += part_text(part);
                 }
-                emit(canonical);
+                columns.tally(static_cast<int>(column.observation.status));
+                column_kinds.insert(column.observation.status);
+                emit(canonical, column.observation.refusal);
                 if (member.prepared) {
                     const auto replay = map::query_cold_membership(cold, frame, world, {}, &*member.prepared);
-                    emit("shared:" + cold_text(replay.observation, false));
+                    emit("shared:" + cold_text(replay.observation, false), replay.observation.refusal);
                     worker.repeat(cold, replay, frame, world, &*member.prepared, false);
                     const auto counted =
                         map::query_cold_membership(cold, frame, world, {}, &*member.prepared, false, true);
                     worker.repeat(cold, counted, frame, world, &*member.prepared, false, true);
                 } else {
-                    emit("shared-refused:" + std::to_string(static_cast<int>(member.observation.status)));
+                    emit("shared-refused:" + std::to_string(static_cast<int>(member.observation.status)),
+                         member.observation.refusal);
                 }
                 map::support_request request{frame, {}, {}, {}, 2, 2, {}};
                 if (fault == "seam-tie" || fault == "independent-tie") {
@@ -464,13 +529,13 @@ TEST_SUITE("map_support") {
                     request.space = "a-cave";
                 }
                 const auto support = map::select_support(cold, request);
-                emit("support:" + support_text(support));
+                supported("support:", support);
                 const auto buffer = map::copy_support_candidates(support, {});
                 emit("buffer:" + std::to_string(static_cast<int>(buffer.status)) + ":" + std::to_string(buffer.count) +
                      ":" + std::to_string(buffer.required));
                 auto named = request;
                 named.surface = "floor";
-                emit("named:" + support_text(map::select_support(cold, named, true, world)));
+                supported("named:", map::select_support(cold, named, true, world));
             }
             // Below the twins the part around them ends where the first of the two begins.
             if (fault == "twin-rooms" || fault == "alias-twins") {
@@ -480,13 +545,128 @@ TEST_SUITE("map_support") {
                     const map::exact_point world{centre.x, low, centre.z};
                     const auto frame = map::cold_presentation(fp, fixture.view.scope, world);
                     const auto below = map::query_cold_membership(cold, frame, world);
-                    emit("low:" + cold_text(below.observation, true));
+                    single(below.observation, "low:");
                     worker.repeat(cold, below, frame, world, nullptr, false);
                 }
             }
             const auto at = [&](std::size_t centre) {
                 return map::exact_point{fixture.centres[centre].x, height, fixture.centres[centre].z};
             };
+            const auto fraction = [](std::int64_t numerator, std::int64_t denominator) {
+                map::exact_value value;
+                REQUIRE(map::exact_value::make(numerator, denominator, value) == map::exact_status::ok);
+                return value;
+            };
+            const auto raised = [](map::exact_point p, map::exact_value y) { return map::exact_point{p.x, y, p.z}; };
+            const auto framed = [&](const map::exact_point& world) {
+                return map::cold_presentation(fp, fixture.view.scope, world);
+            };
+            const auto ask = [&](const map::exact_point& world, std::string_view space) {
+                return map::support_request{framed(world), {}, space, {}, 2, 2, {}};
+            };
+            const auto choose = [&](const map::support_request& asked, const map::exact_point& world,
+                                    const map::membership_bound_context* context = nullptr) {
+                return map::select_support(cold, asked, false, world, context);
+            };
+            if (fault == "borders") {
+                const auto stack = map::query_cold_membership(cold, framed(at(0)), {}, {}, nullptr, true);
+                const auto top =
+                    std::ranges::find_if(stack.column, [](const auto& part) { return part.upper.has_value(); });
+                REQUIRE(top != stack.column.end());
+                const auto one = fraction(1, 1), step = fraction(1, 1048576);
+                map::exact_value under_one, under_top;
+                REQUIRE(one.subtract(step, under_one) == map::exact_status::ok);
+                REQUIRE(top->upper->subtract(step, under_top) == map::exact_status::ok);
+                for (const auto y : {under_one, one, under_top, *top->upper}) {
+                    const auto world = raised(at(0), y);
+                    single(map::query_cold_membership(cold, framed(world), world).observation, "edge-single:");
+                }
+                for (const float reach : {0.5F, std::nextafter(0.5F, 0.0F)}) {
+                    const auto under = raised(at(0), fraction(1, 2)), over = raised(at(0), fraction(3, 2));
+                    auto up = ask(under, "a-cave"), down = ask(over, "a-cave");
+                    up.step_up = reach;
+                    down.drop_down = reach;
+                    supported("edge-up:", choose(up, under));
+                    supported("edge-down:", choose(down, over));
+                }
+                for (const std::string_view surface : {"floor", "ceiling"}) {
+                    auto filtered = ask(at(0), "a-cave");
+                    filtered.surface = surface;
+                    supported("edge-filter:", choose(filtered, at(0)));
+                }
+                // A cell beside the footprint holds no part, and a coordinate too fine for the exact numbers none
+                // either.
+                map::exact_value width, further;
+                REQUIRE(at(1).x.subtract(at(0).x, width) == map::exact_status::ok);
+                REQUIRE(at(1).x.add(width, further) == map::exact_status::ok);
+                const map::membership_frame_point fine{fixture.view.scope.frame, std::ldexp(1.0F, -63), 0.5F, 0.0F};
+                for (const auto where : {framed({further, height, at(1).z}), fine}) {
+                    const auto column = map::query_cold_membership(cold, where, {}, {}, nullptr, true);
+                    columns.tally(static_cast<int>(column.observation.status));
+                    column_kinds.insert(column.observation.status);
+                    std::string listed =
+                        "edge-column:" + std::to_string(static_cast<int>(column.observation.status)) + ":";
+                    for (std::size_t i = 0; i < column.column.size(); ++i)
+                        listed += (i == 0 ? "" : "|") + part_text(column.column[i]);
+                    emit(listed, column.observation.refusal);
+                    worker.repeat(cold, column, where, {}, nullptr, true);
+                }
+                const auto tiny = map::query_cold_membership(cold, fine);
+                single(tiny.observation, "edge-fine:");
+                worker.repeat(cold, tiny, fine, {}, nullptr, false);
+                supported("edge-fine:", map::select_support(cold, {fine, {}, {}, {}, 2, 2, {}}));
+                const auto held = map::query_cold_membership(cold, framed(at(0)), at(0));
+                REQUIRE(held.prepared);
+                for (const auto world : {at(0), at(1)}) {
+                    const auto chosen = choose(ask(world, "a-cave"), world, &*held.prepared);
+                    if (chosen.result.status == map::support_status::context_unprepared)
+                        emit("edge-shared:unprepared");
+                    else
+                        supported("edge-shared:", chosen);
+                }
+            }
+            if (fault == "slope") {
+                auto asked = ask(at(0), "a-cave");
+                const auto hit = choose(asked, at(0));
+                supported("edge-slope:", hit);
+                if (hit.result.normal) {
+                    const float angle = khaoz::worlddata::math::acosf(std::clamp(hit.result.normal->y, -1.0F, 1.0F));
+                    for (const float limit : {angle, std::nextafter(angle, 0.0F)}) {
+                        asked.slope = limit;
+                        supported("edge-slope:", choose(asked, at(0)));
+                    }
+                }
+            }
+            if (fault == "extra-demands") {
+                const auto* floor = fixture.view.surface("floor");
+                REQUIRE(floor != nullptr);
+                map::lattice_cell cell;
+                REQUIRE(map::cell_under(floor->ground.frame, {at(1).x, at(1).z}, cell) == map::exact_status::ok);
+                std::vector<map::membership_bound_request> more;
+                for (const std::string_view id : {"floor", "ceiling"}) {
+                    const auto read = std::ranges::find(fixture.view.reads, map::patch_for_cell(id, cell),
+                                                        &map::space_patch_read::key);
+                    REQUIRE(read != fixture.view.reads.end());
+                    const auto index = static_cast<std::size_t>(read - fixture.view.reads.begin());
+                    more.push_back({{index, map::slot_cell(cell.x, cell.z)}, {}});
+                }
+                const auto with = map::query_cold_membership(cold, framed(at(0)), at(0), more);
+                single(with.observation, "edge-extra:", false);
+                if (with.prepared) {
+                    const auto there =
+                        map::query_cold_membership(cold, framed(at(1)), at(1), {}, &*with.prepared).observation;
+                    if (there.status == map::membership_status::context_unprepared)
+                        emit("edge-extra-at:unprepared");
+                    else
+                        single(there, "edge-extra-at:", false);
+                }
+            }
+            if (fault == "vertical-portal" || fault == "vertical-opening")
+                for (const auto point : {fixture.portal_points[1], fixture.portal_points[2], fixture.portal_points[3],
+                                         fixture.centres[0], fixture.centres[1]}) {
+                    const map::exact_point world{point.x, height, point.z};
+                    supported("edge-link:", choose(ask(world, "f-upper"), world));
+                }
             const auto first =
                 map::query_cold_membership(cold, map::cold_presentation(fp, fixture.view.scope, at(0)), at(0));
             if (!first.prepared) {
@@ -496,9 +676,10 @@ TEST_SUITE("map_support") {
                     cold, map::cold_presentation(fp, fixture.view.scope, at(1)), at(1), {}, &*first.prepared);
                 worker.repeat(cold, other, map::cold_presentation(fp, fixture.view.scope, at(1)), at(1),
                               &*first.prepared, false);
-                emit(other.observation.status == map::membership_status::context_unprepared
-                         ? std::string("crossed:unprepared")
-                         : "crossed:" + cold_text(other.observation, false));
+                if (other.observation.status == map::membership_status::context_unprepared)
+                    emit("crossed:unprepared");
+                else
+                    single(other.observation, "crossed:", false);
             }
         }
         // Scenes from both ends, single and column, inside and far outside.
@@ -518,7 +699,16 @@ TEST_SUITE("map_support") {
                 }
             }
         }
-        groups.push_back(group.row("cold-support", cold_seeds + static_cast<int>(extra_faults.size())));
+        const auto scenes_count = cold_seeds + static_cast<int>(extra_faults.size());
+        groups.push_back(group.row("cold-support", scenes_count));
+        groups.push_back(singles.row("kinds-single", scenes_count));
+        groups.push_back(columns.row("kinds-column", scenes_count));
+        groups.push_back(supports.row("kinds-support", scenes_count));
+        // A column lists every part, so no point of it can be ambiguous. The legacy fallback is a support status.
+        CHECK(single_kinds.size() == 7);
+        CHECK(column_kinds.size() == 6);
+        CHECK(support_kinds.size() == 8);
+        compare_reasons("space-cold-refusals.tsv", reasons);
         compare("space-cold-cases.tsv", rows);
         compare("space-cold-groups.tsv", groups);
     }

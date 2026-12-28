@@ -23,7 +23,7 @@ template <typename T> T* writable(const T* values) {
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 std::unique_ptr<map::patch_storage> patch_of(map::patch_key_view key, int column, int row, int height, bool legacy,
-                                             bool opening, std::size_t input_size = 4096) {
+                                             bool opening, std::size_t input_size = 4096, int indoor = 2) {
     auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), input_size);
     auto* heights = storage->allocate<std::int32_t>(12);
     for (int i = 0; i < 12; ++i)
@@ -34,7 +34,7 @@ std::unique_ptr<map::patch_storage> patch_of(map::patch_key_view key, int column
                     0,
                     0,
                     0,
-                    static_cast<std::uint8_t>(i == 2 && key.surface_id == "floor" ? 2 : 0),
+                    static_cast<std::uint8_t>(i == indoor && key.surface_id == "floor" ? 2 : 0),
                     0};
     auto* presence = storage->allocate<std::uint64_t>(1);
     *presence = opening ? 61 : 63;
@@ -113,7 +113,8 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                     index % 2 == 0 ? map::row_direction::positive_z : map::row_direction::negative_z}};
     const map::patch_key_view floor_key{"floor", x, z}, ceiling_key{"ceiling", x, z};
     const bool crowded = fault == "far-footprints";
-    auto floor = patch_of(floor_key, column, row, 30 + drift, legacy, false, crowded ? std::size_t{1} << 20U : 4096);
+    auto floor = patch_of(floor_key, column, row, 30 + drift, legacy, false, crowded ? std::size_t{1} << 20U : 4096,
+                          fault == "indoor-inside" ? 1 : 2);
     if (fault == "floor-hole")
         *writable<std::uint64_t>(floor->view.presence.data()) = 62;
     const auto flatten = [](map::patch_storage& patch, int height) {
@@ -121,7 +122,7 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     };
     if (wide)
         flatten(*floor, 30);
-    if (fault == "equal-floor")
+    if (fault == "equal-floor" || fault == "borders")
         std::fill_n(writable<std::int32_t>(floor->view.heights.data()), 12, 100);
     auto ceiling = patch_of(ceiling_key, column, row, 320 + drift, false, opening && fault != "present-opening");
     if (wide)
@@ -225,6 +226,18 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     }
     if (far)
         beyond = patch_of(far_floor, column, row, 30 + drift, false, false);
+    if (fault == "vertical-portal" || fault == "vertical-opening") {
+        const auto upper = floor_ref("f-upper");
+        floor->records.push_back({upper.id, map::space_record{map::space_kind::cave, {}, {}, {}, {}, {}, {}}});
+        link_openings_ = {ceiling_ref("opening")};
+        link_portals_ = {floor_ref("portal")};
+        floor->records.push_back(
+            {"link", map::vertical_link{upper,
+                                        cave,
+                                        std::span{link_openings_}.first(fault == "vertical-opening" ? 1 : 0),
+                                        std::span{link_portals_}.first(fault == "vertical-portal" ? 1 : 0),
+                                        {}}});
+    }
     if (fault == "competing") {
         auto peer = floor->records.back();
         peer.id = "peer";

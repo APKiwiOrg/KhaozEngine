@@ -27,12 +27,17 @@ void map_tile_reader::rows(const json_value& value, map_tile_rows<Row>& result, 
     }
     if (value.kind() != json_kind::array)
         refuse_value(reading_.path);
+    // A row takes many times the bytes of an empty object, so the list is made once and never grows.
+    std::size_t count = 0;
+    value.for_each_element([&](std::size_t, const json_value&) { ++count; });
+    auto& list = result.emplace();
+    list.reserve(count);
     value.for_each_element([&](std::size_t index, const json_value& item) {
         const path_step element(reading_, index);
         if (item.kind() == json_kind::null)
-            result->emplace_back();
+            list.emplace_back();
         else
-            read(result->emplace_back(std::in_place).value(), item);
+            read(list.emplace_back(std::in_place).value(), item);
     });
 }
 
@@ -213,8 +218,11 @@ void map_tile_reader::sculpt(const json_value& value, bool exact_names) {
                 if (field.kind() != json_kind::array)
                     refuse_value(reading_.path);
                 field.for_each_element([&](std::size_t delta, const json_value& entry) {
-                    const path_step entry_path(reading_, delta);
-                    lists.deltas.push_back(number(entry));
+                    if (entry.kind() != json_kind::number) {
+                        const path_step entry_path(reading_, delta);
+                        refuse_value(reading_.path);
+                    }
+                    lists.deltas.push_back(binary32_of(reading_, entry));
                 });
             }
         });

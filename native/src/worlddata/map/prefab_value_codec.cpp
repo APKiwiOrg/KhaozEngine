@@ -1,6 +1,7 @@
 #include "prefab_value_codec.hpp"
 
 #include "map_root.hpp"
+#include "patch_limits.hpp"
 
 #include <algorithm>
 #include <array>
@@ -11,6 +12,12 @@ namespace {
 constexpr patch_key_view envelope_key{"prefab-codec", 0, 0};
 constexpr std::string_view envelope_prefix =
     R"({"key":{"surfaceId":"prefab-codec","slotX":"0","slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AAAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[)";
+
+// The decoder has this limit too, but it would get a copy of any size first.
+void require_patch_size(const json_value& value, std::size_t around) {
+    if (const auto refused = check_patch_encoded_size(static_cast<std::size_t>(value.compact_size()) + around))
+        reject(*refused);
+}
 
 surface_patch decode(std::string_view bytes, const patch_key_view& key) {
     auto result = decode_surface_patch(bytes, key);
@@ -58,6 +65,7 @@ surface_patch converter<surface_patch>::read(dto_reading& reading, const json_va
     if (!fields.has(0))
         refuse_unreadable();
     const auto key = patch_key_of(fields[0]);
+    require_patch_size(value, 0);
     std::string bytes;
     form_writer writer(reading.scope, bytes, member_order::written);
     writer.copy(value);
@@ -70,10 +78,12 @@ void converter<surface_patch>::write(form_writer& out, const surface_patch& valu
 }
 
 surface_patch read_prefab_record(dto_reading& reading, const json_value& value) {
+    constexpr std::string_view envelope_end = "]}";
+    require_patch_size(value, envelope_prefix.size() + envelope_end.size());
     std::string bytes(envelope_prefix);
     form_writer writer(reading.scope, bytes, member_order::written);
     writer.copy(value);
-    bytes += "]}";
+    bytes += envelope_end;
     return decode(bytes, envelope_key);
 }
 

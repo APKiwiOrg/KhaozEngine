@@ -46,6 +46,8 @@ class token_reader {
     [[nodiscard]] std::size_t position() const { return pos_; }
 
     token read();
+    /// Steps to the end of the container it has just opened, which an earlier pass over the same text has found.
+    void leave(std::size_t end);
 
   private:
     void skip_spaces();

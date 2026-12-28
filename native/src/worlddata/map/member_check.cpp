@@ -3,6 +3,8 @@
 #include "member_name.hpp"
 #include "typed_value.hpp"
 
+#include "../common/ordinal_fold.hpp"
+
 #include <algorithm>
 #include <array>
 #include <deque>
@@ -110,6 +112,15 @@ constexpr auto any_of = std::to_array<schema_alternative>({
 #include "root_schema.inc"
 });
 
+constexpr auto has_alternatives = [] {
+    std::array<bool, nodes.size()> found{};
+    for (const auto& entry : one_of)
+        found[static_cast<std::size_t>(entry.node)] = true;
+    for (const auto& entry : any_of)
+        found[static_cast<std::size_t>(entry.node)] = true;
+    return found;
+}();
+
 constexpr auto constants = std::to_array<schema_constant>({
 #define KHAOZ_SCHEMA_CONSTANT(index, kind, text) {constant_kind::kind, text},
 #include "root_schema.inc"
@@ -177,6 +188,8 @@ decimal decimal_of(std::string_view text) {
     return result.digits.empty() ? decimal{} : result;
 }
 
+bool scalar(json_kind kind) noexcept { return kind != json_kind::object && kind != json_kind::array; }
+
 bool equals_constant(int constant, const json_value& actual) {
     const auto& expected = constants[static_cast<std::size_t>(constant)];
     if (expected.kind == constant_kind::string)
@@ -206,10 +219,16 @@ class member_check {
                 reject(refusal(reason::schema_member_null).field_path(std::string_view(path_)));
             return;
         }
-        check_union(value, one_of, index, native);
-        check_union(value, any_of, index, native);
+        if (has_alternatives[static_cast<std::size_t>(index)]) {
+            check_union(value, one_of, index, native);
+            check_union(value, any_of, index, native);
+        }
         if (kind == json_kind::array && node.items >= 0) {
+            const bool several = has_alternatives[static_cast<std::size_t>(node.items)];
             value.for_each_element([&](std::size_t element, const json_value& child) {
+                // Most elements of a map are numbers, and the schema says no more about them.
+                if (!several && scalar(child.kind()) && child.kind() != json_kind::null)
+                    return;
                 const auto length = path_.size();
                 path_.append("[").append(std::to_string(element)).append("]");
                 check(child, node.items, native);
@@ -317,6 +336,37 @@ class member_check {
     std::string path_ = "$";
 };
 
+bool plain(std::string_view name) {
+    return std::ranges::all_of(name, [](char unit) { return static_cast<unsigned char>(unit) < 0x80; });
+}
+
+/// Every name in its one spelling without case, so that no comparison folds a letter again.
+bool repeats_folded(std::span<const std::string_view> names) {
+    std::string text;
+    std::vector<std::size_t> ends;
+    ends.reserve(names.size());
+    for (const auto name : names) {
+        text.append(folded_member_name(name));
+        ends.push_back(text.size());
+    }
+    std::vector<std::string_view> folded;
+    folded.reserve(names.size());
+    std::size_t start = 0;
+    for (const auto end : ends) {
+        folded.push_back(std::string_view(text).substr(start, end - start));
+        start = end;
+    }
+    std::ranges::sort(folded);
+    return std::ranges::adjacent_find(folded) != folded.end();
+}
+
+bool repeats(std::vector<std::string_view>& names) {
+    if (!std::ranges::all_of(names, plain))
+        return repeats_folded(names);
+    std::ranges::sort(names, member_name_before);
+    return std::ranges::adjacent_find(names, same_member_name) != names.end();
+}
+
 // C# reads the names in order and fails on the first that repeats or that it cannot read. The names are held as
 // views, so that a large object costs little memory beside the file.
 void require_distinct_names(const json_value& value, std::string_view path) {
@@ -333,8 +383,7 @@ void require_distinct_names(const json_value& value, std::string_view path) {
         else
             unreadable = true;
     });
-    std::ranges::sort(names, member_name_before);
-    if (std::ranges::adjacent_find(names, same_member_name) != names.end())
+    if (repeats(names))
         reject(refusal(reason::schema_member_duplicate).field_path(path));
     if (unreadable)
         refuse_unreadable();
@@ -344,6 +393,8 @@ void require_unique(const json_value& value, std::string& path) {
     const auto length = path.size();
     if (value.kind() == json_kind::array) {
         value.for_each_element([&](std::size_t index, const json_value& child) {
+            if (scalar(child.kind()))
+                return;
             path.append("[").append(std::to_string(index)).append("]");
             require_unique(child, path);
             path.resize(length);

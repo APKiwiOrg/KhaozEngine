@@ -11,11 +11,12 @@ class instance_rules {
     explicit instance_rules(const verified_assets& assets) : assets_(assets) {}
 
     void check(const prefab_instance& instance);
+    void retain_bases(prefab_base_cache& cache) const;
     void check_marker_names(const building_intent_records* intent) const;
 
   private:
     struct checked_base {
-        reconciled_prefab reconciled;
+        std::shared_ptr<const reconciled_prefab> reconciled;
         prefab_child_set targets;
         bool needs_parent;
     };

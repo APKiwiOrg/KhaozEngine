@@ -3987,6 +3987,12 @@ on their wrapped text. A set that takes the digest copy can also hold its writte
 second admitted set. The allocation tests exercise the early bad row, path growth and the full
 set with nested overrides, attachments, transfers and both patch routes.
 
+Effective resolution can borrow one authored selection for a tiled window. Each absent list takes
+its root value, and an explicit empty list selects no rows. Enumeration retains the selection
+owner so its tile rows and acquired patches remain valid during context installation. A supplied
+patch digest belongs to the borrowed patch object. The context calculates the digest when the
+selection supplies only the patch.
+
 **Verified asset graph**
 
 The map reader admits payload-1 manifests with exact member and resource-kind spellings. It keeps
@@ -4156,6 +4162,40 @@ The managed traces cover 74 authored document, capacity and seeded inputs, and 3
 instance inputs. They include captured frame digests, implicit support and light bindings, and a
 late refusal among 48 instances of one prefab. The allocation runner checks draft cleanup with
 and without a closure.
+
+**Partial paint regions**
+
+The paint compiler reads an acquired effective surface view and one target. It cancels shared
+material edges before applying source poses. A cell filter limits unposed target patches, and an
+open bounds sweep finds the source pieces that can meet each target face. Equal-priority material
+conflicts are checked before occlusion. The owned result retains ordered material polygons on the
+original face keys and a digest over their exact coordinates.
+
+The compiler checks patch, face, pair, region and vertex limits in managed order. A bounded cell
+or pair producer keeps the requested demand on its capacity cause when it has no measured count.
+Temporary polygons stay wide. Published points narrow only after the target plane supplies
+their exact height. Native prepared bytes are charged to the remaining allowance.
+
+The managed trace compares 37 directed and 24 seeded cases. The native allocation suite interrupts
+compilation and checks that the same view can produce a complete answer again.
+
+**Effective prefab owners and geometry**
+
+The enumeration keeps the managed encounter order and retains the authored root and verified
+assets. It publishes resource keys as kind and ID pairs, with pre-seat poses, owners, roof
+references and attachment pins. Metadata leaves world payloads unpublished and defers missing
+external light owners. Its local reference descriptors share immutable geometry. Full
+enumeration checks captured standalone pins and publishes remapped children.
+
+The context installs the full enumeration in child kind and ordinal ID order. It shares patch
+heights, cells and presence through the retained enumeration. A changed record list gets a new
+header over those arrays. Generated surfaces and patches are rehashed before the authored
+surfaces and patches are added. Scoped callers can supply their admitted authored patches with
+their immutable owner. The context supplies the existing effective surface source input.
+
+The managed trace covers 47 whole-map, tiled-manifest, captured and generated cases in both
+modes. It checks the ordered rows, exact pose bits, descriptor pins and installed digests.
+
 
 **Map foliage**
 

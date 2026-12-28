@@ -12,6 +12,7 @@ namespace khaoz::worlddata::map {
 
 struct prefab_remap_storage {
     std::pmr::monotonic_buffer_resource arena;
+    bool borrow_geometry = false;
     std::set<std::string, std::less<>> strings;
     std::set<std::string, std::less<>> local_strings;
     std::set<std::string, std::less<>> world_strings;
@@ -30,6 +31,8 @@ struct prefab_remap_storage {
     }
 
     template <typename T> [[nodiscard]] std::span<const T> copy(std::span<const T> source) {
+        if (borrow_geometry)
+            return source;
         auto output = allocate<T>(source.size());
         std::ranges::copy(source, output.begin());
         return output;
@@ -61,6 +64,9 @@ struct prefab_reference_edit {
 };
 
 using prefab_slot_table = std::map<std::string_view, const prefab_reference_slot*, std::less<>>;
+
+[[nodiscard]] prefab_child remap_effective_child(prefab_remap_storage& memory, const prefab_child& child,
+                                                 prefab_world_bindings bindings, std::optional<record_ref> parent);
 
 [[nodiscard]] prefab_slot_table index_prefab_remap_slots(std::span<const prefab_reference_slot> slots);
 [[nodiscard]] prefab_child_value rewrite_prefab_value(const prefab_child_value& value, prefab_reference_edit& edit);

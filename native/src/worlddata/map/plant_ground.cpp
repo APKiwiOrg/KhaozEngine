@@ -41,7 +41,7 @@ struct found_cell {
 struct plant_ground::builder {
     const fp::FpScope& scope;
     const plant_chunk_view& chunk;
-    std::int64_t faces = 0;
+    std::int64_t& faces;
     /// The faces of logical fallback cells, which no membership context holds.
     std::int64_t fallback_faces = 0;
 
@@ -263,13 +263,16 @@ plant_surface_point plant_refused(plant_failure failure) noexcept {
 }
 
 std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                                                bool cache_cells) noexcept {
+                                                                bool cache_cells, plant_work* work) noexcept {
+    plant_work unused;
+    auto& meter = work != nullptr ? *work : unused;
     const auto& view = *chunk.effective;
     const auto& layer = *chunk.layer;
     if (chunk.densities.size() != layer.chunks.size())
         return plant_status::invalid;
     if (chunk.limits.prepare_scopes < 1)
         return plant_status::capacity_exceeded;
+    ++meter.prepare_scopes;
     switch (view.status) {
     case space_acquire_status::incomplete:
         return plant_status::unavailable;
@@ -317,7 +320,7 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
         }
 
         std::vector<grid> grids;
-        builder build{scope, chunk};
+        builder build{scope, chunk, meter.faces};
         grids.reserve(floors.size());
         for (const auto* floor : floors) {
             auto& into = grids.emplace_back();
@@ -331,6 +334,7 @@ std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScop
         if (const auto* status = std::get_if<plant_failure>(&space))
             return *status;
         auto ready = std::move(*std::get_if<plant_space>(&space));
+        meter.faces = build.fallback_faces + static_cast<std::int64_t>(ready.face_count());
         if (cache_cells && grids.size() == 1 && !grids.front().rows.empty()) {
             auto& only = grids.front();
             try {

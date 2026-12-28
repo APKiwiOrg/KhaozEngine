@@ -313,6 +313,7 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
             return precision;
         }
     }
+    result.face_count_ = count;
     result.openings_.reserve(opening_sets);
     for (const auto& [reference, request] : opening_requests) {
         const auto pose = pose_for(indexed.surface(view.reads[request.read].key.surface_id)->pose);

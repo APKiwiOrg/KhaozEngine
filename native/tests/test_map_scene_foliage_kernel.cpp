@@ -112,15 +112,20 @@ void layer_inputs(const kernel_rows& input, std::span<const std::string_view, 9>
           }) == row[2]);
     CHECK(field(kernel.support_floors_for(fp, layer, {}), [](const auto& floor) { return floor.id; }) == row[3]);
     constexpr foliage_bounds bounds{-2, -2, 4, 4};
-    const auto owners = kernel.placements_in(layer, bounds);
+    const auto owners = kernel.placements_in(bounds);
     CHECK(field(owners.blockers, [](const auto& item) {
               return std::string(item.asset_id) + "/" + field(item.tags, [](const auto tag) { return tag; });
           }) == row[4]);
     CHECK(owners.candidates == integer<std::size_t>(row[5]));
     const auto masks = kernel.masks_in(layer, bounds);
-    CHECK(field(masks.rows, [](const auto& mask) {
-              return std::string(mask.mask->id) + "=" + std::to_string(static_cast<unsigned>(mask.owner.refused)) +
-                     "/" + std::string(mask.owner.seat);
+    CHECK(field(masks.rows, [&](const auto& mask) {
+              const auto& key = mask.mask->owner;
+              const auto kind = foliage::child_names[static_cast<std::size_t>(key.kind)];
+              plant_work work;
+              const auto selected = kernel.owner_for(fp, layer, {kind, key.id}, {}, work);
+              REQUIRE(selected.has_value());
+              return std::string(mask.mask->id) + "=" + std::to_string(static_cast<unsigned>(selected->refused)) +
+                     "/" + std::string(selected->seat);
           }) == row[6]);
     CHECK(masks.candidates == integer<std::size_t>(row[7]));
     CHECK(kernel.require_chunk(layer.id, {10'000, 10'000}) == static_cast<plant_status>(integer<std::uint8_t>(row[8])));

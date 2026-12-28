@@ -17,7 +17,8 @@ class plant_clearance {
   public:
     /// Or the status every point of the chunk would report.
     [[nodiscard]] static std::variant<plant_clearance, plant_failure> prepare(const fp::FpScope& scope,
-                                                                              const plant_ground& ground) noexcept;
+                                                                              const plant_ground& ground,
+                                                                              plant_work* work = nullptr) noexcept;
 
     /// MapPreparedFoliageClearance.Evaluate of a sampled point of the chunk.
     [[nodiscard]] plant_surface_point evaluate(const fp::FpScope& scope, const plant_surface_point& point, float x,

@@ -4292,6 +4292,8 @@ window trace compares 90 scopes and six capacity refusals.
 The retained foliage kernel accepts the acquired product, density packs and witness counts.
 It serves floor, paint and clearance lookups through spatial indexes, narrows future surface
 requests to the retained query allowances, and hashes the input and window identities separately.
+Clearance looks up seats after an enabled rule or mask reaches its owner. Each exceptional
+owner takes one point preparation per chunk and counts against the remaining scope and face allowances.
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk
 references and checks their counts, lengths, digests and offsets. Both root digests cover the same

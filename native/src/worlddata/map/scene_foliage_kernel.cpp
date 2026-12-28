@@ -269,7 +269,7 @@ std::vector<foliage_paint_target> scene_foliage_kernel::paint_for(const space_sc
     return targets;
 }
 
-foliage_placements scene_foliage_kernel::placements_in(const foliage::layer& layer, foliage_bounds bounds) const {
+foliage_placements scene_foliage_kernel::placements_in(foliage_bounds bounds) const {
     if (!std::isfinite(bounds.min_x) || !std::isfinite(bounds.min_z) || !std::isfinite(bounds.max_x) ||
         !std::isfinite(bounds.max_z) || bounds.min_x > bounds.max_x || bounds.min_z > bounds.max_z)
         reject(refusal(reason::bounds_invalid).operation("FoliagePlacements"));
@@ -280,8 +280,7 @@ foliage_placements scene_foliage_kernel::placements_in(const foliage::layer& lay
     result.blockers.reserve(hits.size());
     for (const auto row : hits) {
         auto blocker = owner_placements_[row];
-        if (const auto owner = owner_for(layer, {"Placement", owner_ids_[row]}))
-            blocker.owner = *owner;
+        blocker.id = owner_ids_[row];
         result.blockers.push_back(blocker);
     }
     return result;
@@ -448,6 +447,8 @@ scene_foliage_kernel_result build_scene_foliage_kernel(const scene_foliage_windo
             });
         });
         return std::shared_ptr<const scene_foliage_kernel>(std::move(output));
+    } catch (limit_reached& error) {
+        return failed(scene_status::capacity_exceeded, std::move(error.detail));
     } catch (scene_refused& error) {
         return failed(error.status, std::move(error.detail));
     } catch (refusal_error& error) {

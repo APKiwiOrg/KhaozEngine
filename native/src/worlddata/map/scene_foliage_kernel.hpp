@@ -54,9 +54,11 @@ class scene_foliage_kernel {
     [[nodiscard]] std::vector<foliage_floor> support_floors_for(const fp::FpScope& scope, const foliage::layer& layer,
                                                                 foliage::coord chunk) const;
     [[nodiscard]] std::vector<foliage_paint_target> paint_for(const space_scope& scope) const;
-    [[nodiscard]] foliage_placements placements_in(const foliage::layer& layer, foliage_bounds bounds) const;
+    [[nodiscard]] foliage_placements placements_in(foliage_bounds bounds) const;
     [[nodiscard]] foliage_masks masks_in(const foliage::layer& layer, foliage_bounds bounds) const;
-    [[nodiscard]] std::optional<plant_owner> owner_for(const foliage::layer& layer, scene_dependency_key key) const;
+    [[nodiscard]] std::optional<plant_owner> owner_for(const fp::FpScope& scope, const foliage::layer& layer,
+                                                        scene_dependency_key key, const plant_limits& limits,
+                                                        plant_work& work) const;
     [[nodiscard]] plant_status require_chunk(std::string_view layer, foliage::coord key) const noexcept;
     [[nodiscard]] scoped_acquisition_result acquire(space_scope scope) const noexcept;
 

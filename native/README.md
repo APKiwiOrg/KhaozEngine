@@ -3939,7 +3939,9 @@ partial-paint regions. A posed floor applies world paint before transforming the
 grid locates samples in local cell units and interpolates height and normal in binary32 before applying
 the pose. Clearance uses the transformed centres and scales cardinal distances by the effective cell
 size. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a capacity
-refusal because the refusal can come from a temporary allocation failure.
+refusal because the refusal can come from a temporary allocation failure. Equal sort keys keep their
+input order by row position. Only the cell proof and cache may fall back to uncached selection on
+allocation failure. All other interruptions report missing memory, including diagnostic storage.
 
 A single unit-metre support grid can share a proved support decision per present cell. The flat array
 records either a constant occupied space or the reason exact selection must continue. Only a matching

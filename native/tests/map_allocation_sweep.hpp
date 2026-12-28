@@ -26,7 +26,7 @@ template <typename Status> swept_answer swept(const map::refused_status<Status>&
 }
 
 struct required_allocation {
-    bool operator()(khaoz::test::allocation_request) const noexcept { return false; }
+    bool operator()() const noexcept { return false; }
 };
 
 /// Fails each allocation once, checks the refusal or permitted fallback, then retries on the same subject.
@@ -45,15 +45,15 @@ void sweep_allocations(Make make, Ask ask, Read read, Optional optional = {}) {
         const auto subject = make();
         counted::fail_allocation_after(allowed);
         const auto interrupted = ask(*subject);
-        const auto request = counted::failed_request();
+        const bool interrupted_request = !counted::allocation_failure_pending();
         counted::cancel_allocation_failure();
-        REQUIRE(request != counted::allocation_request::none);
+        REQUIRE(interrupted_request);
         const auto seen = read(interrupted);
         if (seen.out_of_memory) {
             ++refused;
             CHECK(seen.full_capacity);
         } else {
-            CHECK(optional(request));
+            CHECK(optional());
             CHECK(seen.text == expected.text);
         }
         const auto retry = read(ask(*subject));

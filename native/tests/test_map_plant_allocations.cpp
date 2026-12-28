@@ -30,14 +30,12 @@ using map_space_tests::sweep_allocations;
 using map_space_tests::swept_answer;
 
 swept_answer read_plant(map::plant_status status, const std::optional<map::refusal_reason>& refusal) {
-    return {std::to_string(static_cast<int>(status)), refusal == std::optional{map::refusal_reason::out_of_memory},
+    const auto reason = refusal ? std::to_string(static_cast<int>(*refusal)) : "-";
+    return {std::to_string(static_cast<int>(status)) + ";" + reason, refusal == map::refusal_reason::out_of_memory,
             status == map::plant_status::capacity_exceeded};
 }
 
 namespace counted = khaoz::test;
-using counted::allocation_request;
-
-bool sort_buffer(allocation_request request) { return request == allocation_request::nothrow; }
 
 bool same_float(float a, float b) {
     return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b);
@@ -194,8 +192,7 @@ TEST_SUITE("map_plant_allocations") {
                     REQUIRE(std::holds_alternative<map::plant_ground>(reference));
                     CHECK(same_point(sample(scope, prepared), sample(scope, reference)));
                     return read_plant(map::plant_status::complete, {});
-                },
-                sort_buffer);
+                });
         }
     }
 
@@ -220,8 +217,9 @@ TEST_SUITE("map_plant_allocations") {
             CAPTURE(allowed);
             counted::fail_allocation_after(allowed);
             const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+            const bool interrupted = !counted::allocation_failure_pending();
             counted::cancel_allocation_failure();
-            REQUIRE(counted::failed_request() != allocation_request::none);
+            REQUIRE(interrupted);
             REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
             map::plant_cell_metrics fallback;
             CHECK(same_point(sample(scope, prepared, &fallback), expected));
@@ -273,7 +271,6 @@ TEST_SUITE("map_plant_allocations") {
             layer.models = {{"tuft", 1.0F}, {"fern", 1.0F}};
             layer.scale_min = layer.scale_max = 1.0F;
             if (name == "plain") {
-                // Enough present cells to exercise the buffered stable sort on libc++.
                 layer.cell_size = 0.375F;
                 layer.spacing = 3.0F;
             }
@@ -287,7 +284,7 @@ TEST_SUITE("map_plant_allocations") {
             REQUIRE(whole.models.size() == 2);
             REQUIRE(whole.instances.size() > 2);
             const auto read = [&](const map::plant_batch& batch) { return check_batch(batch, whole); };
-            sweep_allocations([&] { return &chunk; }, uncached, read, sort_buffer);
+            sweep_allocations([&] { return &chunk; }, uncached, read);
 
             map::plant_cell_metrics metrics;
             const auto cached = [&](const map::plant_chunk_view& of) {
@@ -298,9 +295,7 @@ TEST_SUITE("map_plant_allocations") {
             REQUIRE(used_proof(metrics));
             CHECK_FALSE(read(baseline).out_of_memory);
             std::size_t fallbacks = 0;
-            sweep_allocations([&] { return &chunk; }, cached, read, [&](allocation_request request) {
-                if (sort_buffer(request))
-                    return true;
+            sweep_allocations([&] { return &chunk; }, cached, read, [&] {
                 if (metrics.questions == 0 || used_proof(metrics))
                     return false;
                 ++fallbacks;
@@ -341,6 +336,11 @@ TEST_SUITE("map_plant_allocations") {
         chunk.effective = &fixture.view;
         chunk.layer = &layer;
         const auto at = fixture.portal_points.front();
+        const auto prepared = map::plant_space::prepare(scope, chunk, at, at, 4096);
+        REQUIRE(std::holds_alternative<map::plant_failure>(prepared));
+        const auto& refused = std::get<map::plant_failure>(prepared);
+        REQUIRE(refused.status == map::plant_status::not_representable);
+        CHECK_FALSE(refused.refusal);
         sweep_allocations(
             [&] { return &chunk; },
             [&](const map::plant_chunk_view& of) { return map::plant_space::prepare(scope, of, at, at, 4096); },
@@ -348,7 +348,6 @@ TEST_SUITE("map_plant_allocations") {
                 const auto* failure = std::get_if<map::plant_failure>(&made);
                 return failure == nullptr ? swept_answer{"prepared", false, false}
                                           : read_plant(failure->status, failure->refusal);
-            },
-            sort_buffer);
+            });
     }
 }

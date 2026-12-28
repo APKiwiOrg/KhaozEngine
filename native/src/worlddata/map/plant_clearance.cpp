@@ -1,6 +1,7 @@
 #include "plant_clearance.hpp"
 
 #include "map_text.hpp"
+#include "map_write.hpp"
 #include "member_name.hpp"
 #include "plant_raster.hpp"
 #include "worlddata/math/portable_math.hpp"
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <limits>
 #include <new>
+#include <span>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -137,7 +139,7 @@ struct plant_clearance::builder {
         if (owner.refused != plant_status::complete)
             return owner.refused;
         const float door = into.chunk_->layer->door_clearance;
-        entry made{owner.seat, kind, target, {}, 0, 0, 0, 0, 0, 0, 0, 0};
+        entry made{owner.seat, kind, target, {}, 0, 0, 0, 0, 0, 0, 0, 0, into.entries_.size()};
         const std::array<std::pair<float, float>, 4> corners{{{footprint.min_x, footprint.min_z},
                                                               {footprint.max_x, footprint.min_z},
                                                               {footprint.max_x, footprint.max_z},
@@ -172,11 +174,9 @@ struct plant_clearance::builder {
         const auto& layer = *chunk.layer;
         if (chunk.blocker_candidates > chunk.limits.rule_candidates)
             return plant_status::capacity_exceeded;
-        std::vector<const foliage::rule*> ordered;
-        ordered.reserve(layer.rules.size());
-        for (const auto& rule : layer.rules)
-            ordered.push_back(&rule);
-        std::ranges::stable_sort(ordered, ordinal_less{}, [](const foliage::rule* rule) { return rule->id; });
+        const auto ordered = stable_row_order(std::span(layer.rules), [](const auto& a, const auto& b) {
+            return ordinal_compare(a.id, b.id);
+        });
         std::int64_t candidates = 0;
         for (const auto& blocker : chunk.blockers) {
             for (const auto* rule : ordered) {
@@ -223,7 +223,10 @@ struct plant_clearance::builder {
                 found->max_z >= read.min_z)
                 near.push_back({&mask, &*owner});
         }
-        std::ranges::stable_sort(near, ordinal_less{}, [](const owned_mask& entry) { return entry.mask->id; });
+        std::ranges::sort(near, [](const owned_mask& a, const owned_mask& b) {
+            const auto order = ordinal_compare(a.mask->id, b.mask->id);
+            return order == 0 ? a.mask < b.mask : order < 0;
+        });
         for (const auto& [mask, owner] : near) {
             if (!enabled(layer, mask->kind))
                 continue;
@@ -262,7 +265,7 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
         return status;
     if (const auto status = build.masks(read); status != plant_status::complete)
         return status;
-    std::ranges::stable_sort(made.entries_, {}, &entry::level);
+    std::ranges::sort(made.entries_, {}, [](const entry& row) { return std::tie(row.level, row.rank); });
     if (layer.edge_fade > 0) {
         made.cardinals_.reserve(ground.grids_.size());
         for (const auto& grid : ground.grids_)

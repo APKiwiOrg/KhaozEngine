@@ -1,0 +1,5 @@
+case	refusal
+source-bad-top	6|refused|122|field_path=5665727469636573|record_id=746f70
+source-good-top	4|refused|103|patch=666c6f6f72,-7,-18|budget=4d6178436f6e7465787450617463686573|actual_count=1|limit=0|surface_id=666c6f6f72
+source-second	4|refused|103|patch=6365696c696e67,-7,-18|budget=4d6178436f6e7465787450617463686573|actual_count=2|limit=1|surface_id=6365696c696e67
+source-first-of-two	4|refused|103|patch=666c6f6f72,-7,-18|budget=4d6178436f6e7465787450617463686573|actual_count=1|limit=0|surface_id=666c6f6f72

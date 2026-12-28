@@ -97,10 +97,10 @@ public sealed class MapSpaceRefusalFieldTests
         catch (MapDocumentException error) { return Row(error); }
     }
 
-    private static string Row(MapDocumentException error) => Row(Assert.IsType<MapDocumentFinding>(MapDocumentFinding.FromException(error)));
+    internal static string Row(MapDocumentException error) => Row(Assert.IsType<MapDocumentFinding>(MapDocumentFinding.FromException(error)));
 
     /// <summary>The set identifiers in the order of the native field list. A field without a place here fails.</summary>
-    private static string Row(MapDocumentFinding finding)
+    internal static string Row(MapDocumentFinding finding)
     {
         var fields = new (string Property, string Name, object? Value)[]
         {

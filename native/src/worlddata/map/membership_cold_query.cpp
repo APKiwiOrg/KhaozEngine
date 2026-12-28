@@ -631,11 +631,10 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
             throw *failure;
         const auto remaining = static_cast<std::size_t>(budgets.inspected_faces) - input.prism_vertices();
         if (shared == nullptr) {
-            const auto max_patches = budgets.refinement
-                                         ? std::min(budgets.candidate_patches, budgets.refinement->context_patches)
-                                         : budgets.candidate_patches;
+            if (plan.pending)
+                throw *plan.pending;
             into.prepared.emplace(cold_value(membership_bound_context::prepare(
-                view, plan.demands, {static_cast<std::size_t>(max_patches), remaining}, std::move(plan.validated))));
+                view, plan.demands, {point_context_patches(budgets), remaining}, std::move(plan.validated))));
         } else if (point_budget) {
             if (const auto failure = count_membership_point_faces(*shared, plan.demands, remaining, scratch.tally))
                 throw *failure;

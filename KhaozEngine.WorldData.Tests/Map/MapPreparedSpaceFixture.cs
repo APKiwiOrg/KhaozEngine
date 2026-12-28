@@ -297,6 +297,10 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         if (fault == "chain-other-surface")
             Chain("bottom", c => c with { Vertices =
                 [c.Vertices[0], new(new("ceiling", c.Vertices[1].Vertex.Address), null), c.Vertices[2]] });
+        if (fault == "top-short")
+            Chain("top", c => c with { Vertices = [c.Vertices[0], new(Vertex(1), 215)] });
+        if (fault == "top-sourced")
+            Chain("top", c => c with { SourcePatch = ceilingKey });
         if (fault == "chain-authored-sourced")
             Chain("bottom", c => c with { Kind = MapChainKind.Authored });
         if (index % 2 == 0)

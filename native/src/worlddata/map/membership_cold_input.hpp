@@ -101,7 +101,12 @@ struct membership_cold_plan {
     std::vector<membership_cell_demand> chain_cells;
     std::vector<membership_bound_request> demands;
     std::vector<const topology_record*> incident;
+    /// The first source patch past the allowance. It refuses once the planning has found nothing else.
+    std::optional<membership_cold_failure> pending;
 };
+
+/// The patches that one point's own context may hold.
+[[nodiscard]] std::size_t point_context_patches(const space_query_limits& limits) noexcept;
 
 using membership_vertex_result = std::variant<exact_xz, membership_cold_failure>;
 using membership_incidence = std::variant<bool, membership_cold_failure>;

@@ -122,12 +122,8 @@ bound_result plan_bound(const fp::FpScope& fp, const map_effective_view& view, c
         return membership_cold_failure{missing_geometry, bound_cell_refusal(row, key, slot)};
     const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
     if (shared == nullptr) {
-        const auto& limits = view.scope.limits;
-        const auto max_patches = limits.refinement
-                                     ? std::min(limits.refinement->context_patches, limits.candidate_patches)
-                                     : limits.candidate_patches;
         auto checked =
-            validate_membership_patch(view, key, validated, static_cast<std::size_t>(max_patches), "ValidatedPatch");
+            validate_membership_patch(view, key, validated, point_context_patches(view.scope.limits), "ValidatedPatch");
         if (const auto* failure = std::get_if<membership_cold_failure>(&checked))
             return *failure;
     } else if (shared->validated(read) == nullptr) {
@@ -146,6 +142,41 @@ bound_result plan_bound(const fp::FpScope& fp, const map_effective_view& view, c
         return membership_cold_failure{missing_geometry, bound_cell_refusal(row, key, slot)};
     }
     return membership_context_bound{membership_bound_request{{read, slot}, bound.opening}, legacy};
+}
+
+/// Validates the patch behind a source chain. One past the allowance refuses only when the context is prepared, so
+/// every rule of the later bands still comes first.
+std::optional<membership_cold_failure> admit_source(const map_effective_view& view, std::string_view chain,
+                                                    patch_key_view key, membership_cold_plan& out,
+                                                    const membership_bound_context* shared) {
+    if (view.surface(key.surface_id) == nullptr) {
+        space_refusal error{reference_missing};
+        error.detail.surface_id(key.surface_id);
+        return membership_cold_failure{missing_geometry, error};
+    }
+    const auto acquired = view.patch(key);
+    if (acquired.status != surface_patch_status::present || acquired.payload == nullptr) {
+        space_refusal error{patch_unavailable};
+        error.detail.record_id(chain).patch(key);
+        error.patch_status = acquired.status;
+        return membership_cold_failure{missing_geometry, error};
+    }
+    if (shared != nullptr) {
+        const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
+        return shared->validated(read) != nullptr
+                   ? std::nullopt
+                   : std::optional{unprepared_membership(view, {read, 0}, "ValidatedPatch")};
+    }
+    const auto limit = point_context_patches(view.scope.limits);
+    auto checked = validate_membership_patch(view, key, out.validated, limit, "ValidatedPatch");
+    const auto* failure = std::get_if<membership_cold_failure>(&checked);
+    if (failure == nullptr)
+        return std::nullopt;
+    if (failure->status() != capacity_exceeded || failure->out_of_memory() || out.validated.count() < limit)
+        return *failure;
+    if (!out.pending)
+        out.pending = *failure;
+    return std::nullopt;
 }
 
 using chain_result = std::variant<std::size_t, membership_cold_failure>;
@@ -169,30 +200,14 @@ chain_result demand_chain(const fp::FpScope& fp, const map_effective_view& view,
             continue;
         const auto segment = chain.vertices.subspan(i - 1, 2);
         membership_cold_chain prepared{ref, row, segment, out.chain_cells.size(), 0};
+        if (chain.source_patch)
+            if (auto failure = admit_source(view, row->id, *chain.source_patch, out, shared))
+                return *std::move(failure);
         const auto demand_result = membership_chain_cells(view, chain, segment);
-        if (const auto* error = std::get_if<membership_prepare_failure>(&demand_result)) {
-            if (error->status() == membership_prepare_status::not_representable)
-                return precision;
-            space_refusal detail{patch_unavailable};
-            const auto& source = filled(chain.source_patch);
-            detail.detail.record_id(row->id).patch(source);
-            detail.patch_status = view.patch(source).status;
-            return membership_cold_failure{missing_geometry, detail};
-        }
+        if (std::holds_alternative<membership_prepare_failure>(demand_result))
+            return precision;
         const auto& demand = std::get<membership_chain_demand>(demand_result);
         if (demand.read) {
-            if (shared == nullptr) {
-                const auto& scope_limits = view.scope.limits;
-                const auto max_patches = scope_limits.refinement ? std::min(scope_limits.candidate_patches,
-                                                                            scope_limits.refinement->context_patches)
-                                                                 : scope_limits.candidate_patches;
-                auto checked = validate_membership_patch(view, view.reads[*demand.read].key, out.validated,
-                                                         static_cast<std::size_t>(max_patches), "ValidatedPatch");
-                if (const auto* failure = std::get_if<membership_cold_failure>(&checked))
-                    return *failure;
-            } else if (shared->validated(*demand.read) == nullptr) {
-                return unprepared_membership(view, {*demand.read, 0}, "ValidatedPatch");
-            }
             for (std::size_t z = 0; z < demand.cells.rows.size(); ++z) {
                 auto bits = demand.cells.rows[z];
                 while (bits != 0) {
@@ -227,6 +242,12 @@ chain_result demand_band(const fp::FpScope& fp, const map_effective_view& view, 
 }
 
 } // namespace
+
+std::size_t point_context_patches(const space_query_limits& limits) noexcept {
+    return static_cast<std::size_t>(limits.refinement
+                                        ? std::min(limits.candidate_patches, limits.refinement->context_patches)
+                                        : limits.candidate_patches);
+}
 
 std::variant<const topology_record*, membership_cold_failure>
 cold_record(const map_effective_view& view, record_ref reference, std::string_view type) noexcept {
@@ -277,6 +298,7 @@ std::optional<membership_cold_failure> plan_cold_membership(const fp::FpScope& f
     result.demands.clear();
     result.incident.clear();
     result.band_references.clear();
+    result.pending.reset();
     // A shared context has checked its patches already.
     result.validated.reset(shared == nullptr ? view.reads.size() : 0);
     if (std::ranges::any_of(extra, [&](const auto& demand) { return !demand.cell.valid_for(view); }))

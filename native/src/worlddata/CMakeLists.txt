@@ -617,7 +617,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapResourcePose 4 --test-suite=map_resource_pose)
     khaoz_add_doctest(worlddata.MapPosedSurface 3 --test-suite=map_posed_surface)
-    khaoz_add_doctest(worlddata.MapSpaces 12 --test-suite=map_spaces)
+    khaoz_add_doctest(worlddata.MapSpaces 13 --test-suite=map_spaces)
     khaoz_add_doctest(worlddata.MapSpaceGrowth 5 --test-suite=map_space_growth)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
     khaoz_add_doctest(worlddata.MapRoofs 6 --test-suite=map_roofs)
@@ -677,7 +677,7 @@ if(BUILD_TESTING)
             root-seeds.tsv root-skips.tsv
             ground-cases.tsv ground-groups.tsv resource-pose-groups.tsv posed-surface-groups.tsv space-primitive-cases.tsv space-primitive-groups.tsv
             space-prepared-cases.tsv space-prepared-groups.tsv space-prepared-refusals.tsv space-cold-refusals.tsv space-ring-charges.tsv
-            space-refusal-fields.tsv
+            space-refusal-fields.tsv space-point-refusals.tsv
             space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
             roof-scenes.tsv roof-cases.tsv roof-groups.tsv
             plant-scan-cases.tsv plant-scan-groups.tsv

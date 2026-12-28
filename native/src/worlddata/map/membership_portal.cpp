@@ -13,10 +13,10 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using enum membership_prepare_status;
-constexpr membership_prepare_failure bad{invalid, {}};
-constexpr membership_prepare_failure precision{not_representable, {}};
-constexpr membership_prepare_failure capacity{capacity_exceeded, {}};
-constexpr membership_prepare_failure posed{pose_not_built, {}};
+const membership_prepare_failure bad{invalid, {}};
+const membership_prepare_failure precision{not_representable, {}};
+const membership_prepare_failure capacity{capacity_exceeded, {}};
+const membership_prepare_failure posed{pose_not_built, {}};
 
 std::optional<membership_prepare_failure> prepare_line(membership_portal_segment& line, exact_xz a, exact_xz b,
                                                        std::size_t& bytes) {

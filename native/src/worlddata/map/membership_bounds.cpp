@@ -10,9 +10,9 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using enum membership_prepare_status;
-constexpr membership_prepare_failure bad{invalid, {}};
-constexpr membership_prepare_failure capacity{capacity_exceeded, {}};
-constexpr membership_prepare_failure precision{not_representable, {}};
+const membership_prepare_failure bad{invalid, {}};
+const membership_prepare_failure capacity{capacity_exceeded, {}};
+const membership_prepare_failure precision{not_representable, {}};
 
 bool same_bound(const bound_ref& a, const bound_ref& b) noexcept {
     return a.kind == b.kind && a.surface_id == b.surface_id &&

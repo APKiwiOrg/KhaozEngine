@@ -13,9 +13,9 @@ namespace khaoz::worlddata::map {
 namespace {
 
 using enum membership_prepare_status;
-constexpr membership_prepare_failure bad{invalid, {}};
-constexpr membership_prepare_failure capacity{capacity_exceeded, {}};
-constexpr membership_prepare_failure precision{not_representable, {}};
+const membership_prepare_failure bad{invalid, {}};
+const membership_prepare_failure capacity{capacity_exceeded, {}};
+const membership_prepare_failure precision{not_representable, {}};
 
 template <typename T> bool reserve_items(std::vector<T>& into, std::size_t count, std::size_t& bytes) {
     if (count > bytes / sizeof(T))

@@ -15,9 +15,9 @@ using enum membership_prepare_status;
 constexpr std::size_t max_pieces = 65'536;
 constexpr std::size_t max_vertices = 262'144;
 constexpr std::size_t max_pair_checks = 16'777'216;
-constexpr membership_prepare_failure bad{invalid, {}};
-constexpr membership_prepare_failure precision{not_representable, {}};
-constexpr membership_prepare_failure capacity{capacity_exceeded, {}};
+const membership_prepare_failure bad{invalid, {}};
+const membership_prepare_failure precision{not_representable, {}};
+const membership_prepare_failure capacity{capacity_exceeded, {}};
 
 bool between_points(exact_xz point, exact_xz a, exact_xz b) noexcept {
     return between(point.x, a.x, b.x) && between(point.z, a.z, b.z);

@@ -66,6 +66,9 @@ class native_block {
     native_block(khaoz_tiles_block_kind kind, std::uint32_t count);
     /// Copies the rows with their texts behind them and checks the copy.
     explicit native_block(const sent_rows& sent);
+    /// Retains existing immutable storage with its element and text counts.
+    native_block(const block_share& storage, khaoz_tiles_block_kind kind, std::uint32_t count,
+                 std::uint32_t text_units) noexcept;
     native_block(const native_block&) = delete;
     native_block& operator=(const native_block&) = delete;
 
@@ -75,7 +78,7 @@ class native_block {
     /// Zero for a layer.
     [[nodiscard]] std::uint32_t text_units() const noexcept { return text_units_; }
     [[nodiscard]] void* data() noexcept { return memory_; }
-    [[nodiscard]] const void* data() const noexcept { return memory_; }
+    [[nodiscard]] const void* data() const noexcept { return share_.data(); }
     [[nodiscard]] const block_share& share() const noexcept { return share_; }
 
   private:

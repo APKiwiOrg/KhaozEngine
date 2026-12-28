@@ -39,7 +39,8 @@ tag_run::iterator& tag_run::iterator::operator++() noexcept {
 }
 
 template <row_slot Slot>
-row_list<Slot>::row_list(const native_block& block) : share_(block.share()), count_(block.count()) {
+row_list<Slot>::row_list(const native_block& block)
+    : share_(block.share()), count_(block.count()), text_units_(block.text_units()) {
     if (block.kind() != kind_of_rows<Slot>)
         throw std::invalid_argument("A list of rows needs a block of its own kind");
 }

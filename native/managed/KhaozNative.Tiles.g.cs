@@ -799,6 +799,7 @@ internal enum khaoz_tiles_input_failure
     KHAOZ_TILES_ARGUMENT_NULL = 4,
     KHAOZ_TILES_NULL_REFERENCE = 5,
     KHAOZ_TILES_INVALID_OPERATION = 6,
+    KHAOZ_TILES_ARGUMENT_OUT_OF_RANGE = 7,
 }
 
 internal partial struct khaoz_tiles_region_coord
@@ -3054,6 +3055,18 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_release_file([NativeTypeName("khaoz_worldstore_token")] ulong token);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_load_file_region([NativeTypeName("const khaoz_tiles_file_path *")] khaoz_tiles_file_path* directory, khaoz_tiles_region_coord key, [NativeTypeName("const khaoz_tiles_text_view *")] khaoz_tiles_text_view* expected_hash, [NativeTypeName("int32_t")] int live_plane_count, [NativeTypeName("khaoz_worldstore_token *")] ulong* region, [NativeTypeName("uint32_t *")] uint* used_staged, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_read_region_file([NativeTypeName("const khaoz_tiles_file_path *")] khaoz_tiles_file_path* directory, khaoz_tiles_region_coord key, [NativeTypeName("const khaoz_tiles_text_view *")] khaoz_tiles_text_view* expected_hash, [NativeTypeName("khaoz_worldstore_token *")] ulong* bytes, [NativeTypeName("uint32_t *")] uint* used_staged, khaoz_tiles_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_share_region([NativeTypeName("khaoz_worldstore_token")] ulong region, khaoz_tiles_shared_plane* planes, [NativeTypeName("uint32_t")] uint plane_capacity, khaoz_tiles_shared_region* shared, khaoz_tiles_refusal* refusal);
 
     [NativeTypeName("#define KHAOZ_TILES_NO_TEXT 0xFFFFFFFFu")]
     public const uint KHAOZ_TILES_NO_TEXT = 0xFFFFFFFFU;

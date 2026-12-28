@@ -50,7 +50,8 @@ struct refusal_detail {
         unicode_decode = 3,
         argument_null = 4,
         null_reference = 5,
-        invalid_operation = 6
+        invalid_operation = 6,
+        argument_out_of_range = KHAOZ_TILES_ARGUMENT_OUT_OF_RANGE
     };
 
     std::optional<khaoz_tiles_refusal_reason> reason;
@@ -83,6 +84,7 @@ struct refusal_detail {
     std::optional<std::int32_t> rule_count, rule_index, tag_count, tag_index;
 
     std::optional<std::string> actual_hash, expected_hash, marker_name, layer_name;
+    std::optional<std::u16string> expected_hash_units;
     std::optional<std::int32_t> actual_rx, actual_rz, actual_plane_count, expected_plane_count;
     std::optional<std::int64_t> object_id;
     std::optional<std::int32_t> tile_x, tile_z, tile_plane, actual_byte_count, expected_byte_count;

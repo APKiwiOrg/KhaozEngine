@@ -4,6 +4,7 @@
 #include "../json/json_reader.hpp"
 #include "byte_codec.hpp"
 #include "common/fp_scope.hpp"
+#include "file_limits.hpp"
 #include "region_draft.hpp"
 #include "region_scan.hpp"
 #include "tile_math.hpp"
@@ -238,10 +239,21 @@ struct validation {
         }
         if (!dto.planes)
             return missing();
-        if (dto.planes->size() != static_cast<std::size_t>(planes)) {
+        if (!std::cmp_equal(dto.planes->size(), planes)) {
             refusal.actual_plane_count = static_cast<i32>(dto.planes->size());
             refusal.expected_plane_count = planes;
             return region_error(KHAOZ_TILES_REASON_REGION_PLANE_COUNT_MISMATCH);
+        }
+        if (planes < 1) {
+            refusal.untyped = refusal_detail::untyped_failure::argument_out_of_range;
+            refusal.field = "planeCount";
+            return false;
+        }
+        if (input.disk_limits && std::cmp_greater(planes, file_limits::planes)) {
+            refusal.field = "planeCount";
+            refusal.actual = planes;
+            refusal.limit = file_limits::planes;
+            return region_error(KHAOZ_TILES_REASON_WORLD_FILE_LIMIT_EXCEEDED);
         }
         region_draft region;
         region.coord = dto.coord;
@@ -266,7 +278,7 @@ khaoz_status decode_region_body(const fp::FpScope&, const region_input& input, i
                                 refusal_detail& refusal) {
     result = {};
     refusal = {};
-    if (planes < 1)
+    if (planes < 1 && !input.disk_limits)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const validation check{input, planes, refusal};
     bool accepted = false;

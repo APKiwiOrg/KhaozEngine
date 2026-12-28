@@ -49,6 +49,7 @@ template <layer_element T> class layer {
     [[nodiscard]] std::size_t size() const noexcept { return size_; }
     [[nodiscard]] bool empty() const noexcept { return size_ == 0; }
     [[nodiscard]] const T* data() const noexcept { return static_cast<const T*>(share_.data()); }
+    [[nodiscard]] const block_share& storage() const noexcept { return share_; }
     [[nodiscard]] const T* begin() const noexcept { return data(); }
     [[nodiscard]] const T* end() const noexcept { return data() + size_; }
     // Through a span, because the hardened standard libraries check its index and nobody checks that of a pointer.

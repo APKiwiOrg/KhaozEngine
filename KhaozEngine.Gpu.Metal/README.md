@@ -163,10 +163,11 @@ returning the lease. Core Animation can keep the drawables of a window that is o
 right after the last frame can therefore be inconclusive. `AppWindow` then hides the window, processes events and
 [repeats the close for a bounded time](../KhaozEngine.Windowing/README.md#retrying-window-disposal). It hides the
 window only when every submitted frame is done and just a drawable is missing, because macOS does not give back the
-drawable of a frame that finishes in a hidden window. A foreign host cannot read that from the failure. It keeps its
-window on screen for the first attempt, which waits up to a second for the GPU, then orders the window out, keeps it
-alive, processes events and retries on the owner thread. A definitive close reports any device fault after releasing
-the lease.
+drawable of a frame that finishes in a hidden window. A foreign host cannot read from the failure which of the two is
+open ([#2402](https://github.com/APKiwiOrg/KhaozEngine/issues/2402)). It stops presenting on every thread and calls
+`WaitForIdle` while its window is on screen, so that the first attempt has only the last present to wait for. If that
+attempt is inconclusive, it orders the window out, keeps it alive, processes events and retries on the owner thread. A
+definitive close reports any device fault after releasing the lease.
 See the [native window lease contract](../native/README.md) for attachment custody and frame receipts.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the

@@ -633,9 +633,10 @@ after its writers complete. Close uses a bounded GPU wait and returns `WINDOW_CL
 while retirement or mandatory cleanup remains pending. The refusal identifies the device, Cocoa
 kind and outstanding operation, with any previously latched Metal error in `driver_result`.
 Retry on AppKit main with the host alive. A window that stops presenting and stays on screen can keep its last
-drawables for good, so order it out before the retry. They then come back within milliseconds. Successful cleanup
-restores only an engine-installed layer still owned by the device. A layer the host has removed or replaced stays
-under host control.
+drawables for good, so order it out once the refusal names `CAMetalDrawable.retirement`. They then come back within
+milliseconds. Before that a frame can still be unfinished, and macOS does not give back the drawable of a frame that
+finishes in a hidden window. Successful cleanup restores only an engine-installed layer still owned by the device. A
+layer the host has removed or replaced stays under host control.
 The attachment and lease are released on main. If there was a device
 fault, definitive teardown revokes the token before returning the original fault.
 

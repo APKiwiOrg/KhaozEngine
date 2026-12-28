@@ -71,30 +71,41 @@ class free_slots {
 
 } // namespace
 
-surface_session::surface_session(generation_files files, const space_scope& scope)
+surface_session::surface_session(generation_files files, const space_scope& scope,
+                                 const surface_session_options& options)
     : files_(std::move(files)), roles_(scope.roles.begin(), scope.roles.end()), scope_(scope),
-      budget_(scope.limits.page_reads) {
+      local_budget_(scope.limits.page_reads), shared_budget_(options.shared_budget) {
+    if (options.discovery_rows)
+        discovery_rows_.emplace(options.discovery_rows->begin(), options.discovery_rows->end());
     scope_.roles = roles_;
     if (scope.space_ids)
         spaces_.insert(scope.space_ids->begin(), scope.space_ids->end());
 }
 
-surface_session_result surface_session::open(map_lease lease, const space_scope& scope) noexcept {
+surface_session_result surface_session::open(map_lease lease, const space_scope& scope,
+                                             const surface_session_options& options) noexcept {
     if (auto refused = check_scope(scope))
         return *std::move(refused);
+    if (options.discovery_rows) {
+        const auto rows = *options.discovery_rows;
+        const auto count = lease.picture().surfaces.size();
+        if ((!rows.empty() && rows.back() >= count) ||
+            std::ranges::adjacent_find(rows, std::greater_equal{}) != rows.end())
+            return refusal(reason::order_invalid).field_path("DiscoverySurfaces");
+    }
     auto files = generation_files::open(std::move(lease));
     if (const auto* refused = std::get_if<refusal>(&files))
         return *refused;
     try {
         return std::unique_ptr<surface_session>(
-            new surface_session(std::move(*std::get_if<generation_files>(&files)), scope));
+            new surface_session(std::move(*std::get_if<generation_files>(&files)), scope, options));
     } catch (...) {
         return refusal(reason::out_of_memory);
     }
 }
 
 page_answer<directory_content> surface_session::directory(const directory_page_ref& page) {
-    page_account account{&budget_, 0};
+    page_account account{&budget(), 0};
     auto answer = files_.directory(static_cast<std::size_t>(&page - files_.index().directory().data()), account);
     pages_read_ += account.read;
     return answer;
@@ -102,7 +113,7 @@ page_answer<directory_content> surface_session::directory(const directory_page_r
 
 page_answer<index_content> surface_session::index(std::string_view surface, const directory_content& pages,
                                                   std::size_t row) {
-    page_account account{&budget_, 0};
+    page_account account{&budget(), 0};
     auto answer = files_.page(surface, pages, row, account);
     pages_read_ += account.read;
     return answer;
@@ -164,7 +175,7 @@ void surface_session::find_on(const map_surface& surface, const membership_rect&
     surface_slot_rect cells{};
     require(window_cells(world, surface.ground.frame, cells));
     const auto slots = slots_of(cells);
-    free_slots empty(slots, budget_);
+    free_slots empty(slots, budget());
     const auto missing = [&](surface_slot_rect covers, surface_patch_status status) {
         result.unavailable.push_back({{std::string(id), covers.min_x, covers.min_z}, status, {}, {}, {}});
         empty.subtract(covers);
@@ -189,7 +200,7 @@ void surface_session::find_on(const map_surface& surface, const membership_rect&
         }
     };
     const auto visit = [&](const directory_page_ref& page) -> std::optional<refusal> {
-        require(budget_.before_visit());
+        require(budget().before_visit());
         const auto content = directory(page);
         if (const auto* status = std::get_if<surface_patch_status>(&content)) {
             missing(page.covers, *status);
@@ -199,14 +210,38 @@ void surface_session::find_on(const map_surface& surface, const membership_rect&
         for (std::size_t row = 0; row < pages.pages.size(); ++row) {
             if (!pages.pages.rows()[row].covers.overlaps(slots))
                 continue;
-            require(budget_.before_visit());
+            require(budget().before_visit());
             visit_index(pages, row);
         }
         return std::nullopt;
     };
-    require(files_.index().visit_covering(id, slots, &budget_, visit));
+    require(files_.index().visit_covering(id, slots, &budget(), visit));
     for (const auto& range : empty.ranges())
         result.known_empty.push_back({std::string(id), range});
+}
+
+void surface_session::find_owned(const membership_rect& world, candidates& found, found_patches& result) {
+    const auto& rows = lease().picture().surfaces;
+    const auto accept = [&](const map_surface& surface) {
+        if (std::ranges::find(roles_, static_cast<surface_role>(surface.ground.role)) == roles_.end())
+            return;
+        require(budget().before_range());
+        find_on(surface, world, found, result);
+    };
+    if (discovery_rows_) {
+        std::size_t next = 0;
+        for (const auto row : *discovery_rows_) {
+            require(budget().before_metadata(row - next + 1));
+            accept(rows[row]);
+            next = row + 1;
+        }
+        require(budget().before_metadata(rows.size() - next));
+    } else {
+        for (const auto& row : rows) {
+            require(budget().before_metadata());
+            accept(row);
+        }
+    }
 }
 
 lattice_result<found_patches> surface_session::find() noexcept {
@@ -216,13 +251,7 @@ lattice_result<found_patches> surface_session::find() noexcept {
             membership_rect world;
             require(scope_rectangle(scope_, world));
             candidates found;
-            for (const auto& surface : lease().picture().surfaces) {
-                require(budget_.before_metadata());
-                if (std::ranges::find(roles_, static_cast<surface_role>(surface.ground.role)) == roles_.end())
-                    continue;
-                require(budget_.before_range());
-                find_on(surface, world, found, result);
-            }
+            find_owned(world, found, result);
             for (const auto& [key, entry] : found) {
                 reserve(key);
                 auto read = payload(entry);
@@ -243,14 +272,14 @@ lattice_result<found_patches> surface_session::find() noexcept {
 patch_answer surface_session::answer(patch_key_view key) {
     patch_answer result{
         {std::string(key.surface_id), key.slot_x, key.slot_z}, surface_patch_status::known_empty, {}, {}, {}};
-    require(budget_.before_range());
+    require(budget().before_range());
     surface_slot_rect slot{};
     require(slot_range(key, slot));
     std::optional<candidate> found;
     // A page that cannot be read ends the walk, and any refusal stops it.
     const refusal ended(reason::storage_read_changed);
     const auto visit = [&](const directory_page_ref& page) -> std::optional<refusal> {
-        require(budget_.before_visit());
+        require(budget().before_visit());
         const auto content = directory(page);
         if (const auto* status = std::get_if<surface_patch_status>(&content)) {
             result.status = *status;
@@ -260,7 +289,7 @@ patch_answer surface_session::answer(patch_key_view key) {
         for (std::size_t row = 0; row < pages.pages.size(); ++row) {
             if (!pages.pages.rows()[row].covers.contains(key.slot_x, key.slot_z))
                 continue;
-            require(budget_.before_visit());
+            require(budget().before_visit());
             const auto held = index(page.surface_id, pages, row);
             if (const auto* status = std::get_if<surface_patch_status>(&held)) {
                 result.status = *status;
@@ -275,7 +304,7 @@ patch_answer surface_session::answer(patch_key_view key) {
         }
         return std::nullopt;
     };
-    const auto stopped = files_.index().visit_covering(key.surface_id, slot, &budget_, visit);
+    const auto stopped = files_.index().visit_covering(key.surface_id, slot, &budget(), visit);
     if (result.status != surface_patch_status::known_empty)
         return result;
     require(stopped);
@@ -293,7 +322,7 @@ lattice_result<patch_answer> surface_session::read(patch_key_view key) noexcept 
 }
 
 std::variant<const map_surface*, refusal> surface_session::surface(std::string_view id) noexcept {
-    if (auto reached = budget_.before_metadata())
+    if (auto reached = budget().before_metadata())
         return *std::move(reached);
     return lease().surface(id);
 }

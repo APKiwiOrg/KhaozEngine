@@ -42,12 +42,19 @@ struct found_patches {
 class surface_session;
 using surface_session_result = std::variant<std::unique_ptr<surface_session>, refusal>;
 
+struct surface_session_options {
+    std::shared_ptr<surface_page_budget> shared_budget;
+    /// Selected ordinal ranks in the generation's surface table, strictly increasing.
+    std::optional<std::span<const std::size_t>> discovery_rows;
+};
+
 /// One acquisition over one generation, C#'s IMapSurfaceAcquisitionSession, for one thread. A call that ran out of
 /// memory ends it.
 class surface_session {
   public:
     /// Copies what the scope refers to.
-    [[nodiscard]] static surface_session_result open(map_lease lease, const space_scope& scope) noexcept;
+    [[nodiscard]] static surface_session_result open(map_lease lease, const space_scope& scope,
+                                                     const surface_session_options& options = {}) noexcept;
 
     /// Finds the patches of the scope. Called once, before any read.
     [[nodiscard]] lattice_result<found_patches> find() noexcept;
@@ -74,7 +81,9 @@ class surface_session {
     using candidates = std::map<patch_key_view, candidate, surface_detail::key_less>;
     using record_rows = std::optional<std::span<const surface_incident_record>>;
 
-    surface_session(generation_files files, const space_scope& scope);
+    surface_session(generation_files files, const space_scope& scope, const surface_session_options& options);
+    [[nodiscard]] surface_page_budget& budget() noexcept { return shared_budget_ ? *shared_budget_ : local_budget_; }
+    void find_owned(const membership_rect& world, candidates& found, found_patches& result);
 
     [[nodiscard]] page_answer<directory_content> directory(const directory_page_ref& page);
     [[nodiscard]] page_answer<index_content> index(std::string_view surface, const directory_content& pages,
@@ -89,7 +98,9 @@ class surface_session {
     std::vector<surface_role> roles_;
     std::set<std::string, std::less<>> spaces_;
     space_scope scope_;
-    surface_page_budget budget_;
+    surface_page_budget local_budget_;
+    std::shared_ptr<surface_page_budget> shared_budget_;
+    std::optional<std::vector<std::size_t>> discovery_rows_;
     std::int32_t pages_read_ = 0;
     std::set<surface_page_key, surface_detail::key_less> reserved_;
     std::map<surface_page_key, record_rows, surface_detail::key_less> served_;

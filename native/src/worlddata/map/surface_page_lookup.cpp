@@ -112,8 +112,24 @@ surface_slot_rect enclosing(surface_slot_rect a, surface_slot_rect b) {
 
 } // namespace
 
-std::optional<refusal> surface_page_budget::before_metadata() noexcept {
-    return spend(metadata_, ceiling(limit_), "MaxPageMetadataChecks");
+std::optional<refusal> surface_page_budget::before_metadata(std::size_t count) noexcept {
+    const auto limit = ceiling(limit_);
+    if (count == 0)
+        return {};
+    if (metadata_ > limit)
+        return refusal(refusal_reason::work_capacity_exceeded)
+            .budget("MaxPageMetadataChecks")
+            .actual_count(metadata_ + 1)
+            .limit(limit);
+    if (count > static_cast<std::uint64_t>(limit - metadata_)) {
+        metadata_ = limit;
+        return refusal(refusal_reason::work_capacity_exceeded)
+            .budget("MaxPageMetadataChecks")
+            .actual_count(limit + 1)
+            .limit(limit);
+    }
+    metadata_ += static_cast<std::int64_t>(count);
+    return {};
 }
 std::optional<refusal> surface_page_budget::before_visit() noexcept { return spend(visits_, limit_, "MaxPageReads"); }
 std::optional<refusal> surface_page_budget::before_range() noexcept {

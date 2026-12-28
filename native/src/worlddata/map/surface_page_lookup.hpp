@@ -2,6 +2,7 @@
 
 #include "surface_pages.hpp"
 
+#include <cstddef>
 #include <functional>
 #include <map>
 
@@ -15,7 +16,7 @@ class surface_page_budget {
         return 1 + 4LL * max_surface_page_entries * limit;
     }
 
-    [[nodiscard]] std::optional<refusal> before_metadata() noexcept;
+    [[nodiscard]] std::optional<refusal> before_metadata(std::size_t count = 1) noexcept;
     [[nodiscard]] std::optional<refusal> before_visit() noexcept;
     [[nodiscard]] std::optional<refusal> before_range() noexcept;
     [[nodiscard]] std::optional<refusal> before_read() noexcept;

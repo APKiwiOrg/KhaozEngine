@@ -309,7 +309,7 @@ if(BUILD_TESTING)
             endif()
         endif()
         if(APPLE)
-            target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_recording_meshes.cpp")
+            target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_recording_meshes_metal.cpp")
             khaoz_add_doctest(render.Metal.RecordingMeshes 4 --test-suite=RenderRecordingMeshesMetal)
             set_tests_properties(render.Metal.RecordingMeshes PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")

@@ -33,6 +33,12 @@ PRODUCT, TOOLING, LINT = "Linux x64 product", "Test: tooling", "Test: native-lin
 # Window tests of a Mac. They take the focus or open windows on the desktop, so no run of the gate has them.
 COCOA_TESTS = ("platform.CocoaDeferredWarp", "CocoaInputPreferences", "CocoaGestureDelivery")
 METAL_WINDOW_CLASSES = ("MetalCandidateWindowFrameGpuTests", "MetalWindowCaptureGpuTests")
+# What the Metal window classes cover: the windows, their presentation and the close of a device.
+METAL_WINDOWS = re.compile(r"KhaozEngine\.(Windowing|Platform|Gpu\.Metal)/|KhaozEngine\.Game(\.\w+)?/GameApp"
+                           r"|KhaozEngine\.Gpu/.*(Close|Window|Swapchain|Frame(Capture|Submission)|Device(Context|Liveness))"
+                           r"|KhaozEngine\.Render\.Tests/Gpu/(Metal\w*Window|QualificationStartup)|native/managed/KhaozNative\.Platform"
+                           r"|native/src/(platform|gpu/metal)/|native/src/gpu/(presentation/(?!.*vulkan)|device_|frame_)"
+                           r"|native/tests/(gpu|metal)_window_fixture")
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
 GUESSES = {"Tidy": 13, "ManagedTests": 45, "ManagedBuild": 90, "RepositoryCheck": 40}
 FILL = {"lint": 60, "test": 110}
@@ -101,6 +107,7 @@ class Planner:
         self.plan = Plan()
         self.changed = {path for path in gate.changed if not gate.is_prose(path)}
         self.native = any(path.startswith(NATIVE) for path in self.changed)
+        self.metal_windows = any(map(METAL_WINDOWS.match, self.changed))
         graph = set(gate.projects.graph) if self.changed else set()
         self.reached = graph if self.final else set().union(*map(self._reached, self.changed))
         self.needs_build = self.native or bool(self.reached and self.reached.intersection([*gate.projects.tests, VULKAN]))
@@ -130,7 +137,7 @@ class Planner:
             if groups[group]:
                 notes.partial.append(f"{group}: {len(groups[group])} steps, because of --skip {group}")
                 groups[group] = []
-        if self.final and any(map(HOSTED_GPU.match, self.changed)):
+        if self.final:
             notes.by_hand += self._hosted_gpu_runs()
         groups = {group: self._pending(steps) for group, steps in groups.items()}
         folder = self.gate.build_folder.folder.relative_to(self.gate.root).as_posix()
@@ -144,9 +151,13 @@ class Planner:
         return self.plan
 
     def _hosted_gpu_runs(self):
-        """A pull request and the merge queue run only the golden subset on both Vulkan legs."""
+        """A pull request and the merge queue run the golden subset on Vulkan, and a pull request opens no window on Metal."""
         branch = self.gate.tree.git("branch", "--show-current").decode().strip() or "BRANCH"
-        legs = ["-f legs=metal-native -f renderer=native", "-f legs=vulkan-native -f renderer=both"]
+        whole, legs = any(map(HOSTED_GPU.match, self.changed)), []
+        if whole or self.metal_windows:
+            legs.append(f"-f legs=metal-native -f renderer={'native' if not self.metal_windows else 'both' if whole else 'ordinary'}")
+        if whole:
+            legs.append("-f legs=vulkan-native -f renderer=both")
         if any(map(VULKAN_BACKEND.match, self.changed)):
             legs.append("-f legs=windows-vulkan-native")
         return [f"gh workflow run cross-platform-gpu.yml --ref {branch} {leg}" for leg in legs]
@@ -233,7 +244,9 @@ class Planner:
         if RENDER in self.reached:
             if self.gate.is_mac:
                 steps += suites.metal()
-                notes.hosted.append(f"the window tests of {', '.join(METAL_WINDOW_CLASSES)}: the Metal leg of Product CI")
+                if not (self.final and self.metal_windows):
+                    notes.hosted.append(f"the window tests of {', '.join(METAL_WINDOW_CLASSES)}: the Metal leg of the merge queue, "
+                                        "a pull request has none")
             else:
                 notes.partial.append("Metal suites: this host is no Mac")
         if self.gate.vulkan:

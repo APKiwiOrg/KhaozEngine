@@ -32,9 +32,9 @@ public sealed unsafe class TileMovementParityTests
         internal MirroredMap(TileCollisionMap live)
         {
             _live = live;
-            _owner = TilePatchTests.Create(out ulong writer);
+            _owner = TileVersionReads.Create(out ulong writer);
             _context = TileMapParityTests.Context(TileMapParityTests.Send(writer, TileMapParityTests.Capture(live), [], default));
-            _lease = TilePatchTests.Lease(writer, out _);
+            _lease = TileVersionReads.Lease(writer, out _);
         }
 
         internal bool Allows(Query query)

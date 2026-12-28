@@ -74,19 +74,19 @@ internal sealed class TileWorkloadWorld
     /// <summary>Writes the rows of a full publication and their index.</summary>
     internal void Write(string folder)
     {
-        var image = TileLiveImage.Capture(Document, Catalogs, TileReadScope.Full);
-        Assert.Equal(TileLiveIssue.None, image.Issue);
+        byte[] header = TileVersionReads.StageManifest(Document).Encode();
+        byte[] catalog = Assert.IsType<TileCatalogRows>(TileCatalogRows.Stage(Catalogs)).Encode();
         var index = new StringBuilder();
         Line("tile_size", Document.TileSize);
         Line("plane_height", Document.PlaneHeight);
         Line("planes", Document.PlaneCount);
-        Line("header", Save("header.rows", image.Header), image.Header.Length);
-        Line("catalog", Save("catalog.rows", image.Catalog), image.Catalog.Length);
-        for (int i = 0; i < image.Regions.Length; i++)
+        Line("header", Save("header.rows", header), header.Length);
+        Line("catalog", Save("catalog.rows", catalog), catalog.Length);
+        int i = 0;
+        foreach (var region in Document.Regions.Values)
         {
-            var region = image.Regions[i];
-            byte[] rows = region.Frozen!.Encode();
-            Line("region", Save($"region-{i:000}.rows", rows), rows.Length, region.Coord.Rx, region.Coord.Rz);
+            byte[] rows = TileFormatCorpus.Body(region);
+            Line("region", Save($"region-{i++:000}.rows", rows), rows.Length, region.Coord.Rx, region.Coord.Rz);
         }
         File.WriteAllText(Path.Combine(folder, "world.tsv"), index.ToString());
 

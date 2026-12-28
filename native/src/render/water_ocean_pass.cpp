@@ -182,7 +182,7 @@ void water_ocean_pass::prepare(pass_context& context) {
     time_ = context.frame.view.effect_time_seconds;
 }
 
-void water_ocean_pass::record(pass_context& context) {
+void water_ocean_pass::record(record_context& context) {
     const auto& commands = context.commands;
     if (pending_)
         pending_->clear_foam(commands);

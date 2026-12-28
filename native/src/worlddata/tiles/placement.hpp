@@ -10,7 +10,7 @@ namespace khaoz::worlddata::tiles {
 /// An object with the archetype that places it, both borrowed. Neither has to come from the version.
 struct placement {
     const catalog_archetype& archetype;
-    const region_object& object;
+    object_ref object;
 };
 
 /// A turn about the vertical axis. It takes the mesh offset (x, z) to (x cos + z sin, z cos - x sin).
@@ -41,7 +41,7 @@ struct placement_pose {
 
 /// The slot is null when its region is not resident, and the archetype when the key of the object does not resolve.
 struct attached_object {
-    const region_object* object;
+    object_handle object;
     const catalog_archetype* archetype;
 };
 
@@ -92,7 +92,7 @@ inline constexpr float degrees_per_rotation = 90.0F;
                                                   const placement& placed, tile_origin origin,
                                                   product_outcome& outcome);
 
-/// The view needs its catalog. An empty slot, or one past the end of a resident region, records a failure.
+/// The view needs its catalog. A slot past the end of a resident region records a failure.
 [[nodiscard]] attached_object find_attached(const product_view& view, region_coord region, std::uint32_t slot,
                                             product_outcome& outcome);
 

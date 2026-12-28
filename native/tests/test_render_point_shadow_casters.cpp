@@ -73,7 +73,9 @@ TEST_SUITE("RenderPointCasterIndex") {
             rigid.pack(std::as_bytes(std::span{instances}), view, {}, true);
             const auto& assets = test::resolve(fixture.renderer).assets;
             point_shadow_casters casters;
-            casters.collect(rigid, {}, assets, {});
+            recording_meshes meshes;
+            meshes.resolve(rigid, assets);
+            casters.collect(rigid, {}, assets, meshes, {});
             point_shadow_history history;
             history.slots.install(lights);
             point_shadow_schedule schedule;
@@ -82,7 +84,8 @@ TEST_SUITE("RenderPointCasterIndex") {
             REQUIRE(schedule.rows().size() == lights);
 
             history = schedule.history();
-            casters.collect(rigid, {}, assets, {});
+            meshes.resolve(rigid, assets);
+            casters.collect(rigid, {}, assets, meshes, {});
             schedule.prepare(history, view, settings, sources, casters, 0, {});
             schedule.finish();
             CHECK(schedule.rows().empty());
@@ -91,7 +94,8 @@ TEST_SUITE("RenderPointCasterIndex") {
             CHECK(casters.touch_tests() <= lights * 9);
 
             // Another interior field cuts the same casters differently.
-            casters.collect(rigid, {}, assets, {.interior_version = 1});
+            meshes.resolve(rigid, assets);
+            casters.collect(rigid, {}, assets, meshes, {.interior_version = 1});
             schedule.prepare(history, view, settings, sources, casters, 0, {});
             schedule.finish();
             CHECK(schedule.rows().size() == lights);
@@ -133,13 +137,16 @@ TEST_SUITE("RenderPointCasterIndex") {
             history.slots.install(1);
             point_shadow_schedule schedule;
             point_shadow_casters casters;
+            recording_meshes meshes;
             for (std::size_t frame = 0; frame < cases.size(); ++frame) {
                 CAPTURE(frame);
                 const auto& expected = cases.at(frame);
                 source.light.position_radius[0] = expected.light_x;
                 packed_rigid_instances rigid;
                 rigid.pack(std::as_bytes(std::span{&mover, expected.moves ? 1U : 0U}), view, {}, true);
-                casters.collect(rigid, {}, test::resolve(fixture.renderer).assets, {});
+                const auto& assets = test::resolve(fixture.renderer).assets;
+                meshes.resolve(rigid, assets);
+                casters.collect(rigid, {}, assets, meshes, {});
                 schedule.prepare(history, view, settings, std::span{&source, 1}, casters, 0,
                                  std::span{&source.index, expected.skin ? 1U : 0U});
                 schedule.finish();

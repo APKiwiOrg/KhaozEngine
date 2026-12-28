@@ -45,7 +45,7 @@ internal sealed class TileWorldMapFootprints
         }
     }
 
-    static bool HasAny(List<string>? tags, IReadOnlyCollection<string> required)
+    static bool HasAny(TileList<string>? tags, IReadOnlyCollection<string> required)
     {
         if (tags is null) return false;
         foreach (string tag in tags)
@@ -54,7 +54,7 @@ internal sealed class TileWorldMapFootprints
         return false;
     }
 
-    static IReadOnlyList<string> CombineTags(List<string>? archetype, List<string>? obj)
+    static IReadOnlyList<string> CombineTags(TileList<string>? archetype, TileList<string>? obj)
     {
         var tags = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);

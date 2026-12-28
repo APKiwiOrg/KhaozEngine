@@ -44,7 +44,7 @@ void silhouette_pass::bind_shared_rows(pass_context& context) {
     interior_set_ = interior_cut_set(context, "outline.silhouette-interior", pipeline_->layout(1));
 }
 
-void silhouette_pass::record(pass_context& context) {
+void silhouette_pass::record(record_context& context) {
     const auto& commands = context.commands;
     const auto& images = context.frame.images.silhouettes;
     upload(commands, slots_.buffer(), images.slots);

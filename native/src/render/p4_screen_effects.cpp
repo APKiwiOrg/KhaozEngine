@@ -61,7 +61,7 @@ void distortion_pass::prepare(pass_context& context) {
                                 std::array{uniform_.binding(), binding{depth.id()}, binding{point.id()}});
 }
 
-void distortion_pass::record(pass_context& context) {
+void distortion_pass::record(record_context& context) {
     const auto& images = context.frame.images.distortion;
     if (images.instances.empty())
         return;
@@ -101,7 +101,7 @@ gfx::texture_handle transition_snapshot::texture() const noexcept {
     return (pending_ ? pending_ : live_)->image.borrow();
 }
 
-void transition_snapshot::record(pass_context& context) {
+void transition_snapshot::record(record_context& context) {
     if (!context.frame.images.transition.capture)
         return;
     const auto& key = context.targets.layout().key();
@@ -154,7 +154,7 @@ void transition_overlay::prepare(pass_context& context) {
     }
 }
 
-void transition_overlay::record(pass_context& context) {
+void transition_overlay::record(record_context& context) {
     upload(context.commands, uniform_.buffer(), context.frame.images.transition.uniform);
     context.commands.set_framebuffer(context.host_target);
     fullscreen(context.commands, *pipeline_, set_);

@@ -9,6 +9,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <variant>
 
@@ -155,41 +156,47 @@ class result_pass {
         return row;
     }
 
-    /// Overlaps repeat their texts, so each one is decoded once.
-    const std::u16string& units_of(const manifest_text& text) {
-        const auto [found, added] = units_.try_emplace(&text);
+    /// Overlaps repeat their texts, so each one out of a file is decoded once. The text is not null.
+    std::u16string_view units_of(const text_ref& text) {
+        if (const auto* units = text.units())
+            return *units;
+        const auto [found, added] = units_.try_emplace(text.bytes()->data());
         if (added)
             found->second = required_row(ordinal_key(text));
         return found->second;
     }
 
-    khaoz_tiles_text_range copy(const nullable_manifest_text& text) {
+    khaoz_tiles_text_range copy(const text_ref& text) {
         if (!text)
             return {};
-        const auto& units = units_of(*text);
+        const auto units = units_of(text);
         const khaoz_tiles_text_range range{place(lists_.text.size()), place(units.size() * 2), 1, {}};
         add_utf16le(lists_.text, units);
         return range;
     }
 
+    khaoz_tiles_text_range copy(const nullable_manifest_text& text) { return copy(text_ref(text)); }
+
     khaoz_tiles_clearance_object object_record(std::size_t index) {
-        const auto& object = *plan_.objects.at(index).object;
+        const auto object = borrowed(plan_.objects.at(index).object);
         return {object.id, {object.x, object.z, object.plane}, copy(object.archetype_id)};
     }
 
     void name_object(khaoz_tiles_clearance_fatal kind, std::size_t index) {
-        const auto& [region, slot, object, piece] = plan_.objects.at(index);
+        const auto& [region, slot, held, piece] = plan_.objects.at(index);
+        const auto object = borrowed(held);
         failure_.kind = static_cast<std::uint8_t>(kind);
         failure_.region = {region.rx, region.rz};
         failure_.slot = place(slot);
-        failure_.object_id = object->id;
-        failure_.plane = object->plane;
+        failure_.object_id = object.id;
+        failure_.plane = object.plane;
     }
 
     const clearance_plan& plan_;
     result_lists lists_;
     khaoz_tiles_clearance_failure failure_{};
-    std::unordered_map<const manifest_text*, std::u16string> units_;
+    /// Keyed by the first byte of a text, which no other text of the plan shares.
+    std::unordered_map<const char*, std::u16string> units_;
 };
 
 } // namespace

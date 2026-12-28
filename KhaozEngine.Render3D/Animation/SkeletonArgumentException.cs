@@ -36,6 +36,12 @@ public sealed class SkeletonArgumentException : ArgumentException
     /// <summary>The required name absent from the skeleton.</summary>
     public string? RequestedName { get; init; }
 
+    /// <summary>The node whose parent does not stand before it.</summary>
+    public int? NodeIndex { get; init; }
+
+    /// <summary>The parent that node names.</summary>
+    public int? ParentIndex { get; init; }
+
     /// <summary>The refused compose buffer length.</summary>
     public int? ActualCount { get; init; }
 

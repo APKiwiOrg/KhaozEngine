@@ -26,7 +26,7 @@ public sealed unsafe class TileWalkRowsParityTests
     public void OverhangBelongsToItsOriginalSlot()
     {
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         RegionCoord east = new(1, 0);
         foreach (var key in (RegionCoord[])[default, east]) document.GetOrCreateRegion(key).Planes[0].HeightsOrAlloc().Fill((short)100);
         document.GetRegion(default)!.Objects.AddRange([
@@ -57,7 +57,7 @@ public sealed unsafe class TileWalkRowsParityTests
     public void RowsFollowTheLivePlacementOfEverySurfaceSlot()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         RegionCoord[] regions = [new(-1, -1), new(0, -1), new(-1, 0), default];
         foreach (var key in regions)
         {
@@ -104,7 +104,7 @@ public sealed unsafe class TileWalkRowsParityTests
     {
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         var objects = document.GetRegion(default)!.Objects;
         objects.Add(new() { Id = objects[0].Id, ArchetypeId = "oak", X = 9, Z = 9 });
 
@@ -128,10 +128,7 @@ public sealed unsafe class TileWalkRowsParityTests
         Assert.Equal((2u, 1), (after[2].Values.surface_slot, after[2].Values.roof));
         Assert.Equal(before.Select(Bytes), Walk(held, null, null, default, 0, out _).Select(Bytes));
 
-        objects.Insert(1, null!);
-        using var holed = Read(document, catalogs);
-        Assert.Empty(Walk(holed, document, catalogs, default, 0, out var outcome));
-        Assert.Equal(1u, TileProductOutcome.Read(outcome).Index);
+        TileNativeWorld.Of(document).End();
         using var bare = Read(document, null);
         Assert.Equal(KHAOZ_TILES_CATALOG_UNAVAILABLE,
             Refused<TileAdmissionException>(bare, read => Walk(read, null, null, default, 0, out _)).Reason);
@@ -165,21 +162,21 @@ public sealed unsafe class TileWalkRowsParityTests
         return TileWorldReplay.Run(command, scenes, (document, scene) => catalogs = Apply(document, scene, catalogs), Answer, () => catalogs);
 
         // The reach has no C export, so a held read repeats what the live catalog gave when it was published.
-        List<TileRow> Answer(in TileNativeRead read, TileWorldDocument? live)
+        List<TileRow[]> Answer(in TileVersionHold read, TileWorldDocument? live)
         {
-            if (live is not null) reaches.Add(read.Generation, TileWalkSurfaces.ReachTiles(catalogs, live.TileSize));
-            var rows = new List<TileRow>();
+            if (live is not null) reaches.Add(read.Version.Generation, TileWalkSurfaces.ReachTiles(catalogs, live.TileSize));
+            var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
             {
                 if (LatticeOracle.Next(command, ref at) == WalkRowsOracle.ReachQuery)
                 {
-                    rows.Add(new(1, TileFieldType.I32, (uint)reaches[read.Generation]));
+                    rows.Add([new(1, TileFieldType.I32, (uint)reaches[read.Version.Generation])]);
                     continue;
                 }
                 var region = new RegionCoord(LatticeOracle.Next(command, ref at), LatticeOracle.Next(command, ref at));
                 var table = Walk(read, live, live is null ? null : catalogs, region, LatticeOracle.Next(command, ref at), out var outcome);
-                if (TileProductOutcome.Read(outcome).ToException() is { } error) rows.AddRange(TileOutcomeRows.Failure(error));
-                else rows.AddRange([new(2, TileFieldType.U32, (uint)table.Length), .. table.SelectMany(Fields)]);
+                if (TileProductOutcome.Read(outcome).ToException() is { } error) rows.Add(TileOutcomeRows.Failure(error));
+                else rows.Add([new(2, TileFieldType.U32, (uint)table.Length), .. table.SelectMany(Fields)]);
             }
             return rows;
         }
@@ -222,7 +219,7 @@ public sealed unsafe class TileWalkRowsParityTests
     }
 
     /// <summary>Sizes and fills on one lease, and compares with the live placement unless there is no document.</summary>
-    internal static Row[] Walk(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region, int plane,
+    internal static Row[] Walk(in TileVersionHold read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region, int plane,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);

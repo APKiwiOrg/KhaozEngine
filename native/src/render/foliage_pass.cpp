@@ -94,7 +94,7 @@ void foliage_upload::prepare(pass_context& context) {
                });
 }
 
-void foliage_upload::record(pass_context& context) {
+void foliage_upload::record(record_context& context) {
     const auto& images = context.frame.images;
     // The whole buffer goes up, because D3D11 takes the slow path for a part of a constant buffer.
     image_.resize(slots_.capacity());
@@ -191,7 +191,7 @@ void foliage_pass::bind_shared_rows(pass_context& context) {
                                                         row(11), row(12), row(13), row(15), row(16), row(17)});
 }
 
-void foliage_pass::record(pass_context& context) {
+void foliage_pass::record(record_context& context) {
     const auto& commands = context.commands;
     auto& result = context.result;
     auto stats = context.diagnostics.foliage.value_or(khaoz_render_foliage_stats{});

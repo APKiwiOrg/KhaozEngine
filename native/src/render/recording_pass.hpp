@@ -13,6 +13,8 @@ namespace khaoz::render {
 
 struct renderer_state;
 class temporal_history;
+class recording_meshes;
+class recording_mesh_bindings;
 
 struct pass_context {
     renderer_state& renderer;
@@ -23,6 +25,7 @@ struct pass_context {
     frame_targets& targets;
     frame_pipeline_cache& pipelines;
     recorded_frame_diagnostics& diagnostics;
+    const recording_meshes& meshes;
     khaoz_render_record_results result{};
     grade_request_state grade{};
     bool grade_applied{};
@@ -37,6 +40,10 @@ struct pass_context {
                                                  gfx::layout_handle set_zero = {}) const;
 };
 
+struct record_context : pass_context {
+    const recording_mesh_bindings& mesh_sets;
+};
+
 class recording_pass {
   public:
     explicit recording_pass(recording_slot slot, timing_group timing = timing_group::none)
@@ -49,7 +56,7 @@ class recording_pass {
     virtual void prepare(pass_context& context) = 0;
     // Builds the sets that hold shared set 0 rows in another order, after every active pass has published its rows.
     virtual void bind_shared_rows(pass_context&) {}
-    virtual void record(pass_context& context) = 0;
+    virtual void record(record_context& context) = 0;
     virtual void publish() noexcept {}
     virtual void discard() noexcept {}
     virtual void abandon() noexcept = 0;

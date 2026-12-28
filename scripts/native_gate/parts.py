@@ -55,7 +55,11 @@ def run_part(gate, name, part, make_step):
             passed.append((step, result))
         except Unfinished as error:
             result.update(state="unfinished", reason=str(error))
-        except (StepFailed, GateError) as error:
+        except StepFailed as error:
+            result["reason"] = str(error)
+            if error.data is not None:
+                result["data"] = error.data
+        except GateError as error:
             result["reason"] = str(error)
         except Exception as error:  # A fault in the gate must read as a failed step, never as a missing one.
             result["reason"] = f"{type(error).__name__}: {error}"

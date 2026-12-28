@@ -34,7 +34,7 @@ class reordered_reader final : public recording_pass {
             context.targets.resource_set("fixture.reordered", pipeline_->layout(0),
                                          std::array{rows.shared(caustic_map_slot), rows.shared(caustic_sampler_slot)});
     }
-    void record(pass_context& context) override {
+    void record(record_context& context) override {
         context.commands.set_framebuffer(target_);
         pipeline_->bind(context.commands, std::array{gfx::graphics_set_binding{0, set_}});
         context.commands.draw(3);
@@ -59,7 +59,7 @@ class rigid_reader final : public recording_pass {
         pipeline_ =
             &context.pipeline({"model.rigid", {}}, {.colors = colors}, renderer.rigid.layout(renderer.programs));
     }
-    void record(pass_context& context) override {
+    void record(record_context& context) override {
         context.commands.set_framebuffer(target_);
         const auto set = present(context.renderer.assets.mesh(mesh_)).material_set;
         pipeline_->bind(context.commands, std::array{gfx::graphics_set_binding{0, set}});
@@ -83,7 +83,7 @@ class skinned_reader final : public recording_pass {
         constexpr std::array colors{gfx::color_attachment{reader_target.format}};
         pipeline_ = &context.pipeline({"model.skinned", {}}, {.colors = colors});
     }
-    void record(pass_context& context) override {
+    void record(record_context& context) override {
         context.commands.set_framebuffer(target_);
         const auto set = present(context.renderer.assets.skinned_mesh(mesh_)).skinned_set;
         pipeline_->bind(context.commands, std::array{gfx::graphics_set_binding{1, set}});
@@ -150,7 +150,7 @@ class late_shared_rows final : public recording_pass {
         rows.publish(rigid_binding_owner::water, caustic_map_slot, {map_.id()});
         rows.publish(rigid_binding_owner::cascade, cascade_map_slot, {map_.id()});
     }
-    void record(pass_context&) override {}
+    void record(record_context&) override {}
     void abandon() noexcept override {}
 
   private:

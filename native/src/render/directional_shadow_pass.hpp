@@ -28,7 +28,7 @@ class directional_shadow_pass final : public recording_pass {
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
     void bind_shared_rows(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void publish() noexcept override;
     void discard() noexcept override;
     void abandon() noexcept override;
@@ -66,7 +66,7 @@ class directional_shadow_pass final : public recording_pass {
     cascade_depth_routes routes_;
     cascade_skins skins_;
     cascade_foliage foliage_;
-    std::map<uint64_t, gfx::owned_handle<gfx::object_kind::resource_set>> cutouts_;
+    std::map<std::size_t, gfx::owned_handle<gfx::object_kind::resource_set>> cutouts_;
     std::optional<cascade_light_basis> held_light_;
     std::optional<cascade_light_basis> pending_light_;
     cascade_fits previous_{};

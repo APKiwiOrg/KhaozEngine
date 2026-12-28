@@ -7084,7 +7084,11 @@ camera.Target = avatar?.RenderPosition ?? fallbackTargetPosition;   // glides on
 
 The skinned path above poses a mesh from bone matrices you supply. To play *authored glTF animation
 clips* (idle/walk/run/jump, plus swim/tread in water) and crossfade them off a character's movement, ingest the rig
-through the skinned loader (which now also reads the joint hierarchy) and read its clips:
+through the skinned loader (which now also reads the joint hierarchy) and read its clips. The loader returns
+a read-only track list for each clip. You can replace any joint's translation, rotation or scale channel.
+To add, remove or replace joint tracks, construct a new clip with your own list.
+
+Load the mesh and clips from the same snapshot:
 
 ```csharp
 // Read the rigged and animated body once, then import mesh, maps and clips from that snapshot.
@@ -7257,7 +7261,7 @@ Rotation composes `destination * slerp(identity, inverse(reference) * sample, w)
 normalized. Translation and scale add `(sample - reference) * w`, so scale is an offset and unit scale stays a
 no-op. A destination equal to the reference at unit weight reproduces the sample. The sample and reference spans
 must match the destination length, and zero effective weight leaves a node exactly unchanged. This is the
-composition an `Additive` layer applies in `LayeredAnimator`, from one implementation. Layered / masked
+composition an `Additive` layer applies in `LayeredAnimator`, in the same order of operations. Layered / masked
 animation below states the convention in full. Warmed calls allocate no managed memory.
 
 Each frame, feed it the movement state your controller already computes, then draw with its pose
@@ -7594,6 +7598,14 @@ wall-clock `dt`. The 1-arg `Update(dt)` is exactly `Update(dt, 1f)`. A NEGATIVE 
 backwards: a looping clip wraps onto its tail, and a one-shot (`PlayOnce`) holds at frame 0 the way the forward
 direction holds the final frame. `JointPose` is the TRS unit clips
 interpolate; `InterpolationMode` is LINEAR or STEP (CUBICSPLINE is read as its value keys).
+
+The sampler, the player and the layer stack evaluate in `khaoz_native` when the library is loaded, and in C#
+otherwise. With a finite playback clock, unblended caller-built single-key poses read the keys directly in C#
+with the same pose bits. The two evaluators can differ in the last bits of a blended rotation. Build your own
+track or replace the channel to edit keys from `GltfLoader`. Caller-built keys and the `ParentIndices`,
+`RestLocal` and `JointToNode` of a skeleton are read again on every use. An additive layer takes its reference
+pose at the first read and keeps it until `SetClip`.
+[Native evaluation](../KhaozEngine.Render3D/README.md) has the rules.
 
 **Directional locomotion blend (eight-way, feet in step)** (`DirectionalLocomotionBlend`, `KhaozEngine.Game`). A
 four-family clip pick plays the forward walk while a forward-left body moves half sideways, and the feet skate. The
@@ -14972,7 +14984,8 @@ scheme 2 world, catalog and combined identities, and the
 water and clearance.
 Games continue to read and edit the managed document, and every public query answers from it. The
 [layers](../KhaozEngine.TileWorld/README.md#layers) of its regions are memory of that library, so the first tile that is
-written or loaded needs it. [Migrating from arrays](#migrate-tile-layers-from-arrays) is at the end of this section.
+written or loaded needs it. See [placement and collection migration](#migrate-tile-world-placements-and-collections)
+and [migration from arrays](#migrate-tile-layers-from-arrays).
 [Native tile world reads](design/TILEWORLD-NATIVE-READS.md) gives the reason and the costs.
 
 ```csharp
@@ -15378,12 +15391,52 @@ the opted-in union and the scene's current frame automatically, so cut branches 
 applies the same field to opted-in object intervals after inflating their boxes by its sphere radius, including
 a start inside that inflated box, so invisible branches do not shorten the camera boom.
 
+### Migrate tile world placements and collections
+
+Valid world saves, canonical hashes and tile query results retain their existing format and values.
+
+| Change | What to do |
+| --- | --- |
+| Fixed plane and layer slots | Read `region.Planes[p]` through `TilePlanes`. Keep indexing and `Length`, use `Planes.FindIndex` for a search, and use `Copy()` for a second placement of a plane or a fixed-length `TileLayer<T>` |
+| Object, marker and tag containers | Use `TileList<T>` or a read-only interface. Assigning an array, `List<T>` or a list owned by another property copies the list. Edit the placed tag list through its property |
+| List callbacks and range operations | Move writes outside the list's own sort comparer, removal predicate or range source. A throwing range source adds nothing. Use indexed removals for `RemoveRange`, `foreach` for `ForEach`, and LINQ's `ToList()` for a detached container or where code needs a `List<T>`. Other methods of `List<T>`, such as `FindAll` and `InsertRange`, are not there either |
+| Catalog paths and region order | Edit paths through `TileList<string>`. Use document methods to change the read-only `Regions` view. A removal leaves the remaining order intact, and a restored or reloaded region arrives last |
+| Placement refusal | Free the original slot before moving a plane, layer, object or marker, or copy it. Read `PlaneAlreadyPlaced`, `LayerAlreadyPlaced`, `ObjectAlreadyPlaced` or `MarkerAlreadyPlaced` from `TileWorldException.Reason`. Each document needs its own region instance |
+| Archetype lists and catalog membership | Use nullable `TileList<T>` for `Tags`, `WalkSurfaces` and `CollisionBoxes`. Their entries remain editable. Populate membership through the catalog loader or `Merge` and read `Materials` and `Archetypes` as read-only views |
+| Nulls and layer length | Put an empty `TilePlaneData` in an empty plane slot, skip null objects or markers, and assign layers with exactly `TileRegion.TileCount` values. A null layer still means the layer is unauthored |
+
+A tag list assigned from a `List<string>` is independent of the original. The same applies when assigning
+another object's placed tag list.
+
+```csharp
+var tags = new List<string> { "spawn" };
+marker.Tags = tags;
+tags.Add("preview");         // Only tags changes.
+marker.Tags!.Add("active");  // The placed marker changes.
+```
+
+Region enumeration follows arrival order even when the same coordinates leave and return.
+
+```csharp
+var world = new TileWorldDocument();
+var west = new RegionCoord(0, 0);
+var east = new RegionCoord(1, 0);
+world.GetOrCreateRegion(east);
+world.GetOrCreateRegion(west);
+world.RemoveRegion(east);
+world.GetOrCreateRegion(east);
+RegionCoord[] arrivals = world.Regions.Keys.ToArray(); // west, east
+```
+
+See the [TileWorld package reference](../KhaozEngine.TileWorld/README.md#the-document) and its
+[refusal reasons](../KhaozEngine.TileWorld/README.md#refusals).
+
 ### Migrate tile layers from arrays
 
 The six layers of a `TilePlaneData` (`Heights`, `Underlay`, `Overlay`, `OverlayShape`, `OverlayRotation` and `Settings`)
-are `TileLayer<T>` instead of arrays. Their values live in native memory. Files, hashes, identities and answers stay the
-same, and so does everything about objects and markers. A prefab keeps its arrays. A game that only uses the
-document's getters and setters has nothing to change, apart from the rows on other threads and on the native library.
+are `TileLayer<T>` instead of arrays. Their values live in native memory. A prefab keeps its arrays. A game that
+uses the document's tile getters and setters can keep using them and should follow the threading and native
+library requirements below.
 
 | Change | What to do |
 | --- | --- |
@@ -15393,9 +15446,9 @@ document's getters and setters has nothing to change, apart from the rows on oth
 | Array functions | `Array.Fill`, `Clone`, ranges, spans and `ref` access do not work on a layer. Take `ToArray()`, change it and make a new layer |
 | Loops of every frame | `foreach` over a layer allocates nothing, as over an array. LINQ, and a walk through `IEnumerable<T>` or another interface, allocates a small enumerator |
 | The source array | A layer copies the array it is made from. Writing to the array afterwards no longer changes the world |
-| Saving, as before | A write through a layer does not mark its region as changed. Use the document's setters, or set `Dirty` yourself before a normal save |
+| Saving | Direct writes leave `Dirty` alone. Use the document's setters, or set `Dirty` yourself before a normal save |
 | Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
-| Other threads | A thread that read an array while another one wrote it got the old or the new value. With a layer that is not allowed, because a write can move the layer to other memory. Give the reading thread a copy, for example `ToArray()`. That includes a `TileWorldMapSource` and a `TileGroundSampler`: both read the live document and already asked for no edit meanwhile. Several threads may read one document as long as nobody writes, trims or saves it |
+| Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live document queries such as `TileWorldMapSource` and `TileGroundSampler` still require the document to stay unchanged while they run |
 | Your own serializer | It sees a list of numbers, where a byte layer used to be base64, and it cannot read that back. Use the region file format |
 | The native library | The first layer needs it, whether it comes from code or from a file, as Terrain already does. An empty document works without it. If it is missing, the first layer throws the load refusal, an `InvalidOperationException`, and leaves the document as it was |
 

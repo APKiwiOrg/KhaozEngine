@@ -462,27 +462,6 @@ public sealed partial class TileFormatParityTests
         return observed;
     }
 
-    [Fact]
-    public void PartialRegionRowsOmitUnexaminedLayersAndLists()
-    {
-        var region = new TileRegion(new(-1, 0), 1);
-        region.Planes[0].Overlay = [42];
-        region.Objects.Add(new() { Rotation = -9, Tags = ["\ud800"] });
-        region.Markers.Add(null!);
-        var rows = new TileRegionRows(region, ulong.MaxValue, [1], true, false);
-        var bytes = rows.Encode();
-        var copy = TileRegionRows.Decode(bytes);
-        Assert.Equal(ulong.MaxValue, copy.Revision);
-        Assert.Equal(new byte[] { 1 }, copy.LayerCoverage);
-        Assert.Null(copy.Region.Planes[0].Heights);
-        Assert.Null(copy.Region.Planes[0].Overlay);
-        Assert.False(copy.MarkersCovered);
-        Assert.Equal(-9, Assert.Single(copy.Region.Objects).Rotation);
-        Assert.Equal("\ud800", Assert.Single(copy.Region.Objects[0].Tags!));
-        Assert.Equal(bytes, copy.Encode());
-        Assert.Throws<InvalidDataException>(() => (rows with { LayerCoverage = [64] }).Encode());
-    }
-
     public static IEnumerable<object[]> MetadataSteps() => TileOracleRunner.FormatCases(TileOracleRunner.FixtureRoot)
         .Where(command => command.Opcode == TileOpcode.Metadata).Select(command => new object[] { command.Step });
 
@@ -513,7 +492,7 @@ public sealed partial class TileFormatParityTests
         manifest.PlaneHeight = doc.PlaneHeight;
         manifest.TileSize = doc.TileSize;
         manifest.NextObjectId = doc.NextObjectId;
-        manifest.CatalogPaths = doc.CatalogPaths;
+        manifest.CatalogPaths = [.. doc.CatalogPaths];
         manifest.Regions = source.KnownRegions.Select(key => new TileWorldManifestRegion
             { Rx = key.Rx, Rz = key.Rz, Hash = doc.UnloadedRegionHashes[key] }).ToList();
         manifest.Markers = source.Markers.Select(name =>
@@ -523,7 +502,7 @@ public sealed partial class TileFormatParityTests
             Assert.NotSame(marker, copy);
             if (marker.Tags is not null) Assert.NotSame(marker.Tags, copy.Tags);
             return new TileWorldManifestMarker
-                { Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane, Tags = marker.Tags };
+                { Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane, Tags = marker.Tags?.ToList() };
         }).ToList();
         if (manifest.FoliageLayers is not null)
             manifest.FoliageLayers = doc.FoliageLayers.Select(TileWorldFile.FoliageToDto).ToList();

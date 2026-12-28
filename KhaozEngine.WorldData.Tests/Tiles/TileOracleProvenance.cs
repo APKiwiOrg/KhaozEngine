@@ -96,24 +96,6 @@ internal static class TileOracleProvenance
         },
     };
 
-    internal static object Live => new
-    {
-        sources = SourceInventory.Sources.Where(pin => SourceInventory.RegionSources.Contains(pin) ||
-            pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/GroundMaterialFeather.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal))
-            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
-        substitutions = new[]
-        {
-            "TileWorldDocument -> empty header (1), cleared metadata with raw unloaded hashes (10)",
-            "TileWorldCatalogs -> label, original keys and edited entries (2)",
-            "TileRegion -> tied object slots before and after turn edit (3,4), scoped heights (5,6,7), irregular lengths (8), null slots (9)",
-            "TileRegionFile.WriteCanonical -> frozen compact liveCanonical for complete writable bodies only",
-        },
-    };
-
     internal static object Identity => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldHash.cs", StringComparison.Ordinal) ||
@@ -772,23 +754,6 @@ internal static class TileOracleProvenance
             "TileWorldIssue -> code, tile, and the object id and archetype from the start of the message",
             "TileInteriorFill.Rebuild -> a copy over the settings of plain regions that reads the seed itself, with its tiles as runs along x",
             "Exceptions of GetSettings -> the reason and the region of the native refusal",
-        },
-    };
-
-    internal static object PublicationContract => new
-    {
-        sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/TileRegion.cs", StringComparison.Ordinal) ||
-            pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal))
-            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
-        substitutions = new[]
-        {
-            "TileWorldDocument -> frozen single-plane residents A(0,0) and B(1,0), B height 7 edited to 37",
-            "TileWorldCatalogs -> two distinct empty selections, then explicit none",
-            "Contract only. Generation, catalog presence, transport, refusal and admitted B height",
-            "Full, scoped A, held full, repair, repeat, switch, clear, wrong owner, bad order, bad final upsert",
-            "Unchanged after failure, heights only, refused region and identity, held after destruction",
         },
     };
 }

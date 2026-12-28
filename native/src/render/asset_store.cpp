@@ -456,8 +456,8 @@ gfx::texture_handle asset_store::albedo_of(const material_entry& material) const
 }
 
 std::optional<mesh_view> asset_store::mesh_for_packet(uint64_t caller_key) const {
-    const auto found = mesh_keys_.find(caller_key);
-    return found == mesh_keys_.end() || !in_packet(found->second.given) ? std::nullopt : mesh(found->second.token);
+    const auto* name = packet_mesh_name(caller_key);
+    return name != nullptr ? mesh(name->token) : std::nullopt;
 }
 
 foliage_batch_view asset_store::foliage_for_packet(uint64_t caller_key) const noexcept {

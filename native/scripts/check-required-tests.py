@@ -28,7 +28,7 @@ TILE_FAMILIES = (
     "Unload", "Delete", "Reload", "Coordinates", "Ground", "Collision", "Pathfinder", "Placement", "Walk", "Boxes",
     "Water", "Clearance", "Channels", "Cover",
 )
-TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)
+TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)
 TILE_RESIDENCY = (11, 12, 13, 14)
 # Opcode, first step, last step, then the executing sides in order.
 TILE_COMMON = (
@@ -40,21 +40,18 @@ TILE_COMMON = (
     (6, 5001, 5105, "managed", "native-region"),
     (7, 6001, 6127, "managed", "native-schema"),
     (7, 6201, 6255, "managed", "native-catalog"),
-    (8, 7001, 7010, "managed", "native-live"),
     (9, 8001, 8007, "managed", "native-identity"),
-    (11, 10001, 10003, "managed", "native-patch"),
-    (12, 11001, 11003, "managed", "native-patch"),
-    (13, 12001, 12002, "managed", "native-patch"),
-    (14, 13001, 13002, "managed", "native-patch"),
+    (11, 10001, 10003, "managed", "native-handover"),
+    (12, 11001, 11003, "managed", "native-handover"),
+    (13, 12001, 12002, "managed", "native-handover"),
+    (14, 13001, 13002, "managed", "native-handover"),
 )
 TILE_PENDING = (
     (2, 1001, 1006, "managed"),
     (4, 3002, 3004, "managed"),
-    (10, 9001, 9015, "managed-contract", "native-patch"),
-    (11, 10101, 10117, "managed-contract", "managed-bridge"),
 )
-TILE_COMMON_DIGEST = "c71209dc6feb83fb8e906b9cf6ef0425d6c28f419e8a76814a2a7f4c5ee6131f"
-TILE_PENDING_DIGEST = "006fd8867e3464a6c058d9c627ece7a247754245655400b9547ce8f03b6cc63d"
+TILE_COMMON_DIGEST = "8d0d8ca4eef3e7f42641dc37f0a37afe74c3a1ae5ef5118fbdd1984446fadcab"
+TILE_PENDING_DIGEST = "3822eb2b332e3b0668778bf68cc1209866d1e86c180e005254449bd4ca501f07"
 TILE_SEGMENTS = (
     14001, 14100, 15001, 15100, 15200, 15300, 16001, 16100, 16200, 16300, 17001, 17100, 18001, 19001, 19100, 20001,
     20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500, 23001, 23100, 23200, 23300,
@@ -101,29 +98,29 @@ TILE_COMPANIONS = {
     "managed": {
         "callbacks": "TileTraceTests.TileTraceMatchesGolden",
         "residency": "TileTraceTests.TileTraceMatchesGolden",
-        "selection": "TileBridgeTests.EqualCatalogsSwitchClearAndReselectOnOneLineage",
-        "capture": "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase",
-        "unchanged": "TileBridgeTests.UnchangedReaderFinishesWhileTheSlowWriterHoldsTheGate",
-        "retirement": "TileBridgeTests.RetirementBetweenComparisonAndBorrowRetriesTheNewPublication",
-        "directEdit": "TileBridgeTests.CleanSaveDoesNotHideDirectChangesAndNarrowReadsCannotExpandThroughAFullHit",
-        "height": "TileBridgeTests.HeightOnlyBorrowStillDeniesCopyAndIdentityAfterNullMarkerRepair",
-        "recapture": "TileBridgeTests.MatchingRecaptureAdoptsThePendingGenerationExactlyOnce",
-        "adoption": "TileBridgeTests.FailedAdoptionKeepsTheCommitPendingUntilTheNextReadFinishesItOnce",
-        "repair": "TileBridgeTests.FurtherEditAfterFailureKeepsTheSwitchedCatalogAndOldBorrowSeparate",
-        "sparse": "TileBridgeTests.KnownOnlyDeletionSurvivesScopedAdoptionAndFailedFullCapture",
-        "reload": "TileResidencyTests.KeyedReloadRequiresHeaderAndRemovesTheAdoptedSourceWithResidencyCause",
+        "selection": "TileNativeWorldTests.EqualCatalogsReuseTheVersionAndRememberTheLastSelection",
+        "capture": "TileNativeWorldTests.AnUncertainPrepareReturnsToTheShownBasisAndKeepsEarlierHolds(basis: \"shown\")",
+        "unchanged": "TileRendererLeaseTests.ARendererCanReadItsVersionWhileTheDocumentPreparesShowsAndAbandons",
+        "retirement": "TileRendererLeaseTests.ASecondDisposeLeavesTheNextLeaseAlone",
+        "directEdit": "TileNativeWorldTests.IncrementalQuestionsMatchTheManagedWorldAndAFreshNativeTwin",
+        "adoption": "TileNativeWorldTests.AnUncertainPublishRecoversTheVersionNativeAlreadyShows(hasShown: True)",
+        "repair": "TileNativeWorldCauseTests.AnAbandonedPrepareRetriesTheCurrentCatalogAndKnownRegionEdits(deleteKnown: False)",
+        "knownDeletion": "TileNativeWorldCauseTests.AnAbandonedPrepareRetriesTheCurrentCatalogAndKnownRegionEdits(deleteKnown: True)",
+        "reload": "TileNativeWorldCauseTests.LoadingAKnownRegionRemovesItsSourceWithResidencyCause",
         "layout": "TileLayoutTests.RecordsMatchC11Layout",
-        "refusal": "TilePatchTests.PartialHeightRefusalRetainsFieldAcrossShortRetryAndReleasesEvenWhenTranslationFails",
-        "lineage": "TilePatchTests.EqualGenerationsAndEqualCatalogsDoNotSubstituteForRetainedOwner",
+        "refusal": "TileNativeWorldTests.TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(unknownReason: False)",
+        "refusalUnknown": "TileNativeWorldTests.TranslatingAFullVersionFieldsRefusalAlwaysReleasesItsDetail(unknownReason: True)",
+        "lineage": "TileNativeWorldTests.StaleBaseAbandonsHiddenVersionsAndResetsOnlyForAForeignShow(foreignShown: True, duringPublish: False)",
         "missing": "TileFormatParityTests.ReuseAndMissPrecedeFileIoAndFailedLoadKeepsThePublishedBody",
         "owner": "TileFormatParityTests.DuplicateOwnerWinsBeforeBrokenThirdCatalog",
         "canonical": "TileFormatParityTests.CanonicalTreeSurvivesIndependentReconstruction",
         "migrated": "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
         "normalized": "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
         "streaming": "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
-        "productScope": "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
+        "productHold": "TileNativeWorldTests.TwoHoldsOutliveEndAndCopiesOfAHoldEndTogether",
+        "rawHandover": "TileNativeWorldTests.RawHeaderAndDuplicateObjectRowsSurviveReadback",
         "productRefresh": "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
-        "productAccess": "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
+        "productAccess": "TileNativeWorldTests.PlaneCountRefusalPreservesItsFieldsAndThePreviousVersion",
         "productCheckpoint": "TileProductCheckpointTests.OneBorrowKeepsEveryProductOnTheSameEdit",
         "strictOwner": "TileLatticeParityTests.StrictOwnerStopsAtKnownUnloaded",
         "farHeight": "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
@@ -197,7 +194,6 @@ TILE_COMPANIONS = {
         "clearanceRelease": "TileClearanceBridgeTests.EveryExitReleasesItsPlanAndItsResult",
     },
     "native": {
-        "scope": "TilesPatch",
         "format": "TilesFormat",
         "restart": "TilesCatalogFailure",
         "layout": "TilesLayout",
@@ -237,7 +233,7 @@ TILE_COMPANIONS = {
         "interiors": "TilesInteriors",
     },
 }
-TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")
+TILE_REPLAY_INPUTS = ("nativeInput",)
 TILE_STEP_LIST = "required-product-steps.tsv"
 TILE_STEP_FIELDS = ("opcode", "segment", "step", "operation", "case", "pair", "phase")
 TILE_FIELD_WIDTHS = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 2, 7: 4, 8: 8, 9: 4, 10: 8, 11: None, 12: None, 13: 32, 14: 1,
@@ -1102,6 +1098,9 @@ REQUIRED = {
             "CountersFollowTheFramesAndTheDeferredWrites",
             "DeviceLossIsQuietAndSaysWhyOnce",
             "FirstWriteAcquiresAndPresentKeepsTheBorrowedFramebuffer",
+            "PresentingASteadyTemporalFrameAllocatesNothing",
+            "PresentingASteadyTemporalFrameWithBloomAllocatesNothing",
+            "TheFrameRecorderKeepsTheClipAndTheScreenshot",
             "HeadlessCloseDrainCanRetry",
             "PresentReceiptsFollowTheLastWriterAndRejectAnEarlierFrame",
             "ResizeAndVsyncCoalesceAfterThePreviousPresentIsScheduled",
@@ -1223,7 +1222,9 @@ REQUIRED = {
             "ResourceSetReportsMissingBufferUsage",
             "UniformLayoutRefusesNonUniformBufferWithControlReason",
             "StorageLayoutRefusesUniformOnlyBufferWithControlReason",
-            "DynamicWritableLayoutReportsUniformOnlyOptionFirst",
+            "DynamicOffsetOutsideAUniformBufferIsRefused(kind: TextureReadWrite)",
+            "DynamicOffsetOutsideAUniformBufferIsRefused(kind: StructuredBufferReadOnly)",
+            "DynamicOffsetOutsideAUniformBufferIsRefused(kind: StructuredBufferReadWrite)",
             "ResourceLayoutAdmitsComputeVisibility",
             "CompiledGraphicsProgramCreatesShaderSet",
             "InvalidCompiledComputeEntryRemainsObservable",
@@ -1265,6 +1266,31 @@ REQUIRED = {
             "DepthTransfersUseTheMappedRowPitch(format: D32FloatS8UInt, uploadFromStaging: False)",
             "DepthTransfersUseTheMappedRowPitch(format: D32FloatS8UInt, uploadFromStaging: True)",
             "CubeArrayShaderSamplesTheSecondCube",
+            "AOneLayerArrayShaderSamplesTheArrayTexture",
+            "AConsumerDisposingTheSharedSamplersLeavesTheDeviceTheOwner",
+            'AnotherProvidersResourceIsRefusedAsForeign(operation: "map-buffer", parameter: "staging")',
+            'AnotherProvidersResourceIsRefusedAsForeign(operation: "unmap-buffer", parameter: "staging")',
+            'AnotherProvidersResourceIsRefusedAsForeign(operation: "update-buffer", parameter: "b")',
+            'AnotherProvidersResourceIsRefusedAsForeign(operation: "read-buffer", parameter: "staging")',
+            'AnotherProvidersResourceIsRefusedAsForeign(operation: "read-fence", parameter: "completion")',
+            "AnotherProvidersResourceOfTheDeclaredKindIsRefusedFromASet(kind: UniformBuffer)",
+            "AnotherProvidersResourceOfTheDeclaredKindIsRefusedFromASet(kind: TextureReadOnly)",
+            "AnotherProvidersResourceOfTheDeclaredKindIsRefusedFromASet(kind: Sampler)",
+            'AnotherProvidersTextureIsRefusedAsForeign(operation: "map")',
+            'AnotherProvidersTextureIsRefusedAsForeign(operation: "fenced-map")',
+            'AnotherProvidersTextureIsRefusedAsForeign(operation: "unmap")',
+            'AnotherProvidersTextureIsRefusedAsForeign(operation: "update")',
+            "APipelineWithAMissingLayoutSlotIsRefused",
+            'ARecordingRefusesAnotherProvidersBinding(operation: "framebuffer", parameter: "framebuffer", kind: "framebuffer", context: "a native Vulkan framebuffer bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "vertex", parameter: "buffer", kind: "buffer", context: "a native Vulkan vertex buffer bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "index", parameter: "buffer", kind: "buffer", context: "a native Vulkan index buffer bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "set", parameter: "set", kind: "resource set", context: "a native Vulkan bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "graphics", parameter: "pipeline", kind: "graphics pipeline", context: "a native Vulkan graphics pipeline bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "compute", parameter: "pipeline", kind: "compute pipeline", context: "a native Vulkan compute pipeline bind")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "copy-source", parameter: "src", kind: null, context: "CopyBuffer")',
+            'ARecordingRefusesAnotherProvidersBinding(operation: "copy-destination", parameter: "dst", kind: null, context: "CopyBuffer")',
+            "TimestampTailRefusalsLeaveTheRecordingAdmitted",
+            "DisposingAnArmedRecordingLeavesItsPoolUnresolved",
             "CubeAttachmentWritesTheFirstFaceOnly",
             "StorageAndSampledUsageCanShareATexture",
             "MipCreationRejectsCombinedStagingUsage",
@@ -1394,6 +1420,7 @@ REQUIRED = {
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "single-fence", parameter: "fence")',
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "fence-span", parameter: "completions")',
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "readback", parameter: "completion")',
+            'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "readback-staging", parameter: "staging")',
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "copy-source", parameter: "src")',
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "copy-destination", parameter: "dst")',
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "subresource-source", parameter: "src")',
@@ -1524,7 +1551,8 @@ REQUIRED = {
             "OrdinaryTextureReadMapDrainsSubmittedWork",
             "IdleTextureWriteMapDoesNotDrainUnrelatedWork",
             "InUseTextureWriteMapWaitsOnlyForItsLastSubmission",
-            "SignaledTextureFenceMapsWhileAnotherDrainWaits",
+            "SignaledFenceAllowsReadbackWhileAnotherDrainWaits(texture: True)",
+            "SignaledFenceAllowsReadbackWhileAnotherDrainWaits(texture: False)",
             "TextureRemapReportsBothModesWhileSubmissionOwnsDevice",
             'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "foreign")',
             'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "stale")',
@@ -1555,6 +1583,10 @@ REQUIRED = {
             'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "old-loader-api")',
             "FixtureReportsTheBelowThreeFragmentStorageLimit",
             "FinishedTailReportsTimestampDeviceLossWithoutPublishingTicks",
+            'ACopyIntoStagingIsOrderedBeforeHostReads(source: "image")',
+            'ACopyIntoStagingIsOrderedBeforeHostReads(source: "subresource")',
+            'ACopyIntoStagingIsOrderedBeforeHostReads(source: "staging")',
+            "ANonCoherentStagingTextureIsInvalidatedBeforeItIsRead",
             'ExecutableMetadataRequiresTheFeatureAndKeepsItsWitness(feature: False)',
             'ExecutableMetadataRequiresTheFeatureAndKeepsItsWitness(feature: True)',
             "EnumeratedExecutablesSurviveAnEmptyStatisticSet",
@@ -2022,6 +2054,7 @@ REQUIRED = {
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneMirrorsSupportedAssetsAndKeepsGapLoads",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneMirrorsSkinnedMeshesAndTheirViews",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalPacketDigestIsAvailableOnlyAfterTheCurrentPacketPrepares",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmMetalBackHalfAllocatesNoManagedBytes",
     },
     "managed-gpu-render-programs": {
@@ -2084,7 +2117,7 @@ COCOA_TESTS = {
     "platform.CocoaPlatformWindowServesDevicesOpenedAfterAPump",
 }
 
-METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
+METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx", "render.Metal.RecordingMeshes"}
 # They skip on a GPU without timestamp counters.
 TIMESTAMP_CTESTS = {
     "gpu.Metal.MetalTimestampPollSurvivesAnOccupiedReadbackGate",
@@ -2191,9 +2224,14 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES | P9_RENDERER_CASES | COMBINED_SCENE_CASES | READBACK_FIXTURE_CASES
                                   | RENDERER_CONTRACT_CASES | REQUIRED["managed-gpu-render-programs"])
-REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
-    "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",
+WINDOW_LIFE_CASES = {
+    "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life": "d3d11-native",
+    "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life": "vulkan-native",
 }
+WINDOW_LIFE_STEPS = ("show", "resize", "borderless", "windowed after borderless",
+                     "exclusive", "windowed after exclusive", "minimize", "restore")
+REQUIRED["managed-render-windows-window-life"] = set(WINDOW_LIFE_CASES)
+REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | REQUIRED["managed-render-windows-window-life"]
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
 REQUIRED["windows-vulkan-native-renderer"] = REQUIRED["vulkan-native-renderer"]
@@ -2224,6 +2262,40 @@ def ctest_groups(domain, native):
     if len(abi) + len(driver) != len(names):
         raise ValueError(f"{domain} required CTest roster contains an unrecognised case group")
     return abi, driver
+
+
+def check_window_life_proof(root):
+    pin = json.loads((NATIVE.parent / "scripts/windows-vulkan-leg-driver.json").read_text(encoding="utf-8"))
+    prefix = "KE_WINDOW_LIFE "
+    for item in root.findall(".//{*}UnitTestResult"):
+        name = item.attrib["testName"]
+        if name not in WINDOW_LIFE_CASES:
+            continue
+        stdout = item.findtext(".//{*}StdOut", "")
+        records = [line.strip().removeprefix(prefix) for line in stdout.splitlines() if line.strip().startswith(prefix)]
+        if len(records) != 1:
+            raise ValueError(f"Expected one window life completion record for {name}")
+        try:
+            receipt = json.loads(records[0])
+        except json.JSONDecodeError as error:
+            raise ValueError(f"Invalid window life completion record for {name}") from error
+        backend = WINDOW_LIFE_CASES[name]
+        if not isinstance(receipt, dict) or receipt.get("Backend") != backend:
+            raise ValueError(f"Unexpected window life backend for {name}")
+        adapter, driver = receipt.get("Adapter"), receipt.get("DriverVersion")
+        if not all(isinstance(value, str) and value.strip() for value in (adapter, driver)):
+            raise ValueError(f"Missing active adapter or driver for {name}")
+        steps = receipt.get("Steps")
+        if not isinstance(steps, list) or len(steps) != len(WINDOW_LIFE_STEPS) or any(
+                not isinstance(step, dict) or step.get("Name") != expected
+                or type(step.get("Presents")) is not int or step["Presents"] < 0
+                or (step["Presents"] > 0) != (expected != "minimize")
+                for step, expected in zip(steps, WINDOW_LIFE_STEPS)):
+            raise ValueError(f"Invalid window life steps for {name}")
+        if backend == "vulkan-native" and (
+                driver != str(pin["driver_version"]) or "llvmpipe" not in adapter.casefold()
+                or pin["compiler"] not in adapter):
+            raise ValueError(f"Unexpected active Vulkan driver {driver} on {adapter} for {name}")
 
 
 def check_textured_golden_proof(root, identity):
@@ -2388,7 +2460,7 @@ def check_tile_declarations(inventory, products):
         if json.dumps(declared[key], sort_keys=True) != json.dumps(value, sort_keys=True):
             raise ValueError(f"TileWorld {key} differs from its registration")
     for entry, (_, _, *reviewed) in zip(inventory["common"][len(retained):], products):
-        if [entry.get(key) for key in TILE_STEP_FIELDS[3:]] != reviewed or not entry.keys().isdisjoint(TILE_REPLAY_INPUTS):
+        if [entry.get(key) for key in TILE_STEP_FIELDS[3:]] != reviewed or len(entry) != 9 or "nativeInput" in entry:
             raise ValueError(f"TileWorld step {entry['step']} differs from its reviewed record")
     records = b"".join(map(tile_record, inventory["common"][:len(retained)]))
     records += b"".join(tile_block(text.encode("utf-8")) for text in inventory["residencyCanonical"])
@@ -2453,10 +2525,7 @@ def check_tile_trace(root, side, counts, native):
     families, digest = tile_families(directory, inventory)
     expected = {"schema": 1, "case": name, "side": side, "inventory": hashlib.sha256(raw).hexdigest(),
                 "all": digest, "families": families,
-                "companions": {"callbacks": "passed", "residency": "passed"} if managed else {"scope": "passed"}}
-    if not managed:
-        scope = [bytes.fromhex(entry["expected"]) for entry in inventory["pending"] if entry["opcode"] == 10]
-        expected["kernel"] = {"10": tile_digest(scope)}
+                "companions": {"callbacks": "passed", "residency": "passed"} if managed else {}}
     if json.dumps(record, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError(f"Invalid TileWorld receipt from {name}")
     prefix = "KhaozEngine.Tests.WorldData." if managed else "worlddata."
@@ -2541,6 +2610,8 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         raise ValueError(f"Cases that ran without an entry in {suite}: {unlisted}")
     if missing or failed or len(results) < len(required):
         raise ValueError(f"Missing or duplicated required cases: {missing}. Failed or skipped cases: {failed}")
+    if suite in ("managed-render-windows", "managed-render-windows-window-life"):
+        check_window_life_proof(root)
     if trace_side:
         check_tile_trace(root, trace_side, counts, native)
     if suite in TEXTURED_GOLDEN_IDENTITIES:

@@ -1,7 +1,7 @@
 # Native tile world reads
 
-Status: implemented and tested. Only tests use it. The layers of a document are in native memory, and a read after a
-change publishes only what changed. The next step is to switch public queries, where native is as fast.
+Status: implemented and tested. Only tests use it. A native version shares the layers of the document, and a read after
+a change hands over only what changed. The next step is to switch public queries, where native is as fast.
 
 `khaoz_native` can answer what a tile world derives from its document: heights, drawn ground, placement, collision,
 movement, paths, rays, clearance and water. It can also build the tables from which a renderer draws a region. This
@@ -16,7 +16,7 @@ in the [TileWorld README](../../KhaozEngine.TileWorld/README.md).
 | Queries of one tile, one step, one path, one ray | Yes | Comparison tests |
 | Ground mesh, water, bake, rebake, clearance check | Yes | Comparison tests |
 | Ten tables of a region, the world description, the interiors of the world and an indoor fill (`tiles_read.hpp`) | Yes | Native tests. The native renderer will read them |
-| Storage of the document | The layers of a region. Regions, objects and markers are C# objects | Every document |
+| Storage of the document | The layers of a region. With a native version also packed rows of the objects and markers, which stay C# objects in the document | Every document has the layers, only tests ask for a version |
 | Load, save and edit | C#. Native readers exist for `world.json`, regions and catalogs, native writers for `world.json`, regions and prefabs. A writer gives the bytes of a file, for a region also their hash, and opens none | Tests call the native ones |
 
 The comparison tests hold each answer against C#, down to the bits of a float. The few cases with another outcome are
@@ -24,55 +24,55 @@ in the [TileWorld README](../../KhaozEngine.TileWorld/README.md#compared-product
 
 ## Why public functions stay in C#
 
-A native read needs a native copy of the document. The copy shares the layers, but a game writes them directly, and
-regions, objects and markers are C# objects. So each new read compares the whole world with the last copy, and after a
-change it [publishes what changed](../../KhaozEngine.TileWorld/README.md#what-a-publication-sends).
+A native read needs a native version of the document. The document counts the time of each change, on the region or on the
+part of the world that changed. So opening a read compares two times, and after a change it
+[hands over what changed](../../KhaozEngine.TileWorld/README.md#what-a-hand-over-sends). A version takes shares of the
+layers and copies none of them.
 
-| Opening a read of the whole document | Time | Allocated in C# |
-|---|---|---|
-| Nothing changed | 43 us | nothing |
-| One corner changed | 0.6 ms | 0.4 MB |
-| One corner changed, in a world with the largest foliage raster | 3.7 ms | 0.4 MB |
-| One region loaded | 0.6 ms | 0.4 MB |
-| One region unloaded | 0.16 ms | 23 KB |
-| First read of a document | 18 ms | 14 MB |
+| Opening a read of the whole document | 30 regions, Linux | 30 regions, Windows | 700 regions, Linux | 700 regions, Windows |
+|---|---|---|---|---|
+| Nothing changed | 0.06 us | 0.05 us | 0.05 us | 0.05 us |
+| One tile changed | 7 us | 17 us | 22 us | 33 us |
+| One object changed | 17 us | 33 us | 20 us | 34 us |
+| One catalog field changed | 0.26 ms | 0.50 ms | 0.27 ms | 0.51 ms |
+| First read after a load | 0.5 ms | 0.8 ms | 2.0 ms | 3.7 ms |
 
-The header goes with each patch, and it holds the density of every foliage layer. That is why a large raster costs time
-even when nobody touched it. Placing an object changes the header, because the next object id is in it. Beside the
-largest raster, which has 16 million samples, that takes about 5 ms and allocates 34 MB.
+A changed catalog is packed and compared as a whole, so its cost follows the size of the catalog and not that of the
+world. Foliage is a part of its own, so a large raster costs time only after an edit of a foliage layer.
 
-A public function that asks for one height would pay the comparison for every call. Reads of a single tile stay in C#
-anyway, over the native memory of the layers, because a call into native code costs more than the read of one value.
-Loops over many tiles belong in one native call or in a region table.
+A public function that asks for one height stays in C#, over the native memory of the layers, because a call into native
+code costs more than the read of one value. Loops over many tiles belong in one native call or in a region table.
+
+These numbers are medians of five processes on hosted runners with four logical processors, taken on 28 December 2026 at
+`515955805`. The world with 30 regions has 224 objects in each, the one with 700 regions has 16.
 
 ## What the queries cost
 
-| Query, per call | C# | Native, read held | Native, whole call |
-|---|---|---|---|
-| Corner height | 16 ns | 202 ns | 42 us |
-| Bilinear height | 68 ns | 247 ns | 42 us |
-| Drawn ground height | 285 ns | 338 ns | 43 us |
-| Walk height | 1.6 us | 2.4 us | 46 us |
-| Whether a tile is drawn | 21 ns | 191 ns | 42 us |
-| Placement of an object | 127 ns | 507 ns | 44 us |
-| Ground mesh of a region | 1.1 ms | 551 us | 598 us |
-| Water of a region | 134 us | 102 us | 145 us |
-| Bake of all collision | 3.1 ms | 1.7 ms | 1.8 ms |
-| Rebake after an edit of one tile | 15 us | 172 us | 1.0 ms |
-| One step | 59 ns | 269 ns | 232 ns |
-| Path, near | 4.0 us | 7.0 us | 7.1 us |
-| Path, far | 666 us | 1.2 ms | 1.2 ms |
-| Ground ray | 5.1 us | 2.6 us | 45 us |
-| Walk ray | 12 us | 14 us | 57 us |
-| Clearance check | 4.0 ms | 3.9 ms | 22 ms |
+| Query, per call | C# | Native, version held |
+|---|---|---|
+| Corner height | 16 ns | 202 ns |
+| Bilinear height | 68 ns | 247 ns |
+| Drawn ground height | 285 ns | 338 ns |
+| Walk height | 1.6 us | 2.4 us |
+| Whether a tile is drawn | 21 ns | 191 ns |
+| Placement of an object | 127 ns | 507 ns |
+| Ground mesh of a region | 1.1 ms | 551 us |
+| Water of a region | 134 us | 102 us |
+| Bake of all collision | 3.1 ms | 1.7 ms |
+| Rebake after an edit of one tile | 15 us | 172 us |
+| One step | 59 ns | 269 ns |
+| Path, near | 4.0 us | 7.0 us |
+| Path, far | 666 us | 1.2 ms |
+| Ground ray | 5.1 us | 2.6 us |
+| Walk ray | 12 us | 14 us |
+| Clearance check | 4.0 ms | 3.9 ms |
 
-"Read held" is a call on a copy that is already open. The whole call opens it as well. For the rebake that is a new
-copy after the edit, and for the clearance check the first copy of a fresh document. Steps and paths read a native
-collision map, which is cheap to open. The whole call of a short query is timed on every eighth question only, so for a
-step it can come out below the call with the read held.
+"Version held" is a call on a version that is already open. Opening one comes on top, with the cost above. Steps and paths
+read a native collision map instead, which is cheap to open.
 
-All numbers in this document are of one generated world with 30 regions, taken once on 25 December 2026 at `f5df699d3` on
-a busy Apple M2 Max. They show the size of a cost and are no limit.
+The numbers of this table and of the region tables are of the world with 30 regions, taken once on 25 December 2026 at
+`f5df699d3` on a busy Apple M2 Max. Objects and markers have moved to packed rows since. They show the size of a cost and
+are no limit.
 
 ## Region tables
 
@@ -109,8 +109,8 @@ A renderer asks for the tables of one region and plane by a bit mask.
   that one. So a renderer first lets the reads of a region end and then retires it, on each plane. Cover needs one call
   for the region. Materials and Archetypes belong to all regions, so it keeps those bits until the world goes. The world
   description and the interiors have no bit.
-- **A value that C# would throw on refuses the whole read.** An array that is too short or an empty object slot can only
-  come from code that writes into the document directly. The refusal names the region, and C# may still answer there.
+- **A region that lacks a plane of the world refuses the whole read.** Only code that raises `PlaneCount` after the
+  regions exist can make one. The refusal names the region, and C# may still answer there.
 
 What the tables cost, in one region and plane. Materials, Archetypes, the description and the interiors belong to the
 whole world. "Built" is the builder alone. The first read of a version also proves it once, and it stores the table.
@@ -134,11 +134,11 @@ whole world. "Built" is the builder alone. The first read of a version also prov
 
 ## Memory
 
-The native copy holds the rows of all loaded regions. In the measured world the layers are 1.4 MB. The document and the
-copy share them until the document writes one, and then only that layer exists twice. The other rows are 0.8 MB as bytes,
-without header, catalog and canonical text. What the native blocks take in memory is not measured. The C# side keeps an
-image to compare with. It shares the same layers and copies the objects, the markers and their tags. It also keeps the
-bytes of the header, with the density of all foliage layers.
+The document and its native versions share the layers until the document writes one, and then only that layer exists twice.
+The world with 30 regions has 1.4 MB of layers. The first version adds 0.3 MB of packed rows for its objects and markers
+and 0.1 MB in C#. With 700 regions it is 11.5 MB of layers, 0.5 MB of rows and 0.3 MB in C#. The document keeps the
+packed rows of a region until an object or a marker in it changes. The header, foliage and catalog that a version holds
+are not in these numbers.
 
 Versions share the blocks that did not change. So an older lease that is still held keeps its own list of blocks and
 those that have been replaced since. The [TileWorld README](../../KhaozEngine.TileWorld/README.md#renderer-lease) says

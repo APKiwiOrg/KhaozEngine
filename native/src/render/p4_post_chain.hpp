@@ -10,7 +10,7 @@ class post_uniform_upload final : public recording_pass {
 
     pass_access access(const pass_context&) const override { return {}; }
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override;
 
     pass_uniform<sizeof(distortion_images::apply)> apply;
@@ -32,7 +32,7 @@ class p4_post_chain final : public recording_pass {
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override { point_clamp_.abandon(); }
 
   private:

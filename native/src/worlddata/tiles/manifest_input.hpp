@@ -14,7 +14,7 @@ class node;
 
 namespace khaoz::worlddata::tiles {
 
-enum class manifest_input_tag : std::uint8_t { original = 0, migrated_original = 1, trusted_live = 2 };
+enum class manifest_input_tag : std::uint8_t { original = 0, migrated_original = 1, managed_rows = 2 };
 
 struct manifest_input {
     manifest_input_tag tag;

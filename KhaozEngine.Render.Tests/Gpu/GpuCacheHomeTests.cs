@@ -48,9 +48,10 @@ public sealed class GpuCacheHomeTests : IDisposable
         return Run("no-home", relative ? Path.GetRelativePath(AppContext.BaseDirectory, path) : path, dataHome: null);
     }
 
+    // An armed validation lever makes the child announce itself on the output that carries the saved path.
     static Task<string> Run(string scenario, string home, string? dataHome)
         => NativeTestProcess.Run(typeof(GpuCacheHomeTests).Assembly,
-            new Dictionary<string, string?> { ["HOME"] = home, ["XDG_DATA_HOME"] = dataHome },
+            new Dictionary<string, string?> { ["HOME"] = home, ["XDG_DATA_HOME"] = dataHome, [VulkanValidation.EnvVarName] = null },
             nativeFixture: null, "gpu-cache-home", scenario);
 
     internal static int RunScenario(string scenario)

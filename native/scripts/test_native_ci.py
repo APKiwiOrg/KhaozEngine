@@ -69,7 +69,10 @@ RENDER_STEEP_NAMES = (
     "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
 )
 
-WINDOWS_WINDOW_CASE = "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life"
+WINDOWS_WINDOW_CASES = tuple(
+    f"KhaozEngine.Tests.Windowing.AppWindowDisposalTests.{backend}_follows_an_SDL_window_through_its_life"
+    for backend in ("Direct3D11", "VulkanNative")
+)
 
 
 def results(suite, names, skipped=None, message=""):
@@ -119,7 +122,7 @@ def renderer_part_rows(suite):
     return rows
 
 
-DROPPED_COMPANION = "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase"
+DROPPED_COMPANION = "TileNativeWorldTests.EqualCatalogsReuseTheVersionAndRememberTheLastSelection"
 PRODUCT_SEGMENTS = ((14001, 14003), (14100, 14100))
 PRODUCT_STEPS = [
     "opcode\tsegment\tstep\toperation\tcase\tpair\tphase",
@@ -142,7 +145,7 @@ def tile_faults():
         text[digit] = "0" if text[digit] == "1" else "1"
         entry[name] = "".join(text)
 
-    first, second, header, patch = step(1), step(2), step(2001), step(10001)
+    first, second, header, residency = step(1), step(2), step(2001), step(10001)
     witness, repeat, product = step(1001), step(1002), step(14013)
 
     def managed(inventory):
@@ -168,8 +171,8 @@ def tile_faults():
         "native side": lambda r: header(r).update(executingSides=["managed", "native-metadata"]),
         "managed only": lambda r: first(r).update(executingSides=["managed"]),
         "swapped sides": lambda r: first(r).update(executingSides=["native", "managed"]),
-        "unprojected frame byte": lambda r: flip(patch(r), "expected", 37),
-        "projected frame byte": lambda r: flip(patch(r), "expected", 59),
+        "unprojected frame byte": lambda r: flip(residency(r), "expected", 37),
+        "projected frame byte": lambda r: flip(residency(r), "expected", 59),
         "pending frame byte": lambda r: flip(witness(r), "expected", -1),
         "residency input": lambda r: r["residencyCanonical"].reverse(),
         "product side": lambda r: product(r).update(executingSides=["managed", "native-ground"]),
@@ -180,8 +183,7 @@ def tile_faults():
         "product payload": lambda r: flip(product(r), "input", -1),
         "product frame byte": lambda r: flip(product(r), "expected", -1),
         "product native input": lambda r: product(r).update(nativeInput="{}"),
-        "product live canonical": lambda r: product(r).update(liveCanonical="{}"),
-        "product live input": lambda r: product(r).update(liveInput="00"),
+        "extra product input": lambda r: product(r).update(extraInput="00"),
         "dropped companion": lambda r: managed(r).pop("capture"),
         "renamed companion": lambda r: managed(r).update(capture=managed(r)["selection"]),
         "added companion": lambda r: managed(r).update(extra=managed(r)["selection"]),
@@ -232,18 +234,14 @@ def trace_report(side, names, skipped=None, change=None, target=None, tiles=TILE
     if case not in names:
         return report
     raw = (tiles / "inventory.json").read_bytes()
-    fixture = json.loads(raw)
     hashes = [line.split() for line in (tiles / "tiles.sha256").read_text().splitlines()]
     counts = Counter(str(int(row[1]) // 1000 + 1) for row in hashes if row[0] == "step")
     record = {
         "case": case, "side": side, "schema": 1, "inventory": hashlib.sha256(raw).hexdigest(),
         "families": {row[1]: {"count": counts[row[1]], "digest": row[2]} for row in hashes if row[0] == "family"},
         "all": hashes[-1][1],
-        "companions": {"callbacks": "passed", "residency": "passed"} if managed else {"scope": "passed"},
+        "companions": {"callbacks": "passed", "residency": "passed"} if managed else {},
     }
-    if not managed:
-        scope = [bytes.fromhex(r["expected"]) for r in fixture["pending"] if r["opcode"] == 10]
-        record["kernel"] = {"10": {"count": len(scope), "digest": hashlib.sha256(b"".join(scope)).hexdigest()}}
     if change:
         change(record)
     if managed:
@@ -475,7 +473,7 @@ class NativeCiTests(unittest.TestCase):
             headless = CTEST_NAMES + [abi, render_abi, render_cpu]
             metal_cases = ["gpu.Metal.Readback", "gpu.Metal.Draw"]
             (declaration.parent / "gpu-metal.txt").write_text("\n".join(metal_cases) + "\n", encoding="utf-8")
-            macos_cases = ["render.Metal.Assets", "render.Metal.Gfx", *metal_cases]
+            macos_cases = ["render.Metal.Assets", "render.Metal.Gfx", "render.Metal.RecordingMeshes", *metal_cases]
             full_macos = headless + macos_cases
             self.assertEqual(CHECK_RESULTS(results("ctest", full_macos), "ctest", "gpu;render", native,
                                            rid="osx-arm64"), len(full_macos))
@@ -704,7 +702,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         temporal_settings_parity = settings_parity.replace("row: 32", "row: 55")
         tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
                          "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
-        for suite, expected_count in (("metal-native-renderer", 1174), ("vulkan-native-renderer", 1175),
+        for suite, expected_count in (("metal-native-renderer", 1175), ("vulkan-native-renderer", 1175),
                                       ("windows-vulkan-native-renderer", 1175)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
@@ -1297,10 +1295,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "wrong count": trace_report(side, names, change=lambda r: r["families"]["1"].update(count=3)),
                 "wrong family": trace_report(side, names, change=lambda r: r["families"]["1"].update(digest="0" * 64)),
                 "wrong digest": trace_report(side, names, change=lambda r: r.update(all="0" * 64)),
-                "no companion": trace_report(side, names, change=lambda r: r.update(companions={})),
+                "wrong companions": trace_report(side, names, change=lambda r: r.update(
+                    companions={} if side == "managed" else {"callbacks": "passed"})),
             }
-            if side == "native":
-                faults["wrong kernel"] = trace_report(side, names, change=lambda r: r["kernel"]["10"].update(digest="0" * 64))
             for fault, report in faults.items():
                 with self.subTest(side=side, fault=fault), self.assertRaises(ValueError):
                     CHECK_RESULTS(report, suite, domains)
@@ -1469,36 +1466,48 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 names = cases
                 runner["run_managed_tests"]([project], root, root)
 
-    def test_a_windows_host_must_run_the_direct3d11_window_case(self):
-        run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
-        project = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
-        reports = {
-            "passed": results("managed", [*RENDER_STEEP_NAMES, WINDOWS_WINDOW_CASE]),
-            "absent": results("managed", ["unrelated passing case", *RENDER_STEEP_NAMES]),
-            "skipped": results("managed", [*RENDER_STEEP_NAMES, WINDOWS_WINDOW_CASE], skipped=WINDOWS_WINDOW_CASE),
-        }
-        adapter = "Direct3D 11 adapter: Microsoft Basic Render Driver"
-        window_case = reports["passed"].find(f"UnitTestResult[@testName='{WINDOWS_WINDOW_CASE}']")
-        ET.SubElement(ET.SubElement(window_case, "Output"), "StdOut").text = f"unrelated output\n{adapter}\n"
+    def test_a_windows_host_must_pass_both_window_life_replays(self):
+        runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
+        project = runner["RENDER_PROJECT"]
+        adapters = ["Direct3D 11 adapter: Microsoft Basic Render Driver", "Vulkan adapter: llvmpipe"]
 
         def write_report(args, **_):
+            filter_expression = args[args.index("--filter") + 1]
+            self.assertEqual(windows, "WindowsVulkan=Required" in filter_expression)
+            names = [*RENDER_STEEP_NAMES, *(case for case in WINDOWS_WINDOW_CASES if windows and case != absent)]
+            report = results("managed", names, skipped=skipped)
+            pin = json.loads((SCRIPTS.parents[1] / "scripts/windows-vulkan-leg-driver.json").read_text())
+            for index, (case, adapter) in enumerate(zip(WINDOWS_WINDOW_CASES, adapters)):
+                row = report.find(f"UnitTestResult[@testName='{case}']")
+                if row is not None:
+                    proof = {"Backend": ("d3d11-native", "vulkan-native")[index],
+                             "Adapter": adapter if index == 0 else f"llvmpipe ({pin['compiler']}, 256 bits)",
+                             "DriverVersion": "1" if index == 0 else str(pin["driver_version"] + (evidence == "driver")),
+                             "Steps": [{"Name": name, "Presents": 0 if name == "minimize" else 1}
+                                       for name in REQUIRED_TEST_GATE["WINDOW_LIFE_STEPS"]]}
+                    receipt = "" if evidence == "absent" and index == 1 else "KE_WINDOW_LIFE " + json.dumps(proof)
+                    ET.SubElement(ET.SubElement(row, "Output"), "StdOut").text = f"unrelated output\n{adapter}\n{receipt}\n"
             directory = Path(args[args.index("--results-directory") + 1])
             directory.mkdir()
-            ET.ElementTree(reports[outcome]).write(directory / "native.trx")
+            ET.ElementTree(report).write(directory / "native.trx")
 
         with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
             root = Path(temp)
             (root / "CMakeCache.txt").write_text("KHAOZ_NATIVE_DOMAINS:STRING=render\n")
-            for outcome, windows, accepted in (("passed", True, True), ("absent", True, False),
-                                               ("skipped", True, False), ("absent", False, True)):
-                with self.subTest(outcome=outcome, windows=windows):
-                    if accepted:
-                        with redirect_stdout(StringIO()) as log:
-                            run_managed([project], root, root, windows=windows)
-                        self.assertEqual([adapter] if outcome == "passed" else [], log.getvalue().splitlines()[1:])
+            cases = [(False, None, None), (True, None, None)] + [
+                row for case in WINDOWS_WINDOW_CASES for row in ((True, case, None), (True, None, case))]
+            cases = [(*case, "valid") for case in cases] + [
+                (True, None, None, "absent"), (True, None, None, "driver")]
+            for windows, absent, skipped, evidence in cases:
+                with self.subTest(windows=windows, absent=absent, skipped=skipped, evidence=evidence):
+                    if absent or skipped or evidence != "valid":
+                        expected = absent or skipped or ("completion record" if evidence == "absent" else "active Vulkan driver")
+                        with self.assertRaisesRegex(ValueError, re.escape(expected)):
+                            runner["run_managed_tests"]([project], root, root, windows=windows)
                     else:
-                        with self.assertRaises(ValueError):
-                            run_managed([project], root, root, windows=windows)
+                        with redirect_stdout(StringIO()) as log:
+                            runner["run_managed_tests"]([project], root, root, windows=windows)
+                        self.assertEqual(adapters if windows else [], log.getvalue().splitlines()[1:])
 
     @patch("sys.stdout", new_callable=StringIO)
     def test_physics_job_requires_the_tile_projection_behind_other_passing_cases(self, _output):

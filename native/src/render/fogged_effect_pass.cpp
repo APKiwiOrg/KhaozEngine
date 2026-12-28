@@ -153,7 +153,7 @@ void fogged_effect_pass::bind_shared_rows(pass_context& context) {
     }
 }
 
-void fogged_effect_pass::record(pass_context& context) {
+void fogged_effect_pass::record(record_context& context) {
     const auto& images = context.frame.images;
     const auto& commands = context.commands;
     const auto batch = vertices(images);

@@ -4,6 +4,7 @@
 #include "../json/json_reader.hpp"
 #include "byte_codec.hpp"
 #include "common/fp_scope.hpp"
+#include "region_draft.hpp"
 #include "region_scan.hpp"
 #include "tile_math.hpp"
 
@@ -11,6 +12,7 @@
 #include <charconv>
 #include <exception>
 #include <limits>
+#include <stdexcept>
 #include <system_error>
 #include <type_traits>
 #include <utility>
@@ -184,9 +186,10 @@ struct validation {
         return fail(KHAOZ_TILES_REASON_LAYER_BYTE_COUNT_MISMATCH);
     }
 
-    template <class T> bool placements(std::optional<rows<T>>& list, rows<T>& result) const {
+    template <class T> bool placements(std::optional<rows<T>>& list, std::vector<T>& result) const {
         if (!list)
             return missing();
+        result.reserve(list->size());
         // Region origins wrap as Int32. TileRect checks both exclusive edges only on Contains.
         const i32 x = wrap_multiply(input.requested.rx, region_edge);
         const i32 z = wrap_multiply(input.requested.rz, region_edge);
@@ -203,6 +206,7 @@ struct validation {
             if (!outside && item->plane >= 0 && item->plane < planes) {
                 if constexpr (object)
                     item->rotation = static_cast<i32>(static_cast<std::uint32_t>(item->rotation) & 3U);
+                result.push_back(std::move(*item));
                 continue;
             }
             if constexpr (object) {
@@ -223,7 +227,6 @@ struct validation {
             return region_error(object ? KHAOZ_TILES_REASON_REGION_OBJECT_PLANE_OUTSIDE_RANGE
                                        : KHAOZ_TILES_REASON_REGION_MARKER_PLANE_OUTSIDE_RANGE);
         }
-        result = std::move(*list);
         return true;
     }
 
@@ -240,7 +243,7 @@ struct validation {
             refusal.expected_plane_count = planes;
             return region_error(KHAOZ_TILES_REASON_REGION_PLANE_COUNT_MISMATCH);
         }
-        region_block region;
+        region_draft region;
         region.coord = dto.coord;
         for (const auto& slot : *dto.planes) {
             const auto index = static_cast<i32>(region.planes.size());
@@ -252,7 +255,7 @@ struct validation {
         }
         if (!placements(dto.objects, region.objects) || !placements(dto.markers, region.markers))
             return false;
-        result = std::move(region);
+        result = store_region(std::move(region));
         return true;
     }
 };
@@ -284,10 +287,15 @@ khaoz_status decode_region_body(const fp::FpScope&, const region_input& input, i
             return false;
         }
     };
-    if (!bind()) {
-        check.fail(KHAOZ_TILES_REASON_REGION_JSON_MALFORMED);
-        refusal.cause = manifest_cause::json;
-        refusal.field = region_failure_path(input.bytes).value_or("$");
+    try {
+        if (!bind()) {
+            check.fail(KHAOZ_TILES_REASON_REGION_JSON_MALFORMED);
+            refusal.cause = manifest_cause::json;
+            refusal.field = region_failure_path(input.bytes).value_or("$");
+        }
+    } catch (const std::length_error&) {
+        // The file is sound, but no block can hold its rows.
+        return KHAOZ_ERROR_UNSUPPORTED;
     }
     return accepted ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT;
 }

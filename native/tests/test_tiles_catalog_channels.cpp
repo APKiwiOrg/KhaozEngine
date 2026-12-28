@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/materials_channel.hpp"
 #include "worlddata/tiles/water_channel.hpp"
 
@@ -171,18 +172,20 @@ void replay_catalog_channels(const tile_command& step, row_sink& sink) {
     const bool water = operation == 4;
     REQUIRE(inventory_member(step.entry, "operation").string() == (water ? "build-water" : "build-materials"));
 
-    test::product_document document;
-    held_worlds worlds(input.count(4));
-    for (auto& world : worlds)
-        world = document.publish(water ? read_water_world(input) : read_material_world(input)).snapshot;
-    manifest_frame rows;
-    if (water)
-        answer_water(step, worlds, input.remaining(), rows);
-    else {
-        input.end();
-        answer_materials(step, worlds, rows);
-    }
-    sink.append(step, rows.encode(step.input.step));
+    const auto read = water ? read_water_world : read_material_world;
+    replay_handover_versions(
+        step, input, 4, read,
+        [&](const replay_versions& worlds, row_reader data) {
+            manifest_frame rows;
+            if (water)
+                answer_water(step, worlds, data.remaining(), rows);
+            else {
+                data.end();
+                answer_materials(step, worlds, rows);
+            }
+            return rows.encode(step.input.step);
+        },
+        sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace
@@ -199,7 +202,7 @@ struct ground_marks {
 };
 
 /// Level ground of one metre over the materials of world_catalog.
-region_block marked_ground(region_coord coord, const ground_marks& marks = {}) {
+test::region_draft marked_ground(region_coord coord, const ground_marks& marks = {}) {
     constexpr std::size_t tile_count = 4096;
     auto body = test::empty_region(coord);
     auto& plane = body.planes.front();
@@ -278,7 +281,7 @@ TEST_SUITE("tiles_catalog_channels") {
         auto& body = input.residents.emplace_back(marked_ground({0, 0}, {.wet = 0}));
         body.planes.front().heights.emplace(1, std::int16_t{100});
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
 
         product_outcome heights, planes;
         CHECK_FALSE(read_water(*world.snapshot, {0, 0}, heights));

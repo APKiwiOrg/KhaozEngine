@@ -185,6 +185,13 @@ namespace KhaozEngine.Tests.Gpu
                     () => device.TryReadBuffer(disposed, completion, 0, four));
                 Assert.Equal(GpuResourceOwnershipRefusal.NativeHandleReleased, released.Reason);
                 Assert.Equal("buffer", released.ResourceKind);
+
+                IGpuFence spent = f.CreateFence();
+                spent.Dispose();
+                var spentFence = Assert.Throws<GpuResourceOwnershipDisposedException>(
+                    () => device.TryReadBuffer(staging, spent, 0, four));
+                Assert.Equal((GpuResourceOwnershipRefusal.NativeHandleReleased, "fence"),
+                    (spentFence.Reason, spentFence.ResourceKind));
             }
             else
             {

@@ -24,36 +24,36 @@ public enum GroundMaterialKind
 public sealed class GroundMaterial
 {
     /// <summary>Catalog id, referenced from the underlay and overlay layers. 0 is reserved for void.</summary>
-    public ushort Id { get; set; }
+    public ushort Id { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Authoring name shown in the editor and retained in refusal diagnostics.</summary>
-    public string Name { get; set; } = "";
+    public string Name { get; set => TileCatalogWrites.Set(ref field, value); } = "";
     /// <summary><c>#rrggbb</c>.</summary>
-    public string Color { get; set; } = "#ffffff";
+    public string Color { get; set => TileCatalogWrites.Set(ref field, value); } = "#ffffff";
     /// <summary>Albedo map, resolved relative to the catalog file, null when the material is colour only.</summary>
-    public string? Texture { get; set; }
+    public string? Texture { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Normal map, resolved relative to the catalog file. Uses the glTF convention: +X right,
     /// +Y toward the top of the image (green up).</summary>
-    public string? NormalTexture { get; set; }
+    public string? NormalTexture { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Roughness map, resolved relative to the catalog file. Read from GREEN, the grayscale value or
     /// the roughness channel of a glTF metallic-roughness texture.</summary>
-    public string? RoughnessTexture { get; set; }
+    public string? RoughnessTexture { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Height map, resolved relative to the catalog file and read from GREEN. Height 0.5 is level
     /// with a material that has no height map.</summary>
-    public string? HeightTexture { get; set; }
+    public string? HeightTexture { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>How crisply the height map resolves blends, 1 soft to 64 crisp. Null takes the renderer's
     /// default of 8. Requires <see cref="HeightTexture"/>.</summary>
-    public float? HeightBlendSharpness { get; set; }
+    public float? HeightBlendSharpness { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Optional inward feather width and edge breakup for feathered overlays.</summary>
-    public GroundMaterialFeather? Feather { get; set; }
+    public GroundMaterialFeather? Feather { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Hex-tiling of top-down texture taps to hide repetition.</summary>
-    public GroundMaterialAntiTiling AntiTiling { get; set; }
+    public GroundMaterialAntiTiling AntiTiling { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Ordinary ground or water.</summary>
-    public GroundMaterialKind Kind { get; set; } = GroundMaterialKind.Ground;
+    public GroundMaterialKind Kind { get; set => TileCatalogWrites.Set(ref field, value); } = GroundMaterialKind.Ground;
     /// <summary>Texture repeats per metre on the textured ground path, null to take the renderer default of 0.5.</summary>
-    public float? TilesPerMetre { get; set; }
+    public float? TilesPerMetre { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>The material this one blends toward on steep ground, null when it keeps its own look at every
     /// slope. See <see cref="GroundMaterialSteep"/>.</summary>
-    public GroundMaterialSteep? Steep { get; set; }
+    public GroundMaterialSteep? Steep { get; set => TileCatalogWrites.Set(ref field, value); }
 }
 
 /// <summary>How an archetype contributes to the derived collision map (the collision baker reads this, it is
@@ -76,40 +76,40 @@ public enum TileCollisionKind
 public sealed class TileObjectArchetype
 {
     /// <summary>Catalog-unique id, the value a <see cref="TileObject"/> stores.</summary>
-    public string Id { get; set; } = "";
+    public string Id { get; set => TileCatalogWrites.Set(ref field, value); } = "";
     /// <summary>Authoring name shown in the editor.</summary>
-    public string Name { get; set; } = "";
+    public string Name { get; set => TileCatalogWrites.Set(ref field, value); } = "";
     /// <summary>Mesh this archetype draws with, resolved by the game's content pipeline.</summary>
-    public string MeshRef { get; set; } = "";
+    public string MeshRef { get; set => TileCatalogWrites.Set(ref field, value); } = "";
     /// <summary>Optional simplified mesh used for authored render LOD, null when none.</summary>
-    public string? LodMeshRef { get; set; }
+    public string? LodMeshRef { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Unrotated footprint width in tiles, east.</summary>
-    public int SizeX { get; set; } = 1;
+    public int SizeX { get; set => TileCatalogWrites.Set(ref field, value); } = 1;
     /// <summary>Unrotated footprint depth in tiles, north.</summary>
-    public int SizeZ { get; set; } = 1;
+    public int SizeZ { get; set => TileCatalogWrites.Set(ref field, value); } = 1;
     /// <summary>What this archetype blocks once baked.</summary>
-    public TileCollisionKind CollisionKind { get; set; } = TileCollisionKind.None;
+    public TileCollisionKind CollisionKind { get; set => TileCatalogWrites.Set(ref field, value); } = TileCollisionKind.None;
     /// <summary>True when the object is a roof, hidden while the camera subject stands indoors.</summary>
-    public bool IsRoof { get; set; }
+    public bool IsRoof { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>True when the object can be clicked for an action.</summary>
-    public bool Interactive { get; set; }
+    public bool Interactive { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>Extra yaw in degrees applied on top of the instance rotation, for meshes authored off-axis.</summary>
-    public float YawOffsetDegrees { get; set; }
-    /// <summary>Free-form authoring tags, null when none.</summary>
-    public List<string>? Tags { get; set; }
+    public float YawOffsetDegrees { get; set => TileCatalogWrites.Set(ref field, value); }
+    /// <summary>Free-form authoring tags, null when none. An array, ordinary list or owned tile list is copied.</summary>
+    public TileList<string>? Tags { get; set => TileCatalogWrites.SetList(ref field, value); }
     /// <summary>The flat tops a body can stand on, in the mesh's local metres, null when the archetype has none.
     /// See <see cref="TileWalkSurface"/> and <see cref="TileWalkSurfaces"/>. An empty list loads as null.</summary>
-    public List<TileWalkSurface>? WalkSurfaces { get; set; }
+    public TileList<TileWalkSurface>? WalkSurfaces { get; set => TileCatalogWrites.SetList(ref field, value); }
     /// <summary>How tall the object stands for collision, in metres, null when not authored. Finite and above 0 when
     /// present. Optional at load. A consumer that needs it decides what a missing height means. Tile world physics
     /// reads it for the box over the footprint, so it does not read it for an archetype that lists
     /// <see cref="CollisionBoxes"/>.</summary>
-    public float? CollisionHeight { get; set; }
+    public float? CollisionHeight { get; set => TileCatalogWrites.Set(ref field, value); }
     /// <summary>The boxes tile world physics builds for this archetype in place of the one box over its footprint, in
     /// the mesh's local metres, null when the archetype has none. See <see cref="TileCollisionBox"/>. Only a
     /// <c>Solid</c> or <c>Diagonal</c> archetype may list them, and an empty list loads as null. The tile collision
     /// map never reads them, so a boxed object still blocks the tiles its collision kind blocks.</summary>
-    public List<TileCollisionBox>? CollisionBoxes { get; set; }
+    public TileList<TileCollisionBox>? CollisionBoxes { get; set => TileCatalogWrites.SetList(ref field, value); }
 }
 
 /// <summary>Footprint helpers. Rotation swaps X and Z on odd quarter turns, the anchor stays the SW tile.</summary>
@@ -134,15 +134,26 @@ public sealed class TileWorldCatalogs
     readonly Dictionary<ushort, GroundMaterial> _materials = new();
     readonly Dictionary<string, TileObjectArchetype> _archetypes = new(StringComparer.Ordinal);
 
-    /// <summary>Every ground material, by id.</summary>
-    public IReadOnlyDictionary<ushort, GroundMaterial> Materials => _materials;
-    /// <summary>Every object archetype, by id.</summary>
-    public IReadOnlyDictionary<string, TileObjectArchetype> Archetypes => _archetypes;
+    /// <summary>Creates empty catalogs and their read-only views.</summary>
+    public TileWorldCatalogs()
+    {
+        Materials = new TileCatalogView<ushort, GroundMaterial>(_materials);
+        Archetypes = new TileCatalogView<string, TileObjectArchetype>(_archetypes);
+    }
 
+    /// <summary>Every ground material, by id.</summary>
+    public IReadOnlyDictionary<ushort, GroundMaterial> Materials { get; }
+    /// <summary>Every object archetype, by id.</summary>
+    public IReadOnlyDictionary<string, TileObjectArchetype> Archetypes { get; }
+
+    internal int MaterialCount => _materials.Count;
+    internal int ArchetypeCount => _archetypes.Count;
     internal Dictionary<ushort, GroundMaterial>.Enumerator MaterialEntries() => _materials.GetEnumerator();
     internal Dictionary<string, TileObjectArchetype>.Enumerator ArchetypeEntries() => _archetypes.GetEnumerator();
     internal (string Name, bool IsFile) MaterialOrigin(ushort key) => _materialSources.GetValueOrDefault(key);
     internal (string Name, bool IsFile) ArchetypeOrigin(string key) => _archetypeSources.GetValueOrDefault(key);
+    internal Dictionary<ushort, GroundMaterial>.KeyCollection MaterialKeys => _materials.Keys;
+    internal Dictionary<ushort, GroundMaterial>.ValueCollection MaterialValues => _materials.Values;
 
     // The concrete value collection, whose struct enumerator allocates nothing. Walking Archetypes.Values through
     // the interface boxes one per walk, and the walk-surface query runs per drawn body per frame.

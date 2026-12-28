@@ -23,7 +23,7 @@ public sealed unsafe class TileCellsParityTests
     {
         const int half = 10 * TileRegion.Size + 10, full = half + 10;
         var document = new TileWorldDocument();
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         var plane = document.GetOrCreateRegion(default).Planes[0];
         plane.UnderlayOrAlloc().Fill((ushort)9);
         foreach (int at in (int[])[half, full])
@@ -55,7 +55,7 @@ public sealed unsafe class TileCellsParityTests
     public void EveryShapeTurnAndSettingByteMatchesTheLiveCell()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         var plane = document.GetOrCreateRegion(default).Planes[0];
         for (int i = 0; i < TileRegion.TileCount; i++)
         {
@@ -87,9 +87,9 @@ public sealed unsafe class TileCellsParityTests
         return TileWorldReplay.Run(command, worlds, Apply, (in read, live) => Answer(read, command, queries, live));
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live)
+    private static List<TileRow[]> Answer(in TileVersionHold read, TileCommand command, int at, TileWorldDocument? live)
     {
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             khaoz_tiles_product_outcome outcome;
@@ -111,7 +111,7 @@ public sealed unsafe class TileCellsParityTests
                 default:
                     throw new InvalidDataException($"Unknown cell operation {command.Word(0)}.");
             }
-            rows.AddRange(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : product);
+            rows.Add(TileProductOutcome.Read(outcome).ToException() is { } error ? TileOutcomeRows.Failure(error) : product);
         }
         return rows;
 
@@ -134,7 +134,7 @@ public sealed unsafe class TileCellsParityTests
 
     private static TileRow Flag(uint id, bool value) => new(id, TileFieldType.Bool, value ? 1u : 0u);
 
-    internal static bool Drawable(in TileNativeRead read, TileWorldDocument? live, Query query, out khaoz_tiles_product_outcome outcome)
+    internal static bool Drawable(in TileVersionHold read, TileWorldDocument? live, Query query, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
         byte drawable;
@@ -149,7 +149,7 @@ public sealed unsafe class TileCellsParityTests
         return draws;
     }
 
-    internal static khaoz_tiles_cell_desc Cell(in TileNativeRead read, TileWorldDocument? live, Query query,
+    internal static khaoz_tiles_cell_desc Cell(in TileVersionHold read, TileWorldDocument? live, Query query,
         out TileLatticeTriangle[] triangles, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
@@ -193,7 +193,7 @@ public sealed unsafe class TileCellsParityTests
         Assert.Equal(described ? live.GetOverlay(x, z, plane) : 0, cell.overlay);
     }
 
-    internal static Vector3 Position(in TileNativeRead read, TileWorldDocument? live, Query query, out khaoz_tiles_product_outcome outcome)
+    internal static Vector3 Position(in TileVersionHold read, TileWorldDocument? live, Query query, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
         var request = new khaoz_tiles_lattice_request
@@ -227,16 +227,18 @@ public sealed unsafe class TileCellsParityTests
 
     internal static void Apply(TileWorldDocument document, CellsOracle.Cells world)
     {
-        foreach (var key in document.Regions.Keys.Except(world.Heights.Regions.Select(region => Key(region.Coord))).ToArray())
-            Assert.True(document.DetachRegion(key));
+        TileWorldReplay.PrepareRegions(document, world.Heights.PlaneCount, world.Heights.Regions.Select(region => Key(region.Coord)));
         foreach (var (region, ground) in world.Heights.Regions.Zip(world.Planes))
         {
-            document.PlaneCount = ground.Length;
             var planes = document.GetOrCreateRegion(Key(region.Coord)).Planes;
-            Assert.Equal(ground.Length, planes.Length);
             for (int i = 0; i < planes.Length; i++)
             {
-                planes[i].Heights = region.Planes[i].Heights is { } heights ? new(heights) : null;
+                if (i >= ground.Length)
+                {
+                    planes[i] = new();
+                    continue;
+                }
+                planes[i].Heights = TileUnbuildableSteps.Layer(region.Planes[i].Heights);
                 planes[i].Underlay = Layer(ground[i].Underlay, value => (ushort)value);
                 planes[i].Overlay = Layer(ground[i].Overlay, value => (ushort)value);
                 planes[i].OverlayShape = Layer(ground[i].Shape, value => (byte)value);
@@ -244,12 +246,11 @@ public sealed unsafe class TileCellsParityTests
                 planes[i].Settings = Layer(ground[i].Settings, value => (byte)value);
             }
         }
-        document.PlaneCount = world.Heights.PlaneCount;
         document.PlaneHeight = world.Heights.PlaneHeight;
         document.TileSize = world.Heights.TileSize;
 
         static TileLayer<T>? Layer<T>(int[]? values, Converter<int, T> narrow) where T : unmanaged, IEquatable<T> =>
-            values is null ? null : new(Array.ConvertAll(values, narrow));
+            TileUnbuildableSteps.Layer(values is null ? null : Array.ConvertAll(values, narrow));
         static RegionCoord Key(LatticeOracle.Key key) => new(key.Rx, key.Rz);
     }
 }

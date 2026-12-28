@@ -168,7 +168,7 @@ TEST_CASE("ManifestFileReaderRefusesTrustedLiveInput" * doctest::test_suite("til
     manifest decoded;
     refusal_detail detail;
     const auto input =
-        manifest_input{manifest_input_tag::trusted_live, R"({"formatVersion":1,"id":"live"})", "world.json"};
+        manifest_input{manifest_input_tag::managed_rows, R"({"formatVersion":1,"id":"live"})", "world.json"};
     CHECK(parse_manifest_header(scope, input, decoded, detail) == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK_FALSE(detail.reason.has_value());
     CHECK(file_text(decoded.source_name).empty());

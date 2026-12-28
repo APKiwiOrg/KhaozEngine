@@ -1,4 +1,5 @@
 using System.Numerics;
+using KhaozEngine.Render3D.Internal.Animation;
 
 namespace KhaozEngine.Render3D
 {
@@ -30,10 +31,12 @@ namespace KhaozEngine.Render3D
         /// <summary>Per-channel interpolation between two poses by <paramref name="t"/> in [0,1]: translation and
         /// scale lerp componentwise, rotation slerps (shortest arc, re-normalized). The blend basis for crossfades
         /// and keyframe segments.</summary>
-        public static JointPose Lerp(in JointPose a, in JointPose b, float t) => new JointPose
+        public static JointPose Lerp(in JointPose a, in JointPose b, float t) => LerpWith(a, b, t, AnimationEngine.Managed);
+
+        internal static JointPose LerpWith(in JointPose a, in JointPose b, float t, AnimationEngine engine) => new JointPose
         {
             Translation = Vector3.Lerp(a.Translation, b.Translation, t),
-            Rotation = Quaternion.Normalize(Quaternion.Slerp(a.Rotation, b.Rotation, t)),
+            Rotation = Quaternion.Normalize(PoseMath.Slerp(a.Rotation, b.Rotation, t, engine)),
             Scale = Vector3.Lerp(a.Scale, b.Scale, t),
         };
 

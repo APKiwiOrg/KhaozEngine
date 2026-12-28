@@ -11,6 +11,8 @@ internal unsafe partial class CppGpuDevice : IGpuDeviceDiagnosticConfiguration
     public GpuEffectiveDiagnosticConfiguration DiagnosticConfiguration { get; }
     internal VulkanPipelineDiagnostics PipelineEvidence { get; }
 
+    internal uint DriverVersionForTests => DescribeDiagnostics(nameof(DriverVersionForTests)).driver_version;
+
     internal void RequireCompilerOwner() => DescribeDiagnostics(nameof(IGpuBudgetedPipelineDiagnostics.ReadCompilerReport));
 
     khaoz_gpu_device_diagnostic_info DescribeDiagnostics(string operation)

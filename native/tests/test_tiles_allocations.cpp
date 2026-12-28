@@ -2,6 +2,7 @@
 #include "counted_allocations.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "tiles_cover_fixture.hpp"
+#include "tiles_handover_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
 #include "tiles_walk_fixture.hpp"
@@ -13,10 +14,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <latch>
 #include <memory>
 #include <new>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -52,7 +55,7 @@ counted_read read_counted(const test::product_publication& world, region_coord r
 
 /// Four hundred residents with two absent regions between each pair, so no ring holds more than its own.
 test::product_input sparse_world() {
-    std::vector<region_block> residents;
+    std::vector<test::region_draft> residents;
     for (std::int32_t rz = 0; rz < 60; rz += 3)
         for (std::int32_t rx = 0; rx < 60; rx += 3)
             residents.push_back(test::empty_region({rx, rz}));
@@ -83,7 +86,7 @@ std::vector<world_case> readable_worlds() {
     return {{"small", test::complete_world()},
             {"sparse", sparse_world()},
             {"not near", world_with([](auto& world) { world.catalog->archetypes.front().size_x = 200; })},
-            {"with a stray", world_with([](auto& world) { world.residents.front().objects.front()->x = 500; })},
+            {"with a stray", world_with([](auto& world) { world.residents.front().objects.front().x = 500; })},
             {"planted", planted_world(1)},
             {"planted, where every region counts", planted_world(100)}};
 }
@@ -115,7 +118,8 @@ struct products_read {
 
 TEST_CASE("GenerationsAllocateNothing" * doctest::test_suite("tiles_allocations")) {
     auto worlds = readable_worlds();
-    worlds.push_back({"unreadable", world_with([](auto& world) { world.residents.front().objects.emplace_back(); }),
+    worlds.push_back({"unreadable",
+                      world_with([](auto& world) { world.residents.front().planes.front().settings.emplace(1); }),
                       KHAOZ_ERROR_INVALID_ARGUMENT});
     auto far_ground = planted_world(1);
     far_ground.residents.back().planes.front().overlay.emplace(5, std::uint16_t{0});
@@ -124,7 +128,7 @@ TEST_CASE("GenerationsAllocateNothing" * doctest::test_suite("tiles_allocations"
         CAPTURE(row.name);
         test::product_document document;
         const auto before = test::scalar_allocations();
-        const auto world = document.publish(row.input);
+        const auto world = document.publish_drafted(row.input);
         // A counter that nothing moves would pass every check below.
         REQUIRE(test::scalar_allocations() > before);
         // The first read of a version also proves its facts.
@@ -140,6 +144,56 @@ TEST_CASE("GenerationsAllocateNothing" * doctest::test_suite("tiles_allocations"
                 CHECK((read.interiors_generation != 0) == (row.status == KHAOZ_OK));
             }
     }
+    test::handover_document document;
+    const auto twin = document.prepare_world(test::complete_world());
+    const auto read = read_counted(twin, {0, 0});
+    CHECK(read.status == KHAOZ_OK);
+    CHECK(read.interiors_status == KHAOZ_OK);
+    CHECK(read.allocations == 0);
+}
+
+TEST_CASE("ARegionDigestFollowsItsBlockAndRetriesAfterAllocationFailure" * doctest::test_suite("tiles_allocations")) {
+    test::handover_document document;
+    const auto input = test::complete_world();
+    const auto world = document.prepare_world(input);
+    document.publish(world);
+    constexpr region_coord origin{0, 0}, west{-1, 0};
+    test::fail_allocation_after(0);
+    CHECK_THROWS_AS(static_cast<void>(region_digest(*world.snapshot, origin)), std::bad_alloc);
+    REQUIRE_FALSE(test::allocation_failure_pending());
+
+    const auto first = region_digest(*world.snapshot, origin);
+    auto& owner = document.writer();
+    constexpr auto edit = change_cause::edit;
+    auto& metadata = owner.draft<tile_block<manifest>>(tile_key(manifest_kind), edit).value;
+    metadata.display_name = std::string("another display name");
+    const auto shared = owner.publish();
+    REQUIRE(find_region(*shared, origin) == find_region(*world.snapshot, origin));
+    const auto before = test::scalar_allocations();
+    const auto from_shared_block = region_digest(*shared, origin);
+    const auto allocations = test::scalar_allocations() - before;
+    CHECK(from_shared_block == first);
+    CHECK(allocations == 0);
+
+    auto changed = input.residents.back();
+    changed.objects.front().rotation += 1;
+    owner.draft<region_block>(tile_key(region_kind, origin), edit) = store_region(std::move(changed));
+    const auto edited = owner.publish();
+    CHECK(region_digest(*edited, origin) != first);
+    CHECK(region_digest(*world.snapshot, origin) == first);
+
+    digest256 left{}, right{};
+    std::latch ready(2);
+    const auto read_region = [&](digest256& output) {
+        ready.arrive_and_wait();
+        output = region_digest(*edited, west);
+    };
+    std::jthread one([&] { read_region(left); });
+    std::jthread two([&] { read_region(right); });
+    one.join();
+    two.join();
+    CHECK(left == right);
+    CHECK(left == region_digest(*edited, west));
 }
 
 TEST_CASE("AWarmReadAllocatesNothing" * doctest::test_suite("tiles_allocations")) {
@@ -193,7 +247,7 @@ TEST_CASE("AWarmReadAllocatesNothing" * doctest::test_suite("tiles_allocations")
 }
 
 TEST_CASE("AFillAllocatesNothing" * doctest::test_suite("tiles_allocations")) {
-    std::vector<region_block> residents;
+    std::vector<test::region_draft> residents;
     for (const std::int32_t rx : {0, 1})
         residents.emplace_back(test::empty_region({rx, 0}))
             .planes.front()
@@ -214,7 +268,7 @@ TEST_CASE("AFillAllocatesNothing" * doctest::test_suite("tiles_allocations")) {
 TEST_CASE("ARefusedReadBuildsNothing" * doctest::test_suite("tiles_allocations")) {
     using namespace tile_channel;
     test::product_document document;
-    const auto world = document.publish(
+    const auto world = document.publish_drafted(
         world_with([](auto& input) { input.residents.back().planes.front().overlay.emplace(1, std::uint16_t{9}); }));
     const version_lease snapshot(world.snapshot);
     tile_product_cache cache;
@@ -236,23 +290,23 @@ TEST_CASE("AFailedReadKeepsWhatItBuiltBefore" * doctest::test_suite("tiles_alloc
     tile_product_cache cache;
     products_read read;
     SUBCASE("A builder meets a value that the check has let pass") {
-        // Reach comes fourth, and of these four it alone reads the objects of a neighbour.
-        const auto world =
-            document.publish(world_with([](auto& input) { input.residents.at(1).objects.emplace_back(); }));
+        auto input = planted_world(1);
+        input.residents.front().planes.at(1).underlay.emplace(1, test::cover::soil_key);
+        const auto world = document.publish_drafted(input);
         const version_lease snapshot(world.snapshot);
         snapshot->remember(version_fact::readable);
-        read.run(cache, snapshot, request_of(world.context, {2, 0}, 0, every_channel));
+        read.run(cache, snapshot, request_of(world.context, {3, 0}, 0, every_channel));
         REQUIRE(read.status == KHAOZ_OK);
         read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, every_channel));
         read.check_failed(KHAOZ_ERROR_INTERNAL);
         read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, Height | Ground | Walk));
         CHECK(read.status == KHAOZ_OK);
         CHECK(read.allocations == 0);
-        read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, Reach));
+        read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, Cover));
         read.check_failed(KHAOZ_ERROR_INTERNAL);
     }
     SUBCASE("The last allocation fails") {
-        const auto world = document.publish(test::complete_world());
+        const auto world = document.publish_drafted(test::complete_world());
         const version_lease snapshot(world.snapshot);
         const auto request = request_of(world.context, {0, 0}, 0, every_channel);
         tile_product_cache twin;
@@ -283,15 +337,18 @@ TEST_CASE("AFailedPrepareKeepsTheDraftsAndBothVersions" * doctest::test_suite("t
     document doc;
     doc.draft<number_block>(first, change_cause::edit).value = 1;
     const auto visible = doc.publish();
-    doc.draft<number_block>(first, change_cause::edit).value = 2;
-    const auto hidden = doc.prepare();
+    bool at_once = false;
+    SUBCASE("prepare") {}
+    SUBCASE("publish") { at_once = true; }
+    version_lease hidden;
+    if (!at_once) {
+        doc.draft<number_block>(first, change_cause::edit).value = 2;
+        hidden = doc.prepare();
+    }
     doc.draft<number_block>(first, change_cause::edit).value = 3;
     doc.draft<number_block>(second, change_cause::edit).value = 3;
     const auto number = doc.next_generation();
 
-    bool at_once = false;
-    SUBCASE("prepare") {}
-    SUBCASE("publish") { at_once = true; }
     version_lease made;
     std::size_t failures = 0;
     for (; !made.get(); ++failures) {
@@ -305,8 +362,11 @@ TEST_CASE("AFailedPrepareKeepsTheDraftsAndBothVersions" * doctest::test_suite("t
             CHECK(test::live_allocations() == held);
             CHECK(doc.next_generation() == number);
             CHECK(doc.lease_current().get() == visible.get());
-            CHECK_FALSE(doc.publish(*hidden));
-            CHECK((value_at(*visible, first) == 1 && value_at(*hidden, first) == 2));
+            CHECK(value_at(*visible, first) == 1);
+            if (hidden.get()) {
+                CHECK_FALSE(doc.publish(*hidden));
+                CHECK(value_at(*hidden, first) == 2);
+            }
         }
     }
     // No allocation met the last failure, so another prepare has to.
@@ -321,6 +381,108 @@ TEST_CASE("AFailedPrepareKeepsTheDraftsAndBothVersions" * doctest::test_suite("t
     CHECK(made->generation() == number);
     CHECK((value_at(*made, first) == 3 && value_at(*made, second) == 3));
     CHECK(made->find(second)->generation() == number);
+}
+
+TEST_CASE("PublishingAndAbandoningAHandOverNeedNoAllocation" * doctest::test_suite("tiles_allocations")) {
+    test::handover_document document;
+    const auto input = test::empty_world();
+    const auto first = document.prepare_world(input);
+    test::handover_rows empty;
+    const auto newest = document.prepare(empty, 0);
+    const auto without_memory = [](const auto& call) {
+        const auto start = test::scalar_allocations();
+        test::fail_allocation_after(0);
+        const auto status = call();
+        const auto allocations = test::scalar_allocations() - start;
+        const bool pending = test::allocation_failure_pending();
+        if (pending) {
+            bool rejected_probe = false;
+            try {
+                ::operator delete(::operator new(1));
+            } catch (const std::bad_alloc&) {
+                rejected_probe = true;
+            }
+            CHECK(rejected_probe);
+        }
+        CHECK(pending);
+        CHECK(allocations == 0);
+        CHECK(status == KHAOZ_OK);
+    };
+    khaoz_tiles_refusal refusal{};
+    without_memory([&] { return khaoz_tiles_publish_version(document.token(), first.lease.token, &refusal); });
+    CHECK(refusal.present == 1);
+    CHECK(refusal.reason == KHAOZ_TILES_STALE_BASE);
+    CHECK(document.writer().lease_current()->generation() == 0);
+    without_memory([&] { return khaoz_tiles_publish_version(document.token(), newest.lease.token, &refusal); });
+    CHECK(refusal.present == 0);
+    CHECK(document.writer().lease_current().get() == newest.snapshot.get());
+    const auto discarded = document.prepare(empty, 0);
+    khaoz_tiles_publication_info shown{};
+    without_memory([&] { return khaoz_tiles_abandon_versions(document.token(), &shown); });
+    CHECK(shown.generation == newest.snapshot->generation());
+    CHECK(document.writer().lease_newest().get() != discarded.snapshot.get());
+}
+
+TEST_CASE("EveryHandOverAllocationFailureKeepsTheHiddenBaseAndAllowsRetry" * doctest::test_suite("tiles_allocations")) {
+    const auto world = test::empty_world();
+    auto body = test::empty_region({0, 0});
+    body.planes.front().overlay.emplace(4096, std::uint16_t{9});
+    body.objects.push_back(test::stored_object("oak", {1, 0, 0}));
+    test::handover_rows changed;
+    changed.add_loaded(body);
+    bool first = false, shown = false;
+    SUBCASE("The first hand-over") { first = true; }
+    SUBCASE("On a hidden base") {}
+    SUBCASE("On a base that is shown before the retry") { shown = true; }
+    std::size_t failures = 0;
+    for (;; ++failures) {
+        CAPTURE(failures);
+        test::handover_document document;
+        if (!first)
+            static_cast<void>(document.prepare_world(world));
+        const auto base = document.writer().lease_newest();
+        auto updated = world.header;
+        updated.display_name = std::string("a display name that requires an allocation");
+        changed.set_header(updated);
+        const auto input = changed.records(document.newest(), 1);
+        const auto held = measure_blocks();
+        khaoz_tiles_publication_info info{};
+        khaoz_worldstore_lease_info lease{};
+        khaoz_tiles_refusal refusal{};
+        test::fail_allocation_after(failures);
+        const auto status = khaoz_tiles_prepare_version(document.token(), &input, &info, &lease, &refusal);
+        const bool consumed = !test::allocation_failure_pending();
+        if (!consumed) {
+            test::fail_allocation_after(0);
+            void* allocation = ::operator new(sizeof(int), std::nothrow);
+            ::operator delete(allocation);
+        }
+        test::RetainedLease returned;
+        returned.token = lease.lease;
+        CHECK(document.writer().lease_current()->generation() == 0);
+        if (status == KHAOZ_OK) {
+            REQUIRE_FALSE(consumed);
+            REQUIRE(returned.token != 0);
+            const auto snapshot = document.writer().lease_newest();
+            CHECK_FALSE(check_complete(*snapshot).reason);
+            CHECK_FALSE(first_mismatch(*snapshot));
+            break;
+        }
+        REQUIRE(consumed);
+        REQUIRE(status == KHAOZ_ERROR_OUT_OF_MEMORY);
+        CHECK(info.generation == 0);
+        CHECK(returned.token == 0);
+        CHECK(refusal.present == 0);
+        CHECK(measure_blocks() == held);
+        CHECK(document.writer().lease_newest().get() == base.get());
+        CHECK_FALSE(find_region(*base, body.coord));
+        if (shown)
+            REQUIRE(document.writer().publish(*base));
+        const auto retried = document.prepare(changed, 1);
+        REQUIRE(find_region(*retried.snapshot, body.coord));
+        CHECK(required_row(find_region(*retried.snapshot, body.coord)->planes.front().overlay).at(0) == 9);
+    }
+    CHECK(failures > 1);
 }
 
 TEST_CASE("ASampleOfALayerAllocatesNothing" * doctest::test_suite("tiles_allocations")) {

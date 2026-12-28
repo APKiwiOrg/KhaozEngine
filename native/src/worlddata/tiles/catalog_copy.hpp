@@ -1,6 +1,7 @@
 #pragma once
 
-#include "patch.hpp"
+#include "../store/document.hpp"
+#include "catalog.hpp"
 
 namespace khaoz::worlddata::tiles {
 

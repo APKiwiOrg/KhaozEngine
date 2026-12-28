@@ -1,6 +1,7 @@
 #include "gpu_test_device.hpp"
 #include "khaoz/khaoz_render.h"
 #include "render/frame_packet.hpp"
+#include "render_assets_fixture.hpp"
 
 #include <algorithm>
 #include <array>
@@ -217,7 +218,7 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
         return khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, nullptr);
     };
     auto fail_prepare = [&] {
-        khaoz_render_prepare_results results{1, 1, 1, 1, 1};
+        khaoz_render_prepare_results results{1, 1, 1, 1};
         fail_size = allocation;
         fail_mode = mode;
         const auto status = prepare(candidate, results);
@@ -226,9 +227,10 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
         fail_mode = allocation_match_mode::exact;
         REQUIRE(fault_consumed);
         CHECK(status == KHAOZ_ERROR_OUT_OF_MEMORY);
-        CHECK(results.packet_digest == 0);
         CHECK(results.block_count == 0);
         CHECK(results.rigid_instance_count == 0);
+        CHECK(results.drawn_skinned_count == 0);
+        CHECK(results.culled_skinned_count == 0);
     };
 
     fail_prepare();
@@ -273,14 +275,18 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
     REQUIRE(khaoz::render::read_frame_packet(&baseline, sizeof(baseline), parsed_baseline, refusal));
     REQUIRE(khaoz::render::read_frame_packet(&candidate, sizeof(candidate), parsed_candidate, refusal));
     storage.prepare(parsed_baseline, KHAOZ_GPU_BACKEND_VULKAN);
-    REQUIRE(prepared.packet_digest != parsed_candidate.results.packet_digest);
+    uint64_t baseline_digest{};
+    uint64_t candidate_digest{};
+    REQUIRE(khaoz_render_packet_digest(&baseline, sizeof(baseline), &baseline_digest, nullptr) == KHAOZ_OK);
+    REQUIRE(khaoz_render_packet_digest(&candidate, sizeof(candidate), &candidate_digest, nullptr) == KHAOZ_OK);
+    REQUIRE(baseline_digest != candidate_digest);
     REQUIRE(prepared.block_count != parsed_candidate.results.block_count);
     fail_size = allocation;
     fail_mode = mode;
     CHECK_THROWS_AS(storage.prepare(parsed_candidate, KHAOZ_GPU_BACKEND_VULKAN), std::bad_alloc);
     fail_size = 0;
     fail_mode = allocation_match_mode::exact;
-    CHECK(storage.current().results.packet_digest == prepared.packet_digest);
+    CHECK(std::ranges::equal(storage.current().view.view_projection, baseline.view.view_projection));
     CHECK(storage.current().results.block_count == prepared.block_count);
     CHECK(storage.current().results.rigid_instance_count == prepared.rigid_instance_count);
 
@@ -508,4 +514,37 @@ TEST_CASE("ARefusedGrowthKeepsTheSubmissionsOfTheFrameThatCanStillRecord" * doct
     REQUIRE(last.has_value());
     if (last)
         CHECK(last->world[12] == 2.0F);
+}
+
+TEST_CASE("Equal recording mesh inputs reuse both phases' storage" * doctest::test_suite("RenderFrameStorage")) {
+    using namespace khaoz::render;
+    using namespace khaoz::render::test;
+    khaoz::gpu::test::headless device;
+    {
+        const assets_fixture scene(device.id);
+        register_rigid(scene.renderer, false, rigid_reflection());
+        auto& assets = resolve(scene.renderer).assets;
+        const auto material = assets.create_material(material_request());
+        assets.create_mesh(mesh_request(material));
+
+        khaoz_render_rigid_instance instance{};
+        instance.mesh_key = first_mesh_key;
+        packed_rigid_instances rigid;
+        rigid.pack(std::as_bytes(std::span{&instance, 1}), {}, {});
+        recording_meshes meshes;
+        recording_mesh_bindings bindings;
+        meshes.resolve(rigid, assets);
+        bindings.resolve(meshes);
+
+        watched_count = 0;
+        watch_allocations = true;
+        meshes.resolve(rigid, assets);
+        bindings.resolve(meshes);
+        watch_allocations = false;
+
+        CHECK(watched_count == 0);
+        REQUIRE(meshes[0] != nullptr);
+        CHECK(bindings[0].id() != 0);
+    }
+    device.verify_and_close();
 }

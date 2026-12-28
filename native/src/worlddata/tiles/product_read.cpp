@@ -4,7 +4,6 @@
 #include "version_facts.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <stdexcept>
 #include <utility>
 
@@ -22,40 +21,10 @@ product_check deny(khaoz_tiles_admission_reason reason, std::string_view field =
     return result;
 }
 
-product_check uncovered(region_coord region, std::string_view field, std::optional<std::int32_t> plane = std::nullopt) {
-    auto result = deny(KHAOZ_TILES_UNCOVERED_FIELD, field, region);
-    result.plane = plane;
-    return result;
-}
-
-// A full patch rebuilds the list from unique resident rows, so a repeated key cannot be published.
-bool lists_the_residents(const resident_order& order, const admission& state) {
-    const auto resident = [&](region_coord coord) {
-        const auto found = state.regions.find(tile_key(region_kind, coord));
-        return found != state.regions.end() && found->second.membership == KHAOZ_TILES_RESIDENT;
-    };
-    const auto residents = std::ranges::count_if(
-        state.regions, [](const auto& entry) { return entry.second.membership == KHAOZ_TILES_RESIDENT; });
-    return std::cmp_equal(order.size(), residents) && std::ranges::all_of(order, resident);
-}
-
-product_check check_resident(const version& snapshot, region_coord coord, const coverage& fields) {
-    const auto* body = find_region(snapshot, coord);
-    if (!body)
-        return uncovered(coord, "region");
-    if (!fields.objects || !body->objects_covered)
-        return uncovered(coord, "objects");
-    if (!fields.markers || !body->markers_covered)
-        return uncovered(coord, "markers");
-    const auto planes = std::max(fields.planes.size(), body->planes.size());
-    for (std::size_t plane = 0; plane < planes; ++plane) {
-        const bool captured = plane < fields.planes.size() && plane < body->planes.size();
-        const unsigned held = captured ? unsigned{fields.planes[plane]} & body->planes[plane].coverage : 0U;
-        if (const unsigned missing = region_plane::full & ~held; missing != 0)
-            return uncovered(coord, layer_names.at(static_cast<std::size_t>(std::countr_zero(missing))),
-                             static_cast<std::int32_t>(plane));
-    }
-    return {};
+bool lists_the_residents(const resident_order& order, const version& snapshot) {
+    const auto resident = [&](region_coord coord) { return state_of(snapshot, coord) == KHAOZ_TILES_RESIDENT; };
+    return std::cmp_equal(order.size(), std::ranges::distance(loaded_regions(snapshot))) &&
+           std::ranges::all_of(order, resident);
 }
 
 /// Null for another family and for a version without a state.
@@ -64,26 +33,16 @@ const admission* tiles_state(const version& snapshot) {
     return state && state->family == family::tiles ? state : nullptr;
 }
 
-product_check find_gap(const version& snapshot, const admission& state) {
-    if (!state.all_residents)
-        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "residents");
-    if (!state.header)
-        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "header");
+product_check find_gap(const version& snapshot) {
     if (!tile_part<manifest>(snapshot, geometry_kind))
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "geometry");
     const auto* order = tile_part<resident_order>(snapshot, order_kind);
-    if (!order || !lists_the_residents(*order, state))
+    if (!order || !lists_the_residents(*order, snapshot) || order_has_repeats(snapshot))
         return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "order");
 
-    for (const auto& [key, fields] : state.regions) {
-        const region_coord coord{key.x, key.z};
-        if (fields.membership == KHAOZ_TILES_UNKNOWN)
-            return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "membership", coord);
-        if (fields.membership != KHAOZ_TILES_RESIDENT)
-            continue;
-        if (const auto gap = check_resident(snapshot, coord, fields); gap.reason)
-            return gap;
-    }
+    for (const auto entry : loaded_regions(snapshot))
+        if (!find_region(snapshot, entry.coord()))
+            return deny(KHAOZ_TILES_UNCOVERED_FIELD, "region", entry.coord());
     return {};
 }
 
@@ -108,7 +67,7 @@ product_check check_complete(const version& snapshot) {
     if (snapshot.remembers(version_fact::complete))
         return {};
     const auto* state = tiles_state(snapshot);
-    const auto gap = state ? find_gap(snapshot, *state) : deny(KHAOZ_TILES_WRONG_FAMILY);
+    const auto gap = state ? find_gap(snapshot) : deny(KHAOZ_TILES_WRONG_FAMILY);
     if (!gap.reason)
         snapshot.remember(version_fact::complete);
     return gap;
@@ -126,11 +85,9 @@ product_check admit_product(const version& snapshot, const khaoz_tiles_read_cont
     if (need != product_need::world) {
         if (!catalog(snapshot))
             return deny(KHAOZ_TILES_CATALOG_UNAVAILABLE);
-        if (state->binding != context.expected_binding)
+        if (binding_of(snapshot) != context.expected_binding)
             return deny(KHAOZ_TILES_WRONG_BINDING);
     }
-    if (need == product_need::clearance && !state->clearance)
-        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "clearance");
 
     product_check ok;
     ok.value.generation = snapshot.generation();
@@ -147,17 +104,14 @@ const region_block* product_view::resident(region_coord coord) const {
 
 std::uint32_t product_view::membership(region_coord coord) const {
     auto& known = seen.at(coord).membership;
-    if (!known) {
-        const auto found = state->regions.find(tile_key(region_kind, coord));
-        known = found == state->regions.end() ? std::uint32_t{KHAOZ_TILES_ABSENT} : found->second.membership;
-    }
+    if (!known)
+        known = state_of(*snapshot, coord);
     return *known;
 }
 
 product_view product_view_of(const version& snapshot, product_need need) {
     const auto& geometry = admitted(tile_part<manifest>(snapshot, geometry_kind));
     product_view view{&snapshot,
-                      &admitted(admission_of(snapshot)),
                       {geometry.tile_size, geometry.plane_count, geometry.plane_height},
                       admitted(tile_part<resident_order>(snapshot, order_kind)),
                       nullptr,
@@ -177,18 +131,20 @@ const catalog_material* find_material(const catalog_data& rows, std::uint16_t ke
     return found == rows.material_index.end() ? nullptr : &rows.materials.at(found->second);
 }
 
-const catalog_archetype* find_archetype(const catalog_data& rows, const nullable_manifest_text& key) {
-    if (!key)
-        return nullptr;
+const catalog_archetype* find_archetype(const catalog_data& rows, const text_ref& key) {
     const auto& index = rows.archetype_index;
     auto found = index.end();
-    if (const auto* units = std::get_if<std::u16string>(&*key)) {
+    if (const auto* units = key.units()) {
         if (!units->empty())
             found = index.find(*units);
-    } else if (const auto& bytes = file_text(*key); !bytes.empty() && abi::valid_utf8(bytes)) {
-        found = index.find(utf8_key{bytes});
+    } else if (const auto* bytes = key.bytes(); bytes && !bytes->empty() && abi::valid_utf8(*bytes)) {
+        found = index.find(utf8_key{*bytes});
     }
     return found == index.end() ? nullptr : &rows.archetypes.at(found->second);
+}
+
+const catalog_archetype* find_archetype(const catalog_data& rows, const nullable_manifest_text& key) {
+    return find_archetype(rows, text_ref(key));
 }
 
 void fail(product_outcome& outcome, const product_outcome& next) noexcept {
@@ -237,14 +193,13 @@ std::optional<std::int16_t> stored_height(const region_block& body, std::int32_t
     return (*data->heights)[static_cast<std::size_t>(index)];
 }
 
-const region_object* object_at(const region_block& body, std::size_t slot, product_outcome& outcome) noexcept {
-    const auto* item = slot < body.objects.size() ? &body.objects[slot] : nullptr;
-    if (item && *item)
-        return &**item;
-    fail(outcome, {item ? KHAOZ_TILES_OUTCOME_NULL_REFERENCE : KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE,
-                   KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, body.coord, std::nullopt,
-                   static_cast<std::uint32_t>(slot)});
-    return nullptr;
+object_handle object_at(const region_block& body, std::size_t slot, product_outcome& outcome) noexcept {
+    const auto held = object_in(body, slot);
+    if (!held) {
+        fail(outcome, {KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE,
+                       KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, body.coord, std::nullopt, static_cast<std::uint32_t>(slot)});
+    }
+    return held;
 }
 
 std::int32_t local_index(tile_coord tile) noexcept {

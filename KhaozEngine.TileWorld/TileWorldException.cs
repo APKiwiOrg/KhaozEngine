@@ -133,7 +133,7 @@ public sealed class TileWorldException : Exception
     /// Prefab refusals use prefab-relative coordinates.</summary>
     public TileCoord? Tile { get; init; }
 
-    /// <summary>The refused object, marker or foliage plane, or the plane containing a refused dense layer.</summary>
+    /// <summary>The refused plane index, including the current plane of an already placed plane or layer.</summary>
     public int? Plane { get; init; }
 
     /// <summary>The document's or prefab's plane count for an object, marker or foliage plane refusal, or the invalid

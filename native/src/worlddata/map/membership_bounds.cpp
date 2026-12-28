@@ -36,8 +36,24 @@ membership_status classification_status(lower_cell_kind kind) noexcept {
     }
 }
 
+membership_status ceiling_cell(const map_effective_view& view, const effective_surface& surface,
+                                exact_xz point) noexcept {
+    if (surface.pose)
+        return membership_status::pose_not_built;
+    lattice_cell cell{};
+    if (cell_under(surface.ground.frame, point, cell) != exact_status::ok)
+        return membership_status::not_representable;
+    const auto acquired = view.patch(patch_for_cell(surface.ground.id, cell));
+    if (acquired.status != surface_patch_status::present || acquired.payload == nullptr)
+        return membership_status::missing_geometry;
+    const auto& patch = acquired.payload->data();
+    const auto local = patch_coordinates(patch, slot_cell(cell.x, cell.z));
+    return patch_has_cell(patch, local) && patch_present(patch, local) ? membership_status::resolved
+                                                                    : membership_status::missing_geometry;
+}
+
 membership_bound_plan classify_bound(const map_effective_view& view, const topology_record& row, const bound_ref& bound,
-                                     const topology_record* opening, std::size_t rank,
+                                     const topology_record* opening, const effective_surface& planned, std::size_t rank,
                                      const membership_cell_product& cell,
                                      std::span<const membership_opening> openings) noexcept {
     const auto& footprint = *std::get_if<space_footprint>(&row.value);
@@ -75,6 +91,9 @@ membership_bound_plan classify_bound(const map_effective_view& view, const topol
             std::ranges::find(source.slot_cells, cell.demand.slot) == source.slot_cells.end())
             return plan;
         plan.opening = find_opening(openings, *opening, rank);
+    } else if (&planned != cell.surface) {
+        plan.status = ceiling_cell(view, planned, cell.centre);
+        return plan;
     } else if (!patch_present(patch, loc)) {
         return plan;
     }
@@ -113,6 +132,16 @@ build_bound(const map_effective_view& view, const topology_record& row, const bo
         }
         return std::nullopt;
     }
+    const auto* planned = into.surface;
+    if (bound.kind == bound_kind::ceiling && bound.surface_id) {
+        const auto ceiling = *bound.surface_id;
+        planned = view.surface(ceiling);
+        if (planned == nullptr && !demands.empty()) {
+            space_refusal reason{refusal_reason::reference_missing};
+            reason.detail.surface_id(ceiling);
+            return membership_prepare_failure{invalid, reason};
+        }
+    }
     if (demands.size() > bytes / sizeof(membership_bound_plan))
         return capacity;
     bytes -= demands.size() * sizeof(membership_bound_plan);
@@ -140,9 +169,11 @@ build_bound(const map_effective_view& view, const topology_record& row, const bo
             reason.space_id = footprint.space.id;
             return membership_prepare_failure{invalid, reason};
         }
-        auto plan = classify_bound(view, row, bound, opening, rank, cells.rows()[rank], openings);
+        auto plan = classify_bound(view, row, bound, opening, *planned, rank, cells.rows()[rank], openings);
         if (plan.status == membership_status::not_representable)
             return precision;
+        if (plan.status == membership_status::pose_not_built)
+            return membership_prepare_failure{pose_not_built, {}};
         into.by_cell.push_back(plan);
     }
     return std::nullopt;

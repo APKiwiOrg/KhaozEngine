@@ -3539,7 +3539,9 @@ The space primitives convert observer coordinates to exact world coordinates, pr
 planes, and classify lower cells before compilation. Preparation indexes anchored records, resolves space
 owners, and makes sparse patch masks for closed footprint contact, indoor spans and portal chain endpoints.
 It validates the borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
-segments and room rings once. Failed bound associations retain their point-time status. Footprint cells
+segments and room rings once. A ceiling with an opening reference discovers cells on the opening's surface,
+checks the authored ceiling at their centres, and keeps the discovered face sets. Failed bound associations retain
+their point-time status. Footprint cells
 exclude the authored high column and row
 edges even when rows run toward negative Z. General rings use winding and use the two incident edges at a
 vertex. Triangle heights use closed containment. Direction prefers the first half-open hit and otherwise uses

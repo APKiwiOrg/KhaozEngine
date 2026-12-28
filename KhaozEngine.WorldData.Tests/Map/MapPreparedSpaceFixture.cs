@@ -73,9 +73,17 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 fault == "opening-missing" ? new(MapBoundKind.HorizontalOpening, "ceiling", CeilingRef("missing")) :
                 fault == "opening-unreferenced" ? new(MapBoundKind.HorizontalOpening, "ceiling", null) :
                 fault == "ceiling-named-opening" ? new(MapBoundKind.Ceiling, "ceiling", CeilingRef("opening")) :
+                fault == "ceiling-unknown-surface" ? new(MapBoundKind.Ceiling, "unknown", CeilingRef("opening")) :
+                fault is "ceiling-other-surface" or "ceiling-other-empty" ? new(MapBoundKind.Ceiling, "other-ceiling", CeilingRef("opening")) :
                 fault == "ceiling-unnamed-opening" ? new(MapBoundKind.Ceiling, null, CeilingRef("opening")) :
                 opening ? new(MapBoundKind.HorizontalOpening, null, CeilingRef("opening")) : new(MapBoundKind.Ceiling, "ceiling", null)),
         ]);
+        if (fault is "ceiling-other-surface" or "ceiling-other-empty")
+        {
+            var otherKey = new MapPatchKey("other-ceiling", x, z);
+            surfaces.Refs.Add(new(otherKey.SurfaceId, frame, MapSurfaceRole.Ceiling, MapPresencePolicy.Native, null, null, ""));
+            surfaces.Patches.Add(otherKey, Patch(otherKey, column, row + (fault == "ceiling-other-empty" ? 2 : 0), 110 + drift, false, false));
+        }
         if (fault is "crowded-then-bad" or "bad-then-crowded")
         {
             var crowdKey = new MapPatchKey("floor", x + 1, z);

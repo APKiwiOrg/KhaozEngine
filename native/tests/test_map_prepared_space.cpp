@@ -220,7 +220,7 @@ TEST_SUITE("map_spaces") {
     }
 
     TEST_CASE("prepared-scene refusals match C# preflight") {
-        constexpr std::array<std::pair<int, std::string_view>, 20> cases{{
+        constexpr std::array<std::pair<int, std::string_view>, 23> cases{{
             {0, "incomplete"},           {1, "present-opening"},    {2, "missing-space"},
             {3, "missing-storey"},       {6, "wrong-parent"},       {9, "prism-precision"},
             {12, "pair-capacity"},       {6, "null-instance"},      {1, "ceiling-unnamed-opening"},
@@ -228,13 +228,26 @@ TEST_SUITE("map_spaces") {
             {2, "bad-then-crowded"},     {1, "opening-wrong-kind"}, {1, "opening-missing"},
             {1, "opening-unreferenced"}, {2, "chain-mid"},          {2, "chain-other-surface"},
             {2, "chain-twice-mid"},      {2, "far-unloaded"},
+            {1, "ceiling-unknown-surface"}, {1, "ceiling-other-surface"}, {1, "ceiling-other-empty"},
         }};
-        std::vector<std::string> rows{"case\tseed\tstatus\trefusal"};
+        std::vector<std::string> rows{"case\tseed\tstatus\tdetail"};
         for (const auto& [seed, fault] : cases) {
-            const map_space_tests::prepared_fixture fixture(seed, fault);
+            map_space_tests::prepared_fixture fixture(seed, fault);
+            fixture.view.scope.minimum = {-1e6F, -1e6F};
+            fixture.view.scope.maximum = {1e6F, 1e6F};
             const auto built = map::membership_prepared_view::build(fixture.view, {}, fault != "incomplete");
             const auto* refusal = std::get_if<map::membership_prepare_failure>(&built);
-            INFO("seed " << seed);
+            INFO("seed " << seed << " " << fault);
+            if (fault == "ceiling-other-surface" || fault == "ceiling-other-empty") {
+                REQUIRE(refusal == nullptr);
+                const auto& prepared = std::get<map::membership_prepared_view>(built);
+                map::membership_observer observer(prepared);
+                const auto at = fixture.centres.front();
+                const auto seen = observer.query(fixture.view, {{}, at.x.to_single(), 1.5F, at.z.to_single()});
+                rows.push_back(std::string(fault) + "\t" + std::to_string(seed) + "\tCompleteForScope\tobserved|" +
+                               std::to_string(static_cast<int>(seen.status)) + "|" + std::string(seen.space.value_or("-")));
+                continue;
+            }
             REQUIRE(refusal != nullptr);
             std::string_view status;
             switch (refusal->status) {

@@ -10,6 +10,7 @@ using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Primitives;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData.MapReading;
@@ -25,15 +26,17 @@ public sealed class MapSpacePreparationRefusalTests
             (1, "ceiling-unnamed-opening"), (1, "chain-vertical"), (2, "chain-twice"), (2, "crowded-then-bad"), (2, "bad-then-crowded"),
             (1, "opening-wrong-kind"), (1, "opening-missing"), (1, "opening-unreferenced"),
             (2, "chain-mid"), (2, "chain-other-surface"), (2, "chain-twice-mid"), (2, "far-unloaded"),
+            (1, "ceiling-unknown-surface"), (1, "ceiling-other-surface"), (1, "ceiling-other-empty"),
         ];
-        var rows = new List<string> { "case\tseed\tstatus\trefusal" };
+        var rows = new List<string> { "case\tseed\tstatus\tdetail" };
         // The real preparation names its source in the identity of each footprint. No asset is read.
         using var documents = MapDocumentSource.FromDocument(new MapDocument());
         var captured = MapSceneSource.Capture(documents,
             MapAssetClosure.Load([], new MapDirectoryAssetSource(AppContext.BaseDirectory))).Source!;
         foreach (var (seed, fault) in cases)
         {
-            var view = MapPreparedSpaceFixture.Make(seed, fault).View;
+            var fixture = MapPreparedSpaceFixture.Make(seed, fault);
+            var view = fixture.View;
             if (fault == "far-unloaded")
                 view = MapScopedSurfaces.Acquire(new MapSpacePatchStateSource(view, MapPatchStatus.Unloaded, far: true), view.Scope, []);
             var empty = new MapSurfaceSet();
@@ -49,8 +52,17 @@ public sealed class MapSpacePreparationRefusalTests
             try
             {
                 var result = MapRoofEvaluationBuffer.Prepare(scene, new MapSceneAdmission(new MapSceneLimits()));
-                Assert.Null(result.Buffer);
                 status = result.Status.ToString();
+                if (fault is "ceiling-other-surface" or "ceiling-other-empty")
+                {
+                    var buffer = Assert.IsType<MapRoofEvaluationBuffer>(result.Buffer);
+                    var edge = fixture.PortalPoints[1];
+                    float x = edge.X.ToSingle(), z = edge.Z.ToSingle() - .5f;
+                    var frame = WorldFrame.Nearest(x, z);
+                    buffer.Evaluate(new(frame, new(x - frame.X * WorldFrame.Grid, 1.5f, z - frame.Z * WorldFrame.Grid)), MapRoofMode.Auto);
+                    refusal = FormattableString.Invariant($"observed|{(int)buffer.Status}|{buffer.SpaceId ?? "-"}");
+                }
+                else Assert.Null(result.Buffer);
             }
             catch (MapDocumentException error) { status = "Thrown"; refusal = Refusal(error); }
             rows.Add(FormattableString.Invariant($"{fault}\t{seed}\t{status}\t{refusal}"));

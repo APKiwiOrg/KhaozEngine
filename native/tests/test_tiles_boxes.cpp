@@ -94,14 +94,16 @@ void one_box(const fp::FpScope& scope, const version& world, row_reader& input, 
         const auto object_slot = input.word(), box_slot = input.word();
         const auto view = product_view_of(world, product_need::catalog);
         const auto [owner, box] = find_box(view, region, object_slot, box_slot, outcome);
-        if (box)
-            placed = place_box(scope, world, {*owner.archetype, *owner.object}, *box, outcome);
-        if (placed)
-            source = {region, owner.object->plane, object_slot, box_slot, owner.object->id};
+        if (box) {
+            const auto object = borrowed(owner.object);
+            placed = place_box(scope, world, {*owner.archetype, object}, *box, outcome);
+            if (placed)
+                source = {region, object.plane, object_slot, box_slot, object.id};
+        }
     } else {
         const auto archetype = read_archetype(input);
         const auto object = read_object(input);
-        placed = place_box(scope, world, {archetype, object}, read_box(input), outcome);
+        placed = place_box(scope, world, {archetype, test::object_view_of(object)}, read_box(input), outcome);
     }
     if (add_failure(rows, outcome))
         return;
@@ -168,8 +170,8 @@ struct raised_corner {
 };
 
 /// Ground at one height on the first plane, but for some corners. The others have no heights of their own.
-region_block level(region_coord coord, std::int16_t height_cm, const std::vector<raised_corner>& corners = {},
-                   std::size_t planes = 1) {
+test::region_draft level(region_coord coord, std::int16_t height_cm, const std::vector<raised_corner>& corners = {},
+                         std::size_t planes = 1) {
     auto body = test::empty_region(coord, planes);
     body.planes.front().heights.emplace(tiles_per_region, height_cm);
     for (const auto& corner : corners)
@@ -178,7 +180,7 @@ region_block level(region_coord coord, std::int16_t height_cm, const std::vector
 }
 
 /// The last height is the northeast corner of tile (0, 0).
-region_block cut(region_coord coord, std::size_t planes = 1) {
+test::region_draft cut(region_coord coord, std::size_t planes = 1) {
     auto body = test::empty_region(coord, planes);
     body.planes.front().heights.emplace(66, std::int16_t{100});
     return body;
@@ -219,8 +221,9 @@ placed_answer ask(const test::product_publication& world, const supplied& at, co
     catalog_archetype archetype;
     archetype.yaw_offset_degrees = at.offset;
     placed_answer answer;
-    answer.box = place_box(scope, *world.snapshot, {archetype, stored_object("post", at.tile, at.rotation)}, box,
-                           answer.outcome);
+    answer.box =
+        place_box(scope, *world.snapshot,
+                  {archetype, test::object_view_of(stored_object("post", at.tile, at.rotation))}, box, answer.outcome);
     return answer;
 }
 
@@ -247,11 +250,11 @@ std::vector<box_source> sources_of(const listed_answer& answer) {
 /// Its top rounds down, so the exports need their own rounding mode.
 catalog_box low(float min_y, float yaw = 0.0F) { return {-2.0F, 2.0F, min_y, 0.3F, -0.5F, 0.5F, yaw}; }
 
-/// One post with a raised box, an empty slot and a box on the ground.
+/// One post with a raised box and a box on the ground.
 test::product_input post_world(float yaw = 0.0F) {
     auto input = catalog_world({level(home, 100)},
                                {boxed("post", collision_kind::solid, slots{low(0.25F, yaw), std::nullopt, low(0.0F)})});
-    input.residents.front().objects = {stored_object("post", {5, 6, 0}, 1), std::nullopt};
+    input.residents.front().objects = {stored_object("post", {5, 6, 0}, 1)};
     input.residents.push_back(level({4, 0}, 100));
     input.residents.back().objects = {numbered(77, stored_object("post", {260, 6, 0}, 1))};
     return input;
@@ -428,7 +431,7 @@ TEST_SUITE("tiles_boxes") {
     TEST_CASE("OnlyAnOrderedBoxReadsTheGround") {
         constexpr tile_coord readable{0, 0, 0}, unreadable{1, 0, 0}, outside{0, 0, 2};
         test::product_document document;
-        const auto world = document.publish(catalog_world({cut(home, 2)}));
+        const auto world = document.publish_drafted(catalog_world({cut(home, 2)}));
         const auto places_nothing = [&](const supplied& at, const catalog_box& box) {
             const auto [placed, outcome] = ask(world, at, box);
             CHECK((!placed && !outcome.failed()));
@@ -506,12 +509,11 @@ TEST_SUITE("tiles_boxes") {
         for (const auto* key : {"wall", "post", "corner", "none", "roof", "empty", "bare", "elm", "gate", "post"})
             objects.emplace_back(numbered(5, stored_object(std::string(key), {10, 20, 0})));
         objects.emplace_back(stored_object("post", {10, 20, 1}));
-        input.residents.at(1).objects = {stored_object("post", {128, 0, 0}), stored_object("post", {129, 0, 0}),
-                                         std::nullopt};
-        input.residents.at(2).objects = {stored_object("post", {260, 6, 0}), std::nullopt,
+        input.residents.at(1).objects = {stored_object("post", {128, 0, 0}), stored_object("post", {129, 0, 0})};
+        input.residents.at(2).objects = {stored_object("post", {260, 6, 0}), test::unresolved_object(),
                                          stored_object("wall", {260, 6, 2}), stored_object("post", {260, 6, 2})};
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
 
         CHECK(
             (sources_of(list(world, home)) ==
@@ -533,15 +535,8 @@ TEST_SUITE("tiles_boxes") {
                                       std::uint32_t index) {
             return product_outcome{kind, KHAOZ_TILES_PARAMETER_NONE, field, holed, std::nullopt, index};
         };
-        const auto null_object = slot_failure(KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, 1);
-        for (const std::int32_t plane : {0, 1, 2}) {
-            CAPTURE(plane);
-            const auto stopped = list(world, holed, plane);
-            CHECK(stopped.boxes.empty());
-            CHECK((stopped.outcome == null_object));
-        }
         input.residents.at(2).objects.at(1) = stored_object("elm", {260, 6, 2});
-        CHECK(list(document.publish(input), holed, 2).outcome.parameter == KHAOZ_TILES_PARAMETER_PLANE);
+        CHECK(list(document.publish_drafted(input), holed, 2).outcome.parameter == KHAOZ_TILES_PARAMETER_PLANE);
 
         const auto view = product_view_of(*world.snapshot, product_need::catalog);
         const auto find = [&](region_coord region, std::uint32_t object_slot, std::uint32_t box_slot) {
@@ -554,7 +549,6 @@ TEST_SUITE("tiles_boxes") {
         CHECK((find(home, 1, 0).first.box == nullptr && !find(home, 1, 0).second.failed()));
         CHECK((find(home, 7, 9).first.owner.archetype == nullptr && !find(home, 7, 9).second.failed()));
         CHECK((find({9, 9}, 0, 0).first.owner.object == nullptr && !find({9, 9}, 0, 0).second.failed()));
-        CHECK((find(holed, 1, 0).second == null_object));
         CHECK((find(holed, 4, 0).second ==
                slot_failure(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS, 4)));
         CHECK((find(holed, 0, 5).second ==
@@ -599,7 +593,6 @@ TEST_SUITE("tiles_boxes") {
             CHECK(outcome.kind == kind);
             CHECK((all_zero(box) && all_zero(refusal)));
         };
-        fails(attached_request({0, 0}, 1, 0), KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
         fails(attached_request({4, 0}, 0, 3), KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
         CHECK((outcome.field == KHAOZ_TILES_OUTCOME_FIELD_COLLISION_BOXES && outcome.index == 3 && outcome.rx == 4));
         for (const std::uint32_t slot : {0x80000000U, 0xffffffffU}) {
@@ -636,8 +629,12 @@ TEST_SUITE("tiles_boxes") {
     }
 
     TEST_CASE("ListExportFillsEveryBoxOrNone") {
+        auto input = post_world();
+        auto& first = input.residents.front();
+        first.planes.front().heights.emplace(66, std::int16_t{100});
+        first.objects = {stored_object("post", {0, 0, 0}), stored_object("post", {1, 0, 0})};
         test::product_document document;
-        auto world = document.publish(post_world());
+        auto world = document.publish_drafted(input);
         auto context = world.context;
         const auto lease = world.lease.token;
         constexpr region_coord posts{4, 0};
@@ -660,7 +657,8 @@ TEST_SUITE("tiles_boxes") {
         CHECK((all_zero(absent_region.counts) && all_zero(absent_region.outcome) && all_zero(absent_region.refusal)));
         const auto failed = read_boxes(lease, context, home, 4);
         CHECK(failed.status == KHAOZ_OK);
-        CHECK((failed.outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE && failed.outcome.index == 1));
+        CHECK((failed.outcome.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE &&
+               failed.outcome.field == KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS && failed.outcome.index == 66));
         CHECK((failed.untouched() && all_zero(failed.counts) && all_zero(failed.refusal)));
 
         const auto refused = [&](khaoz_status status) {
@@ -683,16 +681,19 @@ TEST_SUITE("tiles_boxes") {
         constexpr region_coord broken{4, 0};
         constexpr std::uint64_t most = std::numeric_limits<std::uint32_t>::max();
         constexpr std::size_t slot_count = 4000;
+        const catalog_box ground_box{-0.25F, 0.25F, 0.0F, 1.0F, -0.25F, 0.25F, 0.0F};
         slots boxes(slot_count);
         for (std::size_t slot = 1; slot < slot_count; slot += 4)
-            boxes.at(slot) = slot % 8 == 1 ? wide(0.25F) : reversed();
+            boxes.at(slot) = slot % 8 == 1 ? ground_box : reversed();
         auto input =
             catalog_world({level(home, 100), level(broken, 100)}, {boxed("pier", collision_kind::solid, boxes)});
         for (const std::int32_t x : {5, 9, 13})
             input.residents.front().objects.emplace_back(stored_object("pier", {x, 5, 0}));
-        input.residents.back().objects = {stored_object("pier", {261, 5, 0}), std::nullopt};
+        auto& short_body = input.residents.back();
+        short_body.planes.front().heights.emplace(66, std::int16_t{100});
+        short_body.objects = {stored_object("pier", {256, 0, 0}), stored_object("pier", {257, 0, 0})};
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
 
         constexpr std::uint64_t placed = 3 * slot_count / 8;
         CHECK(list(world, home).boxes.size() == placed);
@@ -700,7 +701,8 @@ TEST_SUITE("tiles_boxes") {
         CHECK((sized.status == KHAOZ_ERROR_INSUFFICIENT_CAPACITY && sized.counts.boxes_required == placed));
         const auto unsized = read_boxes(world.lease.token, world.context, broken, 0);
         CHECK((unsized.status == KHAOZ_OK && all_zero(unsized.counts)));
-        CHECK((unsized.outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE && unsized.outcome.index == 1));
+        CHECK((unsized.outcome.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE &&
+               unsized.outcome.field == KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS && unsized.outcome.index == 66));
 
         struct count_case {
             region_coord region;

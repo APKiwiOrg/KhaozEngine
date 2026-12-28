@@ -8,6 +8,8 @@ namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
 internal sealed unsafe partial class CppMetalFactory
 {
+    internal const string ComputePipelineLabel = "A native Metal compute pipeline";
+
     public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
     {
         const string command = nameof(CreateComputeShader);
@@ -57,7 +59,7 @@ internal sealed unsafe partial class CppMetalFactory
         }
 
         GpuShaderBindingCheck.RequireMatches(shader.Program, descriptions);
-        shader.Table.RequireLayoutShape(descriptions, MetalComputePipeline.Label);
+        shader.Table.RequireLayoutShape(descriptions, ComputePipelineLabel);
         string identityLayout = MetalPipelineIdentity.LayoutDescriptions(descriptions);
         var (x, y, z) = (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ);
         var construction = new MetalPipelineDiagnostics([shader.Evidence],

@@ -68,7 +68,7 @@ constexpr std::size_t tile_count = 4096;
 constexpr float metres_per_tile = 1.3F;
 
 /// Soil on the listed tiles, void elsewhere and no other layer.
-region_block soil_at(region_coord coord, const std::vector<std::size_t>& tiles) {
+test::region_draft soil_at(region_coord coord, const std::vector<std::size_t>& tiles) {
     auto body = test::empty_region(coord);
     body.planes.front().underlay.emplace(tile_count);
     for (const auto tile : tiles)
@@ -322,7 +322,7 @@ TEST_SUITE("tiles_mesh") {
         plane.heights.emplace(tile_index(10, 1), std::int16_t{25});
         plane.overlay_shape.emplace(3, tile_cut::Full);
         test::product_document document;
-        auto world = document.publish(input);
+        auto world = document.publish_drafted(input);
         auto context = world.context;
         const auto lease = world.lease.token;
         constexpr mesh_room whole{6, 6};

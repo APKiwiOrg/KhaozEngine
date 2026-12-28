@@ -1,9 +1,12 @@
 #pragma once
 
+#include "../common/sha256.hpp"
 #include "../store/version.hpp"
 #include "region.hpp"
 
 #include <array>
+#include <iterator>
+#include <map>
 #include <string_view>
 
 namespace khaoz::worlddata::tiles {
@@ -19,7 +22,6 @@ enum tile_kind : uint8_t {
     clearance_kind = 7,
     foliage_kind = 8,
     admission_kind = 9,
-    canonical_kind = 10,
     map_kind = 11,
     strays_kind = 12
 };
@@ -32,13 +34,11 @@ inline constexpr std::array<std::string_view, 6> layer_names{"heights",      "un
 
 enum class family : uint8_t { tiles, map };
 
-struct coverage {
-    uint32_t membership = KHAOZ_TILES_UNKNOWN;
-    std::vector<uint8_t> planes;
-    bool objects = false, markers = false, canonical = false, verified_original = false;
+struct file_region {
+    uint32_t membership = KHAOZ_TILES_UNLOADED;
+    bool verified_original = false;
 
-    bool whole() const;
-    bool operator==(const coverage&) const = default;
+    bool operator==(const file_region&) const = default;
 };
 
 struct catalog_attempt {
@@ -51,8 +51,8 @@ struct admission {
     uint64_t lineage = 0, binding = 0, last_binding = 0;
     uint32_t selection = KHAOZ_TILES_NONE;
     std::optional<catalog_attempt> attempt;
-    bool all_residents = false, header = false, clearance = false, foliage = false, catalog = false;
-    std::map<block_key, coverage> regions;
+    bool from_files = false;
+    std::map<block_key, file_region> regions;
     bool operator==(const admission&) const = default;
 };
 
@@ -60,6 +60,53 @@ template <class T> struct tile_block final : block {
     T value{};
 };
 using admission_block = tile_block<admission>;
+
+struct region_record {
+    block_key key;
+    std::uint32_t membership;
+    const file_region* file;
+
+    [[nodiscard]] region_coord coord() const noexcept { return {key.x, key.z}; }
+};
+
+class region_range {
+  public:
+    class iterator {
+      public:
+        using value_type = region_record;
+        using difference_type = std::ptrdiff_t;
+
+        iterator() = default;
+        [[nodiscard]] region_record operator*() const noexcept;
+        iterator& operator++() noexcept;
+        void operator++(int) noexcept { ++*this; }
+        [[nodiscard]] bool operator==(std::default_sentinel_t) const noexcept;
+
+      private:
+        friend class region_range;
+        using map_iterator = std::map<block_key, file_region>::const_iterator;
+
+        explicit iterator(const region_range& range) noexcept;
+        [[nodiscard]] bool next_is_loaded() const noexcept;
+        void advance() noexcept;
+        void seek() noexcept;
+
+        map_iterator at_{}, end_{};
+        std::span<const version_entry> loaded_, sources_;
+        std::optional<std::uint32_t> selected_;
+        bool from_files_ = false;
+    };
+
+    [[nodiscard]] iterator begin() const noexcept { return iterator(*this); }
+    [[nodiscard]] std::default_sentinel_t end() const noexcept { return {}; }
+
+    region_range(const version& snapshot, std::optional<std::uint32_t> selected);
+
+  private:
+    const admission* state_;
+    std::span<const version_entry> loaded_, sources_;
+    std::optional<std::uint32_t> selected_;
+};
 
 template <class T> [[nodiscard]] const T* tile_part(const version& snapshot, tile_kind kind, region_coord coord = {}) {
     const auto* stored = dynamic_cast<const tile_block<T>*>(snapshot.find(tile_key(kind, coord)));
@@ -76,6 +123,15 @@ struct admission_result {
 
 [[nodiscard]] const admission* admission_of(const version& snapshot);
 [[nodiscard]] const region_block* find_region(const version& snapshot, region_coord coord);
+[[nodiscard]] bool is_handed_over(const version& snapshot);
+[[nodiscard]] std::span<const version_entry> tile_entries(const version& snapshot, tile_kind kind);
+[[nodiscard]] std::uint64_t binding_of(const version& snapshot);
+[[nodiscard]] std::optional<region_record> inspect_region(const version& snapshot, region_coord coord);
+[[nodiscard]] std::uint32_t state_of(const version& snapshot, region_coord coord);
+[[nodiscard]] region_range regions_of(const version& snapshot);
+[[nodiscard]] region_range loaded_regions(const version& snapshot);
+[[nodiscard]] region_range known_regions(const version& snapshot);
+[[nodiscard]] digest256 region_digest(const version& snapshot, region_coord coord);
 [[nodiscard]] admission_result admit(const version& snapshot, const requirement& req);
 
 } // namespace khaoz::worlddata::tiles

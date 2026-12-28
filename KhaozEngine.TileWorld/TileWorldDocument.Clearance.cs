@@ -7,5 +7,9 @@ public sealed partial class TileWorldDocument
     public TileClearanceSettings? Clearance { get; private set; }
 
     /// <summary>Replaces the clearance declaration. Null removes it, and a saved world then has no block.</summary>
-    public void SetClearance(TileClearanceSettings? settings) => Clearance = settings;
+    public void SetClearance(TileClearanceSettings? settings)
+    {
+        Clearance = settings;
+        Touch(TileWorldPart.Clearance);
+    }
 }

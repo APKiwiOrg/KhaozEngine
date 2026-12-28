@@ -77,8 +77,8 @@ struct attached_box {
     const catalog_box* box;
 };
 
-/// The view needs its catalog. An empty object slot, and an object or box slot past the end of its list, record a
-/// failure. An archetype without a box list has no slot.
+/// The view needs its catalog. An object or box slot past the end of its list records a failure. An archetype without a
+/// box list has no slot.
 [[nodiscard]] attached_box find_box(const product_view& view, region_coord region, std::uint32_t object_slot,
                                     std::uint32_t box_slot, product_outcome& outcome);
 

@@ -29,9 +29,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// </summary>
     internal sealed unsafe class VulkanPipelineApi : IVulkanPipelineApi, IVulkanPipelineDiagnosticsSource
     {
-        // Slang uses "main" for SPIR-V unless the build passes -fvk-use-entrypoint-name.
-        internal static ReadOnlySpan<byte> SpirvEntryPoint => "main\0"u8;
-
         const ColorComponentFlags AllChannels =
             ColorComponentFlags.RBit | ColorComponentFlags.GBit
             | ColorComponentFlags.BBit | ColorComponentFlags.ABit;
@@ -123,7 +120,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             DynamicState[] dynamics = Dynamics();
             Format[] colourFormats = ColourFormats(spec);
 
-            fixed (byte* entry = SpirvEntryPoint)
+            fixed (byte* entry = Cpp.CppGpuFactory.SpirvEntryPoint)
             fixed (VertexInputBindingDescription* pBindings = bindings)
             fixed (VertexInputAttributeDescription* pAttributes = attributes)
             fixed (PipelineColorBlendAttachmentState* pBlends = blends)
@@ -247,7 +244,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public ulong CreateComputePipeline(ulong cache, in VulkanComputePipelineSpec spec)
         {
-            fixed (byte* entry = SpirvEntryPoint)
+            fixed (byte* entry = Cpp.CppGpuFactory.SpirvEntryPoint)
             {
                 var createInfo = new ComputePipelineCreateInfo(
                     sType: StructureType.ComputePipelineCreateInfo,

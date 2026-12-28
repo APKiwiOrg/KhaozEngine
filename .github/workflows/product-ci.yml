@@ -311,6 +311,7 @@ jobs:
           sh scripts/check-agent-instructions.sh --tree
           sh scripts/check-scratch.sh --tree
           sh scripts/check-fp-control-tests.sh --tree
+          python3 -B scripts/check-managed-renderer-tests.py
           bash scripts/check-doc-versions.sh
       - name: Check out the scope matcher for its fixture
         if: ${{ needs.scope.outputs.full == 'true' || contains(fromJSON(needs.scope.outputs.segments), 'tooling') }}
@@ -338,6 +339,7 @@ jobs:
           sh scripts/tests/check-doc-versions.test.sh
           sh scripts/tests/check-test-health.test.sh
           sh scripts/tests/check-fp-control-tests.test.sh
+          python3 -B scripts/tests/check-managed-renderer-tests.test.py
           sh scripts/tests/check-agent-instructions.test.sh
           sh scripts/tests/ci-prior-gate.test.sh
           python3 -B scripts/tests/ci-prior-pr-verdict.test.py
@@ -351,6 +353,7 @@ jobs:
           sh scripts/tests/pack-local-feed.test.sh
           python3 -B scripts/tests/packed-gpu-cell.test.py
           python3 -B scripts/tests/packed-gpu-window.test.py
+          python3 -B scripts/tests/packed-gpu-stock-window.test.py
           python3 -B scripts/tests/packed-gpu-goldens.test.py
           python3 -B scripts/tests/packed-gpu-showcase.test.py
           python3 -B scripts/tests/packed-gpu-sizes.test.py
@@ -1239,7 +1242,7 @@ jobs:
           render="$RUNNER_TEMP/gpu-render"
           results="$RUNNER_TEMP/gpu-results"
           scene='FullyQualifiedName=KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage'
-          boundary='FullyQualifiedName=KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl'
+          boundary='FullyQualifiedName=KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLoss'
           KHAOZ_NATIVE_VULKAN_LOADER="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_wait_fixture.so" \
             dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
             "/TestCaseFilter:$scene|$boundary" \
@@ -1267,25 +1270,24 @@ jobs:
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-programs-vulkan.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-programs-vulkan.trx" --suite managed-gpu-render-programs
 
-      - name: 'Test: textured Vulkan golden on the control and candidate'
+      - name: 'Test: textured Vulkan golden'
         env:
           KE_GRAPHICS_BACKEND: vulkan-native
           KE_VULKAN_VALIDATION: sync
           VK_LAYER_PATH: ${{ env.SYNC_LAYER_PATH }}
           KE_UPDATE_GOLDENS: '0'
+          KE_RENDERER: managed
         run: |
           python3 -B native/scripts/ci_sync_validation_layer.py check
           render="$RUNNER_TEMP/gpu-render"
           results="$RUNNER_TEMP/gpu-results"
-          for provider in control candidate; do
-            KE_VULKAN_TEXTURED_GOLDEN_PROVIDER="$provider" KE_GOLDEN_EVIDENCE_DIR="$results/$provider" \
-              dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
-              '/TestCaseFilter:FullyQualifiedName~Golden3D_TexturedMesh' \
-              "/ResultsDirectory:$results" \
-              "/Logger:trx;LogFileName=textured-$provider.trx" '/Logger:console;verbosity=detailed'
-            python3 -B native/scripts/check-required-tests.py "$results/textured-$provider.trx" \
-              --suite "vulkan-textured-$provider"
-          done
+          KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate KE_GOLDEN_EVIDENCE_DIR="$results/candidate" \
+            dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:FullyQualifiedName~Golden3D_TexturedMesh' \
+            "/ResultsDirectory:$results" \
+            '/Logger:trx;LogFileName=textured-candidate.trx' '/Logger:console;verbosity=detailed'
+          python3 -B native/scripts/check-required-tests.py "$results/textured-candidate.trx" \
+            --suite vulkan-textured-candidate
       - name: 'Keep test results: vulkan-textured-results'
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

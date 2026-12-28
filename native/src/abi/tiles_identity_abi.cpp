@@ -17,31 +17,6 @@ bool overlaps_cases(output_range out, std::span<const khaoz_tiles_hash_case> cas
 }
 } // namespace
 
-khaoz_status KHAOZ_CALL khaoz_tiles_set_canonical(khaoz_worldstore_token token, const khaoz_tiles_canonical_desc* desc,
-                                                  khaoz_tiles_refusal* refusal) {
-    const khaoz::fp::FpScope scope;
-    return khaoz::abi::guard([&]() -> khaoz_status {
-        const bool sized = sized_descriptor(desc);
-        const auto payload = sized ? output_range(desc->canonical.bytes, desc->canonical.count) : output_range(desc, 0);
-        if (!clear_output(refusal, {output_range(desc), payload}) || !sized)
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
-        if (desc->abi_version != KHAOZ_NATIVE_ABI_VERSION)
-            return KHAOZ_ERROR_UNSUPPORTED;
-        std::span<const uint8_t> bytes;
-        if (auto status = byte_view(&desc->canonical, bytes); status != KHAOZ_OK)
-            return status;
-        std::shared_ptr<registered_document> owner;
-        if (auto status = acquire_document(token, owner); status != KHAOZ_OK)
-            return status;
-        std::shared_ptr<const version> producing;
-        if (auto status = acquire_leased_version(desc->lease, producing); status != KHAOZ_OK)
-            return status;
-        refusal_detail error;
-        auto status = set_canonical(owner->data, scope, owner->lineage, *producing, *desc, error);
-        return input_result(status, error, *refusal);
-    });
-}
-
 khaoz_status KHAOZ_CALL khaoz_tiles_read_identity(khaoz_worldstore_token token, const khaoz_tiles_read_context* context,
                                                   uint32_t kind, const khaoz_tiles_hash_case* unloaded, uint32_t count,
                                                   khaoz_tiles_digest256* digest, khaoz_tiles_refusal* refusal) {

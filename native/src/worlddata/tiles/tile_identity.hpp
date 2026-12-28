@@ -1,6 +1,7 @@
 #pragma once
 
-#include "patch.hpp"
+#include "admission.hpp"
+#include "byte_codec.hpp"
 
 namespace khaoz::worlddata::tiles {
 

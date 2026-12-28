@@ -15,7 +15,8 @@ Four games use the engine and share its fixes through their NuGet references.
 
 - **Rendering.** Engine-owned GPU backends behind one seam: Metal on macOS, Vulkan on Windows and Linux, and
   Direct3D 11 as a choice on Windows. Shaders are authored in Slang and built for all three. A batched 2D renderer with crisp
-  HiDPI text, and a stylized 3D renderer with glTF meshes, skinning, shadows, post effects and particles.
+  HiDPI text, and a stylized 3D renderer with glTF meshes, skinning, shadows, post effects and particles. The 3D
+  renderer is C++ on Vulkan and Metal, and C# on Direct3D 11.
 - **Input you can test.** One window class owns the raw device read. Everything above it reads an immutable
   input snapshot, so every input and routing path runs in unit tests without a window. Rebindable action maps,
   gamepads and pointer gestures come with it.

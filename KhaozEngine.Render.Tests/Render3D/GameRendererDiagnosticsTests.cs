@@ -35,6 +35,34 @@ public sealed class GameRendererDiagnosticsTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EachWayBackKeepsAnAppAndItsPreviewsManagedOnANativeDevice(bool byVariable)
+    {
+        string? previous = Environment.GetEnvironmentVariable("KE_RENDERER");
+        try
+        {
+            Environment.SetEnvironmentVariable("KE_RENDERER", byVariable ? "managed" : null);
+            var options = Options();
+            options.Renderer = byVariable ? null : RendererKind.Managed;
+            options.WindowFactory = _ => Window(new TokenWindowDevice());
+            using var app = new TestApp(options);
+            using var preview = app.OpenPreview();
+
+            Assert.Equal(RendererKind.Managed, app.SurfaceRenderer);
+            Assert.Equal(RendererKind.Managed, preview.Scene.SelectedRenderer);
+            if (!byVariable) return;
+            using var independent = app.OpenIndependentPreview();
+            Assert.Equal(RendererKind.Managed, independent.Scene.SelectedRenderer);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("KE_RENDERER", previous);
+            ClearAppNotes();
+        }
+    }
+
     [Fact]
     public void CrashReportContainsTheSelectedRendererAndRefusedFeature()
     {
@@ -109,21 +137,29 @@ public sealed class GameRendererDiagnosticsTests
     {
         var options = GameAppOptions.For("Renderer contract", 48, 32);
         options.Renderer = RendererKind.Managed;
-        options.WindowFactory = _ => new AppWindow(LayerWindow.Create(new(48, 32)), new WindowDevice(),
-            DefaultProxy.For<IInputContext>());
+        options.WindowFactory = _ => Window(new WindowDevice());
         options.DisableDiagnosticsOverlay = true;
         options.SuppressCrashReportFile = true;
         options.SuppressParentConsoleAttach = true;
         return options;
     }
 
+    static AppWindow Window(WindowDevice device) =>
+        new(LayerWindow.Create(new(48, 32)), device, DefaultProxy.For<IInputContext>());
+
     sealed class TestApp(GameAppOptions options) : GameApp3D(options)
     {
+        internal RendererKind SurfaceRenderer => Scene.SelectedRenderer;
         internal Render3DPreview OpenPreview() => CreatePreview(48, 32);
         internal Render3DPreview OpenIndependentPreview() => new(Window, 48, 32);
     }
 
-    sealed class WindowDevice : FakeGpuDevice
+    sealed class TokenWindowDevice : WindowDevice, INativeGpuToken
+    {
+        public ulong NativeToken => 1;
+    }
+
+    class WindowDevice : FakeGpuDevice
     {
         readonly IGpuTexture color;
         readonly IGpuFramebuffer framebuffer;

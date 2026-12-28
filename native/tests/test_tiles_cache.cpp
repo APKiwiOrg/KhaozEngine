@@ -275,12 +275,12 @@ void check_interiors(tile_product_cache& cache, const version_lease& snapshot, c
 }
 
 /// The version after the change by hand, if there is one.
-version_lease drafted(const test::product_document& document, const test::product_publication& publication,
+version_lease drafted(khaoz_worldstore_token document, const test::product_publication& publication,
                       const std::function<void(khaoz::worlddata::document&)>& draft) {
     if (!draft)
         return version_lease(publication.snapshot);
     std::shared_ptr<khaoz::worlddata::document> writer;
-    REQUIRE(acquire_document(document.token(), writer) == KHAOZ_OK);
+    REQUIRE(acquire_document(document, writer) == KHAOZ_OK);
     draft(*writer);
     return writer->publish();
 }
@@ -513,8 +513,8 @@ TEST_SUITE("tiles_cache") {
             const old_answers old{kept.front(), admitted_description(warm, earlier, before.context.expected_lineage),
                                   admitted_interiors(warm, earlier, before.context)};
 
-            const auto publication = document.publish(world.input);
-            const auto snapshot = drafted(document, publication, world.draft);
+            const auto publication = document.publish_drafted(world.input);
+            const auto snapshot = drafted(document.token(), publication, world.draft);
             for (std::size_t index = 0; index < world.requests.size(); ++index) {
                 CAPTURE(index);
                 const auto& asked = world.requests[index];

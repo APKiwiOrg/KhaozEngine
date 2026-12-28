@@ -68,7 +68,7 @@ public sealed unsafe class TileBakeParityTests
         var live = TileCollisionBaker.Bake(document, catalogs);
 
         Baked held;
-        using (document.StartNativeMirror())
+        using (TileVersionReads.Open(document))
         using (var read = Read(document, catalogs))
             held = new(Bake(read, out _));
         ulong token = held.Token;
@@ -93,7 +93,7 @@ public sealed unsafe class TileBakeParityTests
     public void EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake()
     {
         var document = Seams(out var catalogs);
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         var live = TileCollisionBaker.Bake(document, catalogs);
         Assert.Equal(0x1ff, Capture(live).Flags.Aggregate(0, (bits, tile) => bits | tile));
         using var read = Read(document, catalogs);
@@ -143,7 +143,7 @@ public sealed unsafe class TileBakeParityTests
         const int last = int.MaxValue / Size;
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         using var first = Read(document, catalogs);
         using var before = new Baked(Bake(first, out _));
         var held = before.Copy();
@@ -160,20 +160,19 @@ public sealed unsafe class TileBakeParityTests
             Assert.Equal(held.Map.Flags, before.Copy().Map.Flags);
         }
 
-        var objects = document.GetRegion(new(-1, 0))!.Objects;
-        objects.Add(null!);
-        Fails(new(KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
-        { Region = new(-1, 0), Index = 1 });
-        objects.RemoveAt(1);
-
         document.GetOrCreateRegion(new(last, 0));
         Fails(new(KHAOZ_TILES_OUTCOME_INVALID_OPERATION, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_X_FAR_EDGE)
         { Region = new(last, 0) });
         Assert.True(document.DetachRegion(new(last, 0)));
 
-        document.PlaneCount = 0;
-        Fails(new(KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_PLANE_COUNT, KHAOZ_TILES_OUTCOME_FIELD_NONE));
-        document.PlaneCount = 2;
+        var noPlanes = new TileWorldDocument { PlaneCount = 0 };
+        using var invalidOwner = TileVersionReads.Open(noPlanes);
+        using var invalid = Read(noPlanes, catalogs);
+        Assert.Equal(0UL, Bake(invalid, out var invalidOutcome));
+        Assert.Equal(new TileProductOutcome(KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_PLANE_COUNT,
+            KHAOZ_TILES_OUTCOME_FIELD_NONE), TileProductOutcome.Read(invalidOutcome));
+        AssertSameFailure(() => TileCollisionBaker.Bake(noPlanes, catalogs), invalidOutcome);
+        Assert.Equal(25, first.CopyRegion(default).Planes[0].Heights![0]);
         using var repaired = Read(document, catalogs);
         using var again = new Baked(Bake(repaired, out _));
         AssertLive(TileCollisionBaker.Bake(document, catalogs), again.Copy());
@@ -185,7 +184,7 @@ public sealed unsafe class TileBakeParityTests
             Assert.Equal(expected, TileProductOutcome.Read(outcome));
             AssertSameFailure(() => TileCollisionBaker.Bake(document, catalogs), outcome);
             Assert.Equal(25, read.CopyRegion(default).Planes[0].Heights![0]);
-            if (document.PlaneCount != 0) Assert.Equal(document.CornerHeightCm(1, 1, 0), Corner(read, 1, 1));
+            Assert.Equal(document.CornerHeightCm(1, 1, 0), Corner(read, 1, 1));
         }
     }
 
@@ -202,15 +201,23 @@ public sealed unsafe class TileBakeParityTests
     /// <summary>Edits the live world. An archetype that keeps its id is edited too instead of being loaded again.</summary>
     internal static TileWorldCatalogs Apply(TileWorldDocument document, TileWorldCatalogs catalogs, BakeOracle.Scene scene)
     {
-        TileCellsParityTests.Apply(document, scene.World);
-        foreach (var (region, placed) in scene.World.Heights.Regions.Zip(scene.Objects))
+        if (scene.World.Heights.PlaneCount < 1)
         {
-            var objects = document.GetRegion(new(region.Coord.Rx, region.Coord.Rz))!.Objects;
-            objects.Clear();
-            objects.AddRange(placed.Select(item => item.Words is null ? null! : new TileObject
+            foreach (var key in document.Regions.Keys.ToArray()) Assert.True(document.DetachRegion(key));
+            document.PlaneCount = scene.World.Heights.PlaneCount;
+        }
+        else
+        {
+            TileCellsParityTests.Apply(document, scene.World);
+            foreach (var (region, placed) in scene.World.Heights.Regions.Zip(scene.Objects))
             {
-                ArchetypeId = Id(item.Key)!, X = item.X, Z = item.Z, Plane = item.Plane, Rotation = item.Rotation,
-            }));
+                var objects = document.GetRegion(new(region.Coord.Rx, region.Coord.Rz))!.Objects;
+                objects.Clear();
+                objects.AddRange(placed.Select(item => item.Words is null ? TileUnbuildableSteps.EmptySlot() : new TileObject
+                {
+                    ArchetypeId = Id(item.Key)!, X = item.X, Z = item.Z, Plane = item.Plane, Rotation = item.Rotation,
+                }));
+            }
         }
         catalogs = KeepOrLoad(catalogs, [.. scene.Archetypes.Select(archetype => archetype.Key)]);
         foreach (var archetype in scene.Archetypes)
@@ -221,9 +228,9 @@ public sealed unsafe class TileBakeParityTests
         return catalogs;
     }
 
-    private static List<TileRow> Answer(in TileNativeRead read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
+    private static List<TileRow[]> Answer(in TileVersionHold read, TileCommand command, int at, TileWorldDocument? live, TileWorldCatalogs catalogs)
     {
-        var rows = new List<TileRow>();
+        var rows = new List<TileRow[]>();
         while (at < command.Payload.Length / sizeof(uint))
         {
             Assert.Equal((int)BakeOracle.FullMode, LatticeOracle.Next(command, ref at));
@@ -231,13 +238,13 @@ public sealed unsafe class TileBakeParityTests
             if (TileProductOutcome.Read(outcome).ToException() is { } error)
             {
                 if (live is not null) AssertSameFailure(() => TileCollisionBaker.Bake(live, catalogs), outcome);
-                rows.AddRange(TileOutcomeRows.Failure(error));
+                rows.Add(TileOutcomeRows.Failure(error));
                 continue;
             }
             using var baked = new Baked(token);
             var copy = baked.Copy();
             if (live is not null) AssertLive(TileCollisionBaker.Bake(live, catalogs), copy);
-            rows.AddRange(Rows(copy));
+            rows.Add([.. Rows(copy)]);
         }
         return rows;
     }
@@ -309,10 +316,13 @@ public sealed unsafe class TileBakeParityTests
         mode = (byte)khaoz_tiles_collision_mode.KHAOZ_TILES_COLLISION_FULL,
     };
 
-    internal static ulong Bake(in TileNativeRead read, out khaoz_tiles_product_outcome outcome) => Send(read, Request(), out outcome);
+    internal static ulong Bake(in TileVersionHold read, out khaoz_tiles_product_outcome outcome) => Send(read, Request(), out outcome);
+
+    internal static ulong Bake(ulong lease, khaoz_tiles_read_context context, out khaoz_tiles_product_outcome outcome) =>
+        Send(lease, context, Request(), out outcome);
 
     /// <summary>Rebakes the borrowed map natively. Neither borrow has to outlive the result.</summary>
-    internal static ulong Rebake(in TileNativeRead read, in TileMapRead prior, TileRect dirty, int plane, out khaoz_tiles_product_outcome outcome)
+    internal static ulong Rebake(in TileVersionHold read, in TileMapRead prior, TileRect dirty, int plane, out khaoz_tiles_product_outcome outcome)
     {
         ulong map = prior.Borrow(out var context);
         return Send(read, Request() with
@@ -322,9 +332,14 @@ public sealed unsafe class TileBakeParityTests
         }, out outcome);
     }
 
-    private static ulong Send(in TileNativeRead read, khaoz_tiles_collision_request request, out khaoz_tiles_product_outcome outcome)
+    private static ulong Send(in TileVersionHold read, khaoz_tiles_collision_request request, out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);
+        return Send(lease, context, request, out outcome);
+    }
+
+    private static ulong Send(ulong lease, khaoz_tiles_read_context context, khaoz_tiles_collision_request request, out khaoz_tiles_product_outcome outcome)
+    {
         ulong result;
         khaoz_tiles_product_outcome failure;
         khaoz_tiles_refusal refusal;
@@ -353,7 +368,7 @@ public sealed unsafe class TileBakeParityTests
         }
     }
 
-    private static int Corner(in TileNativeRead read, int x, int z)
+    private static int Corner(in TileVersionHold read, int x, int z)
     {
         ulong lease = read.ProductLease(out var context);
         khaoz_tiles_corner_result corner;

@@ -15,30 +15,20 @@ internal sealed class TexturedGoldenVulkanRun : IDisposable
     readonly BackendProviderScope _scope;
     readonly ObservedProvider _provider;
     readonly ITestOutputHelper _output;
-    readonly string _mode;
-    readonly int _controlLeaseCount;
 
-    TexturedGoldenVulkanRun(string mode, string adapter, bool software, IGpuBackendProvider provider, ITestOutputHelper output)
+    TexturedGoldenVulkanRun(string adapter, bool software, ITestOutputHelper output)
     {
-        _mode = mode;
         _output = output;
-        _controlLeaseCount = VulkanInstance.LeaseCount;
-        _provider = new ObservedProvider(provider, adapter, software, output);
+        _provider = new ObservedProvider(adapter, software, output);
         _scope = new BackendProviderScope(GpuBackendKind.VulkanNative, _provider);
     }
 
     internal static TexturedGoldenVulkanRun? Begin(ITestOutputHelper output)
     {
         if (VulkanTestProvider.ExplicitMode is not null) return null;
-        string? mode = Environment.GetEnvironmentVariable(ProviderVariable);
-        if (mode is null) return null;
-        IGpuBackendProvider provider = mode switch
-        {
-            "candidate" => new CppVulkanProvider(),
-            "control" => new VulkanBackendProvider(),
-            _ => throw new ArgumentOutOfRangeException(ProviderVariable, mode, "Select candidate or control."),
-        };
+        if (Environment.GetEnvironmentVariable(ProviderVariable) is null) return null;
 
+        Require(ProviderVariable, "candidate");
         Require("KE_GPU_TESTS", "1");
         Require(GpuBackendSelector.EnvVarName, "vulkan-native");
         if (Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1")
@@ -51,7 +41,7 @@ internal sealed class TexturedGoldenVulkanRun : IDisposable
         if (!software && adapter.Kind != VulkanDeviceRequestKind.NameSubstring)
             throw new ArgumentOutOfRangeException(VulkanPhysicalDeviceSelection.EnvVarName, adapter.RawValue,
                 "Pin llvmpipe or a substring of the required adapter name.");
-        return new TexturedGoldenVulkanRun(mode, software ? "llvmpipe" : adapter.Name, software, provider, output);
+        return new TexturedGoldenVulkanRun(software ? "llvmpipe" : adapter.Name, software, output);
     }
 
     static void Require(string name, string required)
@@ -63,25 +53,15 @@ internal sealed class TexturedGoldenVulkanRun : IDisposable
 
     internal void VerifyCompleted()
     {
-        IGpuDevice device = Assert.IsAssignableFrom<IGpuDevice>(_provider.Device);
-        uint errors;
-        if (device is CppGpuDevice candidate)
-        {
-            Assert.True(candidate.IsDisposed);
-            errors = candidate.ValidationState.Errors;
-        }
-        else
-        {
-            Assert.Equal(_controlLeaseCount, VulkanInstance.LeaseCount);
-            errors = (uint)Assert.IsType<VulkanValidationPump>(_provider.ControlPump).ErrorCount;
-        }
-
+        var device = Assert.IsType<CppGpuDevice>(_provider.Device);
+        Assert.True(device.IsDisposed);
+        uint errors = device.ValidationState.Errors;
         Assert.Equal(0u, errors);
         _output.WriteLine("KE_TEXTURED_GOLDEN_PROOF " + JsonSerializer.Serialize(new
         {
-            mode = _mode,
-            provider = _provider.Identity,
-            device = device.GetType().Name,
+            mode = "candidate",
+            provider = nameof(CppVulkanProvider),
+            device = nameof(CppGpuDevice),
             adapter = device.Capabilities.DeviceName,
             software_adapter = device.Diagnostics.SoftwareAdapter,
             validation_armed = true,
@@ -92,14 +72,12 @@ internal sealed class TexturedGoldenVulkanRun : IDisposable
 
     public void Dispose() => _scope.Dispose();
 
-    sealed class ObservedProvider(IGpuBackendProvider provider, string adapter, bool software, ITestOutputHelper output)
-        : IGpuBackendProvider
+    sealed class ObservedProvider(string adapter, bool software, ITestOutputHelper output) : IGpuBackendProvider
     {
-        internal string Identity => provider.GetType().Name;
-        internal IGpuDevice? Device { get; private set; }
-        internal VulkanValidationPump? ControlPump { get; private set; }
+        readonly CppVulkanProvider _provider = new();
+        internal CppGpuDevice? Device { get; private set; }
 
-        public bool IsSupported() => provider.IsSupported();
+        public bool IsSupported() => _provider.IsSupported();
 
         public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request)
             => throw new NotSupportedException("The textured Vulkan gate creates one headless device.");
@@ -107,19 +85,15 @@ internal sealed class TexturedGoldenVulkanRun : IDisposable
         public GpuProviderDevice CreateHeadless()
         {
             Assert.Null(Device);
-            GpuProviderDevice created = provider.CreateHeadless();
-            IGpuDevice device = created.Device;
+            GpuProviderDevice created = _provider.CreateHeadless();
+            var device = (CppGpuDevice)created.Device;
             try
             {
-                if (provider is CppVulkanProvider)
-                    Assert.True(Assert.IsType<CppGpuDevice>(device).ValidationState.Armed);
-                else
-                    ControlPump = Assert.IsType<VulkanValidationPump>(Assert.IsType<VulkanGpuDevice>(device).EnabledValidationPump);
-
+                Assert.True(device.ValidationState.Armed);
                 Assert.Contains(adapter, device.Capabilities.DeviceName, StringComparison.OrdinalIgnoreCase);
                 if (software) Assert.True(device.Diagnostics.SoftwareAdapter);
                 Device = device;
-                output.WriteLine($"Textured scene provider {Identity} device {device.GetType().Name} adapter {device.Capabilities.DeviceName}");
+                output.WriteLine($"Textured scene on {device.Capabilities.DeviceName}");
                 return created;
             }
             catch

@@ -16,25 +16,27 @@ namespace {
 
 struct listed_object {
     std::uint32_t slot;
-    const region_object* object;
+    object_handle object;
     const catalog_archetype* archetype;
 };
 
 /// The objects on one plane whose archetype resolves and is no roof, in the order of the managed sort. That sort is
-/// stable, so the slot decides a full tie. An empty slot fails for every plane.
+/// stable, so the slot decides a full tie.
 std::vector<listed_object> list_objects(const product_view& view, const region_block& body, std::int32_t plane,
                                         product_outcome& outcome) {
     std::vector<listed_object> listed;
-    for (std::size_t slot = 0; slot < body.objects.size(); ++slot) {
-        const auto* object = object_at(body, slot, outcome);
-        if (!object)
+    for (std::size_t slot = 0; slot < object_count(body); ++slot) {
+        const auto held = object_at(body, slot, outcome);
+        if (!held)
             return {};
-        const auto* archetype = object->plane == plane ? find_archetype(*view.catalog, object->archetype_id) : nullptr;
+        const auto object = borrowed(held);
+        const auto* archetype = object.plane == plane ? find_archetype(*view.catalog, object.archetype_id) : nullptr;
         if (archetype && !archetype->is_roof)
-            listed.push_back({static_cast<std::uint32_t>(slot), object, archetype});
+            listed.push_back({static_cast<std::uint32_t>(slot), held, archetype});
     }
     std::ranges::sort(listed, {}, [](const listed_object& row) {
-        return std::tuple(row.object->z, row.object->x, row.object->id, row.slot);
+        const auto object = borrowed(row.object);
+        return std::tuple(object.z, object.x, object.id, row.slot);
     });
     return listed;
 }
@@ -121,17 +123,18 @@ void list_physics_rows(const fp::FpScope& scope, const version& snapshot, region
     const auto listed = list_objects(view, *body, plane, outcome);
 
     const loaded_corners loaded(view);
-    for (const auto& [slot, object, archetype] : listed) {
+    for (const auto& [slot, held, archetype] : listed) {
+        const auto object = borrowed(held);
         if (collides_by_boxes(*archetype))
-            add_placed_boxes(scope, view, loaded, {*archetype, *object}, {region, plane, slot, 0, object->id}, boxes,
+            add_placed_boxes(scope, view, loaded, {*archetype, object}, {region, plane, slot, 0, object.id}, boxes,
                              outcome);
         if (outcome.failed() || boxes.overflowed())
             return;
     }
     const deck_pass pass(scope, view, thickness);
-    for (const auto& [slot, object, archetype] : listed) {
+    for (const auto& [slot, held, archetype] : listed) {
         if (!slots_of(*archetype).empty())
-            pass.add({*archetype, *object}, {region, plane, slot, 0}, decks, outcome);
+            pass.add({*archetype, borrowed(held)}, {region, plane, slot, 0}, decks, outcome);
         if (outcome.failed() || decks.overflowed())
             return;
     }

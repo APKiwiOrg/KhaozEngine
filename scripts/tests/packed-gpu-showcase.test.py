@@ -153,7 +153,7 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             capture("F9", 1920, 1080, "ExclusiveFullscreen")
             capture("F9", 1024, 640)
         return dict(menuSeen=not hosted, roomEntered=True, worldFrames=len(rows), captures=rows, errors=[],
-                    cleanClose=True, ownerVerdict="pending" if hosted else "pass", renderers=["Managed"])
+                    cleanClose=True, ownerVerdict="pending" if hosted else "pass", renderers=["Native"])
 
     def test_hosted_requires_a_rendered_world_capture_and_clean_close(self):
         report = self.activity(True)
@@ -285,18 +285,19 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             with self.subTest(requested=requested, variables=variables):
                 self.assertEqual("PLAYER_ENVIRONMENT", refusal(requested, **variables))
 
-    def test_a_receipt_names_the_renderer_that_drew_and_a_native_run_needs_the_native_one(self):
+    def test_a_receipt_names_the_renderer_that_drew_and_matches_the_renderer_requested(self):
         report, check = self.distributed()
-        native = report | dict(environment=dict(KE_RENDERER="native"), renderers=["Native"])
+        managed = report | dict(environment=dict(KE_RENDERER="managed"), renderers=["Managed"])
         check(report)
-        check(native, renderer="native")
+        check(managed, renderer="managed")
         for reason, changed, renderer in (
             ("RENDERER", {key: value for key, value in report.items() if key != "renderers"}, None),
             ("RENDERER", report | dict(renderers=[]), None),
             ("RENDERER", report | dict(renderers=["Managed", "Native"]), None),
-            ("RENDERER", native | dict(renderers=["Managed"]), "native"),
-            ("PLAYER_ENVIRONMENT", native, None),
-            ("PLAYER_ENVIRONMENT", native | dict(environment={}), "native"),
+            ("RENDERER", managed | dict(renderers=["Native"]), "managed"),
+            ("RENDERER", report | dict(renderers=["Managed"]), None),
+            ("PLAYER_ENVIRONMENT", managed, None),
+            ("PLAYER_ENVIRONMENT", managed | dict(environment={}), "managed"),
         ):
             with self.subTest(reason=reason, renderers=changed.get("renderers"), requested=renderer):
                 with self.assertRaises(CellRefusal) as error:
@@ -323,13 +324,13 @@ class ShowcaseEvidenceTests(unittest.TestCase):
     def test_hosted_run_needs_a_checked_receipt_from_every_window_host(self):
         self.assertEqual(["silk", "sdl"], list(WINDOW_HOSTS))
         plain = ("showcase.json", "hosted.json", "window.log")
-        native = ("showcase-native.json", "hosted-native.json", "window-native.log")
+        managed = ("showcase-managed.json", "hosted-managed.json", "window-managed.log")
         for stock, files in (("silk", {"silk": plain, "sdl": ("showcase-sdl.json", "hosted-sdl.json", "window-sdl.log")}),
                              ("sdl", {"silk": ("showcase-silk.json", "hosted-silk.json", "window-silk.log"), "sdl": plain})):
             with patch.object(packed_gpu_window, "STOCK_HOST", stock):
-                self.check_hosted_run(files | {f"{stock}-native": native})
+                self.check_hosted_run(files | {f"{stock}-managed": managed})
 
-    def test_the_player_starts_on_both_window_hosts_and_once_more_on_the_native_renderer(self):
+    def test_the_player_starts_on_both_window_hosts_and_once_more_on_the_managed_renderer(self):
         evidence, publish, feed = (self.root / name for name in ("evidence", "player", "feed"))
         for directory in (evidence, self.root / "player-cwd", feed):
             directory.mkdir()
@@ -357,7 +358,7 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                 checks.append((requested, renderer))
                 return {"captures": [{"image": {"sha256": "e" * 64}}], "renderers": ["Managed"]}
 
-            for name in ("silk", "sdl", f"{stock_host}-native"):
+            for name in ("silk", "sdl", f"{stock_host}-managed"):
                 shutil.rmtree(self.root / f"run-{name}", ignore_errors=True)
             with (self.subTest(stock=stock_host), patch.object(packed_gpu_window, "STOCK_HOST", stock_host),
                   patch.dict(os.environ, parent), patch.object(RUNNER.subprocess, "run", start),
@@ -367,9 +368,9 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                 variables = {run: (env.get("KE_GRAPHICS_BACKEND"), env.get("KE_WINDOW_PROVIDER"), env.get("KE_RENDERER"))
                              for run, (_, env) in launches.items()}
                 self.assertEqual({f"run-{stock_host}": (None, None, None), f"run-{other}": (None, variable, None),
-                                  f"run-{stock_host}-native": (None, None, "native")}, variables)
-                self.assertEqual({(None, None), (other, None), (None, "native")}, set(checks))
-                self.assertEqual({f"run-{stock_host}": "stock", f"run-{other}": other, f"run-{stock_host}-native": "stock"},
+                                  f"run-{stock_host}-managed": (None, None, "managed")}, variables)
+                self.assertEqual({(None, None), (other, None), (None, "managed")}, set(checks))
+                self.assertEqual({f"run-{stock_host}": "stock", f"run-{other}": other, f"run-{stock_host}-managed": "stock"},
                                  {run: command[command.index("--window-host") + 1] for run, (command, _) in launches.items()})
 
     def test_the_build_prints_the_stock_session_with_the_players_own_hashes(self):

@@ -118,7 +118,7 @@ class ReceiptTests(unittest.TestCase):
         for leg in ("vulkan-headless-windows", "vulkan-headless-linux-arm64"):
             differential = result["rows"][leg + "/render-10"]
             self.assertTrue(differential["matched_failures"])
-            self.assertTrue(differential["approved_provider_skips"])
+            self.assertEqual([], differential["approved_provider_skips"])
         self.assertEqual("passed", result["rows"]["desktop-packed/goldens"]["counts"]["verdict"])
         self.assertTrue(result["rows"]["desktop-packed/showcase"]["player_sha256"])
         required = samples.REQUIRED["REQUIRED"]
@@ -688,6 +688,14 @@ class ReceiptTests(unittest.TestCase):
                 with self.assertRaises(CellRefusal) as failure:
                     showcase(Local(), identity)
                 self.assertEqual(reason, failure.exception.reason)
+
+        write(receipt, original)
+        managed = receipt.with_name("showcase-managed.json")
+        variant = read_json(managed) | dict(renderers=["Native"])
+        with self.assertRaises(CellRefusal) as failure:
+            write(managed, variant)
+            showcase(Local(), identity)
+        self.assertEqual("RENDERER", failure.exception.reason)
 
     def test_packed_cocoa_receipt_is_bound_to_the_staged_image(self):
         kit = runpy.run_path(str(SCRIPTS / "tests/packed-gpu-window.test.py"))

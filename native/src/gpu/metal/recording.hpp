@@ -3,6 +3,7 @@
 #include "compute_recording.hpp"
 #include "render_recording.hpp"
 #include "timestamps.hpp"
+#include "uniform_front.hpp"
 #include "window_trace.hpp"
 
 #include <list>
@@ -85,6 +86,7 @@ struct recording {
     std::vector<texture_upload> uploads;
     NS::SharedPtr<MTL::CommandBuffer> commands;
     std::vector<buffer_use> uses;
+    uniform_front front;
     render_recording render;
     compute_recording compute;
     std::shared_ptr<timestamp_recording> timestamps;

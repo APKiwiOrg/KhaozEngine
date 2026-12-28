@@ -42,7 +42,7 @@ public sealed class TemporalVisibilityFullyLitGpuTests(ITestOutputHelper output)
                     s.Post.Temporal.HistoryDetail = detail;
                     s.Post.Quality.Shadows.Mode = ShadowMode.Off;
                     s.Post.Outline = scene == 2;
-                });
+                }, RendererKind.Managed);
                 if (i >= 2 && detail == TemporalHistoryDetail.Display)
                     TemporalTestResolve.Install(fx, TemporalTestResolve.ForceChecked);
                 fx.Scene.TemporalResolveEntryForTests = i % 2 == 0 ? TemporalResolveEntry.Fused : TemporalResolveEntry.Split;
@@ -112,9 +112,10 @@ public sealed class TemporalVisibilityFullyLitGpuTests(ITestOutputHelper output)
         var b = new FrontStage(160, 90, 4.5f);
         using var checkedContext = GpuDeviceContext.CreateHeadless();
         var trace = new TemporalSubmittedPrograms();
-        using var selected = new TemporalFixture(160, 90, s => a.Setup(s, AntiAliasing.Temporal, preset));
+        using var selected = new TemporalFixture(160, 90, s => a.Setup(s, AntiAliasing.Temporal, preset),
+            RendererKind.Managed);
         using var checkedFx = new TemporalFixture(160, 90, s => b.Setup(s, AntiAliasing.Temporal, preset),
-            trace.Record(checkedContext.GpuDevice));
+            trace.Record(checkedContext.GpuDevice), renderer: RendererKind.Managed);
         selected.Scene.Post.Temporal.HistoryDetail = checkedFx.Scene.Post.Temporal.HistoryDetail = detail;
         if (detail == TemporalHistoryDetail.Display)
         {

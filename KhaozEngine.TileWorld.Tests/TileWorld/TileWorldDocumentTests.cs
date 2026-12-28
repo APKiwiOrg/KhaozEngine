@@ -83,23 +83,56 @@ public class TileWorldDocumentTests
         var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
         TileRegion r = doc.GetOrCreateRegion(new RegionCoord(0, 0));
         r.Plane(1).HeightsOrAlloc();
-        r.Plane(1).Trim(1);
+        ulong before = doc.Now;
+        r.Trim();
         Assert.NotNull(r.Plane(1).Heights);
+        Assert.Equal(before, doc.Now);
+
+        var zeros = r.Plane(0).HeightsOrAlloc();
+        ulong edited = r.EditedAt;
+        before = doc.Now;
+        r.Trim();
+        Assert.Null(r.Plane(0).Heights);
+        Assert.Equal((before + 1, before + 1, edited), (doc.Now, r.ChangedAt, r.EditedAt));
+        r.Plane(1).Heights = zeros;
+        Assert.Same(zeros, r.Plane(1).Heights);
+    }
+
+    [Fact]
+    public void Trim_goes_by_the_place_of_a_plane_and_not_by_the_index_of_the_caller()
+    {
+        var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
+        TileRegion r = doc.GetOrCreateRegion(new RegionCoord(0, 0));
+        TilePlaneData moved = r.Plane(0);
+        moved.HeightsOrAlloc();
+        r.Planes[0] = new TilePlaneData();
+        r.Planes[1] = moved;
+        var before = (doc.Now, r.ChangedAt, r.EditedAt, doc.CornerHeightCm(1, 0, 1));
+
+        moved.Trim(0);
+        Assert.NotNull(moved.Heights);
+        Assert.Equal(before, (doc.Now, r.ChangedAt, r.EditedAt, doc.CornerHeightCm(1, 0, 1)));
+
         r.Plane(0).HeightsOrAlloc();
-        r.Plane(0).Trim(0);
+        r.Plane(0).Trim(1);
         Assert.Null(r.Plane(0).Heights);
     }
 
     [Fact]
-    public void A_corner_above_a_short_ground_layer_throws_and_leaves_its_plane_derived()
+    public void A_short_ground_layer_is_refused_before_it_can_change_derived_heights()
     {
         var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
         TileRegion r = doc.GetOrCreateRegion(new RegionCoord(0, 0));
-        r.Plane(0).Heights = new TileLayer<short>([1, 2, 3]);
+        doc.SetCornerHeightCm(1, 0, 0, 50);
+        var ground = r.Plane(0).Heights;
         r.Dirty = false;
-        Assert.Throws<IndexOutOfRangeException>(() => doc.SetCornerHeightCm(1, 0, 1, 500));
+        var before = (doc.Now, r.ChangedAt, r.EditedAt, doc.CornerHeightCm(1, 0, 1));
+        var shortLayer = new TileLayer<short>([1, 2, 3]);
+        Assert.Throws<ArgumentException>(() => r.Plane(0).Heights = shortLayer);
+        Assert.Same(ground, r.Plane(0).Heights);
         Assert.Null(r.Plane(1).Heights);
         Assert.False(r.Dirty);
+        Assert.Equal(before, (doc.Now, r.ChangedAt, r.EditedAt, doc.CornerHeightCm(1, 0, 1)));
     }
 
     [Fact]
@@ -327,11 +360,13 @@ public class TileWorldDocumentTests
         var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
         doc.GetOrCreateRegion(new RegionCoord(0, 0));
         TileObject first = doc.AddObject("tree", 3, 4, 0, 0);
+        doc.NextObjectId = 9;
 
         var ex = Assert.Throws<TileWorldException>(() => doc.AddObjectWithId(first.Id, "tree", 9, 9, 0, 0, null));
 
         Assert.Equal(TileWorldRefusal.ObjectIdDuplicate, ex.Reason);
         Assert.Equal(first.Id, ex.ObjectId);
+        Assert.Equal(9, doc.NextObjectId);
         Assert.Single(doc.AllObjects());
         Assert.Same(first, doc.FindObject(first.Id));
 
@@ -353,8 +388,7 @@ public class TileWorldDocumentTests
 
         Assert.Same(region, doc.GetRegion(coord));
         Assert.Same(o, doc.FindObject(o.Id));
-        // The coordinate is taken now, so a second restore is the same refusal AttachRegion gives the loader.
-        Assert.Throws<ArgumentException>(() => doc.RestoreRegion(region));
+        Assert.Throws<InvalidOperationException>(() => doc.RestoreRegion(region));
     }
 
     [Theory]
@@ -393,5 +427,57 @@ public class TileWorldDocumentTests
         Assert.True(doc.RemoveRegion(new RegionCoord(0, 0)));
         Assert.Null(doc.FindObject(a.Id));
         Assert.Null(doc.GetRegion(new RegionCoord(0, 0)));
+    }
+
+    [Fact]
+    public void The_clock_counts_changes_of_parts_and_of_regions_in_a_world_only()
+    {
+        var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
+        var region = new TileRegion(new RegionCoord(1, 0), doc.PlaneCount);
+        ulong before = doc.Now;
+        region.Touch();
+        region.TouchKeepingFile();
+        Assert.Equal((before, 0UL, 0UL), (doc.Now, region.ChangedAt, region.EditedAt));
+
+        // A region from its file counts as a change of the world, and as no edit of the file.
+        doc.AttachRegion(region);
+        Assert.Same(doc, region.World);
+        Assert.True(region.JoinedAt > before);
+        Assert.Equal((doc.Now, doc.Now, 0UL), (region.JoinedAt, region.ChangedAt, region.EditedAt));
+
+        before = doc.Now;
+        region.Touch();
+        Assert.True(doc.Now > before);
+        Assert.Equal((doc.Now, doc.Now), (region.ChangedAt, region.EditedAt));
+        ulong edited = region.EditedAt;
+        region.TouchKeepingFile();
+        Assert.True(region.ChangedAt > edited);
+        Assert.Equal((doc.Now, edited), (region.ChangedAt, region.EditedAt));
+
+        Assert.True(doc.RemoveRegion(region.Coord));
+        before = doc.Now;
+        region.Touch();
+        Assert.Null(region.World);
+        Assert.Equal(before, doc.Now);
+
+        // One that is made or put back is an edit, because the file does not have it.
+        doc.RestoreRegion(region);
+        Assert.True(region.JoinedAt > before);
+        Assert.Equal((doc.Now, doc.Now), (region.JoinedAt, region.EditedAt));
+        before = doc.Now;
+        TileRegion made = doc.GetOrCreateRegion(new RegionCoord(0, 0));
+        Assert.Same(doc, made.World);
+        Assert.True(made.EditedAt > before);
+
+        // A refused region stays outside.
+        var second = new TileRegion(made.Coord, doc.PlaneCount);
+        Assert.Throws<ArgumentException>(() => doc.AttachRegion(second));
+        Assert.Null(second.World);
+
+        ulong header = doc.ChangedAt(TileWorldPart.Header);
+        before = doc.Now;
+        doc.Touch(TileWorldPart.Foliage);
+        Assert.True(doc.Now > before);
+        Assert.Equal((doc.Now, header), (doc.ChangedAt(TileWorldPart.Foliage), doc.ChangedAt(TileWorldPart.Header)));
     }
 }

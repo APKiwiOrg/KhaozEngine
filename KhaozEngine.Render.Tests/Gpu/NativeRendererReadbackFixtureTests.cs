@@ -12,7 +12,7 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class NativeRendererReadbackFixtureTests(ITestOutputHelper output)
 {
     [NativeRendererCandidateTheory]
-    [InlineData("cascade store intent")]
+    [InlineData("cascade skinned casters")]
     [InlineData("frustum culled caster")]
     [InlineData("hlod crossfade shadows")]
     [InlineData("prop crossfade shadows")]
@@ -30,10 +30,10 @@ public sealed class NativeRendererReadbackFixtureTests(ITestOutputHelper output)
         {
             switch (fixture)
             {
-                case "cascade store intent":
+                case "cascade skinned casters":
                     var intent = new CascadeStoreIntentGpuTests(output);
-                    intent.DiscardingWorkingDepthKeepsGpuSkinsBehindRigidCastersAndInTheAtlas(0f);
-                    intent.DiscardingWorkingDepthKeepsGpuSkinsBehindRigidCastersAndInTheAtlas(0.5f);
+                    intent.GpuSkinsCastBehindRigidCastersAndInTheOpen(0f);
+                    intent.GpuSkinsCastBehindRigidCastersAndInTheOpen(0.5f);
                     break;
                 case "frustum culled caster":
                     new FrustumCullingGpuTests().Offscreen_caster_is_camera_culled_yet_still_writes_the_shadow_map();

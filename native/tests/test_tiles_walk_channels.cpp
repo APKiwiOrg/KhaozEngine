@@ -1,3 +1,4 @@
+#include "tiles_handover_replay.hpp"
 #include "worlddata/tiles/reach_channel.hpp"
 #include "worlddata/tiles/walk_channel.hpp"
 
@@ -99,20 +100,21 @@ void replay_walk_channels(const tile_command& step, row_sink& sink) {
     REQUIRE(inventory_member(step.entry, "operation").string() ==
             (operation == build_walk ? "build-walk" : "build-reach"));
 
-    test::product_document document;
-    std::vector<std::shared_ptr<const version>> worlds(input.count(ground_world_bytes + 4));
-    for (auto& world : worlds)
-        world = document.publish(read_walk_world(input)).snapshot;
-    manifest_frame frame;
-    text_table table(step.input.step, operation == build_walk ? "surfaces" : "sources");
-    std::uint32_t answer = 0;
-    for (const auto& world : worlds)
-        for (row_reader queries(input.remaining()); !queries.remaining().empty(); ++answer) {
-            const auto rx = integer(queries), rz = integer(queries), plane = integer(queries);
-            (operation == build_walk ? walk_answer : reach_answer)(step.scope, *world, {answer, {rx, rz}, plane}, frame,
-                                                                   table);
-        }
-    sink.append(step, frame.encode(step.input.step));
+    replay_handover_versions(
+        step, input, ground_world_bytes + 4, read_walk_world,
+        [&](const replay_versions& worlds, row_reader data) {
+            manifest_frame frame;
+            text_table table(step.input.step, operation == build_walk ? "surfaces" : "sources");
+            std::uint32_t answer = 0;
+            for (const auto& world : worlds)
+                for (row_reader queries(data.remaining()); !queries.remaining().empty(); ++answer) {
+                    const auto rx = integer(queries), rz = integer(queries), plane = integer(queries);
+                    (operation == build_walk ? walk_answer : reach_answer)(step.scope, *world,
+                                                                           {answer, {rx, rz}, plane}, frame, table);
+                }
+            return frame.encode(step.input.step);
+        },
+        sink);
 }
 
 } // namespace khaoz::worlddata::tiles::trace
@@ -189,20 +191,10 @@ TEST_SUITE("tiles_walk_channels") {
                                    {walkable("post", {1, 1}, slots{deck(0.5F)})});
         input.residents.front().planes.front().heights.emplace(1, std::int16_t{0});
         // The check of a request lets Reach pass over short heights, so only Walk may read one.
-        const auto low = read_channels(*document.publish(input).snapshot, home);
+        const auto low = read_channels(*document.publish_drafted(input).snapshot, home);
         CHECK_FALSE(low.walk);
         CHECK(low.walk_outcome.field == KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS);
         CHECK(lists(low, {surface_source{home, 0, 0, 0}}));
-
-        input.residents.front().objects.insert(input.residents.front().objects.begin(), std::nullopt);
-        const auto holed = read_channels(*document.publish(input).snapshot, home);
-        CHECK_FALSE(holed.walk);
-        CHECK_FALSE(holed.reach);
-        for (const auto& outcome : {holed.walk_outcome, holed.reach_outcome}) {
-            CHECK(outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
-            CHECK(outcome.field == KHAOZ_TILES_OUTCOME_FIELD_OBJECTS);
-            CHECK(outcome.index == 0U);
-        }
     }
 
     TEST_CASE("AChannelOwnsItsRowsAndItsText") {

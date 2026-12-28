@@ -1,10 +1,15 @@
 #include "common/fp_scope.hpp"
 #include "fp_test_environment.hpp"
 #include "tiles_manifest_frame.hpp"
+#include "tiles_region_draft.hpp"
+#include "tiles_region_rows.hpp"
+#include "worlddata/store/document.hpp"
+#include "worlddata/store/document_registry.hpp"
+#include "worlddata/tiles/admission.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
-#include "worlddata/tiles/region_rows.hpp"
+#include "worldstore_checks.hpp"
 #include "worldstore_test_document.hpp"
 
 #include <algorithm>
@@ -99,7 +104,108 @@ void check_copy_aliases(B& buffers, C& counts, khaoz_tiles_refusal& refusal, Cop
     buffers = {};
 }
 
-TEST_CASE("PatchAndManifestRequireDisjointPublicationOutputs" * doctest::test_suite("tiles_format")) {
+TEST_CASE("AReaderLineageCannotWriteFileData" * doctest::test_suite("tiles_format")) {
+    OwnedWorldDocument donor, target;
+    constexpr std::string_view body = R"({"rx":0,"rz":0,"planes":[null],"objects":[],"markers":[]})";
+    const auto hash = tiles::digest_hex(sha256(std::as_bytes(std::span(body))));
+    const auto json =
+        R"({"formatVersion":1,"id":"w","planeCount":1,"regions":[{"rx":0,"rz":0,"hash":")" + hash + R"("}]})";
+    const khaoz_tiles_manifest_desc manifest{static_cast<uint32_t>(sizeof(manifest)),
+                                             KHAOZ_NATIVE_ABI_VERSION,
+                                             format_bytes("world"),
+                                             format_bytes(json),
+                                             5,
+                                             static_cast<uint32_t>(json.size()),
+                                             KHAOZ_TILES_ORIGINAL,
+                                             0};
+    const khaoz_tiles_region_input region{static_cast<uint32_t>(sizeof(region)),
+                                          KHAOZ_NATIVE_ABI_VERSION,
+                                          format_bytes("body"),
+                                          format_bytes(body),
+                                          4,
+                                          static_cast<uint32_t>(body.size()),
+                                          {0, 0}};
+    const khaoz_tiles_catalog_source source{static_cast<uint32_t>(sizeof(source)),
+                                            KHAOZ_NATIVE_ABI_VERSION,
+                                            format_bytes("source"),
+                                            format_bytes("{}"),
+                                            6,
+                                            2,
+                                            1,
+                                            0};
+    khaoz_tiles_publication_info info{};
+    khaoz_tiles_refusal error{};
+    const auto start = [&](auto writer) { return khaoz_tiles_read_manifest(writer, &manifest, &info, &error); };
+    const auto begin = [&](auto writer) { return khaoz_tiles_begin_catalog(writer, 1, &info, &error); };
+    const auto append = [&](auto writer) { return khaoz_tiles_load_catalog_source(writer, 0, &source, &info, &error); };
+    const auto finish = [&](auto writer) { return khaoz_tiles_finish_catalog(writer, &info, &error); };
+    const auto accept = [&](khaoz_status status) {
+        REQUIRE(status == KHAOZ_OK);
+        REQUIRE_FALSE(error.present);
+    };
+    accept(start(donor.token));
+    RetainedLease read;
+    khaoz_worldstore_lease_info held{};
+    REQUIRE(khaoz_worldstore_lease_current(donor.token, &held) == KHAOZ_OK);
+    read.token = held.lease;
+    khaoz_tiles_manifest_buffers buffers{};
+    khaoz_tiles_manifest_counts counts{};
+    REQUIRE(khaoz_tiles_copy_manifest(read.token, &buffers, &counts, &error) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+    REQUIRE(counts.lineage == info.lineage);
+    REQUIRE(counts.lineage != 0);
+    accept(begin(donor.token));
+    const auto before = info.generation;
+    const auto probe = [&](auto call) {
+        const auto base = head_generation(target.token);
+        REQUIRE(with_hostile_fp([&] { return call(counts.lineage); }) == KHAOZ_ERROR_WRONG_KIND);
+        REQUIRE(head_generation(donor.token) == before);
+        REQUIRE(head_generation(target.token) == base);
+        accept(append(donor.token));
+        accept(finish(donor.token));
+        accept(call(target.token));
+    };
+
+    SUBCASE("read_manifest") { probe(start); }
+    SUBCASE("lease_current") {
+        RetainedLease acquired;
+        probe([&](auto writer) {
+            khaoz_worldstore_lease_info current{};
+            const auto status = khaoz_worldstore_lease_current(writer, &current);
+            acquired.token = current.lease;
+            return status;
+        });
+        CHECK(acquired.token != 0);
+    }
+    SUBCASE("patch_collision_map") {
+        khaoz_tiles_map_patch patch{};
+        patch.byte_size = static_cast<uint32_t>(sizeof(patch));
+        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        patch.plane_count = 1;
+        probe([&](auto writer) { return khaoz_tiles_patch_collision_map(writer, &patch, &info, &error); });
+    }
+    SUBCASE("destroy_document") {
+        probe(khaoz_worldstore_destroy_document);
+        target.token = 0;
+    }
+    SUBCASE("published target") {
+        accept(start(target.token));
+        const auto load = [&](auto writer) { return khaoz_tiles_read_original_region(writer, &region, &info, &error); };
+        SUBCASE("read_original_region") { probe(load); }
+        SUBCASE("begin_catalog") { probe(begin); }
+        SUBCASE("load_catalog_source") {
+            accept(begin(target.token));
+            probe(append);
+            accept(finish(target.token));
+        }
+        SUBCASE("finish_catalog") {
+            accept(begin(target.token));
+            accept(append(target.token));
+            probe(finish);
+        }
+    }
+}
+
+TEST_CASE("FileWritersRequireDisjointPublicationOutputs" * doctest::test_suite("tiles_format")) {
     OwnedWorldDocument doc;
     const auto verify = [&](auto submit) {
         khaoz_tiles_publication_info info{};
@@ -187,16 +293,6 @@ TEST_CASE("PatchAndManifestRequireDisjointPublicationOutputs" * doctest::test_su
         REQUIRE(khaoz_tiles_load_catalog_source(file.owner.token, 0, &source, &file.info, &file.error) == KHAOZ_OK);
         CHECK(file.error.family == KHAOZ_TILES_FAMILY_ADMISSION);
         CHECK(file.error.reason == KHAOZ_TILES_CATALOG_NOT_BUILDING);
-    }
-    SUBCASE("patch") {
-        khaoz_tiles_patch_desc patch{};
-        patch.byte_size = static_cast<uint32_t>(sizeof(patch));
-        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-        patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
-        verify_input(patch, [&](auto desc, auto info, auto error) {
-            return khaoz_tiles_apply_patch(doc.token, desc, info, error);
-        });
-        verify([&](auto info, auto error) { return khaoz_tiles_apply_patch(doc.token, &patch, info, error); });
     }
     SUBCASE("original file spans") {
         const auto check = [](auto input, auto submit) {
@@ -321,7 +417,7 @@ TEST_CASE("OriginalRowsMatchFrozenMetadataAndNoncanonicalRegion" * doctest::test
                 CHECK(counts.hash_written == 64);
                 CHECK(std::string(hash.begin(), hash.end()) == hash_of(body));
                 CHECK(counts.verified_original == 1);
-                CHECK(counts.canonical_valid == 0);
+                CHECK(counts.canonical_valid == 1);
                 region_block decoded;
                 uint64_t revision{};
                 REQUIRE(decode_region_rows(std::string(rows.begin(), rows.end()), decoded, revision));
@@ -393,7 +489,7 @@ TEST_CASE("StagedManifestOwnsHashAndMembershipBeforeParsing" * doctest::test_sui
     check_fp_unchanged(before, flags);
 }
 
-TEST_CASE("WholeCopyRejectsPartialAndKeepsUnchangedRevisionAfterDestruction" * doctest::test_suite("tiles_format")) {
+TEST_CASE("OriginalRegionKeepsItsRevisionAfterMoreLoadsAndDestruction" * doctest::test_suite("tiles_format")) {
     RetainedLease held;
     uint64_t revision{}, lineage{};
     {
@@ -406,35 +502,6 @@ TEST_CASE("WholeCopyRejectsPartialAndKeepsUnchangedRevisionAfterDestruction" * d
         lineage = file.info.lineage;
         file.load(second, 2);
         CHECK(file.retain(held) > revision);
-        region_block partial;
-        partial.coord.rx = -1;
-        partial.planes.emplace_back().coverage = 1;
-        partial.objects_covered = partial.markers_covered = false;
-        const auto encoded = encode_region_rows(partial);
-        khaoz_tiles_patch_region row{};
-        row.rx = -1;
-        row.action = KHAOZ_TILES_UPSERT;
-        row.rows = format_bytes(encoded);
-        row.row_bytes = length(encoded);
-        khaoz_tiles_patch_desc patch{};
-        patch.byte_size = static_cast<uint32_t>(sizeof(patch));
-        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-        patch.lineage = lineage;
-        patch.expected_base = file.info.generation;
-        patch.regions = &row;
-        patch.region_count = 1;
-        patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
-        REQUIRE(khaoz_tiles_apply_patch(file.owner.token, &patch, &file.info, &file.error) == KHAOZ_OK);
-        REQUIRE(file.error.present == 0);
-        RetainedLease scoped;
-        file.retain(scoped);
-        khaoz_tiles_region_counts counts{};
-        khaoz_tiles_region_buffers buffer{};
-        REQUIRE(khaoz_tiles_read_region(scoped.token, {-1, 0}, &buffer, &counts, &file.error) == KHAOZ_OK);
-        CHECK(file.error.family == KHAOZ_TILES_FAMILY_ADMISSION);
-        CHECK(file.error.reason == KHAOZ_TILES_UNCOVERED_FIELD);
-        CHECK(file.error.detail != 0);
-        CHECK(counts.rows_required == 0);
     }
     khaoz_tiles_refusal error{};
     khaoz_tiles_region_counts counts{};
@@ -510,14 +577,6 @@ TEST_CASE("CatalogAttemptsRequireExactOrderAndExplicitFinish" * doctest::test_su
     f.finish();
     f.denied(KHAOZ_TILES_CATALOG_NOT_BUILDING);
     f.begin(2);
-    khaoz_tiles_patch_desc live{};
-    live.byte_size = static_cast<uint32_t>(sizeof(live));
-    live.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-    live.tag = KHAOZ_TILES_TRUSTED_LIVE;
-    live.expected_base = f.info.generation;
-    live.lineage = f.read_id;
-    REQUIRE(khaoz_tiles_apply_patch(f.owner.token, &live, &f.info, &f.error) == KHAOZ_OK);
-    f.denied(KHAOZ_TILES_CATALOG_UNAVAILABLE);
     f.append(0);
     REQUIRE_FALSE(f.error.present);
     f.finish();

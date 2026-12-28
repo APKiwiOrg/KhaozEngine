@@ -143,13 +143,14 @@ uint64_t device::submit_to_queue(const std::shared_ptr<recording>& work, gate_ac
     signal.semaphore = timeline_;
     signal.value = index;
     signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    const std::array commands{
-        VkCommandBufferSubmitInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, sync.first_layout, 0},
-        VkCommandBufferSubmitInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, work->commands, 0},
-    };
+    std::array<VkCommandBufferSubmitInfo, 3> commands{};
     auto submission = info<VkSubmitInfo2>(VK_STRUCTURE_TYPE_SUBMIT_INFO_2);
-    submission.commandBufferInfoCount = sync.first_layout != VK_NULL_HANDLE ? 2u : 1u;
-    submission.pCommandBufferInfos = commands.data() + (2u - submission.commandBufferInfoCount);
+    for (const auto part : {sync.first_layout, work->front_commands(), work->commands}) {
+        if (part != VK_NULL_HANDLE)
+            commands.at(submission.commandBufferInfoCount++) = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr,
+                                                                part, 0};
+    }
+    submission.pCommandBufferInfos = commands.data();
     auto acquire = info<VkSemaphoreSubmitInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO);
     if (sync.acquire != VK_NULL_HANDLE) {
         acquire.semaphore = sync.acquire;

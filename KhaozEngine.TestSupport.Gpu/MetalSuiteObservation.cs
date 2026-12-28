@@ -60,7 +60,7 @@ internal static class MetalSuiteObservation
         _complete = () => recording.Complete(host + ".validation-status.json", evidence);
         var proof = new HostProof(providerName, evidence is not null, evidence,
             RuntimeInformation.OSDescription, RuntimeInformation.ProcessArchitecture.ToString(),
-            provider is CppMetalProvider ? MacNativeTestImage.Read() : null);
+            provider is CppMetalProvider ? MacNativeTestImage.Read() : null, Environment.GetEnvironmentVariable("KE_RENDERER"));
         File.WriteAllText(host + ".host.json", JsonSerializer.Serialize(proof, Json));
     }
 
@@ -120,7 +120,7 @@ internal static class MetalSuiteObservation
     }
 
     sealed record HostProof(string Provider, bool ValidationSink, string? ValidationEvent,
-        string OperatingSystem, string Architecture, MacNativeTestImage? Native);
+        string OperatingSystem, string Architecture, MacNativeTestImage? Native, string? Renderer);
     sealed record CaseProof(bool Sink, string? ValidationEvent, DeviceProof[] Devices);
     sealed record DeviceProof(string Device, string Adapter, string? DeviceClass, int AppleFamily, string ValidationClass,
         bool CompletionFences, bool Compute, bool Timestamps, uint SampleMask, uint ColorAttachmentCount, uint RenderTextureLimit,

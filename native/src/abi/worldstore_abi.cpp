@@ -5,6 +5,7 @@
 #include "worldstore_tokens.hpp"
 
 #include <limits>
+#include <utility>
 
 namespace {
 
@@ -48,10 +49,33 @@ khaoz_status khaoz::worlddata::acquire_document(khaoz_worldstore_token token, st
 
 khaoz_status khaoz::worlddata::acquire_leased_version(khaoz_worldstore_token token,
                                                       std::shared_ptr<const version>& value) {
+    std::uint64_t lineage;
+    return acquire_leased_version(token, value, lineage);
+}
+
+khaoz_status khaoz::worlddata::acquire_leased_version(khaoz_worldstore_token token,
+                                                      std::shared_ptr<const version>& value, std::uint64_t& lineage) {
     std::shared_ptr<const leased_version> lease;
     if (const auto status = leases().acquire(token, lease); status != KHAOZ_OK)
         return status;
+    lineage = lease->lineage;
     value = std::shared_ptr<const version>(lease, lease->snapshot.get());
+    return KHAOZ_OK;
+}
+
+khaoz_status khaoz::worlddata::prepare_leased_version(document& owner, std::uint64_t lineage,
+                                                      khaoz_worldstore_lease_info& info) {
+    // Takes the place in the table first, so no allocation can fail once prepare has changed the head.
+    auto pending = std::make_shared<leased_version>(lineage, version_lease{});
+    if (const auto status = leases().insert(pending, info.lease); status != KHAOZ_OK)
+        return status;
+    try {
+        pending->snapshot = owner.prepare();
+    } catch (...) {
+        static_cast<void>(leases().erase(std::exchange(info.lease, 0)));
+        throw;
+    }
+    info.generation = pending->snapshot->generation();
     return KHAOZ_OK;
 }
 

@@ -12,6 +12,49 @@ CHECK_OFFSET(khaoz_tiles_byte_view, abi_version, 4);
 CHECK_OFFSET(khaoz_tiles_byte_view, bytes, 8);
 CHECK_OFFSET(khaoz_tiles_byte_view, count, 16);
 CHECK_OFFSET(khaoz_tiles_byte_view, reserved, 20);
+CHECK_LAYOUT(khaoz_tiles_text_view, 16, 8);
+CHECK_OFFSET(khaoz_tiles_text_view, units, 0);
+CHECK_OFFSET(khaoz_tiles_text_view, count, 8);
+CHECK_OFFSET(khaoz_tiles_text_view, present, 12);
+CHECK_OFFSET(khaoz_tiles_text_view, reserved, 13);
+CHECK_LAYOUT(khaoz_tiles_plane_blocks, 48, 8);
+CHECK_OFFSET(khaoz_tiles_plane_blocks, layers, 0);
+CHECK_LAYOUT(khaoz_tiles_region_blocks, 56, 8);
+CHECK_OFFSET(khaoz_tiles_region_blocks, rx, 0);
+CHECK_OFFSET(khaoz_tiles_region_blocks, rz, 4);
+CHECK_OFFSET(khaoz_tiles_region_blocks, state, 8);
+CHECK_OFFSET(khaoz_tiles_region_blocks, cause, 9);
+CHECK_OFFSET(khaoz_tiles_region_blocks, arrived, 10);
+CHECK_OFFSET(khaoz_tiles_region_blocks, reserved, 11);
+CHECK_OFFSET(khaoz_tiles_region_blocks, plane_count, 12);
+CHECK_OFFSET(khaoz_tiles_region_blocks, planes, 16);
+CHECK_OFFSET(khaoz_tiles_region_blocks, objects, 24);
+CHECK_OFFSET(khaoz_tiles_region_blocks, markers, 32);
+CHECK_OFFSET(khaoz_tiles_region_blocks, hash, 40);
+CHECK_LAYOUT(khaoz_tiles_world_header, 64, 8);
+CHECK_OFFSET(khaoz_tiles_world_header, id, 0);
+CHECK_OFFSET(khaoz_tiles_world_header, display_name, 16);
+CHECK_OFFSET(khaoz_tiles_world_header, catalog_paths, 32);
+CHECK_OFFSET(khaoz_tiles_world_header, next_object_id, 40);
+CHECK_OFFSET(khaoz_tiles_world_header, catalog_path_count, 48);
+CHECK_OFFSET(khaoz_tiles_world_header, plane_count, 52);
+CHECK_OFFSET(khaoz_tiles_world_header, tile_size, 56);
+CHECK_OFFSET(khaoz_tiles_world_header, plane_height, 60);
+CHECK_LAYOUT(khaoz_tiles_handover, 80, 8);
+CHECK_OFFSET(khaoz_tiles_handover, byte_size, 0);
+CHECK_OFFSET(khaoz_tiles_handover, abi_version, 4);
+CHECK_OFFSET(khaoz_tiles_handover, lineage, 8);
+CHECK_OFFSET(khaoz_tiles_handover, base, 16);
+CHECK_OFFSET(khaoz_tiles_handover, header, 24);
+CHECK_OFFSET(khaoz_tiles_handover, foliage, 32);
+CHECK_OFFSET(khaoz_tiles_handover, clearance, 40);
+CHECK_OFFSET(khaoz_tiles_handover, index, 48);
+CHECK_OFFSET(khaoz_tiles_handover, catalogs, 56);
+CHECK_OFFSET(khaoz_tiles_handover, regions, 64);
+CHECK_OFFSET(khaoz_tiles_handover, region_count, 72);
+CHECK_OFFSET(khaoz_tiles_handover, loaded_count, 76);
+_Static_assert(KHAOZ_TILES_REGION_GONE == 0 && KHAOZ_TILES_REGION_LOADED == 1 && KHAOZ_TILES_REGION_KNOWN == 2,
+               "hand-over region states");
 CHECK_LAYOUT(khaoz_tiles_digest256, 32, 1);
 CHECK_OFFSET(khaoz_tiles_digest256, bytes, 0);
 CHECK_LAYOUT(khaoz_tiles_refusal, 48, 8);
@@ -52,14 +95,6 @@ CHECK_OFFSET(khaoz_tiles_catalog_counts, archetypes_required, 28);
 CHECK_LAYOUT(khaoz_tiles_region_coord, 8, 4);
 CHECK_OFFSET(khaoz_tiles_region_coord, rx, 0);
 CHECK_OFFSET(khaoz_tiles_region_coord, rz, 4);
-CHECK_LAYOUT(khaoz_tiles_canonical_desc, 64, 8);
-CHECK_OFFSET(khaoz_tiles_canonical_desc, byte_size, 0);
-CHECK_OFFSET(khaoz_tiles_canonical_desc, abi_version, 4);
-CHECK_OFFSET(khaoz_tiles_canonical_desc, lease, 8);
-CHECK_OFFSET(khaoz_tiles_canonical_desc, expected_lineage, 16);
-CHECK_OFFSET(khaoz_tiles_canonical_desc, key, 24);
-CHECK_OFFSET(khaoz_tiles_canonical_desc, revision, 32);
-CHECK_OFFSET(khaoz_tiles_canonical_desc, canonical, 40);
 CHECK_LAYOUT(khaoz_tiles_hash_case, 32, 8);
 CHECK_OFFSET(khaoz_tiles_hash_case, key, 0);
 CHECK_OFFSET(khaoz_tiles_hash_case, raw, 8);
@@ -127,49 +162,27 @@ CHECK_OFFSET(khaoz_tiles_read_context, byte_size, 0);
 CHECK_OFFSET(khaoz_tiles_read_context, abi_version, 4);
 CHECK_OFFSET(khaoz_tiles_read_context, expected_lineage, 8);
 CHECK_OFFSET(khaoz_tiles_read_context, expected_binding, 16);
-CHECK_LAYOUT(khaoz_tiles_shared_plane, 56, 8);
-CHECK_OFFSET(khaoz_tiles_shared_plane, layers, 0);
-CHECK_OFFSET(khaoz_tiles_shared_plane, coverage, 48);
-CHECK_OFFSET(khaoz_tiles_shared_plane, presence, 49);
-CHECK_OFFSET(khaoz_tiles_shared_plane, reserved, 50);
 CHECK_LAYOUT(khaoz_tiles_layer_counts, 24, 8);
 CHECK_OFFSET(khaoz_tiles_layer_counts, buffers, 0);
 CHECK_OFFSET(khaoz_tiles_layer_counts, bytes, 8);
 CHECK_OFFSET(khaoz_tiles_layer_counts, holders, 16);
-CHECK_LAYOUT(khaoz_tiles_patch_region, 56, 8);
-CHECK_OFFSET(khaoz_tiles_patch_region, rx, 0);
-CHECK_OFFSET(khaoz_tiles_patch_region, rz, 4);
-CHECK_OFFSET(khaoz_tiles_patch_region, rows, 8);
-CHECK_OFFSET(khaoz_tiles_patch_region, canonical, 16);
-CHECK_OFFSET(khaoz_tiles_patch_region, row_bytes, 24);
-CHECK_OFFSET(khaoz_tiles_patch_region, canonical_bytes, 28);
-CHECK_OFFSET(khaoz_tiles_patch_region, ordinal, 32);
-CHECK_OFFSET(khaoz_tiles_patch_region, action, 36);
-CHECK_OFFSET(khaoz_tiles_patch_region, source_action, 37);
-CHECK_OFFSET(khaoz_tiles_patch_region, cause, 38);
-CHECK_OFFSET(khaoz_tiles_patch_region, reserved, 39);
-CHECK_OFFSET(khaoz_tiles_patch_region, planes, 40);
-CHECK_OFFSET(khaoz_tiles_patch_region, plane_count, 48);
-CHECK_OFFSET(khaoz_tiles_patch_region, reserved2, 52);
-CHECK_LAYOUT(khaoz_tiles_patch_desc, 80, 8);
-CHECK_OFFSET(khaoz_tiles_patch_desc, byte_size, 0);
-CHECK_OFFSET(khaoz_tiles_patch_desc, abi_version, 4);
-CHECK_OFFSET(khaoz_tiles_patch_desc, lineage, 8);
-CHECK_OFFSET(khaoz_tiles_patch_desc, expected_base, 16);
-CHECK_OFFSET(khaoz_tiles_patch_desc, prior_binding, 24);
-CHECK_OFFSET(khaoz_tiles_patch_desc, header, 32);
-CHECK_OFFSET(khaoz_tiles_patch_desc, catalog, 40);
-CHECK_OFFSET(khaoz_tiles_patch_desc, regions, 48);
-CHECK_OFFSET(khaoz_tiles_patch_desc, header_bytes, 56);
-CHECK_OFFSET(khaoz_tiles_patch_desc, catalog_bytes, 60);
-CHECK_OFFSET(khaoz_tiles_patch_desc, region_count, 64);
-CHECK_OFFSET(khaoz_tiles_patch_desc, tag, 68);
-CHECK_OFFSET(khaoz_tiles_patch_desc, all_residents, 69);
-CHECK_OFFSET(khaoz_tiles_patch_desc, catalog_action, 70);
-CHECK_OFFSET(khaoz_tiles_patch_desc, catalog_covered, 71);
-CHECK_OFFSET(khaoz_tiles_patch_desc, has_order_cause, 72);
-CHECK_OFFSET(khaoz_tiles_patch_desc, order_cause, 73);
-CHECK_OFFSET(khaoz_tiles_patch_desc, reserved, 74);
+CHECK_LAYOUT(khaoz_tiles_text_place, 8, 4);
+CHECK_OFFSET(khaoz_tiles_text_place, offset, 0);
+CHECK_OFFSET(khaoz_tiles_text_place, length, 4);
+CHECK_LAYOUT(khaoz_tiles_object_slot, 40, 8);
+CHECK_OFFSET(khaoz_tiles_object_slot, id, 0);
+CHECK_OFFSET(khaoz_tiles_object_slot, x, 8);
+CHECK_OFFSET(khaoz_tiles_object_slot, z, 12);
+CHECK_OFFSET(khaoz_tiles_object_slot, plane, 16);
+CHECK_OFFSET(khaoz_tiles_object_slot, rotation, 20);
+CHECK_OFFSET(khaoz_tiles_object_slot, archetype, 24);
+CHECK_OFFSET(khaoz_tiles_object_slot, tags, 32);
+CHECK_LAYOUT(khaoz_tiles_marker_slot, 28, 4);
+CHECK_OFFSET(khaoz_tiles_marker_slot, x, 0);
+CHECK_OFFSET(khaoz_tiles_marker_slot, z, 4);
+CHECK_OFFSET(khaoz_tiles_marker_slot, plane, 8);
+CHECK_OFFSET(khaoz_tiles_marker_slot, name, 12);
+CHECK_OFFSET(khaoz_tiles_marker_slot, tags, 20);
 CHECK_LAYOUT(khaoz_tiles_publication_info, 32, 8);
 CHECK_OFFSET(khaoz_tiles_publication_info, lineage, 0);
 CHECK_OFFSET(khaoz_tiles_publication_info, generation, 8);
@@ -719,22 +732,18 @@ _Static_assert(KHAOZ_TILES_CORNER_LEGACY == 0 && KHAOZ_TILES_CORNER_STRICT == 1,
 _Static_assert(KHAOZ_TILES_CORNER_MISSING == 0 && KHAOZ_TILES_CORNER_KNOWN_UNLOADED == 1 &&
                    KHAOZ_TILES_CORNER_AVAILABLE == 2,
                "corner availability");
-_Static_assert(KHAOZ_TILES_UNKNOWN == 0 && KHAOZ_TILES_RESIDENT == 1 && KHAOZ_TILES_UNLOADED == 2 &&
-                   KHAOZ_TILES_ABSENT == 3,
-               "membership tags");
+_Static_assert(KHAOZ_TILES_RESIDENT == 1 && KHAOZ_TILES_UNLOADED == 2 && KHAOZ_TILES_ABSENT == 3, "membership tags");
 _Static_assert(KHAOZ_TILES_FIELDS == 1 && KHAOZ_TILES_REGION == 2 && KHAOZ_TILES_WORLD_IDENTITY == 3 &&
                    KHAOZ_TILES_CATALOG == 4 && KHAOZ_TILES_RESIDENTS == 5 && KHAOZ_TILES_MANIFEST == 6 &&
                    KHAOZ_TILES_MEMBERSHIP == 7 && KHAOZ_TILES_CATALOG_IDENTITY == 8,
                "operation tags");
 _Static_assert(KHAOZ_TILES_WRONG_FAMILY == 1 && KHAOZ_TILES_WRONG_LINEAGE == 2 && KHAOZ_TILES_WRONG_BINDING == 3 &&
                    KHAOZ_TILES_INCOMPLETE_SCOPE == 4 && KHAOZ_TILES_UNCOVERED_FIELD == 5 &&
-                   KHAOZ_TILES_STALE_BASE == 6 && KHAOZ_TILES_MISSING_CANONICAL == 7 &&
-                   KHAOZ_TILES_CATALOG_UNAVAILABLE == 8 && KHAOZ_TILES_CATALOG_NOT_BUILDING == 9 &&
-                   KHAOZ_TILES_CATALOG_ORDINAL == 10 && KHAOZ_TILES_CATALOG_INCOMPLETE == 11 &&
-                   KHAOZ_TILES_CANONICAL_MISMATCH == 12 && KHAOZ_TILES_HASH_CASE_MISMATCH == 13,
+                   KHAOZ_TILES_STALE_BASE == 6 && KHAOZ_TILES_CATALOG_UNAVAILABLE == 8 &&
+                   KHAOZ_TILES_CATALOG_NOT_BUILDING == 9 && KHAOZ_TILES_CATALOG_ORDINAL == 10 &&
+                   KHAOZ_TILES_CATALOG_INCOMPLETE == 11 && KHAOZ_TILES_HASH_CASE_MISMATCH == 13,
                "admission reason tags");
-_Static_assert(KHAOZ_TILES_KEEP == 0 && KHAOZ_TILES_REMOVE == 1 && KHAOZ_TILES_UPSERT == 2 && KHAOZ_TILES_RETAIN == 3 &&
-                   KHAOZ_TILES_TRUSTED_LIVE == 2 && KHAOZ_TILES_SHARED_LIVE == 3 && KHAOZ_TILES_NONE == 0 &&
+_Static_assert(KHAOZ_TILES_REMOVE == 1 && KHAOZ_TILES_UPSERT == 2 && KHAOZ_TILES_NONE == 0 &&
                    KHAOZ_TILES_BUILDING == 1 && KHAOZ_TILES_COMPLETE == 2,
                "publication tags");
 _Static_assert(KHAOZ_TILES_OUTCOME_NONE == 0 && KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE == 1 &&
@@ -767,8 +776,7 @@ _Static_assert(KHAOZ_TILES_WRITE_NUMBER_NOT_FINITE == 1 && KHAOZ_TILES_WRITE_MAR
                "write reason tags");
 _Static_assert(KHAOZ_TILES_HAS_REGION == 1 && KHAOZ_TILES_HAS_PLANE == 2 && KHAOZ_TILES_HAS_OBJECT_ID == 4,
                "scalar presence bits");
-_Static_assert(KHAOZ_TILES_REASON_REGION_MISSING == 0 &&
-                   KHAOZ_TILES_REASON_GROUND_MATERIAL_ANTI_TILING_UNDEFINED == 145,
+_Static_assert(KHAOZ_TILES_REASON_REGION_MISSING == 0 && KHAOZ_TILES_REASON_LAYER_ALREADY_PLACED == 149,
                "reason range");
 _Static_assert(KHAOZ_TILES_FIELD_SOURCE == 1 && KHAOZ_TILES_FIELD_FIELD == 2 && KHAOZ_TILES_FIELD_EXPECTED_HASH == 3 &&
                    KHAOZ_TILES_FIELD_ACTUAL_HASH == 4 && KHAOZ_TILES_FIELD_FIRST_SOURCE == 5 &&

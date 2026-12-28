@@ -76,6 +76,7 @@ public sealed class TileWorldException : Exception
         ScaleMin = inner.ScaleMin; ScaleMax = inner.ScaleMax; RootOffset = inner.RootOffset;
         DoorClearance = inner.DoorClearance; EdgeFade = inner.EdgeFade; ArchetypeCount = inner.ArchetypeCount;
         ArchetypeIndex = inner.ArchetypeIndex; Weight = inner.Weight; TotalWeight = inner.TotalWeight;
+        Limit = inner.Limit; Actual = inner.Actual;
     }
 
     /// <summary>The stable reason for the refusal. Null only for an instance built through a message-only
@@ -95,6 +96,12 @@ public sealed class TileWorldException : Exception
 
     /// <summary>The source file or content name, when the refusal has one.</summary>
     public string? SourceName { get; init; }
+
+    /// <summary>The maximum allowed size or count for a bounded file operation.</summary>
+    public long? Limit { get; init; }
+
+    /// <summary>The size or count found by a bounded file operation.</summary>
+    public long? Actual { get; init; }
 
     /// <summary>The supplied world directory refused because it already holds a world manifest.</summary>
     public string? WorldDirectory { get; init; }

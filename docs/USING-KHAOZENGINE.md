@@ -15090,6 +15090,12 @@ Editor region deletion and create-undo use that explicit deletion path. `TileWor
 is that plus load-everything. A region the manifest knows about but that is not in memory cannot be created
 blind: `GetOrCreateRegion` and `RequireRegion` both throw for it, so a save can never blank authored terrain.
 
+Opening uses the native worlddata domain, including for worlds without tile layers. Each open captures the
+manifest once and runs any registered migrations on that capture. `TileWorldFiles.Open(dir)` exposes the
+original decoded `ManifestText` and the ordered region keys and hashes. A full load retries once after a region
+read or hash failure if the manifest changed, which can run migration callbacks again. A stream keeps the
+revision it opened and uses the directory resolved at open.
+
 These refusals keep the exact `TileWorldException` type. Inspect `Reason` as a `TileWorldRefusal`, with
 `RegionMissing` for a required region that does not exist, `RegionNotLoaded` for a known but unloaded region,
 and `RegionDirty` for an attempted unload with unsaved changes. `Region` is the refused planar coordinate.

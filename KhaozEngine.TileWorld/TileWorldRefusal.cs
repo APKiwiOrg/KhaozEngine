@@ -355,4 +355,9 @@ public enum TileWorldRefusal
     PlaneAlreadyPlaced,
     /// <summary>Refuses a layer that already belongs to a plane. Carries LayerName, and Region and Plane when that plane has a region.</summary>
     LayerAlreadyPlaced,
+
+    /// <summary>Refuses a file whose size or contents exceed a loading limit.</summary>
+    WorldFileLimitExceeded,
+    /// <summary>Refuses a file path that leaves its world directory or cannot be traversed safely.</summary>
+    WorldFilePathUnsafe,
 }

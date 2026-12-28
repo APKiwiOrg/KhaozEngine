@@ -63,13 +63,17 @@ std::span<const ground_face> cell_faces(const ground_shape_view& shape, std::uin
     return shape.faces.subspan(first, shape.first_face[index + 1] - first);
 }
 
+bool acquired(const membership_bound_context& context, patch_key_view key) noexcept {
+    const auto* read = context.view().read(key);
+    return read != nullptr && read->status == surface_patch_status::present && read->payload != nullptr;
+}
+
 const ground_shape_view* physical(const membership_bound_context& context, patch_key_view key,
                                   std::uint16_t slot) noexcept {
-    const auto& captured = context.view();
-    const auto* read = captured.read(key);
-    if (read == nullptr || read->status != surface_patch_status::present || read->payload == nullptr)
+    if (!acquired(context, key))
         return nullptr;
-    return context.physical({static_cast<std::size_t>(read - captured.reads.data()), slot});
+    const auto& captured = context.view();
+    return context.physical({static_cast<std::size_t>(captured.read(key) - captured.reads.data()), slot});
 }
 
 unsigned corner(exact_point point, const plant_exact_rect& area) noexcept {
@@ -257,8 +261,11 @@ plant_cell_check plant_cell_proof::check(const plant_proof_cell& cell) const noe
     for (const auto* floor : floors_) {
         if (floor == grid_)
             continue;
-        const auto* other = physical(*context_, {floor->ground.id, cell.patch.slot_x, cell.patch.slot_z}, cell.slot);
-        if (other != nullptr && !cell_faces(*other, cell.slot).empty())
+        const patch_key_view key{floor->ground.id, cell.patch.slot_x, cell.patch.slot_z};
+        if (!acquired(*context_, key))
+            continue;
+        const auto* other = physical(*context_, key, cell.slot);
+        if (other == nullptr || !cell_faces(*other, cell.slot).empty())
             return faces;
     }
     const auto* shape = physical(*context_, cell.patch, cell.slot);

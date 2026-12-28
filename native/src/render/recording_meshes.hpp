@@ -22,7 +22,7 @@ struct recording_mesh {
     gfx::index_format index_format{};
     mesh_shadow_bounds shadow_bounds{};
     float alpha_cutoff{};
-    gfx::texture_handle albedo;
+    gfx::texture_handle albedo{};
     gfx::resource_binding water_domain;
     uint32_t ground_program{KHAOZ_ASSETS_PROGRAM_MODEL};
     uint64_t ground_material_key{};

@@ -477,7 +477,7 @@ class NativeCiTests(unittest.TestCase):
             headless = CTEST_NAMES + [abi, render_abi, render_cpu]
             metal_cases = ["gpu.Metal.Readback", "gpu.Metal.Draw"]
             (declaration.parent / "gpu-metal.txt").write_text("\n".join(metal_cases) + "\n", encoding="utf-8")
-            macos_cases = ["render.Metal.Assets", "render.Metal.Gfx", *metal_cases]
+            macos_cases = ["render.Metal.Assets", "render.Metal.Gfx", "render.Metal.RecordingMeshes", *metal_cases]
             full_macos = headless + macos_cases
             self.assertEqual(CHECK_RESULTS(results("ctest", full_macos), "ctest", "gpu;render", native,
                                            rid="osx-arm64"), len(full_macos))

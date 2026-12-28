@@ -359,6 +359,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_geometry.cpp map/exact_interv
     "${PROJECT_SOURCE_DIR}/tests/measure_tiles_channels.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_root.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_water.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_plant_allocations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_intervals.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_bounded.cpp"
@@ -702,6 +703,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_water_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_water_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_patch_rich.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_plant_allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_plant_reviewed_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_case.cpp" "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_row.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
@@ -732,6 +735,8 @@ if(BUILD_TESTING)
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
+    khaoz_add_doctest(worlddata.MapPlantAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_plant_allocations)
     khaoz_add_doctest(worlddata.MapSpaceAllocations 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)
 

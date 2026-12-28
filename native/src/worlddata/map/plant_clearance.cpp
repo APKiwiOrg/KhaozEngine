@@ -419,9 +419,12 @@ std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope
                 const auto neighbour = ground_->decide(scope, centre_x, centre_z, 1.0F, worker);
                 found = tile_reason(scope, neighbour, centre_x, centre_z);
             }
-            if (const auto* status = std::get_if<plant_status>(&found))
+            if (const auto* status = std::get_if<plant_status>(&found)) {
+                // A missing allocation also reports capacity exceeded. The next sample may succeed.
+                if (*status == plant_status::capacity_exceeded)
+                    return *status;
                 outcome = refused_outcome + static_cast<std::uint32_t>(*status);
-            else
+            } else
                 outcome = std::get<plant_reason>(found) == plant_reason::accepted ? clear_outcome : blocked_outcome;
             if (word != nullptr)
                 word->fetch_or(outcome << shift, std::memory_order_relaxed);

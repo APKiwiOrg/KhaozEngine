@@ -1,4 +1,5 @@
 #include "prefab_asset_rules.hpp"
+#include "prefab_asset_admission.hpp"
 
 #include "annotation_rules.hpp"
 #include "prefab_asset_targets.hpp"
@@ -59,16 +60,10 @@ void require_roofs(const prefab_asset& asset, const prefab_definition_index& def
     }
 }
 
-} // namespace
-
-std::optional<prefab_child_refusal>
-validate_prefab_asset(const prefab_asset& asset, const verified_assets* assets,
-                      std::optional<std::span<const prefab_local_materialization>> suppressed) noexcept {
+std::optional<prefab_child_refusal> validate_asset(const prefab_asset& asset, const verified_assets* assets,
+                                                   std::span<const prefab_local_materialization> suppressed,
+                                                   bool checked_structure) noexcept {
     try {
-        if (assets && assets->owns(asset) &&
-            (!suppressed || (suppressed->size() == asset.materialized_attachments.size() &&
-                             (suppressed->empty() || suppressed->data() == asset.materialized_attachments.data()))))
-            return {};
         if (asset.payload_version != 1)
             return refusal(reason::schema_payload_version_unsupported)
                 .field_path("$.payloadVersion")
@@ -87,14 +82,16 @@ validate_prefab_asset(const prefab_asset& asset, const verified_assets* assets,
                 .limit(capacity)
                 .asset_id(asset.id);
         const auto definitions = index_prefab_definitions(asset.children);
-        prefab_asset_targets targets(definitions, assets, suppressed.value_or(asset.materialized_attachments));
+        prefab_asset_targets targets(definitions, assets, suppressed);
         targets.admit_implicit();
         const auto view = targets.slots();
         for (const auto& child : asset.children) {
-            if (auto error = validate_prefab_child(child))
-                return error;
-            if (auto error = validate_prefab_slot_targets(child))
-                return std::move(*error);
+            if (!checked_structure) {
+                if (auto error = validate_prefab_child(child))
+                    return error;
+                if (auto error = validate_prefab_slot_targets(child))
+                    return std::move(*error);
+            }
             const bool record = std::holds_alternative<prefab_record_child>(child.value);
             if (auto error =
                     validate_prefab_slots(child, view, record ? std::optional(child.local_transform) : std::nullopt))
@@ -112,10 +109,12 @@ validate_prefab_asset(const prefab_asset& asset, const verified_assets* assets,
             if (auto error = missing_annotation(child, targets))
                 return std::move(*error);
         }
-        require_roofs(asset, definitions);
-        if (auto error = validate_materialization_structure(asset))
-            return std::move(*error);
-        require_prefab_asset_form(asset);
+        if (!checked_structure) {
+            require_roofs(asset, definitions);
+            if (auto error = validate_materialization_structure(asset))
+                return std::move(*error);
+            require_prefab_asset_form(asset);
+        }
         return {};
     } catch (refusal_error& error) {
         return std::move(error.detail);
@@ -126,6 +125,23 @@ validate_prefab_asset(const prefab_asset& asset, const verified_assets* assets,
     } catch (const std::bad_variant_access&) {
         return refusal(reason::operation_kind_unsupported);
     }
+}
+
+} // namespace
+
+std::optional<prefab_child_refusal>
+validate_prefab_asset(const prefab_asset& asset, const verified_assets* assets,
+                      std::optional<std::span<const prefab_local_materialization>> suppressed) noexcept {
+    if (assets && assets->owns(asset) &&
+        (!suppressed || (suppressed->size() == asset.materialized_attachments.size() &&
+                         (suppressed->empty() || suppressed->data() == asset.materialized_attachments.data()))))
+        return {};
+    return validate_asset(asset, assets, suppressed.value_or(asset.materialized_attachments), false);
+}
+
+std::optional<prefab_child_refusal> prefab_admission::validate_bound_asset(const prefab_asset& asset,
+                                                                           const verified_assets& assets) noexcept {
+    return validate_asset(asset, &assets, asset.materialized_attachments, true);
 }
 
 std::optional<refusal> validate_leaf_resources(std::span<const prefab_child> children, const verified_assets& assets,

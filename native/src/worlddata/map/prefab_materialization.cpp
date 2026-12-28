@@ -1,5 +1,6 @@
 #include "prefab_materialization.hpp"
 
+#include "prefab_asset_admission.hpp"
 #include "prefab_asset_index.hpp"
 #include "prefab_digest.hpp"
 
@@ -35,7 +36,7 @@ struct row_context {
         return error;
     }
 
-    void local(const prefab_reference& target, std::string_view kind, std::string_view path) const {
+    void local(std::string_view kind, const prefab_reference& target, std::string_view path) const {
         const auto translated = target.scope != "Local" ? reason::authored_value_mismatch
                                 : target.kind != kind   ? reason::authored_reference_kind_invalid
                                 : blank(target.id)      ? reason::schema_value_required
@@ -99,7 +100,7 @@ struct materialization_structure {
                        .entity_id(target.id)
                        .child_kind(target.kind)
                        .attachment_kind(attachment_kind(context.row)));
-        context.local(target, target.kind, target_path);
+        context.local(target.kind, target, target_path);
         const auto key = prefab_key_index{target.kind, target.id};
         const auto at = definitions.find(key);
         if (at == definitions.end())
@@ -108,9 +109,13 @@ struct materialization_structure {
             reject(context.child_failure(reason::identity_duplicate, target_path, target));
         context.pose(captured.owner_local_pose, target, path + ".ownerLocalPose");
         const auto digest = prefab_child_digest(*at->second);
-        if (const auto* error = std::get_if<refusal>(&digest))
-            reject(*error);
-        const auto& actual = std::get<std::string>(digest);
+        const auto* hashed = std::get_if<std::string>(&digest);
+        if (!hashed) {
+            if (const auto* error = std::get_if<refusal>(&digest))
+                reject(*error);
+            reject(refusal(reason::operation_kind_unsupported));
+        }
+        const auto& actual = *hashed;
         if (captured.source_digest != actual)
             reject(context.child_failure(reason::digest_mismatch, path + ".sourceDigest", target)
                        .digest_kind("captured definition")
@@ -124,7 +129,7 @@ struct materialization_structure {
 
     void admit(const row_context& context, const std::string& path) {
         const auto& row = context.row;
-        context.local(row.placement, "Placement", path + ".placement");
+        context.local("Placement", row.placement, path + ".placement");
         if (!definitions.contains({"Placement", row.placement.id}))
             reject(context.fail(reason::reference_missing, path + ".placement")
                        .entity_id(row.placement.id)
@@ -197,16 +202,9 @@ std::optional<refusal> validate_materialization_structure(const prefab_asset& as
     }
 }
 
-std::optional<refusal> validate_prefab_materializations(const prefab_asset& asset,
-                                                        const verified_assets& assets) noexcept {
-    if (assets.owns(asset)) {
-        if (const auto* error = assets.materialization_failure(asset))
-            return *error;
-        return {};
-    }
+std::optional<refusal> prefab_admission::validate_materialization_pins(const prefab_asset& asset,
+                                                                       const verified_assets& assets) noexcept {
     try {
-        if (auto error = validate_materialization_structure(asset))
-            return error;
         if (asset.materialized_attachments.empty())
             return {};
         const auto definitions = index_prefab_definitions(asset.children);
@@ -247,6 +245,18 @@ std::optional<refusal> validate_prefab_materializations(const prefab_asset& asse
     } catch (const std::bad_variant_access&) {
         return refusal(reason::operation_kind_unsupported);
     }
+}
+
+std::optional<refusal> validate_prefab_materializations(const prefab_asset& asset,
+                                                        const verified_assets& assets) noexcept {
+    if (assets.owns(asset)) {
+        if (const auto* error = assets.materialization_failure(asset))
+            return *error;
+        return {};
+    }
+    if (auto error = validate_materialization_structure(asset))
+        return error;
+    return prefab_admission::validate_materialization_pins(asset, assets);
 }
 
 } // namespace khaoz::worlddata::map

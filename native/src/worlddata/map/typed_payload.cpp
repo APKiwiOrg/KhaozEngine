@@ -64,7 +64,7 @@ void require_typed_schema(const json_value& root, std::string_view schema) {
 }
 
 payload_result<prefab_light> read_light_payload(payload_source source, payload_claim claim,
-                                                const prefab_wire::limits& limits) noexcept {
+                                                const prefab_wire::limits& limits, payload_form form) noexcept {
     if (claim == payload_claim::detect && !carries_typed_payload(source.bytes))
         return opaque_payload{};
     return payload_reading::read<prefab_light>(
@@ -83,6 +83,8 @@ payload_result<prefab_light> read_light_payload(payload_source source, payload_c
                 reject(*error);
             if (light.owner && (light.owner->scope != "Local" || light.owner->id != "$owner"))
                 reject(refusal(reason::prefab_light_owner_invalid).field_path("$.owner"));
+            if (form == payload_form::omit)
+                return;
             write_payload_file(scope, canonical, source.bytes.size(), payload_budget::prefab, [&](form_writer& out) {
                 std::vector<form_writer::member> members{{payload_schema_member, [&] { out.text(light_schema); }}};
                 prefab_wire::append_dto_members(out, light, members);

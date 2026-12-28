@@ -907,3 +907,20 @@ if(BUILD_TESTING)
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
 endif()
+
+target_sources(khaoz_native_worlddata_objects PRIVATE map/prefab_identity.cpp map/numeric_ownership.cpp)
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_ownership.cpp")
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_ownership_memory.cpp")
+    khaoz_add_doctest(worlddata.MapPrefabOwnership 1 --test-suite=map_prefab_ownership)
+    khaoz_add_doctest(worlddata.MapPrefabOwnershipSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_prefab_ownership_seeds)
+    khaoz_add_doctest(worlddata.MapPrefabOwnershipAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_prefab_ownership_allocations)
+    set_tests_properties(worlddata.MapPrefabOwnership worlddata.MapPrefabOwnershipSeeds
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture prefab-ownership.tsv prefab-ownership-seeds.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+endif()

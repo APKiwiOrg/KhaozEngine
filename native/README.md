@@ -3820,6 +3820,19 @@ entry. Callers discard partial observations if a callback stops the walk or the 
 The managed trace covers 50 directed inputs across all nine topology kinds and 36 seeded surface
 inputs with shuffled, member-edited and byte-edited lists.
 
+**Prefab ownership and numeric IDs**
+
+A root with a prefab set reserves world IDs by child kind. Identity validation checks instance
+bindings, transfers, globals, surfaces, records and placements in managed order. Active transfers
+require exactly one live standalone owner. Attachment checks use the standalone record anchor and
+descriptor pin, including records supplied by the tiled index.
+
+Numeric validation counts exact transferred bindings once, then checks retired transfers and
+placements. A single number can produce range, duplicate and high-water findings in that order.
+The result carries all findings and the maximum observed number. The authored high-water mark stays
+as supplied. Native uses ordered lookups and builds indexed paths on findings. The trace covers 43
+directed inputs and 32 seeded inventories across ownership and numeric checks.
+
 **Map foliage**
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk

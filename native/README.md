@@ -2748,6 +2748,10 @@ before the tree is built, up to 2,097,152. A limit refusal identifies the bound,
 and the observed value.
 The source in a refusal is display text, and callers can retain the exact path spelling they supplied.
 
+Native tile lookups for marker names, archetype IDs and interned row text use SipHash-1-3 with
+a process key from the operating system. Temporary duplicate checks use ordered containers while
+visiting the original rows in file order.
+
 `khaoz_tiles_read_region_file` returns authenticated bytes, and `khaoz_tiles_load_file_region`
 decodes those bytes against the live plane count. Each region file is limited to 64 MiB. The
 decoded file uses the same JSON value limit as a manifest. Each read tries the normal region filename,

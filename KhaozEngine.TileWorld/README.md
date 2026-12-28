@@ -1,5 +1,8 @@
 # KhaozEngine.TileWorld
 
+Region coordinates and object IDs use process-local hashes in runtime lookups. Persisted region
+digests and authoring order use the file format.
+
 The OSRS-style tile world: a discrete grid of 64x64 tile regions with stacked planes, a global tile-corner
 height lattice, ground and overlay materials, tile-anchored objects and named markers, saved as a hash-checked
 directory. GPU-free and render-free, so client, server, editor and authoring tool read one document through one

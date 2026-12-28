@@ -43,7 +43,7 @@ public static class TileWorldValidator
             if (GroundMaterialReliefRules.Problem(material) is { } problem)
                 issues.Add(new("material.relief", problem, null, null));
 
-        var seenIds = new HashSet<long>();
+        var seenIds = new HashSet<long>(doc.ObjectIdComparer);
         var seenMarkers = new HashSet<string>(StringComparer.Ordinal);
         foreach (TileFoliageLayer layer in doc.FoliageLayers)
         {

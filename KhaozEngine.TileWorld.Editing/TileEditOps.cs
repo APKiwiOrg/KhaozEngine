@@ -40,7 +40,7 @@ public static partial class TileEditOps
 
         // Every anchor already in the rect, taken once up front. The set then doubles as the claimed-tile
         // record, so a point the jitter pushes onto a tile an earlier point took is skipped by the same test.
-        var taken = new HashSet<(int X, int Z)>();
+        var taken = new HashSet<(int X, int Z)>(TileFileKeyHash.Instance);
         foreach (TileObject o in editing.Document.ObjectsIn(rect, plane)) taken.Add((o.X, o.Z));
 
         for (int gz = rect.Z; gz < rect.Z1; gz += spacing)

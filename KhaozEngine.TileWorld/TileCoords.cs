@@ -7,6 +7,9 @@ namespace KhaozEngine.TileWorld;
 /// negative regions with positive local coordinates.</summary>
 public readonly record struct RegionCoord(int Rx, int Rz)
 {
+    /// <summary>Returns a process-local hash for this region address.</summary>
+    public override int GetHashCode() => TileFileKeyHash.Hash(unchecked(((ulong)(uint)Rx << 32) | (uint)Rz));
+
     /// <summary>The region holding world tile (worldX, worldZ).</summary>
     public static RegionCoord Of(int worldX, int worldZ) =>
         new(FloorDiv(worldX, TileRegion.Size), FloorDiv(worldZ, TileRegion.Size));

@@ -72,16 +72,23 @@ void effective_patch_storage::seal_generated() {
 void effective_patch_storage::add_authored(const map_root& root) {
     const auto source = root.patches();
     const auto known = root.patch_digests();
-    for (std::size_t i = 0; i < source.size(); ++i) {
-        const auto& patch = source[i];
-        const auto [where, inserted] = patches_.try_emplace(patch.data().key);
-        if (!inserted)
-            reject(refusal(reason::prefab_state_unreadable));
-        auto& row = where->second;
-        row.source = &patch;
-        row.hash = patch_hash(i < known.size() ? known[i] : surface_patch_digest(patch));
-        row.digest = hex_text(row.hash);
-    }
+    for (std::size_t i = 0; i < source.size(); ++i)
+        put_authored(source[i], i < known.size() ? &known[i] : nullptr);
+}
+
+void effective_patch_storage::add_authored(std::span<const surface_patch* const> selected) {
+    for (const auto* patch : selected)
+        put_authored(*patch, nullptr);
+}
+
+void effective_patch_storage::put_authored(const surface_patch& patch, const patch_digest_result* known) {
+    const auto [where, inserted] = patches_.try_emplace(patch.data().key);
+    if (!inserted)
+        reject(refusal(reason::prefab_state_unreadable));
+    auto& row = where->second;
+    row.source = &patch;
+    row.hash = known ? patch_hash(*known) : patch_hash(surface_patch_digest(patch));
+    row.digest = hex_text(row.hash);
 }
 
 std::vector<effective_patch_input> effective_patch_storage::input() const {

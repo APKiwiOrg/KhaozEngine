@@ -8,6 +8,7 @@
 #include <doctest/doctest.h>
 
 #include <bit>
+#include <map>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -59,13 +60,22 @@ std::string geometry(const effective_context& context) {
             FAIL(map_root_trace::refusal_row(*failure));
         return std::get<std::string>(hash);
     });
+    const auto storeys = join(view.storeys, ',', [](const auto& row) {
+        return std::string(row.id)
+            .append("~")
+            .append(row.instance.value_or("-"))
+            .append("~")
+            .append(std::to_string(row.version));
+    });
     return std::string(view.digest)
         .append(";")
         .append(surfaces)
         .append(";")
         .append(patches)
         .append(";")
-        .append(children);
+        .append(children)
+        .append(";")
+        .append(storeys);
 }
 
 std::array<std::string, 9> rows(const effective_enumeration& output) {
@@ -140,12 +150,17 @@ void check(const effective_enumeration_result& result, std::string_view expected
         CAPTURE(i);
         CHECK(actual[i] == wanted[i]);
     }
+    std::map<std::pair<std::string_view, std::string_view>, effective_transform> placements;
+    for (const auto& pose : output->transforms)
+        placements.try_emplace(std::pair(pose.kind, pose.owner_id), pose.pose);
+    for (const auto& child : output->children)
+        CHECK(bits(child.pose) == bits(placements.at(std::pair(child.key.kind, child.key.key))));
     if (metadata) {
         CHECK(std::ranges::all_of(output->children, [](const auto& row) { return row.payload == nullptr; }));
     } else {
         const auto rendered = geometry(*std::get<std::shared_ptr<const effective_context>>(context));
-        const auto actual_geometry = columns<4>(rendered, ';');
-        const auto expected_geometry = columns<4>(wanted.back(), ';');
+        const auto actual_geometry = columns<5>(rendered, ';');
+        const auto expected_geometry = columns<5>(wanted.back(), ';');
         for (std::size_t i = 0; i < actual_geometry.size(); ++i) {
             CAPTURE(i);
             CHECK(actual_geometry[i] == expected_geometry[i]);
@@ -166,7 +181,7 @@ void compare(bool seeded) {
             continue;
         CAPTURE(row[0]);
         const auto parsed =
-            read_map_root(row[3], {.form = row[2] == "tiled" ? root_form::manifest : root_form::document});
+            read_map_root(row[3], {row[2] == "tiled" ? root_form::manifest : root_form::document, {}, {}});
         if (const auto* error = std::get_if<refusal>(&parsed))
             FAIL(map_root_trace::refusal_row(*error));
         const auto root = std::get<std::shared_ptr<const map_root>>(parsed);
@@ -178,6 +193,8 @@ void compare(bool seeded) {
             FAIL(map_root_trace::refusal_row(failure->first));
         const auto assets = std::get<std::shared_ptr<const verified_assets>>(verified);
         effective_enumeration_options options{.root_digest = "trace-root"};
+        if (row[2] == "selected-empty")
+            options.authored.geometry = effective_authored_geometry{root->surfaces(), {}};
         if (row[0] == "public-rooms") {
             const auto cache = prepare_prefab_document(*root, assets);
             REQUIRE(std::holds_alternative<std::shared_ptr<const prefab_document::prefab_base_cache>>(cache));

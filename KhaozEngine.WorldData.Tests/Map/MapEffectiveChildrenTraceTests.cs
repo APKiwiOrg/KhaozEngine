@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Identity;
+using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Surfaces;
 using Xunit;
@@ -28,6 +29,15 @@ public sealed class MapEffectiveChildrenTraceTests
             if (row[3] != "ok" && row[0] is not ("resource-missing" or "implicit-first-support-binding"))
                 continue;
             Append(trace, row[0], row[1], row[2], "whole");
+            if (row[0] == "public-rooms")
+            {
+                var withStoreys = JsonNode.Parse(row[2])!;
+                withStoreys["buildingIntent"] = JsonNode.Parse("""
+                    {"payloadVersion":1,"roofLinks":[],"roofGroups":[],"lights":[],"markers":[],
+                     "storeys":[{"payloadVersion":1,"id":"authored-floor","name":"Authored floor","instanceId":null}]}
+                    """);
+                Append(trace, "authored-and-generated-storeys", row[1], withStoreys.ToJsonString(), "whole");
+            }
         }
         foreach (string scene in new[] { "cave", "river", "rooms", "shore", "stacked" })
         {
@@ -109,6 +119,24 @@ public sealed class MapEffectiveChildrenTraceTests
         Append(trace, "missing-captured-pin", scene, cave.ToJsonString(), "whole");
         cave["prefabs"]!["attachments"]![0]!["retired"] = true;
         Append(trace, "retired-captured-surface", scene, cave.ToJsonString(), "whole");
+        var indexed = document.Surfaces.Patches.SelectMany(row => row.Value.Records
+            .Select(record => (Anchor: row.Key, Record: record))).First();
+        var recordKey = new MapPrefabChildKey(MapPrefabChildKind.Record, indexed.Record.Id);
+        var recordDescriptor = new MapPrefabRecordChild(recordKey, indexed.Record, indexed.Anchor);
+        string recordPin = MapPrefabAttachmentDescriptors.Digest(recordDescriptor, pose);
+        var capturedRecord = new MapPrefabAttachedChild(recordKey, recordKey.Key, indexed.Anchor, new(0, 0, 0, 0, 1), recordPin);
+        cave["prefabs"] = JsonNode.Parse(MapPrefabJson.Bytes(new MapPrefabSet(1, 1, [], [])
+        {
+            Attachments = [transfer with { Children = [capturedRecord] }],
+        }));
+        cave["nativeResourceTransforms"] = JsonNode.Parse(MapPrefabJson.Bytes(new[]
+        {
+            new MapStandaloneResourceTransform(recordKey.Kind, recordKey.Key, pose, recordPin),
+        }));
+        Append(trace, "reuse-captured-record", scene, cave.ToJsonString(), "whole");
+        Append(trace, "captured-record-outside-selection", scene, cave.ToJsonString(), "selected-empty");
+        cave["prefabs"]!["attachments"]![0]!["children"]![0]!["anchor"]!["slotZ"] = "9223372036854775807";
+        Append(trace, "missing-captured-record", scene, cave.ToJsonString(), "whole");
     }
 
     static void Add(JsonNode instance, JsonNode child, string world)
@@ -123,7 +151,9 @@ public sealed class MapEffectiveChildrenTraceTests
 
     static void Append(StringBuilder trace, string name, string scene, string root, string form)
     {
-        var document = form == "whole" ? Read(root) : MapTiledFile.ReadManifest(Path.Combine(Fixture, "maps", scene, "tiled"), new(), out _);
+        var document = form == "tiled" ? MapTiledFile.ReadManifest(Path.Combine(Fixture, "maps", scene, "tiled"), new(), out _) : Read(root);
+        if (form == "selected-empty")
+            document.Surfaces.Patches.Clear();
         IMapAssetSource source = new MapDirectoryAssetSource(Path.Combine(Fixture, "maps", scene));
         if (scene.StartsWith("packed", StringComparison.Ordinal))
         {
@@ -181,9 +211,12 @@ public sealed class MapEffectiveChildrenTraceTests
             Transforms = recorded.Transforms.OrderBy(pose => pose.Key, StringComparer.Ordinal).ToArray(),
             Patches = patches,
         });
+        var storeys = (authored.BuildingIntent?.Storeys ?? []).Concat(children.OfType<MapPrefabStoreyChild>()
+            .Select(child => new MapStoreyDoc(1, child.Key.Key, child.Name, recorded.StoreyOwners.GetValueOrDefault(child.Key.Key))));
         return string.Join(';', digest, string.Join(',', surfaces.Refs.Select(surface => surface.Id + "~" + surface.SemanticSha256)),
             string.Join(',', patches.Select(row => Patch(row.Key) + "~" + row.Digest)),
-            string.Join(',', recorded.Children.Select(MapPrefabIdentity.ChildDigest)));
+            string.Join(',', recorded.Children.Select(MapPrefabIdentity.ChildDigest)),
+            string.Join(',', storeys.Select(storey => FormattableString.Invariant($"{storey.Id}~{storey.InstanceId ?? "-"}~{storey.PayloadVersion}"))));
     }
 
     static string Key(MapPrefabChildKey key) => key.Kind + ":" + key.Key;

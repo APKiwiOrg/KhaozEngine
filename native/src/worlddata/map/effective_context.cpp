@@ -172,18 +172,25 @@ struct effective_context_draft {
                     output.water_.push_back(&row);
             }
         }
-        for (const auto& row : root.surfaces()) {
+        const auto& geometry = enumeration.authored_geometry;
+        for (const auto& row : geometry ? geometry->surfaces : root.surfaces()) {
             auto& value = output.native_surfaces_.emplace_back(effective_prefab_surface(row));
             if (!surface_ids.insert(value.id).second)
                 reject(refusal(reason::prefab_state_unreadable).surface_id(value.id));
             surface(value, row.semantic_sha256 ? std::string_view(*row.semantic_sha256) : std::string_view{});
         }
-        patches.add_authored(root);
+        if (geometry)
+            patches.add_authored(geometry->patches);
+        else
+            patches.add_authored(root);
         output.patches_ = patches.input();
         for (const auto& [key, pose] : poses)
             if (key.first == "Record")
                 output.record_poses_.push_back({key.second, surface_pose(pose)});
         std::ranges::sort(output.record_poses_, ordinal_less{}, &effective_record_pose::id);
+        output.source_storeys_.reserve(output.storeys_.size());
+        for (const auto& row : output.storeys_)
+            output.source_storeys_.push_back({row.id, row.instance_id, row.payload_version});
         output.digest_ = context_digest(scope, enumeration, output.patches_);
     }
 };

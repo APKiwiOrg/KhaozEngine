@@ -4119,10 +4119,10 @@ enumeration checks captured standalone pins and publishes remapped children.
 The context installs the full enumeration in child kind and ordinal ID order. It shares patch
 heights, cells and presence through the retained enumeration. A changed record list gets a new
 header over those arrays. Generated surfaces and patches are rehashed before the authored
-surfaces and patches are added. The immutable context supplies the existing effective surface
-source input.
+surfaces and patches are added. Scoped callers can supply their admitted authored patches with
+their immutable owner. The context supplies the existing effective surface source input.
 
-The managed trace covers 43 whole-map, tiled-manifest, captured and generated cases in both
+The managed trace covers 47 whole-map, tiled-manifest, captured and generated cases in both
 modes. It checks the ordered rows, exact pose bits, descriptor pins and installed digests.
 
 

@@ -2,6 +2,7 @@
 #include "failing_allocations.hpp"
 #include "map_prefab_inventory_trace.hpp"
 #include "worlddata/map/effective_context.hpp"
+#include "worlddata/map/prefab_document_rules.hpp"
 #include "worlddata/map/verified_assets.hpp"
 
 #include <doctest/doctest.h>
@@ -35,6 +36,13 @@ TEST_CASE("effective drafts release owned state on allocation failure" *
     const auto verified = verify_assets(source(*root, "cave"));
     REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
     const auto assets = std::get<std::shared_ptr<const verified_assets>>(verified);
+    sweep([&]() -> effective_enumeration_result {
+        const auto result = prepare_prefab_document(*root, assets);
+        if (const auto* error = std::get_if<prefab_child_refusal>(&result))
+            if (const auto* detail = std::get_if<refusal>(error))
+                return *detail;
+        return std::shared_ptr<const effective_enumeration>{};
+    });
     sweep([&] { return enumerate_effective_children(root, assets, {.metadata_only = true}); });
     sweep([&] { return enumerate_effective_children(root, assets); });
     const auto expanded = enumerate_effective_children(root, assets);

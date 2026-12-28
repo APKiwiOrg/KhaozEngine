@@ -640,7 +640,7 @@ TEST_SUITE("map_support") {
             if (fault == "extra-demands") {
                 const auto* floor = fixture.view.surface("floor");
                 REQUIRE(floor != nullptr);
-                map::lattice_cell cell;
+                map::lattice_cell cell{};
                 REQUIRE(map::cell_under(floor->ground.frame, {at(1).x, at(1).z}, cell) == map::exact_status::ok);
                 std::vector<map::membership_bound_request> more;
                 for (const std::string_view id : {"floor", "ceiling"}) {

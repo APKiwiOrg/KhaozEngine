@@ -961,3 +961,25 @@ if(BUILD_TESTING)
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
 endif()
+
+target_sources(khaoz_native_worlddata_objects PRIVATE
+    map/prefab_inventory.cpp map/prefab_inventory_assets.cpp map/prefab_inventory_count.cpp)
+target_sources(khaoz_native_worlddata_objects PRIVATE map/prefab_inventory_measure.cpp map/patch_write_sink.cpp)
+set_property(SOURCE map/prefab_inventory_measure.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_inventory.cpp")
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_inventory_memory.cpp")
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_inventory.cpp" APPEND PROPERTY
+        COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    khaoz_add_doctest(worlddata.MapPrefabInventory 2 --test-suite=map_prefab_inventory)
+    khaoz_add_doctest(worlddata.MapPrefabInventorySeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_prefab_inventory_seeds)
+    khaoz_add_doctest(worlddata.MapPrefabInventoryAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_prefab_inventory_allocations)
+    set_tests_properties(worlddata.MapPrefabInventory worlddata.MapPrefabInventorySeeds worlddata.MapPrefabInventoryAllocations
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture prefab-inventory.tsv prefab-inventory-seeds.tsv prefab-inventory-child.tsv prefab-inventory-files.json)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+endif()

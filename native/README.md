@@ -3873,6 +3873,28 @@ The result carries all findings and the maximum observed number. The authored hi
 as supplied. Native uses ordered lookups and builds indexed paths on findings. The trace covers 43
 directed inputs and 32 seeded inventories across ownership and numeric checks.
 
+**Prefab expansion inventory**
+
+Expansion, edit planning and product preflight can use the same inventory over a verified asset
+graph, a root and its authored placements. It charges captured bytes and dependencies, authored
+geometry and placements, retained instances and overrides, attachment rows, intent and water in
+managed order. It checks all ten caller limits in priority order at each managed checkpoint.
+Payload text uses UTF-8 byte counts. A native negative limit returns `AuthoredValueMismatch`
+with the limit name in `Budget` and the rejected value in `ActualCount`. The managed call raises
+an argument exception. Overflow returns `PrefabExpansionCount` with the signed 64-bit limit
+and the owning operation.
+
+The inventory borrows typed payloads at the point of use. Standalone placements can skip opaque
+leaves. A retained prefab placement requires them unless its local attachment rows suppress the
+edge. Retired attachment rows still suppress their advertised leaves. Completed prefab and leaf
+counts are reused. A cached count that would exceed a limit replays the original checkpoints to
+recover the first refusal and its actual count. Child byte measurement uses the canonical writer's
+count sink, including patch and record values. It stays separate from the inventory's authored
+text and snapshot byte charges.
+
+The managed traces cover 52 directed count and overflow inputs, 18 generated inputs with shared
+prefab expansion and retained edits, and 47 canonical sizes across all ten child kinds.
+
 **Map foliage**
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk

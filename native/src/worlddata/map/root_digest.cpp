@@ -6,6 +6,8 @@
 #include "refusal_error.hpp"
 #include "root_table.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <algorithm>
 #include <memory>
 #include <utility>
@@ -22,9 +24,8 @@ std::size_t member_at(std::span<const table_member> members, std::string_view na
 /// The writing of one digest. Every member stands in the order of C#'s writer, and the writer sorts.
 class root_members {
   public:
-    root_members(const digest_source& source, form_writer& out, value_reading& reading,
-                 const map_root* root = nullptr) noexcept
-        : source_(source), out_(out), reading_(reading), table_(members_of(type_named("MapDocument"))), root_(root) {}
+    root_members(const digest_source& source, form_writer& out, value_reading& reading) noexcept
+        : source_(source), out_(out), reading_(reading), table_(members_of(type_named("MapDocument"))) {}
 
     // A serializer call of C# writes its value, null or not. A missing member has the value of a new document.
     void value(std::string_view name) {
@@ -48,11 +49,11 @@ class root_members {
 
     void block(std::string_view name) {
         const auto found = source_.blocks.find(name);
-        const auto* typed = root_                           ? root_->converter_block(name)
-                            : found == source_.blocks.end() ? nullptr
-                                                            : found->second.get();
-        if (typed)
-            add(name, [this, typed] { typed->write(out_); });
+        const auto* row = found != source_.blocks.end() ? found->second.get()
+                          : source_.borrowed_root       ? source_.borrowed_root->converter_block(name)
+                                                        : nullptr;
+        if (row)
+            add(name, [this, row] { row->write(out_); });
     }
 
     void add(std::string_view name, std::function<void()> write) { members_.push_back({name, std::move(write)}); }
@@ -85,7 +86,6 @@ class root_members {
     form_writer& out_;
     value_reading& reading_;
     std::span<const table_member> table_;
-    const map_root* root_;
     std::vector<form_writer::member> members_;
 };
 
@@ -278,7 +278,8 @@ std::string source_fingerprint(const map_root& root, std::span<const root_tile> 
     std::string buffer;
     sha256_stream hash;
     form_writer out(reading.document_fp, buffer, member_order::written, hash);
-    root_members members(source, out, reading, &root);
+    source.borrowed_root = &root;
+    root_members members(source, out, reading);
     members.globals();
     members.add("tiles", [&] {
         out.array([&] {
@@ -330,6 +331,39 @@ std::string source_fingerprint(const map_root& root, std::span<const root_tile> 
         refuse_unreadable();
     out.flush();
     return hex_text(hash.digest());
+}
+
+std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& root) noexcept {
+    using reason = refusal_reason;
+    try {
+        if (root.patches().empty()) {
+            if (const auto* text = std::get_if<std::string>(&root.native_digest()))
+                return *text;
+            if (const auto* failed = std::get_if<digest_refusal>(&root.native_digest()))
+                return *failed->detail;
+            return refusal(reason::prefab_state_unreadable);
+        }
+        const fp::FpScope scope;
+        value_reading reading{scope, {}};
+        digest_source source;
+        for (const auto& member : members_of(type_named("MapDocument")))
+            source.found.push_back(root.member(member.name));
+        source.borrowed_root = &root;
+        source.surfaces = read_surfaces(root_value(source, "surfaces"));
+        source.sculpt_cell_size = root.sculpt_cell_size();
+        auto digest = native_digest_of(source, reading);
+        if (auto* text = std::get_if<std::string>(&digest))
+            return std::move(*text);
+        if (const auto* failed = std::get_if<digest_refusal>(&digest))
+            return *failed->detail;
+        return refusal(reason::prefab_state_unreadable);
+    } catch (refusal_error& error) {
+        return std::move(error.detail);
+    } catch (const std::bad_alloc&) {
+        return refusal(reason::out_of_memory);
+    } catch (const std::length_error&) {
+        return refusal(reason::out_of_memory);
+    }
 }
 
 } // namespace khaoz::worlddata::map

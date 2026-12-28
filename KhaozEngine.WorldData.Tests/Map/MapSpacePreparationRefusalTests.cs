@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Interiors;
@@ -98,17 +97,5 @@ public sealed class MapSpacePreparationRefusalTests
             Assert.Equal(File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", name)), rows);
     }
 
-    internal static string Refusal(MapDocumentException error)
-    {
-        var row = new StringBuilder(MapGroundTraceRow.Refused(error, placed: true));
-        void Text(string field, string? value)
-        {
-            if (value is not null) row.Append('|').Append(field).Append('=').Append(Convert.ToHexStringLower(Encoding.UTF8.GetBytes(value)));
-        }
-        Text("space_id", error.SpaceId);
-        Text("related_record_id", error.RelatedRecordId);
-        Text("expected_record_type", error.ExpectedRecordType?.Name);
-        if (error.PatchStatus is { } status) row.Append("|patch_status=").Append((int)status);
-        return row.ToString();
-    }
+    internal static string Refusal(MapDocumentException error) => MapSpaceRefusalFieldTests.Row(error);
 }

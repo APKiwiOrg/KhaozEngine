@@ -80,7 +80,7 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
         const auto live = live_ids(seating);
         output.roof_ = require(build_effective_roof_intent(
             {enumeration.roofs, selected(authored.roof_links), selected(authored.roof_groups), context->storeys(),
-             selected(authored.instances), selected(authored.transfers), live, enumeration.children, transforms}));
+             *authored.instances, selected(authored.transfers), live, enumeration.children, transforms}));
         std::ranges::sort(output.annotations_.lights, ordinal_less{}, [](const auto& light) { return light.value.id; });
         auto checked = validate_effective_annotations(output.roof_.view(), output.annotations_.lights,
                                                       output.markers_.intent, live, context->source().patches);
@@ -90,7 +90,7 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
             return std::move(*error);
         output.annotation_digest_ = require(
             effective_annotations_digest(output.roof_.view(), output.annotations_.lights, output.markers_.markers));
-        auto paint = compile_effective_paint(output.context(), output.source_, request.limits);
+        auto paint = compile_effective_paint(output.context(), output.source_, request.limits, request.prepared_bytes);
         if (auto* error = std::get_if<paint_capacity_refusal>(&paint))
             return std::move(*error);
         if (auto* error = std::get_if<refusal>(&paint))

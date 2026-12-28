@@ -18,7 +18,8 @@ class roof_intent_index {
     [[nodiscard]] std::uint64_t expanded_rooms(std::string_view id) const noexcept;
     [[nodiscard]] bool references_exist(const prefab_roof_link& link) const noexcept;
     [[nodiscard]] membership_prepare_status preflight() const noexcept;
-    [[nodiscard]] bool reserve_bytes(std::size_t& bytes, membership_byte_refusal& refusal) const noexcept;
+    [[nodiscard]] static bool reserve_bytes(roof_intent_view source, std::size_t& bytes,
+                                            membership_byte_refusal& refusal) noexcept;
 
   private:
     struct group_row {

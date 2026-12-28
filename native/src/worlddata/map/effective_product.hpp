@@ -7,12 +7,16 @@
 #include "plant_chunk_view.hpp"
 #include "roof_evaluation.hpp"
 
+#include <cstddef>
+#include <limits>
+
 namespace khaoz::worlddata::map {
 
 struct effective_product_request {
     std::shared_ptr<const map_lease> native;
     space_query_limits limits;
     bool authored_water_present = false;
+    std::size_t prepared_bytes = std::numeric_limits<std::size_t>::max();
 };
 
 class effective_product;

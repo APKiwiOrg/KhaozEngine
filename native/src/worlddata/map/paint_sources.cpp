@@ -103,7 +103,7 @@ struct crossing {
 };
 
 void publish_slabs(std::pmr::vector<source>& result, const effective_surface& surface, paint_coverage material,
-                   std::span<const frozen_edge> edges, arithmetic& math, work& charges,
+                   std::span<const frozen_edge> edges, arithmetic& math, work& charges, preparation_bytes& bytes,
                    std::pmr::memory_resource& memory) {
     std::pmr::vector<wide_rational> levels(&memory);
     std::pmr::vector<slab_edge> starts(&memory), ends(&memory);
@@ -150,22 +150,28 @@ void publish_slabs(std::pmr::vector<source>& result, const effective_surface& su
         for (std::size_t j = 0; j < crossings.size(); j += 2) {
             const auto& left = edges[crossings[j].edge];
             const auto& right = edges[crossings[j + 1].edge];
+            bytes.reserve(preparation_bytes::source_polygon_workspace);
             polygon points({{at_height(math, left, low), low},
                             {at_height(math, right, low), low},
                             {at_height(math, right, high), high},
                             {at_height(math, left, high), high}},
                            &memory);
             normalize(math, points);
-            if (area_sign(math, points) == 0)
+            if (area_sign(math, points) == 0) {
+                bytes.release(preparation_bytes::source_polygon_workspace);
                 continue;
+            }
             current.add(points.size());
             charges.polygons(current);
             const auto box = polygon_bounds(math, points);
             result.push_back({surface.ground.id, surface.ground.paint_priority, material, std::move(points), box});
         }
     }
-    for (const auto& row : std::span(result).subspan(start))
+    for (const auto& row : std::span(result).subspan(start)) {
         charges.source(row.points.size());
+        bytes.release(preparation_bytes::source_polygon_workspace -
+                      preparation_bytes::source_polygon(row.points.size()));
+    }
 }
 
 struct compiled_source {
@@ -174,8 +180,13 @@ struct compiled_source {
 };
 
 void boundaries_for(std::pmr::vector<source>& result, const fp::FpScope& scope,
-                    std::span<const compiled_source> patches, arithmetic& math, work& charges,
+                    std::span<const compiled_source> patches, arithmetic& math, work& charges, preparation_bytes& bytes,
                     std::pmr::memory_resource& memory) {
+    std::size_t faces = 0;
+    for (const auto& patch : patches)
+        faces += patch.shape.data().faces.size();
+    const auto workspace = 512U + 4096U * faces;
+    bytes.reserve(workspace);
     const auto& surface = *patches.front().surface;
     std::pmr::map<material_key, std::size_t> material_index(&memory);
     std::pmr::vector<boundary> boundaries(&memory);
@@ -215,8 +226,9 @@ void boundaries_for(std::pmr::vector<source>& result, const fp::FpScope& scope,
     for (auto& item : boundaries) {
         simplify(item, appearances, math, memory);
         const auto frozen = freeze_edges(scope, item, pose, memory);
-        publish_slabs(result, surface, item.material, frozen, math, charges, memory);
+        publish_slabs(result, surface, item.material, frozen, math, charges, bytes, memory);
     }
+    bytes.release(workspace);
 }
 
 } // namespace
@@ -241,7 +253,9 @@ const surface_patch& acquired(const space_patch_read& read) {
 }
 
 std::pmr::vector<source> capture_sources(const fp::FpScope& scope, std::span<const source_input> inputs,
-                                         arithmetic& math, work& charges, std::pmr::memory_resource& memory) {
+                                         arithmetic& math, work& charges, preparation_bytes& bytes,
+                                         std::pmr::memory_resource& memory) {
+    const auto prior = bytes.current();
     std::pmr::vector<compiled_source> compiled(&memory);
     compiled.reserve(inputs.size());
     for (const auto& input : inputs) {
@@ -249,7 +263,11 @@ std::pmr::vector<source> capture_sources(const fp::FpScope& scope, std::span<con
         adapter.role = static_cast<std::uint8_t>(surface_role::support_floor);
         adapter.paint_priority = 0;
         const auto check = take(validate_ground(adapter, *input.patch));
-        compiled.push_back({input.surface, take(compile_ground(check, {}, memory))});
+        const auto start = bytes.current();
+        bytes.before_compile(check, cell_mask::all(), preparation_bytes::subdivisions(*input.patch));
+        auto shape = take(compile_ground(check, {}, memory));
+        bytes.complete(start, preparation_bytes::compiled(shape.data()));
+        compiled.push_back({input.surface, std::move(shape)});
     }
     std::pmr::vector<source> result(&memory);
     const auto rows = std::span(compiled);
@@ -257,7 +275,7 @@ std::pmr::vector<source> capture_sources(const fp::FpScope& scope, std::span<con
         std::size_t end = start + 1;
         while (end < rows.size() && rows[end].surface == rows[start].surface)
             ++end;
-        boundaries_for(result, scope, rows.subspan(start, end - start), math, charges, memory);
+        boundaries_for(result, scope, rows.subspan(start, end - start), math, charges, bytes, memory);
         start = end;
     }
     std::pmr::vector<std::size_t> order(result.size(), &memory);
@@ -273,6 +291,10 @@ std::pmr::vector<source> capture_sources(const fp::FpScope& scope, std::span<con
     ordered.reserve(result.size());
     for (const auto index : order)
         ordered.push_back(std::move(result[index]));
+    std::size_t retained = 0;
+    for (const auto& row : ordered)
+        retained += preparation_bytes::source_polygon(row.points.size());
+    bytes.complete(prior, retained);
     return ordered;
 }
 

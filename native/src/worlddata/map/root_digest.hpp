@@ -17,6 +17,7 @@ struct digest_source {
     /// The members of MapDocument by their place in the type table.
     std::vector<std::optional<json_value>> found;
     root_blocks blocks;
+    const map_root* borrowed_root = nullptr;
     std::vector<surface_row> surfaces;
     /// The surfaces whose patches are only known to a directory page that is not read, sorted.
     std::vector<std::string_view> stored_surfaces;
@@ -41,5 +42,7 @@ struct digest_refusal_error final : std::exception {
 /// The complete document fingerprint with foliage, stored surface digests and display metadata omitted.
 [[nodiscard]] std::string source_fingerprint(const map_root& root, std::span<const root_tile> tiles,
                                              std::span<const patch_digest> patches, value_reading& reading);
+/// Hashes a resident document's globals as a scene manifest, with its patch lists removed.
+[[nodiscard]] std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& root) noexcept;
 
 } // namespace khaoz::worlddata::map

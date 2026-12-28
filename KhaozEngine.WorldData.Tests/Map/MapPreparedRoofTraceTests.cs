@@ -17,6 +17,40 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 public sealed class MapPreparedRoofTraceTests
 {
     [Fact]
+    public void PreparedByteBoundariesMatchTheManagedAdmission()
+    {
+        var rows = File.ReadAllLines(Path.Combine(
+            AppContext.BaseDirectory, "Fixtures", "map", "roof-byte-limits.tsv"));
+        Assert.True(rows.Length > 1);
+        using var documents = MapDocumentSource.FromDocument(new MapDocument());
+        var captured = MapPreparedRoofFixture.Capture(documents);
+        foreach (string row in rows.Skip(1))
+        {
+            string[] fields = row.Split('\t');
+            int seed = int.Parse(fields[0], CultureInfo.InvariantCulture);
+            long header = long.Parse(fields[1], CultureInfo.InvariantCulture);
+            long minimum = long.Parse(fields[3], CultureInfo.InvariantCulture);
+            var fixture = new MapPreparedRoofFixture(captured, seed, "", "", true, false);
+
+            MapRoofEvaluationBufferResult Prepare(long allowance) => MapRoofEvaluationBuffer.Prepare(
+                fixture.Scene, new MapSceneAdmission(new MapSceneLimits(MaxPreparedBytes: allowance)));
+
+            var early = Prepare(header - 1);
+            Assert.Equal(MapSceneStatus.CapacityExceeded, early.Status);
+            Assert.Equal("MaxPreparedBytes", early.Capacity!.LimitName);
+            Assert.Equal(header, early.Capacity.Requested);
+            var refused = Prepare(minimum - 1);
+            Assert.Equal(MapSceneStatus.CapacityExceeded, refused.Status);
+            Assert.Equal("MaxPreparedBytes", refused.Capacity!.LimitName);
+            Assert.Equal(minimum, refused.Capacity.Requested);
+            var accepted = Prepare(minimum);
+            Assert.Equal(MapSceneStatus.CompleteForScope, accepted.Status);
+            Assert.NotNull(accepted.Buffer);
+            accepted.Buffer.PreparationOwnership?.Dispose();
+        }
+    }
+
+    [Fact]
     public void PreparedRoofRowsAndFirstRefusalsMatchTheNativeTrace()
     {
         const int seeds = 24;

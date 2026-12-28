@@ -42,8 +42,7 @@ class membership_observer_input {
                                                const membership_part*) noexcept;
 
   private:
-    [[nodiscard]] exact_status height(const membership_bound_plan& bound,
-                                      std::optional<exact_value>& result) const noexcept;
+    [[nodiscard]] exact_status height(const membership_bound_plan& bound, std::optional<exact_value>& result) const;
 
     const fp::FpScope& fp_;
     const membership_observer& observer_;

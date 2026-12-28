@@ -80,6 +80,7 @@ struct child_definition {
 };
 
 struct definition_layout {
+    prefab_remap_storage memory;
     std::shared_ptr<const reconciled_prefab> reconciled;
     std::vector<child_definition> children;
     std::vector<std::unique_ptr<const prefab_child_product>> split;
@@ -95,6 +96,12 @@ struct definition_layout {
         }
         children.push_back(item);
     }
+};
+
+struct effective_projection {
+    const child_definition* definition;
+    const binding_table* bindings;
+    const prefab_instance* instance;
 };
 
 using suppression_key = std::tuple<std::string_view, std::string_view, std::string_view>;
@@ -130,9 +137,15 @@ void missing_leaf(const verified_assets& assets, std::string_view resource, bool
 
 } // namespace
 
+struct effective_layout_cache {
+    std::shared_ptr<const verified_assets> assets;
+    std::map<const prefab_asset*, std::shared_ptr<const definition_layout>> definitions;
+};
+
 struct effective_enumeration_storage {
     prefab_remap_storage memory;
     std::deque<definition_layout> layouts;
+    std::vector<std::shared_ptr<const definition_layout>> shared_layouts;
     std::deque<prefab_child> standalone;
     std::deque<prefab_child> world;
 };
@@ -147,6 +160,9 @@ class enumeration {
     }
 
     void seed(const effective_enumeration_options& options) {
+        observer_ = options.metadata_observer;
+        if (options.shared_layouts && options.shared_layouts->assets == output_.assets)
+            shared_layouts_ = options.shared_layouts.get();
         if (options.checked_bases && options.checked_bases->assets == output_.assets)
             checked_bases_ = options.checked_bases.get();
         const auto& authored = output_.authored;
@@ -182,6 +198,8 @@ class enumeration {
             if (!instance.removed)
                 expand(instance);
         resolve_world_lights();
+        if (observer_)
+            observe();
     }
 
   private:
@@ -290,8 +308,8 @@ class enumeration {
                         } else if (!opaque)
                             missing_leaf(assets_, resource, true);
                     } else if (const auto* leaf = assets_.find_light(resource)) {
-                        const auto key =
-                            own(std::string(owner->key.key).append("/").append(resource).append("/").append(leaf->id));
+                        const auto key = layout.memory.own(
+                            std::string(owner->key.key).append("/").append(resource).append("/").append(leaf->id));
                         auto light = *leaf;
                         light.id = key;
                         if (light.owner)
@@ -306,11 +324,28 @@ class enumeration {
             }
     }
 
-    definition_layout& layout(const prefab_asset& source, std::span<const prefab_override> overrides) {
+    const definition_layout& layout(const prefab_asset& source, std::span<const prefab_override> overrides) {
+        if (overrides.empty() && shared_layouts_) {
+            auto found = shared_layouts_->definitions.find(&source);
+            if (found == shared_layouts_->definitions.end()) {
+                auto draft = std::make_shared<definition_layout>();
+                build_layout(*draft, source, overrides);
+                found = shared_layouts_->definitions.emplace(&source, std::move(draft)).first;
+            }
+            return *storage_.shared_layouts.emplace_back(found->second);
+        }
         const auto found = bases_.find(&source);
         if (overrides.empty() && found != bases_.end())
             return *found->second;
         auto& draft = storage_.layouts.emplace_back();
+        build_layout(draft, source, overrides);
+        if (overrides.empty())
+            bases_.emplace(&source, &draft);
+        return draft;
+    }
+
+    void build_layout(definition_layout& draft, const prefab_asset& source,
+                      std::span<const prefab_override> overrides) {
         if (overrides.empty() && checked_bases_ != nullptr) {
             const auto checked = checked_bases_->definitions.find(&source);
             if (checked != checked_bases_->definitions.end() && same_asset_order(source, checked->second->effective))
@@ -346,11 +381,8 @@ class enumeration {
             if (row.implicit_owner) {
                 auto origin = prefab_document::borrow_prefab_child(*row.child);
                 origin.local_transform = authored_pose(std::get<prefab_placement>(row.implicit_owner->value));
-                row.digest = own(take_prefab_digest(prefab_child_digest(origin)));
+                row.digest = draft.memory.own(take_prefab_digest(prefab_child_digest(origin)));
             }
-        if (overrides.empty())
-            bases_.emplace(&source, &draft);
-        return draft;
     }
 
     const prefab_child& placement(const definition_layout& layout, std::string_view id) const {
@@ -369,13 +401,41 @@ class enumeration {
                              const prefab_instance* instance) {
         auto value = remap_effective_child(memory, *row.child, {&bindings, binding_table::lookup},
                                            instance ? instance->parent_space : std::nullopt);
-        value.key = {own(row.child->key.kind), own(bindings.id(row.child->key))};
+        value.key = {memory.own(row.child->key.kind), memory.own(bindings.id(row.child->key))};
         if (row.implicit_owner)
             value.local_transform = authored_pose(std::get<prefab_placement>(row.implicit_owner->value));
         return value;
     }
 
-    void capture(definition_layout& draft, const binding_table& bindings, const prefab_instance& instance) {
+    prefab_child world_child(prefab_remap_storage& memory, const child_definition& definition,
+                             const binding_table& bindings, const prefab_instance* instance,
+                             const effective_child& result) {
+        auto world = materialize(memory, definition, bindings, instance);
+        if (auto* value = std::get_if<prefab_placement>(&world.value))
+            value->numeric_id = result.numeric_id;
+        if (auto* record = std::get_if<prefab_record_child>(&world.value); record && instance) {
+            if (const auto* raw = row_record(record); raw && std::holds_alternative<prism_domain>(raw->value)) {
+                auto prism = *raw;
+                std::get<prism_domain>(prism.value).instance_id = result.instance;
+                record->envelope = retain_remapped_record(prism, memory);
+            }
+        }
+        return world;
+    }
+
+    void observe() {
+        for (std::size_t index = 0; index < projections_.size(); ++index) {
+            const auto& row = projections_[index];
+            const auto& result = output_.children[index];
+            prefab_remap_storage scratch;
+            scratch.borrow_geometry = true;
+            const auto world = world_child(scratch, *row.definition, *row.bindings, row.instance, result);
+            if (auto error = observer_->visit(observer_->context, result, world))
+                reject(std::move(*error));
+        }
+    }
+
+    void capture(const definition_layout& draft, const binding_table& bindings, const prefab_instance& instance) {
         const auto& reconciled = *draft.reconciled;
         for (const auto& row : reconciled.effective.materialized_attachments) {
             if (reconciled.removed.contains({"Placement", row.placement.id}))
@@ -405,7 +465,7 @@ class enumeration {
                 const auto pin =
                     take_prefab_digest(effective_world_frame_digest(digest, compose(owner, child.owner_local_pose)));
                 transfer.children.push_back(
-                    {definition.child->key, world.key.key, anchor, child.owner_local_pose, own(pin)});
+                    {definition.child->key, own(world.key.key), anchor, child.owner_local_pose, own(pin)});
             }
             output_.attachments.push_back(std::move(transfer));
         }
@@ -423,13 +483,14 @@ class enumeration {
             if (!binding.removed)
                 bindings.rows.try_emplace(child_pair(binding.child), &binding);
         capture(draft, bindings, instance);
+        const auto& retained = observer_ ? observed_bindings_.emplace_back(std::move(bindings)) : bindings;
         for (const auto& row : draft.children)
-            emit(row, draft, bindings, &instance);
+            emit(row, draft, retained, &instance);
         const auto& reconciled = *draft.reconciled;
         for (const auto& roof : reconciled.effective.roofs) {
             if (roof.scope != "World" && reconciled.removed.contains({roof.kind, roof.id}))
                 continue;
-            const auto world = bindings.reference(roof);
+            const auto world = retained.reference(roof);
             output_.roofs.push_back({world.scope, world.kind, own(world.id)});
             output_.digest_parts.push_back(own(take_prefab_digest(effective_roof_digest(world))));
         }
@@ -563,19 +624,11 @@ class enumeration {
         }
         if (result.instance && key.kind == "Storey")
             output_.storey_owners.push_back({key.key, *result.instance});
-        if (!output_.metadata_only) {
-            auto world = materialize(storage_.memory, row, bindings, instance);
-            if (auto* value = std::get_if<prefab_placement>(&world.value))
-                value->numeric_id = result.numeric_id;
-            if (auto* record = std::get_if<prefab_record_child>(&world.value); record && instance) {
-                if (const auto* raw = row_record(record); raw && std::holds_alternative<prism_domain>(raw->value)) {
-                    auto prism = *raw;
-                    std::get<prism_domain>(prism.value).instance_id = result.instance;
-                    record->envelope = retain_remapped_record(prism, storage_.memory);
-                }
-            }
-            result.payload = &storage_.world.emplace_back(std::move(world));
-        }
+        if (!output_.metadata_only)
+            result.payload =
+                &storage_.world.emplace_back(world_child(storage_.memory, row, bindings, instance, result));
+        if (observer_)
+            projections_.push_back({&row, &bindings, instance});
         output_.children.push_back(result);
         if (instance)
             output_.digest_parts.push_back(row.digest);
@@ -607,10 +660,25 @@ class enumeration {
     std::map<std::string_view, std::optional<std::int64_t>> standalone_numbers_;
     std::map<const prefab_asset*, definition_layout*> bases_;
     const prefab_document::prefab_base_cache* checked_bases_ = nullptr;
+    effective_layout_cache* shared_layouts_ = nullptr;
     std::vector<std::size_t> pending_lights_;
+    std::optional<effective_metadata_observer> observer_;
+    std::deque<binding_table> observed_bindings_;
+    std::vector<effective_projection> projections_;
 };
 
 } // namespace
+
+std::variant<std::shared_ptr<effective_layout_cache>, refusal>
+make_effective_layout_cache(std::shared_ptr<const verified_assets> assets) noexcept {
+    try {
+        auto result = std::make_shared<effective_layout_cache>();
+        result->assets = std::move(assets);
+        return result;
+    } catch (const std::bad_alloc&) {
+        return refusal(reason::out_of_memory);
+    }
+}
 
 effective_enumeration_result enumerate_effective_children(std::shared_ptr<const map_root> root,
                                                           std::shared_ptr<const verified_assets> assets,

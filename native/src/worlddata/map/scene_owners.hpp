@@ -1,0 +1,86 @@
+#pragma once
+
+#include "effective_authored.hpp"
+#include "map_tile_content.hpp"
+#include "scene_bounds.hpp"
+#include "scene_dependencies.hpp"
+
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace khaoz::worlddata::map {
+
+struct scene_key_less {
+    bool operator()(scene_dependency_key left, scene_dependency_key right) const noexcept;
+};
+
+struct scene_resource {
+    scene_dependency_key key;
+    map_tile_coord storage;
+    scene_box bounds;
+    std::string digest;
+    std::vector<scene_dependency_key> dependencies;
+    std::optional<std::string_view> owner;
+};
+
+struct scene_marker_seat {
+    std::string_view id;
+    prefab_vector position;
+    std::optional<effective_transform> pose;
+};
+
+struct scene_owner {
+    map_tile_coord storage;
+    std::optional<prefab_placement> placement;
+    std::vector<prefab_attachment_transfer> attachments;
+    std::vector<standalone_transform> transforms;
+    const prefab_instance* instance = nullptr;
+    const prefab_light* light = nullptr;
+    const prefab_marker* marker = nullptr;
+    const prefab_roof_link* roof_link = nullptr;
+    const prefab_roof_group* roof_group = nullptr;
+    const water_body* water = nullptr;
+    std::span<const water_medium> media;
+    std::vector<scene_dependency_key> resources;
+    std::vector<std::string_view> owner_edges;
+    std::vector<std::pair<double, double>> placement_seats;
+    std::vector<scene_marker_seat> marker_seats;
+
+    [[nodiscard]] effective_authored_rows input() const noexcept;
+};
+
+[[nodiscard]] scene_box scene_union(scene_box left, scene_box right) noexcept;
+[[nodiscard]] effective_authored_rows empty_scene_input() noexcept;
+
+class scene_owners {
+  public:
+    using owner_map = std::map<std::string, scene_owner, ordinal_less>;
+    using row_map = std::map<scene_dependency_key, scene_resource, scene_key_less>;
+    using pose_map = std::map<scene_dependency_key, effective_transform, scene_key_less>;
+
+    [[nodiscard]] std::string_view text(std::string_view value);
+    [[nodiscard]] scene_dependency_key key(scene_dependency_key value);
+    [[nodiscard]] std::pair<std::string_view, scene_owner&> start(std::string_view kind, std::string_view id,
+                                                                  map_tile_coord storage);
+    void add_native(scene_dependency_key key, map_tile_coord storage, scene_box bounds, std::string_view digest);
+    void add_owned(scene_owner& owner, std::string_view id, scene_dependency_key key, scene_box bounds,
+                   std::span<const scene_dependency_key> dependencies, std::string digest);
+    void complete_edges();
+
+    owner_map owners;
+    row_map rows;
+    pose_map poses;
+    std::vector<scene_dependency_key> encounter;
+    std::set<std::string_view, ordinal_less> required_assets;
+    std::set<scene_dependency_key, scene_key_less> globals;
+    std::map<scene_dependency_key, std::vector<const prefab_reference*>, scene_key_less> roof_annotations;
+
+  private:
+    std::set<std::string, ordinal_less> strings_;
+};
+
+} // namespace khaoz::worlddata::map

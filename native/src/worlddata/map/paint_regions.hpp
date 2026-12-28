@@ -3,7 +3,9 @@
 #include "ground_shape.hpp"
 #include "space_effective_view.hpp"
 
+#include <cstddef>
 #include <limits>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -26,11 +28,15 @@ struct paint_region_set {
     std::string target;
     std::vector<paint_region> regions;
     std::string digest;
+    std::size_t retained_bytes = 0;
+    std::size_t peak_bytes = 0;
 };
 
 struct paint_allowance {
     const refusal* acquired_capacity = nullptr;
     std::size_t prepared_bytes = std::numeric_limits<std::size_t>::max();
+    std::size_t previously_retained = 0;
+    std::optional<std::size_t> original_input_rows{};
 };
 
 struct paint_capacity_refusal {

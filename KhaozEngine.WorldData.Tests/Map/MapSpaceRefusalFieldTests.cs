@@ -97,24 +97,28 @@ public sealed class MapSpaceRefusalFieldTests
         catch (MapDocumentException error) { return Row(error); }
     }
 
-    private static string Row(MapDocumentException error) => Row(Assert.IsType<MapDocumentFinding>(MapDocumentFinding.FromException(error)));
+    internal static string Row(MapDocumentException error) => Row(Assert.IsType<MapDocumentFinding>(MapDocumentFinding.FromException(error)));
 
     /// <summary>The set identifiers in the order of the native field list. A field without a place here fails.</summary>
-    private static string Row(MapDocumentFinding finding)
+    internal static string Row(MapDocumentFinding finding)
     {
         var fields = new (string Property, string Name, object? Value)[]
         {
-            ("Patch", "patch", finding.Patch), ("FieldPath", "field_path", finding.FieldPath), ("Budget", "budget", finding.Budget),
-            ("RecordId", "record_id", finding.RecordId), ("ActualCount", "actual_count", finding.ActualCount),
+            ("Patch", "patch", finding.Patch), ("FieldPath", "field_path", finding.FieldPath),
+            ("ActualText", "actual_text", finding.ActualText), ("Budget", "budget", finding.Budget),
+            ("RecordId", "record_id", finding.RecordId), ("RecordType", "record_type", finding.RecordType?.Name),
+            ("EnumType", "enum_type", finding.EnumType?.Name), ("ActualCount", "actual_count", finding.ActualCount),
             ("ActualInteger", "actual_integer", finding.ActualInteger), ("MinimumInteger", "minimum_integer", finding.MinimumInteger),
             ("MaximumInteger", "maximum_integer", finding.MaximumInteger), ("Limit", "limit", finding.Limit), ("Index", "index", finding.Index),
-            ("CellX", "cell_x", finding.CellX), ("CellZ", "cell_z", finding.CellZ),
-            ("ResolutionStatus", "resolution_status", finding.ResolutionStatus), ("SurfaceId", "surface_id", finding.SurfaceId),
+            ("CellX", "cell_x", finding.CellX), ("CellZ", "cell_z", finding.CellZ), ("ActualVersion", "actual_version", finding.ActualVersion),
+            ("ResolutionStatus", "resolution_status", finding.ResolutionStatus),
+            ("SupportedVersions", "supported_versions", finding.SupportedVersions?.Single()), ("SurfaceId", "surface_id", finding.SurfaceId),
             ("SubjectKind", "subject_kind", finding.SubjectKind), ("ActualNumber", "actual_number", finding.ActualNumber),
-            ("MinimumNumber", "minimum_number", finding.MinimumNumber), ("Operation", "operation", finding.Operation),
+            ("EntityId", "entity_id", finding.EntityId), ("MinimumNumber", "minimum_number", finding.MinimumNumber), ("Operation", "operation", finding.Operation),
             ("MaximumNumber", "maximum_number", finding.MaximumNumber), ("SlotCell", "slot_cell", finding.SlotCell),
-            ("ActualAnchor", "actual_anchor", finding.ActualAnchor), ("SpaceId", "space_id", finding.SpaceId),
-            ("PatchStatus", "patch_status", finding.PatchStatus),
+            ("Address", "address", finding.Address), ("InstanceId", "instance_id", finding.InstanceId), ("ActualAnchor", "actual_anchor", finding.ActualAnchor), ("SpaceId", "space_id", finding.SpaceId),
+            ("RelatedRecordId", "related_record_id", finding.RelatedRecordId),
+            ("ExpectedRecordType", "expected_record_type", finding.ExpectedRecordType?.Name), ("PatchStatus", "patch_status", finding.PatchStatus),
         };
         var listed = fields.Select(field => field.Property).Append("Reason").Append("Message").ToHashSet();
         Assert.DoesNotContain(typeof(MapDocumentFinding).GetProperties(), p => !listed.Contains(p.Name) && p.GetValue(finding) is not null);
@@ -124,6 +128,7 @@ public sealed class MapSpaceRefusalFieldTests
                 row.Append('|').Append(name).Append('=').Append(value switch
                 {
                     string text => Hex(text),
+                    MapLatticeAddress at => FormattableString.Invariant($"{at.X},{at.Z},{at.Denominator}"),
                     MapPatchKey key => FormattableString.Invariant($"{Hex(key.SurfaceId)},{key.SlotX},{key.SlotZ}"),
                     double number => BitConverter.DoubleToInt64Bits(number).ToString(CultureInfo.InvariantCulture),
                     Enum kind => Convert.ToInt64(kind, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),

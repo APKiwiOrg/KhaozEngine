@@ -176,3 +176,6 @@ worlddata.MapEffectiveProduct
 worlddata.MapEffectiveProductSeeds
 worlddata.MapEffectiveProductAllocations
 worlddata.MapExpansion
+worlddata.MapSceneGeneration
+worlddata.MapSceneDemand
+worlddata.MapSceneGenerationAllocations

@@ -85,7 +85,7 @@ plant_tile_location plant_grid_coordinates::locate(float_xz world) const noexcep
     return {tile_floor(tx), tile_floor(tz), tx, tz};
 }
 
-std::optional<float_xz> plant_grid_coordinates::centre(const fp::FpScope& scope, lattice_cell cell) const noexcept {
+std::optional<float_xz> plant_grid_coordinates::centre(const fp::FpScope& scope, lattice_cell cell) const {
     const auto x = signed_product(cell.x, 2) + int128{1};
     const auto z = signed_product(cell.z, 2) + int128{1};
     exact_xz local;
@@ -94,7 +94,7 @@ std::optional<float_xz> plant_grid_coordinates::centre(const fp::FpScope& scope,
         return std::nullopt;
     if (pose_) {
         const auto answer = pose_->point(scope, {local.x, {}, local.z});
-        const auto* placed = std::get_if<exact_point>(&answer);
+        const auto* placed = prepared_geometry_value(answer);
         if (placed == nullptr)
             return std::nullopt;
         local = horizontal(*placed);

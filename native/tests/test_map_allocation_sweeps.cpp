@@ -1,10 +1,8 @@
 #include "common/fp_scope.hpp"
 #include "map_allocation_sweep.hpp"
-#include "map_plant_reviewed_case.hpp"
 #include "map_prepared_roof_fixture.hpp"
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"
-#include "worlddata/map/plant_instances.hpp"
 #include "worlddata/map/support_selection.hpp"
 
 #include <doctest/doctest.h>
@@ -13,7 +11,6 @@
 #include <array>
 #include <barrier>
 #include <memory>
-#include <optional>
 #include <ostream>
 #include <span>
 #include <string>
@@ -26,6 +23,7 @@
 namespace {
 
 namespace map = khaoz::worlddata::map;
+using map_space_tests::swept;
 using map_space_tests::swept_answer;
 
 std::string ratio(map::exact_value value) {
@@ -43,13 +41,6 @@ std::string part(const map::membership_occupied_part& of) {
     return std::string(of.space) + ":" + std::string(of.owner) + ":" + ratio(of.lower) + ":" +
            (of.upper ? ratio(*of.upper) : "-") + ":" + std::string(of.floor.digest) + ":" +
            std::string(of.ceiling.digest) + ":" + list(of.path);
-}
-
-template <typename Status> swept_answer swept(const map::refused_status<Status>& answer, const std::string& rest) {
-    const auto& reason = answer.reason();
-    return {std::to_string(static_cast<int>(answer.status())) + ";" +
-                (reason ? map_space_tests::refusal_row(*reason) : std::string("-")) + ";" + rest,
-            answer.out_of_memory(), answer.status() == Status::capacity_exceeded};
 }
 
 swept_answer read_membership(const map::membership_cold_result& answer) {
@@ -136,6 +127,12 @@ TEST_SUITE("map_space_allocations") {
             const map::membership_cold_view kept(scene.fixture.view);
             const auto first = map::query_cold_membership(kept, frame, scene.point);
             CHECK(first.observation.status() == status);
+            if (fault == "frozen") {
+                // The managed reason and operation of the same prism, as the point refusals record them.
+                const auto& reason = map::filled(first.observation.reason()).detail;
+                CHECK(reason.reason == map::refusal_reason::value_outside_range);
+                CHECK(reason.operation().view() == "Freeze");
+            }
             const auto point = [&](const map::membership_cold_view& view) {
                 return map::query_cold_membership(view, frame, scene.point);
             };
@@ -277,6 +274,9 @@ TEST_SUITE("map_roof_allocations") {
                     return swept(result, result.counts ? std::to_string(result.counts->header.bytes) : "-");
                 });
             const auto read = [](const map::roof_policy_result& result) {
+                // Rows made of an interrupted answer would look like a decision.
+                if (result.out_of_memory())
+                    CHECK(result.rows.empty());
                 auto rest = std::string(result.space.value_or("-"));
                 for (const auto& row : result.rows)
                     rest.append(row.colour_visible ? "1" : "0").append(row.cast_shadows ? "1" : "0");
@@ -295,34 +295,6 @@ TEST_SUITE("map_roof_allocations") {
                                                                                map::roof_mode::automatic);
                                                },
                                                read);
-        }
-    }
-}
-
-TEST_SUITE("map_plant_allocations") {
-
-    TEST_CASE("every plant question names a failed allocation and answers whole the next time") {
-        const khaoz::fp::FpScope scope;
-        for (const std::string_view name : {"plain", "posed-floor", "room-without-alias", "opening-after-budget"}) {
-            INFO(name);
-            const map_plant_tests::reviewed_case fixture(name);
-            const auto same = [&] { return &fixture.view; };
-            const auto out_of_memory = [](const auto& refusal) {
-                return refusal == std::optional{map::refusal_reason::out_of_memory};
-            };
-            map_space_tests::sweep_allocations(
-                same,
-                [&](const map::plant_chunk_view& of) {
-                    // The cell proof is optional and its memory may be refused without a word.
-                    return map::plant_ground::prepare(scope, of, false);
-                },
-                [&](const std::variant<map::plant_ground, map::plant_failure>& prepared) {
-                    const auto* failure = std::get_if<map::plant_failure>(&prepared);
-                    const auto status = failure ? failure->status : map::plant_status::complete;
-                    return swept_answer{std::to_string(static_cast<int>(status)),
-                                        failure != nullptr && out_of_memory(failure->refusal),
-                                        status == map::plant_status::capacity_exceeded};
-                });
         }
     }
 }

@@ -2,6 +2,7 @@
 
 #include "map_text.hpp"
 #include "map_write.hpp"
+#include "paint_preparation.hpp"
 #include "paint_target_cells.hpp"
 #include "root_surfaces.hpp"
 
@@ -16,52 +17,6 @@ namespace {
 
 using namespace paint;
 using reason = refusal_reason;
-
-class paint_memory final : public std::pmr::memory_resource {
-  public:
-    explicit paint_memory(std::size_t allowance) noexcept : allowance_(allowance) {}
-
-    void claim(std::size_t bytes) {
-        if (bytes > allowance_ - used_) {
-            demand_ = bytes > std::numeric_limits<std::size_t>::max() - used_ ? std::numeric_limits<std::size_t>::max()
-                                                                              : used_ + bytes;
-            throw std::bad_alloc{};
-        }
-        used_ += bytes;
-    }
-
-    void release(std::size_t bytes) noexcept { used_ -= bytes; }
-
-    [[nodiscard]] bool refused() const noexcept { return demand_ != 0; }
-
-    [[nodiscard]] refusal detail() const noexcept {
-        constexpr auto maximum = static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max());
-        auto error = refusal(reason::work_capacity_exceeded);
-        error.budget("MaxPreparedBytes")
-            .actual_count(static_cast<std::int64_t>(std::min(demand_, maximum)))
-            .limit(static_cast<std::int64_t>(std::min(allowance_, maximum)));
-        return error;
-    }
-
-  private:
-    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
-        claim(bytes);
-        return std::pmr::get_default_resource()->allocate(bytes, alignment);
-    }
-
-    void do_deallocate(void* data, std::size_t bytes, std::size_t alignment) override {
-        std::pmr::get_default_resource()->deallocate(data, bytes, alignment);
-        release(bytes);
-    }
-
-    [[nodiscard]] bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
-        return this == &other;
-    }
-
-    std::size_t allowance_;
-    std::size_t used_{};
-    std::size_t demand_{};
-};
 
 paint_region_result with_capacity(refusal first, refusal capacity) noexcept {
     if (first.reason == reason::out_of_memory || capacity.reason == reason::out_of_memory)
@@ -152,7 +107,13 @@ std::pmr::vector<polygon> visible(const candidate& entry, std::span<const candid
 }
 
 void partition(paint_region_set& result, const target_face& face, std::span<const face_pair> pairs,
-               std::span<const source> sources, work& charges, paint_memory& memory) {
+               std::span<const source> sources, work& charges, preparation_bytes& bytes,
+               std::pmr::memory_resource& memory) {
+    std::uint64_t edges = 3;
+    for (const auto& pair : pairs)
+        edges += sources[pair.second].points.size();
+    const auto workspace = preparation_bytes::face_workspace(pairs.size(), edges, charges.limits);
+    bytes.reserve(workspace);
     arithmetic math(memory);
     std::pmr::vector<candidate> candidates(&memory);
     polygon_count clipped;
@@ -182,7 +143,9 @@ void partition(paint_region_set& result, const target_face& face, std::span<cons
     }
     for (const auto& entry : accepted) {
         const auto& paint = *entry.paint;
-        memory.claim(paint.id.size() + 1 + entry.points.size() * sizeof(exact_point));
+        const auto vertices = entry.points.size();
+        bytes.reserve(vertices, 48);
+        bytes.reserve(preparation_bytes::region(vertices));
         paint_region region{face.key.slot_x,  face.key.slot_z, face.face.slot_cell,
                             face.face.parent, face.face.child, std::string(paint.id),
                             paint.priority,   paint.material,  {}};
@@ -190,15 +153,10 @@ void partition(paint_region_set& result, const target_face& face, std::span<cons
         for (const auto& point : entry.points)
             region.polygon.push_back(lift(math, face.triangle, point));
         charges.emit(region.polygon.size());
-        if (result.regions.size() == result.regions.capacity()) {
-            const auto old = result.regions.capacity();
-            const auto next = old == 0 ? std::size_t{1} : 2 * old;
-            memory.claim(next * sizeof(paint_region));
-            result.regions.reserve(next);
-            memory.release(old * sizeof(paint_region));
-        }
+        bytes.release(vertices * 48);
         result.regions.push_back(std::move(region));
     }
+    bytes.release(workspace);
 }
 
 std::string digest(const fp::FpScope& scope, const paint_region_set& result) {
@@ -251,12 +209,19 @@ void select_paints(const map_effective_view& view, std::string_view target, pain
     }
 }
 
-std::int64_t patch_faces(const ground_surface& surface, const surface_patch& patch, const cell_mask& cells) {
-    return count_faces(take(validate_ground(surface, patch)), cells);
+std::int64_t patch_faces(const ground_surface& surface, const surface_patch& patch, const cell_mask& cells,
+                         preparation_bytes& bytes) {
+    const auto checked = take(validate_ground(surface, patch));
+    const auto scratch = preparation_bytes::subdivisions(patch);
+    bytes.reserve(scratch);
+    const auto count = count_faces(checked, cells);
+    bytes.release(scratch);
+    return count;
 }
 
 std::pmr::vector<source_input> source_inputs(const map_effective_view& view, const paint_refs& refs, work& charges,
-                                             paint_memory& memory, std::int64_t& count) {
+                                             preparation_bytes& bytes, std::pmr::memory_resource& memory,
+                                             std::int64_t& count) {
     const auto patch_count = std::ranges::count_if(view.reads, [&](const auto& read) {
         return read.status == surface_patch_status::present && refs.contains(read.key.surface_id);
     });
@@ -273,7 +238,7 @@ std::pmr::vector<source_input> source_inputs(const map_effective_view& view, con
         auto adapter = surface->ground;
         adapter.role = static_cast<std::uint8_t>(surface_role::support_floor);
         adapter.paint_priority = 0;
-        count += patch_faces(adapter, patch, cell_mask::all());
+        count += patch_faces(adapter, patch, cell_mask::all(), bytes);
         inputs.push_back({surface, &patch});
     }
     require_count(count, charges.limits.source_faces_per_bound, "MaxSourceFacesPerBound");
@@ -282,11 +247,15 @@ std::pmr::vector<source_input> source_inputs(const map_effective_view& view, con
 }
 
 void compile(const fp::FpScope& scope, const map_effective_view& view, const effective_surface& target,
-             const paint_refs& refs, paint_region_set& result, work& charges, paint_memory& memory) {
+             const paint_refs& refs, paint_region_set& result, work& charges, preparation_bytes& bytes,
+             std::pmr::memory_resource& memory, std::size_t input_rows) {
+    const auto prior = bytes.current();
+    bytes.reserve(512U + 128U * input_rows);
     arithmetic math(memory);
     std::int64_t paint_count{};
-    const auto inputs = source_inputs(view, refs, charges, memory, paint_count);
-    const auto sources = capture_sources(scope, inputs, math, charges, memory);
+    const auto inputs = source_inputs(view, refs, charges, bytes, memory, paint_count);
+    const auto sources = capture_sources(scope, inputs, math, charges, bytes, memory);
+    bytes.reserve(sources.size(), preparation_bytes::bounds_row);
     const auto paint_slots = static_cast<std::int64_t>(inputs.size());
     const auto cells =
         find_target_cells(math, target, sources, view.reads, charges.limits.context_patches - paint_slots, memory);
@@ -296,11 +265,15 @@ void compile(const fp::FpScope& scope, const map_effective_view& view, const eff
                   "MaxContextPatches");
     std::int64_t target_count = 0;
     for (const auto& row : *cells)
-        target_count += patch_faces(target.ground, acquired(*row.read), row.cells);
+        target_count += patch_faces(target.ground, acquired(*row.read), row.cells, bytes);
     require_count(target_count, charges.limits.source_faces_per_bound, "MaxSourceFacesPerBound");
     require_count(target_count + paint_count, charges.limits.context_faces, "MaxContextFaces");
-    const auto faces = capture_targets(scope, target, *cells, math, memory);
-    const auto pairs = candidate_pairs(math, faces, sources, charges.remaining_pairs(), memory);
+    const auto copies = static_cast<std::size_t>(target_count) * preparation_bytes::target_copies;
+    bytes.reserve(copies);
+    const auto faces = capture_targets(scope, target, *cells, math, bytes, memory);
+    bytes.release(copies);
+    bytes.reserve(faces.size(), preparation_bytes::bounds_row);
+    const auto pairs = candidate_pairs(math, faces, sources, charges.remaining_pairs(), bytes, memory);
     if (!pairs)
         refuse_unmeasured("MaxPairChecks", charges.limits.pair_checks);
     const auto candidates = std::span(*pairs);
@@ -309,16 +282,20 @@ void compile(const fp::FpScope& scope, const map_effective_view& view, const eff
         auto end = start + 1;
         while (end < candidates.size() && candidates[end].first == face)
             ++end;
-        partition(result, faces[face], candidates.subspan(start, end - start), sources, charges, memory);
+        partition(result, faces[face], candidates.subspan(start, end - start), sources, charges, bytes, memory);
         start = end;
     }
+    result.retained_bytes = 128;
+    for (const auto& region : result.regions)
+        result.retained_bytes += preparation_bytes::region(region.polygon.size());
+    bytes.complete(prior, result.retained_bytes);
+    result.peak_bytes = bytes.peak();
 }
 
 } // namespace
 
 paint_region_result compile_paint_regions(const map_effective_view& view, std::string_view target_id,
                                           const space_refinement_limits& limits, paint_allowance allowance) noexcept {
-    paint_memory memory(allowance.prepared_bytes);
     try {
         if (view.status != space_acquire_status::complete) {
             auto error = refusal(reason::acquisition_incomplete);
@@ -340,12 +317,17 @@ paint_region_result compile_paint_regions(const map_effective_view& view, std::s
                        .surface_id(target_id)
                        .field_path("targetSurfaceId"));
         const fp::FpScope scope;
+        auto& memory = *std::pmr::get_default_resource();
         paint_refs refs(&memory);
         select_paints(view, target_id, refs);
         paint_region_set result{std::string(target_id), {}, {}};
         if (!refs.empty()) {
+            preparation_bytes bytes(allowance.prepared_bytes, allowance.previously_retained);
             work charges(limits);
-            compile(scope, view, *target, refs, result, charges, memory);
+            const auto present =
+                std::ranges::count(view.reads, surface_patch_status::present, &space_patch_read::status);
+            compile(scope, view, *target, refs, result, charges, bytes, memory,
+                    allowance.original_input_rows.value_or(view.surfaces.size() + static_cast<std::size_t>(present)));
         }
         result.digest = digest(scope, result);
         return result;
@@ -356,9 +338,9 @@ paint_region_result compile_paint_regions(const map_effective_view& view, std::s
         capacity.actual_count(static_cast<std::int64_t>(stopped.limit) + 1);
         return with_capacity(std::move(first), std::move(capacity));
     } catch (refusal_error& error) {
-        return memory.refused() ? memory.detail() : std::move(error.detail);
+        return std::move(error.detail);
     } catch (const std::bad_alloc&) {
-        return memory.refused() ? memory.detail() : refusal(reason::out_of_memory);
+        return refusal(reason::out_of_memory);
     } catch (const std::length_error&) {
         return refusal(reason::out_of_memory);
     } catch (const precision_error&) {

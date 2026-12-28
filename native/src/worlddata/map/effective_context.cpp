@@ -141,8 +141,6 @@ struct effective_context_draft {
         const auto& authored = enumeration.authored;
         const auto storeys = authored.storeys.value_or(std::span<const prefab_storey>{});
         output.storeys_.assign(storeys.begin(), storeys.end());
-        for (const auto& body : authored.water_bodies.value_or(std::span<const water_body>{}))
-            output.water_.push_back(&body);
         for (const auto* child : children) {
             if (child->payload == nullptr)
                 reject(refusal(reason::prefab_state_unreadable));

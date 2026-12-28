@@ -1,6 +1,7 @@
 #pragma once
 
 #include "effective_annotations.hpp"
+#include "effective_authored.hpp"
 #include "effective_source_input.hpp"
 #include "refusal_findings.hpp"
 #include "roof_intent.hpp"
@@ -21,7 +22,7 @@ struct effective_roof_input {
     std::span<const prefab_roof_link> links;
     std::span<const prefab_roof_group> groups;
     std::span<const prefab_storey> storeys;
-    std::span<const prefab_instance> instances;
+    effective_authored_instances instances;
     std::span<const prefab_binding_transfer> transfers;
     std::span<const std::string_view> live_placements;
     std::span<const effective_child> children;

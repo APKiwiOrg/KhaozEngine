@@ -179,6 +179,7 @@ support_outcome select_support(const membership_cold_view& input, const support_
         const auto xz = horizontal(point);
         const auto floors = all_floor_cells(fp, input.indexed(), xz);
         auto membership = query_cold_membership(input, request.point, exact, floors, shared, false, shared != nullptr);
+        require_memory(membership.observation);
         const auto* context = shared != nullptr ? shared : membership.prepared ? &*membership.prepared : nullptr;
         if (!membership.context_available || context == nullptr)
             return fail_membership(membership.observation);

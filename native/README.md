@@ -3764,6 +3764,14 @@ so. A number of the root that is not finite cannot be hashed and is refused as `
 A save can replace the files of a generation that is still held. A file that is missing or damaged can therefore
 mean an old generation. `changed` hashes the file of the map again and says whether that is so.
 
+[generation_files.hpp](src/worlddata/map/generation_files.hpp) reads the pages, patches and tiles of a generation
+into their cells, each held against the hash that names it. A tile passes every check of a tile as well, so nobody
+gets one with a number that is not finite. `hash_generation_identity` is C#'s `MapAuthoredIdentityV2` over a
+generation. It reads the whole map, one file after the other, and names the first file that is missing or damaged as
+C# does. The checks of the whole document are missing here too, and with them the look at the plant files.
+`worlddata.MapIdentitySeeds` holds 101 answers against `generation-identities.tsv`, written by
+`MapGenerationIdentityTraceTests` with `KE_MAP_SESSION_OUTPUT`.
+
 **Questions to an open map**
 
 `surface_session` in [surface_session.hpp](src/worlddata/map/surface_session.hpp) is one acquisition over one

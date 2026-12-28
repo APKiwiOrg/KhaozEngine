@@ -64,7 +64,7 @@ class scene_generation {
   private:
     friend class scene_capture;
     scene_generation(std::shared_ptr<const map_lease> lease, std::shared_ptr<const verified_assets> assets,
-                     scene_scan_limits limits) noexcept
+                     scene_scan_limits limits)
         : lease_(std::move(lease)), assets_(std::move(assets)), limits_(limits) {}
 
     std::shared_ptr<const map_lease> lease_;

@@ -20,7 +20,8 @@ effective_authored_rows effective_root_defaults(const map_root& root, effective_
     const auto* intent = root.building_intent();
     const auto* poses = root.resource_transforms();
     const auto* water = root.water();
-    default_to(input.instances, set ? std::span(set->data().instances) : std::span<const prefab_instance>{});
+    if (!input.instances)
+        input.instances.emplace(set ? std::span(set->data().instances) : std::span<const prefab_instance>{});
     default_to(input.transfers, set ? std::span(set->data().transfers) : std::span<const prefab_binding_transfer>{});
     default_to(input.attachments,
                set ? std::span(set->data().attachments) : std::span<const prefab_attachment_transfer>{});

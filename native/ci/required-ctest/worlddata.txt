@@ -170,3 +170,4 @@ worlddata.MapEffectiveChildren
 worlddata.MapEffectiveChildrenSeeds
 worlddata.MapEffectiveChildrenAllocations
 worlddata.MapSceneGeneration
+worlddata.MapSceneDemand

@@ -171,9 +171,11 @@ scene_owner_capture::scene_owner_capture(std::shared_ptr<const map_root> root,
             attachments_[row.placement_id].push_back(&row);
     if (const auto mark = root_->member("numericIdHighWaterMark"))
         high_water_ = numeric_id_of(*mark, true);
-    if (const auto* water = root_->water())
-        for (const auto& medium : water->media())
+    if (const auto* water = root_->water(); water && !water->bodies().empty())
+        for (const auto& medium : water->media()) {
             media_bytes_ += 80U + medium.key.size();
+            output_.globals.insert({"WaterMedium", medium.key});
+        }
 }
 
 effective_transform scene_owner_capture::native_pose(scene_dependency_key name) const noexcept {
@@ -295,8 +297,12 @@ void scene_owner_capture::add_globals() {
             if (light.owner)
                 lights_.push_back({{"Light", light.id}, light.owner->id, pose, light, true});
         }
-        for (const auto& storey : intent.storeys)
+        for (const auto& storey : intent.storeys) {
             require(scan_.retain(64U + storey.id.size() + storey.name.size()));
+            output_.globals.insert({"Storey", storey.id});
+        }
+        for (const auto& roof : intent.roofs)
+            output_.roof_annotations[{roof.kind, roof.id}].push_back(&roof);
         for (const auto& marker : intent.markers) {
             const auto [id, owner] = output_.start("Marker", marker.id, {});
             require_prospective_scene_rows(scan_, 1);

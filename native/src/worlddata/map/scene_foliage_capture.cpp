@@ -59,20 +59,24 @@ void require_scene_foliage(const map_root& root, const asset_graph& assets) {
                         effective.insert(child.world_id);
     }
     for (const auto& layer : block->layers) {
-        const auto require_surface = [&](std::string_view id, std::string_view field) {
+        const auto require_surface = [&](std::string_view id, refusal_text field,
+                                         std::optional<std::int32_t> index = {}) {
             if (id.empty())
                 return;
             const auto role = roles.find(id);
-            if (role != roles.end()) {
-                if (role->second != static_cast<std::int64_t>(surface_role::support_floor))
-                    reject_binding(refusal(reason::reference_kind_mismatch)
-                                       .layer_id(layer.id)
-                                       .surface_id(id)
-                                       .field_path(field)
-                                       .actual_integer(role->second));
-            } else if (!effective.contains(id)) {
-                reject_binding(refusal(reason::reference_missing).layer_id(layer.id).surface_id(id).field_path(field));
-            }
+            if (role != roles.end() && role->second == static_cast<std::int64_t>(surface_role::support_floor))
+                return;
+            if (role == roles.end() && effective.contains(id))
+                return;
+            auto detail = refusal(role == roles.end() ? reason::reference_missing : reason::reference_kind_mismatch)
+                              .layer_id(layer.id)
+                              .surface_id(id)
+                              .field_path(field);
+            if (role != roles.end())
+                detail.actual_integer(role->second).enum_type("MapSurfaceRole");
+            if (index)
+                detail.index(*index);
+            reject_binding(std::move(detail));
         };
         for (std::size_t index = 0; index < layer.models.size(); ++index) {
             const auto& row = layer.models[index];
@@ -113,14 +117,20 @@ void require_scene_foliage(const map_root& root, const asset_graph& assets) {
         }
         if (layer.support.kind == foliage::support_kind::surface)
             require_surface(layer.support.id, "Support.SurfaceId");
-        for (const auto& row : layer.owners)
+        for (std::int32_t index = 0; index < static_cast<std::int32_t>(layer.owners.size()); ++index) {
+            const auto& row = layer.owners[static_cast<std::size_t>(index)];
             if (row.support.kind == foliage::support_kind::surface)
-                require_surface(row.support.id, "OwnerSupports.Support.SurfaceId");
-        for (const auto& row : layer.masks)
+                require_surface(row.support.id, indexed_path("OwnerSupports", index, ".Support.SurfaceId"), index);
+        }
+        for (std::int32_t index = 0; index < static_cast<std::int32_t>(layer.masks.size()); ++index) {
+            const auto& row = layer.masks[static_cast<std::size_t>(index)];
             if (row.support.kind == foliage::support_kind::surface)
-                require_surface(row.support.id, "ExceptionMasks.Support.SurfaceId");
-        for (const auto& row : layer.ordinals)
-            require_surface(row.surface_id, "CompatibilityOrdinals.SurfaceId");
+                require_surface(row.support.id, indexed_path("ExceptionMasks", index, ".Support.SurfaceId"), index);
+        }
+        for (std::int32_t index = 0; index < static_cast<std::int32_t>(layer.ordinals.size()); ++index) {
+            const auto& row = layer.ordinals[static_cast<std::size_t>(index)];
+            require_surface(row.surface_id, indexed_path("CompatibilityOrdinals", index, ".SurfaceId"), index);
+        }
     }
 }
 

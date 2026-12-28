@@ -3961,6 +3961,19 @@ globals without patch lists, the resident surface snapshot, the ordered tile has
 published metadata. The trace compares five public maps in both storage forms. Shore also
 compares the exact limit and the first excessive count or byte for the reached capture budgets.
 
+**Scene demand**
+
+A scene window queries the generation's median tree for its draw channels, physical surface
+scope and requested seats. Each query limits the hit count before sorting the keys for admission.
+The first occurrence of a key charges its row and visits its producer and siblings. The owner
+queue follows owner and resource dependencies, attached native patches and records, and the
+surface bounds required by seating.
+
+The merge visits selected owners by ordinal ID. It borrows prefab instance rows from the
+generation, keeps the first selected pose and water medium per key, filters roof references
+through the selected resources, and includes the root storeys. The managed trace compares 60
+windows, including zero-channel foliage requests and resource limits that refuse during discovery.
+
 **Prefabs**
 
 The root retains authored instances, bindings, overrides and transfers. The writer orders instances

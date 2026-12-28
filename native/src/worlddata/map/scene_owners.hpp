@@ -69,6 +69,8 @@ class scene_owners {
     pose_map poses;
     std::vector<scene_dependency_key> encounter;
     std::set<std::string_view, ordinal_less> required_assets;
+    std::set<scene_dependency_key, scene_key_less> globals;
+    std::map<scene_dependency_key, std::vector<const prefab_reference*>, scene_key_less> roof_annotations;
 
   private:
     std::set<std::string, ordinal_less> strings_;

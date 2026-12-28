@@ -1,12 +1,17 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.TileWorld;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.TileWorld;
 
-public sealed class TileFileKeyHashTests(ITestOutputHelper output)
+public sealed class TileFileKeyHashTests
 {
+    const int Keys = 100_000;
+    const int Slots = 100_003;
+    const double LongestAverageWalk = 1_000;
+
     [Theory]
     [InlineData(0, 1)]
     [InlineData(0, -1)]
@@ -28,41 +33,19 @@ public sealed class TileFileKeyHashTests(ITestOutputHelper output)
         Assert.Same(TileFileKeyHash.Instance, new TileWorldDocument().ObjectIdComparer);
 
     [Fact]
-    public void OrdinaryCoordinatesAndObjectIdsStayDistinct()
+    public void RegionAddressesChosenForOneSlotAreSpread() =>
+        AssertSpread(i => new RegionCoord(i, unchecked(i * 1521134295)).GetHashCode());
+
+    [Fact]
+    public void ObjectIdsChosenForOneSlotAreSpread() =>
+        AssertSpread(i => ((IEqualityComparer<long>)TileFileKeyHash.Instance).GetHashCode((long)i << 32 | (uint)i));
+
+    // The multiplier is random, so the bound leaves room. One slot for all keys gives 50,000.
+    static void AssertSpread(Func<int, int> hash)
     {
-        var document = new TileWorldDocument();
-        var coordinates = new CountedEquality<RegionCoord>(EqualityComparer<RegionCoord>.Default);
-        var recordCoordinates = new CountedEquality<PlainCoordinate>(EqualityComparer<PlainCoordinate>.Default);
-        var ids = new CountedEquality<long>(document.ObjectIdComparer);
-        var regions = new HashSet<RegionCoord>(coordinates);
-        var plain = new HashSet<PlainCoordinate>(recordCoordinates);
-        var objects = new HashSet<long>(ids);
-        long id = 1;
-        for (int z = -100; z < 100; ++z)
-            for (int x = -100; x < 100; ++x)
-            {
-                regions.Add(new RegionCoord(x, z));
-                plain.Add(new PlainCoordinate(x, z));
-                objects.Add(id++);
-            }
-        Assert.Equal(40_000, regions.Count);
-        Assert.Equal(regions.Count, plain.Count);
-        Assert.Equal(40_000, objects.Count);
-        output.WriteLine($"Ordinary inserts, {regions.Count} per table. Region comparisons {coordinates.Comparisons}, default record comparisons {recordCoordinates.Comparisons}, object ID comparisons {ids.Comparisons}.");
-    }
-
-    private readonly record struct PlainCoordinate(int X, int Z);
-
-    private sealed class CountedEquality<T>(IEqualityComparer<T> inner) : IEqualityComparer<T> where T : struct
-    {
-        public int Comparisons { get; private set; }
-
-        public bool Equals(T left, T right)
-        {
-            ++Comparisons;
-            return inner.Equals(left, right);
-        }
-
-        public int GetHashCode(T value) => inner.GetHashCode(value);
+        var slots = new int[Slots];
+        double walks = 0;
+        foreach (int key in Enumerable.Range(0, Keys)) walks += slots[(uint)hash(key) % Slots]++;
+        Assert.InRange(walks / Keys, 0, LongestAverageWalk);
     }
 }

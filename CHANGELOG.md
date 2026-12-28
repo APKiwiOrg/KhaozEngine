@@ -37,6 +37,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `UsedStagedRegion` on `TileWorldSource` and `TileWorldFiles` tells that a region came from such a save.
 - A full load that meets a save in progress reads the new manifest and starts again, once. Migration callbacks can run twice.
 - An error of the system while a tile file is read keeps its message and code, for example a file that another program has open.
+- A tile world with region coordinates, object ids or names chosen to collide no longer makes a load or a validation slow.
+  `RegionCoord.GetHashCode` differs from process to process, so do not store it.
 - Heights that `ke-tileedit` writes into a catalog replace the file in one step, so a stop leaves the old or the new catalog.
 
 - **Breaking.** The native renderer draws 3D by default on every device that carries a native token, which the C++

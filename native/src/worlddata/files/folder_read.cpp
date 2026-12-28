@@ -18,7 +18,7 @@ result<read_folder> read_folder::open(const std::filesystem::path& caller_path) 
     try {
         if (caller_path.empty())
             return path_error(operation::open_folder, io_reason::directory_missing);
-        const auto path = std::filesystem::absolute(caller_path);
+        const auto path = absolute_path(caller_path);
         auto opened = folder_walk::open(path);
         if (const auto* failure = std::get_if<error>(&opened))
             return *failure;

@@ -70,6 +70,8 @@ bool same_path_component(const std::filesystem::path& left, const std::filesyste
     return left == right;
 }
 
+std::filesystem::path absolute_path(const std::filesystem::path& path) { return std::filesystem::absolute(path); }
+
 std::filesystem::path path_anchor(const std::filesystem::path& path) { return path.root_path(); }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The two names are compared without following either one.

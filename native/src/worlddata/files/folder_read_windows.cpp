@@ -325,6 +325,10 @@ bool same_path_component(const std::filesystem::path& left, const std::filesyste
     return CompareStringOrdinal(first.data(), 1, second.data(), 1, TRUE) == CSTR_EQUAL;
 }
 
+std::filesystem::path absolute_path(const std::filesystem::path& path) {
+    return literal_path(path.native()) ? path : std::filesystem::absolute(path);
+}
+
 std::filesystem::path path_anchor(const std::filesystem::path& path) {
     auto anchor = path.root_path();
     const auto root_name = path.root_name().native();

@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <string_view>
 #define NOMINMAX
 #include <windows.h>
 
@@ -42,11 +41,11 @@ HANDLE native_handle(const opened_file& file) noexcept {
     return reinterpret_cast<HANDLE>(file_handle_access::get(file));
 }
 
+} // namespace
+
 bool literal_path(std::wstring_view path) noexcept {
     return path.starts_with(LR"(\\?\)") || path.starts_with(LR"(\??\)") || path.starts_with(LR"(\\.\)");
 }
-
-} // namespace
 
 std::wstring extended_path(const std::filesystem::path& path) {
     const auto& spelling = path.native();

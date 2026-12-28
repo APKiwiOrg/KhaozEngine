@@ -286,10 +286,15 @@ TEST_CASE("a checked POSIX close reports a descriptor already closed" * doctest:
 TEST_CASE("an NT path creates its missing folders and locks the same world" * doctest::test_suite("folder_write")) {
     const temporary_folder fixture;
     const auto path = std::filesystem::absolute(fixture.path) / "new" / "world";
-    const auto lock = take(locked_folder::acquire(std::filesystem::path(LR"(\??\)" + path.native()), true));
+    const std::filesystem::path spelling(LR"(\??\)" + path.native());
+    const auto lock = take(locked_folder::acquire(spelling, true));
     CHECK(lock.exclusive());
     CHECK(std::filesystem::exists(path / ".tileworld-save.lock"));
     expect_error(locked_folder::acquire(path, false), io_reason::lock_busy);
+    put_file(path / "payload", "data");
+    const auto folder = take(read_folder::open(spelling));
+    const std::array names{std::get<entry_name>(entry_name::parse(u"payload"))};
+    CHECK(take(folder.read(names, {4})).bytes.size() == 4);
 }
 #endif
 

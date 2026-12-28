@@ -75,7 +75,7 @@ folder_walk::folder_walk(std::filesystem::path spelling, folder_identity identit
 result<folder_walk> folder_walk::open(const std::filesystem::path& path) {
     if (path.empty())
         return path_error(operation::open_folder, io_reason::directory_missing);
-    auto spelling = trim_separator(std::filesystem::absolute(path).make_preferred());
+    auto spelling = trim_separator(absolute_path(path).make_preferred());
     auto root = open_directory(spelling);
     if (const auto* failure = std::get_if<error>(&root))
         return *failure;
@@ -89,7 +89,7 @@ result<folder_walk> folder_walk::open(const std::filesystem::path& path) {
 outcome folder_walk::enter_caller_directory(const std::filesystem::path& directory) {
     if (directory.empty())
         return path_error(operation::open_folder);
-    const auto spelling = std::filesystem::absolute(directory);
+    const auto spelling = absolute_path(directory);
     auto opened = open_directory(spelling);
     if (const auto* failure = std::get_if<error>(&opened))
         return *failure;

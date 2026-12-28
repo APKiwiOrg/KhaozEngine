@@ -64,6 +64,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     or list is noticed, a write of single values can go unnoticed.
   - Unblended caller-built poses with one key per channel and a finite playback clock play without clip uploads,
     while crossfades and clips with several keys still compare caller-owned keys on use.
+  - A clip that holds several NaN values with different bits can end with another one of them in its joint matrices
+    than the C# code gives on x64. The test of it finds 20 such numbers in one case and none on arm64.
   - A skeleton whose node stands before its parent is refused with `SkeletonRefusal.InvalidParent` when it is
     composed, with `SkeletonArgumentException.NodeIndex` and `ParentIndex`.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and

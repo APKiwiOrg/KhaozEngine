@@ -65,7 +65,8 @@ std::shared_ptr<const asset_graph> graph(std::span<const std::optional<asset_ref
     return verified;
 }
 
-inline std::shared_ptr<const asset_graph> source(const map_root& document, std::string_view scene) {
+inline std::shared_ptr<const asset_graph> source(const map_root& document, std::string_view scene,
+                                                 const char* packed_file = "fixtures/map/prefab-inventory-files.json") {
     const auto reference_rows = document.member("nativeAssets");
     std::vector<asset_reference> addresses;
     if (reference_rows)
@@ -77,7 +78,7 @@ inline std::shared_ptr<const asset_graph> source(const map_root& document, std::
     for (const auto& row : addresses)
         roots.emplace_back(asset_reference_input{row.id, row.path, row.sha256, row.payload_version});
     if (scene.starts_with("packed")) {
-        const auto packed = file("fixtures/map/prefab-inventory-files.json");
+        const auto packed = file(packed_file);
         const auto index = json_value::document(packed);
         const auto assets = member_named(index, scene);
         REQUIRE(assets.has_value());

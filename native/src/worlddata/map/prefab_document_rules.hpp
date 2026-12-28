@@ -5,7 +5,15 @@
 
 namespace khaoz::worlddata::map {
 
-/// Validates authored prefab sections without resolving the asset closure.
-[[nodiscard]] std::optional<prefab_child_refusal> validate_prefab_document(const map_root& document) noexcept;
+class verified_assets;
+
+struct prefab_document_options {
+    const verified_assets* assets = nullptr;
+    bool partial = false;
+};
+
+/// Validates authored prefab sections and resolves instance rules when a verified closure is supplied.
+[[nodiscard]] std::optional<prefab_child_refusal>
+validate_prefab_document(const map_root& document, prefab_document_options options = {}) noexcept;
 
 } // namespace khaoz::worlddata::map

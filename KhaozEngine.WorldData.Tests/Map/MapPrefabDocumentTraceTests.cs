@@ -27,6 +27,18 @@ public sealed class MapPrefabDocumentTraceTests
             string result = findings.Count == 0 ? "ok" : string.Join('!', findings.Select(Fields));
             rows.AppendJoin('\t', name, text, result).Append('\n');
         }
+        var canonical = cases.CanonicalSize();
+        string canonicalText = canonical.ToJsonString();
+        var canonicalDocument = MapDocumentFile.ReadTextContents(canonicalText, new MapDocumentLoadOptions(), "canonical prefab trace");
+        long written = MapPrefabJson.Bytes(canonicalDocument.Prefabs!).LongLength;
+        Assert.True(Encoding.UTF8.GetByteCount(canonical["prefabs"]!.ToJsonString()) < written - 1);
+        MapPrefabCapacity.RequirePayloadBytes(written, "Prefab", maximumPayloadBytes: written);
+        rows.AppendJoin('\t', "canonical-" + written.ToString(CultureInfo.InvariantCulture), canonicalText, "ok").Append('\n');
+        var refused = Assert.Throws<MapDocumentException>(() =>
+            MapPrefabCapacity.RequirePayloadBytes(written, "Prefab", maximumPayloadBytes: written - 1));
+        rows.AppendJoin('\t', "canonical-" + (written - 1).ToString(CultureInfo.InvariantCulture), canonicalText,
+            MapRootReference.Refused(refused)).Append('\n');
+
         const string file = "prefab-document.tsv";
         if (Environment.GetEnvironmentVariable("KE_MAP_DOCUMENT_UPDATE") is { } folder)
             File.WriteAllText(Path.Combine(folder, file), rows.ToString());
@@ -34,7 +46,7 @@ public sealed class MapPrefabDocumentTraceTests
             Assert.Equal(File.ReadAllText(Path.Combine(Fixture, file)).ReplaceLineEndings("\n"), rows.ToString());
     }
 
-    static string Fields(MapDocumentFinding finding)
+    internal static string Fields(MapDocumentFinding finding)
     {
         var error = MapDocumentRefusalFactory.FromFinding(finding, finding.Message);
         string[] basis = MapRootReference.Refused(error).Split('|');
@@ -50,6 +62,9 @@ public sealed class MapPrefabDocumentTraceTests
         Text("expected_child_key_kind", error.ExpectedChild?.Kind.ToString());
         Text("expected_child_key", error.ExpectedChild?.Key);
         Text("expected_child_kind", error.ExpectedChildKind?.ToString());
+        Text("digest_kind", error.DigestKind);
+        Integer("expected_resource_kind", (int?)error.ExpectedResourceKind);
+        Integer("actual_resource_kind", (int?)error.ActualResourceKind);
         Integer("reference_scope", (int?)error.ReferenceScope);
         Integer("attachment_kind", (int?)error.AttachmentKind);
         Integer("payload_version", error.PayloadVersion);

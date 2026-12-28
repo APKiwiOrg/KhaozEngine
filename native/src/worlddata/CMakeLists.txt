@@ -1031,7 +1031,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapPrefabDocument 1 --test-suite=map_prefab_document)
     khaoz_add_doctest(worlddata.MapPrefabDocumentSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_prefab_document_seeds)
-    khaoz_add_doctest(worlddata.MapPrefabDocumentAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapPrefabDocumentAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_prefab_document_allocations)
     set_tests_properties(worlddata.MapPrefabDocument worlddata.MapPrefabDocumentSeeds worlddata.MapPrefabDocumentAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -1042,3 +1042,19 @@ endif()
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/prefab_digest.cpp map/prefab_materialization.cpp map/prefab_asset_rules.cpp map/prefab_asset_targets.cpp map/verified_assets.cpp)
 set_property(SOURCE map/prefab_digest.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+
+target_sources(khaoz_native_worlddata_objects PRIVATE
+    map/prefab_child_set.cpp map/prefab_reconcile.cpp map/prefab_instance_rules.cpp)
+
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_instances.cpp")
+    khaoz_add_doctest(worlddata.MapPrefabInstances 1 --test-suite=map_prefab_instances)
+    khaoz_add_doctest(worlddata.MapPrefabInstanceSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_prefab_instance_seeds)
+    set_tests_properties(worlddata.MapPrefabInstances worlddata.MapPrefabInstanceSeeds
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture prefab-instance.tsv prefab-instance-files.json)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+endif()

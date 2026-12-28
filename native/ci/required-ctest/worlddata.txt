@@ -133,3 +133,5 @@ worlddata.MapPrefabRemapAllocations
 worlddata.MapPrefabDocument
 worlddata.MapPrefabDocumentSeeds
 worlddata.MapPrefabDocumentAllocations
+worlddata.MapPrefabInstances
+worlddata.MapPrefabInstanceSeeds

@@ -3,6 +3,7 @@
 #include "annotation_rules.hpp"
 #include "prefab_bindings.hpp"
 #include "prefab_document_values.hpp"
+#include "prefab_instance_rules.hpp"
 #include "prefab_overrides.hpp"
 #include "prefab_set.hpp"
 #include "prism_storeys.hpp"
@@ -63,7 +64,7 @@ void check_collection(std::size_t size, std::int64_t maximum, std::string_view f
     }
 }
 
-void check_set(const map_root& document, const prefab_set_block& block) {
+void check_set(const map_root& document, const prefab_set_block& block, instance_rules* closure) {
     const auto& set = block.data();
     const auto version = set.payload_version != 1 ? set.payload_version : set.expansion_version;
     if (version != 1)
@@ -90,6 +91,8 @@ void check_set(const map_root& document, const prefab_set_block& block) {
                        .subject_kind("unpacked source"));
         if (instance.removed)
             transfers.check_removed(instance);
+        else if (closure != nullptr)
+            closure->check(instance);
     }
     for (const auto& transfer : set.transfers)
         check_transfer(transfer);
@@ -177,7 +180,8 @@ void written_capacity(const fp::FpScope& scope, const root_block& block) {
 
 } // namespace
 
-std::optional<prefab_child_refusal> validate_prefab_document(const map_root& document) noexcept {
+std::optional<prefab_child_refusal> validate_prefab_document(const map_root& document,
+                                                             prefab_document_options options) noexcept {
     try {
         const fp::FpScope scope;
         const auto* prefabs = document.prefabs();
@@ -185,8 +189,11 @@ std::optional<prefab_child_refusal> validate_prefab_document(const map_root& doc
         const auto* poses = document.resource_transforms();
         if (prefabs != nullptr || intent != nullptr || poses != nullptr)
             check_resolver(document);
+        std::optional<instance_rules> closure;
+        if (options.assets != nullptr)
+            closure.emplace(*options.assets);
         if (prefabs != nullptr)
-            check_set(document, *prefabs);
+            check_set(document, *prefabs, closure ? &*closure : nullptr);
         const auto* set = prefabs == nullptr ? nullptr : &prefabs->data();
         if (intent != nullptr) {
             check_intent(intent->data(), set);
@@ -197,6 +204,8 @@ std::optional<prefab_child_refusal> validate_prefab_document(const map_root& doc
             check_poses(poses->rows());
             written_capacity(scope, *poses);
         }
+        if (closure && !options.partial)
+            closure->check_marker_names(intent == nullptr ? nullptr : &intent->data());
         return std::nullopt;
     } catch (collected_refusal& error) {
         return std::move(error.detail);
@@ -208,6 +217,8 @@ std::optional<prefab_child_refusal> validate_prefab_document(const map_root& doc
         return refusal(reason::out_of_memory);
     } catch (const std::length_error&) {
         return refusal(reason::out_of_memory);
+    } catch (const std::out_of_range&) {
+        return refusal(reason::prefab_state_unreadable);
     } catch (const std::bad_variant_access&) {
         return refusal(reason::prefab_state_unreadable);
     }

@@ -3957,7 +3957,20 @@ by instance and world ID. Structured refusals preserve the managed identifiers a
 
 The root reader checks submitted collection sizes and topology dimensions. The document pass
 checks the canonical byte limit at the end of each respective section through the writer's count
-sink. It does not assemble the canonical JSON for that measurement.
+sink. A compact submitted prefab set can pass while its canonical form exceeds the byte limit,
+because child writing can add default members.
+
+With a verified closure, the checker resolves instance pins and reconciles declared definitions,
+retained Add and Remove intent, and captured owner and child poses. Support and light bindings
+are checked from typed keys without splitting their geometry into child payloads. Repeated
+instances share the verified definition and its binding inventory. An instance with overrides
+has its own reconciled view over the same geometry. Complete documents collect effective marker
+ID collisions first, then name collisions, each in ordinal order.
+
+The managed traces cover 74 authored document, capacity and seeded inputs, and 33 verified
+instance inputs. They include captured frame digests, implicit support and light bindings, and a
+late refusal among 48 instances of one prefab. The allocation runner checks draft cleanup with
+and without a closure.
 
 **Map foliage**
 

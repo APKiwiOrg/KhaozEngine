@@ -1,5 +1,7 @@
 #include "map_root_trace.hpp"
+#include "worlddata/map/map_json.hpp"
 #include "worlddata/map/prefab_document_rules.hpp"
+#include "worlddata/map/prefab_set.hpp"
 
 #include <doctest/doctest.h>
 
@@ -47,7 +49,22 @@ void compare_structure(bool seeded) {
         if (const auto* error = std::get_if<refusal>(&result))
             FAIL(map_root_trace::refusal_row(*error));
         const auto& root = *std::get<std::shared_ptr<const map_root>>(result);
-        CHECK(describe(validate_prefab_document(root)) == input_row.substr(end + 1));
+        constexpr std::string_view canonical = "canonical-";
+        if (input_row.starts_with(canonical)) {
+            std::int64_t limit = 0;
+            REQUIRE(parse_integer(input_row.substr(canonical.size(), begin - canonical.size()), limit));
+            const auto* set = root.prefabs();
+            REQUIRE(set != nullptr);
+            try {
+                if (set != nullptr)
+                    set->check_copy_size(limit);
+                CHECK(input_row.substr(end + 1) == "ok");
+            } catch (const refusal_error& error) {
+                CHECK(map_root_trace::refusal_row(error.detail) == input_row.substr(end + 1));
+            }
+        } else {
+            CHECK(describe(validate_prefab_document(root)) == input_row.substr(end + 1));
+        }
         ++rows;
     }
     CHECK(rows > 0);

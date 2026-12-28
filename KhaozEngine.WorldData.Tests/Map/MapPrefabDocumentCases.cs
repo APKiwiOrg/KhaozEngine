@@ -133,13 +133,7 @@ internal sealed class MapPrefabDocumentCases(string fixture)
             row["sourceDigest"] = "bad";
         });
 
-        var intent = Basis("intent");
-        foreach (var row in Intent(intent)["roofLinks"]!.AsArray())
-            row!["roof"]!["kind"] = "Placement";
-        foreach (var row in Intent(intent)["roofs"]!.AsArray())
-            row!["kind"] = "Placement";
-        foreach (var row in Intent(intent)["storeys"]!.AsArray())
-            row!["instanceId"] = null;
+        var intent = ValidIntent();
         yield return ("intent-structure", Copy(intent));
         yield return Edit("intent-version", intent, root => Intent(root)["payloadVersion"] = 2);
         yield return Edit("light-shadow", intent, root => Intent(root)["lights"]![0]!["owner"] = null);
@@ -186,9 +180,37 @@ internal sealed class MapPrefabDocumentCases(string fixture)
         });
     }
 
+    internal JsonObject CanonicalSize()
+    {
+        var root = Scene("rooms");
+        Set(root)["instances"]!.AsArray().RemoveAt(1);
+        Instance(root).AsObject().Remove("parentSpace");
+        Bindings(root).Clear();
+        Instance(root)["overrides"] = ListForSize();
+        return root;
+
+        static JsonArray ListForSize() => Array(Parse("""
+            {"type":"Add","child":{"kind":"Storey","key":"new"},"value":{"type":"Storey",
+             "key":{"kind":"Storey","key":"new"},"name":"Another floor"}}
+            """));
+    }
+
+    JsonObject ValidIntent()
+    {
+        var intent = Basis("intent");
+        foreach (var row in Intent(intent)["roofLinks"]!.AsArray())
+            row!["roof"]!["kind"] = "Placement";
+        foreach (var row in Intent(intent)["roofs"]!.AsArray())
+            row!["kind"] = "Placement";
+        foreach (var row in Intent(intent)["storeys"]!.AsArray())
+            row!["instanceId"] = null;
+        return intent;
+    }
+
     internal IEnumerable<(string, JsonObject)> Seeded()
     {
         var rich = Scene("rooms");
+        rich["buildingIntent"] = Intent(ValidIntent()).DeepClone();
         var random = new Random(1672);
         for (int i = 0; i < 18; ++i)
         {
@@ -198,13 +220,19 @@ internal sealed class MapPrefabDocumentCases(string fixture)
             for (int edit = 0; edit <= i % 3; ++edit)
             {
                 var row = instances[(target + edit) % instances.Count]!;
-                switch (random.Next(5))
+                switch (random.Next(11))
                 {
                     case 0: row["id"] = " "; break;
                     case 1: row["resourceSha256"] = "bad"; break;
                     case 2: row["unpacked"] = true; break;
                     case 3: row["transform"]!["scale"] = 0; break;
-                    default: row["bindings"]!["entries"]![0]!["worldId"] = ""; break;
+                    case 4: row["bindings"]!["entries"]![0]!["worldId"] = ""; break;
+                    case 5: Intent(root)["payloadVersion"] = 3; break;
+                    case 6: Intent(root)["lights"]![0]!["radius"] = 0; break;
+                    case 7: Intent(root)["markers"]![1]!["name"] = ""; break;
+                    case 8: Intent(root)["roofLinks"]![0]!["groups"]![0]!["kind"] = "Surface"; break;
+                    case 9: Intent(root)["roofGroups"]![1]!["rooms"]![0]!["kind"] = "Light"; break;
+                    default: Intent(root)["storeys"]![0]!["instanceId"] = "unknown"; break;
                 }
             }
             yield return ($"seed-{i:00}", root);

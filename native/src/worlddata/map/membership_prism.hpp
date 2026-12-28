@@ -19,7 +19,10 @@ inline constexpr std::size_t max_prism_vertices = 262'144;
 /// The released preflight of a prism's domain. It takes no memory, so no byte allowance can come before its answer.
 [[nodiscard]] std::optional<membership_prepare_failure>
 check_prism_domain(const fp::FpScope& scope, const water_domain& domain, const resource_pose* pose = nullptr);
-[[nodiscard]] bool prism_has_storey(const map_effective_view& view, const prism_domain& prism) noexcept;
+/// The storeys of a building by id, the first of equal ids in front.
+[[nodiscard]] std::vector<const space_storey*> order_storeys(const map_effective_view& view);
+[[nodiscard]] bool prism_has_storey(const map_effective_view& view, std::span<const space_storey* const> by_id,
+                                    const prism_domain& prism) noexcept;
 
 struct membership_ring_storage {
     std::vector<exact_xz> vertices;

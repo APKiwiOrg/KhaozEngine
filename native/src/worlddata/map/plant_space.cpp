@@ -203,12 +203,9 @@ struct plant_space::state {
     membership_bound_context context;
     std::string binding;
     std::string_view owner;
-    struct room {
-        std::string_view owner;
-        plant_status refused;
-    };
-    /// In the order of their ids, as the released product holds its records.
-    std::vector<room> rooms;
+    /// The owners of the rooms by id, up to the first room whose owner is refused.
+    std::set<std::string_view> rooms;
+    std::optional<plant_status> refused_room;
     float reference_y = 0;
     float search_below = 0;
     float search_above = 0;
@@ -240,12 +237,15 @@ std::variant<plant_space, plant_failure> plant_space::prepare(const fp::FpScope&
             continue;
         // Only the indoor rule asks for a room's owner, so a fault waits until a point does.
         try {
-            made->rooms.push_back({support_owner(input, reference), plant_status::complete});
+            const auto owner = support_owner(input, reference);
+            if (!made->refused_room)
+                made->rooms.insert(owner);
         } catch (const membership_cold_failure& failure) {
             const auto refused = preparation_failure(failure);
             if (refused.refusal)
                 return refused;
-            made->rooms.push_back({{}, refused.status});
+            if (!made->refused_room)
+                made->refused_room = refused.status;
         }
     }
     const bool bound_space = support.kind == foliage::support_kind::space;
@@ -288,10 +288,11 @@ std::variant<plant_space, plant_failure> plant_space::prepare(const fp::FpScope&
         if (refused.refusal || refused.status != plant_status::capacity_exceeded)
             return refused;
         // The released stream goes on after a full budget, so a fault of a later patch or demand still wins.
-        membership_patch_validation validated(effective.reads.size());
+        membership_patch_validation validated;
+        validated.reset(effective.reads.size());
         for (const auto& demand : demands.rows) {
-            const auto later = validate_membership_patch(effective, effective.reads[demand.cell.read].key, validated,
-                                                         patches, "PrepareBounds");
+            const auto later = validate_membership_patch(input.indexed(), effective.reads[demand.cell.read].key,
+                                                         validated, patches, "PrepareBounds");
             if (const auto* fault = std::get_if<membership_cold_failure>(&later))
                 return preparation_failure(*fault);
         }
@@ -464,12 +465,10 @@ plant_target plant_space::target(const fp::FpScope& scope, const foliage::bindin
 }
 
 std::variant<bool, plant_status> plant_space::indoor(std::string_view space) const {
-    for (const auto& room : state_->rooms) {
-        if (room.refused != plant_status::complete)
-            return room.refused;
-        if (room.owner == space)
-            return true;
-    }
+    if (state_->rooms.contains(space))
+        return true;
+    if (state_->refused_room)
+        return *state_->refused_room;
     return false;
 }
 

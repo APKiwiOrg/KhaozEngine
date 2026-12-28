@@ -1,5 +1,6 @@
 #pragma once
 
+#include "arrival_groups.hpp"
 #include "membership_cells.hpp"
 #include "space_lower_cell.hpp"
 
@@ -36,7 +37,38 @@ struct membership_context_limits {
     std::size_t faces;
 };
 
-using membership_patch_validation = std::vector<std::optional<validated_ground>>;
+/// The patches one plan has validated, with their number carried along.
+class membership_patch_validation {
+  public:
+    /// Forgets every patch and makes room for the reads of one view.
+    void reset(std::size_t reads) {
+        rows_.clear();
+        held_.clear();
+        visits_ = 0;
+        grow(reads);
+    }
+    void grow(std::size_t reads) { rows_.resize(reads); }
+
+    [[nodiscard]] const validated_ground* find(std::size_t read) const noexcept {
+        return read < rows_.size() && rows_[read] ? &*rows_[read] : nullptr;
+    }
+    /// Looks at one read for a plan and counts the look, by which a test tells the carried number from a recount.
+    [[nodiscard]] const validated_ground* visit(std::size_t read) noexcept {
+        ++visits_;
+        return find(read);
+    }
+    void keep(std::size_t read, const validated_ground& ground) {
+        held_.push_back(read);
+        rows_[read] = ground;
+    }
+    [[nodiscard]] std::size_t count() const noexcept { return held_.size(); }
+    [[nodiscard]] std::size_t visits() const noexcept { return visits_; }
+
+  private:
+    std::vector<std::optional<validated_ground>> rows_;
+    std::vector<std::size_t> held_;
+    std::size_t visits_ = 0;
+};
 
 class membership_bound_context {
   public:
@@ -47,6 +79,8 @@ class membership_bound_context {
                         membership_context_limits, membership_patch_validation = {}) = delete;
 
     [[nodiscard]] const map_effective_view& view() const noexcept { return *view_; }
+    [[nodiscard]] const effective_surface* surface(std::string_view id) const noexcept;
+    [[nodiscard]] const membership_patch_validation& validation() const noexcept { return validated_; }
     [[nodiscard]] const validated_ground* validated(std::size_t read) const noexcept;
     [[nodiscard]] const ground_shape_view* physical_patch(std::size_t read) const noexcept;
     [[nodiscard]] const ground_shape_view* local(membership_cell_demand cell) const noexcept;
@@ -68,6 +102,7 @@ class membership_bound_context {
     };
 
     const map_effective_view* view_ = nullptr;
+    std::vector<std::size_t> surfaces_by_id_;
     membership_patch_validation validated_;
     std::vector<patch> patches_;
     std::vector<opening_plane> openings_;
@@ -79,8 +114,8 @@ validate_membership_patch(const map_effective_view& view, patch_key_view key, me
 
 /// The distinct demands of one point, kept by the caller so that counting them again takes no memory.
 struct membership_face_tally {
-    std::vector<membership_cell_demand> cells;
-    std::vector<membership_bound_request> openings;
+    arrival_groups cells;
+    arrival_groups openings;
 };
 
 /// Counts the faces one point's own context would hold, checking only the requested cells of unheld patches.

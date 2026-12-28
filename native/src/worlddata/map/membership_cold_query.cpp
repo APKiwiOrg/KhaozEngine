@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <new>
 #include <stdexcept>
 #include <utility>
@@ -81,7 +82,10 @@ class cold_kernel_input {
         return input_.spaces().find(chain.back()->id);
     }
 
-    void require_lineage(std::size_t space) const { static_cast<void>(get_chain(space, space_link::parent)); }
+    void require_lineage(std::size_t space) const {
+        if (!input_.spaces()[space].parent_valid)
+            static_cast<void>(get_chain(space, space_link::parent));
+    }
 
     std::size_t parent(std::size_t space) const {
         const auto& row = std::get<space_record>(input_.spaces()[space].record->value);
@@ -97,6 +101,13 @@ class cold_kernel_input {
 
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     bool ancestor(std::size_t ancestor_id, std::size_t child_space) const {
+        const auto spaces = input_.spaces().spaces();
+        if (spaces[child_space].parent_valid) {
+            for (auto next = spaces[child_space].parent; next != no_space; next = spaces[next].parent)
+                if (owner(next) == ancestor_id)
+                    return true;
+            return false;
+        }
         const auto chain = get_chain(child_space, space_link::parent);
         for (const auto* record : std::span{chain}.subspan(1))
             if (owner(input_.spaces().find(record->id)) == ancestor_id)
@@ -310,9 +321,9 @@ class cold_kernel_input {
 
     /// The records from a space along its links. The next walk of the same kind overwrites them.
     std::span<const topology_record* const> get_chain(std::size_t space, space_link way) const {
-        auto& chain = way == space_link::alias ? scratch_.aliases : scratch_.lineage;
-        chain.resize(input_.spaces().spaces().size());
-        const auto walked = space_chain(input_.indexed(), *input_.spaces()[space].record, way, chain);
+        auto& walk = way == space_link::alias ? scratch_.aliases : scratch_.lineage;
+        const auto walked =
+            space_chain(input_.indexed(), *input_.spaces()[space].record, way, input_.spaces().spaces().size(), walk);
         if (const auto* refusal = std::get_if<space_refusal>(&walked))
             throw membership_cold_failure{project_membership_refusal(*refusal), *refusal};
         return std::get<std::span<const topology_record* const>>(walked);
@@ -371,14 +382,19 @@ class cold_kernel_input {
     std::size_t used_ = 0;
 };
 
-void unique_key(std::vector<std::string_view>& keys, std::string_view key) {
-    if (std::ranges::find(keys, key) == keys.end())
-        keys.push_back(key);
+/// Drops every key that came before and keeps the order of the others.
+void keep_first_keys(std::vector<std::string_view>& keys, arrival_groups& groups) {
+    groups.build(keys.size(), [&](std::size_t a, std::size_t b) { return keys[a].compare(keys[b]); });
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < keys.size(); ++i)
+        if (groups.fresh(i))
+            keys[kept++] = keys[i];
+    keys.resize(kept);
 }
 
 void resolve(const fp::FpScope& fp, const membership_cold_view& input, const membership_bound_context& context,
              const cold_kernel_input& adapter, std::size_t selected, exact_point world,
-             membership_cold_observation& into) {
+             membership_cold_scratch& scratch, membership_cold_observation& into) {
     const auto space = adapter.target(selected);
     into.parents.clear();
     into.domain_keys.clear();
@@ -388,16 +404,19 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
     for (std::size_t i = 0; i < chain.size(); ++i) {
         if (i != 0)
             into.parents.push_back(chain[i]->id);
-        unique_key(into.domain_keys, chain[i]->id);
+        into.domain_keys.push_back(chain[i]->id);
     }
+    auto& ancestors = scratch.ancestors;
+    ancestors.assign(into.domain_keys.begin(), into.domain_keys.end());
+    std::ranges::sort(ancestors);
     for (const auto* ancestor : chain)
         for (const auto tag : std::get<space_record>(ancestor->value).domain_tags)
-            unique_key(into.domain_keys, tag);
+            into.domain_keys.push_back(tag);
 
     const auto& view = input.indexed();
     for (const auto* surface : input.indoor_surfaces()) {
         const auto& indoor = filled(surface->indoor);
-        if (std::ranges::none_of(chain, [&](const auto* record) { return record->id == indoor.parent_space.id; }))
+        if (!std::ranges::binary_search(ancestors, indoor.parent_space.id))
             continue;
         static_cast<void>(cold_value(cold_record(view, indoor.parent_space, "MapSpaceDoc")));
         const auto xz = horizontal(world);
@@ -442,12 +461,13 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
             const auto lower = span(indoor.lower_offset_units);
             const auto upper = span(indoor.upper_offset_units);
             if (world.y >= lower && world.y < upper) {
-                unique_key(into.domain_keys, indoor.id);
+                into.domain_keys.push_back(indoor.id);
                 for (const auto tag : indoor.domain_tags)
-                    unique_key(into.domain_keys, tag);
+                    into.domain_keys.push_back(tag);
             }
         }
     }
+    keep_first_keys(into.domain_keys, scratch.keys);
 }
 
 void collect_column(const fp::FpScope& fp, const membership_cold_view& view, const membership_bound_context& context,
@@ -458,9 +478,7 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
     const auto append = [&](const membership_part& part) {
         auto& facts = out.column.append();
         adapter.materialize(part, adapter.prism_count() != 0, facts);
-        const auto target = adapter.prism_count() != 0 && !facts.portal ? part.occupied : part.space;
-        if (std::ranges::find(targets, target) == targets.end())
-            targets.push_back(target);
+        targets.push_back(adapter.prism_count() != 0 && !facts.portal ? part.occupied : part.space);
     };
     for (std::size_t i = 0; i < adapter.portal_count(); ++i)
         if (const auto band = adapter.portal(i))
@@ -482,13 +500,13 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
         cuts.clear();
         for (const auto& cut : raw)
             if (item.owner != cut.owner && adapter.ancestor(item.occupied, cut.occupied))
-                cuts.insert(std::ranges::find_if(cuts,
-                                                 [&](const auto* other) {
-                                                     return cut.lower < other->lower ||
-                                                            (cut.lower == other->lower &&
-                                                             cut.occupied < other->occupied);
-                                                 }),
-                            &cut);
+                cuts.push_back(&cut);
+        // Equal cuts keep their order in the column.
+        std::ranges::sort(cuts, [](const membership_part* a, const membership_part* b) {
+            if (a->lower != b->lower)
+                return a->lower < b->lower;
+            return a->occupied != b->occupied ? a->occupied < b->occupied : std::less{}(a, b);
+        });
         const membership_part* previous = nullptr;
         exact_value cursor = item.lower;
         bool unbounded_cut = false;
@@ -512,8 +530,11 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
     }
     if (view.source().status == space_acquire_status::incomplete)
         throw membership_cold_failure{missing_geometry, incomplete_acquisition(view.source())};
-    for (const auto s : targets)
-        resolve(fp, view, context, adapter, s, world, scratch.discarded);
+    auto& groups = scratch.target_groups;
+    groups.build(targets.size(), [&](std::size_t a, std::size_t b) { return targets[a] <=> targets[b]; });
+    for (std::size_t i = 0; i < targets.size(); ++i)
+        if (groups.fresh(i))
+            resolve(fp, view, context, adapter, targets[i], world, scratch, scratch.discarded);
     out.observation.settle(out.column.empty() ? outside : resolved);
 }
 
@@ -646,7 +667,7 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
             into.clear_selection();
             return;
         }
-        resolve(fp, input, context, adapter, selected.part->space, query_point, out);
+        resolve(fp, input, context, adapter, selected.part->space, query_point, scratch, out);
         adapter.materialize(*selected.part, true, into.select_part());
         out.legacy = selected.part->compatibility;
     } catch (const membership_cold_failure& failure) {

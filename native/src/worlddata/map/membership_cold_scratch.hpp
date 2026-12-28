@@ -2,8 +2,10 @@
 
 #include "membership_cold_input.hpp"
 #include "membership_occupied.hpp"
+#include "space_links.hpp"
 
 #include <array>
+#include <string_view>
 #include <vector>
 
 namespace khaoz::worlddata::map {
@@ -20,9 +22,12 @@ struct membership_cold_scratch {
     membership_face_tally tally;
     membership_point_work work{0, 0, true};
     std::vector<membership_cold_fact> facts;
-    std::vector<const topology_record*> lineage;
-    std::vector<const topology_record*> aliases;
+    space_walk lineage;
+    space_walk aliases;
+    std::vector<std::string_view> ancestors;
+    arrival_groups keys;
     std::vector<std::size_t> targets;
+    arrival_groups target_groups;
     std::vector<const membership_part*> cuts;
     membership_cold_observation discarded;
 };

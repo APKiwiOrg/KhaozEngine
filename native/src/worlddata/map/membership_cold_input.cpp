@@ -154,10 +154,6 @@ using chain_result = std::variant<std::size_t, membership_cold_failure>;
 
 chain_result demand_chain(const fp::FpScope& fp, const map_effective_view& view, record_ref ref, exact_xz point,
                           membership_cold_plan& out, const membership_bound_context* shared) {
-    const auto previous =
-        std::ranges::find_if(out.chains, [&](const auto& row) { return compare_record_ref(row.reference, ref) == 0; });
-    if (previous != out.chains.end())
-        return static_cast<std::size_t>(previous - out.chains.begin());
     const auto found = cold_record(view, ref, "MapBoundaryChain");
     if (const auto* failure = std::get_if<membership_cold_failure>(&found))
         return *failure;
@@ -218,6 +214,20 @@ chain_result demand_chain(const fp::FpScope& fp, const map_effective_view& view,
     return bad_span(*row, chain.source_patch);
 }
 
+/// The chain of the band at one rank. A band that came before keeps the chain of its first arrival.
+chain_result demand_band(const fp::FpScope& fp, const map_effective_view& view, std::size_t rank, exact_xz point,
+                         membership_cold_plan& out, const membership_bound_context* shared) {
+    auto& chain = out.band_chains[rank];
+    if (!out.bands.fresh(rank)) {
+        chain = out.band_chains[out.bands.first(rank)];
+        return chain;
+    }
+    auto made = demand_chain(fp, view, out.band_references[rank], point, out, shared);
+    if (const auto* index = std::get_if<std::size_t>(&made))
+        chain = *index;
+    return made;
+}
+
 } // namespace
 
 std::variant<const topology_record*, membership_cold_failure>
@@ -268,12 +278,11 @@ std::optional<membership_cold_failure> plan_cold_membership(const fp::FpScope& f
     result.chain_cells.clear();
     result.demands.clear();
     result.incident.clear();
-    result.validated.clear();
+    result.band_references.clear();
+    // A shared context has checked its patches already.
+    result.validated.reset(shared == nullptr ? view.reads.size() : 0);
     if (std::ranges::any_of(extra, [&](const auto& demand) { return !demand.cell.valid_for(view); }))
         return membership_cold_failure{invalid, {}};
-    // A shared context has checked its patches already.
-    if (shared == nullptr)
-        result.validated.resize(view.reads.size());
     for (const auto* row : input.footprints()) {
         const auto& footprint = std::get<space_footprint>(row->value);
         const auto cell = cold_geometry(footprint_cell(fp, view, footprint, point));
@@ -307,16 +316,27 @@ std::optional<membership_cold_failure> plan_cold_membership(const fp::FpScope& f
         if (std::get<bool>(has))
             result.incident.push_back(row);
     }
+    std::erase_if(result.incident,
+                  [&](const auto* row) { return input.portal_uses_prism(std::get<cave_portal>(row->value)); });
+    auto& references = result.band_references;
     for (const auto* row : result.incident) {
         const auto& portal = std::get<cave_portal>(row->value);
-        if (input.portal_uses_prism(portal))
-            continue;
-        auto lower = demand_chain(fp, view, portal.band_bottom, point, result, shared);
+        references.push_back(portal.band_bottom);
+        if (portal.band_top)
+            references.push_back(*portal.band_top);
+    }
+    result.bands.build(references.size(),
+                       [&](std::size_t a, std::size_t b) { return compare_record_ref(references[a], references[b]); });
+    result.band_chains.resize(references.size());
+    std::size_t rank = 0;
+    for (const auto* row : result.incident) {
+        const auto& portal = std::get<cave_portal>(row->value);
+        auto lower = demand_band(fp, view, rank++, point, result, shared);
         if (const auto* failure = std::get_if<membership_cold_failure>(&lower))
             return *failure;
         membership_cold_portal band{row, std::get<std::size_t>(lower), {}};
         if (portal.band_top) {
-            auto upper = demand_chain(fp, view, *portal.band_top, point, result, shared);
+            auto upper = demand_band(fp, view, rank++, point, result, shared);
             if (const auto* failure = std::get_if<membership_cold_failure>(&upper))
                 return *failure;
             band.upper = std::get<std::size_t>(upper);

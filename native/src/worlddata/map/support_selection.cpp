@@ -177,7 +177,7 @@ support_outcome select_support(const membership_cold_view& input, const support_
             return fail(missing_geometry);
 
         const auto xz = horizontal(point);
-        const auto floors = all_floor_cells(fp, view, xz);
+        const auto floors = all_floor_cells(fp, input.indexed(), xz);
         auto membership = query_cold_membership(input, request.point, exact, floors, shared, false, shared != nullptr);
         const auto* context = shared != nullptr ? shared : membership.prepared ? &*membership.prepared : nullptr;
         if (!membership.context_available || context == nullptr)
@@ -232,7 +232,7 @@ support_outcome select_support(const membership_cold_view& input, const support_
             return fail(missing_geometry, reason);
         }
         const auto& index_row = input.spaces()[index];
-        const auto* anchor = view.record_witness(*space);
+        const auto* anchor = input.indexed().record_witness(*space);
         if (anchor == nullptr)
             return fail(missing_geometry);
         const auto owner = support_owner(input, anchor->reference);

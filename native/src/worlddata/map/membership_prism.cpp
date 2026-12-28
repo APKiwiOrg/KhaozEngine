@@ -119,13 +119,27 @@ lattice_result<prism_height_pair> placed_prism_heights(const fp::FpScope& scope,
     return prism_height_pair{low, high};
 }
 
-bool prism_has_storey(const map_effective_view& view, const prism_domain& prism) noexcept {
+std::vector<const space_storey*> order_storeys(const map_effective_view& view) {
+    std::vector<const space_storey*> by_id;
+    by_id.reserve(view.building.storeys.size());
+    for (const auto& storey : view.building.storeys)
+        by_id.push_back(&storey);
+    std::ranges::sort(by_id, [](const space_storey* a, const space_storey* b) {
+        return a->id != b->id ? a->id < b->id : std::less{}(a, b);
+    });
+    return by_id;
+}
+
+bool prism_has_storey(const map_effective_view& view, std::span<const space_storey* const> by_id,
+                      const prism_domain& prism) noexcept {
     if (!view.has_effective_context || !prism.storey_id)
         return false;
-    const auto storey = std::ranges::find(view.building.storeys, *prism.storey_id, &space_storey::id);
+    const auto found = std::ranges::lower_bound(by_id, *prism.storey_id, {}, &space_storey::id);
+    if (found == by_id.end() || (*found)->id != *prism.storey_id)
+        return false;
     // A prism without an instance id never fits, while a storey without one fits an empty id.
-    return storey != view.building.storeys.end() && storey->version == 1 && prism.instance_id &&
-           storey->instance.value_or("") == *prism.instance_id;
+    const auto& storey = **found;
+    return storey.version == 1 && prism.instance_id && storey.instance.value_or("") == *prism.instance_id;
 }
 
 prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_domain& domain, std::size_t byte_limit,

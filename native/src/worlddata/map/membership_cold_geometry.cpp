@@ -121,7 +121,7 @@ exact_point surface_chain_point(const fp::FpScope& fp, const membership_bound_co
     }
     if (!found)
         unresolved(plan);
-    return cold_value(cold_geometry(placed_point(fp, *context.view().surface(key.surface_id), *found)));
+    return cold_value(cold_geometry(placed_point(fp, *context.surface(key.surface_id), *found)));
 }
 
 exact_value interpolate(const exact_point& a, const exact_point& b, exact_xz point) {
@@ -157,7 +157,7 @@ std::optional<exact_value> cold_bound_height(const fp::FpScope& fp, const member
         const auto* ground = context.validated(request.cell.read);
         if (ground == nullptr)
             throw unprepared_membership(context.view(), request.cell, "ValidatedPatch");
-        const auto pose = pose_for(context.view().surface(ground->surface().id)->pose);
+        const auto pose = pose_for(context.surface(ground->surface().id)->pose);
         if (pose)
             return cold_value(cold_geometry(posed_legacy_height(fp, *ground, *pose, request.cell.slot, point)));
         const auto sampled =

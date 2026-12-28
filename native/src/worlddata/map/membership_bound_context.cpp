@@ -41,6 +41,14 @@ membership_cold_failure count_failure(const map_effective_view& view, membership
     return {capacity_exceeded, reason};
 }
 
+/// Orders the opening cells of two demands. A demand without an opening comes before every other.
+int compare_opening(const membership_bound_request& a, const membership_bound_request& b) noexcept {
+    if (!a.opening || !b.opening)
+        return static_cast<int>(a.opening.has_value()) - static_cast<int>(b.opening.has_value());
+    const auto order = compare_record_ref(*a.opening, *b.opening);
+    return order == 0 ? a.cell.slot - b.cell.slot : order;
+}
+
 using parents = std::array<membership_parent_vertices, max_cell_triangles>;
 
 std::variant<patch_cell, membership_cold_failure> opening_cell(const surface_patch_view& patch,
@@ -191,16 +199,14 @@ validate_membership_patch(const map_effective_view& view, patch_key_view key, me
         return membership_cold_failure{missing_geometry, reason};
     }
     const auto index = static_cast<std::size_t>(row - view.reads.data());
-    if (validated[index])
+    if (validated.visit(index) != nullptr)
         return index;
-    const auto count =
-        static_cast<std::size_t>(std::ranges::count_if(validated, [](const auto& patch) { return patch.has_value(); }));
-    if (count >= limit)
-        return count_failure(view, {index, 0}, "MaxContextPatches", count + 1, limit);
+    if (validated.count() >= limit)
+        return count_failure(view, {index, 0}, "MaxContextPatches", validated.count() + 1, limit);
     auto result = validate_ground(surface->ground, *live.payload);
     if (const auto* error = std::get_if<refusal>(&result))
         return with_reason(*error);
-    validated[index] = std::get<validated_ground>(result);
+    validated.keep(index, std::get<validated_ground>(result));
     return index;
 }
 
@@ -220,8 +226,11 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
     const fp::FpScope fp;
     membership_bound_context result;
     result.view_ = &view;
+    result.surfaces_by_id_ = order_surfaces(view);
+    auto indexed = view;
+    indexed.surfaces_by_id = result.surfaces_by_id_;
     result.validated_ = std::move(validated);
-    result.validated_.resize(view.reads.size());
+    result.validated_.grow(view.reads.size());
     result.patches_.resize(view.reads.size());
     std::vector<std::size_t> per_patch(view.reads.size());
     std::map<record_ref, opening_selection, record_reference_less> opening_requests;
@@ -234,10 +243,10 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
             return membership_cold_failure{invalid, {}};
         const auto key = view.reads[cell.read].key;
         const auto patch_result =
-            validate_membership_patch(view, key, result.validated_, limits.patches, "PrepareBounds");
+            validate_membership_patch(indexed, key, result.validated_, limits.patches, "PrepareBounds");
         if (const auto* failure = std::get_if<membership_cold_failure>(&patch_result))
             return *failure;
-        const auto& patch = filled(result.validated_[cell.read]);
+        const auto& patch = *result.validated_.find(cell.read);
         auto& mask = result.patches_[cell.read].mask;
         const auto physical_faces =
             mask.contains(cell.slot) ? 0U : static_cast<std::size_t>(count_cell_faces(patch, cell.slot));
@@ -280,11 +289,11 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
         auto& patch = result.patches_[i];
         if (!std::ranges::any_of(patch.mask.rows, [](auto row) { return row != 0; }))
             continue;
-        auto shape = compile_ground(filled(result.validated_[i]), {patch.mask});
+        auto shape = compile_ground(*result.validated_.find(i), {patch.mask});
         if (const auto* error = std::get_if<refusal>(&shape))
             return with_reason(*error);
         patch.shape.emplace(std::get<ground_shape>(std::move(shape)));
-        const auto pose = pose_for(view.surface(view.reads[i].key.surface_id)->pose);
+        const auto pose = pose_for(indexed.surface(view.reads[i].key.surface_id)->pose);
         auto world = transform_patch(fp, patch.shape->data(), pose_ptr(pose));
         if (const auto* issue = std::get_if<refusal>(&world))
             return with_reason(*issue);
@@ -297,14 +306,14 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
     }
     result.openings_.reserve(opening_sets);
     for (const auto& [reference, request] : opening_requests) {
-        const auto pose = pose_for(view.surface(view.reads[request.read].key.surface_id)->pose);
+        const auto pose = pose_for(indexed.surface(view.reads[request.read].key.surface_id)->pose);
         for (std::size_t row = 0; row < request.selected.rows.size(); ++row) {
             auto bits = request.selected.rows[row];
             while (bits != 0) {
                 const auto column = static_cast<std::size_t>(std::countr_zero(bits));
                 const auto slot = static_cast<std::int32_t>(row * 64 + column);
                 bits &= bits - 1;
-                auto plane = build_plane(fp, filled(result.validated_[request.read]), slot, pose_ptr(pose));
+                auto plane = build_plane(fp, *result.validated_.find(request.read), slot, pose_ptr(pose));
                 if (const auto* failure = std::get_if<membership_cold_failure>(&plane))
                     return *failure;
                 result.openings_.push_back(
@@ -318,10 +327,11 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
 }
 
 const validated_ground* membership_bound_context::validated(std::size_t read) const noexcept {
-    if (read >= validated_.size())
-        return nullptr;
-    const auto& slot = validated_[read];
-    return slot ? &*slot : nullptr;
+    return validated_.find(read);
+}
+
+const effective_surface* membership_bound_context::surface(std::string_view id) const noexcept {
+    return find_surface(view_->surfaces, surfaces_by_id_, id);
 }
 
 const ground_shape_view* membership_bound_context::local(membership_cell_demand cell) const noexcept {
@@ -355,17 +365,18 @@ std::optional<membership_cold_failure> count_membership_point_faces(const member
                                                                     std::size_t max_faces,
                                                                     membership_face_tally& tally) {
     const auto& view = context.view();
-    tally.cells.clear();
-    tally.openings.clear();
     if (std::ranges::any_of(demands, [&](const auto& demand) { return !demand.cell.valid_for(view); }))
         return membership_cold_failure{invalid, {}};
+    tally.cells.build(demands.size(),
+                      [&](std::size_t a, std::size_t b) { return demands[a].cell <=> demands[b].cell; });
+    tally.openings.build(demands.size(),
+                         [&](std::size_t a, std::size_t b) { return compare_opening(demands[a], demands[b]); });
     std::size_t total = 0;
-    for (const auto& demand : demands) {
+    for (std::size_t i = 0; i < demands.size(); ++i) {
+        const auto& demand = demands[i];
         const auto cell = demand.cell;
-        const bool fresh_cell = std::ranges::find(tally.cells, cell) == tally.cells.end();
-        const bool fresh_opening = demand.opening && std::ranges::none_of(tally.openings, [&](const auto& seen) {
-                                       return same_ref(*seen.opening, *demand.opening) && seen.cell.slot == cell.slot;
-                                   });
+        const bool fresh_cell = tally.cells.fresh(i);
+        const bool fresh_opening = demand.opening && tally.openings.fresh(i);
         if (!fresh_cell && !fresh_opening)
             continue;
         const auto* held = context.validated(cell.read);
@@ -373,7 +384,7 @@ std::optional<membership_cold_failure> count_membership_point_faces(const member
         const ground_surface* surface = nullptr;
         if (held == nullptr) {
             const auto key = view.reads[cell.read].key;
-            const auto* found = view.surface(key.surface_id);
+            const auto* found = context.surface(key.surface_id);
             if (found == nullptr)
                 return with_reason(refusal(reference_missing).surface_id(key.surface_id));
             surface = &found->ground;
@@ -393,14 +404,12 @@ std::optional<membership_cold_failure> count_membership_point_faces(const member
             if (const auto* failure = std::get_if<refusal>(&measured))
                 return with_reason(*failure);
             total += static_cast<std::size_t>(std::get<std::int64_t>(measured));
-            tally.cells.push_back(cell);
         }
         if (fresh_opening) {
             const auto measured = opening_count(*data, cell.slot);
             if (const auto* failure = std::get_if<membership_cold_failure>(&measured))
                 return *failure;
             total += std::get<std::size_t>(measured);
-            tally.openings.push_back(demand);
         }
         if (total > max_faces)
             return count_failure(view, cell, "MaxInspectedFaces", total, max_faces);

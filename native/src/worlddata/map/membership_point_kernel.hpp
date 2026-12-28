@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <utility>
@@ -68,6 +69,8 @@ class membership_point_work {
     std::vector<std::size_t> cuts;
     std::vector<std::uint8_t> visits;
     std::vector<std::uint8_t> removed;
+    /// The comparisons that ordered cuts and owners, by which a test tells an order from a scan.
+    std::size_t comparisons = 0;
 
   private:
     [[nodiscard]] std::size_t part_capacity() const noexcept {
@@ -105,6 +108,7 @@ template <typename Input> class membership_point_kernel {
     [[nodiscard]] membership_selection query(exact_value y) {
         raw_ = 0;
         included_ = 0;
+        work_.comparisons = 0;
         status_ = membership_status::outside;
         std::ranges::fill(work_.visits, 0);
         for (std::size_t i = 0; i < input_.portal_count(); ++i) {
@@ -123,20 +127,25 @@ template <typename Input> class membership_point_kernel {
                 continue;
             auto selected = nested ? carve(part, y) : std::optional{part};
             if (selected)
-                include(*selected);
+                work_.included[included_++] = *selected;
         }
-        auto answers = std::span{work_.included}.first(included_);
-        auto removed = std::span{work_.removed}.first(included_);
-        std::ranges::fill(removed, 0);
+        const auto answers = std::span{work_.included}.first(included_);
+        const auto removed = std::span{work_.removed}.first(included_);
+        const auto by_owner = order_by_owner(answers, removed);
         if (input_.prune_ancestors())
-            for (const auto& part : answers) {
-                input_.require_lineage(part.space);
-                auto parent = input_.parent(part.space);
+            for (std::size_t i = 0; i < answers.size(); ++i) {
+                if (removed[i] == repeated_owner)
+                    continue;
+                input_.require_lineage(answers[i].space);
+                auto parent = input_.parent(answers[i].space);
                 while (parent != no_space) {
                     const auto owner = input_.owner(parent);
-                    for (std::size_t i = 0; i < answers.size(); ++i)
-                        if (answers[i].owner == owner)
-                            removed[i] = 1;
+                    const auto first = std::ranges::lower_bound(by_owner, owner, {}, [&](std::size_t rank) {
+                        ++work_.comparisons;
+                        return answers[rank].owner;
+                    });
+                    if (first != by_owner.end() && answers[*first].owner == owner)
+                        removed[*first] = 1;
                     parent = input_.parent(parent);
                 }
             }
@@ -210,10 +219,22 @@ template <typename Input> class membership_point_kernel {
         return true;
     }
 
-    void include(const membership_part& selected) noexcept {
-        const auto included = std::span{work_.included}.first(included_);
-        if (std::ranges::none_of(included, [&](const auto& row) { return row.owner == selected.owner; }))
-            work_.included[included_++] = selected;
+    static constexpr std::uint8_t repeated_owner = 2;
+
+    /// The ranks of the answers by owner. Only the first answer of an owner counts, the others are marked as repeated.
+    [[nodiscard]] std::span<const std::size_t> order_by_owner(std::span<const membership_part> answers,
+                                                              std::span<std::uint8_t> removed) noexcept {
+        const auto ranks = std::span{work_.cuts}.first(answers.size());
+        std::iota(ranks.begin(), ranks.end(), std::size_t{0});
+        std::ranges::sort(ranks, [&](std::size_t a, std::size_t b) {
+            ++work_.comparisons;
+            return answers[a].owner != answers[b].owner ? answers[a].owner < answers[b].owner : a < b;
+        });
+        std::ranges::fill(removed, 0);
+        for (std::size_t i = 1; i < ranks.size(); ++i)
+            if (answers[ranks[i]].owner == answers[ranks[i - 1]].owner)
+                removed[ranks[i]] = repeated_owner;
+        return ranks;
     }
 
     [[nodiscard]] std::optional<membership_part> carve(const membership_part& part, exact_value y) {
@@ -222,19 +243,20 @@ template <typename Input> class membership_point_kernel {
             const auto& child = work_.raw[i];
             if (child.owner == part.owner || !input_.ancestor(occupied_space(part), occupied_space(child)))
                 continue;
-            auto next = count;
-            while (next != 0 && before(child, work_.raw[work_.cuts[next - 1]])) {
-                work_.cuts[next] = work_.cuts[next - 1];
-                --next;
-            }
-            work_.cuts[next] = i;
-            ++count;
+            work_.cuts[count++] = i;
         }
+        const auto cuts = std::span{work_.cuts}.first(count);
+        std::ranges::sort(cuts, [&](std::size_t a, std::size_t b) {
+            ++work_.comparisons;
+            if (before(work_.raw[a], work_.raw[b]))
+                return true;
+            return !before(work_.raw[b], work_.raw[a]) && a < b;
+        });
         exact_value floor = part.lower;
         auto ceiling = part.upper;
         const membership_part* low_cut = nullptr;
         const membership_part* high_cut = nullptr;
-        for (const auto i : std::span{work_.cuts}.first(count)) {
+        for (const auto i : cuts) {
             const auto& cut = work_.raw[i];
             if (cut.upper && *cut.upper <= floor)
                 continue;

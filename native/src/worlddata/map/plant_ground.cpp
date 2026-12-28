@@ -60,12 +60,13 @@ struct plant_ground::builder {
         return sources;
     }
 
-    [[nodiscard]] plant_status paint(const effective_surface& floor, patch& into) const {
+    [[nodiscard]] plant_status paint(std::span<const effective_surface* const> sources, patch& into) const {
         const auto& view = *chunk.effective;
-        for (const auto* source : paint_of(floor.ground.id)) {
-            for (const auto& read : view.reads) {
-                if (read.status != surface_patch_status::present || read.key.surface_id != source->ground.id ||
-                    read.payload == nullptr)
+        for (const auto* source : sources) {
+            const auto reads = std::ranges::equal_range(view.reads, source->ground.id, ordinal_less{},
+                                                        [](const auto& read) { return read.key.surface_id; });
+            for (const auto& read : reads) {
+                if (read.status != surface_patch_status::present || read.payload == nullptr)
                     continue;
                 if (into.paint.empty()) {
                     const auto own = into.shape.data().paint;
@@ -105,7 +106,9 @@ struct plant_ground::builder {
         return plant_status::complete;
     }
 
-    [[nodiscard]] plant_status fill(grid& into, plant_lattice& lattice, std::span<const found_cell> cells) {
+    [[nodiscard]] plant_status fill(grid& into, plant_lattice& lattice,
+                                    std::span<const effective_surface* const> paints,
+                                    std::span<const found_cell> cells) {
         const auto& surface = *into.surface;
         const auto validated = validate_ground(surface.ground, *cells.front().patch);
         if (const auto* error = std::get_if<refusal>(&validated))
@@ -125,7 +128,7 @@ struct plant_ground::builder {
         const auto number = static_cast<std::uint32_t>(into.patches.size());
         auto& compiled_patch =
             into.patches.emplace_back(patch{std::move(*std::get_if<ground_shape>(&compiled)), {}, {}});
-        if (const auto status = paint(surface, compiled_patch); status != plant_status::complete)
+        if (const auto status = paint(paints, compiled_patch); status != plant_status::complete)
             return status;
         auto placed = transform_patch(scope, compiled_patch.shape.data(), into.coordinates.pose());
         if (const auto* error = std::get_if<refusal>(&placed))
@@ -213,12 +216,13 @@ struct plant_ground::builder {
         std::ranges::stable_sort(found, [](const found_cell& a, const found_cell& b) {
             return a.slot_z != b.slot_z ? a.slot_z < b.slot_z : a.slot_x < b.slot_x;
         });
+        const auto paints = paint_of(surface.ground.id);
         for (std::size_t first = 0; first < found.size();) {
             auto last = first + 1;
             while (last < found.size() && found[last].slot_x == found[first].slot_x &&
                    found[last].slot_z == found[first].slot_z)
                 ++last;
-            const auto status = fill(into, lattice, std::span(found).subspan(first, last - first));
+            const auto status = fill(into, lattice, paints, std::span(found).subspan(first, last - first));
             if (status != plant_status::complete)
                 return status;
             first = last;

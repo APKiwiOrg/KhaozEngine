@@ -6,6 +6,8 @@ worlddata.MapGround
 worlddata.MapResourcePose
 worlddata.MapPosedSurface
 worlddata.MapSpaces
+worlddata.MapSpaceGrowth
+worlddata.MapSupportReach
 worlddata.MapRoofs
 worlddata.MapPlants
 worlddata.MapPatch

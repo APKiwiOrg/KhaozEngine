@@ -46,9 +46,7 @@ membership_record_index::build(const map_effective_view& view, std::size_t byte_
     index.witness_by_id_.resize(view.records.size());
     std::iota(index.witness_by_id_.begin(), index.witness_by_id_.end(), std::size_t{0});
     std::ranges::sort(index.witness_by_id_, {}, [&](auto i) { return std::pair{view.records[i].reference.id, i}; });
-    index.surfaces_by_id_.resize(view.surfaces.size());
-    std::iota(index.surfaces_by_id_.begin(), index.surfaces_by_id_.end(), std::size_t{0});
-    std::ranges::sort(index.surfaces_by_id_, {}, [&](auto i) { return std::pair{view.surfaces[i].ground.id, i}; });
+    index.surfaces_by_id_ = order_surfaces(view);
     const auto bound = index.bind(view);
     index.witness_order_.reserve(view.records.size());
     for (const auto& row : view.records)

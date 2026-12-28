@@ -243,6 +243,7 @@ std::optional<membership_prepare_failure> preflight_membership_geometry(const fp
                                                                         std::span<const topology_record* const> records,
                                                                         const membership_space_index& spaces,
                                                                         const membership_inventory& inventory) {
+    const auto storeys = inventory.prisms == 0 ? std::vector<const space_storey*>{} : order_storeys(view);
     std::set<record_ref, record_reference_less> checked_chains;
     const auto once = [&](record_ref ref) -> std::optional<membership_prepare_failure> {
         if (checked_chains.insert(ref).second)
@@ -268,7 +269,7 @@ std::optional<membership_prepare_failure> preflight_membership_geometry(const fp
         if (const auto* prism = std::get_if<prism_domain>(&row->value)) {
             const auto space = spaces.anchored(view, prism->space);
             if (space == no_space || spaces.anchored(view, prism->parent) == no_space ||
-                !prism_has_storey(view, *prism))
+                !prism_has_storey(view, storeys, *prism))
                 return bad;
             const auto& room = std::get<space_record>(spaces[space].record->value);
             if (room.kind != space_kind::room || !room.parent || !same_record(*room.parent, prism->parent))

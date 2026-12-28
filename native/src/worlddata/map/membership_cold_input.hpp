@@ -92,6 +92,9 @@ struct membership_cold_portal {
 /// One point's plan. A worker keeps one and plans into it again and again.
 struct membership_cold_plan {
     membership_patch_validation validated;
+    arrival_groups bands;
+    std::vector<record_ref> band_references;
+    std::vector<std::size_t> band_chains;
     std::vector<membership_cold_candidate> candidates;
     std::vector<membership_cold_portal> portals;
     std::vector<membership_cold_chain> chains;

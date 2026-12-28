@@ -42,12 +42,17 @@ plant_batch refused_batch(plant_failure failure) noexcept {
     return batch;
 }
 
-std::int32_t place_of(std::vector<std::string>& table, std::string_view value) {
-    const auto found = std::ranges::find(table, value);
-    if (found != table.end())
-        return static_cast<std::int32_t>(found - table.begin());
+/// The places of the names of one table, which keeps them in the order in which they came.
+using name_places = std::map<std::string, std::int32_t, std::less<>>;
+
+std::int32_t place_of(std::vector<std::string>& table, name_places& places, std::string_view value) {
+    const auto found = places.find(value);
+    if (found != places.end())
+        return found->second;
+    const auto place = static_cast<std::int32_t>(table.size());
     table.emplace_back(value);
-    return static_cast<std::int32_t>(table.size() - 1);
+    places.emplace(value, place);
+    return place;
 }
 
 plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
@@ -81,6 +86,7 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
     const auto retained = std::min<std::int64_t>(chunk.limits.samples, chunk.limits.query_samples);
 
     plant_batch batch;
+    name_places support_places, model_places;
     preparation made;
     plant_worker worker;
     worker.cell_metrics = options.cell_metrics;
@@ -121,8 +127,8 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
             if (!point)
                 return {plant_status::invalid, {}, {}, {}};
             const float3 position{decision.position.x, decision.position.y, decision.position.z};
-            const auto support = place_of(batch.supports, point->owner.value_or(std::string_view{}));
-            const auto model = place_of(batch.models, layer.models[decision.model_index].asset_id);
+            const auto support = place_of(batch.supports, support_places, point->owner.value_or(std::string_view{}));
+            const auto model = place_of(batch.models, model_places, layer.models[decision.model_index].asset_id);
             const auto transform =
                 tiles::cover_transform(scope, {position,
                                                {decision.normal.x, decision.normal.y, decision.normal.z},

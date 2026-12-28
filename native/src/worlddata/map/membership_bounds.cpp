@@ -5,6 +5,7 @@
 #include "space_links.hpp"
 
 #include <algorithm>
+#include <set>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -38,7 +39,7 @@ membership_status classification_status(lower_cell_kind kind) noexcept {
 
 struct ceiling_patch_checks {
     std::size_t limit;
-    std::vector<patch_key_view> validated;
+    std::set<std::size_t> validated;
     std::size_t bytes;
     membership_byte_refusal* byte_refusal;
 };
@@ -62,13 +63,13 @@ std::variant<membership_status, membership_prepare_failure> ceiling_cell(const f
     const auto local = patch_coordinates(patch, slot_cell(cell.x, cell.z));
     if (!patch_has_cell(patch, local))
         return membership_status::missing_geometry;
-    if (std::ranges::find(checks.validated, key) == checks.validated.end()) {
+    const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
+    if (!checks.validated.contains(read)) {
         if (checks.validated.size() >= checks.limit)
             return membership_status::capacity_exceeded;
         if (checks.byte_refusal != nullptr && checks.validated.empty()) {
             if (!reserve_membership_bytes(checks.limit, sizeof(patch_key_view), checks.bytes, checks.byte_refusal))
                 return capacity;
-            checks.validated.reserve(checks.limit);
         }
         const auto validated = validate_ground(surface.ground, *acquired.payload);
         if (const auto* detail = std::get_if<refusal>(&validated)) {
@@ -76,13 +77,13 @@ std::variant<membership_status, membership_prepare_failure> ceiling_cell(const f
             reason.detail = *detail;
             return membership_prepare_failure{invalid, reason};
         }
-        checks.validated.push_back(key);
+        checks.validated.insert(read);
     }
     return patch_present(patch, local) ? membership_status::resolved : membership_status::missing_geometry;
 }
 
 membership_bound_plan classify_bound(const map_effective_view& view, const topology_record& row, const bound_ref& bound,
-                                     const topology_record* opening, std::size_t rank,
+                                     const topology_record* opening, const cell_mask& opening_cells, std::size_t rank,
                                      const membership_cell_product& cell,
                                      std::span<const membership_opening> openings) noexcept {
     const auto& footprint = *std::get_if<space_footprint>(&row.value);
@@ -116,8 +117,7 @@ membership_bound_plan classify_bound(const map_effective_view& view, const topol
     plan.validates_patch = !lower;
     if (opening != nullptr) {
         const auto& source = *std::get_if<horizontal_opening>(&opening->value);
-        if (source.patch != patch.key ||
-            std::ranges::find(source.slot_cells, cell.demand.slot) == source.slot_cells.end())
+        if (source.patch != patch.key || !opening_cells.contains(cell.demand.slot))
             return plan;
         plan.opening = find_opening(openings, *opening, rank);
     } else if (!patch_present(patch, loc)) {
@@ -173,6 +173,10 @@ build_bound(const fp::FpScope& scope, const map_effective_view& view, const topo
     into.by_cell.reserve(demands.size());
     const bool lower = same_bound(footprint.lower, bound);
     const auto* opening = bound.kind == bound_kind::horizontal_opening ? referenced_opening : nullptr;
+    cell_mask opening_cells;
+    if (opening != nullptr)
+        for (const auto slot : std::get<horizontal_opening>(opening->value).slot_cells)
+            static_cast<void>(opening_cells.add(slot));
     ceiling_patch_checks checks{std::min(cells.patch_count() + 1, demands.size()), {}, bytes, byte_refusal};
     for (const auto demand : demands) {
         const auto rank = cells.find(demand);
@@ -209,7 +213,7 @@ build_bound(const fp::FpScope& scope, const map_effective_view& view, const topo
                 plan.opening = find_opening(openings, *referenced_opening, rank);
             plan.counts_again = bound.opening.has_value() && plan.opening == no_membership_cell;
         } else {
-            plan = classify_bound(view, row, bound, opening, rank, cell, openings);
+            plan = classify_bound(view, row, bound, opening, opening_cells, rank, cell, openings);
         }
         if (plan.status == membership_status::not_representable)
             return precision;

@@ -3829,6 +3829,24 @@ The trace checks five scenes in two storage forms, 77 directed cases and 72 seed
 zero to three damages. The allocation suite checks unpublished drafts and retained dependency
 order.
 
+**Prefab asset files**
+
+The native envelope readers retain the prefab, light and support records with their strings and
+patches in the returned file. Prefabs accept their logical ID or an escaped versioned ID computed
+from the submitted bytes. Light and support files opt into typed decoding when `resourceSchema`
+is their first property. An unclaimed file stays opaque. A claimed file must carry the schema
+for its role, even if its remaining bytes are malformed.
+
+These readers use the managed 256 MiB payload ceiling and JSON depth 64. They preserve the
+managed member and collection checks, canonical ordering, and the difference between support and
+prefab byte refusals. Support patches are checked against their declared native floors. Prefab
+child semantics, reference-slot binding and verified leaf attachment checks run downstream
+of the envelope boundary.
+
+The managed trace compares prefab addresses, canonical text and structured refusals across 68
+directed cases and 144 seeded files. The directed cases include light and support leaves from
+five public maps. The native allocation suite sweeps failure through the three owning readers.
+
 **Map foliage**
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk

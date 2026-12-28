@@ -152,8 +152,8 @@ void record_trace(int seed, std::string_view fault, const auto& emit) {
             REQUIRE(outside.x.add(shift, outside.x) == map::exact_status::ok);
             const auto pose = map::pose_for(chosen->surface->pose);
             for (const auto point : {middle, outside}) {
-                const auto span = map::surface_span_height(scope, patch.physical->data(), map::pose_ptr(pose),
-                                                           chosen->demand.slot, point, -7);
+                const auto span = map::surface_span_height(scope, map::filled(patch.physical).data(),
+                                                           map::pose_ptr(pose), chosen->demand.slot, point, -7);
                 emit("span:" + std::string(id) + ":" + format(std::get<std::optional<map::exact_value>>(span)));
             }
         }

@@ -262,7 +262,7 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
     }
     if (!result.placed_index_.build(result.cells_, limits.bytes, limits.byte_refusal))
         return capacity;
-    result.remaining_ = {remaining_faces, limits.bytes, limits.byte_refusal};
+    result.remaining_ = {remaining_faces, limits.bytes};
     return result;
 }
 

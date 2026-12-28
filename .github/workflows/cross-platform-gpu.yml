@@ -1230,6 +1230,9 @@ jobs:
       # Build the shard's test roots and their references, never another shard's test projects (#1472).
       - name: Build the shard in Release
         run: |
+          if [ "$GPU_BACKEND" = vulkan-native ]; then
+            dotnet run --file scripts/processor-facts.cs --verbosity quiet || echo 'Vulkan processor unavailable'
+          fi
           if [ -n "$SHARD" ] && [ "$NATIVE_RENDERER" != true ]; then
             sh scripts/gpu-shard-build.sh "$BUILD_TARGET"
           else
@@ -1237,6 +1240,7 @@ jobs:
           fi
         shell: bash
         env:
+          GPU_BACKEND: ${{ matrix.backend }}
           BUILD_TARGET: ${{ steps.build-inputs.outputs.target }}
           SHARD: ${{ matrix.shard }}
           NATIVE_RENDERER: ${{ matrix.nativeRenderer }}
@@ -1642,6 +1646,9 @@ jobs:
           set -o pipefail
           mkdir -p TestResults
           : > TestResults/suite-output.log
+          if [ "$KE_TEST_LEG" = windows-vulkan-native ]; then
+            trap 'python -B scripts/windows_water_comparison.py gate "$?" TestResults "$RUNNER_TEMP/water-2337-settings.json" >> "$GITHUB_OUTPUT" || true' EXIT
+          fi
           if [ "$KE_NATIVE_RENDER_TESTS" = 1 ]; then
             unset KE_METAL_SUITE_EVIDENCE KE_VULKAN_SUITE_EVIDENCE
             export KE_NATIVE_TESTS=1
@@ -1736,6 +1743,18 @@ jobs:
           fi
           exit "$status"
         shell: bash
+
+      # Remove this comparison when #2337 closes.
+      - name: Compare water optics with AVX-512 disabled (#2337)
+        if: >-
+          failure() && matrix.leg == 'windows-vulkan-native' && steps.suite.outcome == 'failure' &&
+          steps.suite.outputs.water-comparison == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          python -B scripts/windows_water_comparison.py compare TestResults "$RUNNER_TEMP/water-2337-settings.json" \
+            KhaozEngine.Render.Tests/Gpu/goldens-evidence
 
       # Product CI drops the dedicated macOS terrain and foliage rows when this suite runs their fixtures.
       - name: Check the macOS portability fixtures

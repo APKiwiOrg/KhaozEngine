@@ -117,6 +117,7 @@ jobs:
         env:
           WSI_STAGE: ${{ steps.stage.outputs.directory }}
         run: |
+          dotnet run --file scripts/processor-facts.cs --verbosity quiet || echo 'Vulkan processor unavailable'
           mkdir -p local-feed
           dotnet build native/probes/window-system/managed/VulkanWindowSmoke.csproj -c Release \
             -p:KhaozNativeLibPath="${WSI_STAGE:-$RUNNER_TEMP/wsi-native}" -o "$RUNNER_TEMP/wsi-managed"

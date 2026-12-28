@@ -62,7 +62,9 @@ jobs:
         with:
           stage: ${{ runner.temp }}/suite-physics-stage
           world-data: 'true'
-      - run: sh scripts/build-release-tests.sh KhaozEngine.slnx --no-restore
+      - run: |
+          dotnet run --file scripts/processor-facts.cs --verbosity quiet || echo 'Vulkan processor unavailable'
+          sh scripts/build-release-tests.sh KhaozEngine.slnx --no-restore
 
       - name: 'Test: native physics canary'
         run: sh scripts/test-native-physics-stage.sh

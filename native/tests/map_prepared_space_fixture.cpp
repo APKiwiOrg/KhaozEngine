@@ -21,9 +21,10 @@ template <typename T> T* writable(const T* values) {
     return const_cast<T*>(values);
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTBEGIN(bugprone-easily-swappable-parameters): test settings, in the order of the C# fixture's.
 std::unique_ptr<map::patch_storage> patch_of(map::patch_key_view key, int column, int row, int height, bool legacy,
                                              bool opening, std::size_t input_size = 4096, int indoor = 2) {
+    // NOLINTEND(bugprone-easily-swappable-parameters)
     auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), input_size);
     auto* heights = storage->allocate<std::int32_t>(12);
     for (int i = 0; i < 12; ++i)

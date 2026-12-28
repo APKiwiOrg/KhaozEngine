@@ -140,17 +140,17 @@ class cold_kernel_input {
     std::size_t prism_owner(std::size_t index) const { return owner(space_for(input_, prism(index).space)); }
     std::size_t prism_parent(std::size_t index) const { return owner(space_for(input_, prism(index).parent)); }
 
-    space_refusal prism_stop(std::size_t index, std::size_t depth, membership_status status) const {
+    space_refusal prism_stop(const stopped_prism& stopped, membership_status status) const {
         const bool deep = status == capacity_exceeded;
         space_refusal reason{deep ? refusal_reason::work_capacity_exceeded : refusal_reason::space_prism_parent_cycle};
-        reason.detail.record_id(input_.prisms()[index]->id);
-        reason.space_id = prism(index).space.id;
+        reason.detail.record_id(input_.prisms()[stopped.prism]->id);
+        reason.space_id = prism(stopped.prism).space.id;
         if (deep)
             reason.detail.budget("MaxRecordDepth")
-                .actual_count(static_cast<std::int64_t>(depth))
+                .actual_count(static_cast<std::int64_t>(stopped.depth))
                 .limit(input_.source().scope.limits.record_depth);
         else
-            reason.related_record_id = prism(index).parent.id;
+            reason.related_record_id = prism(stopped.prism).parent.id;
         return reason;
     }
 
@@ -441,8 +441,8 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
     membership_point_kernel kernel(adapter, scratch.work);
     if (const auto status = kernel.column(); status != resolved) {
         const auto& stopped = kernel.stopped();
-        throw membership_cold_failure{
-            status, stopped ? std::optional{adapter.prism_stop(stopped->prism, stopped->depth, status)} : std::nullopt};
+        throw membership_cold_failure{status,
+                                      stopped ? std::optional{adapter.prism_stop(*stopped, status)} : std::nullopt};
     }
     const auto raw = kernel.raw_parts();
     auto& cuts = scratch.cuts;

@@ -84,6 +84,12 @@ class membership_point_work {
     return part.lower <= y && (!part.upper || y < *part.upper);
 }
 
+/// The prism and depth at which the parents of the prisms ran too deep or round.
+struct stopped_prism {
+    std::size_t prism;
+    std::size_t depth;
+};
+
 template <typename Input> class membership_point_kernel {
   public:
     membership_point_kernel(Input& input, membership_point_work& work) noexcept : input_(input), work_(work) {}
@@ -145,11 +151,6 @@ template <typename Input> class membership_point_kernel {
         return build_raw(std::nullopt) ? membership_status::resolved : status_;
     }
 
-    /// The prism and depth at which the parents of the prisms ran too deep or round.
-    struct stopped_prism {
-        std::size_t prism;
-        std::size_t depth;
-    };
     [[nodiscard]] const std::optional<stopped_prism>& stopped() const noexcept { return stopped_; }
 
     [[nodiscard]] std::span<const membership_part> raw_parts() const noexcept {

@@ -79,6 +79,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/file_text.cpp
     tiles/region_file.cpp
     tiles/save_transaction.cpp
+    tiles/save_plan.cpp
+    tiles/save_read_back.cpp
     tiles/world_file.cpp
     tiles/admission.cpp
     tiles/ground_height.cpp
@@ -218,6 +220,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_water_mask_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_water_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_write_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_save_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp
     tiles/save_transaction.cpp
@@ -372,6 +375,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_region_file.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_detached_file.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_recovery.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_plan.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
         "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp"
@@ -498,6 +502,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesRegionFile 12 --test-suite=tiles_region_file)
     khaoz_add_doctest(worlddata.TilesDetachedFile 5 --test-suite=tiles_detached_file)
     khaoz_add_doctest(worlddata.TilesSaveRecovery 5 --test-suite=tiles_save_recovery)
+    khaoz_add_doctest(worlddata.TilesSavePlan 4 --test-suite=tiles_save_plan)
     khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)
     khaoz_add_doctest(worlddata.TilesRegions 2 --test-suite=tiles_regions)
     khaoz_add_doctest(worlddata.TilesSchema 1 --test-suite=tiles_schema)

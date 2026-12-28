@@ -14,4 +14,6 @@ void check_region_write(const version& snapshot, region_coord key, refusal_detai
 /// Refuses what no load would accept again. It throws write_refused.
 [[nodiscard]] std::string write_region_file(const version& snapshot, region_coord key, refusal_detail& error);
 
+[[nodiscard]] bool matches_region_read_back(const region_block& authored, const region_block& read);
+
 } // namespace khaoz::worlddata::tiles

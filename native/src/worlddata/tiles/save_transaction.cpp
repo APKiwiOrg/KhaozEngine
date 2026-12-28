@@ -124,12 +124,6 @@ std::string normal_name(region_coord key) {
     return "r_" + std::to_string(key.rx) + "_" + std::to_string(key.rz) + ".json";
 }
 
-struct region_name {
-    region_coord key;
-    std::u16string_view staged_hash;
-    bool exact;
-};
-
 bool coordinate(std::string_view text, std::int32_t& value) noexcept {
     if (text.empty() || text == "-0" || (text.front() == '0' && text.size() != 1) || text.starts_with("-0"))
         return false;
@@ -139,7 +133,7 @@ bool coordinate(std::string_view text, std::int32_t& value) noexcept {
     return parsed.ec == std::errc{} && parsed.ptr == end;
 }
 
-std::optional<region_name> owned_region(std::u16string_view name) {
+std::optional<save_region_name> owned_region(std::u16string_view name) {
     constexpr std::size_t maximum = 2 + 11 + 1 + 11 + 5 + 1 + digest_digits + 4;
     if (name.size() > maximum)
         return {};
@@ -161,13 +155,13 @@ std::optional<region_name> owned_region(std::u16string_view name) {
         return {};
     const auto suffix = text.substr(extension + 5);
     if (suffix.empty())
-        return region_name{key, {}, exact};
+        return save_region_name{key, {}, exact};
     if (suffix.size() != 1 + digest_digits + 4 || suffix.front() != '.' || !suffix.ends_with(".new"))
         return {};
     const auto hash = suffix.substr(1, digest_digits);
     if (hash.find_first_not_of("0123456789abcdef") != hash.npos)
         return {};
-    return region_name{key, name.substr(extension + 6, digest_digits), exact};
+    return save_region_name{key, name.substr(extension + 6, digest_digits), exact};
 }
 
 bool matches_name(std::u16string_view name, std::u16string_view expected) {
@@ -477,6 +471,10 @@ khaoz_tiles_save_reply recovery::run() {
 }
 
 } // namespace
+
+std::optional<save_region_name> save_region_entry(std::u16string_view name) { return owned_region(name); }
+
+bool save_entry_matches(std::u16string_view name, std::u16string_view expected) { return matches_name(name, expected); }
 
 khaoz_tiles_save_reply finish_recovery(const prepared_recovery& plan, khaoz_tiles_finish_mode mode,
                                        save_file_ops& files) noexcept {

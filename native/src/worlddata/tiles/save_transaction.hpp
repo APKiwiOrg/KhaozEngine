@@ -1,6 +1,7 @@
 #pragma once
 
 #include "khaoz/khaoz_tiles.h"
+#include "read_types.hpp"
 #include "worlddata/files/folder_write.hpp"
 
 namespace khaoz::worlddata::tiles {
@@ -10,6 +11,15 @@ struct prepared_recovery {
     files::durability guarantee;
     khaoz_status& status;
 };
+
+struct save_region_name {
+    region_coord key;
+    std::u16string_view staged_hash;
+    bool exact;
+};
+
+[[nodiscard]] std::optional<save_region_name> save_region_entry(std::u16string_view name);
+[[nodiscard]] bool save_entry_matches(std::u16string_view name, std::u16string_view expected);
 
 enum class save_file_step : std::uint8_t {
     create_directory,

@@ -7,9 +7,11 @@
 #include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/file_limits.hpp"
 #include "worlddata/tiles/file_text.hpp"
+#include "worlddata/tiles/manifest_rows.hpp"
 #include "worlddata/tiles/prefab_read.hpp"
 #include "worlddata/tiles/region_file.hpp"
 #include "worlddata/tiles/region_read.hpp"
+#include "worlddata/tiles/save_plan.hpp"
 #include "worlddata/tiles/world_file.hpp"
 #include "worldstore_tokens.hpp"
 
@@ -229,6 +231,8 @@ khaoz_status KHAOZ_CALL khaoz_tiles_file_data(khaoz_worldstore_token owner, uint
     if (!clear_product_records({}, outputs, required))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return khaoz::abi::guard([&]() -> khaoz_status {
+        if (kind == KHAOZ_TILES_FILE_SAVE_RECEIPT)
+            return read_save_receipt(owner, destination, capacity, *required);
         std::shared_ptr<const file_token> value;
         if (const auto status = owners.acquire(owner, value); status != KHAOZ_OK)
             return status;
@@ -245,6 +249,36 @@ khaoz_status KHAOZ_CALL khaoz_tiles_file_data(khaoz_worldstore_token owner, uint
         return KHAOZ_OK;
     });
 }
+
+namespace khaoz::worlddata::tiles {
+
+khaoz_status store_save_world(const save_disk_manifest& world, khaoz_worldstore_token& token) {
+    if (!world.content)
+        return KHAOZ_OK;
+    return owners.insert(
+        std::make_shared<const file_token>(opened_world{world.capture, encode_manifest_rows(*world.content)}), token);
+}
+
+khaoz_status recover_save_world(khaoz_worldstore_token token, const khaoz_tiles_file_revision& revision,
+                                std::unique_ptr<manifest>& decoded) {
+    if (token == 0)
+        return KHAOZ_OK;
+    std::shared_ptr<const file_token> owner;
+    if (const auto status = owners.acquire(token, owner); status != KHAOZ_OK)
+        return status;
+    const auto* world = std::get_if<opened_world>(owner.get());
+    if (!world)
+        return KHAOZ_ERROR_WRONG_KIND;
+    if (!same_save_revision(world->capture->revision, revision))
+        return KHAOZ_ERROR_WRONG_OWNER;
+    auto result = std::make_unique<manifest>();
+    if (!decode_manifest_rows(world->rows, *result))
+        return KHAOZ_ERROR_INTERNAL;
+    decoded = std::move(result);
+    return KHAOZ_OK;
+}
+
+} // namespace khaoz::worlddata::tiles
 
 khaoz_status KHAOZ_CALL khaoz_tiles_release_file(khaoz_worldstore_token token) {
     return khaoz::abi::guard([&] {

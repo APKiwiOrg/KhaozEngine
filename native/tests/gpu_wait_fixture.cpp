@@ -412,16 +412,17 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSub
         changed.notify_all();
         changed.wait(lock, [] { return !hold_submit; });
     }
+    const auto owner = lookup_queue(queue);
+    // An injected failure would hide the misuse.
+    if (owner != live_devices.end() && fence != VK_NULL_HANDLE &&
+        report_held_fence(*owner, {&fence, 1}, "The library resubmitted a fence used by a held submission."))
+        return VK_ERROR_VALIDATION_FAILED_EXT;
     if (upload.result != VK_SUCCESS)
         return std::exchange(upload.result, VK_SUCCESS);
     if (submission_requests.refuse())
         return VK_ERROR_OUT_OF_HOST_MEMORY;
-    const auto owner = lookup_queue(queue);
     if (owner == live_devices.end())
         return VK_ERROR_INITIALIZATION_FAILED;
-    if (fence != VK_NULL_HANDLE &&
-        report_held_fence(*owner, {&fence, 1}, "The library resubmitted a fence used by a held submission."))
-        return VK_ERROR_VALIDATION_FAILED_EXT;
     if (std::exchange(report_during_submit, false))
         report_validation_error(owner->instance);
     if (count != 1 || !khaoz::gpu::test::held_submission::supports(*submits))
@@ -1711,7 +1712,7 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(get_queue2);
     if (symbol == "vkQueueSubmit")
         return entry_point<PFN_vkVoidFunction>(submit_legacy);
-    if (symbol == "vkQueueSubmit2")
+    if (symbol == "vkQueueSubmit2" || symbol == "vkQueueSubmit2KHR")
         return entry_point<PFN_vkVoidFunction>(submit);
     if (symbol == "vkCmdBindPipeline")
         return entry_point<PFN_vkVoidFunction>(bind_pipeline);
@@ -1818,9 +1819,11 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
     return nullptr;
 }
 
+bool driver_may_lack(std::string_view symbol) { return symbol == "vkGetDeviceQueue2" || symbol == "vkQueueSubmit2KHR"; }
+
 PFN_vkVoidFunction live_device_dispatch(VkDevice device, const char* name) {
     if (const auto intercepted = device_interception(name); intercepted != nullptr) {
-        if (std::string_view{name} != "vkGetDeviceQueue2" || system_driver().device(device, name) != nullptr)
+        if (!driver_may_lack(name) || system_driver().device(device, name) != nullptr)
             return intercepted;
         return nullptr;
     }
@@ -2537,7 +2540,7 @@ PFN_vkVoidFunction instance_dispatch(VkInstance instance, const char* name) {
         if (symbol == "vkGetDeviceProcAddr")
             return entry_point<PFN_vkVoidFunction>(device_dispatch);
         if (const auto intercepted = device_interception(symbol); intercepted != nullptr) {
-            if (symbol != "vkGetDeviceQueue2" || system_driver().instance(instance, name) != nullptr)
+            if (!driver_may_lack(symbol) || system_driver().instance(instance, name) != nullptr)
                 return intercepted;
             return nullptr;
         }

@@ -150,9 +150,8 @@ std::string facts_of(const std::filesystem::path& folder, const std::string& nam
     });
 }
 
-void compare(const std::filesystem::path& list, const std::filesystem::path& folder,
+void compare(const std::vector<std::string>& expected, const std::filesystem::path& folder,
              std::set<std::string> remaining) {
-    const std::vector<std::string> expected = lines_of(read_text(list));
     std::vector<std::string> actual;
     for (const std::string& line : expected) {
         if (!line.starts_with("model "))
@@ -312,9 +311,9 @@ TEST_SUITE("RenderGltfGeometryRepositoryModels") {
 TEST_SUITE("RenderGltfParity") {
     TEST_CASE("TheBuiltModelsReadAsSharpGltfReadsThem") {
         const std::filesystem::path fixtures = "fixtures/gltf";
-        compare(fixtures / "built.txt", fixtures,
-                {"models/cubic.glb", "models/external-image.glb", "models/indices-u32.glb",
-                 "models/normalised.glb", "models/numbers.glb", "models/sparse.glb"});
+        compare(lines_of(read_text(fixtures / "built.txt")), fixtures,
+                {"models/cubic.glb", "models/external-image.glb", "models/indices-u32.glb", "models/normalised.glb",
+                 "models/numbers.glb", "models/sparse.glb"});
     }
 }
 
@@ -327,6 +326,6 @@ TEST_SUITE("RenderGltfRepositoryModels") {
             khaoz::test::skip_case("no model of the repository stands under the root");
             return;
         }
-        compare(repository_list, root, models);
+        compare(lines_of(read_text(repository_list)), root, models);
     }
 }

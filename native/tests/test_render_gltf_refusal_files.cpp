@@ -194,9 +194,17 @@ bool exact_outcome(std::string_view outcome) {
         return std::ranges::find(structured, outcome.substr(0, details)) != structured.end();
     }
     constexpr std::array<std::string_view, 11> exact{
-        "loads", "ArgumentException", "DirectoryNotFoundException", "FileNotFoundException",
-        "InvalidOperationException", "LinkException", "ModelException", "NotImplementedException",
-        "NotSupportedException", "SchemaException", "UnauthorizedAccessException",
+        "loads",
+        "ArgumentException",
+        "DirectoryNotFoundException",
+        "FileNotFoundException",
+        "InvalidOperationException",
+        "LinkException",
+        "ModelException",
+        "NotImplementedException",
+        "NotSupportedException",
+        "SchemaException",
+        "UnauthorizedAccessException",
     };
     return std::ranges::find(exact, outcome) != exact.end();
 }

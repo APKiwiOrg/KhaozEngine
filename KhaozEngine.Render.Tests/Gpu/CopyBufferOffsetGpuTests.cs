@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -82,6 +83,17 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(GpuCopyAlignmentRefusal.UnalignedOffset, seam.Reason);
             Assert.Equal("srcOffsetBytes", seam.ParamName);
             Assert.Equal((ulong)UnalignedOffset, seam.ActualValue);
+            Assert.Equal(("source", GpuCopyAlignment.Bytes), (seam.Side, seam.AlignmentBytes));
+
+            GpuCopyAlignmentException destination = Assert.Throws<GpuCopyAlignmentException>(() =>
+            {
+                using IGpuCommandList cl = f.CreateCommandList();
+                using (GpuRecording.Open(dev, cl, nameof(CopyBufferOffsetGpuTests)))
+                    cl.CopyBuffer(source, 0, staging, UnalignedOffset, ElementBytes);
+            });
+
+            Assert.Equal((GpuCopyAlignmentRefusal.UnalignedOffset, "dstOffsetBytes", "destination", GpuCopyAlignment.Bytes),
+                (destination.Reason, destination.ParamName, destination.Side, destination.AlignmentBytes));
 
             // ---- And through the helper that produced the divergence in the first place --------------------
             uint[] viaHelper = GpuReadback.ReadBuffer<uint>(dev, source, (int)(Elements - 1), AlignedOffset);

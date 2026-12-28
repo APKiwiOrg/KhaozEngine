@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <array>
+#include <exception>
+#include <memory_resource>
 #include <set>
 #include <utility>
 
@@ -45,9 +47,11 @@ struct prism_piece {
         return rectangle() != nullptr ? 4 : domain.rings[index - domain.rects.size()].size();
     }
 
-    lattice_address address(std::size_t vertex) const noexcept {
-        if (const auto* r = rectangle())
-            return {vertex == 0 || vertex == 3 ? r->min_x : r->max_x, vertex < 2 ? r->min_z : r->max_z, 1};
+    lattice_address address(std::size_t vertex, bool world_rectangle = false) const noexcept {
+        if (const auto* r = rectangle()) {
+            const bool reverse = world_rectangle && domain.frame.rows == row_direction::negative_z;
+            return {vertex == 0 || vertex == 3 ? r->min_x : r->max_x, (vertex < 2) != reverse ? r->min_z : r->max_z, 1};
+        }
         return domain.rings[index - domain.rects.size()][vertex];
     }
 };
@@ -72,9 +76,39 @@ membership_rect edge_box(exact_xz a, exact_xz b) noexcept {
     return {{std::min(a.x, b.x), std::min(a.z, b.z)}, {std::max(a.x, b.x), std::max(a.z, b.z)}};
 }
 
+class scratch_limit final : public std::exception {};
+
+class ring_workspace final : public std::pmr::memory_resource {
+  public:
+    ring_workspace(std::size_t bytes, membership_byte_refusal* refusal) noexcept
+        : remaining_(bytes), refusal_(refusal) {}
+
+  private:
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
+        if (!reserve_membership_bytes(bytes, 1, remaining_, refusal_))
+            throw scratch_limit{};
+        return std::pmr::new_delete_resource()->allocate(bytes, alignment);
+    }
+
+    void do_deallocate(void* memory, std::size_t bytes, std::size_t alignment) override {
+        std::pmr::new_delete_resource()->deallocate(memory, bytes, alignment);
+        remaining_ += bytes;
+    }
+
+    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override { return this == &other; }
+
+    std::size_t remaining_;
+    membership_byte_refusal* refusal_;
+};
+
+bool bad_corner(const fp::FpScope& scope, exact_xz a, exact_xz b, exact_xz c) noexcept {
+    return a == b || (exact_affine::orientation(scope, a, b, c).sign == 0 &&
+                      (a == c || between_points(c, a, b) || between_points(a, b, c)));
+}
+
 class ring_stab_index {
   public:
-    explicit ring_stab_index(std::size_t points) {
+    ring_stab_index(std::size_t points, std::pmr::memory_resource& memory) : entries_(&memory) {
         while (size_ < points)
             size_ *= 2;
     }
@@ -106,11 +140,12 @@ class ring_stab_index {
     }
 
     std::size_t size_ = 1;
-    std::set<std::pair<std::size_t, std::size_t>> entries_;
+    std::pmr::set<std::pair<std::size_t, std::size_t>> entries_;
 };
 
 std::optional<membership_prepare_failure> cold_ring(const fp::FpScope& scope, std::span<const exact_xz> ring,
-                                                    std::size_t& pairs, std::size_t part) {
+                                                    std::size_t& pairs, std::size_t part,
+                                                    std::pmr::memory_resource& memory) {
     const auto count = ring.size();
     const auto field = indexed_path("Rings", static_cast<std::int32_t>(part));
     const auto faulty = [&](refusal_reason reason) {
@@ -125,16 +160,21 @@ std::optional<membership_prepare_failure> cold_ring(const fp::FpScope& scope, st
         return faulty(refusal_reason::water_domain_zero_area);
     for (std::size_t i = 0; i < count; ++i) {
         const auto a = ring[i == 0 ? count - 1 : i - 1], b = ring[i], c = ring[(i + 1) % count];
-        if (b == c || (exact_affine::orientation(scope, a, b, c).sign == 0 &&
-                       (a == c || between_points(a, b, c) || between_points(c, b, a))))
+        if (bad_corner(scope, a, b, c))
             return faulty(refusal_reason::water_domain_self_intersects);
     }
     if (count == 3)
         return std::nullopt;
-    std::vector<membership_rect> boxes(count);
-    std::vector<exact_value> zs;
+    if (count == 4) {
+        for (std::size_t i = 0; i < 2; ++i)
+            if (intersects(scope, ring[i], ring[i + 1], ring[i + 2], ring[(i + 3) % 4]))
+                return faulty(refusal_reason::water_domain_self_intersects);
+        return std::nullopt;
+    }
+    std::pmr::vector<membership_rect> boxes(count, &memory);
+    std::pmr::vector<exact_value> zs(&memory);
     zs.reserve(2 * count);
-    std::vector<std::size_t> enter(count), exit(count);
+    std::pmr::vector<std::size_t> enter(count, &memory), exit(count, &memory);
     for (std::size_t i = 0; i < count; ++i) {
         boxes[i] = edge_box(ring[i], ring[(i + 1) % count]);
         zs.push_back(boxes[i].minimum.z);
@@ -147,15 +187,15 @@ std::optional<membership_prepare_failure> cold_ring(const fp::FpScope& scope, st
         enter, [&](auto a, auto b) { return std::pair{boxes[a].minimum.x, a} < std::pair{boxes[b].minimum.x, b}; });
     std::ranges::sort(
         exit, [&](auto a, auto b) { return std::pair{boxes[a].maximum.x, a} < std::pair{boxes[b].maximum.x, b}; });
-    std::vector<std::pair<std::size_t, std::size_t>> limits(count);
+    std::pmr::vector<std::pair<std::size_t, std::size_t>> limits(count, &memory);
     for (std::size_t i = 0; i < count; ++i) {
         const auto lo = std::ranges::lower_bound(zs, boxes[i].minimum.z);
         const auto hi = std::ranges::lower_bound(zs, boxes[i].maximum.z);
         limits[i] = {static_cast<std::size_t>(lo - zs.begin()), static_cast<std::size_t>(hi - zs.begin())};
     }
 
-    ring_stab_index index(zs.size());
-    std::set<std::pair<std::size_t, std::size_t>> by_low;
+    ring_stab_index index(zs.size(), memory);
+    std::pmr::set<std::pair<std::size_t, std::size_t>> by_low(&memory);
     std::optional<membership_prepare_failure> result;
     std::size_t retired = 0;
     for (const auto current : enter) {
@@ -209,14 +249,17 @@ std::size_t prism_vertex_count(const water_domain& domain) noexcept {
 }
 
 std::optional<membership_prepare_failure> check_prism_domain(const fp::FpScope& scope, const water_domain& domain,
-                                                             const resource_pose* pose) {
+                                                             const resource_pose* pose, std::size_t scratch_bytes,
+                                                             membership_byte_refusal* byte_refusal) try {
+    ring_workspace workspace(scratch_bytes, byte_refusal);
     const auto pieces = domain.rects.size() + domain.rings.size();
     if (pieces == 0)
         return bad;
     if (pieces > max_pieces)
         return capacity;
     std::size_t pairs = 0, work = 0;
-    std::vector<exact_xz> vertices;
+    std::array<exact_xz, 4> few{};
+    std::pmr::vector<exact_xz> many(&workspace);
     for (std::size_t i = 0; i < pieces; ++i) {
         const prism_piece piece{domain, i};
         const auto count = piece.size();
@@ -227,23 +270,46 @@ std::optional<membership_prepare_failure> check_prism_domain(const fp::FpScope& 
         pairs += count * count;
         if (const auto* r = piece.rectangle(); r != nullptr && (r->min_x >= r->max_x || r->min_z >= r->max_z))
             return bad;
-        vertices.resize(count);
+        if (count > few.size())
+            many.resize(count);
+        auto vertices = count <= few.size() ? std::span{few}.first(count) : std::span{many};
         const auto frame = ground_frame{domain.frame};
-        for (std::size_t j = 0; j < count; ++j) {
-            if (membership_world(frame, piece.address(j), vertices[j]) != exact_status::ok)
-                return precision;
+        const auto convert = [&](std::size_t vertex) {
+            auto& point = vertices[vertex];
+            if (membership_world(frame, piece.address(vertex), point) != exact_status::ok)
+                return false;
             if (pose != nullptr) {
-                const auto placed = pose->xz(scope, vertices[j]);
-                const auto* point = std::get_if<exact_xz>(&placed);
-                if (point == nullptr)
-                    return precision;
-                vertices[j] = *point;
+                const auto placed = pose->xz(scope, point);
+                if (const auto* error = std::get_if<refusal>(&placed);
+                    error != nullptr && error->reason == refusal_reason::out_of_memory)
+                    throw std::bad_alloc{};
+                const auto* value = std::get_if<exact_xz>(&placed);
+                if (value == nullptr)
+                    return false;
+                point = *value;
             }
+            return true;
+        };
+        if (!convert(0) || !convert(1) || !convert(2))
+            return precision;
+        if (bad_corner(scope, vertices[0], vertices[1], vertices[2]))
+            return bad;
+        // The released walk tests edge zero against later edges before it moves to edge one.
+        for (std::size_t j = 3; j < count; ++j) {
+            if (!convert(j))
+                return precision;
+            if (intersects(scope, vertices[0], vertices[1], vertices[j - 1], vertices[j]))
+                return bad;
         }
-        if (const auto failure = cold_ring(scope, vertices, work, i))
+        if (const auto failure = cold_ring(scope, vertices, work, i, workspace)) {
+            if (allocation_failed(failure->reason))
+                return *failure;
             return failure->status == capacity_exceeded ? capacity : bad;
+        }
     }
     return std::nullopt;
+} catch (const scratch_limit&) {
+    return capacity;
 }
 
 lattice_result<prism_height_pair> placed_prism_heights(const fp::FpScope& scope, const prism_domain& prism,
@@ -286,7 +352,7 @@ bool prism_has_storey(const map_effective_view& view, const prism_domain& prism)
 
 prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_domain& domain, std::size_t byte_limit,
                                          bool cold_checks, const resource_pose* pose,
-                                         membership_byte_refusal* byte_refusal) {
+                                         membership_byte_refusal* byte_refusal) try {
     const auto count = domain.rects.size() + domain.rings.size();
     const auto vertices = prism_vertex_count(domain);
     if (cold_checks) {
@@ -304,14 +370,18 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
     if (!reserve_membership_bytes(vertices, vertex_size, byte_limit, byte_refusal))
         return capacity;
     std::vector<membership_ring_storage> result(count);
-    std::size_t pairs = 0, world_pairs = 0;
+    std::size_t pairs = 0;
     for (std::size_t i = 0; i < count; ++i) {
         const prism_piece piece{domain, i};
-        if (cold_checks) {
+        if (cold_checks || pose != nullptr) {
             if (const auto* box = piece.rectangle();
-                box != nullptr && (box->min_x >= box->max_x || box->min_z >= box->max_z))
-                return domain_failure(invalid, refusal_reason::bounds_invalid,
-                                      indexed_path("Rects", static_cast<std::int32_t>(i)).view());
+                box != nullptr && (box->min_x >= box->max_x || box->min_z >= box->max_z)) {
+                const auto index = static_cast<std::int32_t>(i);
+                auto failure =
+                    domain_failure(invalid, refusal_reason::bounds_invalid, indexed_path("Rects", index).view());
+                failure.reason->detail.index(index).subject_kind("rect");
+                return failure;
+            }
             if (piece.size() < 3)
                 return domain_failure(
                     invalid, refusal_reason::value_outside_range,
@@ -321,37 +391,50 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
         row.vertices.resize(piece.size());
         row.edges.resize(piece.size());
         for (std::size_t j = 0; j < piece.size(); ++j)
-            if (frame_world(ground_frame{domain.frame}, piece.address(j), row.vertices[j]) != exact_status::ok)
+            if (frame_world(ground_frame{domain.frame}, piece.address(j, true), row.vertices[j]) != exact_status::ok)
                 return precision;
-        if ((cold_checks || pose != nullptr) && piece.rectangle() == nullptr)
-            if (const auto failure = cold_ring(scope, row.vertices, pairs, i - domain.rects.size()))
+        if ((cold_checks || pose != nullptr) && piece.rectangle() == nullptr) {
+            ring_workspace scratch(byte_limit, byte_refusal);
+            if (const auto failure = cold_ring(scope, row.vertices, pairs, i - domain.rects.size(), scratch))
                 return *failure;
+        }
         if (winding(scope, row.vertices) < 0)
             std::ranges::reverse(row.vertices);
-        if (pose != nullptr) {
+    }
+    if (pose != nullptr) {
+        for (auto& row : result)
             for (auto& vertex : row.vertices) {
                 auto world = pose->xz(scope, vertex);
-                if (const auto* failure = std::get_if<refusal>(&world)) {
+                if (auto* failure = std::get_if<refusal>(&world)) {
                     space_refusal reason{failure->reason};
-                    reason.detail = *failure;
-                    return membership_prepare_failure{not_representable, reason};
+                    reason.detail = std::move(*failure);
+                    const auto status = project_membership_refusal(reason) == membership_status::capacity_exceeded
+                                            ? capacity_exceeded
+                                            : not_representable;
+                    return membership_prepare_failure{status, std::move(reason)};
                 }
                 const auto* point = std::get_if<exact_xz>(&world);
                 if (point == nullptr)
                     return precision;
                 vertex = *point;
             }
-            if (const auto failure = cold_ring(scope, row.vertices, world_pairs, i))
+        std::size_t world_pairs = 0;
+        for (std::size_t i = 0; i < result.size(); ++i) {
+            auto& row = result[i];
+            ring_workspace scratch(byte_limit, byte_refusal);
+            if (const auto failure = cold_ring(scope, row.vertices, world_pairs, i, scratch))
                 return *failure;
             if (winding(scope, row.vertices) < 0)
                 std::ranges::reverse(row.vertices);
         }
+    }
+    for (auto& row : result) {
         auto status =
             membership_polygon::prepare(scope, membership_polygon_kind::ring, row.vertices, row.edges, {}, row.polygon);
         if (status == exact_status::capacity) {
-            if (!reserve_membership_bytes(piece.size(), exact_affine::storage_bytes, byte_limit, byte_refusal))
+            if (!reserve_membership_bytes(row.vertices.size(), exact_affine::storage_bytes, byte_limit, byte_refusal))
                 return capacity;
-            const auto bytes = piece.size() * exact_affine::storage_bytes;
+            const auto bytes = row.vertices.size() * exact_affine::storage_bytes;
             row.coefficients.resize(bytes);
             status = membership_polygon::prepare(scope, membership_polygon_kind::ring, row.vertices, row.edges,
                                                  row.coefficients, row.polygon);
@@ -360,6 +443,8 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
             return precision;
     }
     return result;
+} catch (const scratch_limit&) {
+    return capacity;
 }
 
 } // namespace khaoz::worlddata::map

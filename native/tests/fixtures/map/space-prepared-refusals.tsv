@@ -29,3 +29,6 @@ face-limit-then-bad	2	Invalid	Invalid	-
 face-limit-plus-one-then-bad	2	CapacityExceeded	CapacityExceeded	-
 pose-cell-limit	2	CompleteForScope	CompleteForScope	-
 pose-cell-below	2	NotRepresentable	NotRepresentable	-
+pose-prism-edge-order	6	Invalid	Invalid	-
+prism-height-local	6	CompleteForScope	CompleteForScope	-
+pose-prism-height	6	Invalid	Invalid	-

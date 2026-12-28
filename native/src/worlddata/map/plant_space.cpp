@@ -57,7 +57,8 @@ plant_status status_of(support_status status) noexcept {
 /// MapFoliageSupport.Classify for a refusal of the preparation, which is not what a point's query would report.
 plant_status preparation_status(const membership_cold_failure& failure) noexcept {
     if (failure.reason && failure.reason->detail.operation().view() == "Freeze" &&
-        failure.reason->detail.reason == refusal_reason::value_outside_range)
+        (failure.reason->detail.reason == refusal_reason::value_outside_range ||
+         failure.reason->detail.reason == refusal_reason::value_nonfinite))
         return plant_status::invalid;
     if (!failure.reason || failure.status == membership_status::capacity_exceeded ||
         failure.status == membership_status::not_representable)
@@ -269,8 +270,11 @@ std::variant<plant_space, plant_failure> plant_space::prepare(const fp::FpScope&
         for (const auto& demand : demands.rows) {
             const auto later = validate_membership_patch(effective, effective.reads[demand.cell.read].key, validated,
                                                          patches, "PrepareBounds");
-            if (const auto* fault = std::get_if<membership_cold_failure>(&later))
+            if (const auto* fault = std::get_if<membership_cold_failure>(&later)) {
+                if (allocation_failed(fault->reason))
+                    return plant_allocation_failure();
                 return preparation_status(*fault);
+            }
         }
         return demands.stopped.value_or(status);
     }

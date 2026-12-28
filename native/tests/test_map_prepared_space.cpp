@@ -8,6 +8,7 @@
 #include "worlddata/map/membership_cold_geometry.hpp"
 #include "worlddata/map/membership_cold_query.hpp"
 #include "worlddata/map/membership_observer.hpp"
+#include "worlddata/map/membership_prism.hpp"
 
 #include <doctest/doctest.h>
 
@@ -373,8 +374,25 @@ TEST_SUITE("map_spaces") {
         CHECK(map::filled(cumulative.faces).asked == 10);
     }
 
+    TEST_CASE("a posed ring reserves sweep scratch after its vertices fit") {
+        const khaoz::fp::FpScope scope;
+        const map_space_tests::prepared_fixture fixture(6, "concave-room");
+        const map::membership_cold_view view(fixture.view);
+        const auto& prism = std::get<map::prism_domain>(view.prisms().front()->value);
+        const map::resource_pose pose({0.25, 0, 0.5, 0, 1});
+        REQUIRE_FALSE(map::check_prism_domain(scope, prism.footprint, &pose));
+        const auto retained = prism.footprint.rings.front().size() * sizeof(map::exact_xz);
+        map::membership_byte_refusal bytes;
+        const auto failed = map::check_prism_domain(scope, prism.footprint, &pose, retained, &bytes);
+        REQUIRE(failed);
+        CHECK(map::filled(failed).status == map::membership_prepare_status::capacity_exceeded);
+        REQUIRE(bytes);
+        CHECK(map::filled(bytes).remaining == 0);
+        CHECK(map::filled(bytes).asked > 0);
+    }
+
     TEST_CASE("prepared-scene refusals match C# preflight") {
-        constexpr std::array<std::pair<int, std::string_view>, 30> cases{{
+        constexpr std::array<std::pair<int, std::string_view>, 33> cases{{
             {0, "incomplete"},
             {1, "present-opening"},
             {2, "missing-space"},
@@ -405,6 +423,9 @@ TEST_SUITE("map_spaces") {
             {2, "face-limit-plus-one-then-bad"},
             {2, "pose-cell-limit"},
             {2, "pose-cell-below"},
+            {6, "pose-prism-edge-order"},
+            {6, "prism-height-local"},
+            {6, "pose-prism-height"},
         }};
         std::vector<std::string> rows{"case\tseed\tstatus\tnative-status\tdetail"};
         for (const auto& [seed, fault] : cases) {

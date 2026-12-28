@@ -188,11 +188,27 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 _ => [],
             };
             MapWaterRect[] rects = fault is "concave-room" or "room-hole" or "self-cross-room" ? [] : [new(lx, lz, lx + 1, lz + 1)];
-            var domain = new MapWaterDomainDoc(frame, rects, rings);
+            var domainFrame = frame;
+            if (fault is "pose-prism-edge-order" or "pose-prism-world-order" or "pose-prism-local-order")
+            {
+                domainFrame = new(new(1, 1), new(1, 1), MapRowDirection.PositiveZ, MapHeightDatum.WorldY0);
+                if (fault == "pose-prism-edge-order")
+                {
+                    rects = [];
+                    rings = [new(new (int X, int Z)[] { (0, 0), (1, 0), (3, 1), (8, 4), (0, 4) }
+                        .Select(point => MapLatticeAddress.Corner(point.X, point.Z)).ToArray())];
+                }
+                else rects = fault == "pose-prism-local-order" ? [new(6, 6, 10, 10), new(0, 0, 0, 1)]
+                    : [new(0, 0, 1, 1), new(6, 6, 10, 10)];
+            }
+            var domain = new MapWaterDomainDoc(domainFrame, rects, rings);
+            bool shortRoom = fault is "prism-height-local" or "pose-prism-height";
             var back = FloorRef("g-alias");
             floor.Records.Add(new MapPrismDomain("room-prism", 1, roomRef,
                 fault == "wrong-parent" ? outside : fault == "prism-cycle" ? back : cave,
-                fault == "null-instance" ? null! : "", fault == "missing-storey" ? "missing" : "storey", domain, fault == "prism-precision" ? 1e-25f : 1, 2));
+                fault == "null-instance" ? null! : "", fault == "missing-storey" ? "missing" : "storey", domain,
+                shortRoom ? 0 : fault == "prism-precision" ? 1e-25f : 1,
+                shortRoom ? MathF.ScaleB(1, -22) : fault == "pose-prism-edge-order" ? 8 : 2));
             if (fault == "prism-cycle")
             {
                 // The parent space is an alias of the room itself, so only the prisms go round.
@@ -295,7 +311,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             if (fault == "pose-legacy") poses.Add("Surface:floor", About(new(0, .5, 0, Math.PI / 2, 1.25)));
             else if (fault is "pose-cell-limit" or "pose-cell-below")
                 poses.Add("Surface:ceiling", About(new(0, 3, 0, 0, (fault == "pose-cell-limit" ? 4.0 : 3.5) / MapResourceTransform.Quantum)));
-            else if (fault != "pose-room")
+            else if (fault != "pose-room" && !fault.StartsWith("pose-prism-", StringComparison.Ordinal))
             {
                 var floorPose = About(new(0, 0, 0, .125, 1.125));
                 poses.Add("Surface:floor", floorPose);
@@ -303,6 +319,9 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             }
             if (posed || fault is "pose-room" or "pose-record-namespace")
                 poses.Add("Record:room-prism", About(new(0, .25, 0, -.2, .75)));
+            if (fault.StartsWith("pose-prism-", StringComparison.Ordinal))
+                poses.Add("Record:room-prism", fault == "pose-prism-height" ? new(0, 0, 0, 0, 1)
+                    : new(1_000_000 - Math.ScaleB(1, -20), 0, 0, 0, Math.ScaleB(1, -22)));
         }
         var view = room || effective || limits is not null || poses.Count != 0
             ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(surfaces, poses,

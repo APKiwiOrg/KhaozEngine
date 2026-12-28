@@ -356,8 +356,26 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             ring_count = 1;
             rectangle = false;
         }
-        const auto rectangles = std::span<const map::water_rect>{room_rect_}.first(rectangle ? 1 : 0);
-        const auto rings = std::span<const map::water_ring>{rings_}.first(ring_count);
+        auto rectangles = std::span<const map::water_rect>{room_rect_}.first(rectangle ? 1 : 0);
+        auto rings = std::span<const map::water_ring>{rings_}.first(ring_count);
+        constexpr static std::array ordered_rects{map::water_rect{0, 0, 1, 1}, map::water_rect{6, 6, 10, 10}};
+        constexpr static std::array malformed_rects{map::water_rect{6, 6, 10, 10}, map::water_rect{0, 0, 0, 1}};
+        constexpr static std::array ordered_vertices{map::lattice_address{0, 0, 1}, map::lattice_address{1, 0, 1},
+                                                     map::lattice_address{3, 1, 1}, map::lattice_address{8, 4, 1},
+                                                     map::lattice_address{0, 4, 1}};
+        constexpr static std::array ordered_rings{map::water_ring{ordered_vertices}};
+        auto domain_frame = frame.lattice;
+        if (fault == "pose-prism-edge-order" || fault == "pose-prism-world-order" ||
+            fault == "pose-prism-local-order") {
+            domain_frame = {{1, 1}, {1, 1}, map::row_direction::positive_z};
+            if (fault == "pose-prism-edge-order") {
+                rectangles = {};
+                rings = ordered_rings;
+            } else {
+                rectangles = fault == "pose-prism-local-order" ? malformed_rects : ordered_rects;
+            }
+        }
+        const bool short_room = fault == "prism-height-local" || fault == "pose-prism-height";
         floor->records.push_back(
             {"room-prism", map::prism_domain{room_ref,
                                              fault == "wrong-parent"  ? outside
@@ -366,9 +384,13 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                              fault == "null-instance" ? std::optional<std::string_view>{}
                                                                       : std::optional<std::string_view>{""},
                                              fault == "missing-storey" ? "missing" : "storey",
-                                             {frame.lattice, rectangles, rings},
-                                             fault == "prism-precision" ? 1e-25F : 1.0F,
-                                             2}});
+                                             {domain_frame, rectangles, rings},
+                                             short_room                   ? 0.0F
+                                             : fault == "prism-precision" ? 1e-25F
+                                                                          : 1.0F,
+                                             short_room                         ? 0x1p-22F
+                                             : fault == "pose-prism-edge-order" ? 8.0F
+                                                                                : 2.0F}});
         const auto other_room = [&](std::string_view space, std::string_view prism, float top,
                                     std::optional<map::record_ref> alias_of) {
             floor->records.push_back({space, map::space_record{map::space_kind::room, cave, alias_of, {}, {}, {}, {}}});
@@ -557,7 +579,7 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             surfaces_[1].pose = about({0, 0.5, 0, std::numbers::pi / 2, 1.25});
         } else if (fault == "pose-cell-limit" || fault == "pose-cell-below") {
             surfaces_[0].pose = about({0, 3, 0, 0, (fault == "pose-cell-limit" ? 4.0 : 3.5) / map::pose_quantum});
-        } else if (fault != "pose-room") {
+        } else if (fault != "pose-room" && !fault.starts_with("pose-prism-")) {
             surfaces_[1].pose = about({0, 0, 0, 0.125, 1.125});
             surfaces_[0].pose =
                 fault == "pose-mixed" ? std::optional{about({0, 0.25, 0, -0.25, 0.875})} : surfaces_[1].pose;
@@ -566,6 +588,12 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             for (auto& witness : records_)
                 if (witness.reference.id == "room-prism")
                     witness.pose = about({0, 0.25, 0, -0.2, 0.75});
+        if (fault.starts_with("pose-prism-"))
+            for (auto& witness : records_)
+                if (witness.reference.id == "room-prism")
+                    witness.pose = fault == "pose-prism-height"
+                                       ? map::space_pose{0, 0, 0, 0, 1}
+                                       : map::space_pose{1'000'000 - 0x1p-20, 0, 0, 0, 0x1p-22};
     }
     const bool effective = room || limits || fault.starts_with("pose-") || fault == "parent-cycle" ||
                            fault == "broken-parent" || fault == "child-cave";

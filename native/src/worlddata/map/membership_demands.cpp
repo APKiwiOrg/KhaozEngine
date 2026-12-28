@@ -62,13 +62,13 @@ select_cells(const fp::FpScope& scope, const map_effective_view& view, const spa
     std::size_t count = 0;
     for (const auto slot : footprint.slot_cells) {
         const auto authored = authored_cell(scope, *lattice, footprint.lattice, slot);
-        const auto* vertices = std::get_if<std::array<exact_xz, 4>>(&authored);
+        const auto* vertices = prepared_geometry_value(authored);
         if (vertices == nullptr)
             return precision;
         const auto extent = polygon_extent(*vertices);
         const auto covered =
             surface_cell_range(scope, surface->ground.frame, pose_ptr(pose), extent.minimum, extent.maximum);
-        const auto* range = std::get_if<lattice_rect>(&covered);
+        const auto* range = prepared_geometry_value(covered);
         if (range == nullptr || range->min_x == std::numeric_limits<std::int64_t>::min() ||
             range->min_z == std::numeric_limits<std::int64_t>::min() ||
             range->max_x == std::numeric_limits<std::int64_t>::max() ||
@@ -108,7 +108,7 @@ select_cells(const fp::FpScope& scope, const map_effective_view& view, const spa
                     if (previous != selected.end() && previous->second.contains(cell))
                         continue;
                     const auto target = authored_cell(scope, *surface, patch.key, cell);
-                    const auto* quad = std::get_if<std::array<exact_xz, 4>>(&target);
+                    const auto* quad = prepared_geometry_value(target);
                     if (quad == nullptr)
                         return precision;
                     if (!extent.touches(polygon_extent(*quad)) ||

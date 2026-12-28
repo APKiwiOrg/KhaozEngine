@@ -48,7 +48,7 @@ std::variant<membership_status, membership_prepare_failure> ceiling_cell(const f
                                                                          const effective_surface& surface,
                                                                          exact_xz point, ceiling_patch_checks& checks) {
     const auto found = cells_at(scope, surface, point);
-    const auto* candidates = std::get_if<surface_cells>(&found);
+    const auto* candidates = prepared_geometry_value(found);
     if (candidates == nullptr)
         return membership_status::not_representable;
     if (candidates->data().empty())
@@ -259,7 +259,7 @@ membership_footprint_result prepare_footprint(const fp::FpScope& scope, const ma
     prepared.polygons.reserve(footprint.slot_cells.size());
     for (const auto slot : footprint.slot_cells) {
         const auto result = authored_cell(scope, *surface, footprint.lattice, slot);
-        const auto* points = std::get_if<std::array<exact_xz, 4>>(&result);
+        const auto* points = prepared_geometry_value(result);
         if (points == nullptr)
             return precision;
         prepared.polygons.push_back(*points);

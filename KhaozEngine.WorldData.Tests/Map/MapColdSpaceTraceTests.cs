@@ -37,6 +37,7 @@ public sealed class MapColdSpaceTraceTests
             (1, "vertical-portal"), (1, "vertical-opening"),
             (6, "tight-reads"), (2, "known-empty-lower"), (4, "pose-legacy"), (6, "pose-room"),
             (6, "pose-surfaces"), (7, "pose-mixed"), (6, "pose-record-namespace"),
+            (6, "pose-prism-world-order"), (6, "pose-prism-local-order"),
         ];
         int cases = seeds + extra.Length;
         var groups = new List<string> { "group\tcount\titems\tkinds\tsha256" };

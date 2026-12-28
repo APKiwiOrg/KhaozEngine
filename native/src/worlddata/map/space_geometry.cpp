@@ -59,11 +59,11 @@ lattice_result<exact_point> placed_point(const fp::FpScope& scope, const effecti
     return pose ? pose->point(scope, local) : lattice_result<exact_point>{local};
 }
 
-bool place_triangle(const fp::FpScope& scope, const resource_pose* pose, surface_triangle& triangle) noexcept {
+bool place_triangle(const fp::FpScope& scope, const resource_pose* pose, surface_triangle& triangle) {
     if (pose != nullptr)
         for (auto& vertex : triangle) {
             const auto placed = pose->point(scope, vertex);
-            const auto* transformed = std::get_if<exact_point>(&placed);
+            const auto* transformed = prepared_geometry_value(placed);
             if (transformed == nullptr)
                 return false;
             vertex = *transformed;

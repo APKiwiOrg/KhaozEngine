@@ -59,7 +59,7 @@ internal sealed class MapPlantGroundCase
         _dice = new(0x67726f756e64UL + (ulong)theme * 0x100000001b3UL, index);
     }
 
-    internal static MapPlantGroundCase Make(MapPlantGroundTheme theme, int index, bool posed = false)
+    internal static MapPlantGroundCase Make(MapPlantGroundTheme theme, int index, bool posed = false, bool freezeHeight = false)
     {
         var made = new MapPlantGroundCase(theme, index);
         if (theme >= MapPlantGroundTheme.Spaces)
@@ -68,7 +68,7 @@ internal sealed class MapPlantGroundCase
             return made;
         }
         made.Choose();
-        made.Publish(index, posed);
+        made.Publish(index, posed, freezeHeight);
         return made;
     }
 
@@ -370,7 +370,7 @@ internal sealed class MapPlantGroundCase
         list.Add(new(face, "paint", 0, new(face, underlay, overlay, covers, false), corners));
     }
 
-    private void Publish(int index, bool posed)
+    private void Publish(int index, bool posed, bool freezeHeight)
     {
         foreach (var (target, list) in _regions.OrderBy(r => r.Key, StringComparer.Ordinal))
             Paint.Add(target, new(list, new string('0', 64)));
@@ -388,7 +388,9 @@ internal sealed class MapPlantGroundCase
                     poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, surface.Id),
                         new(centreX - (cosine * x + sine * z), .25, centreZ - (-sine * x + cosine * z), yaw, scale));
         }
-        View = _effective || posed
+        if (freezeHeight)
+            poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, _bound), new(0, 1_001_000, 0, 0, 1));
+        View = _effective || posed || freezeHeight
             ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(_set, poses,
                 new string('0', 64), []))
             : MapScopedSurfaces.CompleteView(_set);

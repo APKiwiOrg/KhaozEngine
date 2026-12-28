@@ -4,6 +4,7 @@
 #include "posed_surface.hpp"
 
 #include <array>
+#include <new>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -25,8 +26,14 @@ namespace khaoz::worlddata::map {
                                                                          exact_xz point) noexcept;
 [[nodiscard]] lattice_result<exact_point> placed_point(const fp::FpScope& scope, const effective_surface& surface,
                                                        exact_point local) noexcept;
-[[nodiscard]] bool place_triangle(const fp::FpScope& scope, const resource_pose* pose,
-                                  surface_triangle& triangle) noexcept;
+[[nodiscard]] bool place_triangle(const fp::FpScope& scope, const resource_pose* pose, surface_triangle& triangle);
+template <typename T> [[nodiscard]] const T* prepared_geometry_value(const lattice_result<T>& value) {
+    if (const auto* error = std::get_if<refusal>(&value);
+        error != nullptr && error->reason == refusal_reason::out_of_memory)
+        throw std::bad_alloc{};
+    return std::get_if<T>(&value);
+}
+
 [[nodiscard]] membership_rect polygon_extent(std::span<const exact_xz> vertices) noexcept;
 [[nodiscard]] std::optional<lattice_cell> demand_coordinates(patch_key_view key, std::int32_t slot) noexcept;
 [[nodiscard]] bool cells_touch(const fp::FpScope& scope, const cell_polygon& a, const cell_polygon& b) noexcept;

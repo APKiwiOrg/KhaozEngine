@@ -54,9 +54,9 @@ std::optional<membership_prepare_failure> raise_spans(const fp::FpScope& scope, 
 }
 
 bool centre_and_polygon(const fp::FpScope& scope, const effective_surface& surface, patch_key_view key,
-                        std::int32_t slot, membership_cell_product& cell) noexcept {
+                        std::int32_t slot, membership_cell_product& cell) {
     const auto polygon = authored_cell(scope, surface, key, slot);
-    const auto* quad = std::get_if<std::array<exact_xz, 4>>(&polygon);
+    const auto* quad = prepared_geometry_value(polygon);
     if (quad == nullptr)
         return false;
     exact_xz centre;

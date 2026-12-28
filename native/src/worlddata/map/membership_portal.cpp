@@ -51,7 +51,7 @@ portal_point authored_point(const fp::FpScope& scope, const map_effective_view& 
         frame_metres(surface->ground.frame, authored_y, world_y) != exact_status::ok)
         return precision;
     const auto world = placed_point(scope, *surface, {xz.x, world_y, xz.z});
-    const auto* point = std::get_if<exact_point>(&world);
+    const auto* point = prepared_geometry_value(world);
     return point == nullptr ? portal_point{precision} : portal_point{*point};
 }
 
@@ -139,7 +139,7 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
         if (const auto* failure = std::get_if<membership_prepare_failure>(&local))
             return *failure;
         const auto world = placed_point(scope, *view.surface(row.vertex.surface_id), std::get<exact_point>(local));
-        const auto* placed = std::get_if<exact_point>(&world);
+        const auto* placed = prepared_geometry_value(world);
         return placed == nullptr ? portal_point{precision} : portal_point{*placed};
     };
     // The whole chain resolves before any segment is built, so a later vertex wins over an earlier segment.
@@ -241,8 +241,8 @@ membership_portal_result prepare_portal(const fp::FpScope& scope, const map_effe
     auto first = endpoint(portal.interval.front());
     for (std::size_t i = 0; i < result.interval.size(); ++i) {
         auto last = endpoint(portal.interval[i + 1]);
-        const auto* a = std::get_if<exact_xz>(&first);
-        const auto* b = std::get_if<exact_xz>(&last);
+        const auto* a = prepared_geometry_value(first);
+        const auto* b = prepared_geometry_value(last);
         if (a == nullptr || b == nullptr)
             return precision;
         if (const auto failure = prepare_line(result.interval[i], *a, *b, bytes, byte_refusal))

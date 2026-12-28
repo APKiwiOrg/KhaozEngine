@@ -5,6 +5,7 @@
 #include "resource_pose.hpp"
 
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -13,7 +14,9 @@ namespace khaoz::worlddata::map {
 
 [[nodiscard]] std::size_t prism_vertex_count(const water_domain& domain) noexcept;
 [[nodiscard]] std::optional<membership_prepare_failure>
-check_prism_domain(const fp::FpScope& scope, const water_domain& domain, const resource_pose* pose = nullptr);
+check_prism_domain(const fp::FpScope& scope, const water_domain& domain, const resource_pose* pose = nullptr,
+                   std::size_t scratch_bytes = std::numeric_limits<std::size_t>::max(),
+                   membership_byte_refusal* byte_refusal = nullptr);
 [[nodiscard]] bool prism_has_storey(const map_effective_view& view, const prism_domain& prism) noexcept;
 
 struct membership_ring_storage {

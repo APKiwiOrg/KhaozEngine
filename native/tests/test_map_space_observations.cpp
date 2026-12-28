@@ -400,7 +400,7 @@ TEST_SUITE("map_support_seeds") {
             details.open(std::filesystem::path(*dump) / "cold.native.tsv");
         constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6, 6, 2,
                                          2, 2, 2, 2, 2, 2, 2, 6, 2, 1, 1, 2, 2, 2, 2, 2, 2, 6, 6, 6,
-                                         6, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 6, 2, 4, 6, 6, 7, 6};
+                                         6, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 6, 2, 4, 6, 6, 7, 6, 6, 6};
         constexpr std::array extra_faults{"alias-chain",
                                           "equal-floor",
                                           "floor-hole",
@@ -458,7 +458,9 @@ TEST_SUITE("map_support_seeds") {
                                           "pose-room",
                                           "pose-surfaces",
                                           "pose-mixed",
-                                          "pose-record-namespace"};
+                                          "pose-record-namespace",
+                                          "pose-prism-world-order",
+                                          "pose-prism-local-order"};
         const khaoz::fp::FpScope fp;
         warm_worker worker;
         // Every status each entry can give appears somewhere in these scenes.

@@ -1,0 +1,11 @@
+missing-parent	Present
+relative-after-chdir	Present
+symlink-parent	Present
+ordinary-drive	Present
+trailing-dots	Present
+trailing-spaces	Present
+extended-slash	Corrupt
+extended-dotdot	Missing
+unc-share	Present
+missing-root	Missing
+empty-root	Corrupt

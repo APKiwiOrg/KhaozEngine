@@ -4,6 +4,8 @@
 
 #include "abi/utf8.hpp"
 
+#include <algorithm>
+
 namespace khaoz::worlddata::json {
 namespace {
 
@@ -11,6 +13,13 @@ constexpr bool one_of(char value, std::string_view set) { return set.find(value)
 constexpr bool is_digit(char value) { return value >= '0' && value <= '9'; }
 
 } // namespace
+
+token_reader::token_reader(std::string_view text, read_options options) : text_(text), options_(options) {
+    if (options_.max_depth == 0)
+        options_.max_depth = default_json_depth;
+    if (options_.max_depth > objects_.size())
+        throw read_error{};
+}
 
 token token_reader::read() {
     skip_trivia();
@@ -30,13 +39,16 @@ token token_reader::read() {
         throw read_error{};
     if (marker == '}' || marker == ']')
         return close(marker);
-    if (marker != ',')
+    // System.Text.Json reports a comma at end of input before advancing past it.
+    if (marker != ',' || pos_ + 1 == text_.size())
         throw read_error{};
     ++pos_;
     skip_trivia();
     if (pos_ == text_.size())
         throw read_error{};
     const char next = text_[pos_];
+    if (options_.strict && one_of(next, "}]"))
+        throw read_error{};
     if (objects_[depth_ - 1])
         return next == '}' ? close(next) : name(next);
     return next == ']' ? close(next) : value(next);
@@ -48,8 +60,11 @@ void token_reader::skip_spaces() {
 }
 
 void token_reader::skip_trivia() {
-    for (skip_spaces(); pos_ < text_.size() && text_[pos_] == '/'; skip_spaces())
+    for (skip_spaces(); pos_ < text_.size() && text_[pos_] == '/'; skip_spaces()) {
+        if (options_.strict)
+            throw read_error{};
         skip_comment();
+    }
 }
 
 void token_reader::skip_comment() {
@@ -83,7 +98,7 @@ token token_reader::value(char marker) {
         return last_ = token::string;
     }
     if (marker == '{' || marker == '[') {
-        if (depth_ == objects_.size())
+        if (depth_ == options_.max_depth)
             throw read_error{};
         objects_[depth_++] = marker == '{';
         ++pos_;
@@ -97,6 +112,9 @@ token token_reader::value(char marker) {
         return last_ = token::null;
     if (literal("true") || literal("false"))
         return last_ = token::boolean;
+    // System.Text.Json stops at the first byte of a literal that differs.
+    const std::string_view word = marker == 'n' ? "null" : marker == 't' ? "true" : marker == 'f' ? "false" : "";
+    pos_ += static_cast<std::size_t>(std::ranges::mismatch(word, text_.substr(pos_)).in1 - word.begin());
     throw read_error{};
 }
 
@@ -124,6 +142,7 @@ token token_reader::close(char marker) {
 bool token_reader::literal(std::string_view word) {
     if (!text_.substr(pos_).starts_with(word))
         return false;
+    value_ = text_.substr(pos_, word.size());
     pos_ += word.size();
     return true;
 }
@@ -155,8 +174,11 @@ void token_reader::string() {
         if (text_[pos_] != 'u')
             continue;
         const auto digits = text_.substr(pos_ + 1, 4);
-        if (digits.size() != 4 || digits.find_first_not_of("0123456789abcdefABCDEF") != std::string_view::npos)
+        const auto wrong = digits.find_first_not_of("0123456789abcdefABCDEF");
+        if (digits.size() != 4 || wrong != std::string_view::npos) {
+            pos_ += 1 + std::min(wrong, digits.size());
             throw read_error{};
+        }
         if (one_of(digits[0], "dD")) {
             if (one_of(digits[1], "89abAB")) {
                 if (high_end != 0)
@@ -204,7 +226,8 @@ void token_reader::number() {
         digits();
     }
     // A number inside a container must be followed by a delimiter, so the end of the input fails it there.
-    if (pos_ == text_.size() ? depth_ != 0 : !one_of(text_[pos_], ",}] \n\r\t/"))
+    const std::string_view delimiters = options_.strict ? ",}] \n\r\t" : ",}] \n\r\t/";
+    if (pos_ == text_.size() ? depth_ != 0 : !one_of(text_[pos_], delimiters))
         throw read_error{};
     value_ = text_.substr(start, pos_ - start);
 }

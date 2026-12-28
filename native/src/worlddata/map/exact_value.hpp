@@ -1,6 +1,7 @@
 #pragma once
 
 #include "int128.hpp"
+#include "lattice_address.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -57,12 +58,6 @@ struct exact_xz {
 
     std::strong_ordering operator<=>(const exact_xz& other) const noexcept;
     bool operator==(const exact_xz&) const noexcept = default;
-};
-
-struct lattice_address {
-    std::int64_t x;
-    std::int64_t z;
-    std::int32_t denominator;
 };
 
 exact_status world(exact_value cell_unit, bool negative_z, lattice_address address, exact_xz& out) noexcept;

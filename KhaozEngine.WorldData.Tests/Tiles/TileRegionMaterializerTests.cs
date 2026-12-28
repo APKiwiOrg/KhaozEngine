@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -88,6 +90,7 @@ public sealed class TileRegionMaterializerTests(ITestOutputHelper output)
     [InlineData(5)]
     [InlineData(6)]
     [InlineData(7)]
+    [InlineData(8)]
     public void RefusedAdoptionReleasesEveryShareAndTheNextTryCanAttach(int preceding)
     {
         var original = MakeRegion();
@@ -100,9 +103,14 @@ public sealed class TileRegionMaterializerTests(ITestOutputHelper output)
 
         using (var shares = Shares(original))
         {
-            TileNativeBlock.FailCreationAfterForTests(preceding);
-            try { Assert.Throws<OutOfMemoryException>(() => Attach(shares)); }
+            // With all eight shares taken over, only a marker block of the wrong kind can still fail.
+            bool late = preceding == 8;
+            if (late) shares.Region.Markers.Kind = shares.Region.Objects.Kind;
+            else TileNativeBlock.FailCreationAfterForTests(preceding);
+            try { Assert.IsType(late ? typeof(InvalidDataException) : typeof(OutOfMemoryException), Record.Exception(() => Attach(shares))); }
             finally { TileNativeBlock.FailNextCreationForTests(false); }
+            // Before anything is collected, so that no finalizer does the release for it.
+            Assert.Equal(before, TileNativeBlock.UsageForTests());
         }
 
         Assert.Empty(doc.Regions);
@@ -116,6 +124,28 @@ public sealed class TileRegionMaterializerTests(ITestOutputHelper output)
         void Attach(TileRegionShares shares) =>
             doc.AttachRegion(TileFileMaterializer.TakeRegion(shares, original.Coord, original.Planes.Length));
     }
+
+    [NativeFact]
+    public void AnOwnerThatNobodyDisposesLosesNoShare()
+    {
+        var original = MakeRegion();
+        var writer = new TileRowWriter();
+        original.ObjectRows.Lend(writer);
+        original.MarkerRows.Lend(writer);
+        var before = TileLayerTests.Settle();
+        int refused = TileNativeBlock.RefusedReleasesForTests;
+
+        var heights = TakeHeightsAndForgetTheOwner(original);
+        var after = TileLayerTests.Settle();
+        Assert.Equal((before.Buffers + 1, before.Holders + 1), (after.Buffers, after.Holders));
+        Assert.Equal(-321, heights[0]);
+        Assert.Equal(refused, TileNativeBlock.RefusedReleasesForTests);
+        GC.KeepAlive(original);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static TileLayer<short> TakeHeightsAndForgetTheOwner(TileRegion region) =>
+        TileLayer<short>.FromShared(Shares(region).TakeLayer(0, 0)!);
 
     [NativeFact]
     [Trait("Category", "Diagnostic")]

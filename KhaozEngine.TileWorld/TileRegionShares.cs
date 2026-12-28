@@ -49,6 +49,14 @@ internal sealed class TileRegionShares(int planes) : IDisposable
 
     public void Dispose()
     {
+        ReleaseAll();
+        GC.SuppressFinalize(this);
+    }
+
+    ~TileRegionShares() => ReleaseAll();
+
+    private void ReleaseAll()
+    {
         foreach (ref var layer in _layers.AsSpan()) Release(ref layer);
         Release(ref _region.Objects);
         Release(ref _region.Markers);

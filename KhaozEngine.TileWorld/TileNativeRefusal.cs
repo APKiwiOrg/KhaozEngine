@@ -74,7 +74,14 @@ internal static class TileNativeRefusal
         }
         if (value.family != (byte)KHAOZ_TILES_FAMILY_WORLD || !Enum.IsDefined((TileWorldRefusal)value.reason))
             throw new InvalidOperationException("Native tiles returned an unknown world refusal reason.");
-        throw (detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty).World(value);
+        bool counts = (TileWorldRefusal)value.reason == TileWorldRefusal.RegionPlaneCountMismatch;
+        // A version refuses with details for the plane counts only, a file with many more.
+        if (!fileOperation && counts != (detail is not null))
+            throw new InvalidOperationException("Native tiles returned an unsupported world refusal detail.");
+        var refusal = (detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty).World(value);
+        if (counts && (refusal.ActualPlaneCount is null || refusal.ExpectedPlaneCount is null))
+            throw new InvalidOperationException("Native tiles returned a plane count refusal without its counts.");
+        throw refusal;
     }
 
     internal static string ReadField(ulong token)

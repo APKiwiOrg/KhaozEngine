@@ -311,6 +311,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
             buffers = new() { rows = dst, row_capacity = (uint)rows.Length, hash = text, hash_capacity = (uint)hash.Length };
             if (shortRead) buffers.row_capacity--;
             status = khaoz_tiles_read_region(token, coord, &buffers, &counts, &error);
+            if (shortRead && (error.present != 0 || error.has_reason != 0)) throw new InvalidDataException();
             TileNativeRefusal.ThrowIfFileFailed(status, error);
         }
         var decoded = TileRegionRows.Decode(rows);

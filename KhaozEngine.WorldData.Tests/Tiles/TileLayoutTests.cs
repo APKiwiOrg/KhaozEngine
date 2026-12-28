@@ -677,6 +677,10 @@ public sealed unsafe class TileLayoutTests
         Assert.Null(absent.Region);
         Assert.Null(absent.Plane);
         Assert.Null(absent.ObjectId);
+
+        refusal.reason = (uint)TileWorldRefusal.RegionPlaneCountMismatch;
+        Assert.Throws<InvalidOperationException>(() => TileNativeRefusal.ThrowIfFailed((int)KHAOZ_OK, refusal));
+        Assert.Throws<InvalidOperationException>(() => TileNativeRefusal.ThrowIfFileFailed((int)KHAOZ_OK, refusal));
     }
 
     [NativeFact]

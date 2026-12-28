@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -49,8 +50,26 @@ public sealed class MapRootTests
     const int DamagedDocuments = 182_000;
     const int DamagedManifests = 20_000;
     const int RowStep = 499;
-    // Every so many cases the library's own loader and digests answer too.
-    const int LibraryStep = 1009;
+    const int AcceptedStep = 12;
+    const int PathlessStep = 50;
+
+    // Faults that C#'s answer alone does not tell apart: other places that refuse, and ones the native reader once confused.
+    static readonly HashSet<int> Kept =
+    [
+        23412, 23737, 23878, 24284, 24372, 24470, 24603, 24812, 24953, 25339, 25653, 26286, 26889,
+        27284, 28270, 28304, 29263, 29382, 29396, 29545, 30801, 30966, 31428, 33047, 33100, 33819,
+        33837, 34030, 34230, 34237, 34273, 35070, 37012, 37642, 38232, 38693, 41635, 41852, 42879,
+        43206, 43806, 44185, 46018, 48221, 48252, 48627, 49737, 50081, 50889, 51721, 51776, 52556,
+        52637, 53359, 53980, 55181, 55421, 55951, 56820, 56853, 57502, 57846, 59828, 61182, 61263,
+        63273, 64286, 65921, 67340, 68839, 71672, 72800, 74009, 74806, 76878, 77713, 78156, 78677,
+        79648, 81284, 86634, 87529, 88214, 88500, 89093, 89423, 90573, 91295, 91918, 95568, 96939,
+        101131, 104225, 105693, 105818, 107349, 110151, 110580, 111308, 112218, 113047, 113184, 113924,
+        114244, 115573, 118348, 122791, 124068, 128835, 129543, 130889, 134614, 136664, 137237, 139569,
+        140982, 147411, 147578, 148450, 148941, 150943, 151996, 153707, 154042, 154094, 157270, 163732,
+        165784, 171976, 174123, 189288, 200059, 205051, 205056, 205090, 205494, 206046, 206132, 206386,
+        206541, 210019, 210571, 214142, 215122, 215334, 216550, 216562, 219173, 219568, 219784, 221053,
+        221136, 221385, 222101, 222196, 224313, 224326, 224835,
+    ];
 
     sealed class Group
     {
@@ -60,25 +79,51 @@ public sealed class MapRootTests
         internal readonly IncrementalHash Hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
     }
 
+    sealed record Generated(string Groups, string Rows, string Skips, string Seeds);
+
     [Fact]
     public void GeneratedRootsMatchNativeFixtures()
+    {
+        var seeds = File.ReadLines(Fixture("root-seeds.tsv")).Select(line => int.Parse(line, CultureInfo.InvariantCulture));
+        Generated run = Generate(seeds, libraryStep: 331);
+        Assert.Empty(run.Skips);
+        Compare("root-seed-groups.tsv", run.Groups);
+        Compare("root-rows.tsv", run.Rows);
+    }
+
+    /// <summary>The full run behind root-seeds.tsv.</summary>
+    [Fact]
+    [Trait("Category", "Diagnostic")]
+    public void EveryGeneratedRootMatchesNativeFixtures()
+    {
+        Generated run = Generate(Enumerable.Range(0, Documents + Manifests + DamagedDocuments + DamagedManifests), libraryStep: 1009);
+        Compare("root-groups.tsv", run.Groups);
+        Compare("root-skips.tsv", run.Skips);
+        Compare("root-seeds.tsv", run.Seeds);
+    }
+
+    // Every so many cases the library's own loader and digests answer too.
+    static Generated Generate(IEnumerable<int> indexes, int libraryStep)
     {
         var grammar = MapRootGrammar.Load();
         var groups = new SortedDictionary<string, Group>(StringComparer.Ordinal);
         var rows = new StringBuilder();
         var skips = new StringBuilder();
+        var seeds = new StringBuilder();
+        var kinds = new HashSet<string>(StringComparer.Ordinal);
         string? folder = Environment.GetEnvironmentVariable("KE_MAP_ROOT_PLACES");
         var places = string.IsNullOrEmpty(folder) ? null : new Dictionary<string, int>(StringComparer.Ordinal);
         string? tracePath = Environment.GetEnvironmentVariable("KE_MAP_ROOT_FULL_TRACE");
         using var trace = string.IsNullOrEmpty(tracePath) ? null : File.CreateText(tracePath);
-        for (int index = 0; index < Documents + Manifests + DamagedDocuments + DamagedManifests; index++)
+        int cases = 0, accepted = 0, pathless = 0;
+        foreach (int index in indexes)
         {
             bool damaged = index >= Documents + Manifests;
             bool manifest = damaged ? index >= Documents + Manifests + DamagedDocuments : index >= Documents;
             string form = manifest ? "manifest" : "document";
             (byte[] bytes, string made) = grammar.Case((uint)index, form, damaged);
             string answer = MapRootReference.Answer(bytes, form, library: false, out bool wholeCheck, places);
-            if (!wholeCheck && index % LibraryStep == 0)
+            if (!wholeCheck && cases++ % libraryStep == 0)
                 Assert.Equal(MapRootReference.Answer(bytes, form), answer);
             if (wholeCheck)
             {
@@ -95,6 +140,16 @@ public sealed class MapRootTests
             trace?.Write(row);
             if (index % RowStep == 0)
                 rows.Append(index).Append('\t').Append(name).Append('\t').Append(answer).Append('\n');
+            // One root for each group, reason and field path, the kept ones, and a spread of the rest.
+            bool wanted = index % RowStep == 0 || Kept.Contains(index);
+            if (answer[0] == 'D') wanted |= accepted++ % AcceptedStep == 0;
+            else
+            {
+                string kind = Kind(answer);
+                wanted |= kinds.Add(name + kind);
+                if (!kind.Contains("field_path", StringComparison.Ordinal)) wanted |= pathless++ % PathlessStep == 0;
+            }
+            if (wanted) seeds.Append(index).Append('\n');
         }
 
         var summary = new StringBuilder();
@@ -104,10 +159,14 @@ public sealed class MapRootTests
                 .Append(Convert.ToHexStringLower(group.Hash.GetHashAndReset())).Append('\n');
             group.Hash.Dispose();
         }
-        Compare("root-groups.tsv", summary.ToString());
-        Compare("root-rows.tsv", rows.ToString());
-        Compare("root-skips.tsv", skips.ToString());
         WritePlaces(folder, "generated-places.tsv", places);
+        return new(summary.ToString(), rows.ToString(), skips.ToString(), seeds.ToString());
+    }
+
+    static string Kind(string refusal)
+    {
+        string[] fields = refusal.Split('|');
+        return fields[1] + fields.FirstOrDefault(field => field.StartsWith("field_path=", StringComparison.Ordinal));
     }
 
     static void WritePlaces(string? folder, string name, Dictionary<string, int>? places)

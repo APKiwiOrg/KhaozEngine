@@ -3586,8 +3586,12 @@ The type table `root_types.inc` and the schema table `root_schema.inc` are gener
 serializer and schema. `MapTypeTableTests` fails when they differ, and writes them again with
 `KE_MAP_TYPES_UPDATE` set to `native/src/worlddata/map`. `MapRootTests` does the same for the
 answers in `tests/fixtures/map/root-*` with `KE_MAP_ROOT_OUTPUT`. Both sides generate the trace's
-documents from `root-grammar.txt`. The fixture covers 23,000 roots generated as valid and 13 damage
-kinds in each form over 201,502 compared inputs. C# accepts 20,618 of the roots generated as valid.
+documents from `root-grammar.txt`. The full trace has 22,900 roots generated as valid and 201,502
+with one to three of 13 damages. The default test reads the ones in `root-seeds.tsv`, a tenth of
+them: one for each pair of damage, reason and field path, an even spread, and the ones in
+`MapRootTests.Kept`, whose fault C#'s answer alone does not tell apart. `EveryGeneratedRootMatchesNativeFixtures`
+(category `Diagnostic`) reads all of them and writes the list again with `KE_MAP_ROOT_OUTPUT`. The
+native full run is `--test-suite=map_root_diagnostic --no-skip`.
 
 **Map root blocks**
 

@@ -31,6 +31,16 @@ struct plant_proof_cell {
 
 [[nodiscard]] std::optional<plant_cell_address> plant_cell_at(row_direction rows, exact_xz point) noexcept;
 
+struct plant_cell_heights {
+    exact_value minimum;
+    exact_value maximum;
+};
+
+[[nodiscard]] std::optional<plant_cell_heights> plant_proof_heights(const ground_shape_view& shape,
+                                                                    std::span<const ground_face> faces,
+                                                                    const plant_exact_rect& area,
+                                                                    std::int32_t height_denominator) noexcept;
+
 /// The conditions under which every binary32 point of a unit cell has the same support projection.
 class plant_cell_proof {
   public:

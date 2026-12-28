@@ -25,7 +25,7 @@ public sealed class MapPlantCellDecisionTraceTests
         "constant", "touching-room", "touching-ring", "window-edge", "second-footprint", "other-floor",
         "reference-height", "search-band", "near-zero", "fallback", "space-without-footprint",
         "opening", "portal", "link", "seam", "indoor-span", "half-metre", "other-unit", "other-rows", "posed",
-        "unavailable", "constant-space", "acquired-edge",
+        "unavailable", "constant-space", "acquired-edge", "unprepared-other-floor", "minimum-coordinate",
     ];
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class MapPlantCellDecisionTraceTests
             scene == "fallback" ? MapPresencePolicy.LegacyTileWorld : MapPresencePolicy.Native, null, null, "");
         set.Refs.Add(floorRef);
         set.Patches.Add(floor.Key, floor);
-        if (scene is "other-floor" or "other-unit" or "other-rows" or "unavailable")
+        if (scene is "other-floor" or "other-unit" or "other-rows" or "unavailable" or "unprepared-other-floor")
         {
             var other = new MapPatchKey("other", 0, 0);
             var frame = scene == "other-unit" ? Frame with { CellUnitMetres = new(2, 1) }
@@ -152,6 +152,20 @@ public sealed class MapPlantCellDecisionTraceTests
 
     private static int Proof(string scene)
     {
+        if (scene == "minimum-coordinate")
+        {
+            MapExactValue left = new(long.MinValue, 1), right = new(long.MinValue + 1, 1), low = new(1, 1), high = new(2, 1);
+            MapExactPoint a = new(left, low, low), b = new(right, high, low),
+                c = new(left, low, high), d = new(right, high, high);
+            MapExactRect area = new(left, low, right, high);
+            try
+            {
+                return (int)(MapFoliageCellGeometry.TryHeightRange(
+                    [new(default, new(a, b, d)), new(default, new(a, d, c))], area, 100, out _, out _)
+                    ? MapFoliageCellCheck.Constant : MapFoliageCellCheck.Faces);
+            }
+            catch (OverflowException) { return (int)MapFoliageCellCheck.Faces; }
+        }
         var (view, layer) = Make(scene);
         var floorRef = view.Surfaces.Single(s => s.Id == FloorKey.SurfaceId);
         var builder = new MapFoliageSupportBuilder(view, new Dictionary<string, MapPaintRegionSet>(), view.Surfaces,
@@ -162,7 +176,8 @@ public sealed class MapPlantCellDecisionTraceTests
         int x = scene == "near-zero" ? 0 : 5;
         const int z = 5;
         int slot = z * 64 + x;
-        var keys = view.Witness.Present.Select(row => row.Key);
+        var keys = view.Witness.Present.Select(row => row.Key)
+            .Where(key => scene != "unprepared-other-floor" || key == FloorKey);
         var context = MapBoundFaceContext.Prepare(view, keys.Select(p => new MapCellDemand(p, slot)),
             int.MaxValue, int.MaxValue, null, out _);
         Assert.NotNull(context);
@@ -170,7 +185,8 @@ public sealed class MapPlantCellDecisionTraceTests
         var window = new MapExactRect(scene == "window-edge" ? new(11, 2) : min.X, min.Z, max.X, max.Z);
         var proof = MapFoliageCellProof.Create(support, context, grid, layer.Support, window);
         if (proof is null) return -1;
-        return (int)proof.Check(x, z, grid.Cells[(x, z)]);
+        try { return (int)proof.Check(x, z, grid.Cells[(x, z)]); }
+        catch (MapBoundContextException) { return (int)MapFoliageCellCheck.Faces; }
     }
 
     private static MapSupportBinding Binding(string scene) => scene switch
@@ -206,6 +222,8 @@ public sealed class MapPlantCellDecisionTraceTests
     {
         const int slot = 5 * 64 + 5;
         patch.Records.Add(new MapSpaceDoc(Outside.Id, MapSpaceKind.Exterior, null, null, [], [], [], []));
+        if (scene == "constant-space")
+            patch.Records.Add(new MapSpaceDoc("aardvark", MapSpaceKind.Exterior, null, null, [], [], [], []));
         if (scene is "reference-height" or "search-band" or "second-footprint" or "constant-space")
         {
             var footprint = new MapSpaceFootprint("a", Outside, FloorKey, [slot],

@@ -22,7 +22,7 @@ namespace {
 namespace map = khaoz::worlddata::map;
 namespace foliage = map::foliage;
 
-constexpr std::array<std::string_view, 23> proof_scenes{
+constexpr std::array<std::string_view, 25> proof_scenes{
     "constant",
     "touching-room",
     "touching-ring",
@@ -46,6 +46,8 @@ constexpr std::array<std::string_view, 23> proof_scenes{
     "unavailable",
     "constant-space",
     "acquired-edge",
+    "unprepared-other-floor",
+    "minimum-coordinate",
 };
 constexpr map::patch_key_view floor_key{"floor", 0, 0};
 constexpr map::record_ref outside_ref{"outside", floor_key};
@@ -62,6 +64,8 @@ constexpr map::surface_edge_ref proof_edge{floor_key, portal_vertices[0], portal
 
 void add_records(map::patch_storage& target, std::string_view scene) {
     target.records.push_back({"outside", map::space_record{map::space_kind::exterior, {}, {}, {}, {}, {}, {}}});
+    if (scene == "constant-space")
+        target.records.push_back({"aardvark", map::space_record{map::space_kind::exterior, {}, {}, {}, {}, {}, {}}});
     if (scene == "reference-height" || scene == "search-band" || scene == "second-footprint" ||
         scene == "constant-space") {
         const map::space_footprint footprint{outside_ref,
@@ -153,7 +157,8 @@ struct proof_scene {
             surfaces.front().pose = map::space_pose{0.0, 0.0, 0.0, 0.0, 1.0};
         patches.reserve(2);
         patches.push_back(patch(floor_key, scene));
-        if (scene == "other-floor" || scene == "other-unit" || scene == "other-rows" || scene == "unavailable") {
+        if (scene == "other-floor" || scene == "other-unit" || scene == "other-rows" || scene == "unavailable" ||
+            scene == "unprepared-other-floor") {
             frame = cell_frame;
             if (scene == "other-unit")
                 frame.lattice.cell_unit_metres = {2, 1};
@@ -202,6 +207,19 @@ map::exact_value exact(std::int64_t integer) {
 }
 
 int check_case(std::string_view name) {
+    if (name == "minimum-coordinate") {
+        constexpr auto min = std::numeric_limits<std::int64_t>::min();
+        const auto left = exact(min), right = exact(min + 1), low = exact(1), high = exact(2);
+        const map::plant_exact_rect area{{left, low}, {right, high}};
+        const std::array<map::exact_point, 4> points{
+            {{left, low, low}, {right, high, low}, {left, low, high}, {right, high, high}}};
+        constexpr std::array<map::ground_face, 2> faces{{{0, 1, 3, {}, 0, 0, 0}, {0, 3, 2, {}, 0, 0, 1}}};
+        map::ground_shape_view shape{};
+        shape.exact = points;
+        return static_cast<int>(map::plant_proof_heights(shape, faces, area, 100) ? map::plant_cell_check::constant
+                                                                                  : map::plant_cell_check::faces);
+    }
+
     const proof_scene made(name);
     const auto x = name == "near-zero" ? 0 : 5;
     constexpr auto z = 5;
@@ -209,7 +227,8 @@ int check_case(std::string_view name) {
     std::vector<map::membership_bound_request> demands;
     if (name != "posed")
         for (std::size_t i = 0; i < made.reads.size(); ++i)
-            if (made.reads[i].status == map::surface_patch_status::present)
+            if (made.reads[i].status == map::surface_patch_status::present &&
+                (name != "unprepared-other-floor" || made.reads[i].key == floor_key))
                 demands.push_back({{i, slot}, {}});
     const auto bound = map::membership_bound_context::prepare(made.view, demands, {32, 128});
     REQUIRE(std::holds_alternative<map::membership_bound_context>(bound));
@@ -294,6 +313,8 @@ std::string sample_case(std::string_view name) {
     const auto& expected = std::get<map::plant_ground>(uncached);
     const auto first = actual.sample(fp, start.x, start.z, worker);
     const auto second = actual.sample(fp, end.x, end.z, worker);
+    if (name == "constant-space")
+        CHECK(second.space == std::optional<std::string_view>{outside_ref.id});
     equal_point(first, expected.sample(fp, start.x, start.z, exact_worker));
     equal_point(second, expected.sample(fp, end.x, end.z, exact_worker));
     return std::string(name) + "\t" + std::to_string(static_cast<int>(first.status)) + "\t" +

@@ -89,13 +89,11 @@ unsigned mask(const triangle& t, const plant_exact_rect& area) noexcept {
     return a == 0 || b == 0 || c == 0 || a == b || a == c || b == c ? 0U : a | b | c;
 }
 
-struct height_range {
-    exact_value minimum;
-    exact_value maximum;
-};
+} // namespace
 
-std::optional<height_range> heights(const ground_shape_view& shape, std::span<const ground_face> faces,
-                                    const plant_exact_rect& area, std::int32_t height_denominator) noexcept {
+std::optional<plant_cell_heights> plant_proof_heights(const ground_shape_view& shape,
+                                                      std::span<const ground_face> faces, const plant_exact_rect& area,
+                                                      std::int32_t height_denominator) noexcept {
     if (faces.size() != 2)
         return std::nullopt;
     const auto vertices = [&](const ground_face& face) -> triangle {
@@ -110,7 +108,7 @@ std::optional<height_range> heights(const ground_shape_view& shape, std::span<co
             if (point.x == other.x && point.z == other.z && point.y != other.y)
                 return std::nullopt;
 
-    height_range range{first[0].y, first[0].y};
+    plant_cell_heights range{first[0].y, first[0].y};
     for (const auto* points : {&first, &second})
         for (const auto& point : *points) {
             range.minimum = std::min(range.minimum, point.y);
@@ -122,6 +120,11 @@ std::optional<height_range> heights(const ground_shape_view& shape, std::span<co
         for (const auto& point : *points)
             if (height_denominator % point.y.denominator() != 0)
                 return std::nullopt;
+
+    constexpr auto minimum = std::numeric_limits<std::int64_t>::min();
+    if (area.minimum.x.numerator() == minimum || area.maximum.x.numerator() == minimum ||
+        area.minimum.z.numerator() == minimum || area.maximum.z.numerator() == minimum)
+        return std::nullopt;
 
     const auto near_x = std::min(magnitude(area.minimum.x.numerator()), magnitude(area.maximum.x.numerator()));
     const auto near_z = std::min(magnitude(area.minimum.z.numerator()), magnitude(area.maximum.z.numerator()));
@@ -137,6 +140,8 @@ std::optional<height_range> heights(const ground_shape_view& shape, std::span<co
     };
     return fits(range.minimum) && fits(range.maximum) ? std::optional{range} : std::nullopt;
 }
+
+namespace {
 
 bool is_floor(const effective_surface& surface) noexcept {
     return surface.ground.role == static_cast<std::uint8_t>(surface_role::support_floor);
@@ -273,7 +278,7 @@ plant_cell_check plant_cell_proof::check(const plant_proof_cell& cell) const noe
         return faces;
     const auto triangles = cell_faces(*shape, cell.slot);
     const auto height_denominator = grid_->ground.frame.lattice.height_unit_metres.denominator;
-    const auto range = heights(*shape, triangles, *area, height_denominator);
+    const auto range = plant_proof_heights(*shape, triangles, *area, height_denominator);
     if (!range)
         return faces;
     if (covering != nullptr && range->minimum != range->maximum && reference_ >= range->minimum &&

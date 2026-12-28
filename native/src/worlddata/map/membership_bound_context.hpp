@@ -51,7 +51,10 @@ class membership_patch_validation {
     void grow(std::size_t reads) { rows_.resize(reads); }
 
     [[nodiscard]] const validated_ground* find(std::size_t read) const noexcept {
-        return read < rows_.size() && rows_[read] ? &*rows_[read] : nullptr;
+        if (read >= rows_.size())
+            return nullptr;
+        const auto& row = rows_[read];
+        return row ? &*row : nullptr;
     }
     /// Looks at one read for a plan and counts the look, by which a test tells the carried number from a recount.
     [[nodiscard]] const validated_ground* visit(std::size_t read) noexcept {

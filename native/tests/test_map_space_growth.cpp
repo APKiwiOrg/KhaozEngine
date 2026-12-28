@@ -149,6 +149,7 @@ TEST_SUITE("map_space_growth") {
     TEST_CASE("the validated patches of one plan carry their number") {
         const wide_floor floor(many);
         std::vector<map::membership_bound_request> requests;
+        requests.reserve(many);
         for (std::size_t i = 0; i < many; ++i)
             requests.push_back({{i, wide_floor::missing}, floor.references[i]});
         const auto context = context_of(floor, requests, {many, 4 * many});

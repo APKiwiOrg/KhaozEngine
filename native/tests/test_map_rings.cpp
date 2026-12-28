@@ -50,6 +50,7 @@ std::vector<map::lattice_address> trace_ring(int theme, int index) {
                 std::swap(x, z);
     }
     std::vector<map::lattice_address> ring;
+    ring.reserve(points.size());
     for (const auto& [x, z] : points)
         ring.push_back({x, z, 1});
     return ring;

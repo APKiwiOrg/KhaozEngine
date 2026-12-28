@@ -95,6 +95,7 @@ class ring_stab_index {
         auto operator<=>(const live_edge&) const noexcept = default;
     };
 
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the two ends of a range.
     template <typename Visit> void for_each_node(std::size_t low, std::size_t high, Visit visit) {
         for (auto l = low + size_, r = high + size_ + 1; l < r; l /= 2, r /= 2) {
             if (l % 2 != 0)

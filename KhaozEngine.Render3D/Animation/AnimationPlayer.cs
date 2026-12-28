@@ -16,6 +16,7 @@ namespace KhaozEngine.Render3D
         readonly AnimationEngine _engine;
         readonly NativePlayer? _native;
         PlayerState _state;
+        bool _singleKeyClockNeedsNative;
 
         public AnimationPlayer(Skeleton skeleton) : this(skeleton, AnimationEngines.Current) { }
 
@@ -63,6 +64,7 @@ namespace KhaozEngine.Render3D
             _state.FromTime = _state.ToTime;
             _state.To = clip;
             _state.ToTime = 0f;
+            _singleKeyClockNeedsNative = false;
             _state.Holds = !loop;
             bool canBlend = _state.From != null && crossfade > 0f;
             _state.BlendDuration = canBlend ? crossfade : 0f;
@@ -86,8 +88,18 @@ namespace KhaozEngine.Render3D
         /// the way the forward direction holds the final frame.</summary>
         public void Update(float dt, float speedMultiplier)
         {
-            if (_state.To is null) return;
-            if (_native is not null) { _native.Advance(ref _state, dt, speedMultiplier); return; }
+            if (_state.To is not { } clip) return;
+            if (_native is not null)
+            {
+                if (clip.MayBeSingleKeyPose)
+                {
+                    _singleKeyClockNeedsNative = _state.From is not null
+                        || !SingleKeyPose.TryAdvanceClock(ref _state, clip.Duration, dt * speedMultiplier);
+                    if (!_singleKeyClockNeedsNative) return;
+                }
+                _native.Advance(ref _state, dt, speedMultiplier);
+                return;
+            }
             float clipDt = dt * speedMultiplier;   // clip playheads advance at the scaled rate...
             // A looping clip wraps within its duration. A one-shot (PlayOnce) clamps at BOTH ends and HOLDS the
             // frame there: the final one played forward, frame 0 played backwards on a negative speedMultiplier.
@@ -95,8 +107,8 @@ namespace KhaozEngine.Render3D
             // sampler was then asked for a negative time on a clamped clip. The FROM clip during a crossfade always
             // wraps (it is fading out, never a held pose), and Wrap already handles a negative time.
             _state.ToTime = _state.Holds
-                ? Math.Clamp(_state.ToTime + clipDt, 0f, _state.To.Duration)
-                : AnimationSampler.Wrap(_state.ToTime + clipDt, _state.To.Duration);
+                ? Math.Clamp(_state.ToTime + clipDt, 0f, clip.Duration)
+                : AnimationSampler.Wrap(_state.ToTime + clipDt, clip.Duration);
             if (_state.From != null)
             {
                 _state.FromTime = AnimationSampler.Wrap(_state.FromTime + clipDt, _state.From.Duration);
@@ -114,15 +126,26 @@ namespace KhaozEngine.Render3D
         public void GetBonePalette(Matrix4x4[] outPalette)
         {
             if (outPalette is null) throw new ArgumentNullException(nameof(outPalette));
-            if (_native is not null && _state.To is not null && _native.TryPose(_state, palette: true))
+            if (_native is not null && _state.To is { } clip)
             {
-                if (_native.PosedPalette is { } posed && outPalette.Length == posed.Length) posed.CopyTo(outPalette, 0);
-                else _skeleton.ComposeInto(_native.PosedLocals, outPalette);
-                return;
+                if (CanSampleSingleKeyPose(clip) && SingleKeyPose.TrySample(clip, _skeleton, _localScratch()))
+                {
+                    _skeleton.ComposeInto(_localsBuf!, outPalette);
+                    return;
+                }
+                if (_native.TryPose(_state, palette: true))
+                {
+                    if (_native.PosedPalette is { } posed && outPalette.Length == posed.Length) posed.CopyTo(outPalette, 0);
+                    else _skeleton.ComposeInto(_native.PosedLocals, outPalette);
+                    return;
+                }
             }
             GetLocalPoses(_localScratch());
             _skeleton.ComposeInto(_localsBuf!, outPalette);
         }
+
+        bool CanSampleSingleKeyPose(AnimationClip clip) =>
+            clip.MayBeSingleKeyPose && _state.From is null && !_singleKeyClockNeedsNative;
 
         // Reused scratch for the composited LOCAL poses (crossfade result), so GetBonePalette / GetLocalPoses do not
         // allocate a per-frame pose array. Grown once to the skeleton node count.
@@ -151,10 +174,15 @@ namespace KhaozEngine.Render3D
                 for (int n = 0; n < outLocals.Length; n++) outLocals[n] = _skeleton.RestLocal[n];
                 return;
             }
-            if (_native is not null && _native.TryPose(_state, palette: false))
+            if (_native is not null)
             {
-                _native.PosedLocals.CopyTo(outLocals);
-                return;
+                if (CanSampleSingleKeyPose(_state.To) && SingleKeyPose.TrySample(_state.To, _skeleton, outLocals))
+                    return;
+                if (_native.TryPose(_state, palette: false))
+                {
+                    _native.PosedLocals.CopyTo(outLocals);
+                    return;
+                }
             }
 
             AnimationSampler.SampleIntoWith(_state.To, _skeleton, _state.ToTime, outLocals, _engine);

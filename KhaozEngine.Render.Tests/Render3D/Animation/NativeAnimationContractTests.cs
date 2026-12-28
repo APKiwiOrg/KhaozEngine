@@ -135,6 +135,38 @@ namespace KhaozEngine.Tests.Render3D.Animation
                 track.Values[0] = new Vector3(-frame, 0f, 0f);
                 Assert.Equal(-frame, ChildX(player));
             }
+            Assert.Equal(0, player.NativeCrossings);
+        }
+
+        [NativeTheory]
+        [InlineData("constructor")]
+        [InlineData("channel")]
+        [InlineData("list")]
+        public void ASecondKeyKeepsAClipOnTheNativePath(string addedAt)
+        {
+            var single = new Vector3Track([0f], [new Vector3(1f, 0f, 0f)], InterpolationMode.Linear);
+            var multiple = new Vector3Track([0f, 1f], [Vector3.Zero, new Vector3(8f, 0f, 0f)], InterpolationMode.Linear);
+            var tracks = new List<JointTrack> { new(101) { Translation = addedAt == "constructor" ? multiple : single } };
+            var clip = new AnimationClip("switchable", 1f, tracks);
+            var player = new AnimationPlayer(Two(), AnimationEngine.Native);
+            player.Play(clip);
+            player.Update(0.25f);
+
+            if (addedAt != "constructor")
+            {
+                Assert.Equal(1f, ChildX(player));
+                Assert.Equal(0, player.NativeCrossings);
+            }
+
+            if (addedAt == "channel") tracks[0].Translation = multiple;
+            else if (addedAt == "list") tracks[0] = new JointTrack(101) { Translation = multiple };
+
+            Assert.Equal(2f, ChildX(player));
+            Assert.True(player.NativeCrossings > 0);
+            int before = player.NativeCrossings;
+            tracks[0].Translation = single;
+            Assert.Equal(1f, ChildX(player));
+            Assert.True(player.NativeCrossings > before);
         }
 
         [NativeFact]

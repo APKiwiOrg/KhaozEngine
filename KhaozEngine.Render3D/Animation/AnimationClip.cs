@@ -142,12 +142,14 @@ namespace KhaozEngine.Render3D
         public IReadOnlyList<JointTrack> Tracks { get; }
 
         internal ConditionalWeakTable<Skeleton, NativeClipUpload>? NativeUploads;
+        internal volatile bool MayBeSingleKeyPose;
 
         public AnimationClip(string name, float duration, IReadOnlyList<JointTrack> tracks)
         {
             Name = name ?? string.Empty;
             Duration = duration;
             Tracks = tracks ?? throw new ArgumentNullException(nameof(tracks));
+            MayBeSingleKeyPose = SingleKeyPose.CanSample(tracks);
         }
     }
 

@@ -120,7 +120,8 @@ namespace KhaozEngine.Windowing
             }
             finally { _insideFrame = false; }
 
-            if (plan.CapHz != _paceHz) { _paceHz = plan.CapHz; _paceLimiter = new FrameLimiter(plan.CapHz); }
+            int capHz = plan.RenderAndPresent ? _unshownPace.CapAfter(_device, plan.CapHz) : plan.CapHz;
+            if (capHz != _paceHz) { _paceHz = capHz; _paceLimiter = new FrameLimiter(capHz); }
             if (_paceLimiter.Enabled)
             {
                 double wait = _paceLimiter.WaitBeforeNext(clock.Elapsed.TotalSeconds);

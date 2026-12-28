@@ -415,6 +415,10 @@ public sealed partial class AppWindowReplayTests : IClassFixture<NativeTestStage
 
     [NativeFact]
     public Task Native_loop_services_input_while_minimized_and_resizes_before_rendering_again() => Run("drawable");
+
+    [NativeFact]
+    [Trait("Issue", "2399")]
+    public Task A_frame_that_reaches_no_window_is_held_to_the_rate_of_the_display() => Run("unshown-pace");
 }
 
 public sealed partial class AppWindowDisposalTests

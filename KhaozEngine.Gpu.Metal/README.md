@@ -139,8 +139,9 @@ requests at the present boundary. The swapchain extent starts at the host's back
 afterwards only `ResizeSwapchain` changes it, as in the control. A host scale or size change renews
 the drawable without resizing the swapchain. While a drawable is unavailable, the frame can still
 render into a private target and submit. Only the present is skipped. That holds while AppKit reports the
-window hidden or fully covered. `SwapchainCopyable` is false then, so a screenshot needs a visible window, and
-nothing but the frame cap paces the loop.
+window hidden or fully covered. `SwapchainCopyable` is false then, so a screenshot needs a visible window. Such a
+frame waits for nothing, so `AppWindow` holds the loop to the display's refresh rate, and a host with a loop of its own
+has to pace it.
 Headless and windowed devices provide a close drain for already submitted GPU commands.
 It uses the same budget as Cocoa close and leaves ownership intact. A pending command gives the
 owner a retryable close outcome. The drain reports a latched device fault as a `MetalQueueException`.

@@ -451,6 +451,11 @@ by default, so a client no longer free-runs a whole core plus the GPU out of the
   wallpaper / capture source), or a custom policy with the `init` setters. On a minimized frame `Frame.RenderSuppressed`
   is set. `GameApp` honours it (runs `OnUpdate` only, skips the draw passes), and a raw `AppWindow.Run` callback must
   check it before drawing. The per-frame decision is the pure, headless-tested `BackgroundThrottlePolicy.Plan`.
+- **A rendered frame that reaches no window is held to the display's refresh rate**, or to the cap when that is lower.
+  On the C++ backends only a presented frame waits for the display, and the Metal device presents nothing while another
+  window covers the game completely, while the window is hidden and while it leaves the system's fullscreen. The game
+  goes on at that rate, also with `FrameCap.Uncapped` and `BackgroundThrottlePolicy.Disabled`, and `FrameCapHz` keeps
+  the value that was asked for. When the refresh rate is unknown it is 60.
 - **`PauseOnFocusLoss` stops the SIMULATION while the window is backgrounded** (`GameAppOptions.PauseOnFocusLoss`,
   default `false` = the historic behaviour, physics and timers and AI carry on full tilt behind whatever the player
   alt-tabbed to). Set it and the frame loop drives `Clock.Pause()` / `Clock.Resume()` off the frame snapshot's
@@ -494,16 +499,17 @@ that it has what the window got. On Windows and macOS it has that at once.
 
 `PresentMode` reconfigures the live swapchain's `SyncToVerticalBlank` in place (no recreate). `WindowMode` /
 `Resize` drive the window and the swapchain follows the new framebuffer via the resize hook, so the HiDPI
-framebuffer semantics are unchanged (the backbuffer always tracks the physical drawable). **Mac/Metal caveat,
-now history:** setting vsync engages `CAMetalLayer.displaySyncEnabled`, and the Veldrid Metal present did not
-throttle the CPU from vsync alone. That was measured on `GpuBackendKind.Metal` and applied to it alone. The
-engine's own `MetalNative` was measured on 2026-08-11 with acquisition at present. That acquire blocked
-once per frame for 15.175 ms of a 16.669 ms frame, a display pinned to 120 Hz paces it at 120 fps, and turning
-vsync off mid-session free-runs past 700 fps with visible tearing. The incumbent was deleted in 18.0.0, so vsync
-with no software cap is a healthy configuration on every live backend and `FrameCap.Auto` resolves to uncapped
-everywhere. Metal now acquires at the first swapchain bind, after preparation, with the same vsync policy.
-The historical timings above are not a measurement of this deferred acquisition. Nothing branches on
-`GameApp.Backend` to set a cap. The one-time `Console.Error` warning is GONE at 18.0.0:
+framebuffer semantics are unchanged (the backbuffer always tracks the physical drawable).
+
+**Pacing on macOS.** Vsync sets `CAMetalLayer.displaySyncEnabled`, and the frame then waits for its drawable at the
+first swapchain bind, after preparation. Measured on 2026-12-28 with the C++ Metal device on an M2 Max at 120 Hz and
+macOS 27.3.1, vsync gives 120 fps without a cap, and caps of 60 and 120 are exact. `PresentMode.Immediate` is free
+only in fullscreen. In a window the system composes the picture and holds the loop at 119 to 120 fps, borderless
+fullscreen reaches 257 fps, and exclusive fullscreen reaches 149 to 158 fps with uneven frames. A cap of 144 without
+vsync is exact in both fullscreen modes. So vsync with no software cap is a healthy configuration on every live
+backend and `FrameCap.Auto` resolves to uncapped everywhere. Nothing branches on `GameApp.Backend` to set a cap.
+
+The one-time `Console.Error` warning is GONE at 18.0.0:
 `AppWindow.WarnIfMetalVsyncUncapped` and its one-shot latch were deleted with the backend that tripped them, so
 nothing on the frame-cap path writes to `Console.Error` any more. The pure predicate
 `DisplaySettings.RequiresFrameCapWarning(backend, presentMode, frameCapHz)` STAYS, now a constant `false`, as

@@ -393,6 +393,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The hosted Vulkan window probe compares the managed and C++ providers through the same `AppWindow`
   path. The native presentation observation reports the selected queues and the most recent present call
   separately from any acquire or recreation that follows it.
+- `AppWindow` holds a rendered frame that reaches no window to the display's refresh rate. With the C++ Metal backend a
+  focused window that another one covered completely drew thousands of frames per second. (Closes #2399)
 - Silk and SDL retain windows when GPU close is inconclusive. `AppWindow.Dispose` hides the window, with the C++
   Metal backend once the GPU has finished the last frame, processes the system's events and repeats the close for
   up to two seconds. `GameApp` and a failed window start get the same through it. Quitting a game on macOS

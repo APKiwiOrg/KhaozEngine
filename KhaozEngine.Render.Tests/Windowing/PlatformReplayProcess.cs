@@ -103,6 +103,7 @@ internal static class PlatformReplayProcess
             case "disposal-from-filter": AppWindowDisposalTests.ReplayNativeFrameDisposal("filter"); break;
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
             case "drawable": AppWindowDisposalTests.ReplayNativeDrawable(); break;
+            case "unshown-pace": AppWindowDisposalTests.ReplayUnshownPace(); break;
             case "scaled-place": AppWindowDisposalTests.ReplayScaledPlace(); break;
             case "shipping": AppWindowDisposalTests.ReplayNativeHandleRefusal(fixture: false); break;
             case "shipping-window-gone": AppWindowDisposalTests.ReplayNativeHandleRefusal(fixture: true); break;

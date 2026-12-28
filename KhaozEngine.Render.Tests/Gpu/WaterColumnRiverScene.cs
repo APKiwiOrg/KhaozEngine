@@ -17,6 +17,8 @@ public sealed class WaterColumnRiverScene : IDisposable
     public static readonly Color Sand = new(0.65f, 0.58f, 0.42f);
     public static string Scratch => Path.Combine(OperatingSystem.IsWindows() ? Path.GetTempPath() : "/tmp",
         "khaozengine-water-column-task8");
+    readonly bool _sceneColorOnly;
+    WaterColumnRiverScene? _hdrCapture;
     GpuDeviceContext? _gpu;
     Scene3D? _scene;
     IGpuTexture? _color;
@@ -27,6 +29,10 @@ public sealed class WaterColumnRiverScene : IDisposable
     float _fieldDepth = float.NaN;
     int _size, _shadowResolution = 2048, _shadowCascades = 1;
     WaterColumnCase? _previous;
+
+    public WaterColumnRiverScene() { }
+
+    WaterColumnRiverScene(bool sceneColorOnly) => _sceneColorOnly = sceneColorOnly;
 
     /// <summary>Puts a case per frame number on a scene that its caller records.</summary>
     internal static Action<int> Arrange(Scene3D scene, Func<int, WaterColumnCase> settings)
@@ -54,6 +60,12 @@ public sealed class WaterColumnRiverScene : IDisposable
         return fresh.Capture(settings);
     }
 
+    public WaterColumnImage CaptureSceneColor(WaterColumnCase settings)
+    {
+        Assert.True(settings.Hdr && settings.Aa.Mode != AntiAliasingMode.Temporal);
+        return (_hdrCapture ??= new WaterColumnRiverScene(sceneColorOnly: true)).Capture(settings);
+    }
+
     public WaterColumnImage Capture(WaterColumnCase settings, int warmupFrames = 2)
     {
         Ensure(settings.Size);
@@ -74,35 +86,46 @@ public sealed class WaterColumnRiverScene : IDisposable
             device.Present();
         }
         _previous = settings;
+        byte[] display = GpuReadback.ToRgba(device, _color!, _size, _size);
+        WaterColumnDiagnostics diagnostics = scene.WaterColumnLightDiagnostics;
+        if (_sceneColorOnly)
+        {
+            float[] rgba = SkinnedFixturePreview.ReadSceneColor(device, scene);
+            Assert.Equal(_size * _size * 4, rgba.Length);
+            float[] rgb = ReadRgb(rgba);
+            return new WaterColumnImage(display, rgb, camera.ViewProjection, diagnostics, settings, [], rgb);
+        }
+
         var resources = scene.ColorTargetsForTests;
         Assert.Equal(settings.Aa.Mode == AntiAliasingMode.Msaa ? 4 : 1, resources.SampleCount);
         Assert.Equal(settings.Size, resources.Width);
         float[] linear = ReadRgb(resources.ColorTex);
-        IGpuTexture source = scene.WaterColumnColorTextureForTests!;
-        float[] copied = scene.WaterColumnLightDiagnostics.CopyRan ? ReadRgb(source) : [];
+        float[] copied = diagnostics.CopyRan ? ReadRgb(scene.WaterColumnColorTextureForTests!) : [];
         float[] resolved = settings.Aa.Mode == AntiAliasingMode.Temporal
             ? ReadRgb(scene.TemporalHistory.Color(scene.TemporalHistory.WriteIndex)) : linear;
-        return new WaterColumnImage(GpuReadback.ToRgba(device, _color!, _size, _size), linear,
-            camera.ViewProjection, scene.WaterColumnLightDiagnostics, settings, copied, resolved);
+        return new WaterColumnImage(display, linear, camera.ViewProjection, diagnostics, settings, copied, resolved);
     }
 
     float[] ReadRgb(IGpuTexture texture)
     {
+        if (texture.Format == GpuPixelFormat.R16G16B16A16Float)
+            return ReadRgb(TemporalTextureIo.Read(_gpu!.GpuDevice, texture));
+
+        Assert.Equal(GpuPixelFormat.R8G8B8A8UNorm, texture.Format);
+        byte[] rgba = GpuReadback.ToRgba(_gpu!.GpuDevice, texture, _size, _size);
         int count = _size * _size;
         float[] rgb = new float[count * 3];
-        if (texture.Format == GpuPixelFormat.R16G16B16A16Float)
-        {
-            float[] rgba = TemporalTextureIo.Read(_gpu!.GpuDevice, texture);
-            for (int i = 0; i < count; i++)
-                for (int c = 0; c < 3; c++) rgb[i * 3 + c] = rgba[i * 4 + c];
-        }
-        else
-        {
-            Assert.Equal(GpuPixelFormat.R8G8B8A8UNorm, texture.Format);
-            byte[] rgba = GpuReadback.ToRgba(_gpu!.GpuDevice, texture, _size, _size);
-            for (int i = 0; i < count; i++)
-                for (int c = 0; c < 3; c++) rgb[i * 3 + c] = rgba[i * 4 + c] / 255f;
-        }
+        for (int i = 0; i < count; i++)
+            for (int c = 0; c < 3; c++) rgb[i * 3 + c] = rgba[i * 4 + c] / 255f;
+        return rgb;
+    }
+
+    static float[] ReadRgb(float[] rgba)
+    {
+        int count = rgba.Length / 4;
+        float[] rgb = new float[count * 3];
+        for (int i = 0; i < count; i++)
+            for (int c = 0; c < 3; c++) rgb[i * 3 + c] = rgba[i * 4 + c];
         return rgb;
     }
 
@@ -251,7 +274,8 @@ public sealed class WaterColumnRiverScene : IDisposable
         _size = size;
         if (_scene is not null) return;
         _scene = new Scene3D(device, _target.Outputs,
-            new ShadowSettings { ShadowMapResolution = 2048, ShadowCascadeCount = 1 });
+            new ShadowSettings { ShadowMapResolution = 2048, ShadowCascadeCount = 1 },
+            renderer: _sceneColorOnly ? null : RendererKind.Managed);
         // Keep the temporal river captures on the display-grid history.
         _scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
         _plane = _scene.LoadMesh(MeshPrimitives.Plane());
@@ -260,6 +284,7 @@ public sealed class WaterColumnRiverScene : IDisposable
 
     public void Dispose()
     {
+        _hdrCapture?.Dispose();
         _gpu?.GpuDevice.WaitForIdle();
         _commands?.Dispose();
         _scene?.Dispose();

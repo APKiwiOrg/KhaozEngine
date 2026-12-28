@@ -11,6 +11,7 @@
 #include <bit>
 #include <chrono>
 #include <future>
+#include <ostream>
 
 using namespace khaoz::gpu;
 using namespace khaoz::gpu::test;

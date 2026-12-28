@@ -7,6 +7,7 @@ from pathlib import Path
 import runpy
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
@@ -161,6 +162,34 @@ class PackedGoldenTests(unittest.TestCase):
         self.assertEqual("COMPILE_REFERENCE_HASH", caught.exception.reason)
         self.assertEqual(str(cache), caught.exception.identifiers["path"])
         self.assertEqual(sha256(source), caught.exception.identifiers["actual"])
+
+    def test_both_packed_vulkan_providers_draw_with_the_managed_renderer(self):
+        launch = self.root / "results"
+        for provider in ("control", "candidate"):
+            (launch / provider).mkdir(parents=True)
+        args = Namespace(work=self.root, results=launch, fixtures=self.root, reference=self.root,
+                         inputs_sha256="inputs", reference_sha256="reference", suite_sha256="suite", feed_sha256="feed")
+
+        def tool(name, *params, **options):
+            return SimpleNamespace(stdout="FullyQualifiedName~.Golden.", returncode=0)
+
+        seen = {}
+
+        def test_process(dotnet, work, expected, selection, output, environment, discover=False):
+            if not discover:
+                seen[environment["KE_VULKAN_TEST_PROVIDER"]] = environment.get("KE_RENDERER")
+            return 0
+
+        with patch.dict(RUNNER["windows"].__globals__, {
+            "dotnet_path": lambda: Path("dotnet"),
+            "verified_inputs": lambda *args: ({}, {}),
+            "prepare": lambda *args: {"Native": {"Path": "library"}},
+            "tool": tool,
+            "packed_verdict": lambda *args: {"goldens": {}, "differential": {}},
+            "test_process": test_process,
+        }):
+            RUNNER["windows"](args)
+        self.assertEqual({"control": "managed", "candidate": "managed"}, seen)
 
     def test_matched_nonrequired_failure_is_reported_but_required_failure_refuses(self):
         required = ("Render.Tests", "Golden.Required", "Golden.Required", "required")

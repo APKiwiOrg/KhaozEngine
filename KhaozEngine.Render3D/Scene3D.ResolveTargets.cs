@@ -36,16 +36,16 @@ namespace KhaozEngine.Render3D
         /// on the single-sample path it IS the MRT attachment. That is exactly what makes it a usable reference for
         /// itself: the same scene rendered both ways has to produce the same depth here.
         /// </summary>
-        internal IGpuTexture ResolvedDepthTarget => _res.DepthColorTex!;
+        internal IGpuTexture ResolvedDepthTarget => ManagedOnly()._res.DepthColorTex!;
 
         /// <summary>
         /// The single-sample encoded-normal target, the destination of the SECOND resolve of that same pair, and
         /// the MRT attachment on the single-sample path for the reason above.
         /// </summary>
-        internal IGpuTexture ResolvedNormalTarget => _res.NormalTex!;
+        internal IGpuTexture ResolvedNormalTarget => ManagedOnly()._res.NormalTex!;
 
-        internal IGpuTexture? ResolvedVisibilityTarget => _res.LitVisibilityTex;
+        internal IGpuTexture? ResolvedVisibilityTarget => ManagedOnly()._res.LitVisibilityTex;
 
-        internal IGpuTexture? AmbientDiffuseTargetForTests => _res.AmbientOcclusion?.DiffuseTexture;
+        internal IGpuTexture? AmbientDiffuseTargetForTests => ManagedOnly()._res.AmbientOcclusion?.DiffuseTexture;
     }
 }

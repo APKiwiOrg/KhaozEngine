@@ -66,21 +66,22 @@ namespace KhaozEngine.Render3D
 
         /// <summary>The resolve's renderer, null until the first frame that resolves. Internal, for the tests.
         /// Borrowed for observation and identity checks. Never dispose or mutate it.</summary>
-        internal TemporalResolveRenderer? TemporalResolveRendererForTests => _temporalResolve;
+        internal TemporalResolveRenderer? TemporalResolveRendererForTests => ManagedOnly()._temporalResolve;
 
         /// <summary>The display post targets, null until the first frame that resolves and released, but kept, by a frame
         /// that does not. Internal, for the tests.</summary>
-        internal TemporalPostTargets? TemporalPostTargetsForTests => _temporalPost;
+        internal TemporalPostTargets? TemporalPostTargetsForTests => ManagedOnly()._temporalPost;
 
         internal void InstallTemporalResolveForTests(Internal.TemporalProgramResolver resolver,
             TemporalDetailStores detailStores = TemporalDetailStores.Folded) =>
-            _temporalResolve = new TemporalResolveRenderer(_gd, detailStores: detailStores, programResolverForTests: resolver);
+            ManagedOnly()._temporalResolve = new TemporalResolveRenderer(_gd, detailStores: detailStores, programResolverForTests: resolver);
 
         /// <summary>RendererPerfColdLifecycleTests prepares owned post targets before injecting fake disposal failures.</summary>
         internal void PrepareTemporalPostForTests(int width, int height)
         {
+            ManagedOnly();
             _temporalPost = new TemporalPostTargets(_gd);
-            _temporalPost.Ensure(_res, TemporalHistory, width, height, false);
+            _temporalPost.Ensure(_res, _temporalHistory, width, height, false);
         }
 
         // Whether this frame resolves, fixed by its first render.
@@ -101,13 +102,13 @@ namespace KhaozEngine.Render3D
 
         /// <summary>Whether the later renders' post chain exists: from the first later render of a resolving frame until
         /// temporal anti-aliasing turns off. Internal, for the tests.</summary>
-        internal bool LaterRenderPostCreatedForTests => _laterRenderPost is not null;
+        internal bool LaterRenderPostCreatedForTests => ManagedOnly()._laterRenderPost is not null;
 
         /// <summary>Whether the last render ran the resolve. Internal, for the tests.</summary>
         internal bool ResolvedLastRenderForTests => _resolveThisRender;
 
         /// <summary>Whether the internal targets carry the post chain's ping pair. Internal, for the tests.</summary>
-        internal bool InternalPingsAllocatedForTests => _res.PingsAllocated;
+        internal bool InternalPingsAllocatedForTests => ManagedOnly()._res.PingsAllocated;
 
         // The internal targets' bloom pair, which a resolving frame needs only for a later render's internal chain.
         bool InternalBloomWanted => Post.Bloom.Enabled && (!_frameResolves || _internalChainKept);
@@ -159,14 +160,14 @@ namespace KhaozEngine.Render3D
             _temporalPost ??= new TemporalPostTargets(_gd);
             // New targets hold nothing. A new display or internal size already reset the history through the frame key,
             // so this catches a replacement the key cannot see, and the resolve never reads new targets as history.
-            if (EnsureTemporalHistoryTargets(_temporalResolve, displayWidth, displayHeight) && TemporalHistory.IsValid)
+            if (EnsureTemporalHistoryTargets(_temporalResolve, displayWidth, displayHeight) && _temporalHistory.IsValid)
             {
-                TemporalHistory.Invalidate(TemporalResetReason.Resize);
-                _lastTemporalDiagnostics = _lastTemporalDiagnostics.WithHistoryReset(TemporalHistory.LastReset);
+                _temporalHistory.Invalidate(TemporalResetReason.Resize);
+                _lastTemporalDiagnostics = _lastTemporalDiagnostics.WithHistoryReset(_temporalHistory.LastReset);
             }
-            _temporalPost.Ensure(_res, TemporalHistory, displayWidth, displayHeight, Post.Bloom.Enabled, _retired);
+            _temporalPost.Ensure(_res, _temporalHistory, displayWidth, displayHeight, Post.Bloom.Enabled, _retired);
 
-            TemporalHistory.BeginResolve(current.FrameIndex);
+            _temporalHistory.BeginResolve(current.FrameIndex);
             IGpuTexture motion = _res.MotionTex ?? throw new InvalidOperationException(
                 "The temporal resolve runs only while temporal rendering is active, which allocates the motion target.");
             _temporalResolve.SelectEntry(ChooseTemporalEntry(), _retired);   // TemporalEntry
@@ -177,16 +178,16 @@ namespace KhaozEngine.Render3D
             if (!outline) _post.ReleaseTemporalOutline(_retired);   // the outline turned off: let the pass go
             var inputs = new TemporalResolveInputs(outline ? _res.PingA : _res.ColorTex,
                 outline ? _res.PingB : _temporalPost.OpaqueColor, _res.DepthColorTex, motion, _res.LitVisibilityTex);
-            _temporalResolve.BindInputs(inputs, TemporalHistory, _retired);
+            _temporalResolve.BindInputs(inputs, _temporalHistory, _retired);
             ConfirmTemporalDetailStores(_temporalResolve, inputs);
 
             // The previous view is the one the motion target reprojects with (Scene3D.MotionTarget.cs): the last frame's
             // first render rebased to this frame's origin, or null without history. The starfield places its stars by
             // pixel, not by direction, so it reprojects in place.
-            FrameView? previous = PreviousFrameView;
+            FrameView? previous = ValidPreviousFrameView;
             TemporalResolveUniforms uniforms = TemporalResolveMath.BuildUniforms(ViewInput(current),
                 previous is { } last ? ViewInput(last) : null, current.JitterPixels, current.Width, current.Height,
-                displayWidth, displayHeight, TemporalHistory.IsValid,
+                displayWidth, displayHeight, _temporalHistory.IsValid,
                 screenFixedBackground: Post.Background == BackgroundMode.Starfield);
             _temporalResolve.PrepareUniforms(cl, uniforms, TemporalResolveMath.BuildDepthStore(current.Projection));
             return (_post, _temporalPost);
@@ -259,7 +260,7 @@ namespace KhaozEngine.Render3D
                     _post.RunTemporalOutline(cl, _res, _temporalPost!.OpaqueColor, _retired);
                     _frameStats.DrawCalls += PixelPostProcess.TemporalOutlineDrawCalls;
                 }
-            _temporalResolve!.Run(cl, TemporalHistory, ResolvedVisibilityFullyLit);
+            _temporalResolve!.Run(cl, _temporalHistory, HasFullyLitVisibility);
             _frameStats.DrawCalls += TemporalResolveRenderer.DrawCallsPerFrame - (_temporalResolve.LastRunFoldedDepthStore ? 1 : 0);
             UpdateTemporalDetail(cl);
         }
@@ -273,7 +274,7 @@ namespace KhaozEngine.Render3D
         void ReleaseTemporalResolve()
         {
             _temporalResolve?.ReleaseSets(_retired);
-            TemporalHistory.ReleaseTargets(_retired);
+            _temporalHistory.ReleaseTargets(_retired);
             _post.ReleaseTemporalOutline(_retired);
             _temporalPost?.Release(_retired);
             if (_laterRenderPost is null) return;
@@ -296,7 +297,7 @@ namespace KhaozEngine.Render3D
             bool resolveReleased = postSafe && disposal.Release("temporal.resolve", () => _temporalResolve?.Dispose());
             if (resolveReleased) _temporalResolve = null;
             if (disposal.Release("temporal.laterPost", () => _laterRenderPost?.Dispose())) _laterRenderPost = null;
-            if (postSafe && resolveReleased) disposal.Release("temporal.history", () => TemporalHistory.ReleaseTargets());
+            if (postSafe && resolveReleased) disposal.Release("temporal.history", () => _temporalHistory.ReleaseTargets());
         }
 
         static TemporalViewInput ViewInput(in FrameView view) => new(view.View, view.Projection);

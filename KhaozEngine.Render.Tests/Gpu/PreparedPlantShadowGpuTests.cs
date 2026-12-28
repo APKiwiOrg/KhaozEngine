@@ -20,7 +20,7 @@ public sealed class PreparedPlantShadowGpuTests
     public void SolidPreparedPlantCastsAfterACutoutInTheSameCascade(bool rigidInteriorCut)
     {
         using var gpu = GpuDeviceContext.CreateHeadless();
-        using var host = new NativeUploadTestScene(gpu.GpuDevice);
+        using var host = new NativeUploadTestScene(gpu.GpuDevice, keepNativeUploads: true);
         var scene = host.Scene;
         scene.Camera.Frame(PreparedPlantGpuScene.AnchorPosition, new Vector3(8));
         scene.Post.LightDirection = -Vector3.UnitY;

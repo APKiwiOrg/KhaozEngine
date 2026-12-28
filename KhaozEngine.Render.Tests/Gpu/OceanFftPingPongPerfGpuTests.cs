@@ -6,11 +6,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// A bounded check of the FFT ocean's cross-frame ping-pong contract (#398). Open water uses the
-    /// shipping three cascades at 128 with an advancing 60 fps clock. Each source transition gets two
-    /// priming frames, then four steady frames exercise both ping-pong directions more than once.
-    /// </summary>
+    /// <summary>Checks managed FFT ping-pong in steady state across water source transitions.</summary>
     public sealed class OceanFftPingPongPerfGpuTests
     {
         const int W = 960, H = 600;
@@ -24,7 +20,7 @@ namespace KhaozEngine.Tests.Gpu
             IGpuDevice gd = ctx.GpuDevice;
             Assert.True(gd.Capabilities.SupportsCompute, $"{gd.Backend} reports no compute support");
 
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new Render3DPreview(gd, W, H, shadows: null, renderer: RendererKind.Managed);
             Scene3D scene = preview.Scene;
             scene.EnableTiming = true;
             scene.Post.Starfield = false;

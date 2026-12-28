@@ -243,7 +243,9 @@ namespace KhaozEngine.Render3D
         }
 
         /// <summary>The program a loaded tile-ground mesh draws with. For tests.</summary>
-        internal TileGroundProgram TileGroundProgramForTests(MeshHandle mesh) =>
+        internal TileGroundProgram TileGroundProgramForTests(MeshHandle mesh) => ManagedOnly().TileGroundProgramOf(mesh);
+
+        TileGroundProgram TileGroundProgramOf(MeshHandle mesh) =>
             _meshes[mesh.Index] is { } m && _tileGroundMaterials[m.TileGroundMaterial] is { ReliefSet: not null }
                 ? m.TileGroundProgram : TileGroundProgram.Plain;
 

@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Game;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
@@ -207,6 +208,47 @@ namespace KhaozEngine.Tests.Render3D
 
             Assert.Equal(0, planesWhenQueued);
             Assert.Equal(1, scene.WaterPlaneCount);               // and this frame's plane survived the prepare
+        }
+
+        /// <summary>A frame without a size draws no 3D and feeds the HUD nothing, also with bound water queued.</summary>
+        [Theory]
+        [InlineData(0, H)]
+        [InlineData(W, 0)]
+        public void A_frame_without_a_size_skips_the_3d_draw(int width, int height)
+        {
+            using var device = new OpenListTrackingGpuDevice();
+            using IGpuFramebuffer fb = NewTarget(device.Factory);
+            using var scene = new Scene3D(device, fb.Outputs);
+            using IGpuCommandList frameList = device.Factory.CreateCommandList();
+            var field = scene.LoadWaterOpticsField(new WaterOpticsField(2, 2, [2f, 2f, 2f, 2f]));
+            var plane = new WaterPlane(0, 0, 0, 5, optics: new WaterOpticsBinding(field,
+                new Vector3(-5, 0, -5), new Vector2(10)));
+            var timings = new PassTimings();
+            scene.Post.Water.SwellAmplitude = 0;
+            scene.EnableTiming = true;
+
+            Run(width, height);
+            Assert.Null(scene.LastFrameRenderer);
+            Run(W, H);
+            Assert.NotNull(scene.LastFrameRenderer);
+            Assert.NotEmpty(timings.PassNames);
+            Assert.NotEqual(default, GameApp3D.DrawnStats(scene, W, H));
+            timings.Reset();
+            Run(width, height);
+            Assert.Empty(timings.PassNames);       // the drawn frame's times are still on the scene
+            Assert.Equal(default, GameApp3D.DrawnStats(scene, width, height));
+
+            void Run(int frameWidth, int frameHeight)
+            {
+                Frame frame = NewFrame(frameList);
+                (frame.Width, frame.Height) = (frameWidth, frameHeight);
+                GameApp3D.PrepareScene(scene, s => s.DrawWater(plane), frameWidth, frameHeight);
+                GameApp3D.RecordScene(scene, f =>
+                {
+                    using (GpuRecording.Open(device, f.Commands, "frame without a size"))
+                        scene.RenderInternal(f.Commands, f.Width, f.Height, fb);
+                }, frame, timings);
+            }
         }
 
         /// <summary>

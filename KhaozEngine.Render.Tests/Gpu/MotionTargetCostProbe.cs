@@ -33,6 +33,7 @@ public sealed class MotionTargetCostProbe(ITestOutputHelper output)
             s.UseGpuSkinning = true;   // the recorded figure names GPU-skinned bodies, so the probe does not ride a default
         });
         Scene3D scene = fx.Scene;
+        output.WriteLine($"{scene.SelectedRenderer} renderer");
         MeshHandle floor = scene.LoadMesh(MeshPrimitives.Plane(80f, 80f));
         MeshHandle box = scene.LoadMesh(MeshPrimitives.Box(1f));
         SkinnedGltfMesh mesh = SkinnedMeshBuilder.BuildTube(.3f, 1.8f, 8, 6, 3, Axis.Y);

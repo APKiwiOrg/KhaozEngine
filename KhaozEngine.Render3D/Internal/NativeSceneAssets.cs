@@ -23,9 +23,10 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     readonly Dictionary<int, TextureAsset> _textures = new();
     readonly Dictionary<MeshHandle, MeshAsset> _meshes = new();
 
-    sealed class TextureAsset(ulong token)
+    sealed class TextureAsset(ulong token, uint levels)
     {
         internal ulong Token { get; } = token;
+        internal uint Levels { get; } = levels;
         internal int References { get; set; }
         internal bool Unloaded { get; set; }
         internal SceneUploadLease? Lease { get; set; }
@@ -51,13 +52,15 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     {
         _textures.EnsureCapacity(_textures.Count + 1);
         ulong token = renderer.CreateTexture(TextureKey(slot), rgba.AsSpan(0, checked(width * height * 4)), width, height, levels);
-        try { _textures.Add(slot, new TextureAsset(token)); }
+        try { _textures.Add(slot, new TextureAsset(token, levels)); }
         catch { renderer.ReleaseAsset(token); throw; }
     }
 
     internal int LiveTextureCount => _textures.Count;
 
     internal ulong TextureToken(int slot) => _textures.TryGetValue(slot, out var texture) ? texture.Token : 0;
+
+    internal uint TextureLevels(int slot) => _textures.TryGetValue(slot, out var texture) ? texture.Levels : 0;
 
     internal void Publish(MeshHandle handle, in MeshUpload upload, float alphaCutoff, GpuRetireQueue retired)
     {

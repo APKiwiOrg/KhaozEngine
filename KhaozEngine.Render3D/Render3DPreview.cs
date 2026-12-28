@@ -65,7 +65,7 @@ namespace KhaozEngine.Render3D
         internal Render3DPreview(IGpuDevice gd, int width, int height, ShadowSettings? shadows = null)
             : this(gd, width, height, shadows, null) { }
 
-        Render3DPreview(IGpuDevice gd, int width, int height, ShadowSettings? shadows, RendererKind? renderer)
+        internal Render3DPreview(IGpuDevice gd, int width, int height, ShadowSettings? shadows, RendererKind? renderer)
         {
             _gd = gd;
             (Width, Height) = ClampSize(width, height);

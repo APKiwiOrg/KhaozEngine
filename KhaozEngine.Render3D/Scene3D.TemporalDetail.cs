@@ -10,9 +10,9 @@ public sealed partial class Scene3D
 
     void UpdateTemporalDetail(IGpuCommandList cl)
     {
-        if (TemporalHistory.DetailStore is not { } detail) return;
+        if (_temporalHistory.DetailStore is not { } detail) return;
         using (ProfilePass(cl, "temporal.detail-store"))
-            detail.Update(cl, TemporalHistory.WriteIndex);
+            detail.Update(cl, _temporalHistory.WriteIndex);
         _frameStats.DrawCalls += 2;   // Fine classification and fine-grid copy
     }
 
@@ -36,13 +36,13 @@ public sealed partial class Scene3D
 
     bool EnsureTemporalHistoryTargets(TemporalResolveRenderer resolve, int displayWidth, int displayHeight)
     {
-        bool created = TemporalHistory.EnsureTargets(_gd, displayWidth, displayHeight, _res.Width, _res.Height, _retired,
+        bool created = _temporalHistory.EnsureTargets(_gd, displayWidth, displayHeight, _res.Width, _res.Height, _retired,
             TemporalHistoryDetailInEffect);
-        if (TemporalHistory.DetailStore is not null)
+        if (_temporalHistory.DetailStore is not null)
         {
-            var failure = resolve.TryBindDetail(TemporalHistory, _retired);
+            var failure = resolve.TryBindDetail(_temporalHistory, _retired);
             if (failure is null) return created;
-            TemporalHistory.DropDetail(failure, _retired);
+            _temporalHistory.DropDetail(failure, _retired);
         }
         if (TemporalHistoryDetailInEffect == TemporalHistoryDetail.Fine)
         {
@@ -55,15 +55,15 @@ public sealed partial class Scene3D
     // The folded stores name the visibility history, which binding allocates, so their refusal arrives after the seam.
     void ConfirmTemporalDetailStores(TemporalResolveRenderer resolve, in TemporalResolveInputs inputs)
     {
-        if (TemporalHistory.DetailStore is null) return;
+        if (_temporalHistory.DetailStore is null) return;
         if (resolve.TakeDetailStoreFailure() is not { } failure)
         {
             _temporalDetailAdmission.ConfirmFine();
             return;
         }
-        TemporalHistory.DropDetail(failure, _retired);
+        _temporalHistory.DropDetail(failure, _retired);
         FallBackToDisplayHistory();
-        resolve.BindInputs(inputs, TemporalHistory, _retired);
+        resolve.BindInputs(inputs, _temporalHistory, _retired);
     }
 
     void FallBackToDisplayHistory()
@@ -72,14 +72,14 @@ public sealed partial class Scene3D
         TemporalHistoryDetailFallback = TemporalHistoryDetailFallback.CreationFailed;
         bool logRefusal = _temporalDetailAdmission.RefuseCreation(_latchedDisplayWidth, _latchedDisplayHeight);
         _historyKey = _historyKey with { HistoryDetail = TemporalHistoryDetail.Display };
-        if (TemporalHistory.IsValid)
+        if (_temporalHistory.IsValid)
         {
-            TemporalHistory.Invalidate(TemporalResetReason.HistoryDetail);
-            _lastTemporalDiagnostics = _lastTemporalDiagnostics.WithHistoryReset(TemporalHistory.LastReset);
+            _temporalHistory.Invalidate(TemporalResetReason.HistoryDetail);
+            _lastTemporalDiagnostics = _lastTemporalDiagnostics.WithHistoryReset(_temporalHistory.LastReset);
         }
         if (logRefusal)
         {
-            var failure = TemporalHistory.DetailFailure!;
+            var failure = _temporalHistory.DetailFailure!;
             _shadowReconfigureLogger.Error(
                 $"Fine temporal history at {_latchedDisplayWidth} by {_latchedDisplayHeight} failed "
                 + $"({failure.GetType().Name}: {failure.Message}). Display stays in effect until the display size changes, "

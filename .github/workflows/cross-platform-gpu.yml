@@ -214,7 +214,7 @@ on:
         description: 'One backend leg, or "all". A merge group that reuses a PR run asks for metal-native alone.'
         type: string
         default: all
-  # Weekly full suite on all backends, including both Vulkan validation tiers.
+  # Weekly full suites, paired and required native renderer rows, and both Vulkan validation tiers.
   schedule:
     - cron: '0 18 * * 0'
   workflow_dispatch:
@@ -249,10 +249,10 @@ on:
         type: string
         default: ''
       renderer:
-        description: 'Run the managed suite, the headless C++ candidate renderer tests, or both.'
+        description: 'ordinary: the ordinary suite, which draws with the default renderer. native: the headless native renderer tests. Or both.'
         type: choice
-        default: managed
-        options: [managed, native, both]
+        default: ordinary
+        options: [ordinary, native, both]
       vulkanImplementation:
         description: 'Vulkan provider. "stock" (default) runs what the engine registers, with no provider variable. "control" (managed), "candidate" (C++) and "both" compare and write receipts. windows-vulkan-native runs both only when it is selected alone.'
         type: choice
@@ -456,7 +456,7 @@ jobs:
       - name: Record the stock Metal suite
         if: >-
           github.event_name == 'workflow_dispatch' && inputs.legs == 'metal-native' && !inputs.bake &&
-          inputs.renderer == 'managed' && inputs.tier == 'push' && inputs.metalImplementation == 'stock' &&
+          inputs.renderer == 'ordinary' && inputs.tier == 'push' && inputs.metalImplementation == 'stock' &&
           !inputs.renderTestFilter && inputs.planFor == 'workflow_dispatch'
         run: echo "Full suite on the stock Metal provider"
 
@@ -465,7 +465,7 @@ jobs:
         env:
           # A dispatch or a Product CI call can choose. The schedule gets the whole matrix.
           WANT: ${{ inputs.legs || 'all' }}
-          RENDERER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderer || 'managed' }}
+          RENDERER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderer || 'ordinary' }}
           METAL_IMPLEMENTATION: ${{ github.event_name == 'workflow_dispatch' && inputs.metalImplementation || 'stock' }}
           VULKAN_IMPLEMENTATION: ${{ github.event_name == 'workflow_dispatch' && inputs.vulkanImplementation || 'stock' }}
           # What decides whether a full suite is sharded (#1438). See scripts/gpu-test-shards.py `expand`.
@@ -486,6 +486,9 @@ jobs:
           #
           # `fullSuite` says when a leg runs. `landing`: every trigger, in full on landings. `scheduled`: every
           # trigger, in full on the schedule and a dispatch. `weekly`: the schedule and a dispatch only, in full.
+          #
+          # A Direct3D 11 device has no native renderer token, so this leg is the one full suite of the managed 3D
+          # renderer. Removing that backend needs a new home for the suite, or removes managed 3D with it.
           #
           # direct3d11-native is the engine's own native D3D11 backend (decision T5), the only one for that API
           # since 18.0.0. It is `weekly` because Windows defaults to Vulkan. It ran beside a Veldrid incumbent leg on the same runner and the same tier until
@@ -1597,7 +1600,7 @@ jobs:
           # itself checked against, which is what owning a family means. The refusal itself is unchanged and
           # still guards the rule for the next backend that shares rather than owns.
           KE_UPDATE_GOLDENS: ${{ (github.event_name == 'workflow_dispatch' && inputs.bake) && '1' || '' }}
-          KE_RENDERER: ${{ (github.event_name == 'workflow_dispatch' && inputs.bake) && 'managed' || '' }}
+          KE_RENDERER: ${{ ((github.event_name == 'workflow_dispatch' && inputs.bake) || (!matrix.nativeRenderer && (matrix.provider == 'control' || matrix.provider == 'candidate'))) && 'managed' || '' }}
           KE_RENDER_TEST_FILTER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderTestFilter || '' }}
           KE_TEST_FILTER: ${{ matrix.testFilter }}
           # WARP saturates the Windows runner's CPUs. Keep Render.Tests out of the other hosts' pass while
@@ -1677,7 +1680,7 @@ jobs:
               filter=$(python3 scripts/gpu-test-shards.py comparison-filter "$suite_filter") || return
               sh scripts/vulkan-suite-discover.sh TestResults/vulkan-discovery.jsonl "$filter" "$@" "${build_args[@]}" || return
             else
-              filter=$(python3 scripts/gpu-test-shards.py managed-renderer-filter "$suite_filter") || return
+              filter=$(python3 scripts/gpu-test-shards.py ordinary-filter "$suite_filter") || return
             fi
             if [ -n "$KE_METAL_SUITE_EVIDENCE" ]; then
               if [ "$KE_METAL_TEST_PROVIDER" = candidate ]; then

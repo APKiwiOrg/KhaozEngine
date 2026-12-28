@@ -264,7 +264,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
     khaoz_add_doctest(render.Cpu.Water 15 --test-suite=RenderWater)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)
-    khaoz_add_doctest(render.Cpu.PointShadows 5 --test-suite=RenderPointShadows)
+    khaoz_add_doctest(render.Cpu.PointShadows 6 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
 

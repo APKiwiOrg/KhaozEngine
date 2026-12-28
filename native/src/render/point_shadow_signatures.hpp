@@ -61,6 +61,7 @@ class point_shadow_signatures {
     std::vector<plant> plants_;
     std::vector<mesh_shadow_bounds> changed_;
     std::unordered_map<int64_t, lamp> lamps_;
+    uint64_t arithmetic_controls_{};
     uint64_t frame_{};
     bool all_changed_{true};
 };

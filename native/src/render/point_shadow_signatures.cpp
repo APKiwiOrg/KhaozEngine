@@ -1,5 +1,7 @@
 #include "point_shadow_signatures.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -151,6 +153,11 @@ bool point_shadow_signatures::lamp_shape::matches(const lamp_shape& other) const
 void point_shadow_signatures::begin(std::vector<point_rigid_caster>& rigid, point_caster_index& index) {
     std::erase_if(lamps_, [&](const auto& entry) { return entry.second.frame != frame_; });
     ++frame_;
+    // The same spheres can be in reach under one rounding and out of it under another.
+    const auto controls = fp::FpScope::arithmetic_controls();
+    if (controls != arithmetic_controls_)
+        lamps_.clear();
+    arithmetic_controls_ = controls;
     previous_rigid_.swap(rigid);
     rigid.clear();
     index.recycle_bounds(previous_bounds_);

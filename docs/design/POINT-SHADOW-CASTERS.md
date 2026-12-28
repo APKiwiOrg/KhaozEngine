@@ -70,7 +70,8 @@ unmatched entries. A light can reuse its signature when its inputs have identica
 matches and none of those spheres touches its shell. A large change falls back to classification through the
 full caster index, which is built on the first classification or draw that needs it. When a light reuses its
 signature, only the current moving casters are queried. The caster collection advances with each preparation,
-including dropped frames, so its signatures and its caster lists describe the same frame.
+including dropped frames, so its signatures and its caster lists describe the same frame. It forgets every
+signature when the rounding or flush controls of the thread change, because they can move a caster in or out of reach.
 The four-entry lookahead recovers the order after a small burst at the edge of the submitted scenery.
 The 32-sphere limit bounds what each light checks when a larger region changes.
 

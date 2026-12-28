@@ -1,3 +1,4 @@
+#include "fp_test_environment.hpp"
 #include "render/foliage_anchor.hpp"
 #include "render/point_shadow_schedule.hpp"
 #include "render_assets_fixture.hpp"
@@ -119,6 +120,28 @@ void compare_draw_spans(point_shadow_casters& reused, point_shadow_casters& fres
 } // namespace
 
 TEST_SUITE("RenderPointShadows") {
+    TEST_CASE("A lamp signature is classified again when the rounding of the thread changes") {
+        lamp_scene scene;
+        scene.lights[0].light.position_radius[3] = 1.0F;
+        scene.rigid.shadow_sources[1].transform[12] = 1.5F;
+        scene.rigid.shadow_sources[1].transform[13] = 0.0001F;
+        const auto signature = [&](point_shadow_casters& casters) {
+            auto request = make_point_shadow_request(scene.lights[0], scene.view);
+            scene.collect(casters);
+            casters.classify(request);
+            return request.signature;
+        };
+        point_shadow_casters reused;
+        const auto nearest = signature(reused);
+
+        const khaoz::test::RestoreFpEnvironment restore;
+        khaoz::test::set_upward_with_flush();
+        point_shadow_casters fresh;
+        const auto upward = signature(fresh);
+        CHECK(upward != nearest);
+        CHECK(signature(reused) == upward);
+    }
+
     TEST_CASE("Persistent lamp signatures match a fresh schedule through caster and lamp edits") {
         lamp_scene scene;
         point_shadow_casters reused;

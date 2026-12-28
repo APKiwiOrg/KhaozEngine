@@ -8,6 +8,7 @@
 #include <doctest/doctest.h>
 
 #include <cstddef>
+#include <new>
 #include <variant>
 
 namespace {
@@ -111,6 +112,65 @@ TEST_SUITE("map_space_allocations") {
         const auto& again = cold.prism_rings(fp, *cold.prisms().front());
         CHECK(counted::scalar_allocations() == before);
         CHECK(&again == &first);
+    }
+
+    TEST_CASE("a point workspace can answer again after any part allocation fails") {
+        map_space_tests::prepared_fixture small_fixture(2);
+        map_space_tests::prepared_fixture large_fixture(6, "nested-room");
+        open_scope(small_fixture);
+        open_scope(large_fixture);
+        const map::membership_cold_view small_view(small_fixture.view);
+        const map::membership_cold_view large_view(large_fixture.view);
+        const khaoz::fp::FpScope fp;
+        const auto small = centre(small_fixture);
+        const auto large = centre(large_fixture);
+        const auto small_frame = map::cold_presentation(fp, small_fixture.view.scope, small);
+        const auto large_frame = map::cold_presentation(fp, large_fixture.view.scope, large);
+        const auto small_answer = map::query_cold_membership(small_view, small_frame, small);
+        const auto large_answer = map::query_cold_membership(large_view, large_frame, large);
+        REQUIRE(small_answer.prepared);
+        REQUIRE(large_answer.prepared);
+        const auto retry = [](const auto& view, auto frame, auto point, const auto& expected, auto& scratch) {
+            map::membership_cold_result actual;
+            map::query_cold_membership(view, frame, point, {}, &map::filled(expected.prepared), false, false, scratch,
+                                       actual);
+            CHECK(actual.observation.status == expected.observation.status);
+            CHECK(actual.observation.space == expected.observation.space);
+            REQUIRE(actual.observation.selected.has_value() == expected.observation.selected.has_value());
+            if (actual.observation.selected) {
+                const auto& original = map::filled(expected.observation.selected);
+                CHECK(actual.observation.selected->lower == original.lower);
+                CHECK(actual.observation.selected->upper == original.upper);
+            }
+        };
+        map::membership_cold_scratch measured;
+        retry(small_view, small_frame, small, small_answer, measured);
+        const auto small_parts = measured.work.raw.size();
+        retry(large_view, large_frame, large, large_answer, measured);
+        const auto large_parts = measured.work.raw.size();
+        REQUIRE(large_parts > small_parts);
+        for (std::size_t allowed = 0; allowed < 4; ++allowed) {
+            CAPTURE(allowed);
+            for (bool same_size : {false, true}) {
+                CAPTURE(same_size);
+                map::membership_cold_scratch scratch;
+                scratch.work.reserve(small_parts, large_view.prisms().size());
+                counted::fail_allocation_after(allowed);
+                bool failed = false;
+                try {
+                    scratch.work.reserve(large_parts, large_view.prisms().size());
+                } catch (const std::bad_alloc&) {
+                    failed = true;
+                }
+                counted::cancel_allocation_failure();
+                REQUIRE(failed);
+                REQUIRE(scratch.work.raw.size() == small_parts);
+                if (same_size)
+                    retry(large_view, large_frame, large, large_answer, scratch);
+                else
+                    retry(small_view, small_frame, small, small_answer, scratch);
+            }
+        }
     }
 
     TEST_CASE("a warm question over a shared context takes no memory") {

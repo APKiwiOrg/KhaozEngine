@@ -47,7 +47,7 @@ class membership_point_work {
     /// Makes room for one question, keeping what an earlier one needed.
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     void reserve(std::size_t parts, std::size_t prisms) {
-        if (parts > raw.size())
+        if (parts > part_capacity())
             resize(parts);
         visits.resize(prisms);
     }
@@ -55,7 +55,7 @@ class membership_point_work {
     [[nodiscard]] bool grow() {
         if (!grows_)
             return false;
-        resize(std::max<std::size_t>(1, raw.size() * 2));
+        resize(std::max<std::size_t>(1, part_capacity() * 2));
         return true;
     }
 
@@ -70,7 +70,15 @@ class membership_point_work {
     std::vector<std::uint8_t> removed;
 
   private:
+    [[nodiscard]] std::size_t part_capacity() const noexcept {
+        return std::min({raw.size(), included.size(), cuts.size(), removed.size()});
+    }
+
     void resize(std::size_t parts) {
+        raw.reserve(parts);
+        included.reserve(parts);
+        cuts.reserve(parts);
+        removed.reserve(parts);
         raw.resize(parts);
         included.resize(parts);
         cuts.resize(parts);

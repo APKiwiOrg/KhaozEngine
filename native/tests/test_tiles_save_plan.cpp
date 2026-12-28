@@ -1,6 +1,7 @@
 #include "tiles_file_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
+#include "worlddata/tiles/manifest_rows.hpp"
 #include "worlddata/tiles/world_file.hpp"
 
 #include <limits>
@@ -246,6 +247,62 @@ TEST_CASE("A save plan refuses invalid authored content before creating any file
     test::file_token_owner capture;
     target.files.capture(capture);
     CHECK(test::file_data(capture.token, KHAOZ_TILES_FILE_MANIFEST_BYTES) == minimal_manifest);
+}
+
+TEST_CASE("A null marker list invalidates the destination metadata without losing live markers" *
+          doctest::test_suite("tiles_save_plan")) {
+    destination target;
+    auto broken = destination_manifest(raw_region);
+    broken.pop_back();
+    broken += R"(,"markers":null})";
+    target.files.write_manifest(broken);
+    target.write_region(raw_region);
+    test::file_token_owner lock;
+    target.acquire(lock);
+
+    bool resident = true;
+    SUBCASE("A fully resident world rebuilds the hashes and marker index") {}
+    SUBCASE("An unloaded region cannot trust the unusable destination manifest") { resident = false; }
+    auto authored = save_document(resident);
+    if (resident) {
+        auto& marker = authored.residents.front().markers.emplace_back();
+        marker.name = std::string("spawn");
+        marker.x = 1;
+        marker.z = 2;
+    }
+    test::product_document document;
+    const auto world = document.publish(authored);
+    auto input = request(world);
+    input.flags = std::uint32_t{KHAOZ_TILES_SAVE_HOME} | std::uint32_t{KHAOZ_TILES_SAVE_BASELINE_KNOWN};
+    input.baseline.state = KHAOZ_TILES_REVISION_PRESENT;
+    const auto digest = sha256(std::as_bytes(std::span(broken)));
+    std::ranges::transform(digest, input.baseline.digest.bytes,
+                           [](std::byte byte) { return std::to_integer<std::uint8_t>(byte); });
+
+    prepared_output output;
+    REQUIRE(prepare(lock.token, input, output) == KHAOZ_OK);
+    CHECK_FALSE(output.value.previous_world);
+    if (resident) {
+        REQUIRE(output.value.plan);
+        CHECK_FALSE(output.refusal.present);
+        CHECK(output.value.previous_revision.state == static_cast<std::uint32_t>(KHAOZ_TILES_REVISION_PRESENT));
+        CHECK(std::ranges::equal(digest, std::as_bytes(std::span(output.value.previous_revision.digest.bytes))));
+        manifest next;
+        REQUIRE(decode_manifest_rows(test::file_data(output.value.next_world, KHAOZ_TILES_FILE_MANIFEST_ROWS), next));
+        const auto* row = next.find_region(0, 0);
+        REQUIRE(row);
+        CHECK(file_text(required_row(row->hash)) != raw_digest(raw_region));
+        const auto marker = next.find_marker(manifest_text(std::string("spawn")));
+        CHECK(required_row(marker).x == 1);
+        CHECK(required_row(marker).z == 2);
+    } else {
+        CHECK_FALSE(output.value.plan);
+        CHECK(output.refusal.reason ==
+              static_cast<std::uint32_t>(KHAOZ_TILES_REASON_WORLD_SAVE_REQUIRES_LOADED_REGIONS));
+        CHECK((output.refusal.scalar_presence & KHAOZ_TILES_HAS_REGION) != 0);
+        CHECK(output.refusal.rx == 0);
+        CHECK(output.refusal.rz == 0);
+    }
 }
 
 TEST_CASE("A retry completes known deletions and preserves an unlisted normal file" *

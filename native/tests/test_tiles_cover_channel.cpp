@@ -335,7 +335,7 @@ auto models(std::vector<std::optional<foliage_archetype>> rows) {
 }
 
 template <class Field> auto put(Field manifest_foliage::* field, const Field& value) {
-    return [=](manifest_foliage& layer) { layer.*field = value; };
+    return [field, wanted = value](manifest_foliage& layer) { layer.*field = wanted; };
 }
 
 /// The corners are as far apart as the format allows, in no order.

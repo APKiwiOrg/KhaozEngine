@@ -1,5 +1,7 @@
 #include "effective_seats.hpp"
 
+#include "scene_surface_admission.hpp"
+
 #include "effective_acquire.hpp"
 #include "effective_annotation_geometry.hpp"
 
@@ -107,6 +109,8 @@ effective_support sample_effective_support(const fp::FpScope&, exact_point point
                                       input.asset_hashes,
                                       effective_policy,
                                       effective_policy};
+    if (input.admission)
+        input.admission->before_scope(request.scope);
     const auto acquired = std::visit(
         [&](const auto& source) -> scoped_acquisition_result {
             auto session = source.open(request.scope);

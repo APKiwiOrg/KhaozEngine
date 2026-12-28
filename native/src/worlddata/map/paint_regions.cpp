@@ -322,7 +322,7 @@ paint_region_result compile_paint_regions(const map_effective_view& view, std::s
         select_paints(view, target_id, refs);
         paint_region_set result{std::string(target_id), {}, {}};
         if (!refs.empty()) {
-            preparation_bytes bytes(allowance.prepared_bytes, allowance.previously_retained);
+            preparation_bytes bytes(allowance.prepared_bytes, allowance.previously_retained, allowance.scene_faces);
             work charges(limits);
             const auto present =
                 std::ranges::count(view.reads, surface_patch_status::present, &space_patch_read::status);

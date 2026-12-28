@@ -64,6 +64,17 @@ struct effective_authored_patch {
 struct effective_authored_geometry {
     std::optional<std::span<const root_surface>> surfaces;
     std::optional<std::span<const effective_authored_patch>> patches;
+    std::optional<std::span<const root_surface* const>> selected_surfaces{};
+
+    template <typename Visit> void each_surface(Visit visit) const {
+        if (selected_surfaces) {
+            for (const auto* row : *selected_surfaces)
+                visit(*row);
+        } else {
+            for (const auto& row : surfaces.value_or(std::span<const root_surface>{}))
+                visit(row);
+        }
+    }
 };
 
 /// An absent list borrows the root list. An empty list selects no rows.

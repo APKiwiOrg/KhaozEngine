@@ -31,6 +31,8 @@ struct scene_foliage_demand {
     std::span<const space_scope> seats;
 };
 
+[[nodiscard]] std::variant<std::string, refusal> hash_scene_scope(const scene_scope& scope) noexcept;
+
 struct scene_foliage_limits {
     std::int64_t source_bytes = 134'217'728;
     std::int32_t chunks = 65'536;

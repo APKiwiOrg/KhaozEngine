@@ -8,6 +8,7 @@ namespace khaoz::worlddata::map {
 
 using effective_product_source = std::variant<effective_source, composed_source>;
 
+class scene_surface_admission;
 struct effective_support_storage;
 
 struct effective_support {
@@ -47,7 +48,8 @@ using effective_seat_result = std::variant<effective_seats, refusal>;
 [[nodiscard]] effective_seat_result resolve_effective_seats(const effective_enumeration& enumeration,
                                                             const effective_product_source& source,
                                                             std::span<const std::string_view> asset_hashes,
-                                                            const space_query_limits& limits) noexcept;
+                                                            const space_query_limits& limits,
+                                                            scene_surface_admission* admission = nullptr) noexcept;
 
 [[nodiscard]] prefab_placement_binding world_support_request(const fp::FpScope& scope, prefab_placement_binding binding,
                                                              const effective_transform& pose);
@@ -58,6 +60,7 @@ struct effective_support_query {
     const space_query_limits& limits;
     std::string_view id;
     bool marker;
+    scene_surface_admission* admission = nullptr;
 };
 
 /// Samples the exact point in a bounded window and retains only the selected support and its witness.

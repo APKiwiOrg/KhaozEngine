@@ -182,3 +182,6 @@ worlddata.MapSceneGenerationAllocations
 worlddata.MapFoliagePack
 worlddata.MapFoliagePackSeeds
 worlddata.MapSceneFoliage
+worlddata.MapSceneAcquisition
+worlddata.MapSceneAcquisitionSeeds
+worlddata.MapSceneAcquisitionAllocations

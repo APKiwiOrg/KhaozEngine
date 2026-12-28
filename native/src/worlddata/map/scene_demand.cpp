@@ -355,6 +355,19 @@ class scene_discovery {
 
 } // namespace
 
+std::variant<std::string, refusal> hash_scene_scope(const scene_scope& scope) noexcept {
+    try {
+        const fp::FpScope fp;
+        return scope_identity(fp, scope, scene_value(scope_digest(scope.surfaces)));
+    } catch (const refusal_error& failure) {
+        return failure.detail;
+    } catch (const std::bad_alloc&) {
+        return refusal(reason::out_of_memory);
+    } catch (const std::length_error&) {
+        return refusal(reason::out_of_memory);
+    }
+}
+
 scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const scene_generation> source,
                                    const scene_scope& scope, scene_demand_limits limits,
                                    std::optional<scene_foliage_demand> foliage, scene_merge_mode mode) noexcept {

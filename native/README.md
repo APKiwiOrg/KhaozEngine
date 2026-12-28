@@ -5920,6 +5920,14 @@ retained root, tiles and patch payloads. When the document declares foliage,
 expansion fingerprints the authored inputs without density data and checks
 foliage owners and support against the completed product. The managed replay
 compares five public scenes in three storage forms and seven ordered refusal cases.
+
+Scene acquisition admits foliage density before merging the selected owners and
+loading native patch dependencies. Its effective product discovers only the
+declared and acquired native surfaces. The scene keeps the product and the main
+surface view alive and indexes the union of their patches by key. Explicit
+foliage seats contribute their facts to the scene witness without expanding the
+main surface view. A refusal retains the facts known at that stage and omits
+known-empty ranges.
 The builder inputs for whole identity are `public-map-scenes`, version 1,
 `map-scenes/1` and resolver version 2.
 

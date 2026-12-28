@@ -193,7 +193,7 @@ class scene_capture {
                 foliage.add_native({"Record", record}, owners.native_pose({"Record", record}));
         if (const auto* poses = root_.resource_transforms())
             for (const auto& row : poses->rows())
-                native.poses.try_emplace(scene_dependency_key{row.kind, row.owner_id}, row.pose);
+                native.poses.try_emplace(scene_dependency_key{row.kind, row.owner_id}, &row);
     }
 
     scene_generation& output_;

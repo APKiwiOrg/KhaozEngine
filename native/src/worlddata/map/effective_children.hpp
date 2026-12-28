@@ -14,6 +14,7 @@ namespace khaoz::worlddata::map {
 class verified_assets;
 struct support_payload;
 struct effective_enumeration_storage;
+struct effective_layout_cache;
 namespace prefab_document {
 struct prefab_base_cache;
 }
@@ -23,12 +24,22 @@ struct effective_source_identity {
     std::string_view snapshot_id;
 };
 
+struct effective_child;
+
+/// Reads a remapped child during metadata enumeration, before its scratch storage is reused.
+struct effective_metadata_observer {
+    void* context;
+    std::optional<refusal> (*visit)(void*, const effective_child&, const prefab_child&);
+};
+
 struct effective_enumeration_options {
     bool metadata_only = false;
     std::string_view root_digest{};
     std::optional<effective_source_identity> native_source{};
     effective_authored_rows authored{};
     std::shared_ptr<const prefab_document::prefab_base_cache> checked_bases{};
+    std::optional<effective_metadata_observer> metadata_observer{};
+    std::shared_ptr<effective_layout_cache> shared_layouts{};
 };
 
 struct effective_child {
@@ -83,6 +94,10 @@ struct effective_enumeration {
 };
 
 using effective_enumeration_result = std::variant<std::shared_ptr<const effective_enumeration>, refusal>;
+
+/// Owns reusable layouts during single-threaded generation capture.
+[[nodiscard]] std::variant<std::shared_ptr<effective_layout_cache>, refusal>
+make_effective_layout_cache(std::shared_ptr<const verified_assets> assets) noexcept;
 
 /// Enumerates admitted rows owned by the root or the caller's immutable backing.
 [[nodiscard]] effective_enumeration_result

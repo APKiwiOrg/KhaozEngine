@@ -3944,6 +3944,23 @@ sorts each collection by ID, except references, which sort by scope, kind and ID
 authored order. Tags retain authored order, empty optional roof and storey collections are omitted,
 and marker bindings write the members of their submitted kind.
 
+**Scene generations**
+
+The scene captures one pinned map generation and verified asset closure. Its surface, patch and
+record indexes refer to the pinned directory and index pages. It reads each stored placement tile
+once and keeps the tile alive while admitting its placements. Published owners retain their own
+placement text and refer to frozen prefab and annotation rows. Payload reads stay with the window.
+
+Capture admits prospective owner rows before expansion. A metadata child projects one remapped
+descriptor in scratch, and generated geometry stays backed by the verified prefab. The capture
+shares one layout for every unchanged prefab resource. Owner edges, resource bounds, patch and
+record indexes and the median spatial tree are built once for the generation.
+
+The stored generation identity is the pinned manifest hash. The resident identity hashes the
+globals without patch lists, the resident surface snapshot, the ordered tile hashes and the
+published metadata. The trace compares five public maps in both storage forms. Shore also
+compares the exact limit and the first excessive count or byte for the reached capture budgets.
+
 **Prefabs**
 
 The root retains authored instances, bindings, overrides and transfers. The writer orders instances

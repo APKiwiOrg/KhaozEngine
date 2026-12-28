@@ -1,5 +1,12 @@
 #include "root_digest.hpp"
 
+#include "building_intent.hpp"
+#include "common/fp_scope.hpp"
+#include "foliage.hpp"
+#include "prefab_set.hpp"
+#include "resource_transforms.hpp"
+#include "water_block.hpp"
+
 #include "map_text.hpp"
 #include "member_name.hpp"
 #include "refusal_error.hpp"
@@ -16,6 +23,20 @@ constexpr std::int64_t format_version = 9;
 
 std::size_t member_at(std::span<const table_member> members, std::string_view name) noexcept {
     return static_cast<std::size_t>(std::ranges::find(members, name, &table_member::name) - members.begin());
+}
+
+const root_block* borrowed_block(const map_root& root, std::string_view name) noexcept {
+    if (name == "water")
+        return root.water();
+    if (name == "prefabs")
+        return root.prefabs();
+    if (name == "buildingIntent")
+        return root.building_intent();
+    if (name == "nativeResourceTransforms")
+        return root.resource_transforms();
+    if (name == "foliage")
+        return root.foliage();
+    return nullptr;
 }
 
 /// The writing of one digest. Every member stands in the order of C#'s writer, and the writer sorts.
@@ -44,8 +65,11 @@ class root_members {
 
     void block(std::string_view name) {
         const auto found = source_.blocks.find(name);
-        if (found != source_.blocks.end())
-            add(name, [this, block = found->second.get()] { block->write(out_); });
+        const auto* row = found != source_.blocks.end() ? found->second.get()
+                          : source_.borrowed_root       ? borrowed_block(*source_.borrowed_root, name)
+                                                        : nullptr;
+        if (row)
+            add(name, [this, row] { row->write(out_); });
     }
 
     void add(std::string_view name, std::function<void()> write) { members_.push_back({name, std::move(write)}); }
@@ -257,6 +281,44 @@ root_digest manifest_digest_of(const digest_source& source, value_reading& readi
 
 root_digest native_digest_of(const digest_source& source, value_reading& reading) {
     return or_refusal(hash_native_root, source, reading);
+}
+
+std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& root) noexcept {
+    using reason = refusal_reason;
+    try {
+        if (root.patches().empty()) {
+            if (const auto* text = std::get_if<std::string>(&root.native_digest()))
+                return *text;
+            if (const auto* failed = std::get_if<digest_refusal>(&root.native_digest()))
+                return *failed->detail;
+            return refusal(reason::prefab_state_unreadable);
+        }
+        const fp::FpScope scope;
+        value_reading reading{scope, {}};
+        digest_source source;
+        for (const auto& member : members_of(type_named("MapDocument")))
+            source.found.push_back(root.member(member.name));
+        source.borrowed_root = &root;
+        if (const auto recipe = root.member("supportRecipe"))
+            source.blocks.emplace("supportRecipe", read_support_recipe(*recipe, "$.supportRecipe"));
+        else
+            source.blocks.emplace("supportRecipe", read_support_recipe(json_value::document(R"("LegacyXzCallbackV1")"),
+                                                                       "$.supportRecipe"));
+        source.surfaces = read_surfaces(root_value(source, "surfaces"));
+        source.sculpt_cell_size = root.sculpt_cell_size();
+        auto digest = native_digest_of(source, reading);
+        if (auto* text = std::get_if<std::string>(&digest))
+            return std::move(*text);
+        if (const auto* failed = std::get_if<digest_refusal>(&digest))
+            return *failed->detail;
+        return refusal(reason::prefab_state_unreadable);
+    } catch (refusal_error& error) {
+        return std::move(error.detail);
+    } catch (const std::bad_alloc&) {
+        return refusal(reason::out_of_memory);
+    } catch (const std::length_error&) {
+        return refusal(reason::out_of_memory);
+    }
 }
 
 } // namespace khaoz::worlddata::map

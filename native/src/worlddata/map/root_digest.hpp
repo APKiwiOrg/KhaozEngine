@@ -17,6 +17,7 @@ struct digest_source {
     /// The members of MapDocument by their place in the type table.
     std::vector<std::optional<json_value>> found;
     root_blocks blocks;
+    const map_root* borrowed_root = nullptr;
     std::vector<surface_row> surfaces;
     /// The surfaces whose patches are only known to a directory page that is not read, sorted.
     std::vector<std::string_view> stored_surfaces;
@@ -37,5 +38,8 @@ struct digest_refusal_error final : std::exception {
 /// Each digest carries its own refusal, because C# copies the prefab set for the native one only.
 [[nodiscard]] root_digest manifest_digest_of(const digest_source& source, value_reading& reading);
 [[nodiscard]] root_digest native_digest_of(const digest_source& source, value_reading& reading);
+
+/// Hashes a resident document's globals as a scene manifest, with its patch lists removed.
+[[nodiscard]] std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& root) noexcept;
 
 } // namespace khaoz::worlddata::map

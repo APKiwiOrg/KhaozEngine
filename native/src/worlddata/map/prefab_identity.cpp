@@ -97,17 +97,15 @@ class identity_registry {
         }
     }
 
-    void records(const map_root& root, std::span<const prefab_identity_record> indexed) {
+    void surfaces(const map_root& root) {
         for (const auto& surface : root.surfaces())
             add({"Surface", surface.id ? std::string_view(*surface.id) : std::string_view{}});
-        const auto patches = stable_row_order(root.patches(), [](const surface_patch& a, const surface_patch& b) {
-            return key_compare(a.data().key, b.data().key);
-        });
-        for (const auto* patch : patches)
-            for (const auto& record : patch->data().records)
-                add_record(record.id, patch->data().key);
-        for (const auto& record : indexed)
-            add_record(record.id, record.anchor);
+    }
+
+    void record(prefab_identity_record row) {
+        add({"Record", row.id});
+        if (!set_.attachments.empty())
+            anchors_.insert_or_assign(row.id, row.anchor);
     }
 
     void placement(const prefab_identity_placement& row) {
@@ -160,12 +158,6 @@ class identity_registry {
                           &transfer->binding.child));
         ++owner->second.count;
         return transfer;
-    }
-
-    void add_record(std::string_view id, patch_key_view anchor) {
-        add({"Record", id});
-        if (!set_.attachments.empty())
-            anchors_.insert_or_assign(id, anchor);
     }
 
     void attachment_anchor(identity_key key, const prefab_attachment_transfer& row,
@@ -245,22 +237,9 @@ class identity_registry {
     std::set<std::string_view> placements_;
 };
 
-} // namespace
-
-std::optional<refusal> validate_prefab_identity(const map_root& root,
-                                                std::span<const prefab_identity_placement> placements,
-                                                std::span<const prefab_identity_record> indexed_records) noexcept {
-    const auto* block = root.prefabs();
-    if (!block)
-        return std::nullopt;
+template <typename Result, typename Work> Result guard_identity(Work work) noexcept {
     try {
-        identity_registry registry(block->data());
-        registry.globals(root);
-        registry.records(root, indexed_records);
-        for (const auto& placement : placements)
-            registry.placement(placement);
-        registry.finish(root);
-        return std::nullopt;
+        return work();
     } catch (refusal_error& error) {
         return std::move(error.detail);
     } catch (const std::bad_alloc&) {
@@ -268,6 +247,79 @@ std::optional<refusal> validate_prefab_identity(const map_root& root,
     } catch (const std::length_error&) {
         return refusal(refusal_reason::out_of_memory);
     }
+}
+
+} // namespace
+
+struct prefab_identity_registry::state {
+    explicit state(const prefab_set_records& set) : registry(set) {}
+    identity_registry registry;
+};
+
+prefab_identity_registry::prefab_identity_registry(const map_root& root) : root_(root) {
+    if (const auto* block = root.prefabs()) {
+        state_ = std::make_unique<state>(block->data());
+        state_->registry.globals(root);
+        state_->registry.surfaces(root);
+    }
+}
+
+prefab_identity_registry::~prefab_identity_registry() = default;
+
+prefab_identity_registry_result prefab_identity_registry::start(const map_root& root) noexcept {
+    return guard_identity<prefab_identity_registry_result>(
+        [&] { return std::unique_ptr<prefab_identity_registry>(new prefab_identity_registry(root)); });
+}
+
+std::optional<refusal> prefab_identity_registry::add_record(prefab_identity_record record) noexcept {
+    return guard_identity<std::optional<refusal>>([&]() -> std::optional<refusal> {
+        if (state_)
+            state_->registry.record(record);
+        return {};
+    });
+}
+
+std::optional<refusal> prefab_identity_registry::add_placement(const prefab_identity_placement& placement) noexcept {
+    return guard_identity<std::optional<refusal>>([&]() -> std::optional<refusal> {
+        if (state_)
+            state_->registry.placement(placement);
+        return {};
+    });
+}
+
+std::optional<refusal> prefab_identity_registry::finish() const noexcept {
+    return guard_identity<std::optional<refusal>>([&]() -> std::optional<refusal> {
+        if (state_)
+            state_->registry.finish(root_);
+        return {};
+    });
+}
+
+std::optional<refusal> validate_prefab_identity(const map_root& root,
+                                                std::span<const prefab_identity_placement> placements,
+                                                std::span<const prefab_identity_record> indexed_records) noexcept {
+    if (!root.prefabs())
+        return {};
+    return guard_identity<std::optional<refusal>>([&]() -> std::optional<refusal> {
+        auto started = prefab_identity_registry::start(root);
+        if (const auto* error = std::get_if<refusal>(&started))
+            return *error;
+        auto& registry = *std::get<std::unique_ptr<prefab_identity_registry>>(started);
+        const auto patches = stable_row_order(root.patches(), [](const surface_patch& a, const surface_patch& b) {
+            return key_compare(a.data().key, b.data().key);
+        });
+        for (const auto* patch : patches)
+            for (const auto& record : patch->data().records)
+                if (auto error = registry.add_record({record.id, patch->data().key}))
+                    return error;
+        for (const auto& record : indexed_records)
+            if (auto error = registry.add_record(record))
+                return error;
+        for (const auto& placement : placements)
+            if (auto error = registry.add_placement(placement))
+                return error;
+        return registry.finish();
+    });
 }
 
 } // namespace khaoz::worlddata::map

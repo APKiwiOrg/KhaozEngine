@@ -25,7 +25,8 @@ khaoz_map_text text_view(std::string_view text) {
 }
 
 khaoz_map_open_desc open_desc(khaoz_map_source source, std::string_view content) {
-    return {sizeof(khaoz_map_open_desc), KHAOZ_NATIVE_ABI_VERSION, text_view(content), source, 0};
+    return {sizeof(khaoz_map_open_desc), KHAOZ_NATIVE_ABI_VERSION, text_view(content),
+            static_cast<std::uint32_t>(source), 0};
 }
 
 khaoz_map_digest_desc digest_desc(khaoz_map_digest_kind kind) {
@@ -307,12 +308,13 @@ TEST_CASE("a refusal is read record by record") {
     const auto record = record_of(answer.refusal, 0);
     CHECK(record.find("source_name" + folder) != std::string::npos);
     std::uint32_t required = 0;
-    std::array<std::uint8_t, 8> small{1, 1, 1, 1, 1, 1, 1, 1};
-    CHECK(khaoz_map_read_refusal(answer.refusal.detail, 0, small.data(), small.size(), &required) ==
+    constexpr std::uint32_t small_size = 8;
+    std::array<std::uint8_t, small_size> small{1, 1, 1, 1, 1, 1, 1, 1};
+    CHECK(khaoz_map_read_refusal(answer.refusal.detail, 0, small.data(), small_size, &required) ==
           KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
     CHECK(required == record.size());
     CHECK(std::ranges::count(small, 1) == 8);
-    CHECK(khaoz_map_read_refusal(answer.refusal.detail, 1, small.data(), small.size(), &required) ==
+    CHECK(khaoz_map_read_refusal(answer.refusal.detail, 1, small.data(), small_size, &required) ==
           KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(khaoz_map_release_refusal(answer.refusal.detail) == KHAOZ_OK);
 }

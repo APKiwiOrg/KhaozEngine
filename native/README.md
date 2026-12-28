@@ -2285,11 +2285,14 @@ The limits are constants in `limits.hpp`, with no option. Each has its own reaso
 | Vertices copied by one skinned geometry call | 4,194,304 |
 | Keys read by one animation call | 8,388,608 |
 | Entries of a sparse part | the accessor's count |
-| One string | 4,096 bytes |
+| Each label, listed extension name or external URI | 4,096 bytes |
 
-Work stays at or below n log n in the size of the file. An accessor is read once and its result kept, however many
-primitives use it, and a pair of accessors likewise. Duplicate member names are found by sorting. The tests hold the
-counts of visited elements and compared names, never a time.
+The content checks cache the facts from each accessor scan and each paired weight scan. When the facts report an
+out-of-range index, a triangle pass finds the largest drawn index for that accessor and primitive mode. It caches the
+maximum so later primitives can compare it against their own vertex counts. If the maximum is out of range, one final
+pass identifies the first bad drawn corner before refusing the file. Separate output budgets bound instance and
+animation sampler expansion. Duplicate member names are found by sorting. The tests check counts of visited elements
+and compared names.
 
 Numbers from the file go through checked arithmetic and every index is checked once against its table. Integers are
 digits only and fit 32 bits. A float is finite. Node transforms, matrices, base colour and emissive factors are rounded

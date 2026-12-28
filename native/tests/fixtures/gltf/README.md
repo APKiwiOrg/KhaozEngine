@@ -1,8 +1,9 @@
 # Comparison lists of the glTF reader
 
 `built.txt` and `repository-models.txt` hold what SharpGLTF.Core 1.0.6, the version the engine pins, reads from the
-models here in `models/` and from every `.glb` of the repository outside `native/`. `test_render_gltf_parity.cpp`
-reads the same models with the native reader and compares line by line.
+six original fixtures and from every `.glb` of the repository outside `native/`, respectively. The six fixtures in
+`models/` are `cubic.glb`, `external-image.glb`, `indices-u32.glb`, `normalised.glb`, `numbers.glb` and `sparse.glb`.
+`test_render_gltf_parity.cpp` reads the same models with the native reader and compares line by line.
 
 For each model a list holds the size of every table, one line for each accessor with a hash of its elements (packed,
 sparse entries applied), and the float bits of node transforms, weights and material factors. The lists are written by
@@ -55,7 +56,7 @@ MASK with a cutoff of 0 and images that are empty, short, unknown or of each typ
 reason has several rows, the loader entry, the model, what `GltfLoader` answers for bytes and for a path, and the
 edits. An edit exchanges a part of the JSON that stands there once (`json`), overwrites bytes of the binary chunk
 (`bin`) or of the whole file (`file`), shortens it (`cut`) or appends to it (`grow`). `~N..M*text~` in an edit stands
-for the text once for each number from N to M, with `^` as the number and `&` as the next one. An answer is the
+for the text once for each number from N up to but excluding M, with `^` as the number and `&` as the next one. An answer is the
 exception type with its reason and identifiers, never a message. A part after `=>` is what the loader on the native
 reader will answer in its place. No model is stored damaged: `render.Cpu.GltfRefusalFiles` and
 `GltfLoaderRefusalTests` each make the edits themselves, the first to check the reason and the second the exception.

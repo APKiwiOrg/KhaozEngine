@@ -3807,6 +3807,19 @@ on their wrapped text. A set that takes the digest copy can also hold its writte
 second admitted set. The allocation tests exercise the early bad row, path growth and the full
 set with nested overrides, attachments, transfers and both patch routes.
 
+**Prefab reference walks**
+
+The native walker reports typed child and support reference occurrences in the order of the
+managed walker. Patch keys, corner owners and record lists use their codec order. Chain vertices,
+portal intervals and water covers keep their authored order. Record references carry the record ID
+and the full anchor on both visits. Explicitly scoped light and roof references have their own visit.
+
+A callback can read the JSON pointer when needed. Each path stores at most three list positions and
+formats into fixed storage. Lists already in order use no scratch. Other lists use one pointer per
+entry. Callers discard partial observations if a callback stops the walk or the walk returns a refusal.
+The managed trace covers 50 directed inputs across all nine topology kinds and 36 seeded surface
+inputs with shuffled, member-edited and byte-edited lists.
+
 **Map foliage**
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk

@@ -109,3 +109,6 @@ worlddata.TilesPlan
 worlddata.TilesClearanceRules
 worlddata.TilesClearance
 worlddata.TilesTrace
+worlddata.MapPrefabWalk
+worlddata.MapPrefabWalkSeeds
+worlddata.MapPrefabWalkAllocations

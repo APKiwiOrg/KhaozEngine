@@ -1,5 +1,6 @@
 #include "common/matrix_inverse.hpp"
 #include "gltf_test_tables.hpp"
+#include "render/gltf/geometry.hpp"
 #include "render/gltf/skinned_geometry.hpp"
 
 #include <doctest/doctest.h>
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -79,6 +81,24 @@ TEST_SUITE("RenderGltfSkinned") {
         const auto flat = load_skinned(document, math, work).geometry;
         CHECK(flat.vertices.size() == 9);
         CHECK(flat.indices == std::vector<std::uint32_t>{0, 1, 2, 3, 4, 5, 6, 7, 8});
+    }
+
+    TEST_CASE("AnIndexThatChangesAfterTheLoadIsRefusedByEveryBuild") {
+        constexpr std::uint16_t past = 60000;
+        skinned_triangle source;
+        const auto last = source.view_of(source.indices).offset + 2 * sizeof(past);
+        const auto document = source.load();
+        std::memcpy(source.bytes.data() + last, &past, sizeof(past));
+        const refusal expected{refusal_reason::index_past_vertices, gltf_table::primitives, 0, past, 3};
+        const auto refused_by = [&](const auto& build) {
+            work_count work;
+            return refusal_of([&] { static_cast<void>(build(work)); });
+        };
+        CHECK_REFUSAL(refused_by([&](auto& work) { return load_skinned(document, math, work); }), expected);
+        CHECK_REFUSAL(refused_by([&](auto& work) { return load_skinned_part_geometry(document, math, work); }),
+                      expected);
+        CHECK_REFUSAL(refused_by([&](auto& work) { return load_skinned_part_indices(document, work); }), expected);
+        CHECK_REFUSAL(refused_by([&](auto& work) { return load_geometry(document, math, work); }), expected);
     }
 
     TEST_CASE("SkinnedTangentNormalDoesNotReplaceTheAuthoredNormal") {

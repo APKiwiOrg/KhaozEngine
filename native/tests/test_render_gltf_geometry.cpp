@@ -15,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -179,6 +180,26 @@ TEST_SUITE("RenderGltfGeometry") {
         const auto stream = streams.bind(id);
         CHECK(stream.vector_at(0) == frame_vec4{});
         CHECK(stream.vector_at(1) == frame_vec4{0, 1, 0, 1});
+    }
+
+    TEST_CASE("AnIndexThatChangesAfterTheLoadDoesNotReachASparseAttribute") {
+        constexpr std::uint16_t past = 60000;
+        rigid_fixture source;
+        source.tables.accessors[source.position.get()].sparse = sparse_row{1,
+                                                                           source.values(std::vector<std::uint8_t>{1}),
+                                                                           0,
+                                                                           component_type::u8,
+                                                                           source.values(std::vector<float>{2, 0, 0}),
+                                                                           0};
+        source.tables.meshes.front().primitives.front().indices =
+            source.of(component_type::u16, element_type::scalar, std::vector<std::uint16_t>{0, 1, 2});
+        const auto last = source.tables.views.back().offset + 2 * sizeof(past);
+        work_count work;
+        const auto document = source.load(work);
+        CHECK(load_geometry(document, math, work).vertices.size() == 3);
+        std::memcpy(source.bytes.data() + last, &past, sizeof(past));
+        CHECK_REFUSAL(refusal_of([&] { static_cast<void>(load_geometry(document, math, work)); }),
+                      (refusal{refusal_reason::index_past_vertices, gltf_table::primitives, 0, past, 3}));
     }
 
     TEST_CASE("AnIdentityNodePreservesNegativeZero") {

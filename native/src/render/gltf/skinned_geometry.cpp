@@ -208,7 +208,9 @@ std::vector<std::vector<std::uint32_t>> load_skinned_part_indices(const loaded_d
     for (std::size_t part = 0; part < plan.parts.size(); ++part)
         indices[part].reserve(plan.parts[part].corners);
     for (const auto& use : plan.uses)
-        append_indices(indices[use.part], use, bind_triangles(use.primitive, streams, use.vertices), work);
+        append_indices(indices[use.part], use,
+                       bind_triangles(use.primitive, streams, use.vertices, {gltf_table::primitives, use.ordinal}),
+                       work);
     return indices;
 }
 

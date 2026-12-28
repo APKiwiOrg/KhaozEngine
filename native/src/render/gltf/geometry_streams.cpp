@@ -171,7 +171,8 @@ frame_vec4 base_color(const document_tables& tables, std::optional<material_inde
     return row.metallic_roughness ? row.base_color_factor : grey;
 }
 
-triangle_stream bind_triangles(const primitive_row& primitive, geometry_streams& streams, std::uint32_t vertices) {
+triangle_stream bind_triangles(const primitive_row& primitive, geometry_streams& streams, std::uint32_t vertices,
+                               subject at) {
     if (primitive.mode < 4)
         return {};
 
@@ -179,6 +180,8 @@ triangle_stream bind_triangles(const primitive_row& primitive, geometry_streams&
     if (primitive.indices)
         result.index = streams.bind(*primitive.indices);
     result.mode = primitive.mode;
+    result.vertices = vertices;
+    result.at = at;
     result.count = result.index.shape ? result.index.shape->count : vertices;
     if (result.count >= 3)
         result.triangle_count = result.mode == 4 ? result.count / 3 : result.count - 2;
@@ -193,7 +196,7 @@ primitive_stream bind_primitive(const primitive_row& primitive, geometry_streams
     result.tangent = attribute_of(primitive, attribute_semantic::tangent, streams, at, element_type::vec4);
     result.uv = attribute_of(primitive, attribute_semantic::texcoord_0, streams, at, element_type::vec2);
     result.color = attribute_of(primitive, attribute_semantic::color_0, streams, at, element_type::vec4);
-    result.triangles = bind_triangles(primitive, streams, result.position.shape->count);
+    result.triangles = bind_triangles(primitive, streams, result.position.shape->count, at);
     result.base_color = base_color;
     return result;
 }

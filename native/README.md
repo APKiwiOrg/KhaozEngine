@@ -2254,7 +2254,8 @@ that needs them. The reader opens no file, so the caller stops reading at the li
 all of them. A caller that loads from bytes passes `file_access::none`, and an external uri is then refused. A request
 carries the path relative to the model's folder, decoded once and normalised, and the number of levels it climbs above
 that folder, so the caller can refuse one that leaves its root. Both results borrow the file and the given bytes, and a
-loaded document moves but is never copied.
+loaded document moves but is never copied. The bytes stay unchanged for as long as a result is used. A build holds each
+index against the vertices once more, so an index that changed after the load is refused.
 
 A rooted path, and one holding a colon, a backslash or a control character, is refused. So is a part that names a
 Windows device (`CON`, `NUL`, `COM1` and the rest, with any extension) or ends in a dot or a space, on every platform

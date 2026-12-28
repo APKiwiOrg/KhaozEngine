@@ -28,9 +28,9 @@ template <class Create> VkResult create_with_memory(VmaAllocationCreateInfo requ
 }
 
 struct buffer_allocation {
-    uint32_t size;
-    uint32_t usage;
-    bool upload;
+    uint32_t size{};
+    uint32_t usage{};
+    uint64_t upload_capacity{};
     uint32_t uniform_stride{};
     uint32_t uniform_frames{};
     // A staging texture's packed texels. Its buffer counts as texture payload.

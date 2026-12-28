@@ -1,3 +1,4 @@
+#include "gpu_records.hpp"
 #include "gpu_upload_scene.hpp"
 
 using namespace khaoz::gpu::test;
@@ -6,6 +7,12 @@ using command = gpu_fixture_command;
 TEST_SUITE("GpuWait") {
     TEST_CASE("RejectedUploadRetriesReleaseEachRecording") {
         upload_scene scene;
+        const auto capacity = [&] {
+            auto memory = record<khaoz_gpu_device_memory>();
+            ok(khaoz_gpu_device_read_memory(scene.device.id, &memory, nullptr));
+            return memory.staging_capacity_bytes;
+        };
+        const auto before = capacity();
         for (auto failure : {command::reject_host_oom, command::reject_device_oom}) {
             auto pending = scene.park_rejection(failure);
             const auto live = scene.control.upload_state();
@@ -18,7 +25,9 @@ TEST_SUITE("GpuWait") {
             CHECK(live.target_live);
             const auto after = scene.control.upload_state();
             CHECK_FALSE(after.pool_live);
-            CHECK_FALSE(after.staging_live);
+            // The upload block goes back to the device, so the second rejection takes it again.
+            CHECK(after.staging_live);
+            CHECK(capacity() - before == uint64_t{256} * 1024);
             CHECK(after.target_live == (failure == command::reject_host_oom));
         }
         scene.device.verify_and_close();

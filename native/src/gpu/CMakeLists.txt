@@ -66,7 +66,7 @@ if(BUILD_TESTING)
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
         ../../tests/test_gpu_counter_contract.cpp ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_handle_borrow.cpp
-        ../../tests/test_gpu_resolve_lifetime.cpp ../../tests/test_gpu_uniform_slots.cpp
+        ../../tests/test_gpu_resolve_lifetime.cpp ../../tests/test_gpu_uniform_slots.cpp ../../tests/test_gpu_upload_blocks.cpp
         ../../tests/test_gpu_staging_cleanup.cpp ../../tests/test_gpu_attachment_clear_contract.cpp
         ../../tests/test_gpu_windowed_contract.cpp
         ../../tests/test_gpu_vulkan_surface_admission.cpp ../../tests/test_gpu_vulkan_window_lifetime.cpp
@@ -227,6 +227,10 @@ if(BUILD_TESTING)
     endforeach()
     khaoz_add_doctest(gpu.Abi.UniformSlotsReportEveryRangeThatSharesASlot 1
         --case-sensitive=true --test-suite=GpuUniformSlots --test-case=UniformSlotsReportEveryRangeThatSharesASlot)
+    foreach(case UploadBlocksChooseTheSmallestFitAndPackAlignedWrites UploadBlocksRespectTheFreeLimitAndExpireAfterUnusedSubmissions
+        UploadBlocksMakeRoomByPushingOutTheLongestWaiting)
+        khaoz_add_doctest("gpu.Abi.${case}" 1 --case-sensitive=true --test-suite=GpuUploadBlocks "--test-case=${case}")
+    endforeach()
     foreach(case FrameBoundaryRoutesToTheOwningBackend FrameBoundaryRejectsAStaleDevice
         FrameBoundaryRejectsAResourceHandle FrameBoundaryTraceRefusalLeavesTheArmUntouched)
         khaoz_add_doctest("gpu.Abi.${case}" 1
@@ -390,7 +394,7 @@ if(BUILD_TESTING)
             ../../tests/test_gpu_metal_graphics.cpp ../../tests/test_gpu_metal_transfers.cpp
             ../../tests/test_gpu_metal_compute.cpp ../../tests/test_gpu_metal_uniform_writes.cpp
             ../../tests/test_gpu_metal_uniform_front.cpp ../../tests/test_gpu_metal_presents.cpp
-            ../../tests/test_gpu_metal_sampler_lifetime.cpp
+            ../../tests/test_gpu_metal_sampler_lifetime.cpp ../../tests/test_gpu_metal_upload_blocks.cpp
             ../../tests/gpu_metal_command_witness.mm)
         target_include_directories(khaoz_native_tests SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset
@@ -438,7 +442,7 @@ if(BUILD_TESTING)
             MetalAbandonsPendingTextureSetupOnDeviceDisposal MetalPendingTextureUploadSurvivesLateResourceRelease
             MetalPresentsGoOnWhileTheSystemKeepsTheirDrawables MetalPresentsWithUnfinishedGpuWorkStayLimited
             MetalDrawableCountsOnceHoweverOftenItsReleaseIsReported MetalOneLayerArrayKeepsItsArrayType
-            MetalDeviceTeardownReleasesPointAndLinearSamplers)
+            MetalDeviceTeardownReleasesPointAndLinearSamplers MetalUploadBlocksReturnAfterCompletionOrDiscard)
             khaoz_add_doctest("gpu.Metal.${case}" 1
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
         endforeach()
@@ -532,11 +536,13 @@ if(BUILD_TESTING)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_gpu_suite(Wait CountersCountOnlyDrainsThatWait CountersCountOnlyBusyUniformRingBoundaries
             SubmissionGatesAndTeardownFollowTheQueueDevice CachedCommandsSurviveUnrelatedInstanceDestruction
+            FenceRemainsInUseWhileItsSubmissionIsHeld ExtensionSubmitIsAbsentWhereTheDeviceLacksIt
             CountersTrackOnlyDeferredDeviceUniformWritesUntilRetirement CountersCountOrdinaryReadMapsAndExcludeWritesAndFenceProbes
             GraphicsPipelinesSharePipelineLayoutBySetList GraphicsPipelineUsesCompiledStagesAndRenderingFormats
             DepthStencilClearKeepsSeparateStoreActions AttachmentInitializationClearsAllMipsAndLayers
             GraphicsPipelineUsesSupportedMultisampling ShadowMapsRequireTheWorkingDepthAttachment
             RevokedStagingTextureReleasesItsBufferOutsideDeviceLock DepthStagingUpdateKeepsFenceAndMapAdmissionAvailable
+            VulkanUploadBlocksReturnAfterCompletionOrDiscard
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait LaterSubmissionCannotOverwriteAnEarlierDrawUniform
             RepeatedBindsAndInstancesRecordNoExtraCommands RepeatedDrawsThatWriteStorageStayOrdered

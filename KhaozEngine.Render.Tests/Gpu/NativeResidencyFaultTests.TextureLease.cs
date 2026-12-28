@@ -73,6 +73,7 @@ public sealed partial class NativeResidencyFaultTests
         using var faulty = new FaultyDevice();
         using var uploads = new Uploads(faulty, RendererKind.Native);
         var scene = uploads.Scene;
+        faulty.ResetUploadBlocks();
         var idle = faulty.Live();
         var data = UploadStage.ModelData;
         var description = new SceneUploadDescription(UploadStage.ModelMesh, UploadStage.Maps, null, default);
@@ -117,6 +118,7 @@ public sealed partial class NativeResidencyFaultTests
             if (published.Value != 0) scene.ReleaseResource(published);
             else upload!.Dispose();
             uploads.Settle();
+            faulty.ResetUploadBlocks();
             Assert.Equal(idle, faulty.Live());
         }
         upload!.Dispose();

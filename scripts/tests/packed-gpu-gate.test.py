@@ -115,10 +115,16 @@ class ReceiptTests(unittest.TestCase):
         for leg, shard in (("all/vulkan/candidate", "render-8"), ("all/windows-vulkan/candidate", "render-9")):
             self.assertEqual([f"{leg}/{shard}"], [key for key, row in result["rows"].items() if key.startswith(leg + "/")
                                                   and any(allocation in item["method"] for item in row.get("theories", []))])
-        for leg in ("vulkan-headless-windows", "vulkan-headless-linux-arm64"):
+        upload = ("KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests."
+                  "ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget")
+        for leg, upload_shard in (("vulkan-headless-windows", "render-10"),
+                                  ("vulkan-headless-linux-arm64", "render-9")):
             differential = result["rows"][leg + "/render-10"]
             self.assertTrue(differential["matched_failures"])
-            self.assertEqual([], differential["approved_provider_skips"])
+            skipped = result["rows"][f"{leg}/{upload_shard}"]["approved_provider_skips"]
+            self.assertEqual([("control", upload)] * 2, [(row["provider"], row["case"][1]) for row in skipped])
+            if upload_shard != "render-10":
+                self.assertEqual([], differential["approved_provider_skips"])
         self.assertEqual("passed", result["rows"]["desktop-packed/goldens"]["counts"]["verdict"])
         self.assertTrue(result["rows"]["desktop-packed/showcase"]["player_sha256"])
         required = samples.REQUIRED["REQUIRED"]

@@ -75,7 +75,11 @@ TEST_SUITE("GpuWait") {
 
         const auto texture = queue_texture_clear(gpu, control);
         queue_texture_upload(gpu, control, texture);
-        revoke(gpu, texture);
+        bool revoke_before_submit = false;
+        SUBCASE("revoked while setup is unsubmitted") { revoke_before_submit = true; }
+        SUBCASE("revoked while setup is held") {}
+        if (revoke_before_submit)
+            revoke(gpu, texture);
         ok(khaoz_gpu_resource_destroy(gpu.id, earlier, nullptr));
         const auto open = control.setup_texture_state();
         REQUIRE(open.live);
@@ -83,6 +87,8 @@ TEST_SUITE("GpuWait") {
 
         const auto frame = submit_empty(gpu);
         REQUIRE(control.setup_texture_state().submitted);
+        if (!revoke_before_submit)
+            revoke(gpu, texture);
         CHECK(signaled(gpu, frame) == 0);
         CHECK(wait(gpu, 0) == 0);
         REQUIRE(control.setup_texture_state().live);

@@ -38,6 +38,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         {
             using var gpu = OpenForOneRenderer();
             using var rig = new Rig(gpu, 48, renderer);
+            rig.ResetsUploadPool = true;
             var scene = rig.Scene;
             bool isNative = renderer == RendererKind.Native;
             scene.Post.Hdr.Enabled = true;
@@ -60,8 +61,6 @@ public sealed partial class NativeScreenEffectsFaultTests
                     if (isNative)
                     {
                         Assert.False(rig.TryRecordView(fault, creation));
-                        // The second buffer is wanted inside the record, which gives up the upload chunk it already filled.
-                        if (fault == DelayBufferFailure && creation == 2) live--;
                         Assert.Equal((objects, live), (rig.Live(), rig.LiveBuffers()));
                     }
                     var repeated = rig.Created(() => rig.Record(_ => plot.Draw(held)));
@@ -75,7 +74,6 @@ public sealed partial class NativeScreenEffectsFaultTests
             if (isNative)
             {
                 Assert.False(rig.TryRecordView(DelayBufferFailure, buffers));
-                if (buffers == 2) live--;
             }
             var made = rig.Created(() => rig.RecordView());
             shots.Add(Shot());
@@ -118,6 +116,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         const int plants = 3000;
         using var gpu = NativeRendererParityTests.OpenCandidate();
         using var rig = new Rig(gpu, 48);
+        rig.ResetsUploadPool = true;
         var scene = rig.Scene;
         var plot = new FoliagePlot(scene, clock: 0f);
         var crowd = scene.CreateFoliageBatch([.. Enumerable.Range(0, plants).Select(plant =>
@@ -146,6 +145,7 @@ public sealed partial class NativeScreenEffectsFaultTests
             scene.Begin();
             DrawAll();
             Pond();
+            rig.ResetUploadBlocks();
             for (int i = 0; i < creation; i++) rig.Control(DelayBufferFailure);
             rig.Control(DelayImageFailure);
             Assert.Equal(NativeRendererRefusal.AssetGpuFailure,
@@ -155,6 +155,7 @@ public sealed partial class NativeScreenEffectsFaultTests
             scene.Begin();
             DrawAll();
             Pond();
+            rig.ResetUploadBlocks();
             for (int i = 0; i < creation; i++) rig.Control(DelayBufferFailure);
             rig.RecordView();
         }

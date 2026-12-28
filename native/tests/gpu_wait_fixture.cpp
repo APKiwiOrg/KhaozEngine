@@ -1,6 +1,7 @@
 #include "gpu/abi_u32.hpp"
 #include "gpu_buffer_lifetime_observer.hpp"
 #include "gpu_fixture_control.hpp"
+#include "gpu_held_submission.hpp"
 #include "gpu_material_sampler_observer.hpp"
 #include "gpu_mipmap_observer.hpp"
 #include "gpu_pipeline_executable_profile.hpp"
@@ -22,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <list>
 #include <mutex>
 #include <new>
 #include <optional>
@@ -48,8 +50,10 @@ struct device_state {
     VkDevice device{};
     VkInstance instance{};
     std::vector<VkQueue> queues;
-    std::vector<VkSemaphore> gates;
-    size_t released{};
+    std::list<khaoz::gpu::test::held_submission> held;
+    uint64_t accepted{};
+    bool lost{};
+    bool invalidated{};
     submission_completion first_completion;
     submission_completion last_completion;
 };
@@ -57,6 +61,7 @@ struct device_state {
 std::vector<instance_state> live_instances;
 std::vector<device_state> live_devices;
 std::mutex control;
+std::mutex queue_calls;
 std::condition_variable changed;
 
 struct driver_pause {
@@ -316,9 +321,17 @@ template <class F> F trampoline(const char* name) { return system_driver().symbo
 
 auto lookup_device(VkDevice device) { return std::ranges::find(live_devices, device, &device_state::device); }
 
+auto lookup_queue(VkQueue queue) {
+    return std::ranges::find_if(live_devices, [queue](const device_state& owner) {
+        return std::ranges::find(owner.queues, queue) != owner.queues.end();
+    });
+}
+
 VkResult lose_device(VkDevice device) {
-    if (const auto owner = lookup_device(device); owner != live_devices.end())
+    if (const auto owner = lookup_device(device); owner != live_devices.end()) {
+        owner->lost = true;
         releases.lose(owner->last_completion.semaphore);
+    }
     return VK_ERROR_DEVICE_LOST;
 }
 
@@ -327,6 +340,8 @@ void require_completed(VkDevice device, const void* resource) {
     const auto owner = lookup_device(device);
     if (!early || owner == live_devices.end())
         return;
+    // A deferred call may contain a handle that the driver can no longer dispatch.
+    owner->invalidated = !owner->held.empty();
     std::array<char, 160> text{};
     std::snprintf(text.data(), text.size(),
                   "The library destroyed a resource that submission %llu uses. It has seen %llu complete.",
@@ -335,18 +350,39 @@ void require_completed(VkDevice device, const void* resource) {
     report_validation_error(owner->instance, {43, "KE-fixture-early-release", text.data()});
 }
 
+bool report_held_fence(const device_state& owner, std::span<const VkFence> fences, const char* message) {
+    if (owner.lost || owner.invalidated)
+        return false;
+    const auto uses_fence = [fences](const auto& work) {
+        return work.fence() != VK_NULL_HANDLE && std::ranges::find(fences, work.fence()) != fences.end();
+    };
+    if (std::ranges::none_of(owner.held, uses_fence))
+        return false;
+    report_validation_error(owner.instance, {44, "KE-fixture-held-fence", message});
+    return true;
+}
+
 VkResult release(device_state& owner, uint64_t cutoff) {
-    VkSemaphoreSignalInfo signal{};
-    signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO;
-    signal.value = 1;
-    // Signal once per gate for https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/8212.
-    for (; owner.released < owner.gates.size() && owner.released < cutoff; ++owner.released) {
-        signal.semaphore = owner.gates[owner.released];
-        const auto result = find<PFN_vkSignalSemaphore>(owner.device, "vkSignalSemaphore")(owner.device, &signal);
+    if (owner.lost || owner.invalidated)
+        return lose_device(owner.device);
+    const auto submit = trampoline<PFN_vkQueueSubmit2>("vkQueueSubmit2");
+    while (!owner.held.empty() && owner.accepted - owner.held.size() < cutoff) {
+        const auto result = owner.held.front().send(submit);
+        if (result == VK_ERROR_DEVICE_LOST)
+            return lose_device(owner.device);
         if (result != VK_SUCCESS)
             return result;
+        owner.held.pop_front();
     }
     return VK_SUCCESS;
+}
+
+template <class Matches> VkResult release_through(device_state& owner, Matches matches) {
+    const auto end = owner.held.rend();
+    const auto last = std::find_if(owner.held.rbegin(), end, matches);
+    return last == end
+               ? VK_SUCCESS
+               : release(owner, owner.accepted - static_cast<uint64_t>(std::distance(owner.held.rbegin(), last)));
 }
 
 void record_queue(VkDevice device, VkQueue queue) {
@@ -376,66 +412,38 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSub
         changed.notify_all();
         changed.wait(lock, [] { return !hold_submit; });
     }
+    const auto owner = lookup_queue(queue);
+    // An injected failure would hide the misuse.
+    if (owner != live_devices.end() && fence != VK_NULL_HANDLE &&
+        report_held_fence(*owner, {&fence, 1}, "The library resubmitted a fence used by a held submission."))
+        return VK_ERROR_VALIDATION_FAILED_EXT;
     if (upload.result != VK_SUCCESS)
         return std::exchange(upload.result, VK_SUCCESS);
     if (submission_requests.refuse())
         return VK_ERROR_OUT_OF_HOST_MEMORY;
-    const auto owner = std::ranges::find_if(live_devices, [queue](const device_state& state) {
-        return std::ranges::find(state.queues, queue) != state.queues.end();
-    });
     if (owner == live_devices.end())
         return VK_ERROR_INITIALIZATION_FAILED;
     if (std::exchange(report_during_submit, false))
         report_validation_error(owner->instance);
-    if (count != 1 || submits->waitSemaphoreInfoCount != 0)
+    if (count != 1 || !khaoz::gpu::test::held_submission::supports(*submits))
         return VK_ERROR_INITIALIZATION_FAILED;
-    auto& gates = owner->gates;
-    const VkDevice device = owner->device;
     try {
-        gates.push_back(VK_NULL_HANDLE);
+        owner->held.emplace_back(queue, fence, *submits);
     } catch (const std::bad_alloc&) {
         return VK_ERROR_OUT_OF_HOST_MEMORY;
     }
-    VkSemaphoreTypeCreateInfo type{};
-    type.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
-    type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
-    VkSemaphoreCreateInfo desc{};
-    desc.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-    desc.pNext = &type;
-    const auto created =
-        find<PFN_vkCreateSemaphore>(device, "vkCreateSemaphore")(device, &desc, nullptr, &gates.back());
-    if (created != VK_SUCCESS) {
-        gates.pop_back();
-        return created;
+    ++owner->accepted;
+    ++submissions;
+    const auto commands = std::span{submits->pCommandBufferInfos, submits->commandBufferInfoCount};
+    setup_texture.submit(commands);
+    if (submits->signalSemaphoreInfoCount != 0) {
+        const auto& completion = submits->pSignalSemaphoreInfos[0];
+        releases.submit(commands, completion);
+        owner->last_completion = {completion.semaphore, completion.value};
+        if (owner->accepted == 1)
+            owner->first_completion = owner->last_completion;
     }
-
-    VkSemaphoreSubmitInfo hold{};
-    hold.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-    hold.semaphore = gates.back();
-    hold.value = 1;
-    hold.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    auto work = *submits;
-    work.waitSemaphoreInfoCount = 1;
-    work.pWaitSemaphoreInfos = &hold;
-    const auto result = trampoline<PFN_vkQueueSubmit2>("vkQueueSubmit2")(queue, 1, &work, fence);
-    if (result == VK_SUCCESS) {
-        ++submissions;
-        setup_texture.submit({work.pCommandBufferInfos, work.commandBufferInfoCount});
-        if (work.signalSemaphoreInfoCount != 0) {
-            const auto& completion = work.pSignalSemaphoreInfos[0];
-            releases.submit({work.pCommandBufferInfos, work.commandBufferInfoCount}, completion);
-            owner->last_completion = {completion.semaphore, completion.value};
-            if (gates.size() == 1)
-                owner->first_completion = owner->last_completion;
-        }
-    }
-    if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
-        find<PFN_vkDestroySemaphore>(device, "vkDestroySemaphore")(device, gates.back(), nullptr);
-        gates.pop_back();
-    }
-    if (result == VK_SUCCESS && std::exchange(lose_submit, false))
-        return lose_device(device);
-    return result;
+    return std::exchange(lose_submit, false) ? lose_device(owner->device) : VK_SUCCESS;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL submit_legacy(VkQueue queue, uint32_t count, const VkSubmitInfo* submits,
@@ -467,12 +475,16 @@ VKAPI_ATTR VkResult VKAPI_CALL submit_legacy(VkQueue queue, uint32_t count, cons
 
 VKAPI_ATTR VkResult VKAPI_CALL wait(VkDevice device, const VkSemaphoreWaitInfo* info, uint64_t timeout) {
     if (timeout != 0) {
+        {
+            std::unique_lock lock(control);
+            await_permission(lock);
+        }
+        const std::lock_guard queue_lock(queue_calls);
         std::unique_lock lock(control);
-        await_permission(lock);
         const auto owner = lookup_device(device);
         if (owner == live_devices.end())
             return VK_ERROR_INITIALIZATION_FAILED;
-        const uint64_t cutoff = release_only_waited_submissions ? info->pValues[0] : owner->gates.size();
+        const uint64_t cutoff = release_only_waited_submissions ? info->pValues[0] : owner->accepted;
         const auto result = release(*owner, cutoff);
         if (result != VK_SUCCESS)
             return result;
@@ -509,7 +521,6 @@ VKAPI_ATTR VkResult VKAPI_CALL counter(VkDevice device, VkSemaphore semaphore, u
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
-    submission_completion cutoff{};
     {
         std::unique_lock lock(control);
         if (std::exchange(fail_idle, false))
@@ -520,36 +531,93 @@ VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
             changed.wait(lock, [] { return !hold_idle; });
         }
         await_permission(lock);
+    }
+    const std::lock_guard queue_lock(queue_calls);
+    submission_completion cutoff{};
+    VkResult released{};
+    {
+        const std::lock_guard lock(control);
         const auto owner = lookup_device(device);
         if (owner == live_devices.end())
             return VK_ERROR_INITIALIZATION_FAILED;
-        const auto result = release(*owner, owner->gates.size());
-        if (result != VK_SUCCESS)
-            return result;
+        released = release(*owner, owner->accepted);
+        if (released != VK_SUCCESS && released != VK_ERROR_DEVICE_LOST)
+            return released;
         cutoff = owner->last_completion;
     }
     const auto status = find<PFN_vkDeviceWaitIdle>(device, "vkDeviceWaitIdle")(device);
-    if (status == VK_SUCCESS) {
+    if (status == VK_SUCCESS && released == VK_SUCCESS) {
         std::lock_guard lock(control);
         releases.complete(cutoff.semaphore, cutoff.value);
         timestamps.idle();
     }
-    return status;
+    return released == VK_SUCCESS ? status : released;
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Vulkan fixes the dispatch parameter order.
+VKAPI_ATTR VkResult VKAPI_CALL wait_fences(VkDevice device, uint32_t count, const VkFence* fences, VkBool32 all,
+                                           uint64_t timeout) {
+    if (timeout != 0) {
+        const std::lock_guard queue_lock(queue_calls);
+        const std::lock_guard lock(control);
+        const auto owner = lookup_device(device);
+        if (owner == live_devices.end())
+            return VK_ERROR_INITIALIZATION_FAILED;
+        const auto waiting = std::span{fences, count};
+        const auto result = release_through(
+            *owner, [&](const auto& work) { return std::ranges::find(waiting, work.fence()) != waiting.end(); });
+        if (result != VK_SUCCESS)
+            return result;
+    }
+    return find<PFN_vkWaitForFences>(device, "vkWaitForFences")(device, count, fences, all, timeout);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL reset_fences(VkDevice device, uint32_t count, const VkFence* fences) {
+    {
+        const std::lock_guard lock(control);
+        const auto owner = lookup_device(device);
+        if (owner != live_devices.end() &&
+            report_held_fence(*owner, {fences, count}, "The library reset a fence used by a held submission."))
+            return VK_ERROR_VALIDATION_FAILED_EXT;
+    }
+    return find<PFN_vkResetFences>(device, "vkResetFences")(device, count, fences);
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy_fence(VkDevice device, VkFence fence, const VkAllocationCallbacks* allocator) {
+    {
+        const std::lock_guard lock(control);
+        const auto owner = lookup_device(device);
+        if (owner != live_devices.end() &&
+            report_held_fence(*owner, {&fence, 1}, "The library destroyed a fence used by a held submission."))
+            owner->invalidated = true;
+    }
+    find<PFN_vkDestroyFence>(device, "vkDestroyFence")(device, fence, allocator);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL idle_queue(VkQueue queue) {
+    const std::lock_guard queue_lock(queue_calls);
+    {
+        const std::lock_guard lock(control);
+        const auto owner = lookup_queue(queue);
+        if (owner == live_devices.end())
+            return VK_ERROR_INITIALIZATION_FAILED;
+        const auto result = release_through(*owner, [queue](const auto& work) { return work.queue() == queue; });
+        if (result != VK_SUCCESS)
+            return result;
+    }
+    return trampoline<PFN_vkQueueWaitIdle>("vkQueueWaitIdle")(queue);
 }
 
 VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks* allocator) {
-    std::vector<VkSemaphore> gates;
+    const std::lock_guard queue_lock(queue_calls);
     {
         std::lock_guard lock(control);
         const auto owner = lookup_device(device);
         if (owner == live_devices.end())
             return;
-        gates = std::move(owner->gates);
         releases.destroy_timeline(owner->last_completion.semaphore);
         live_devices.erase(owner);
     }
-    for (const auto semaphore : gates)
-        find<PFN_vkDestroySemaphore>(device, "vkDestroySemaphore")(device, semaphore, nullptr);
     find<PFN_vkDestroyDevice>(device, "vkDestroyDevice")(device, allocator);
     const std::lock_guard lock(control);
     ++upload.state.device_destroys;
@@ -839,6 +907,8 @@ VKAPI_ATTR VkResult VKAPI_CALL free_descriptors(VkDevice device, VkDescriptorPoo
         std::lock_guard lock(control);
         if (std::exchange(fail_descriptor_free, false))
             return VK_ERROR_OUT_OF_HOST_MEMORY;
+        for (const auto set : std::span{sets, count})
+            require_completed(device, set);
         if (material_samplers)
             material_samplers->release({sets, count});
         live_objects.descriptor_sets -= count;
@@ -1395,9 +1465,9 @@ VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, cons
         std::unique_lock lock(control);
         if (std::this_thread::get_id() == teardown_thread && !retirement_entered) {
             retirement_entered = true;
-            upload.state.released_before_retirement = upload.state.pool_destroys == 1 &&
-                                                      upload.state.staging_destroys == 1 &&
-                                                      upload.state.target_destroys == 1;
+            // The upload block stays with the device, which destroys it during teardown.
+            upload.state.released_before_retirement =
+                upload.state.pool_destroys == 1 && upload.state.target_destroys == 1;
             changed.notify_all();
             changed.wait(lock, [] { return permit_retirement; });
         }
@@ -1438,9 +1508,36 @@ VKAPI_ATTR VkResult VKAPI_CALL create_command_pool(VkDevice device, const VkComm
 
 VKAPI_ATTR void VKAPI_CALL destroy_command_pool(VkDevice device, VkCommandPool pool,
                                                 const VkAllocationCallbacks* allocator) {
+    {
+        const std::lock_guard lock(control);
+        require_completed(device, pool);
+        releases.forget_pool(pool);
+    }
     find<PFN_vkDestroyCommandPool>(device, "vkDestroyCommandPool")(device, pool, allocator);
     std::lock_guard lock(control);
     upload.destroy_pool(pool);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL allocate_commands(VkDevice device, const VkCommandBufferAllocateInfo* desc,
+                                                 VkCommandBuffer* commands) {
+    const auto status = find<PFN_vkAllocateCommandBuffers>(device, "vkAllocateCommandBuffers")(device, desc, commands);
+    if (status == VK_SUCCESS) {
+        const std::lock_guard lock(control);
+        releases.allocate_commands(desc->commandPool, {commands, desc->commandBufferCount});
+    }
+    return status;
+}
+
+VKAPI_ATTR void VKAPI_CALL free_commands(VkDevice device, VkCommandPool pool, uint32_t count,
+                                         const VkCommandBuffer* commands) {
+    {
+        const std::lock_guard lock(control);
+        for (const auto command : std::span{commands, count}) {
+            require_completed(device, command);
+            releases.forget_command(command);
+        }
+    }
+    find<PFN_vkFreeCommandBuffers>(device, "vkFreeCommandBuffers")(device, pool, count, commands);
 }
 
 void require_fixture_device(VkDevice device, const char* name) {
@@ -1615,7 +1712,7 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(get_queue2);
     if (symbol == "vkQueueSubmit")
         return entry_point<PFN_vkVoidFunction>(submit_legacy);
-    if (symbol == "vkQueueSubmit2")
+    if (symbol == "vkQueueSubmit2" || symbol == "vkQueueSubmit2KHR")
         return entry_point<PFN_vkVoidFunction>(submit);
     if (symbol == "vkCmdBindPipeline")
         return entry_point<PFN_vkVoidFunction>(bind_pipeline);
@@ -1647,6 +1744,10 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(create_command_pool);
     if (symbol == "vkDestroyCommandPool")
         return entry_point<PFN_vkVoidFunction>(destroy_command_pool);
+    if (symbol == "vkAllocateCommandBuffers")
+        return entry_point<PFN_vkVoidFunction>(allocate_commands);
+    if (symbol == "vkFreeCommandBuffers")
+        return entry_point<PFN_vkVoidFunction>(free_commands);
     if (symbol == "vkMapMemory")
         return entry_point<PFN_vkVoidFunction>(map_memory);
     if (symbol == "vkInvalidateMappedMemoryRanges")
@@ -1675,6 +1776,12 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(blit_image);
     if (symbol == "vkWaitSemaphores")
         return entry_point<PFN_vkVoidFunction>(wait);
+    if (symbol == "vkWaitForFences")
+        return entry_point<PFN_vkVoidFunction>(wait_fences);
+    if (symbol == "vkResetFences")
+        return entry_point<PFN_vkVoidFunction>(reset_fences);
+    if (symbol == "vkDestroyFence")
+        return entry_point<PFN_vkVoidFunction>(destroy_fence);
     if (symbol == "vkGetSemaphoreCounterValue")
         return entry_point<PFN_vkVoidFunction>(counter);
     if (symbol == "vkDestroySampler")
@@ -1705,14 +1812,18 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(free_descriptors);
     if (symbol == "vkDeviceWaitIdle")
         return entry_point<PFN_vkVoidFunction>(idle);
+    if (symbol == "vkQueueWaitIdle")
+        return entry_point<PFN_vkVoidFunction>(idle_queue);
     if (symbol == "vkDestroyDevice")
         return entry_point<PFN_vkVoidFunction>(destroy);
     return nullptr;
 }
 
+bool driver_may_lack(std::string_view symbol) { return symbol == "vkGetDeviceQueue2" || symbol == "vkQueueSubmit2KHR"; }
+
 PFN_vkVoidFunction live_device_dispatch(VkDevice device, const char* name) {
     if (const auto intercepted = device_interception(name); intercepted != nullptr) {
-        if (std::string_view{name} != "vkGetDeviceQueue2" || system_driver().device(device, name) != nullptr)
+        if (!driver_may_lack(name) || system_driver().device(device, name) != nullptr)
             return intercepted;
         return nullptr;
     }
@@ -2241,11 +2352,12 @@ extern "C" __attribute__((visibility("default"))) VkResult gpu_fixture_complete_
     submission_completion completion{};
     VkDevice device{};
     {
+        const std::lock_guard queue_lock(queue_calls);
         std::lock_guard lock(control);
         if (live_devices.empty())
             return VK_ERROR_INITIALIZATION_FAILED;
         auto& owner = live_devices.back();
-        if (owner.first_completion.semaphore == VK_NULL_HANDLE || owner.gates.size() < 2)
+        if (owner.first_completion.semaphore == VK_NULL_HANDLE || owner.accepted < 2)
             return VK_ERROR_INITIALIZATION_FAILED;
         device = owner.device;
         completion = owner.first_completion;
@@ -2275,6 +2387,7 @@ extern "C" __attribute__((visibility("default"))) int32_t gpu_fixture_complete_s
     VkDevice device{};
     submission_completion completion{};
     {
+        const std::lock_guard queue_lock(queue_calls);
         std::lock_guard lock(control);
         if (live_devices.empty())
             return VK_NOT_READY;
@@ -2283,7 +2396,7 @@ extern "C" __attribute__((visibility("default"))) int32_t gpu_fixture_complete_s
         completion = owner.last_completion;
         if (completion.semaphore == VK_NULL_HANDLE)
             return VK_NOT_READY;
-        const auto result = release(owner, owner.gates.size());
+        const auto result = release(owner, owner.accepted);
         if (result != VK_SUCCESS)
             return result;
     }
@@ -2427,7 +2540,7 @@ PFN_vkVoidFunction instance_dispatch(VkInstance instance, const char* name) {
         if (symbol == "vkGetDeviceProcAddr")
             return entry_point<PFN_vkVoidFunction>(device_dispatch);
         if (const auto intercepted = device_interception(symbol); intercepted != nullptr) {
-            if (symbol != "vkGetDeviceQueue2" || system_driver().instance(instance, name) != nullptr)
+            if (!driver_may_lack(symbol) || system_driver().instance(instance, name) != nullptr)
                 return intercepted;
             return nullptr;
         }

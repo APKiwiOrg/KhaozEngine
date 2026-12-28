@@ -3,6 +3,9 @@
 #include <Metal/Metal.hpp>
 #include <doctest/doctest.h>
 
+#include <cstdint>
+#include <limits>
+
 namespace khaoz::gpu::test {
 
 struct shared_event_gate {
@@ -14,8 +17,10 @@ struct shared_event_gate {
 
     ~shared_event_gate() {
         if (event)
-            event->setSignaledValue(1);
+            event->setSignaledValue(std::numeric_limits<uint64_t>::max());
     }
+
+    void signal(uint64_t value) const { event->setSignaledValue(value); }
 
     void release() {
         event->setSignaledValue(1);

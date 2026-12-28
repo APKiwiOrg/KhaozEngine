@@ -24,7 +24,7 @@ namespace KhaozEngine.Render2D
         /// <summary>All accumulated items in submission order, backing every run's <c>(Start, Count)</c> slice.</summary>
         public IReadOnlyList<T> Items => _items;
 
-        /// <summary>All accumulated items as a span, for zero-copy upload of a run's slice (<c>AllItems.Slice(Start, Count)</c>).</summary>
+        /// <summary>All accumulated items as a span, for a zero-copy upload in submission order.</summary>
         public Span<T> AllItems => CollectionsMarshal.AsSpan(_items);
 
         /// <summary>The runs in submission order: each is a <c>(Key, Start, Count)</c> slice into <see cref="Items"/>.</summary>
@@ -75,15 +75,7 @@ namespace KhaozEngine.Render2D
             return false;
         }
 
-        /// <summary>
-        /// Buckets this build's runs by key, regardless of submission order, for a caller that opts into
-        /// texture-grouping and does not need strict painter's order. Returns the distinct keys in first-seen
-        /// order. Look up each key's source run indices (into <see cref="Runs"/>) via
-        /// <see cref="RunIndicesForGroup"/>. Submission order is preserved WITHIN a group (its run indices come
-        /// back in ascending, i.e. submission, order) but NOT between groups, so a caller may still need to issue
-        /// one GPU upload per source run while merging them into a single draw call by uploading to consecutive
-        /// destination offsets. Call after the build is complete (before the matching <see cref="Reset"/>).
-        /// </summary>
+        /// <summary>Buckets this build's runs by key and returns the keys in first-seen order, submission order kept within a key.</summary>
         public IReadOnlyList<object> GroupKeysInFirstSeenOrder()
         {
             foreach (var kv in _groupScratch) kv.Value.Clear();
@@ -104,5 +96,23 @@ namespace KhaozEngine.Render2D
 
         /// <summary>The run indices (into <see cref="Runs"/>) belonging to <paramref name="key"/>, in submission order. Only valid for a key returned by the most recent <see cref="GroupKeysInFirstSeenOrder"/> call.</summary>
         public IReadOnlyList<int> RunIndicesForGroup(object key) => _groupScratch[key];
+
+        T[] _grouped = [];
+
+        /// <summary>The items group by group, as of the last <see cref="GroupKeysInFirstSeenOrder"/>, in an array that only grows.</summary>
+        public ReadOnlySpan<T> ItemsInGroupOrder()
+        {
+            if (_grouped.Length < _items.Count) _grouped = new T[Math.Max(_items.Count, _grouped.Length * 2)];
+            Span<T> items = AllItems;
+            int written = 0;
+            foreach (object key in _groupOrder)
+                foreach (int index in _groupScratch[key])
+                {
+                    var (_, start, count) = _ranges[index];
+                    items.Slice(start, count).CopyTo(_grouped.AsSpan(written));
+                    written += count;
+                }
+            return _grouped.AsSpan(0, written);
+        }
     }
 }

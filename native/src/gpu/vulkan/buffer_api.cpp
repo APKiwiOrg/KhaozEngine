@@ -15,7 +15,7 @@ khaoz_status khaoz::vulkan::legacy::buffer_create(khaoz_gpu_handle owner, const 
         if (request.size_bytes == 0 || (request.usage & ~uint32_t{255}) != 0) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid buffer size or usage");
         }
-        khaoz::vulkan::buffer_allocation allocation{request.size_bytes, request.usage, false};
+        khaoz::vulkan::buffer_allocation allocation{request.size_bytes, request.usage};
         if ((request.usage & abi_u32(KHAOZ_GPU_BUFFER_UNIFORM)) != 0) {
             constexpr auto other_bindings = abi_u32(KHAOZ_GPU_BUFFER_VERTEX) | abi_u32(KHAOZ_GPU_BUFFER_INDEX) |
                                             abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_READ) |

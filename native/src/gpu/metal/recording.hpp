@@ -1,6 +1,7 @@
 #pragma once
 
 #include "compute_recording.hpp"
+#include "gpu/upload_blocks.hpp"
 #include "render_recording.hpp"
 #include "timestamps.hpp"
 #include "uniform_front.hpp"
@@ -64,6 +65,13 @@ struct segment_reservation {
     submissions prefixes;
 };
 
+struct upload_buffer {
+    NS::SharedPtr<MTL::Buffer> storage;
+    gpu::memory_lease memory;
+};
+
+using upload_pool = gpu::upload_blocks<upload_buffer>;
+
 struct recording {
   private:
     device& owner_;
@@ -71,6 +79,8 @@ struct recording {
 
   public:
     recording(device& owner, const std::shared_ptr<command_slots>& slots, khaoz_gpu_handle list);
+    ~recording();
+    upload_pool::slice stage_upload(const buffer_use& transfer);
     void allocate(MTL::CommandQueue&, window_trace::buffer_ticket, bool retains_resources);
     MTL::CommandBuffer& buffer();
     void swap_buffer(recording& other) noexcept;
@@ -84,6 +94,7 @@ struct recording {
     const khaoz_gpu_handle command_id;
     std::shared_ptr<command_slot> slot;
     std::vector<texture_upload> uploads;
+    upload_pool::recording buffer_uploads;
     NS::SharedPtr<MTL::CommandBuffer> commands;
     std::vector<buffer_use> uses;
     uniform_front front;

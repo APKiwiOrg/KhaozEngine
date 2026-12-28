@@ -21,10 +21,11 @@ public sealed partial class NativeScreenEffectsFaultTests
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         using var rig = new Rig(gpu, 48);
+        rig.ResetsUploadPool = true;
         var scene = rig.Scene;
         var basin = new Basin(scene);
         var shore = upload == "replaced bathymetry" ? Shore(8, default, 0f) : null;
-        // The device keeps upload buffers up to 256 KiB, so only a larger field asks for one of its own.
+        // Larger than the small upload blocks free here, so only this field asks for one of its own.
         var next = Shore(192, default, 1f);
         var lattice = Lattice(260, 260);
         var facets = Facets(200);
@@ -65,6 +66,7 @@ public sealed partial class NativeScreenEffectsFaultTests
                 scene.Begin();
                 basin.Draw(Bed.None, Bed.None, next);
             }
+            if (creation != 0) rig.ResetUploadBlocks();
             for (int i = 0; i < creation; i++) rig.Control(fault!.Value);
             if (optics)
                 scene.UnloadWaterOpticsField(upload == "lattice" ? scene.LoadWaterOpticsField(lattice)

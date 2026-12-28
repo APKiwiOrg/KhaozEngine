@@ -171,7 +171,7 @@ native tree and records the replacement receipt. A miss directs the operator to 
 
 ## Decision 5: product and release validation
 
-`product-ci.yml` builds one Release solution on hosted Linux x64. The solution combines selected
+The job `Linux x64 product` of `product-ci.yml` builds one Release solution. The solution combines selected
 test and compile-only roots. A full run includes every canonical solution root and every tracked
 project outside it, found by `scripts/outside-solution-projects.py` (#1847). Two selected segments
 that share a root compile it once. The temporary test solution uses only canonical test roots, keeps
@@ -182,15 +182,17 @@ determinism rerun under tiering 0 and 1 when their assemblies are selected.
 Live catalog, account and journal/world-store/commerce tests use the same build and one disposable
 SQL Server. Each suite has its own database environment, with separate journal and commerce
 databases for the server suite. Each selected filter must execute every fact. The water segment
-checks the same frozen differential corpus in both tiering modes on Linux x64 and macOS ARM64,
-with one two-root Release build on ARM64. Linux also checks census output isolation against its
-already built ordinary physics DLL, a separate census build and a private test package. The
-package verifies that the normal DLL stays unchanged and free of census code.
+checks the same frozen differential corpus in both tiering modes in the jobs `Linux x64 water` and
+`macOS ARM64 water`, each with a Release build of the water roots and the Jolt canary alone. Linux
+also checks census output isolation against its already built ordinary physics DLL, a separate census
+build and a private test package. The package verifies that the normal DLL stays unchanged and free of
+census code.
 
-The Linux `Test: tooling` stage runs the script and hook fixtures on full runs and changes that
-reach their inputs. The native build recipe is one of those inputs because the Gate 3 roster test reads
-the native job names and runners from it. Package wrappers and their shared policy scripts force a full
-run because the census proof exercises their refusal to pack a census build.
+The job `Test: tooling` runs the script and hook fixtures on full runs and changes that
+reach their inputs. It reads no build output and starts right after Scope. The native build recipe is
+one of those inputs because the Gate 3 roster test reads the native job names and runners from it.
+Package wrappers and their shared policy scripts force a full run because the census proof exercises
+their refusal to pack a census build.
 
 `Test: secrets` scans the full checkout history with gitleaks on every Product CI run. It runs
 independently of scope and prior-verdict reuse because the same tree can have different histories.
@@ -225,7 +227,9 @@ renderer legs require passing TRX rows. Full runs and explicit native selections
 validate the native artifacts. The resolver refuses unverifiable or expired
 stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
 driver rosters and sanitizer tests. The sanitized GPU scenes have their own Linux job, which a run
-without a native build skips. The additional candidate build roots are included when Product CI
+without a native build skips. The native GPU jobs take the managed test output from
+`Build: GPU test output`, which builds only their two test projects, because they are the last jobs
+of a run and must not wait for the product tests. The additional candidate build roots are included when Product CI
 requests its candidate gate. The foliage workflow builds the roots selected for foliage.
 
 The last job, `CI passed`, waits on every job and writes the run summary. A full-scope merge group
@@ -374,7 +378,8 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
 
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
 `scripts/ci_product_pr_routes.py group-reuse` reduces the plan to the extras. The Linux product,
-ARM64 water, native build and physics, lint, package, smoke and native GPU jobs and the terrain call are reused.
+tooling, both water jobs, native build and physics, lint, package, smoke, GPU test output and native GPU
+jobs and the terrain call are reused.
 A selected GPU route calls `cross-platform-gpu.yml` with `legs: metal-native`, which runs the Metal
 full suite in its four shards on the retained `osx-arm64` stage that Scope resolves for the tree. A
 selected renderer suite calls `tooling-validation.yml` with only that suite and `renderer-platforms`

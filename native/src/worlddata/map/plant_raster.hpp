@@ -22,6 +22,10 @@ struct plant_rect {
 /// Whether the released raster coordinate of a world point lies on the raster.
 [[nodiscard]] bool plant_on_raster(const fp::FpScope& scope, const foliage::layer& layer, float x, float z) noexcept;
 
+/// MapFoliageDistribution.KnownOffRaster: no candidate of the rectangle can reach a preparation.
+[[nodiscard]] bool plant_known_off_raster(const fp::FpScope& scope, const foliage::layer& layer,
+                                          const plant_rect& rectangle) noexcept;
+
 /// MapFoliageSupport.RasterDensity. Nothing when a sample lies in a chunk that is not resident.
 [[nodiscard]] std::optional<float> plant_raster_density(const fp::FpScope& scope, const plant_chunk_view& chunk,
                                                         float x, float z) noexcept;

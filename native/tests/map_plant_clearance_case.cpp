@@ -2,7 +2,7 @@
 
 #include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
-#include "worlddata/map/plant_raster.hpp"
+#include "worlddata/map/plant_scan.hpp"
 
 #include <doctest/doctest.h>
 
@@ -18,6 +18,7 @@ constexpr std::array<std::string_view, 4> rule_ids{"r-b", "r-a", "r-d", "r-c"};
 constexpr std::array<std::string_view, 2> mask_ids{"m-b", "m-a"};
 constexpr std::array<std::string_view, 8> blocker_ids{"p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7"};
 constexpr std::array<std::string_view, 2> guest_ids{"q0", "q1"};
+constexpr std::array<std::string_view, 1> door_rule{"door"};
 constexpr std::array<std::string_view, 3> rule_tags{"big", "Big", "BIG"};
 constexpr std::array<std::string_view, 1> one_tag{"BiG"};
 constexpr std::array<std::string_view, 2> two_tags{"small", "big"};
@@ -121,6 +122,7 @@ clearance_case::clearance_case(int theme, int index)
                                shape});
         mask_owners_.push_back(invited ? guests[owner] : blockers_[owner].owner);
     }
+    const auto unbounded = view.limits;
     if (dice.chance(6))
         view.limits.rule_candidates = dice.below(12);
     // Two masks whose seats refuse in different ways, so that their order shows. Random scenes hardly meet this.
@@ -148,6 +150,37 @@ clearance_case::clearance_case(int theme, int index)
         view.limits.mask_candidates = 0;
     view.blocker_candidates = dice.below(3);
     view.masks_inspected = dice.below(3);
+    // A door one metre east of a candidate has that candidate exactly on its radius. Random scenes never meet this.
+    if (index % 10 == 3) {
+        view.limits = unbounded;
+        layer.rules = {{rule_ids[0], door_rule[0], {}, map::foliage::clearance_kind::door, {-2.0F, -2.0F, 2.0F, 2.0F}}};
+        layer.masks.clear();
+        layer.ordinals.clear();
+        layer.exclude_indoors = false;
+        layer.exclude_solid_objects = false;
+        layer.door_clearance = 1.0F;
+        layer.edge_fade = 0.0F;
+        mask_owners_.clear();
+        blockers_.clear();
+        std::vector<std::pair<float, float>> exact;
+        auto begun = map::plant_scan::of(scope, view);
+        REQUIRE(std::holds_alternative<map::plant_scan>(begun));
+        map::plant_candidate candidate{};
+        while (std::get<map::plant_scan>(begun).next(scope, candidate)) {
+            const auto x = candidate.at.world_x;
+            if (candidate.place == map::plant_candidate_place::on_raster &&
+                static_cast<float>(static_cast<double>(x) + 1.0) - x == 1.0F)
+                exact.emplace_back(x, candidate.at.world_z);
+        }
+        for (std::size_t quarter = 1; quarter < 4 && !exact.empty(); ++quarter) {
+            const auto [x, z] = exact[exact.size() * quarter / 4];
+            map::plant_blocker door{};
+            door.asset_id = door_rule[0];
+            door.owner.pose = {static_cast<double>(x) + 1.0, 0, z, 0, 1};
+            door.owner.seat = "floor";
+            blockers_.push_back(door);
+        }
+    }
     view.blockers = blockers_;
     view.mask_owners = mask_owners_;
 }

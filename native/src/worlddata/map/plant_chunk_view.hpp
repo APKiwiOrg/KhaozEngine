@@ -47,6 +47,8 @@ struct plant_limits {
     std::int32_t faces = 262'144;
     std::int32_t rule_candidates = 4096;
     std::int32_t mask_candidates = 4096;
+    std::int32_t samples = 262'144;
+    std::int64_t query_samples = 262'144;
 };
 
 /// An owner of clearing as the managed side prepared it: its pose, and the surface it is seated on or the status
@@ -102,6 +104,8 @@ struct plant_chunk_view {
     /// How many entries the managed spatial indexes looked at, which its two candidate limits count.
     std::int64_t blocker_candidates = 0;
     std::int64_t masks_inspected = 0;
+    /// False for a chunk outside the window a window context captured, which MapWindowFoliageContext refuses.
+    bool captured = true;
 };
 
 } // namespace khaoz::worlddata::map

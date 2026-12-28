@@ -118,7 +118,7 @@ public sealed class MapPlantGroundTraceTests
         Text(words, answer.OccupiedSpaceId ?? "-");
     }
 
-    private static void Text(MapGroundWords words, string value)
+    internal static void Text(MapGroundWords words, string value)
     {
         words.Add(System.Text.Encoding.UTF8.GetByteCount(value));
         words.Add(value);

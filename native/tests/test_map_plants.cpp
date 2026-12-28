@@ -1,8 +1,9 @@
 #include "map_plant_clearance_case.hpp"
 #include "map_plant_ground_case.hpp"
+#include "map_plant_instance_case.hpp"
 #include "map_plant_scan_case.hpp"
 #include "map_trace_environment.hpp"
-#include "worlddata/map/plant_clearance.hpp"
+#include "worlddata/map/plant_instances.hpp"
 
 #include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
@@ -90,6 +91,50 @@ void compare(std::string_view name, const std::vector<std::string>& rows) {
         CHECK(row == expected);
     }
     CHECK(!std::getline(file, expected));
+}
+
+void matrix(map_ground_tests::words& into, const khaoz::worlddata::tiles::world_matrix& value) {
+    for (const auto& row : value.rows)
+        for (const auto element : row)
+            into.add(element);
+}
+
+void decision(map_ground_tests::words& into, const map::foliage::layer& layer, const map::plant_decision& of) {
+    into.add(of.x);
+    into.add(of.z);
+    into.add(static_cast<int>(of.reason));
+    into.add(of.distribution.kind);
+    into.add(of.point ? 1 : 0);
+    if (of.point)
+        point(into, *of.point);
+    if (of.instance) {
+        text(into, layer.models[of.distribution.model_index].asset_id);
+        into.add(of.distribution.scale);
+        into.add(of.distribution.yaw);
+        into.add(of.instance->position);
+        matrix(into, of.instance->transform);
+        into.add(of.instance->rank);
+    }
+}
+
+void batch(map_ground_tests::words& into, const map::plant_batch& of) {
+    into.add(static_cast<int>(of.status));
+    into.add(of.instances.size());
+    into.add(of.models.size());
+    for (const auto& model : of.models)
+        text(into, model);
+    into.add(of.supports.size());
+    for (const auto& support : of.supports)
+        text(into, support);
+    for (const auto& plant : of.instances) {
+        into.add(plant.x);
+        into.add(plant.z);
+        text(into, of.supports[static_cast<std::size_t>(plant.support)]);
+        into.add(plant.model);
+        into.add(plant.position);
+        matrix(into, plant.transform);
+        into.add(plant.rank);
+    }
 }
 
 /// Every differing row can be found by comparing this file with the one of the managed driver.
@@ -308,6 +353,62 @@ TEST_SUITE("map_plants") {
         }
         compare("plant-clearance-cases.tsv", rows);
         compare("plant-clearance-groups.tsv", groups);
+    }
+
+    TEST_CASE("plants of a chunk match the managed instances") {
+        const khaoz::fp::FpScope scope;
+        std::vector<std::string> rows{"theme\tcase\tstatus\ttied\tdecisions\tinstances\tsha256"};
+        std::vector<std::string> groups{"group\tcount\titems\tkinds\tsha256"};
+        std::ifstream scopes("fixtures/map/plant-clearance-scopes.tsv", std::ios::binary);
+        REQUIRE(scopes.is_open());
+        std::string header;
+        REQUIRE(std::getline(scopes, header));
+        auto dump = details("instances.native.tsv");
+        for (std::size_t theme = 0; theme < map_plant_tests::clearance_themes.size(); ++theme) {
+            const auto name = map_plant_tests::clearance_themes[theme].name;
+            map_ground_tests::group group;
+            long long decisions = 0;
+            for (int index = 0; index < clearance_cases; ++index) {
+                map_plant_tests::instance_case made(static_cast<int>(theme), index);
+                load_scope(scopes, made.cleared.ground.effective.scope);
+                const auto& view = made.cleared.ground.view;
+                INFO(name, " case ", index);
+                std::optional<std::pair<std::int32_t, std::int32_t>> accepted;
+                if (made.tied) {
+                    static_cast<void>(map::plant_instances(scope, view, [&](const map::plant_decision& of) {
+                        if (!accepted && of.instance)
+                            accepted.emplace(of.x, of.z);
+                    }));
+                    if (accepted)
+                        made.tie(accepted->first, accepted->second);
+                }
+                map_ground_tests::words words;
+                long long asked = 0;
+                const auto plants = map::plant_instances(scope, view, [&](const map::plant_decision& of) {
+                    map_ground_tests::words one;
+                    decision(one, *view.layer, of);
+                    const auto digest = one.digest();
+                    words.text(digest);
+                    group.tally(static_cast<int>(of.reason));
+                    ++asked;
+                    if (dump.is_open())
+                        dump << name << '\t' << index << '\t' << of.x << '\t' << of.z << '\t'
+                             << static_cast<int>(of.reason) << '\t' << of.distribution.kind << '\n';
+                });
+                batch(words, plants);
+                if (plants.status != map::plant_status::complete)
+                    group.tally(100 + static_cast<int>(plants.status));
+                const auto digest = words.digest();
+                group.add(digest);
+                decisions += asked;
+                rows.push_back(std::string(name) + "\t" + std::to_string(index) + "\t" +
+                               std::to_string(static_cast<int>(plants.status)) + "\t" + (accepted ? "1" : "0") + "\t" +
+                               std::to_string(asked) + "\t" + std::to_string(plants.instances.size()) + "\t" + digest);
+            }
+            groups.push_back(group.row(name, decisions));
+        }
+        compare("plant-instance-cases.tsv", rows);
+        compare("plant-instance-groups.tsv", groups);
     }
 
     TEST_CASE("a posed floor has no support yet") {

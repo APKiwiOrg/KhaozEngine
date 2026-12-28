@@ -29,6 +29,11 @@ class ground_case {
     map::plant_chunk_view view{};
     /// The layer the view borrows, which the clearance scenes add to.
     [[nodiscard]] map::foliage::layer& layer() noexcept { return layer_; }
+    /// Every resident density sample at its highest.
+    void fill_raster() noexcept {
+        for (auto& samples : samples_)
+            samples.fill(std::byte{255});
+    }
 
   private:
     struct maker;

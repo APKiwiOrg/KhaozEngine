@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -54,6 +55,19 @@ std::optional<plant_rect> plant_chunk_rectangle(const fp::FpScope&, const plant_
 bool plant_on_raster(const fp::FpScope&, const foliage::layer& layer, float x, float z) noexcept {
     return on_raster(layer, raster_coordinate(x, layer.origin_x, layer.cell_size),
                      raster_coordinate(z, layer.origin_z, layer.cell_size));
+}
+
+bool plant_known_off_raster(const fp::FpScope&, const foliage::layer& layer, const plant_rect& rectangle) noexcept {
+    if (!(layer.cell_size > 0.0F))
+        return false;
+    constexpr auto down = -std::numeric_limits<float>::infinity();
+    const auto last_x = std::nextafter(rectangle.max_x, down), last_z = std::nextafter(rectangle.max_z, down);
+    if (!(rectangle.min_x <= last_x && rectangle.min_z <= last_z))
+        return false;
+    return raster_coordinate(last_x, layer.origin_x, layer.cell_size) < 0.0F ||
+           raster_coordinate(rectangle.min_x, layer.origin_x, layer.cell_size) > static_cast<float>(layer.width - 1) ||
+           raster_coordinate(last_z, layer.origin_z, layer.cell_size) < 0.0F ||
+           raster_coordinate(rectangle.min_z, layer.origin_z, layer.cell_size) > static_cast<float>(layer.depth - 1);
 }
 
 std::optional<float> plant_raster_density(const fp::FpScope&, const plant_chunk_view& chunk, float x,

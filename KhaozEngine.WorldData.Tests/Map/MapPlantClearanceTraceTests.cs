@@ -87,7 +87,7 @@ public sealed class MapPlantClearanceTraceTests
     }
 
     /// <summary>The captured inputs of one chunk, as the clearing asks for them, with the scene's own placements.</summary>
-    private sealed class Scene : IMapFoliageInputs
+    internal sealed class Scene : IMapFoliageInputs
     {
         private static readonly string[] Assets3 = ["house", "tree", "door", "rock"];
         private static readonly string[] Seats = ["floor", "floor", "a-floor", "z-floor", "other"];
@@ -103,9 +103,11 @@ public sealed class MapPlantClearanceTraceTests
         private readonly long _inspected;
         private MapGroundRandom _dice;
 
-        internal MapFoliageLimits Limits { get; }
+        internal MapFoliageLimits Limits { get; set; }
+        internal MapAssetClosure? Models { get; init; }
+        internal bool Captured { get; set; } = true;
 
-        internal Scene(MapPlantGroundCase made, int theme, int index)
+        internal Scene(MapPlantGroundCase made, int theme, int index, Func<MapFoliageLayer, MapFoliageLayer>? dress = null)
         {
             _made = made;
             _dice = new(0x636c656172UL + (ulong)theme * 0x100000001b3UL, index);
@@ -175,6 +177,7 @@ public sealed class MapPlantClearanceTraceTests
                 masks.Add(new(MaskIds[i], owner, target, kind, footprint));
             }
             var limits = made.Limits;
+            var unbounded = limits;
             if (_dice.Chance(6)) limits = limits with { MaxRuleCandidates = _dice.Below(12) };
             bool emptyMasks = _dice.Chance(12);
             // Two masks whose seats refuse in different ways, so that their order shows. Random scenes hardly meet this.
@@ -196,11 +199,32 @@ public sealed class MapPlantClearanceTraceTests
                     seats.Add(new(id, Seat(i == 0 ? MapSupportStatus.NoSupport : MapSupportStatus.MissingGeometry, null)));
                 }
             }
+            // A door one metre east of a candidate has that candidate exactly on its radius.
+            if (index % 10 == 3)
+            {
+                limits = unbounded;
+                rules.Clear();
+                rules.Add(new(RuleIds[0], "door", null, MapFoliageClearanceKind.Door, new(-2f, -2f, 2f, 2f)));
+                masks.Clear();
+                ordinals.Clear();
+                (indoors, solid, door, fade) = (false, false, 1f, 0f);
+                _placements.Clear();
+                var exact = Exact(made.Layer, chunk);
+                for (int quarter = 1; quarter < 4 && exact.Count != 0; quarter++)
+                {
+                    var (x, z) = exact[exact.Count * quarter / 4];
+                    string id = "d" + quarter.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Placement, id),
+                        new MapEffectiveTransform((double)x + 1.0, 0, z, 0, 1));
+                    _placements.Add(new(id, "prop", "door", null, new(Vector3.Zero, 0, 1), []));
+                    seats.Add(new(id, Seat(MapSupportStatus.Supported, "floor")));
+                }
+            }
             Limits = limits;
             _inspected = _dice.Below(3);
             long maskInspected = _dice.Below(3);
             made.Clearing(indoors, solid, door, fade, ordinals, rules, masks);
-            Foliage = new(1, [made.Layer]);
+            Foliage = new(1, [dress is null ? made.Layer : dress(made.Layer)]);
             var context = new MapEffectiveContext(new MapSurfaceSet(), poses, new string('0', 64), []);
             var product = new MapEffectiveResolutionProduct(context, new MapEffectiveSurfaceSource(context), _placements, seats, null,
                 new MapBuildingIntent(1, [], [], [], []), new Dictionary<string, MapExactPoint>(),
@@ -209,8 +233,9 @@ public sealed class MapPlantClearanceTraceTests
             ClearanceOwners = new(Foliage, product, _ => made.View, false, (_, _) => maskInspected);
         }
 
-        public MapFoliageSet? Foliage { get; }
-        public MapAssetClosure Assets => null!;
+        public MapFoliageSet? Foliage { get; private set; }
+        public MapAssetClosure Assets => Models!;
+        internal void Replace(MapFoliageLayer layer) => Foliage = new(1, [layer]);
         public IReadOnlyList<MapSurfaceRef> DeclaredSurfaces => _made.Declared;
         public IReadOnlyDictionary<string, MapEffectiveTransform> Transforms { get; }
         public MapFoliageOwners ClearanceOwners { get; }
@@ -227,7 +252,28 @@ public sealed class MapPlantClearanceTraceTests
         }
         public MapEffectiveTransform Pose(MapPrefabReference owner) =>
             Transforms.GetValueOrDefault(MapEffectiveContext.Key(owner.Kind, owner.Id), new(0, 0, 0, 0, 1));
-        public void RequireChunk(MapFoliageLayer layer, MapFoliageChunkKey chunk) { }
+        public void RequireChunk(MapFoliageLayer layer, MapFoliageChunkKey chunk)
+        {
+            if (!Captured) throw MapFoliageDistribution.Refuse(MapFoliageStatus.Unavailable, "window");
+        }
+
+        // The candidates on the raster whose X plus one metre is exact in binary32.
+        private static List<(float X, float Z)> Exact(MapFoliageLayer layer, MapFoliageChunkKey chunk)
+        {
+            var exact = new List<(float, float)>();
+            var clip = MapFoliageDistribution.Rectangle(layer, chunk);
+            var range = MapFoliageLatticeRange.Of(clip.MinX, clip.MinZ, clip.MaxX, clip.MaxZ, layer.Spacing);
+            var evaluator = MapPlantScanCase.Evaluator(layer);
+            for (long z = range.MinZ; z <= range.MaxZ; z++)
+                for (long x = range.MinX; x <= range.MaxX; x++)
+                {
+                    var c = evaluator.Candidate((int)x, (int)z);
+                    if (MapPlantGroundTraceTests.OnRaster(layer, clip, c) &&
+                        (float)((double)c.WorldX + 1.0) - c.WorldX == 1f)
+                        exact.Add((c.WorldX, c.WorldZ));
+                }
+            return exact;
+        }
 
         private MapFoliageRect Footprint()
         {

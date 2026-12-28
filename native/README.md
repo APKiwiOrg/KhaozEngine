@@ -3880,6 +3880,24 @@ The managed traces compare 49 directed and 60 seeded effective windows, includin
 resident and tiled inputs, and 24 observed local windows against the native halo. Complete
 windows also compare cold membership at three points.
 
+**Scene acquisition oracle**
+
+`MapSceneAcquisitionTraceTests` captures whole, tiled and loaded-tile scene sources for all five
+public maps. It traces the joined scene after acquisition, including the ordered witness, effective
+poses and placement seats, water, annotations, roofs, paint, foliage and the separate surface view.
+The cases include 60 seeded village windows, isolated reach and seat requests, damaged payloads,
+a changed manifest at publication and paired capacity boundaries. Each logical work count is
+recorded beside the CLR preparation and retained byte counts.
+
+`KE_MAP_SCENE_OUTPUT` names the directory to write `scene-windows-*.tsv`. Without that variable
+the tests compare the fixtures. An `O` row records a capture. `W` rows record a window and its
+answer. `L` rows add the allowance for a capture and `F` rows describe explicit foliage seats.
+Each ordered list column contains a count and the lower-case SHA-256 of compact JSON entries in
+UTF-8, each followed by LF. The empty list hashes the empty stream. Small full-scene rows append
+the JSON array of those entry strings. Float fields are eight lowercase hex digits for binary32
+or sixteen for binary64, including signed zero. Dictionary entries with identifier keys use
+ordinal order. Work columns retain their numeric values, and finding text is excluded.
+
 **Scene discovery**
 
 Discovery projects resource corners in binary64, expands each XZ side by the freeze quantum and

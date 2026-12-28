@@ -114,17 +114,24 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
                 changed = dict(core_math, command=f"{core_math['command']} {option}")
                 audit("win-x64", [*base, changed], ("worlddata",))
 
-    def test_render_and_worlddata_share_one_inverse_translation_unit(self):
-        inverse = {
-            "file": "matrix_inverse.cpp",
-            "output": "CMakeFiles/khaoz_native_matrix_inverse_objects.dir/matrix_inverse.cpp.o",
-            "arguments": ["clang++", "-ffp-contract=off", "-c", "matrix_inverse.cpp"],
-        }
+    def test_render_requires_the_shared_inverse_and_json_targets(self):
+        entries = [
+            {"file": source, "output": f"CMakeFiles/{target}.dir/{source}.o",
+             "arguments": ["clang++", "-ffp-contract=off", "-c", source]}
+            for target, source in (
+                ("khaoz_native_matrix_inverse_objects", "matrix_inverse.cpp"),
+                ("khaoz_yyjson", "yyjson.c"),
+                ("khaoz_native_json_objects", "json_reader.cpp"),
+            )
+        ]
+        selection = ("gpu", "render")
         audit = AUDIT["audit_release_fp"]
-        audit("linux-x64", [inverse], ("render",))
-        for entries in ([], [inverse, inverse]):
-            with self.subTest(translations=len(entries)), self.assertRaises(ValueError):
-                audit("linux-x64", entries, ("render",))
+        audit("linux-x64", entries, selection)
+        for index, entry in enumerate(entries):
+            with self.subTest(missing=entry["output"]), self.assertRaises(ValueError):
+                audit("linux-x64", [*entries[:index], *entries[index + 1:]], selection)
+        with self.assertRaises(ValueError):
+            audit("linux-x64", [*entries, entries[0]], selection)
 
     def test_accepts_precise_and_strict_modes_and_excludes_fixture_from_jolt_define(self):
         AUDIT["audit_release_fp"]("win-x64", windows_entries(("/fp:strict",)))

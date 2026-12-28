@@ -4,8 +4,11 @@ from pathlib import Path
 
 
 NATIVE = Path(__file__).resolve().parents[1]
-MATRIX_INVERSE_SOURCE = NATIVE / "src/common/matrix_inverse.cpp"
-MATRIX_INVERSE_DOMAINS = {"render", "worlddata"}
+SHARED_RENDER_WORLDDATA_DOMAINS = {"render", "worlddata"}
+SHARED_RENDER_WORLDDATA_BOUNDARIES = {
+    NATIVE / "src/common/matrix_inverse.cpp",
+    NATIVE / "src/worlddata/json/json_reader.cpp",
+}
 SOURCE_FP_OPTIONS = {
     ("khaoz_native_objects.dir", "src/image/jpeg_thumbnail.cpp"): {
         "msvc": ("/fp:strict",),

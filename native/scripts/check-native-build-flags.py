@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from compile_commands import compile_source, compile_target, compiler_options, read_compile_commands
-from native_fp_exceptions import MATRIX_INVERSE_DOMAINS, documented_fp_options
+from native_fp_exceptions import SHARED_RENDER_WORLDDATA_DOMAINS, documented_fp_options
 
 
 class DomainTargets(NamedTuple):
@@ -18,6 +18,7 @@ class DomainTargets(NamedTuple):
 
 CORE_MATH = "khaoz_core_math.dir"
 MATRIX_INVERSE = "khaoz_native_matrix_inverse_objects.dir"
+SHARED_RENDER_WORLDDATA_TARGETS = {MATRIX_INVERSE, "khaoz_yyjson.dir", "khaoz_native_json_objects.dir"}
 TERRAIN_CHUNK_TESTS = "khaoz_native_terrain_chunk_tests.dir"
 TILES_ALLOCATION_TESTS = "khaoz_native_tiles_allocation_tests.dir"
 DOMAINS = {
@@ -33,8 +34,7 @@ DOMAINS = {
         }),
     ),
     "worlddata": DomainTargets(
-        frozenset({"khaoz_native_worlddata_objects.dir", CORE_MATH, "khaoz_yyjson.dir",
-                   "khaoz_native_json_objects.dir"}),
+        frozenset({"khaoz_native_worlddata_objects.dir", CORE_MATH}),
         frozenset({
             "khaoz_native_worlddata_tests.dir",
             TERRAIN_CHUNK_TESTS,
@@ -149,7 +149,7 @@ def audit_release_fp(rid, entries, domains=None):
             raise ValueError(f"{source}: missing CMake target in compile output")
         includes_jolt = DETERMINISM in definitions
         verify_vptr_scope(source, options, name, includes_jolt)
-        if name == MATRIX_INVERSE:
+        if name in SHARED_RENDER_WORLDDATA_TARGETS:
             verify_release_options(rid, source, options, definitions, name)
             counts[name] += 1
             continue
@@ -169,10 +169,15 @@ def audit_release_fp(rid, entries, domains=None):
         counts[name] += 1
         found.add(domain)
 
-    selected = (found or ({"render"} if counts[MATRIX_INVERSE] else {"physics"})) if domains is None else set(domains)
+    if domains is None:
+        if counts.keys() & SHARED_RENDER_WORLDDATA_TARGETS:
+            found.add("render")
+        selected = found or {"physics"}
+    else:
+        selected = set(domains)
     required = {target for domain in selected & DOMAINS.keys() for target in DOMAINS[domain].required}
-    if selected & MATRIX_INVERSE_DOMAINS:
-        required.add(MATRIX_INVERSE)
+    if selected & SHARED_RENDER_WORLDDATA_DOMAINS:
+        required.update(SHARED_RENDER_WORLDDATA_TARGETS)
     if counts[MATRIX_INVERSE] > 1:
         raise ValueError("the shared matrix inverse must be compiled once")
     if missing := required - counts.keys():

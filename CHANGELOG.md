@@ -43,6 +43,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     dynamic offset, which looks the same on [every backend](docs/USING-KHAOZENGINE.md#two-writes-to-one-uniform-range).
     A uniform write inside a render pass keeps the pass open unless a draw, dispatch or copy before it in the
     recording used those bytes.
+  - Staged buffer writes of one recording share memory blocks that the device uses again, instead of one buffer for each
+    write. A device keeps at most 8 MiB of free blocks, and `StagingCapacityBytes` counts the used and the free ones.
+    A single write above 8 MiB still gets a buffer of its own.
   - Changed on Windows: with vsync on, a late frame can tear where the driver offers `FIFO_RELAXED`, and vsync off
     takes mailbox, then immediate. `KE_D3D11_*` variables have no effect. The closest are `KE_VULKAN_DEVICE`,
     `KE_VULKAN_VALIDATION` and `KE_VULKAN_FRAMES_IN_FLIGHT`. The driver threading warning is gone with its cause.
@@ -57,6 +60,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Diagnostics on Vulkan: `AttachmentUsages` and `ThreadingCaps` are filled, and `DiagnosticConfiguration` answers on
     every device, with `recording` as `vulkan-cpp` and without `frames-in-flight`. Saved identities and
     Renderer.Perf replays from before differ. A present that fails for lack of memory throws.
+- `SpriteBatch` writes the vertices of a flush to the GPU once instead of once for each run of one texture. Draw calls,
+  statistics and the picture stay the same.
 - Native ABI 33 adds `khaoz_gpu_framebuffer_describe`, which reports the pipeline attachment shape of Vulkan and
   Metal framebuffers, `khaoz_gpu_device_frame_boundary_with_trace`, which can start a Metal capture to a
   caller-supplied path at a frame boundary, and `khaoz_gpu_device_drain_for_close`, which waits for submitted

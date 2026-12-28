@@ -294,6 +294,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_inventory.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_trace.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_model.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_plan.cpp"
     "${PROJECT_SOURCE_DIR}/tests/tiles_format_replay.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_identity.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_contract.cpp"
@@ -508,7 +509,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesRegionFile 12 --test-suite=tiles_region_file)
     khaoz_add_doctest(worlddata.TilesDetachedFile 5 --test-suite=tiles_detached_file)
     khaoz_add_doctest(worlddata.TilesSaveRecovery 5 --test-suite=tiles_save_recovery)
-    khaoz_add_doctest(worlddata.TilesSavePlan 5 --test-suite=tiles_save_plan)
+    khaoz_add_doctest(worlddata.TilesSavePlan 8 --test-suite=tiles_save_plan)
     khaoz_add_doctest(worlddata.TilesSaveCommit 3 --test-suite=tiles_save_commit)
     khaoz_add_doctest(worlddata.TilesSaveModel 10 --test-suite=tiles_save_model)
     khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)

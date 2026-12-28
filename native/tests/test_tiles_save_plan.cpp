@@ -1,7 +1,11 @@
+#include "common/fp_scope.hpp"
 #include "tiles_file_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
+#include "worlddata/tiles/region_read.hpp"
+#include "worlddata/tiles/region_write.hpp"
+#include "worlddata/tiles/save_read_back.hpp"
 #include "worlddata/tiles/world_file.hpp"
 
 #include <limits>
@@ -351,6 +355,122 @@ TEST_CASE("A retry completes known deletions and preserves an unlisted normal fi
     REQUIRE(reply.outcome == static_cast<uint32_t>(KHAOZ_TILES_SAVE_SAVED));
     CHECK(std::filesystem::exists(regions / "r_0_0.json") == !(won && old_bytes));
     CHECK(std::filesystem::exists(regions / "r_9_0.json"));
+}
+
+TEST_CASE("Create requires an absent world and replace requires every region" *
+          doctest::test_suite("tiles_save_plan")) {
+    destination target;
+    const auto previous = destination_manifest(raw_region);
+    target.files.write_manifest(previous);
+    target.write_region(raw_region);
+    bool resident = true;
+    std::uint32_t flags = KHAOZ_TILES_SAVE_CREATE;
+    std::uint32_t reason = KHAOZ_TILES_REASON_WORLD_CHANGED_ON_DISK;
+    SUBCASE("Create is refused when the locked folder already holds a world") {}
+    SUBCASE("Replace is refused even when the destination can supply every carried region") {
+        resident = false;
+        flags = KHAOZ_TILES_SAVE_REPLACE;
+        reason = KHAOZ_TILES_REASON_WORLD_SAVE_REQUIRES_LOADED_REGIONS;
+    }
+    test::product_document document;
+    const auto world = document.publish(save_document(resident));
+    auto input = request(world);
+    input.flags = flags;
+    test::file_token_owner lock;
+    target.acquire(lock);
+    prepared_output plan;
+    REQUIRE(prepare(lock.token, input, plan) == KHAOZ_OK);
+    CHECK_FALSE(plan.value.plan);
+    CHECK(plan.refusal.reason == reason);
+    test::file_token_owner captured;
+    target.files.capture(captured);
+    CHECK(test::file_data(captured.token, KHAOZ_TILES_FILE_MANIFEST_BYTES) == previous);
+    CHECK(std::ranges::distance(std::filesystem::directory_iterator(target.files.folder.path / "regions")) == 1);
+}
+
+TEST_CASE("Save planning verifies the descriptor and the ownership of its inputs" *
+          doctest::test_suite("tiles_save_plan")) {
+    destination target, foreign;
+    target.files.write_manifest(minimal_manifest);
+    foreign.files.write_manifest(minimal_manifest);
+    test::file_token_owner foreign_world;
+    const auto foreign_revision = foreign.capture(foreign_world);
+    test::product_document document;
+    const auto world = document.publish(save_document(true));
+    auto input = request(world);
+    test::file_token_owner lock;
+    target.acquire(lock);
+    auto expected = static_cast<khaoz_status>(KHAOZ_ERROR_INVALID_ARGUMENT);
+    bool wrong_lineage = false;
+    SUBCASE("Short descriptor") { --input.byte_size; }
+    SUBCASE("A lock is not a version lease") {
+        input.lease = lock.token;
+        expected = KHAOZ_ERROR_WRONG_KIND;
+    }
+    SUBCASE("A lease from the wrong lineage") {
+        ++input.expected_lineage;
+        expected = KHAOZ_OK;
+        wrong_lineage = true;
+    }
+    SUBCASE("A snapshot of another destination") {
+        input.flags = KHAOZ_TILES_SAVE_BASELINE_KNOWN;
+        input.baseline = foreign_revision;
+        input.baseline_world = foreign_world.token;
+        expected = KHAOZ_ERROR_WRONG_OWNER;
+    }
+    prepared_output output;
+    CHECK(prepare(lock.token, input, output) == expected);
+    CHECK_FALSE(output.value.plan);
+    if (wrong_lineage)
+        test::check_reason(output.refusal, KHAOZ_TILES_WRONG_LINEAGE);
+    test::file_token_owner captured;
+    target.files.capture(captured);
+    CHECK(test::file_data(captured.token, KHAOZ_TILES_FILE_MANIFEST_BYTES) == minimal_manifest);
+    CHECK_FALSE(std::filesystem::exists(target.files.folder.path / "regions"));
+}
+
+TEST_CASE("Save readback rejects a changed decoded value and accepts normalized text" *
+          doctest::test_suite("tiles_save_plan")) {
+    const khaoz::fp::FpScope scope;
+    test::product_document document;
+    auto input = save_document(true);
+    input.header.display_name = std::u16string{u'a', static_cast<char16_t>(0xd800)};
+    const auto world = document.publish(input);
+    refusal_detail refusal;
+    const region_coord key{0, 0};
+    const auto canonical = write_region_file(*world.snapshot, key, refusal);
+    save_rows rows;
+    rows.hashes.push_back({key.rx, key.rz, raw_digest(canonical)});
+    destination target;
+    target.files.write_manifest(minimal_manifest);
+    SUBCASE("One region value differs after decoding") {
+        region_block decoded;
+        REQUIRE(decode_region_body(scope, {canonical, "region", key, true}, 1, decoded, refusal) == KHAOZ_OK);
+        const auto* authored = find_region(*world.snapshot, key);
+        REQUIRE(authored);
+        CHECK(check_saved_region(*authored, decoded, "region", refusal) == KHAOZ_OK);
+        ++decoded.coord.rz;
+        CHECK(check_saved_region(*authored, decoded, "region", refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_TILES_REASON_WORLD_SAVE_READ_BACK_MISMATCH);
+        CHECK(refusal.rx == key.rx);
+        CHECK(refusal.rz == key.rz);
+    }
+    SUBCASE("One normalized manifest text differs after decoding") {
+        const auto bytes = write_manifest_file(*world.snapshot, rows, refusal);
+        manifest decoded;
+        REQUIRE(parse_manifest(scope, {manifest_input_tag::original, bytes, "manifest", true}, decoded, refusal) ==
+                KHAOZ_OK);
+        CHECK(file_text(required_row(decoded.display_name)) == "a\xef\xbf\xbd");
+        CHECK(check_saved_manifest(*world.snapshot, rows, decoded, "manifest", refusal) == KHAOZ_OK);
+        decoded.display_name = std::string("another name");
+        CHECK(check_saved_manifest(*world.snapshot, rows, decoded, "manifest", refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_TILES_REASON_WORLD_SAVE_READ_BACK_MISMATCH);
+    }
+    test::file_token_owner captured;
+    target.files.capture(captured);
+    CHECK(test::file_data(captured.token, KHAOZ_TILES_FILE_MANIFEST_BYTES) == minimal_manifest);
+    CHECK_FALSE(std::filesystem::exists(target.files.folder.path / "regions"));
 }
 
 TEST_CASE("World cleanup leaves a prefab's closed scratch file available to publish" *

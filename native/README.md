@@ -2807,8 +2807,8 @@ region is written to a new exclusive scratch file, flushed, closed,
 then renamed to its digest-qualified stage. A matching stage from an earlier attempt supplies no
 durability evidence. The regions directory barrier records the stages before publication. On a
 first save, the world folder and parent barriers record the path to the regions folder, even
-when an earlier attempt already created it. A new regions folder also needs its entry in the
-world folder recorded before publication.
+when an earlier attempt already created it. A save that adds the first region to an empty
+world also records the regions directory entry before publication.
 
 The manifest scratch file is flushed and closed before it replaces `world.json`. This rename
 selects the new revision. POSIX then flushes the published manifest and world directory before

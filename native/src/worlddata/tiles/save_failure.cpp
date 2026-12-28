@@ -52,7 +52,8 @@ std::array<std::uint8_t, 64> revision_hex(const khaoz_tiles_file_revision& revis
 
 save_failure_reply::save_failure_reply(std::u16string_view directory)
     : root_prefix_(prefix(directory, files::folder_part::root)),
-      region_prefix_(prefix(directory, files::folder_part::regions)) {
+      region_prefix_(prefix(directory, files::folder_part::regions)), world_directory_(file_source(directory, {})),
+      regions_directory_(file_source(directory, std::array{engine_file_name(u"regions")})) {
     constexpr std::size_t max_engine_entry_bytes = 128;
     path_.reserve(std::max(root_prefix_.size(), region_prefix_.size()) + max_engine_entry_bytes);
 }
@@ -69,8 +70,11 @@ void save_failure_reply::select_path(files::folder_part folder, const files::ent
 }
 
 void save_failure_reply::publish_io(khaoz_tiles_refusal& reply, const files::error& error, files::folder_part folder,
-                                    const files::entry_name& name, std::optional<region_coord> region) {
-    select_path(folder, name);
+                                    const files::entry_name* name, std::optional<region_coord> region) {
+    if (name)
+        select_path(folder, *name);
+    else
+        path_.assign(folder == files::folder_part::regions ? regions_directory_ : world_directory_);
     reply.present = reply.has_reason = 1;
     reply.family = KHAOZ_TILES_FAMILY_WORLD;
     reply.reason = error.reason == files::io_reason::unsafe_path ? KHAOZ_TILES_REASON_WORLD_FILE_PATH_UNSAFE

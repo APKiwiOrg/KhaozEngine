@@ -17,20 +17,17 @@ using enum membership_prepare_status;
 const membership_prepare_failure precision{not_representable, {}};
 const membership_prepare_failure capacity{capacity_exceeded, {}};
 
-membership_prepare_failure domain_failure(membership_prepare_status status, refusal_reason reason,
-                                          std::string_view field) noexcept {
-    space_refusal detail{reason};
-    detail.detail.field_path(field);
-    return {status, detail};
+membership_prepare_failure domain_failure(membership_prepare_status status, refusal cause) noexcept {
+    space_refusal reason{cause.reason};
+    reason.detail = std::move(cause);
+    return {status, std::move(reason)};
 }
 
-membership_prepare_failure domain_budget(std::string_view budget, std::size_t actual, std::size_t limit) noexcept {
-    space_refusal detail{refusal_reason::work_capacity_exceeded};
-    detail.detail.field_path("Domain")
+refusal domain_budget(std::string_view budget, std::size_t actual, std::size_t limit) noexcept {
+    return refusal(refusal_reason::work_capacity_exceeded)
         .budget(budget)
         .actual_count(static_cast<std::int64_t>(actual))
         .limit(static_cast<std::int64_t>(limit));
-    return {capacity_exceeded, detail};
 }
 
 class scratch_limit final : public std::exception {};
@@ -65,12 +62,14 @@ std::optional<membership_prepare_failure> check_piece(const fp::FpScope& scope, 
     if (fault == ring_fault::none)
         return std::nullopt;
     if (fault == ring_fault::pair_capacity)
-        return domain_budget("WaterDomainPairChecks", pairs.charged, pairs.limit);
+        return domain_failure(capacity_exceeded, domain_budget("WaterDomainPairChecks", pairs.charged, pairs.limit));
     const auto index = static_cast<std::int32_t>(part);
-    space_refusal reason{fault == ring_fault::zero_area ? refusal_reason::water_domain_zero_area
-                                                        : refusal_reason::water_domain_self_intersects};
-    reason.detail.field_path(indexed_path("Rings", index).view()).index(index).subject_kind("ring");
-    return membership_prepare_failure{invalid, std::move(reason)};
+    return domain_failure(invalid,
+                          refusal(fault == ring_fault::zero_area ? refusal_reason::water_domain_zero_area
+                                                                 : refusal_reason::water_domain_self_intersects)
+                              .field_path(indexed_path("Rings", index).view())
+                              .index(index)
+                              .subject_kind("ring"));
 }
 
 int winding(const fp::FpScope& scope, std::span<const exact_xz> ring) noexcept {
@@ -149,11 +148,15 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
     const auto vertices = prism_vertex_count(domain);
     if (cold_checks) {
         if (count > max_prism_pieces)
-            return domain_budget("WaterDomainPieces", count, max_prism_pieces);
+            return domain_failure(capacity_exceeded,
+                                  domain_budget("WaterDomainPieces", count, max_prism_pieces).field_path("Domain"));
         if (vertices > max_prism_vertices)
-            return domain_budget("WaterDomainVertices", vertices, max_prism_vertices);
+            return domain_failure(
+                capacity_exceeded,
+                domain_budget("WaterDomainVertices", vertices, max_prism_vertices).field_path("Domain"));
         if (count == 0)
-            return domain_failure(invalid, refusal_reason::water_domain_empty, "Domain");
+            return domain_failure(invalid,
+                                  refusal(refusal_reason::water_domain_empty).field_path("Domain").actual_count(0));
     }
     if (count > max_prism_pieces || vertices > max_prism_vertices ||
         !reserve_membership_bytes(count, sizeof(membership_ring_storage), byte_limit, byte_refusal))
@@ -167,25 +170,35 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
     ring_pair_budget pairs;
     for (std::size_t i = 0; i < count; ++i) {
         const membership_prism_piece piece{domain, i};
+        const bool rectangle = piece.rectangle() != nullptr;
+        const auto index = static_cast<std::int32_t>(rectangle ? i : i - domain.rects.size());
+        const std::string_view list = rectangle ? "Rects" : "Rings";
         if (cold_checks || pose != nullptr) {
             if (const auto* box = piece.rectangle();
                 box != nullptr && (box->min_x >= box->max_x || box->min_z >= box->max_z)) {
-                const auto index = static_cast<std::int32_t>(i);
-                space_refusal reason{refusal_reason::bounds_invalid};
-                reason.detail.field_path(indexed_path("Rects", index).view()).index(index).subject_kind("rect");
-                return membership_prepare_failure{invalid, std::move(reason)};
+                return domain_failure(invalid, refusal(refusal_reason::bounds_invalid)
+                                                   .field_path(indexed_path(list, index).view())
+                                                   .index(index)
+                                                   .subject_kind("rect"));
             }
             if (piece.size() < 3)
-                return domain_failure(
-                    invalid, refusal_reason::value_outside_range,
-                    indexed_path("Rings", static_cast<std::int32_t>(i - domain.rects.size()), ".Vertices").view());
+                return domain_failure(invalid, refusal(refusal_reason::value_outside_range)
+                                                   .field_path(indexed_path(list, index, ".Vertices").view())
+                                                   .index(index)
+                                                   .actual_count(static_cast<std::int64_t>(piece.size()))
+                                                   .minimum_integer(3));
         }
         auto& row = result[i];
         row.vertices.resize(piece.size());
         row.edges.resize(piece.size());
         for (std::size_t j = 0; j < piece.size(); ++j)
             if (frame_world(ground_frame{domain.frame}, piece.address(j, true), row.vertices[j]) != exact_status::ok)
-                return precision;
+                return cold_checks
+                           ? domain_failure(not_representable, refusal(refusal_reason::geometry_not_representable)
+                                                                   .field_path(indexed_path(list, index).view())
+                                                                   .index(index)
+                                                                   .operation("water domain"))
+                           : precision;
         if ((cold_checks || pose != nullptr) && piece.rectangle() == nullptr)
             if (const auto failure = check_piece(scope, row.vertices, pairs, i - domain.rects.size(), scratch))
                 return *failure;

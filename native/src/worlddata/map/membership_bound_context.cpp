@@ -30,12 +30,13 @@ membership_cold_failure with_reason(const refusal& cause) noexcept {
     return {project_membership_refusal(reason), reason};
 }
 
-membership_cold_failure count_failure(const map_effective_view& view, membership_cell_demand cell,
-                                      std::string_view budget, std::size_t count, std::size_t limit) noexcept {
+membership_cold_failure count_failure(const map_effective_view& view, std::size_t read, std::string_view budget,
+                                      std::size_t count, std::size_t limit) noexcept {
     space_refusal reason{work_capacity_exceeded};
+    const auto key = view.reads[read].key;
     reason.detail.budget(budget)
-        .patch(view.reads[cell.read].key)
-        .slot_cell(cell.slot)
+        .surface_id(key.surface_id)
+        .patch(key)
         .actual_count(static_cast<std::int64_t>(count))
         .limit(static_cast<std::int64_t>(limit));
     return {capacity_exceeded, reason};
@@ -51,30 +52,9 @@ int compare_opening(const membership_bound_request& a, const membership_bound_re
 
 using parents = std::array<membership_parent_vertices, max_cell_triangles>;
 
-std::variant<patch_cell, membership_cold_failure> opening_cell(const surface_patch_view& patch,
-                                                               std::int32_t slot) noexcept {
-    const auto local = patch_coordinates(patch, slot);
-    if (slot < 0 || slot >= 4096 || !patch_has_cell(patch, local) || patch_present(patch, local)) {
-        const auto reason = slot < 0 || slot >= 4096        ? value_outside_range
-                            : !patch_has_cell(patch, local) ? surface_address_out_of_patch
-                                                            : space_opening_cells_invalid;
-        auto error = refusal(reason)
-                         .patch(patch.key)
-                         .slot_cell(slot)
-                         .cell_x(local.x)
-                         .cell_z(local.z)
-                         .actual_integer(slot)
-                         .field_path("SlotCells");
-        if (reason == value_outside_range)
-            error.minimum_integer(0).maximum_integer(4095);
-        return with_reason(error);
-    }
-    return local;
-}
-
 std::variant<std::size_t, membership_cold_failure> opening_count(const surface_patch_view& patch,
                                                                  std::int32_t slot) noexcept {
-    const auto location = opening_cell(patch, slot);
+    const auto location = find_opening_cell(patch, slot);
     if (const auto* failure = std::get_if<membership_cold_failure>(&location))
         return *failure;
     const auto cell = *std::get_if<patch_cell>(&location);
@@ -90,7 +70,7 @@ std::variant<std::size_t, membership_cold_failure> opening_count(const surface_p
 
 std::variant<std::size_t, membership_cold_failure>
 make_opening_parents(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot, parents& into) noexcept {
-    const auto location = opening_cell(input.patch(), slot);
+    const auto location = find_opening_cell(input.patch(), slot);
     if (const auto* failure = std::get_if<membership_cold_failure>(&location))
         return *failure;
     const auto local = *std::get_if<patch_cell>(&location);
@@ -179,10 +159,32 @@ membership_cold_failure opening_owner_failure(record_ref ref, patch_key_view key
     const auto reason = opening == nullptr      ? reference_missing
                         : opening->patch != key ? authored_ownership_mismatch
                                                 : space_opening_ownership_invalid;
-    return with_reason(refusal(reason).record_id(ref.id).patch(key).slot_cell(slot).operation("PrepareBounds"));
+    auto error = refusal(reason).record_id(ref.id).patch(key).slot_cell(slot).operation("PrepareBounds");
+    if (reason == authored_ownership_mismatch)
+        error.actual_anchor(opening->patch);
+    return with_reason(error);
 }
 
 } // namespace
+
+std::variant<patch_cell, membership_cold_failure> find_opening_cell(const surface_patch_view& patch,
+                                                                    std::int32_t slot) noexcept {
+    const auto local = patch_coordinates(patch, slot);
+    const bool outside = slot < 0 || slot >= 4096;
+    if (!outside && patch_has_cell(patch, local) && !patch_present(patch, local))
+        return local;
+    auto error = refusal(outside                         ? value_outside_range
+                         : !patch_has_cell(patch, local) ? surface_address_out_of_patch
+                                                         : space_opening_cells_invalid)
+                     .patch(patch.key)
+                     .slot_cell(slot)
+                     .cell_x(local.x)
+                     .cell_z(local.z)
+                     .actual_integer(slot);
+    if (outside)
+        error.minimum_integer(0).maximum_integer(4095);
+    return with_reason(error);
+}
 
 std::variant<std::size_t, membership_cold_failure>
 validate_membership_patch(const map_effective_view& view, patch_key_view key, membership_patch_validation& validated,
@@ -202,7 +204,7 @@ validate_membership_patch(const map_effective_view& view, patch_key_view key, me
     if (validated.visit(index) != nullptr)
         return index;
     if (validated.count() >= limit)
-        return count_failure(view, {index, 0}, "MaxContextPatches", validated.count() + 1, limit);
+        return count_failure(view, index, "MaxContextPatches", validated.count() + 1, limit);
     auto result = validate_ground(surface->ground, *live.payload);
     if (const auto* error = std::get_if<refusal>(&result))
         return with_reason(*error);
@@ -280,9 +282,9 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
         count += physical_faces + opening_faces;
         per_patch[cell.read] += physical_faces;
         if (count > limits.faces)
-            return count_failure(view, cell, "MaxContextFaces", count, limits.faces);
+            return count_failure(view, cell.read, "MaxContextFaces", count, limits.faces);
         if (per_patch[cell.read] > max_faces_per_patch)
-            return count_failure(view, cell, "MaxFacesPerPatch", per_patch[cell.read], max_faces_per_patch);
+            return count_failure(view, cell.read, "MaxFacesPerPatch", per_patch[cell.read], max_faces_per_patch);
         static_cast<void>(mask.add(cell.slot));
     }
     for (std::size_t i = 0; i < result.patches_.size(); ++i) {
@@ -412,7 +414,7 @@ std::optional<membership_cold_failure> count_membership_point_faces(const member
             total += std::get<std::size_t>(measured);
         }
         if (total > max_faces)
-            return count_failure(view, cell, "MaxInspectedFaces", total, max_faces);
+            return count_failure(view, cell.read, "MaxInspectedFaces", total, max_faces);
     }
     return std::nullopt;
 }

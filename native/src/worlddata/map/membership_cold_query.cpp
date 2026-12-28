@@ -232,13 +232,18 @@ class cold_kernel_input {
     bool prism_contains(std::size_t index) {
         const auto& record = prism(index);
         const auto id = input_.prisms()[index]->id;
-        if (!std::isfinite(record.lower_y) || !std::isfinite(record.upper_y) || record.lower_y >= record.upper_y) {
-            space_refusal failure{!std::isfinite(record.lower_y) || !std::isfinite(record.upper_y)
-                                      ? refusal_reason::value_nonfinite
-                                      : refusal_reason::space_prism_separation_invalid};
+        const bool low_finite = std::isfinite(record.lower_y),
+                   both_finite = low_finite && std::isfinite(record.upper_y);
+        if (!both_finite || record.lower_y >= record.upper_y) {
+            space_refusal failure{both_finite ? refusal_reason::space_prism_separation_invalid
+                                              : refusal_reason::value_nonfinite};
             failure.detail.record_id(id)
                 .resolution_status(invalid_resolution)
-                .field_path(!std::isfinite(record.lower_y) ? "LowerY" : "UpperY");
+                .field_path(low_finite ? "UpperY" : "LowerY")
+                .actual_number(static_cast<double>(low_finite ? record.upper_y : record.lower_y));
+            if (both_finite)
+                failure.detail.minimum_number(static_cast<double>(record.lower_y))
+                    .maximum_number(static_cast<double>(record.upper_y));
             failure.space_id = record.space.id;
             throw membership_cold_failure{invalid, failure};
         }

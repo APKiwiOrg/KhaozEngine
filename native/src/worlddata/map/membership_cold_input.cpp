@@ -139,11 +139,9 @@ bound_result plan_bound(const fp::FpScope& fp, const map_effective_view& view, c
             error.related_record_id = filled(bound.opening).id;
             return membership_cold_failure{missing_geometry, error};
         }
-        if (patch_present(patch, local)) {
-            space_refusal error{space_opening_cells_invalid};
-            error.detail.patch(key).slot_cell(slot).field_path("SlotCells");
-            return membership_cold_failure{missing_geometry, error};
-        }
+        const auto absent = find_opening_cell(patch, slot);
+        if (const auto* failure = std::get_if<membership_cold_failure>(&absent))
+            return *failure;
     } else if (!patch_present(patch, local)) {
         return membership_cold_failure{missing_geometry, bound_cell_refusal(row, key, slot)};
     }

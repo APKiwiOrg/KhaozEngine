@@ -1,6 +1,7 @@
 #pragma once
 
 #include "arrival_groups.hpp"
+#include "ground_vertices.hpp"
 #include "membership_cells.hpp"
 #include "space_lower_cell.hpp"
 
@@ -111,6 +112,10 @@ class membership_bound_context {
 [[nodiscard]] std::variant<std::size_t, membership_cold_failure>
 validate_membership_patch(const map_effective_view& view, patch_key_view key, membership_patch_validation& validated,
                           std::size_t limit, std::string_view operation);
+
+/// The cell of a slot that an opening may name, which is absent from its patch.
+[[nodiscard]] std::variant<patch_cell, membership_cold_failure> find_opening_cell(const surface_patch_view& patch,
+                                                                                  std::int32_t slot) noexcept;
 
 /// The distinct demands of one point, kept by the caller so that counting them again takes no memory.
 struct membership_face_tally {

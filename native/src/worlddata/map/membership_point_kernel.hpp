@@ -140,9 +140,17 @@ template <typename Input> class membership_point_kernel {
     [[nodiscard]] membership_status column() {
         raw_ = 0;
         status_ = membership_status::outside;
+        stopped_.reset();
         std::ranges::fill(work_.visits, 0);
         return build_raw(std::nullopt) ? membership_status::resolved : status_;
     }
+
+    /// The prism and depth at which the parents of the prisms ran too deep or round.
+    struct stopped_prism {
+        std::size_t prism;
+        std::size_t depth;
+    };
+    [[nodiscard]] const std::optional<stopped_prism>& stopped() const noexcept { return stopped_; }
 
     [[nodiscard]] std::span<const membership_part> raw_parts() const noexcept {
         return std::span{work_.raw}.first(raw_);
@@ -237,10 +245,12 @@ template <typename Input> class membership_point_kernel {
             return true;
         if (depth > input_.max_depth()) {
             status_ = membership_status::capacity_exceeded;
+            stopped_ = {prism, depth};
             return false;
         }
         if (visit == 1) {
             status_ = membership_status::invalid;
+            stopped_ = {prism, depth};
             return false;
         }
         visit = 1;
@@ -287,6 +297,7 @@ template <typename Input> class membership_point_kernel {
     membership_point_work& work_;
     std::size_t raw_ = 0;
     std::size_t included_ = 0;
+    std::optional<stopped_prism> stopped_;
     membership_status status_ = membership_status::outside;
 };
 

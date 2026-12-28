@@ -31,9 +31,11 @@ membership_cold_failure bound_field(const topology_record& row, const space_foot
     return {missing_geometry, error};
 }
 
-membership_cold_failure bad_span(const topology_record& record, patch_key_view patch) noexcept {
+membership_cold_failure bad_span(const topology_record& record, std::optional<patch_key_view> patch) noexcept {
     space_refusal error{geometry_vertex_sequence_invalid};
-    error.detail.record_id(record.id).patch(patch).field_path("Vertices");
+    error.detail.record_id(record.id).field_path("Vertices");
+    if (patch)
+        error.detail.patch(*patch);
     return {invalid, error};
 }
 
@@ -194,7 +196,7 @@ chain_result demand_chain(const fp::FpScope& fp, const map_effective_view& view,
         out.chains.push_back(prepared);
         return out.chains.size() - 1;
     }
-    return bad_span(*row, chain.source_patch.value_or(ref.anchor));
+    return bad_span(*row, chain.source_patch);
 }
 
 } // namespace

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the host stage resolver with owned native inputs and fake external tools."""
 
-from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -13,6 +12,8 @@ import tempfile
 import textwrap
 import unittest
 from zipfile import ZipFile
+
+from side_by_side import SideBySide
 
 fixtures = runpy.run_path(str(Path(__file__).with_name("pack-stage-fixture.py")))
 from native_stage import LIBRARIES, library_path, read_inventory, sha256, write_inventory
@@ -855,23 +856,6 @@ sys.exit(main())
     def test_failed_local_qualification(self):
         self.toolchain()
         self.resolve("--allow-local-build", FIXTURE_BUILD_REFUSED="1", code=25)
-
-
-class SideBySide(unittest.TestSuite):
-    """Threads are enough, because each test has a folder of its own and only waits for the processes it starts."""
-
-    def run(self, result, debug=False):
-        def alone(test):
-            own = unittest.TestResult()
-            test.run(own)
-            return own
-
-        with ThreadPoolExecutor(6) as pool:
-            for own in pool.map(alone, self):
-                result.testsRun += own.testsRun
-                for kind in ("failures", "errors", "skipped", "expectedFailures", "unexpectedSuccesses"):
-                    getattr(result, kind).extend(getattr(own, kind))
-        return result
 
 
 def load_tests(loader, _tests, _pattern):

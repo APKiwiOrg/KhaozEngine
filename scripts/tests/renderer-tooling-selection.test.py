@@ -12,6 +12,8 @@ import sys
 import tempfile
 import unittest
 
+from side_by_side import SideBySide
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts/renderer-tooling-selection.py'
 A, B = 'a' * 40, 'b' * 40
@@ -483,6 +485,10 @@ function dotnet {
                 result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', commands],
                                         cwd=directory, capture_output=True, text=True, check=False)
                 self.assertEqual(result.returncode == 0, success, result.stderr)
+
+
+def load_tests(loader, _tests, _pattern):
+    return SideBySide(loader.loadTestsFromTestCase(SelectionTests))
 
 
 if __name__ == '__main__':

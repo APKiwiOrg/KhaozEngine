@@ -104,7 +104,7 @@ internal static class TileNativeRefusal
                 _ when requestedRegion is not null => TileWorldRefusal.RegionJsonMalformed,
                 _ => TileWorldRefusal.ManifestJsonMalformed,
             };
-            string location = TileRefusalDetails.Preview(sourceName);
+            string location = TileRefusalDetails.Location(sourceName);
             if (requestedRegion is { } coord) location += $": region {coord}";
             throw new TileWorldException(reason, $"{location}: malformed tile file. {TileRefusalDetails.Preview(cause.Message)}", cause)
             { SourceName = sourceName, Region = requestedRegion, Field = fields.Text(KHAOZ_TILES_FIELD_FIELD) };

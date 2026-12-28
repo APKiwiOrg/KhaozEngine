@@ -260,7 +260,7 @@ public sealed class TileWorldCatalogs
             throw MalformedCatalog(sourceName, ex);
         }
         if (!report.IsValid)
-            throw new TileWorldException(TileWorldRefusal.CatalogSchemaMismatch, $"{sourceName}: catalog does not match the schema: {string.Join("; ", report.Errors)}")
+            throw new TileWorldException(TileWorldRefusal.CatalogSchemaMismatch, $"{sourceName}: catalog has {report.Errors.Count} schema errors: {string.Join("; ", report.Errors.Take(5).Select(TileRefusalDetails.Preview))}")
             {
                 SourceName = sourceName,
                 SchemaFields = report.Findings.Select(finding => finding.InstanceLocation).Distinct().ToArray(),
@@ -284,7 +284,7 @@ public sealed class TileWorldCatalogs
 
     private static TileWorldException MalformedCatalog(string sourceName, Exception error) =>
         new(TileWorldRefusal.CatalogJsonMalformed,
-            $"{TileRefusalDetails.Preview(sourceName)}: {TileRefusalDetails.Preview(error.Message)}", error)
+            $"{TileRefusalDetails.Location(sourceName)}: {TileRefusalDetails.Preview(error.Message)}", error)
         { SourceName = sourceName, Field = (error as JsonException)?.Path };
 
     /// <summary>Loads and merges catalog files. A duplicate id across files names both.</summary>
@@ -338,7 +338,7 @@ public sealed class TileWorldCatalogs
             throw new TileWorldException(TileWorldRefusal.CatalogMaterialIdReserved, $"{source}: material id 0 is reserved for void")
             { SourceName = source, MaterialId = m.Id };
         if (_materials.ContainsKey(m.Id))
-            throw new TileWorldException(TileWorldRefusal.CatalogMaterialDuplicate, $"{source}: material {m.Id} ('{m.Name}') is already defined in {_materialSources[m.Id].Name}")
+            throw new TileWorldException(TileWorldRefusal.CatalogMaterialDuplicate, $"{source}: material {m.Id} ('{TileRefusalDetails.Preview(m.Name)}') is already defined in {_materialSources[m.Id].Name}")
             { SourceName = source, FirstSourceName = _materialSources[m.Id].Name, MaterialId = m.Id, MaterialName = m.Name };
         _materials.Add(m.Id, m);
         _materialSources[m.Id] = (source, sourceIsFile);
@@ -350,7 +350,7 @@ public sealed class TileWorldCatalogs
             throw new TileWorldException(TileWorldRefusal.CatalogArchetypeIdMissing, $"{source}: an archetype has no id")
             { SourceName = source, ArchetypeId = a.Id };
         if (_archetypes.ContainsKey(a.Id))
-            throw new TileWorldException(TileWorldRefusal.CatalogArchetypeDuplicate, $"{source}: archetype '{a.Id}' is already defined in {_archetypeSources[a.Id].Name}")
+            throw new TileWorldException(TileWorldRefusal.CatalogArchetypeDuplicate, $"{source}: archetype '{TileRefusalDetails.Preview(a.Id)}' is already defined in {_archetypeSources[a.Id].Name}")
             { SourceName = source, FirstSourceName = _archetypeSources[a.Id].Name, ArchetypeId = a.Id };
         if (!admitted)
         {
@@ -375,7 +375,7 @@ public sealed class TileWorldCatalogs
         if (a.WalkSurfaces is not { } surfaces) return;
         for (int i = 0; i < surfaces.Count; i++)
         {
-            string at = $"{source}: archetype '{a.Id}' walk surface {i}";
+            string at = $"{source}: archetype '{TileRefusalDetails.Preview(a.Id)}' walk surface {i}";
             if (surfaces[i] is not { } s)
                 throw new TileWorldException(TileWorldRefusal.CatalogWalkSurfaceNull, $"{at} is null")
                 { SourceName = source, ArchetypeId = a.Id, SurfaceIndex = i };
@@ -395,7 +395,7 @@ public sealed class TileWorldCatalogs
     {
         if (a.CollisionHeight is { } h && !(float.IsFinite(h) && h > 0f))
             throw new TileWorldException(TileWorldRefusal.CatalogCollisionHeightInvalid,
-                $"{source}: archetype '{a.Id}': collisionHeight {h.ToString(CultureInfo.InvariantCulture)} is not a finite number above 0")
+                $"{source}: archetype '{TileRefusalDetails.Preview(a.Id)}': collisionHeight {h.ToString(CultureInfo.InvariantCulture)} is not a finite number above 0")
             { SourceName = source, ArchetypeId = a.Id, Field = "collisionHeight", Value = h };
     }
 

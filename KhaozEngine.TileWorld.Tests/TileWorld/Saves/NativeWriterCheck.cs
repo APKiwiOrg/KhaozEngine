@@ -267,7 +267,7 @@ internal sealed class NativeWriterCheck
         try
         {
             var manifest = JsonSerializer.Deserialize<TileWorldManifest>(File.ReadAllText(path), TileWorldJson.Manifest);
-            return (manifest, manifest is null);
+            return manifest?.Markers is null ? (null, true) : (manifest, false);
         }
         catch (Exception thrown) when (thrown is FileNotFoundException or DirectoryNotFoundException) { return (null, false); }
         catch (Exception thrown) when (thrown is JsonException or IOException or UnauthorizedAccessException) { return (null, true); }

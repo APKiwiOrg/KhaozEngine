@@ -30,7 +30,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - **Breaking.** A save is refused with `RegionHashMismatch` when somebody else saved a region that this document has not loaded.
   Before, it wrote the old hash and the world no longer opened. Nothing is written, and the edits stay in the document.
 - A world save prepares the manifest and marker index before replacing any region. A non-finite tile size is refused with
-  `ManifestTileSizeInvalid`. If the destination manifest cannot be read, unloaded markers are kept from the document's source.
+  `ManifestTileSizeInvalid`. If the destination manifest cannot be read or its marker
+  list is null, unloaded markers are kept from the document's source.
 - Catalog file validation reports at most 1,000 schema findings. Catalog and prefab files over 1 MiB retain the parser
   field without a second read for line numbers. A catalog load opens each empty path once.
 - Invalid Unicode escapes in catalog JSON report `CatalogJsonMalformed` with the source and original decoding exception.

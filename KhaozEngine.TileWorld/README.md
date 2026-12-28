@@ -18,6 +18,11 @@ fresh catalog request, even when an allocation failed. The reader can rebuild a 
 a retained lease after the files are gone, and compares the world, catalog and combined identities of scheme 2 on that
 lease. The native calls reject output storage that overlaps their input.
 
+The region materializer can take ownership of native layer and row shares while it builds a detached region.
+Layers keep their original storage until the first write. The materializer decodes objects and markers once and
+reuses equal text, including tags. The next hand-over uses the original row shares until a list or its entries
+change. A failed materialization releases all its shares before the caller can attach the region.
+
 ## Native versions
 
 A document can have a native counterpart, a native document of its own that is made at the first internal use. Only

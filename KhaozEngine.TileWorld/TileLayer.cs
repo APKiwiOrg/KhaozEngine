@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.CompilerServices;
 
 namespace KhaozEngine.TileWorld;
@@ -20,6 +21,13 @@ public sealed unsafe class TileLayer<T> : IReadOnlyList<T> where T : unmanaged, 
     public TileLayer(ReadOnlySpan<T> values) : this(Make(values)) { }
 
     private TileLayer(TileNativeBlock block) => _block = block;
+
+    internal static TileLayer<T> FromShared(TileNativeBlock block)
+    {
+        if (block.Kind != BlockKind() || block.TextUnits != 0)
+            throw new InvalidDataException("Invalid shared tile layer.");
+        return new(block.MarkShared());
+    }
 
     /// <summary>How many values the layer holds. It never changes.</summary>
     public int Length => _block.Slots;
@@ -90,10 +98,16 @@ public sealed unsafe class TileLayer<T> : IReadOnlyList<T> where T : unmanaged, 
 
     private static TileNativeBlock Make(int length, T* values)
     {
+        TileBlockKind kind = BlockKind();
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        return new(kind, length, values);
+    }
+
+    private static TileBlockKind BlockKind()
+    {
         if (typeof(T) != typeof(short) && typeof(T) != typeof(ushort) && typeof(T) != typeof(byte))
             throw new NotSupportedException($"A tile layer holds short, ushort or byte values, not {typeof(T)}.");
-        ArgumentOutOfRangeException.ThrowIfNegative(length);
-        return new(typeof(T) == typeof(byte) ? TileBlockKind.Bytes : TileBlockKind.Shorts, length, values);
+        return typeof(T) == typeof(byte) ? TileBlockKind.Bytes : TileBlockKind.Shorts;
     }
 
     private static void ThrowIndex() => throw new IndexOutOfRangeException();

@@ -15,7 +15,7 @@ using effective_context_result = std::variant<std::shared_ptr<const effective_co
 class effective_context {
   public:
     [[nodiscard]] effective_source_input source() const noexcept {
-        return {surfaces_, patches_, record_poses_, digest_};
+        return {surfaces_, patches_, record_poses_, digest_, source_storeys_};
     }
     [[nodiscard]] std::span<const prefab_storey> storeys() const noexcept { return storeys_; }
     [[nodiscard]] std::span<const water_body* const> water_sources() const noexcept { return water_; }
@@ -32,6 +32,7 @@ class effective_context {
     std::vector<effective_patch_input> patches_;
     std::vector<effective_record_pose> record_poses_;
     std::vector<prefab_storey> storeys_;
+    std::vector<space_storey> source_storeys_;
     std::vector<const water_body*> water_;
     std::string digest_;
 };

@@ -4106,7 +4106,7 @@ header over those arrays. Generated surfaces and patches are rehashed before the
 surfaces and patches are added. The immutable context supplies the existing effective surface
 source input.
 
-The managed trace covers 43 whole-map, tiled-manifest, captured and generated cases in both
+The managed trace covers 46 whole-map, tiled-manifest, captured and generated cases in both
 modes. It checks the ordered rows, exact pose bits, descriptor pins and installed digests.
 
 

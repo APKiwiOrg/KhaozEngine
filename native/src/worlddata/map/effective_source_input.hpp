@@ -25,6 +25,7 @@ struct effective_source_input {
     /// In ordinal ID order, with absent poses omitted.
     std::span<const effective_record_pose> record_poses;
     std::string_view digest;
+    std::span<const space_storey> storeys{};
 };
 
 } // namespace khaoz::worlddata::map

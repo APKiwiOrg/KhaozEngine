@@ -101,6 +101,7 @@ void check_effective_attachments(const map_root& root, std::span<const prefab_at
     descriptor_patches patches;
     for (const auto& patch : root.patches())
         patches.try_emplace(patch.data().key, &patch);
+    std::map<patch_key_view, std::map<std::string_view, const topology_record*>, patch_before> record_index;
     std::map<std::string_view, const prefab_light*> lights;
     if (const auto* intent = root.building_intent())
         for (const auto& light : intent->data().lights)
@@ -134,11 +135,15 @@ void check_effective_attachments(const map_root& root, std::span<const prefab_at
                 const auto patch = patches.find(*child.anchor);
                 if (patch == patches.end())
                     reject(attachment_failure(attachment, child));
-                const auto records = patch->second->data().records;
-                const auto record = std::ranges::find(records, key.key, &topology_record::id);
+                const auto [entry, inserted] = record_index.try_emplace(*child.anchor);
+                auto& records = entry->second;
+                if (inserted)
+                    for (const auto& record : patch->second->data().records)
+                        records.try_emplace(record.id, &record);
+                const auto record = records.find(key.key);
                 if (record == records.end())
                     reject(attachment_failure(attachment, child));
-                descriptor.value = prefab_record_child{retain_remapped_record(*record, memory), *child.anchor};
+                descriptor.value = prefab_record_child{retain_remapped_record(*record->second, memory), *child.anchor};
             } else if (key.kind == "Light") {
                 const auto light = lights.find(key.key);
                 if (light == lights.end())

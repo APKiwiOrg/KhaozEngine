@@ -184,6 +184,9 @@ struct effective_context_draft {
             if (key.first == "Record")
                 output.record_poses_.push_back({key.second, surface_pose(pose)});
         std::ranges::sort(output.record_poses_, ordinal_less{}, &effective_record_pose::id);
+        output.source_storeys_.reserve(output.storeys_.size());
+        for (const auto& row : output.storeys_)
+            output.source_storeys_.push_back({row.id, row.instance_id, row.payload_version});
         output.digest_ = context_digest(scope, enumeration, output.patches_);
     }
 };

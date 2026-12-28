@@ -257,23 +257,24 @@ class enumeration {
         for (const auto& row : *lists.placements) {
             if (!row)
                 reject(refusal(reason::prefab_state_unreadable));
-            prefab_placement value{lists.view(row->id).value_or(std::string_view{}),
-                                   lists.view(row->kind).value_or(std::string_view{}),
-                                   row->x,
-                                   row->z,
-                                   row->y,
-                                   row->yaw,
-                                   row->scale,
+            const auto& item = row.value();
+            prefab_placement value{lists.view(item.id).value_or(std::string_view{}),
+                                   lists.view(item.kind).value_or(std::string_view{}),
+                                   item.x,
+                                   item.z,
+                                   item.y,
+                                   item.yaw,
+                                   item.scale,
                                    {},
                                    {},
-                                   row->numeric_id,
-                                   lists.view(row->asset_id),
-                                   lists.view(row->display_name)};
-            if (row->tags)
-                for (const auto& tag : *row->tags)
+                                   item.numeric_id,
+                                   lists.view(item.asset_id),
+                                   lists.view(item.display_name)};
+            if (item.tags)
+                for (const auto& tag : *item.tags)
                     value.tags.push_back(lists.view(tag).value_or(std::string_view{}));
-            if (row->support_binding) {
-                const auto& binding = *row->support_binding;
+            if (item.support_binding.has_value()) {
+                const auto& binding = item.support_binding.value();
                 value.support_binding = prefab_placement_binding{binding.kind == 0 ? "Surface" : "Space",
                                                                  lists.view(binding.surface_id),
                                                                  lists.view(binding.space_id),
@@ -599,8 +600,8 @@ class enumeration {
             result.numeric_id =
                 instance ? bindings.rows.at(child_pair(child.key))->numeric_id : standalone_numbers_.at(key.key);
         }
-        if (instance && key.kind == "Storey")
-            output_.storey_owners.push_back({key.key, *result.instance});
+        if (result.instance && key.kind == "Storey")
+            output_.storey_owners.push_back({key.key, result.instance.value()});
         if (!output_.metadata_only) {
             auto world = materialize(storage_.memory, row, bindings, instance);
             if (auto* value = std::get_if<prefab_placement>(&world.value))

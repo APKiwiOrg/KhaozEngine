@@ -13,7 +13,7 @@ class point_light_pass final : public recording_pass {
 
     pass_access access(const pass_context&) const override { return {}; }
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override { lights_.abandon(); }
 
   private:

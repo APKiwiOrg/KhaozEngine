@@ -61,7 +61,7 @@ void post_uniform_upload::prepare(pass_context& context) {
     }
 }
 
-void post_uniform_upload::record(pass_context& context) {
+void post_uniform_upload::record(record_context& context) {
     const auto& images = context.frame.images;
     if (images.filters.route.outlines_before_resolve())
         upload(context.commands, edge.buffer(), images.edge);
@@ -255,7 +255,7 @@ p4_post_chain::draw p4_post_chain::prepare_draw(pass_context& context, post_chai
             chain.resources().resource_set(set_name, pipeline.layout(0), bindings, chain.source_slot())};
 }
 
-void p4_post_chain::record(pass_context& context) {
+void p4_post_chain::record(record_context& context) {
     for (const auto& item : std::span{draws_}.first(draw_count_)) {
         context.commands.set_framebuffer(item.target);
         fullscreen(context.commands, *item.pipeline, item.set);

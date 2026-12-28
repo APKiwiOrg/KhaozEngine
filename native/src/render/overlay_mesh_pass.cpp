@@ -36,7 +36,7 @@ void overlay_mesh_pass::prepare(pass_context& context) {
         std::array{gfx::resource_binding{slots_.buffer().id(), 0, overlay_mesh_payload}});
 }
 
-void overlay_mesh_pass::record(pass_context& context) {
+void overlay_mesh_pass::record(record_context& context) {
     const auto& commands = context.commands;
     const auto& images = context.frame.images.overlays;
     upload(commands, slots_.buffer(), images.slots);

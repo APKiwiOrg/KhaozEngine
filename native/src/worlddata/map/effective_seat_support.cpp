@@ -134,7 +134,8 @@ effective_support sample_effective_support(const fp::FpScope&, exact_point point
                                   surface ? 0 : binding.search_above.value_or(0),
                                   surface ? 0 : binding.search_below.value_or(0),
                                   {}};
-    auto answer = select_support(prepared, support, surface, point).result;
+    auto selected = select_support(prepared, support, surface, point);
+    auto& answer = selected.result;
     if (answer.out_of_memory())
         reject(refusal(refusal_reason::out_of_memory));
     if (answer.status() != support_status::supported) {

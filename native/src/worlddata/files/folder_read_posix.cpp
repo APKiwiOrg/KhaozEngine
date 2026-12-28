@@ -70,6 +70,21 @@ bool same_path_component(const std::filesystem::path& left, const std::filesyste
     return left == right;
 }
 
+std::filesystem::path path_anchor(const std::filesystem::path& path) { return path.root_path(); }
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The two names are compared without following either one.
+bool same_directory_entry(const opened_file& parent, const std::filesystem::path& trusted_name,
+                          const std::filesystem::path& candidate) {
+    const auto descriptor = descriptor_of(parent);
+    struct stat trusted_facts{};
+    struct stat candidate_facts{};
+    return retry_interrupted(
+               [&] { return fstatat(descriptor, trusted_name.c_str(), &trusted_facts, AT_SYMLINK_NOFOLLOW); }) == 0 &&
+           retry_interrupted(
+               [&] { return fstatat(descriptor, candidate.c_str(), &candidate_facts, AT_SYMLINK_NOFOLLOW); }) == 0 &&
+           trusted_facts.st_dev == candidate_facts.st_dev && trusted_facts.st_ino == candidate_facts.st_ino;
+}
+
 result<folder_identity> identify_directory(const opened_file& directory) noexcept {
     struct stat facts{};
     if (retry_interrupted([&] { return fstat(descriptor_of(directory), &facts); }) == -1)

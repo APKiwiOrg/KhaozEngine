@@ -196,7 +196,7 @@ TEST_SUITE("tiles_wire") {
 
         auto invalid = missing_region;
         SUBCASE("reason absent") { invalid.has_reason = 0; }
-        SUBCASE("reason undefined") { invalid.reason = KHAOZ_TILES_REASON_LAYER_ALREADY_PLACED + 1; }
+        SUBCASE("reason undefined") { invalid.reason = KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED + 1; }
         owned_detail rejected{missing_region};
         CHECK(build_summary(rejected, invalid) == KHAOZ_ERROR_INVALID_ARGUMENT);
         const khaoz_tiles_refusal empty{};

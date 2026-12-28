@@ -2713,6 +2713,9 @@ relative to a held parent. It follows up to 40 links within the caller-selected 
 links and mounted files, and keeps only path and identity between reads. Content references use
 the same walk and return a resolved path within the selected content root. The caller's starting
 directory is located beneath that root by folder identity, even when the caller uses an alias.
+Absolute links compare the drive or share as text and verify alternate component spellings
+against entries under trusted ancestors. Windows verifies the identity of a directory reopened
+from a fallback handle name.
 On Windows, files backed by storage filters retain their file or directory kind. Name-surrogate
 reparse points go through the link policy.
 The separate [folder writer](src/worlddata/files/folder_write.hpp) holds a nonwaiting lock
@@ -2724,8 +2727,11 @@ Linux flushes files and directories with `fsync`, with unsupported directory bar
 as complete when the filesystem reports `EINVAL`. On macOS, use the process-exit flush for
 staged region payloads and the power-loss flush for the manifest and directory barriers.
 These use `fsync` and `F_FULLFSYNC` respectively. An unsupported full flush falls back to
-`fsync`. First-save parent barriers cover the parents on the world's file system. Windows
-flushes file contents and requests handle-relative replacement or removal with POSIX semantics.
+`fsync`. First-save parent barriers cover the parents on the world's file system. POSIX uses
+a volume barrier through the world handle if a writable parent denies a directory flush.
+Parent folders the caller cannot write into can be skipped when a directory flush is denied.
+Windows reopens a directory relative to its held handle for listing and verifies its identity.
+It flushes file contents and requests handle-relative replacement or removal with POSIX semantics.
 Filesystems that refuse those flags use the classic operation. Windows covers process exit.
 
 The [tiles ABI](include/khaoz/khaoz_tiles.h) hashes counted bytes and exposes checked, owned refusal

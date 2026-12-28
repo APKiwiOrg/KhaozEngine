@@ -25,17 +25,38 @@ std::optional<path_components> suffix_under(const std::filesystem::path& prefix,
     return path_components(component, path.end());
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Only an ancestor strictly above the target may be opened.
-std::filesystem::path shared_ancestor(const std::filesystem::path& trusted, const std::filesystem::path& target) {
-    auto component = target.begin();
-    std::filesystem::path common;
-    for (const auto& part : trusted) {
-        if (component == target.end() || !same_path_component(*component, part))
-            break;
-        common /= part;
-        ++component;
+struct prefix_match {
+    std::filesystem::path trusted_prefix;
+    std::filesystem::path::iterator rest;
+};
+
+bool ordinary_component(const std::filesystem::path& part) { return !part.empty() && part != "." && part != ".."; }
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Only trusted ancestors can be opened for the comparison.
+prefix_match match_trusted_prefix(const std::filesystem::path& trusted, const std::filesystem::path& target) {
+    const auto anchor = path_anchor(trusted);
+    const auto candidate_anchor = path_anchor(target);
+    if (anchor.empty() || !suffix_under(anchor, candidate_anchor) || !suffix_under(candidate_anchor, anchor))
+        return {{}, target.begin()};
+    auto expected = trusted.begin();
+    auto candidate = target.begin();
+    for (auto part = anchor.begin(); part != anchor.end(); ++part) {
+        ++expected;
+        ++candidate;
     }
-    return component == target.end() ? std::filesystem::path{} : common;
+    auto matched = anchor;
+    for (; expected != trusted.end() && candidate != target.end(); ++expected, ++candidate) {
+        if (!same_path_component(*expected, *candidate)) {
+            if (!ordinary_component(*expected) || !ordinary_component(*candidate))
+                break;
+            auto opened = open_directory(matched);
+            const auto* ancestor = std::get_if<opened_file>(&opened);
+            if (!ancestor || !same_directory_entry(*ancestor, *expected, *candidate))
+                break;
+        }
+        matched /= *expected;
+    }
+    return {std::move(matched), candidate};
 }
 
 error missing_component(error failure, bool final, bool dangling_leaf) noexcept {
@@ -73,6 +94,11 @@ outcome folder_walk::enter_caller_directory(const std::filesystem::path& directo
     if (const auto* failure = std::get_if<error>(&opened))
         return *failure;
     auto handle = std::get<opened_file>(std::move(opened));
+    const auto base_identity = identify_directory(handle);
+    if (const auto* failure = std::get_if<error>(&base_identity))
+        return *failure;
+    if (std::get<folder_identity>(base_identity) == identity_)
+        return {};
     auto physical = real_directory(handle, spelling);
     if (const auto* failure = std::get_if<error>(&physical))
         return *failure;
@@ -110,8 +136,8 @@ outcome folder_walk::find_real_root() {
 
 result<path_components> folder_walk::beneath_root(const std::filesystem::path& absolute) {
     const auto check_prefix = [&](const std::filesystem::path& prefix) -> result<path_components> {
-        auto remainder = suffix_under(prefix, absolute);
-        if (!remainder)
+        const auto match = match_trusted_prefix(prefix, absolute);
+        if (match.trusted_prefix != prefix)
             return path_error(operation::open_file);
         auto opened = open_directory(prefix);
         if (const auto* failure = std::get_if<error>(&opened))
@@ -121,18 +147,21 @@ result<path_components> folder_walk::beneath_root(const std::filesystem::path& a
             return *failure;
         if (std::get<folder_identity>(verified) != identity_)
             return path_error(operation::open_file);
-        return std::move(*remainder);
+        return path_components(match.rest, absolute.end());
     };
-    if (suffix_under(spelling_, absolute))
-        return check_prefix(spelling_);
+    auto direct = check_prefix(spelling_);
+    if (std::holds_alternative<path_components>(direct))
+        return direct;
     const auto found = find_real_root();
     if (const auto* failure = std::get_if<error>(&found))
         return *failure;
-    if (suffix_under(real_root_, absolute))
-        return check_prefix(real_root_);
+    auto canonical = check_prefix(real_root_);
+    if (std::holds_alternative<path_components>(canonical))
+        return canonical;
 
-    const auto ancestor = shared_ancestor(spelling_, absolute);
-    if (ancestor.empty())
+    const auto common = match_trusted_prefix(spelling_, absolute);
+    const auto& ancestor = common.trusted_prefix;
+    if (ancestor.empty() || common.rest == absolute.end())
         return path_error(operation::open_file);
     auto opened = open_directory(ancestor);
     if (const auto* failure = std::get_if<error>(&opened))

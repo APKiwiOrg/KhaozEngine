@@ -115,6 +115,35 @@ TEST_CASE("the confined walk refuses an escape before a nonregular outside targe
     CHECK(check_reason(folder.read(std::array{name_of(u"escape")}, {16}), io_reason::unsafe_path).system_error == 0);
 }
 
+TEST_CASE("absolute links compare differing path spellings by entry identity" * doctest::test_suite("folder_read")) {
+    const temporary_folder fixture;
+    const auto root = fixture.path / "Kit" / std::filesystem::path(u"caf\u00E9");
+    const auto different = fixture.path / "Elsewhere" / std::filesystem::path(u"caf\u00E9");
+    std::filesystem::create_directories(root);
+    std::filesystem::create_directories(different);
+    put_file(root / "payload", "inside");
+    put_file(different / "payload", "outside");
+    const auto folder = open(root);
+    const auto check_spelling = [&](const std::filesystem::path& spelling, std::u16string_view name) {
+        std::filesystem::create_symlink(spelling / "payload", root / std::filesystem::path(name));
+        const auto answer = folder.read(std::array{name_of(name)}, {16});
+        std::error_code failure;
+        if (std::filesystem::equivalent(root, spelling, failure))
+            check_payload(answer, "inside");
+        else
+            check_reason(answer, io_reason::unsafe_path);
+    };
+    const auto alternate_case = fixture.path / "kit" / root.filename();
+    const auto alternate_form = root.parent_path() / std::filesystem::path(u"cafe\u0301");
+    for (const auto& alternate : {alternate_case, alternate_form}) {
+        if (std::filesystem::create_directories(alternate))
+            put_file(alternate / "payload", "outside");
+    }
+    check_spelling(alternate_case, u"case");
+    check_spelling(alternate_form, u"normal-form");
+    check_spelling(different, u"outside");
+}
+
 TEST_CASE("a forty-link chain is admitted and a forty-first link or cycle is refused" *
           doctest::test_suite("folder_read")) {
     const temporary_folder fixture;
@@ -159,6 +188,9 @@ TEST_CASE("content resolution returns the real path and keeps parent steps under
     const auto aliased = resolve_content_path(root, world_alias, u"../alias");
     REQUIRE(std::holds_alternative<std::filesystem::path>(aliased));
     CHECK(std::get<std::filesystem::path>(aliased) == std::get<std::filesystem::path>(content));
+    const auto at_root = resolve_content_path(root, root, u"alias");
+    REQUIRE(std::holds_alternative<std::filesystem::path>(at_root));
+    CHECK(std::get<std::filesystem::path>(at_root) == std::get<std::filesystem::path>(content));
     check_reason(resolve_content_path(world, world, u"../alias"), io_reason::unsafe_path);
     check_reason(resolve_content_path(root, world, u"/catalog"), io_reason::unsafe_path);
     check_reason(resolve_content_path(root, fixture.path, u"root/catalog"), io_reason::unsafe_path);

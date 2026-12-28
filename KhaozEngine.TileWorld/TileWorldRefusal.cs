@@ -360,6 +360,14 @@ public enum TileWorldRefusal
     WorldFileLimitExceeded,
     /// <summary>Refuses a file path that leaves its world directory or cannot be traversed safely.</summary>
     WorldFilePathUnsafe,
-    /// <summary>Refuses a prefab whose corner grid exceeds the supported sample count.</summary>
+    /// <summary>Refuses a prefab whose corner grid exceeds the supported sample count. Carries PrefabName, Width, Height, Actual and Limit.</summary>
     PrefabFootprintTooLarge,
+    /// <summary>Refuses a save while another one holds the world's lock.</summary>
+    WorldSaveLockBusy,
+    /// <summary>Refuses a save whose lock file cannot be opened, as in a folder without write permission.</summary>
+    WorldSaveLockUnavailable,
+    /// <summary>Refuses to finish a save when a region the manifest names is missing or damaged. Carries Region.</summary>
+    WorldSaveRegionUnavailable,
+    /// <summary>Refuses a save after a file operation failed. Carries the original InnerException.</summary>
+    WorldSaveIoFailed,
 }

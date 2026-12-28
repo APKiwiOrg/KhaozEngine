@@ -7,6 +7,8 @@ namespace khaoz::worlddata::files {
 namespace {
 
 constexpr std::size_t max_links = 40;
+// Each folder below the root keeps a system handle open for the length of the walk.
+constexpr std::size_t max_folders = 64;
 
 std::filesystem::path trim_separator(std::filesystem::path path) {
     while (path.has_relative_path() && !path.has_filename())
@@ -75,7 +77,7 @@ folder_walk::folder_walk(std::filesystem::path spelling, folder_identity identit
 result<folder_walk> folder_walk::open(const std::filesystem::path& path) {
     if (path.empty())
         return path_error(operation::open_folder, io_reason::directory_missing);
-    auto spelling = trim_separator(std::filesystem::absolute(path).make_preferred());
+    auto spelling = trim_separator(absolute_path(path).make_preferred());
     auto root = open_directory(spelling);
     if (const auto* failure = std::get_if<error>(&root))
         return *failure;
@@ -89,7 +91,7 @@ result<folder_walk> folder_walk::open(const std::filesystem::path& path) {
 outcome folder_walk::enter_caller_directory(const std::filesystem::path& directory) {
     if (directory.empty())
         return path_error(operation::open_folder);
-    const auto spelling = std::filesystem::absolute(directory);
+    const auto spelling = absolute_path(directory);
     auto opened = open_directory(spelling);
     if (const auto* failure = std::get_if<error>(&opened))
         return *failure;
@@ -223,6 +225,8 @@ result<walked_entry> folder_walk::follow(path_components pending) {
             return walked_entry{kind, std::move(name)};
         if (kind != node_kind::directory)
             return path_error(operation::open_folder, io_reason::directory_missing);
+        if (parents_.size() > max_folders)
+            return path_error(operation::open_folder);
         auto directory = open_child_directory(parent(), name);
         if (const auto* failure = std::get_if<error>(&directory))
             return *failure;

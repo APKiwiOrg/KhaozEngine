@@ -161,6 +161,21 @@ TEST_CASE("a forty-link chain is admitted and a forty-first link or cycle is ref
     check_reason(folder.read(std::array{name_of(u"cycle")}, {2}), io_reason::unsafe_path);
 }
 
+TEST_CASE("a walk through more than sixty-four folders is refused" * doctest::test_suite("folder_read")) {
+    const temporary_folder fixture;
+    std::filesystem::path deep;
+    for (int index = 0; index < 64; ++index)
+        deep /= "d";
+    std::filesystem::create_directories(fixture.path / deep / "d");
+    put_file(fixture.path / deep / "payload", "ok");
+    put_file(fixture.path / deep / "d" / "payload", "ok");
+    std::filesystem::create_symlink(deep / "payload", fixture.path / "at-the-limit");
+    std::filesystem::create_symlink(deep / "d" / "payload", fixture.path / "beyond");
+    const auto folder = open(fixture.path);
+    check_payload(folder.read(std::array{name_of(u"at-the-limit")}, {2}), "ok");
+    check_reason(folder.read(std::array{name_of(u"beyond")}, {2}), io_reason::unsafe_path);
+}
+
 TEST_CASE("a dangling leaf link preserves the original requested parent diagnosis" *
           doctest::test_suite("folder_read")) {
     const temporary_folder fixture;
@@ -198,6 +213,11 @@ TEST_CASE("content resolution returns the real path and keeps parent steps under
     check_reason(resolve_content_path(root, world, u"..\\catalog"), io_reason::unsafe_path);
     check_reason(resolve_content_path(root, fixture.path, u"root/catalog"), io_reason::unsafe_path);
     check_reason(resolve_content_path(root, world, u"../catalog/"), io_reason::directory_missing);
+#ifdef __linux__
+    put_file(root / "\xff", "ok");
+    std::filesystem::create_symlink("\xff", root / "unspellable");
+    check_reason(resolve_content_path(root, world, u"../unspellable"), io_reason::unsafe_path);
+#endif
 }
 
 TEST_CASE("only name-surrogate reparse tags redirect the Windows folder walk" * doctest::test_suite("folder_read")) {

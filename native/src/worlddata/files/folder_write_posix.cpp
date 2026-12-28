@@ -5,7 +5,6 @@
 #include <cstdio>
 #include <dirent.h>
 #include <fcntl.h>
-#include <limits>
 #include <string_view>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -184,7 +183,7 @@ result<folder_identity> child_identity(const opened_file& parent, const std::fil
 
 outcome write_payload(const opened_file& file, std::span<const std::byte> bytes) noexcept {
     while (!bytes.empty()) {
-        const auto length = std::min(bytes.size(), static_cast<std::size_t>(std::numeric_limits<ssize_t>::max()));
+        const auto length = std::min(bytes.size(), max_transfer);
         const auto count = retry_interrupted([&] { return write(descriptor_of(file), bytes.data(), length); });
         if (count < 0)
             return last_failure(operation::write);

@@ -93,9 +93,17 @@ bound_result plan_bound(const map_effective_view& view, const topology_record& r
         const auto classified = classify_lower_cell(view, row.id, footprint, cell);
         if (classified.kind == lower_cell_kind::invalid_recipe)
             return membership_cold_failure{invalid, classified.failure};
-        if (classified.kind != lower_cell_kind::physical && classified.kind != lower_cell_kind::legacy_non_capture)
-            return membership_cold_failure{missing_geometry,
-                                           classified.failure.value_or(bound_cell_refusal(row, key, slot))};
+        if (classified.kind != lower_cell_kind::physical && classified.kind != lower_cell_kind::legacy_non_capture) {
+            if (classified.failure)
+                return membership_cold_failure{missing_geometry, classified.failure};
+            if (classified.kind == lower_cell_kind::known_hole &&
+                view.patch(key).status == surface_patch_status::known_empty) {
+                auto error = bound_cell_refusal(row, key, slot, patch_unavailable);
+                error.patch_status = surface_patch_status::known_empty;
+                return membership_cold_failure{missing_geometry, error};
+            }
+            return membership_cold_failure{missing_geometry, bound_cell_refusal(row, key, slot)};
+        }
         legacy = classified.tag;
     } else if (opening == nullptr && (lower || bound.kind != bound_kind::ceiling)) {
         return membership_cold_failure{invalid, {}};

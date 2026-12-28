@@ -70,13 +70,44 @@ TEST_SUITE("map_space_allocations") {
         const map::membership_bound_request demand{{unheld, 0}, {}};
         const std::span extra{&demand, 1};
         map::membership_face_tally tally;
-        CHECK(!map::count_membership_point_faces(context, extra, 4096, tally));
-        const auto exhausted = map::count_membership_point_faces(context, extra, 0, tally);
+        CHECK(!map::count_membership_point_faces(context, extra, 258, tally));
+        const auto exhausted = map::count_membership_point_faces(context, extra, 257, tally);
         REQUIRE(exhausted);
         const auto& failure = map::filled(exhausted);
         CHECK(failure.status == map::membership_status::capacity_exceeded);
         REQUIRE(failure.reason);
         CHECK(map::filled(failure.reason).detail.reason == map::refusal_reason::work_capacity_exceeded);
+    }
+
+    TEST_CASE("an appended column row clears old borrows and reuses its path storage") {
+        map::membership_cold_column column;
+        auto& previous = column.append();
+        previous.space = "room";
+        previous.owner = "owner";
+        previous.floor = {"floor", "prism-lower", "floor-digest"};
+        previous.ceiling = {"ceiling", "prism-upper", "ceiling-digest"};
+        previous.authored_parent = map::record_ref{"parent", {"floor", 0, 0}};
+        previous.path.push_back("parent");
+        previous.portal = true;
+        column.clear();
+
+        const auto before = counted::scalar_allocations();
+        auto& next = column.append();
+        const bool empty_path = next.path.empty();
+        next.path.push_back("next");
+        const auto after = counted::scalar_allocations();
+        CHECK(empty_path);
+        CHECK(after == before);
+        CHECK(next.space.empty());
+        CHECK(next.owner.empty());
+        CHECK(next.floor.digest.empty());
+        CHECK(next.floor.owner.empty());
+        CHECK(next.floor.role.empty());
+        CHECK(next.ceiling.digest.empty());
+        CHECK(next.ceiling.owner.empty());
+        CHECK(next.ceiling.role.empty());
+        CHECK(!next.authored_parent);
+        CHECK(!next.portal);
     }
 
     TEST_CASE("planning a question over a shared context takes no memory once the plan is warm") {

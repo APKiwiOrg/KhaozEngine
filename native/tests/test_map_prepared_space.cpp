@@ -224,8 +224,11 @@ TEST_SUITE("map_spaces") {
         if (dump)
             details.open(std::filesystem::path(*dump) / "prepared.native.tsv");
         constexpr int count = 64;
-        constexpr std::array<std::pair<int, std::string_view>, 4> shapes{
-            {{2, "wide-border"}, {6, "twin-rooms"}, {6, "alias-twins"}, {6, "concave-room"}}};
+        constexpr std::array<std::pair<int, std::string_view>, 5> shapes{{{2, "wide-border"},
+                                                                          {6, "twin-rooms"},
+                                                                          {6, "alias-twins"},
+                                                                          {6, "concave-room"},
+                                                                          {1, "ceiling-other-context-limit"}}};
         constexpr int total = count + static_cast<int>(shapes.size());
         for (int index = 0; index < total; ++index) {
             const auto [seed, fault] =
@@ -247,7 +250,7 @@ TEST_SUITE("map_spaces") {
     }
 
     TEST_CASE("prepared-scene refusals match C# preflight") {
-        constexpr std::array<std::pair<int, std::string_view>, 27> cases{{
+        constexpr std::array<std::pair<int, std::string_view>, 28> cases{{
             {0, "incomplete"},
             {1, "present-opening"},
             {2, "missing-space"},
@@ -271,6 +274,7 @@ TEST_SUITE("map_spaces") {
             {1, "ceiling-unknown-surface"},
             {1, "ceiling-other-surface"},
             {1, "ceiling-other-empty"},
+            {1, "ceiling-other-paint"},
             {2, "face-limit"},
             {2, "face-limit-plus-one"},
             {2, "face-limit-then-bad"},
@@ -304,15 +308,23 @@ TEST_SUITE("map_spaces") {
                 REQUIRE(refusal == nullptr);
                 const auto& prepared = std::get<map::membership_prepared_view>(built);
                 map::membership_observer observer(prepared);
-                const auto at = fixture.centres.front();
-                const auto seen = observer.query(fixture.view, {{}, at.x.to_single(), 1.5F, at.z.to_single()});
+                const auto observe = [&](map::exact_xz at) {
+                    const auto seen = observer.query(fixture.view, {{}, at.x.to_single(), 1.5F, at.z.to_single()});
+                    return "observed|" + std::to_string(static_cast<int>(seen.status)) + "|" +
+                           std::string(seen.space.value_or("-"));
+                };
+                auto detail = observe(fixture.centres[0]);
+                if (fault == "ceiling-other-surface")
+                    detail += "|" + observe(fixture.centres[1]);
                 rows.push_back(std::string(fault) + "\t" + std::to_string(seed) +
-                               "\tCompleteForScope\tCompleteForScope\tobserved|" +
-                               std::to_string(static_cast<int>(seen.status)) + "|" +
-                               std::string(seen.space.value_or("-")));
+                               "\tCompleteForScope\tCompleteForScope\t" + detail);
                 continue;
             }
-            REQUIRE(refusal != nullptr);
+            if (refusal == nullptr) {
+                rows.push_back(std::string(fault) + "\t" + std::to_string(seed) +
+                               "\tCompleteForScope\tCompleteForScope\t-");
+                continue;
+            }
             std::string_view status;
             switch (refusal->status) {
             case map::membership_prepare_status::invalid:

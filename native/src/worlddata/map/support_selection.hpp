@@ -61,6 +61,7 @@ struct support_result {
     std::optional<std::string_view> space;
     std::optional<record_ref> via;
     std::optional<space_refusal> refusal;
+    std::vector<std::string_view> overlap_owners{};
 };
 
 struct support_outcome {

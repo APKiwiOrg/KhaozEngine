@@ -556,11 +556,13 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
     out.domain_keys.clear();
     out.legacy.reset();
     out.refusal.reset();
+    out.overlap_owners.clear();
     const auto unselected = [&] {
         into.column.clear();
         out.space.reset();
         out.parents.clear();
         out.domain_keys.clear();
+        out.overlap_owners.clear();
         out.legacy.reset();
         into.clear_selection();
     };
@@ -628,9 +630,13 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
             out.status = selected.status == outside && incomplete ? missing_geometry : selected.status;
             if (const auto& stopped = kernel.stopped(); stopped)
                 out.refusal = adapter.prism_stop(*stopped, selected.status);
-            else if (selected.status == ambiguous)
+            else if (selected.status == ambiguous) {
+                kernel.for_each_surviving([&](const membership_part& part) {
+                    out.overlap_owners.push_back(input.spaces()[part.owner].record->id);
+                });
+                std::ranges::sort(out.overlap_owners, ordinal_less{});
                 out.refusal.emplace(refusal_reason::space_occupied_overlap);
-            else if (selected.status == outside && incomplete)
+            } else if (selected.status == outside && incomplete)
                 out.refusal = incomplete_acquisition(view);
             into.clear_selection();
             return;

@@ -20,7 +20,7 @@ public sealed class MapPreparedSpaceTraceTests
         string? dump = Environment.GetEnvironmentVariable("KE_MAP_SPACES_DUMP");
         var compared = new List<string>();
         const int count = 64;
-        (int Seed, string Fault)[] shapes = [(2, "wide-border"), (6, "twin-rooms"), (6, "alias-twins"), (6, "concave-room")];
+        (int Seed, string Fault)[] shapes = [(2, "wide-border"), (6, "twin-rooms"), (6, "alias-twins"), (6, "concave-room"), (1, "ceiling-other-context-limit")];
         for (int index = 0; index < count + shapes.Length; index++)
         {
             var (seed, fault) = index < count ? (index, "") : shapes[index - count];
@@ -48,7 +48,10 @@ public sealed class MapPreparedSpaceTraceTests
                 {
                     var answer = bound.Result;
                     var height = answer.Status == MapMembershipStatus.Resolved ? bound.Height(point, prepared.Geometry, exact) : null;
-                    Emit(FormattableString.Invariant($"bound:{id}:{(int)answer.Status}:{bound.Cell?.Id ?? -1}:{Bit(bound.ValidatesPatch)}:{answer.Opening?.Id ?? "-"}:{answer.Compatibility?.Policy ?? "-"}:{Format(height)}"));
+                    string? opening = answer.Opening is { } source && bound.Cell is { } discovered &&
+                        prepared.Geometry.OpeningSets.TryGetValue(source, out var sets) &&
+                        sets.TryGetValue(discovered.Demand.SlotCell, out int faces) && faces == bound.Faces ? source.Id : null;
+                    Emit(FormattableString.Invariant($"bound:{id}:{(int)answer.Status}:{bound.Cell?.Id ?? -1}:{Bit(bound.ValidatesPatch)}:{opening ?? "-"}:{answer.Compatibility?.Policy ?? "-"}:{Format(height)}"));
                 }
             }
             foreach (var portal in prepared.Portals)

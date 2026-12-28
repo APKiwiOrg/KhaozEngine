@@ -20,8 +20,9 @@ chain-other-surface	2	Thrown	Invalid	refused|169|patch=666c6f6f72,-7,-18|record_
 chain-twice-mid	2	Thrown	Invalid	refused|169|patch=666c6f6f72,-7,-18|record_id=626f74746f6d
 far-unloaded	2	Invalid	Invalid	-
 ceiling-unknown-surface	1	Thrown	Invalid	refused|46|surface_id=756e6b6e6f776e
-ceiling-other-surface	1	CompleteForScope	CompleteForScope	observed|0|a-cave
+ceiling-other-surface	1	CompleteForScope	CompleteForScope	observed|0|a-cave|observed|0|a-cave
 ceiling-other-empty	1	CompleteForScope	CompleteForScope	observed|2|-
+ceiling-other-paint	1	Thrown	Invalid	refused|128|patch=6f746865722d6365696c696e67,26,56|field_path=43656c6c735b355d2e466c616773|surface_id=6f746865722d6365696c696e67|slot_cell=853
 face-limit	2	CompleteForScope	CompleteForScope	-
 face-limit-plus-one	2	CapacityExceeded	CapacityExceeded	-
 face-limit-then-bad	2	Invalid	Invalid	-

@@ -161,6 +161,12 @@ template <typename Input> class membership_point_kernel {
 
     [[nodiscard]] const std::optional<stopped_prism>& stopped() const noexcept { return stopped_; }
 
+    template <typename Visit> void for_each_surviving(Visit visit) const {
+        for (std::size_t i = 0; i < included_; ++i)
+            if (work_.removed[i] == 0)
+                visit(work_.included[i]);
+    }
+
     [[nodiscard]] std::span<const membership_part> raw_parts() const noexcept {
         return std::span{work_.raw}.first(raw_);
     }

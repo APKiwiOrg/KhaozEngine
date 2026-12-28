@@ -279,6 +279,17 @@ std::string_view take_refusal_field(std::string_view& row) {
     return field;
 }
 
+std::string refusal_text(const std::optional<map::space_refusal>& reason, std::span<const std::string_view> owners) {
+    auto row = reason ? map_space_tests::refusal_row(*reason) : std::string("-");
+    if (!owners.empty()) {
+        std::string names;
+        for (const auto id : owners)
+            names.append(names.empty() ? "" : ", ").append(id);
+        row += "|owners=" + map_ground_tests::hex(names);
+    }
+    return row;
+}
+
 void compare_text_refusal(std::string_view expected, std::string_view actual) {
     const auto category = take_refusal_field(expected);
     INFO(category);
@@ -328,7 +339,7 @@ std::string result_text(const map::membership_cold_result& a) {
     auto text = cold_text(seen, true) + ";at:" + std::to_string(seen.presentation.frame.x) + "," +
                 std::to_string(seen.presentation.frame.z) + "," + float_bits(seen.presentation.x) + "," +
                 float_bits(seen.presentation.y) + "," + float_bits(seen.presentation.z) +
-                ";refusal:" + (seen.refusal ? map_space_tests::refusal_row(*seen.refusal) : std::string("-")) +
+                ";refusal:" + refusal_text(seen.refusal, seen.overlap_owners) +
                 ";context:" + (a.context_available ? "1" : "0") + (a.prepared ? "1" : "0") + ";column:";
     for (const auto& part : a.column)
         text += part_text(part) + "," + reference_text(part.authored_parent) + "|";
@@ -387,8 +398,9 @@ TEST_SUITE("map_support") {
         std::ofstream details;
         if (dump)
             details.open(std::filesystem::path(*dump) / "cold.native.tsv");
-        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6, 6, 2, 2, 2, 2, 2, 2, 2,
-                                         2, 6, 2, 1, 1, 2, 2, 2, 2, 2, 2, 6, 6, 6, 6, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 6};
+        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6,
+                                         6, 2, 2, 2, 2, 2, 2, 2, 2, 6, 2, 1, 1, 2, 2, 2, 2, 2,
+                                         2, 6, 6, 6, 6, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 6, 2};
         constexpr std::array extra_faults{"alias-chain",
                                           "equal-floor",
                                           "floor-hole",
@@ -440,7 +452,8 @@ TEST_SUITE("map_support") {
                                           "indoor-inside",
                                           "vertical-portal",
                                           "vertical-opening",
-                                          "tight-reads"};
+                                          "tight-reads",
+                                          "known-empty-lower"};
         const khaoz::fp::FpScope fp;
         warm_worker worker;
         // Every status each entry can give appears somewhere in these scenes.
@@ -497,9 +510,10 @@ TEST_SUITE("map_support") {
             }
             const auto& cold = scene.cold.emplace(fixture.view);
             std::size_t place = 0;
-            const auto emit = [&](const std::string& answer, const std::optional<map::space_refusal>& why = {}) {
+            const auto emit = [&](const std::string& answer, const std::optional<map::space_refusal>& why = {},
+                                  std::span<const std::string_view> owners = {}) {
                 reasons.push_back(std::to_string(scenario) + "\t" + std::to_string(place) + "\t" +
-                                  (why ? map_space_tests::refusal_row(*why) : std::string("-")));
+                                  refusal_text(why, owners));
                 auto row = std::to_string(scenario) + "\t" + std::to_string(place++) + "\t" + answer;
                 words.clear();
                 words.text(row);
@@ -513,12 +527,12 @@ TEST_SUITE("map_support") {
                                     bool with_part = true) {
                 singles.tally(static_cast<int>(seen.status));
                 single_kinds.insert(seen.status);
-                emit(std::string(label) + cold_text(seen, with_part), seen.refusal);
+                emit(std::string(label) + cold_text(seen, with_part), seen.refusal, seen.overlap_owners);
             };
             const auto supported = [&](std::string_view label, const map::support_outcome& chosen) {
                 supports.tally(static_cast<int>(chosen.result.status));
                 support_kinds.insert(chosen.result.status);
-                emit(std::string(label) + support_text(chosen), chosen.result.refusal);
+                emit(std::string(label) + support_text(chosen), chosen.result.refusal, chosen.result.overlap_owners);
             };
             map::exact_value height;
             REQUIRE(map::exact_value::make(3, 2, height) == map::exact_status::ok);
@@ -545,14 +559,15 @@ TEST_SUITE("map_support") {
                 emit(canonical, column.observation.refusal);
                 if (member.prepared) {
                     const auto replay = map::query_cold_membership(cold, frame, world, {}, &*member.prepared);
-                    emit("shared:" + cold_text(replay.observation, false), replay.observation.refusal);
+                    emit("shared:" + cold_text(replay.observation, false), replay.observation.refusal,
+                         replay.observation.overlap_owners);
                     worker.repeat(cold, replay, frame, world, &*member.prepared, false);
                     const auto counted =
                         map::query_cold_membership(cold, frame, world, {}, &*member.prepared, false, true);
                     worker.repeat(cold, counted, frame, world, &*member.prepared, false, true);
                 } else {
                     emit("shared-refused:" + std::to_string(static_cast<int>(member.observation.status)),
-                         member.observation.refusal);
+                         member.observation.refusal, member.observation.overlap_owners);
                 }
                 map::support_request request{frame, {}, {}, {}, 2, 2, {}};
                 if (fault == "seam-tie" || fault == "independent-tie") {

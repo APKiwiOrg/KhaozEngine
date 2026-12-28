@@ -28,9 +28,9 @@ class prepared_fixture {
 
   private:
     std::array<map::effective_surface, 3> surfaces_;
-    std::array<std::optional<map::surface_patch>, 4> patches_;
-    std::array<map::space_patch_read, 4> reads_;
-    std::array<std::string, 4> digests_;
+    std::array<std::optional<map::surface_patch>, 6> patches_;
+    std::array<map::space_patch_read, 6> reads_;
+    std::array<std::string, 6> digests_;
     std::vector<map::space_record_read> records_;
     std::array<map::space_storey, 1> storeys_{{{"storey", {}, 1}}};
     std::array<std::int32_t, 2> footprint_slots_{};

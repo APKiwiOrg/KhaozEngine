@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Assets;
@@ -26,7 +27,7 @@ public sealed class MapSpacePreparationRefusalTests
             (1, "ceiling-unnamed-opening"), (1, "chain-vertical"), (2, "chain-twice"), (2, "crowded-then-bad"), (2, "bad-then-crowded"),
             (1, "opening-wrong-kind"), (1, "opening-missing"), (1, "opening-unreferenced"),
             (2, "chain-mid"), (2, "chain-other-surface"), (2, "chain-twice-mid"), (2, "far-unloaded"),
-            (1, "ceiling-unknown-surface"), (1, "ceiling-other-surface"), (1, "ceiling-other-empty"),
+            (1, "ceiling-unknown-surface"), (1, "ceiling-other-surface"), (1, "ceiling-other-empty"), (1, "ceiling-other-paint"),
             (2, "face-limit"), (2, "face-limit-plus-one"), (2, "face-limit-then-bad"), (2, "face-limit-plus-one-then-bad"),
         ];
         var rows = new List<string> { "case\tseed\tstatus\tnative-status\tdetail" };
@@ -38,6 +39,13 @@ public sealed class MapSpacePreparationRefusalTests
         {
             var fixture = MapPreparedSpaceFixture.Make(seed, fault);
             var view = fixture.View;
+            if (fault == "crowded-then-bad")
+            {
+                var floor = view.Surfaces.Single(surface => surface.Id == "floor");
+                var key = view.Witness.Present.Last(read => read.Key.SurfaceId == floor.Id).Key;
+                Assert.True(view.TryAcquiredPatch(key, out var patch, out _));
+                Assert.Equal(258, MapSurfaceCompiler.CountFaces(floor, Assert.IsType<MapSurfacePatch>(patch), 0));
+            }
             if (fault == "far-unloaded")
                 view = MapScopedSurfaces.Acquire(new MapSpacePatchStateSource(view, MapPatchStatus.Unloaded, far: true), view.Scope, []);
             var empty = new MapSurfaceSet();
@@ -57,11 +65,17 @@ public sealed class MapSpacePreparationRefusalTests
                 if (fault is "ceiling-other-surface" or "ceiling-other-empty")
                 {
                     var buffer = Assert.IsType<MapRoofEvaluationBuffer>(result.Buffer);
-                    var edge = fixture.PortalPoints[1];
-                    float x = edge.X.ToSingle(), z = edge.Z.ToSingle() - .5f;
-                    var frame = WorldFrame.Nearest(x, z);
-                    buffer.Evaluate(new(frame, new(x - frame.X * WorldFrame.Grid, 1.5f, z - frame.Z * WorldFrame.Grid)), MapRoofMode.Auto);
-                    refusal = FormattableString.Invariant($"observed|{(int)buffer.Status}|{buffer.SpaceId ?? "-"}");
+                    refusal = ObserveCentre(1);
+                    if (fault == "ceiling-other-surface") refusal += "|" + ObserveCentre(3);
+
+                    string ObserveCentre(int edgeIndex)
+                    {
+                        var edge = fixture.PortalPoints[edgeIndex];
+                        float x = edge.X.ToSingle(), z = edge.Z.ToSingle() - .5f;
+                        var frame = WorldFrame.Nearest(x, z);
+                        buffer.Evaluate(new(frame, new(x - frame.X * WorldFrame.Grid, 1.5f, z - frame.Z * WorldFrame.Grid)), MapRoofMode.Auto);
+                        return FormattableString.Invariant($"observed|{(int)buffer.Status}|{buffer.SpaceId ?? "-"}");
+                    }
                 }
                 else if (fault == "face-limit") Assert.NotNull(result.Buffer);
                 else Assert.Null(result.Buffer);

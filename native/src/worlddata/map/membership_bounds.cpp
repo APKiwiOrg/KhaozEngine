@@ -36,24 +36,43 @@ membership_status classification_status(lower_cell_kind kind) noexcept {
     }
 }
 
-membership_status ceiling_cell(const map_effective_view& view, const effective_surface& surface,
-                               exact_xz point) noexcept {
+struct ceiling_patch_checks {
+    std::size_t limit;
+    std::vector<patch_key_view> validated;
+};
+
+std::variant<membership_status, membership_prepare_failure> ceiling_cell(const map_effective_view& view,
+                                                                         const effective_surface& surface,
+                                                                         exact_xz point, ceiling_patch_checks& checks) {
     if (surface.pose)
         return membership_status::pose_not_built;
     lattice_cell cell{};
     if (cell_under(surface.ground.frame, point, cell) != exact_status::ok)
         return membership_status::not_representable;
-    const auto acquired = view.patch(patch_for_cell(surface.ground.id, cell));
+    const auto key = patch_for_cell(surface.ground.id, cell);
+    const auto acquired = view.patch(key);
     if (acquired.status != surface_patch_status::present || acquired.payload == nullptr)
         return membership_status::missing_geometry;
     const auto& patch = acquired.payload->data();
     const auto local = patch_coordinates(patch, slot_cell(cell.x, cell.z));
-    return patch_has_cell(patch, local) && patch_present(patch, local) ? membership_status::resolved
-                                                                       : membership_status::missing_geometry;
+    if (!patch_has_cell(patch, local))
+        return membership_status::missing_geometry;
+    if (std::ranges::find(checks.validated, key) == checks.validated.end()) {
+        if (checks.validated.size() >= checks.limit)
+            return membership_status::capacity_exceeded;
+        const auto validated = validate_ground(surface.ground, *acquired.payload);
+        if (const auto* detail = std::get_if<refusal>(&validated)) {
+            space_refusal reason{detail->reason};
+            reason.detail = *detail;
+            return membership_prepare_failure{invalid, reason};
+        }
+        checks.validated.push_back(key);
+    }
+    return patch_present(patch, local) ? membership_status::resolved : membership_status::missing_geometry;
 }
 
 membership_bound_plan classify_bound(const map_effective_view& view, const topology_record& row, const bound_ref& bound,
-                                     const topology_record* opening, const effective_surface& planned, std::size_t rank,
+                                     const topology_record* opening, std::size_t rank,
                                      const membership_cell_product& cell,
                                      std::span<const membership_opening> openings) noexcept {
     const auto& footprint = *std::get_if<space_footprint>(&row.value);
@@ -91,9 +110,6 @@ membership_bound_plan classify_bound(const map_effective_view& view, const topol
             std::ranges::find(source.slot_cells, cell.demand.slot) == source.slot_cells.end())
             return plan;
         plan.opening = find_opening(openings, *opening, rank);
-    } else if (&planned != cell.surface) {
-        plan.status = ceiling_cell(view, planned, cell.centre);
-        return plan;
     } else if (!patch_present(patch, loc)) {
         return plan;
     }
@@ -111,14 +127,13 @@ build_bound(const map_effective_view& view, const topology_record& row, const bo
         return std::nullopt;
     }
     auto id = bound.surface_id;
-    const topology_record* opening = nullptr;
+    const topology_record* referenced_opening = nullptr;
     if (bound.opening) {
         const auto found = view.record(*bound.opening);
         if (found.record != nullptr)
             if (const auto* record = std::get_if<horizontal_opening>(&found.record->value)) {
                 id = record->patch.surface_id;
-                if (bound.kind == bound_kind::horizontal_opening)
-                    opening = found.record;
+                referenced_opening = found.record;
             }
     }
     const auto& footprint = std::get<space_footprint>(row.value);
@@ -146,11 +161,13 @@ build_bound(const map_effective_view& view, const topology_record& row, const bo
         return capacity;
     bytes -= demands.size() * sizeof(membership_bound_plan);
     into.by_cell.reserve(demands.size());
+    const bool lower = same_bound(footprint.lower, bound);
+    const auto* opening = bound.kind == bound_kind::horizontal_opening ? referenced_opening : nullptr;
+    ceiling_patch_checks checks{cells.patch_count() + 1, {}};
     for (const auto demand : demands) {
         const auto rank = cells.find(demand);
         if (rank == no_membership_cell)
             return bad;
-        const bool lower = same_bound(footprint.lower, bound);
         if (bound.kind == bound_kind::horizontal_opening && opening == nullptr) {
             if (!bound.opening) {
                 space_refusal reason{refusal_reason::schema_value_required};
@@ -169,7 +186,21 @@ build_bound(const map_effective_view& view, const topology_record& row, const bo
             reason.space_id = footprint.space.id;
             return membership_prepare_failure{invalid, reason};
         }
-        auto plan = classify_bound(view, row, bound, opening, *planned, rank, cells.rows()[rank], openings);
+        const auto& cell = cells.rows()[rank];
+        membership_bound_plan plan;
+        if (!lower && bound.kind == bound_kind::ceiling && planned != cell.surface) {
+            const auto checked = ceiling_cell(view, *planned, cell.centre, checks);
+            if (const auto* failure = std::get_if<membership_prepare_failure>(&checked))
+                return *failure;
+            plan.status = std::get<membership_status>(checked);
+            plan.cell = rank;
+            plan.validates_patch = true;
+            if (plan.status == membership_status::resolved && referenced_opening != nullptr)
+                plan.opening = find_opening(openings, *referenced_opening, rank);
+            plan.counts_again = bound.opening.has_value() && plan.opening == no_membership_cell;
+        } else {
+            plan = classify_bound(view, row, bound, opening, rank, cell, openings);
+        }
         if (plan.status == membership_status::not_representable)
             return precision;
         if (plan.status == membership_status::pose_not_built)

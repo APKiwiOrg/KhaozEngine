@@ -3572,7 +3572,8 @@ the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` r
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. A point budget
 counts only the demanded cells of acquired patches outside the shared context. The raw
-column preserves portal order and carved room intervals. Support inspects all captured floors, groups
+column preserves portal order and carved room intervals. Reused results keep room paths across outside
+answers, refusals and shorter columns. Support inspects all captured floors, groups
 reachable spaces through incident apertures, and applies the height, normal, seam and current-face rules.
 
 `space-cold-groups.tsv` compares the cold point, raw column, reused context and support against the

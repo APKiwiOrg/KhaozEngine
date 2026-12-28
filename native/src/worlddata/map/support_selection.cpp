@@ -250,7 +250,7 @@ support_outcome select_support(const membership_cold_view& input, const support_
         const auto owner = support_owner(input, anchor->reference);
         const auto reach = support_reachable(fp, input, owner, footprints, xz);
         const auto room = std::get<space_record>(index_row.record->value).kind == space_kind::room;
-        std::vector<membership_occupied_part> column;
+        membership_cold_column column;
         if (room) {
             auto occupied = query_cold_membership(input, request.point, exact, {}, context, true);
             if (occupied.observation.status != membership_status::resolved &&

@@ -9,6 +9,8 @@
 
 #include <cstddef>
 #include <new>
+#include <ostream>
+#include <span>
 #include <variant>
 
 namespace {
@@ -240,6 +242,69 @@ TEST_SUITE("map_space_allocations") {
                 CHECK(column.column.size() == whole.column.size());
             }
         }
+    }
+
+    TEST_CASE("warm room paths survive outside answers refusals and shorter columns without allocations") {
+        map_space_tests::prepared_fixture fixture(6, "nested-room");
+        open_scope(fixture);
+        const map::membership_cold_view cold(fixture.view);
+        const khaoz::fp::FpScope fp;
+        const auto point = centre(fixture);
+        const auto frame = map::cold_presentation(fp, fixture.view.scope, point);
+        const auto first = map::query_cold_membership(cold, frame, point);
+        REQUIRE(first.prepared);
+        REQUIRE(first.observation.selected);
+        const auto& original = map::filled(first.observation.selected);
+        REQUIRE(!original.path.empty());
+        const auto& shared = map::filled(first.prepared);
+        auto above = point;
+        REQUIRE(map::exact_value::make(5, 1, above.y) == map::exact_status::ok);
+        const map::membership_bound_request invalid{{fixture.view.reads.size(), 0}, {}};
+        map::membership_cold_scratch scratch;
+        map::membership_cold_result answer;
+        const auto ask_room = [&] {
+            map::query_cold_membership(cold, frame, point, {}, &shared, false, false, scratch, answer);
+        };
+        ask_room();
+        for (const bool refuse : {false, true}) {
+            CAPTURE(refuse);
+            const auto before = counted::scalar_allocations();
+            const auto extra = refuse ? std::span{&invalid, 1} : std::span<const map::membership_bound_request>{};
+            map::query_cold_membership(cold, frame, refuse ? point : above, extra, &shared, false, false, scratch, answer);
+            const auto status = answer.observation.status;
+            const auto hidden = !answer.observation.selected;
+            ask_room();
+            const auto after = counted::scalar_allocations();
+            CHECK(status == (refuse ? map::membership_status::invalid : map::membership_status::outside));
+            CHECK(hidden);
+            CHECK(after == before);
+            REQUIRE(answer.observation.selected);
+            CHECK(map::filled(answer.observation.selected).path == original.path);
+        }
+
+        const auto next = fixture.centres[1];
+        const map::exact_point short_point{next.x, point.y, next.z};
+        const auto short_frame = map::cold_presentation(fp, fixture.view.scope, short_point);
+        const auto short_column = map::query_cold_membership(cold, short_frame, short_point, {}, nullptr, true);
+        const auto long_column = map::query_cold_membership(cold, frame, point, {}, nullptr, true);
+        REQUIRE(short_column.prepared);
+        REQUIRE(long_column.prepared);
+        REQUIRE(!short_column.column.empty());
+        REQUIRE(long_column.column.size() > short_column.column.size());
+        const auto ask_long = [&] {
+            map::query_cold_membership(cold, frame, point, {}, &map::filled(long_column.prepared), true, false, scratch,
+                                       answer);
+        };
+        ask_long();
+        const auto before = counted::scalar_allocations();
+        map::query_cold_membership(cold, short_frame, short_point, {}, &map::filled(short_column.prepared), true, false,
+                                   scratch, answer);
+        const auto short_size = answer.column.size();
+        ask_long();
+        const auto after = counted::scalar_allocations();
+        CHECK(short_size == short_column.column.size());
+        CHECK(answer.column.size() == long_column.column.size());
+        CHECK(after == before);
     }
 
 } // TEST_SUITE

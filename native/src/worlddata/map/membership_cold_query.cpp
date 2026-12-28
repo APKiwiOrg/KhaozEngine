@@ -448,12 +448,8 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
                     membership_cold_result& out) {
     auto& targets = scratch.targets;
     targets.clear();
-    // Parts are written over earlier ones, so their arrays keep their room.
-    std::size_t count = 0;
     const auto append = [&](const membership_part& part) {
-        if (count == out.column.size())
-            out.column.emplace_back();
-        auto& facts = out.column[count++];
+        auto& facts = out.column.append();
         adapter.materialize(part, adapter.prism_count() != 0, facts);
         const auto target = adapter.prism_count() != 0 && !facts.portal ? part.occupied : part.space;
         if (std::ranges::find(targets, target) == targets.end())
@@ -507,7 +503,6 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
         if (!unbounded_cut && (!upper || cursor < *upper))
             append(adapter.carve(item, cursor, item.upper, previous, nullptr));
     }
-    out.column.resize(count);
     if (view.source().status == space_acquire_status::incomplete)
         throw membership_cold_failure{missing_geometry, incomplete_acquisition(view.source())};
     for (const auto s : targets)
@@ -546,8 +541,7 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
     if (!into.prepared || shared != &*into.prepared)
         into.prepared.reset();
     into.context_available = false;
-    if (!column)
-        into.column.clear();
+    into.column.clear();
     // Fields are reset in place: the arrays of the last answer keep their room.
     auto& out = into.observation;
     out.status = outside;
@@ -565,7 +559,7 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         out.parents.clear();
         out.domain_keys.clear();
         out.legacy.reset();
-        out.selected.reset();
+        into.clear_selection();
     };
     if (exact)
         out.point = *exact;
@@ -619,7 +613,7 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         cold_kernel_input adapter(fp, input, plan, context, horizontal(query_point),
                                   column ? std::nullopt : std::optional{query_point.y}, scratch);
         if (column) {
-            out.selected.reset();
+            into.clear_selection();
             if (exact)
                 query_point.y = {};
             collect_column(fp, input, context, adapter, scratch, query_point, into);
@@ -635,13 +629,11 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
                 out.refusal.emplace(refusal_reason::space_occupied_overlap);
             else if (selected.status == outside && incomplete)
                 out.refusal = incomplete_acquisition(view);
-            out.selected.reset();
+            into.clear_selection();
             return;
         }
         resolve(fp, input, context, adapter, selected.part->space, query_point, out);
-        if (!out.selected)
-            out.selected.emplace();
-        adapter.materialize(*selected.part, true, *out.selected);
+        adapter.materialize(*selected.part, true, into.select_part());
         out.legacy = selected.part->compatibility;
     } catch (const membership_cold_failure& failure) {
         unselected();

@@ -17,6 +17,9 @@ struct file_bound {
 [[nodiscard]] khaoz_status refuse_file_read(refusal_detail& refusal, const files::error& error,
                                             khaoz_tiles_refusal_reason reason, std::string_view source,
                                             bool byte_input);
+[[nodiscard]] khaoz_status refuse_file_read(refusal_detail& refusal, const files::read_failure& failure,
+                                            khaoz_tiles_refusal_reason reason, std::string_view source,
+                                            bool byte_input);
 [[nodiscard]] khaoz_status refuse_file_limit(refusal_detail& refusal, std::string_view source, file_bound bound);
 [[nodiscard]] khaoz_status check_json_budget(manifest_input input, refusal_detail& refusal);
 

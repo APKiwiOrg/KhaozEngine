@@ -609,6 +609,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `PrefabPlaneCountNonPositive` | A prefab file whose plane count is not positive | `SourceName`, `PrefabName`, `PlaneCount` |
 | `PrefabPlaneCountMismatch` | A prefab whose plane list differs from its declaration | `PrefabName`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on load |
 | `PrefabLayerCountMismatch` | A hand-built prefab layer whose entry count differs from its size | `PrefabName`, `Plane`, `LayerName`, `ActualCount`, `ExpectedCount`, `Width`, `Height` |
+| `PrefabFootprintTooLarge` | A prefab corner grid exceeds the per-plane sample limit | `SourceName`, `PrefabName`, `Width`, `Height`, `Actual`, `Limit` |
 | `PrefabObjectOutsideBounds` | A prefab file with an object anchored outside its footprint | `SourceName`, `PrefabName`, `ArchetypeId`, full relative `Tile`, `Width`, `Height` |
 | `PrefabObjectPlaneOutsideRange` | A prefab object on a plane the prefab does not have | `PrefabName`, `ArchetypeId`, `Plane`, `PlaneCount`, full relative `Tile`, plus `SourceName` on load |
 | `PrefabMarkerOutsideBounds` | A prefab file with a marker outside its footprint | `SourceName`, `PrefabName`, `MarkerName`, full relative `Tile`, `Width`, `Height` |
@@ -1134,6 +1135,7 @@ the tile actually draws with, so a shape whose overlay material is missing is pa
 `TilePrefab` is a rect of tiles lifted out of a world (every layer, corner heights relative to the rect's SW
 corner, objects and markers in prefab-relative coordinates) that can be stamped elsewhere with a rotation.
 `TilePrefabFile.Save`/`Load` are its JSON form (base64 layers, indented for git, atomic replace).
+`Load` requires native worlddata and returns independent, editable arrays and rows.
 `Load` and hand-built `Place` share the size, plane-list and object/marker plane reasons in the
 [refusal table](#refusals). `PrefabName` is the authored name, including an empty unnamed label.
 `Load` also carries the file path in `SourceName`, while hand-built admission leaves it null. Empty,
@@ -1141,6 +1143,9 @@ malformed and unreadable files have no admitted prefab value, so `PrefabName` re
 File admission additionally checks positive plane counts and object/marker footprints. Serialized dense-layer
 errors retain `LayerBase64Malformed` or `LayerByteCountMismatch`, while hand-built layer lengths use
 `PrefabLayerCountMismatch`.
+
+Prefab files are limited to 128 MiB, 256 planes and 16,777,216 corner samples per plane.
+`PrefabFootprintTooLarge` carries `Width`, `Height`, `PrefabName`, `Actual` and `Limit`.
 
 - `Extract(doc, catalogs, rect, planeFrom, planeCount, includeObjects, includeMarkers, name,
   includeDerivedHeights)` lifts it, stamping each object's UNROTATED `SizeX`/`SizeZ` so a rotation later needs no

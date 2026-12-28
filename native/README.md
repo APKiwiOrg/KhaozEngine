@@ -2749,6 +2749,11 @@ the refusal describes the first normal attempt. Non-hex digests cannot generate 
 `khaoz_tiles_share_region` gives the caller independent shares of the decoded layers and row blocks.
 The shares stay valid after the region token is released.
 
+`khaoz_tiles_open_prefab` reads raw UTF-8 JSONC from a caller-supplied path and returns
+`KHAOZ_TILES_FILE_PREFAB_ROWS` in the prefab writer's row format. The token owns the rows
+until `khaoz_tiles_release_file`. No file handle stays open. The reader checks dimensions,
+placements and dense-layer lengths before handing over any rows.
+
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
 Math calls preserve those controls and may raise IEEE status flags. The managed

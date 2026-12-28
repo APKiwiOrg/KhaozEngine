@@ -151,6 +151,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/region_write.cpp
     tiles/marker_index.cpp
     tiles/manifest_write.cpp
+    tiles/prefab_read.cpp
     tiles/prefab_write.cpp
     tiles/refusal.cpp
     tiles/tile_math.cpp
@@ -362,6 +363,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_manifest.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_world_file.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_region_file.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_detached_file.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
         "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp"
@@ -485,6 +487,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesManifest 3 --test-suite=tiles_manifest)
     khaoz_add_doctest(worlddata.TilesWorldFile 5 --test-suite=tiles_world_file)
     khaoz_add_doctest(worlddata.TilesRegionFile 7 --test-suite=tiles_region_file)
+    khaoz_add_doctest(worlddata.TilesDetachedFile 1 --test-suite=tiles_detached_file)
     khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)
     khaoz_add_doctest(worlddata.TilesRegions 2 --test-suite=tiles_regions)
     khaoz_add_doctest(worlddata.TilesSchema 1 --test-suite=tiles_schema)

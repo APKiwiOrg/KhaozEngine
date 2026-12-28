@@ -1946,6 +1946,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_share_region(khaoz_worldstore_toke
                                                            khaoz_tiles_shared_region* shared,
                                                            khaoz_tiles_refusal* refusal);
 
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_open_prefab(const khaoz_tiles_file_path* path,
+                                                          khaoz_worldstore_token* prefab, khaoz_tiles_refusal* refusal);
+
 #ifdef __cplusplus
 }
 #endif

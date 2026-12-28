@@ -360,4 +360,6 @@ public enum TileWorldRefusal
     WorldFileLimitExceeded,
     /// <summary>Refuses a file path that leaves its world directory or cannot be traversed safely.</summary>
     WorldFilePathUnsafe,
+    /// <summary>Refuses a prefab whose corner grid exceeds the supported sample count.</summary>
+    PrefabFootprintTooLarge,
 }

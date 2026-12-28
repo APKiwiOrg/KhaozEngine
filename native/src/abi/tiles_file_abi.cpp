@@ -4,6 +4,7 @@
 #include "tiles_product_io.hpp"
 #include "tiles_region_shares.hpp"
 #include "worlddata/tiles/file_limits.hpp"
+#include "worlddata/tiles/prefab_read.hpp"
 #include "worlddata/tiles/region_file.hpp"
 #include "worlddata/tiles/region_read.hpp"
 #include "worlddata/tiles/world_file.hpp"
@@ -19,7 +20,7 @@ using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
 
 using capture_owner = std::shared_ptr<const world_capture>;
-using file_token = std::variant<capture_owner, opened_world, verified_region_file, region_block>;
+using file_token = std::variant<capture_owner, opened_world, verified_region_file, region_block, prefab_file_rows>;
 token_table<const file_token, token_kind::tile_file> owners;
 
 khaoz_status file_blob(const file_token& owner, uint32_t kind, std::string_view& bytes) noexcept {
@@ -43,7 +44,13 @@ khaoz_status file_blob(const file_token& owner, uint32_t kind, std::string_view&
         bytes = file_byte_text(region_file->bytes);
         return KHAOZ_OK;
     }
-    case KHAOZ_TILES_FILE_PREFAB_ROWS:
+    case KHAOZ_TILES_FILE_PREFAB_ROWS: {
+        const auto* prefab = std::get_if<prefab_file_rows>(&owner);
+        if (!prefab)
+            return KHAOZ_ERROR_WRONG_KIND;
+        bytes = prefab->rows;
+        return KHAOZ_OK;
+    }
     case KHAOZ_TILES_FILE_CATALOG_ROWS:
     case KHAOZ_TILES_FILE_SAVE_RECEIPT:
         return KHAOZ_ERROR_WRONG_KIND;
@@ -236,5 +243,35 @@ khaoz_status KHAOZ_CALL khaoz_tiles_share_region(khaoz_worldstore_token region, 
         if (!body)
             return KHAOZ_ERROR_WRONG_KIND;
         return share_file_region(*body, {planes, plane_capacity}, *shared);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_open_prefab(const khaoz_tiles_file_path* path, khaoz_worldstore_token* prefab,
+                                                khaoz_tiles_refusal* refusal) {
+    const auto inputs = path_ranges(path);
+    if (!clear_product_records(inputs, {}, prefab, refusal))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (const auto status = check_descriptor(path); status != KHAOZ_OK)
+        return status;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        const auto caller_path = read_file_path(*path);
+        if (!caller_path)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        const auto source = file_source(*caller_path, {});
+        auto read = files::read_file(native_file_path(*caller_path), file_limits::prefab_bytes);
+        refusal_detail failure;
+        if (const auto* error = std::get_if<files::read_failure>(&read))
+            return input_result(refuse_file_read(failure, *error, KHAOZ_TILES_REASON_PREFAB_READ_FAILED, source, true),
+                                failure, *refusal);
+        const auto text = file_byte_text(std::get<std::vector<std::byte>>(read));
+        const manifest_input input{manifest_input_tag::original, text, source};
+        if (text.size() > file_limits::mib) {
+            if (const auto status = check_json_budget(input, failure); status != KHAOZ_OK)
+                return input_result(status, failure, *refusal);
+        }
+        prefab_file_rows rows;
+        if (const auto status = parse_prefab(input, rows, failure); status != KHAOZ_OK)
+            return input_result(status, failure, *refusal);
+        return owners.insert(std::make_shared<const file_token>(std::move(rows)), *prefab);
     });
 }

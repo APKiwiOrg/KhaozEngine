@@ -208,14 +208,20 @@ internal sealed class TileRefusalDetails
         };
     }
 
-    internal TileWorldException World(in khaoz_tiles_refusal error, string? logicalSource = null)
+    internal TileWorldException World(in khaoz_tiles_refusal error, string? logicalSource = null, JsonException? diagnostic = null)
     {
         var reason = (TileWorldRefusal)error.reason;
         int? plane = TileNativeRefusal.Has(error, KHAOZ_TILES_HAS_PLANE) ? error.plane : null;
         static int Word(ReadOnlyMemory<byte> data, int offset) => BinaryPrimitives.ReadInt32LittleEndian(data.Span[offset..]);
         string? source = logicalSource ?? Text(KHAOZ_TILES_FIELD_SOURCE);
         string message = source is null ? $"Tile operation refused ({reason})." : $"{source}: tile operation refused ({reason}).";
-        return new TileWorldException(reason, message, Cause(plane, source)!)
+        Exception? cause = Cause(plane, source);
+        if (diagnostic is not null)
+        {
+            message = $"{source}: {diagnostic.Message}";
+            cause = new JsonException(diagnostic.Message, Text(KHAOZ_TILES_FIELD_FIELD), diagnostic.LineNumber, diagnostic.BytePositionInLine);
+        }
+        return new TileWorldException(reason, message, cause!)
         {
             Region = TileNativeRefusal.Has(error, KHAOZ_TILES_HAS_REGION) ? new(error.rx, error.rz) : null,
             Plane = plane,
@@ -288,6 +294,7 @@ internal sealed class TileRefusalDetails
             TagCount = Int(KHAOZ_TILES_FIELD_TAG_COUNT),
             TagIndex = Int(KHAOZ_TILES_FIELD_TAG_INDEX),
             MarkerName = Text(KHAOZ_TILES_FIELD_MARKER_NAME),
+            PrefabName = Text(KHAOZ_TILES_FIELD_PREFAB_NAME),
             LayerName = Text(KHAOZ_TILES_FIELD_LAYER_NAME),
             ActualPlaneCount = Int(KHAOZ_TILES_FIELD_ACTUAL_PLANE_COUNT),
             ExpectedPlaneCount = Int(KHAOZ_TILES_FIELD_EXPECTED_PLANE_COUNT),

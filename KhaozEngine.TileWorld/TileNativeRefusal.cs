@@ -36,8 +36,13 @@ internal static class TileNativeRefusal
     internal static void ThrowIfFileFailed(int status, in khaoz_tiles_refusal value, string sourceName,
         RegionCoord? requestedRegion = null) => Check(status, value, fileOperation: true, sourceName, requestedRegion);
 
+    internal static void ThrowIfDetachedFileFailed(int status, in khaoz_tiles_refusal value, string sourceName,
+        string absolutePath, khaoz_tiles_file_data_kind kind) =>
+        Check(status, value, fileOperation: true, sourceName, diagnosticPath: absolutePath, detachedKind: kind);
+
     private static void Check(int status, in khaoz_tiles_refusal value, bool fileOperation,
-        string? sourceName = null, RegionCoord? requestedRegion = null)
+        string? sourceName = null, RegionCoord? requestedRegion = null, string? diagnosticPath = null,
+        khaoz_tiles_file_data_kind detachedKind = default)
     {
         using TileStoreHandle? detail = value.detail == 0
             ? null
@@ -69,6 +74,8 @@ internal static class TileNativeRefusal
         {
             var fields = detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty;
             var code = (khaoz_tiles_input_failure)value.reason;
+            if (diagnosticPath is not null && code == khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE)
+                throw new NullReferenceException();
             Exception cause = code switch
             {
                 khaoz_tiles_input_failure.KHAOZ_TILES_DUPLICATE_ROOT => new ArgumentException(),
@@ -92,7 +99,10 @@ internal static class TileNativeRefusal
         // A version refuses with details for the plane counts only, a file with many more.
         if (!fileOperation && counts != (detail is not null))
             throw new InvalidOperationException("Native tiles returned an unsupported world refusal detail.");
-        var refusal = (detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty).World(value, sourceName);
+        var diagnostic = diagnosticPath is not null &&
+            (TileWorldRefusal)value.reason is TileWorldRefusal.PrefabJsonMalformed or TileWorldRefusal.CatalogJsonMalformed
+            ? TileDetachedFile.Diagnose(diagnosticPath, detachedKind) : null;
+        var refusal = (detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty).World(value, sourceName, diagnostic);
         if (counts && (refusal.ActualPlaneCount is null || refusal.ExpectedPlaneCount is null))
             throw new InvalidOperationException("Native tiles returned a plane count refusal without its counts.");
         throw refusal;

@@ -16,13 +16,16 @@ public sealed partial class TileEditSession
     readonly ITileSaveBackend? _saveBackend;
 
     TileEditingDocument? _editing;
-    string? _path;
-    string? _contentRoot;
+    string? _openedPath;
+    string? _explicitContentRoot;
     IReadOnlyList<string> _catalogPaths = Array.Empty<string>();
     // One mesh source per open world and mesh root, because each one parses every glb it is asked for and a kit
     // runs to a hundred or more. Dropped by OpenLocked and rebuilt when the resolved root moves.
     ITileMeshGeometry? _clearanceMeshes;
-    string? _clearanceMeshRoot;
+    (string ContentRoot, string MeshRoot)? _clearanceScope;
+
+    string? CurrentPath => _editing?.Document.SaveState.HomeDirectory ?? _openedPath;
+    string? CurrentContentRoot => _explicitContentRoot ?? CurrentPath;
 
     /// <summary>Creates a session with an optional default root for world content.</summary>
     public TileEditSession(string? contentRoot = null)
@@ -53,9 +56,10 @@ public sealed partial class TileEditSession
                     $"{path}: cannot open world. {ex.Message}", ex)
                 { SourceName = path };
             }
-            string root = ContentRoot(absolutePath, contentRoot);
+            string? explicitRoot = ExplicitContentRoot(contentRoot);
+            string root = explicitRoot ?? absolutePath;
             IReadOnlyList<string> resolved = TileEditContentPaths.Catalogs(absolutePath, root, doc.CatalogPaths);
-            var opened = OpenLocked(doc, TileWorldCatalogs.Load(resolved), absolutePath, root, resolved);
+            var opened = OpenLocked(doc, TileWorldCatalogs.Load(resolved), absolutePath, explicitRoot, resolved);
             if (doc.Source?.UsedStagedRegion == true)
                 Warn($"{path}: loaded staged region data. Run world_finish_save before copying or committing the world.");
             return opened;
@@ -94,7 +98,8 @@ public sealed partial class TileEditSession
             foreach (string entry in catalogPaths) doc.CatalogPaths.Add(entry);
             doc.GetOrCreateRegion(new RegionCoord(0, 0));
 
-            string root = ContentRoot(lease.AbsoluteDirectory, contentRoot);
+            string? explicitRoot = ExplicitContentRoot(contentRoot);
+            string root = explicitRoot ?? lease.AbsoluteDirectory;
             IReadOnlyList<string> resolved = TileEditContentPaths.Catalogs(lease.AbsoluteDirectory, root, catalogPaths);
             TileWorldCatalogs catalogs = TileWorldCatalogs.Load(resolved);
             // Validated before the first byte lands, so a bad header (a plane count a region cannot carry, a
@@ -102,12 +107,12 @@ public sealed partial class TileEditSession
             TileWorldValidator.ValidateOrThrow(doc, catalogs);
             var editing = new TileEditingDocument(doc, catalogs, compareSavedContent: UsesVersionWriter);
             if (_saveBackend is { } backend)
-                return CreateVersionLocked(editing, lease, root, resolved, backend);
+                return CreateVersionLocked(editing, lease, explicitRoot, resolved, backend);
 
             string absolutePath = lease.AbsoluteDirectory;
             var opened = new OpenResult(absolutePath, doc.Id, doc.DisplayName, BuildSummary(editing, absolutePath));
             TileWorldFile.SaveLocked(doc, lease, force: true);
-            InstallOpen(editing, absolutePath, root, resolved);
+            InstallOpen(editing, absolutePath, explicitRoot, resolved);
             return opened;
         }
     }
@@ -127,7 +132,7 @@ public sealed partial class TileEditSession
             lock (_lock)
             {
                 var editing = RequireOpenLocked();
-                return SaveVersionLocked(editing, _path!, backend, replace, copy: false);
+                return SaveVersionLocked(editing, CurrentPath!, backend, replace, copy: false);
             }
         }
         if (replace) throw new NotSupportedException("Replacing a changed world requires the new save writer.");
@@ -140,10 +145,11 @@ public sealed partial class TileEditSession
         {
             TileEditingDocument e = RequireOpenLocked();
             ValidateSaveLocked(e);
-            bool exclusive = write(e.Document, _path!);
+            string path = CurrentPath!;
+            bool exclusive = write(e.Document, path);
             e.MarkSaved();
-            WarnIfUnlocked(_path!, exclusive);
-            return new SaveResult(_path!, TileWorldHash.OfWorld(e.Document));
+            WarnIfUnlocked(path, exclusive);
+            return new SaveResult(path, TileWorldHash.OfWorld(e.Document));
         }
     }
 
@@ -160,7 +166,7 @@ public sealed partial class TileEditSession
             IssueCount = clearance.Count,
             Issues = clearance,
             MeshRoot = editing.Document.Clearance!.MeshRoot,
-            ResolvedMeshRoot = TileWorldClearance.ResolveMeshRoot(_path!, editing.Document.Clearance),
+            ResolvedMeshRoot = TileWorldClearance.ResolveMeshRoot(CurrentPath!, editing.Document.Clearance),
             Overlaps = clearance.Where(i => i.Overlap.HasValue).Select(i => i.Overlap!.Value).ToArray(),
         };
     }
@@ -194,7 +200,7 @@ public sealed partial class TileEditSession
         lock (_lock)
         {
             RequireOpenLocked();
-            return BuildSummary(_editing!, _path!);
+            return BuildSummary(_editing!, CurrentPath!);
         }
     }
 
@@ -234,8 +240,9 @@ public sealed partial class TileEditSession
     IReadOnlyList<TileWorldIssue> ClearanceIssuesLocked(TileEditingDocument e)
     {
         if (e.Document.Clearance is not { Rules.Count: > 0 } settings) return Array.Empty<TileWorldIssue>();
+        string contentRoot = CurrentContentRoot!;
         string root;
-        try { root = TileEditContentPaths.Resolve(_contentRoot!, _path!, settings.MeshRoot); }
+        try { root = TileEditContentPaths.Resolve(contentRoot, CurrentPath!, settings.MeshRoot); }
         catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.WorldFilePathUnsafe)
         {
             return [new TileWorldIssue(TileWorldClearance.MeshCode, ex.Message, null, null)];
@@ -251,10 +258,10 @@ public sealed partial class TileEditSession
                 new TileWorldIssue(TileWorldClearance.MeshCode,
                     $"mesh root '{settings.MeshRoot}' resolves to '{root}', which is not a directory", null, null),
             };
-        if (_clearanceMeshes is null || !string.Equals(_clearanceMeshRoot, root, StringComparison.Ordinal))
+        if (_clearanceMeshes is null || _clearanceScope != (contentRoot, root))
         {
-            _clearanceMeshes = new TileEditClearanceMesh(_contentRoot!, root);
-            _clearanceMeshRoot = root;
+            _clearanceMeshes = new TileEditClearanceMesh(contentRoot, root);
+            _clearanceScope = (contentRoot, root);
         }
         return TileWorldClearance.Check(e.Document, e.Catalogs, _clearanceMeshes);
     }
@@ -324,7 +331,7 @@ public sealed partial class TileEditSession
 
     void ReloadCollisionHeightsLocked(TileEditingDocument e)
     {
-        TileWorldCatalogs reloaded = TileWorldCatalogs.Load(_catalogPaths);
+        TileWorldCatalogs reloaded = TileWorldCatalogs.Load(ResolvedCatalogsLocked());
         foreach (TileObjectArchetype live in e.Catalogs.Archetypes.Values)
         {
             if (reloaded.Archetype(live.Id) is { } fresh) live.CollisionHeight = fresh.CollisionHeight;
@@ -442,7 +449,7 @@ public sealed partial class TileEditSession
         lock (_lock)
         {
             RequireOpenLocked();
-            return Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(_path!, path));
+            return Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(CurrentPath!, path));
         }
     }
 
@@ -450,17 +457,21 @@ public sealed partial class TileEditSession
     public bool HasDocument { get { lock (_lock) return _editing is not null; } }
 
     /// <summary>The directory of the open world, or null when none is open.</summary>
-    public string? DocumentPath { get { lock (_lock) return _path; } }
+    public string? DocumentPath { get { lock (_lock) return CurrentPath; } }
 
     /// <summary>The catalog paths the open world resolved to, absolute, in manifest order.</summary>
-    public IReadOnlyList<string> CatalogPaths { get { lock (_lock) return _catalogPaths; } }
+    public IReadOnlyList<string> CatalogPaths { get { lock (_lock) return ResolvedCatalogsLocked(); } }
+
+    IReadOnlyList<string> ResolvedCatalogsLocked() => CurrentPath is { } home && home != _openedPath
+        ? TileEditContentPaths.Catalogs(home, CurrentContentRoot!, _editing!.Document.CatalogPaths)
+        : _catalogPaths;
 
     /// <summary>The open editing document, or null when none is open. Exposed for the tests and for the verbs
     /// that need the document's own types: everything that MUTATES still goes through <see cref="Execute"/>.</summary>
     public TileEditingDocument? Editing { get { lock (_lock) return _editing; } }
 
-    string ContentRoot(string absoluteWorldDirectory, string? supplied) =>
-        supplied is null ? _defaultContentRoot ?? absoluteWorldDirectory : Path.GetFullPath(supplied);
+    string? ExplicitContentRoot(string? supplied) =>
+        supplied is null ? _defaultContentRoot : Path.GetFullPath(supplied);
 
     static bool ManifestEntryExists(string path)
     {
@@ -470,22 +481,22 @@ public sealed partial class TileEditSession
     }
 
     OpenResult OpenLocked(TileWorldDocument doc, TileWorldCatalogs catalogs, string absolutePath,
-        string contentRoot, IReadOnlyList<string> resolved)
+        string? explicitRoot, IReadOnlyList<string> resolved)
     {
         var editing = new TileEditingDocument(doc, catalogs, compareSavedContent: UsesVersionWriter);
         var opened = new OpenResult(absolutePath, doc.Id, doc.DisplayName, BuildSummary(editing, absolutePath));
-        InstallOpen(editing, absolutePath, contentRoot, resolved);
+        InstallOpen(editing, absolutePath, explicitRoot, resolved);
         return opened;
     }
 
-    void InstallOpen(TileEditingDocument editing, string absolutePath, string contentRoot, IReadOnlyList<string> resolved)
+    void InstallOpen(TileEditingDocument editing, string absolutePath, string? explicitRoot, IReadOnlyList<string> resolved)
     {
         _editing = editing;
-        _path = absolutePath;
-        _contentRoot = contentRoot;
+        _openedPath = absolutePath;
+        _explicitContentRoot = explicitRoot;
         _catalogPaths = resolved;
         _clearanceMeshes = null;
-        _clearanceMeshRoot = null;
+        _clearanceScope = null;
     }
 
     // The rects accumulated since the last acknowledgement, handed to the caller and cleared. Every mutation

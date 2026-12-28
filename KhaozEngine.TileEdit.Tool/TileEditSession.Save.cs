@@ -25,10 +25,15 @@ public sealed partial class TileEditSession
     private SaveResult SaveVersionLocked(TileEditingDocument editing, string path, ITileSaveBackend backend,
         bool replace, bool copy)
     {
+        bool create = copy || editing.Document.SaveState.Home is null;
+        if (!create && !Directory.Exists(path))
+            throw new TileWorldException(TileWorldRefusal.WorldSaveLockUnavailable,
+                $"{TileRefusalDetails.Location(path)}: the home directory is unavailable.")
+            { WorldDirectory = path, SourceName = path, SaveOutcome = TileWorldSaveOutcome.Refused };
         ValidateSaveLocked(editing);
         SaveResult result;
         bool exclusive;
-        using (var lease = TileSaveLock.Acquire(path, create: true))
+        using (var lease = AcquireSaveLock(path, create))
         using (var pending = TilePendingSave.Prepare(editing.Document, lease, backend, force: false, replace, copyOnly: copy))
         {
             result = new(lease.AbsoluteDirectory, pending.WorldHash)
@@ -45,8 +50,17 @@ public sealed partial class TileEditSession
         return result;
     }
 
+    private static TileSaveLock AcquireSaveLock(string path, bool create)
+    {
+        try { return TileSaveLock.Acquire(path, create); }
+        catch (TileWorldException error)
+        {
+            throw error.WithSaveResult(error.Message, path, TileWorldSaveOutcome.Refused);
+        }
+    }
+
     private OpenResult CreateVersionLocked(TileEditingDocument editing, TileSaveLock lease,
-        string root, IReadOnlyList<string> resolved, ITileSaveBackend backend)
+        string? explicitRoot, IReadOnlyList<string> resolved, ITileSaveBackend backend)
     {
         var doc = editing.Document;
         using var pending = TilePendingSave.Prepare(doc, lease, backend, force: true, replace: false, create: true);
@@ -56,7 +70,7 @@ public sealed partial class TileEditSession
         if (outcome is TileWorldSaveOutcome.Saved or TileWorldSaveOutcome.SavedWithLeftovers)
         {
             editing.MarkSaved();
-            InstallOpen(editing, path, root, resolved);
+            InstallOpen(editing, path, explicitRoot, resolved);
         }
         pending.ThrowIfFailed(outcome);
         return opened;
@@ -65,7 +79,7 @@ public sealed partial class TileEditSession
     private IReadOnlyList<string> UnresolvedCatalogs(TileWorldDocument doc, string directory)
     {
         var missing = new List<string>();
-        string root = _contentRoot == _path ? directory : _contentRoot!;
+        string root = _explicitContentRoot ?? directory;
         foreach (string path in doc.CatalogPaths)
         {
             try

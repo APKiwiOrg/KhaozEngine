@@ -71,6 +71,13 @@ public sealed class TileEditSaveDestinationTests
         Assert.False(Directory.Exists(original));
         Assert.True(doc.Source.Unload(Key));
         Assert.Equal(6, Assert.Single(doc.Source.EnsureLoaded(Key)!.Markers).X);
+        Assert.Equal(moved, session.DocumentPath);
+        Assert.Equal(moved, session.Summary().Path);
+        Assert.Equal(TileEditTestWorld.CatalogJson, File.ReadAllText(Assert.Single(session.CatalogPaths)));
+        session.Execute(_ => new SetMarkerCommand("after move", 7, 5, 0));
+        session.Save();
+        Assert.Equal(7, TileWorldFile.Load(moved).FindMarker("after move")!.X);
+        Assert.False(Directory.Exists(original));
     }
 
     [Fact]

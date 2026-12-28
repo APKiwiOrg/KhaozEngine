@@ -95,6 +95,8 @@ internal sealed class TilePendingSave : IDisposable
             { WorldDirectory = lease.Directory, SaveOutcome = TileWorldSaveOutcome.Refused };
         if (destination.ReplacedFolder && !replace)
             throw TileSaveConflict.ChangedFolder(lease, destination);
+        if (destination.ReplacedFolder)
+            destination = destination with { Baseline = null };
 
         var version = TileNativeWorld.Of(doc).Ask();
         using var hold = version.Hold();
@@ -112,9 +114,12 @@ internal sealed class TilePendingSave : IDisposable
     {
         var keys = new HashSet<RegionCoord>();
         var baseline = destination.Baseline;
-        ulong at = baseline?.Known.At ?? 0;
+        ulong at = doc.SaveState.SavedAt;
         foreach (var region in doc.LoadedRegions)
-            if (!destination.AtHome || region.EditedAt > at) keys.Add(region.Coord);
+            if (!destination.AtHome || destination.ReplacedFolder || region.EditedAt > at ||
+                (baseline?.Attempted is not null &&
+                 !baseline.BothContainAcknowledgedHash(region.Coord, doc.Source?.AcknowledgedHash(region.Coord))))
+                keys.Add(region.Coord);
         AddDepartures(baseline?.Known.Rows);
         AddDepartures(baseline?.Attempted?.Rows);
         return [.. keys.OrderBy(key => key.Rz).ThenBy(key => key.Rx)];

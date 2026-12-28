@@ -183,6 +183,8 @@ public sealed class TileWorldSource
     /// <summary>True when the manifest lists this region, loaded or not.</summary>
     public bool IsKnown(RegionCoord c) => _known.ContainsKey(c);
 
+    internal string? AcknowledgedHash(RegionCoord c) => _known.GetValueOrDefault(c);
+
     /// <summary>True when this region is materialised in memory right now.</summary>
     public bool IsLoaded(RegionCoord c) => Document.GetRegion(c) is not null;
 
@@ -206,9 +208,9 @@ public sealed class TileWorldSource
         if (r is null) return false;
         var state = Document.SaveState;
         bool tracked = state.Home is not null;
-        _known.TryGetValue(c, out string? savedHash);
+        string? savedHash = AcknowledgedHash(c);
         if (r.Dirty || (tracked && (savedHash is null || r.EditedAt > state.SavedAt ||
-            state.UnsettledHomeBaseline?.BothContain(c, savedHash) == false)))
+            state.UnsettledHomeBaseline?.BothContainAcknowledgedHash(c, savedHash) == false)))
             throw new TileWorldException(TileWorldRefusal.RegionDirty,
                 $"region {c} has unsaved changes and cannot be unloaded")
             { Region = c };

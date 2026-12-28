@@ -46,17 +46,25 @@ internal static class ToolGuard
 }
 
 internal sealed class TileSaveToolException(TileWorldSaveOutcome outcome, bool create, Exception error) :
-    McpException(Describe(outcome, create, error.Message), error)
+    McpException(Describe(outcome, create, error), error)
 {
     internal TileWorldSaveOutcome Outcome { get; } = outcome;
 
-    private static string Describe(TileWorldSaveOutcome outcome, bool create, string details) => outcome switch
+    private static string Describe(TileWorldSaveOutcome outcome, bool create, Exception error) => outcome switch
     {
         TileWorldSaveOutcome.SavedWithLeftovers =>
-            "The world is saved with leftovers. Save again or run world_finish_save to clean them up. Do not create the world again. " + details,
-        TileWorldSaveOutcome.Uncertain when create => details,
-        TileWorldSaveOutcome.Uncertain =>
-            "The save outcome is uncertain. Open the destination to check which revision is there, or save again. " + details,
-        _ => "Save refused. No new world revision was published. Address the error before retrying. " + details,
+            "The world is saved with leftovers. Save again or run world_finish_save to clean them up. Do not create the world again. " + error.Message,
+        TileWorldSaveOutcome.Uncertain when create => error.Message,
+        TileWorldSaveOutcome.Uncertain => Uncertain(error),
+        _ => "Save refused. No new world revision was published. Address the error before retrying. " + error.Message,
     };
+
+    private static string Uncertain(Exception error)
+    {
+        string destination = error is TileWorldException { WorldDirectory: { } path }
+            ? TileRefusalDetails.Location(path) : "the same destination";
+        return $"The save outcome is uncertain. Retry the same save to {destination} to settle it. " +
+            "Opening a world in this editor replaces the current world and its unsaved changes. " +
+            "Use a separate session to inspect the destination. " + error.Message;
+    }
 }

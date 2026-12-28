@@ -32,8 +32,8 @@ internal sealed class TileSavedManifest(
 
 internal sealed record TileSaveBaseline(TileSavedManifest Known, TileSavedManifest? Attempted = null)
 {
-    internal bool BothContain(RegionCoord coord, string hash) =>
-        Contains(Known.Rows, coord, hash) && Contains(Attempted?.Rows, coord, hash);
+    internal bool BothContainAcknowledgedHash(RegionCoord coord, string? hash) =>
+        hash is not null && Contains(Known.Rows, coord, hash) && Contains(Attempted?.Rows, coord, hash);
 
     private static bool Contains(TileManifestRows? rows, RegionCoord coord, string hash)
     {
@@ -53,23 +53,25 @@ internal sealed class TileSaveState
     private readonly ImmutableDictionary<string, TileFolderId> _paths;
     private readonly ImmutableDictionary<TileFolderId, TileSaveBaseline> _folders;
 
-    private TileSaveState(TileFolderId? home, TileFolderId? unsettledHome, ulong savedAt,
+    private TileSaveState(TileFolderId? home, string? homeDirectory, TileFolderId? unsettledHome, ulong savedAt,
         ImmutableDictionary<string, TileFolderId> paths,
         ImmutableDictionary<TileFolderId, TileSaveBaseline> folders) =>
-        (Home, UnsettledHome, SavedAt, _paths, _folders) = (home, unsettledHome, savedAt, paths, folders);
+        (Home, HomeDirectory, UnsettledHome, SavedAt, _paths, _folders) =
+        (home, homeDirectory, unsettledHome, savedAt, paths, folders);
 
-    internal static TileSaveState Empty { get; } = new(null, null, 0,
+    internal static TileSaveState Empty { get; } = new(null, null, null, 0,
         ImmutableDictionary.Create<string, TileFolderId>(StringComparer.Ordinal),
         ImmutableDictionary<TileFolderId, TileSaveBaseline>.Empty);
 
     internal TileFolderId? Home { get; }
+    internal string? HomeDirectory { get; }
     internal TileFolderId? UnsettledHome { get; }
     internal TileSaveBaseline? UnsettledHomeBaseline => UnsettledHome is { } folder ? _folders[folder] : null;
     internal ulong SavedAt { get; }
     internal TileSaveBaseline? HomeBaseline => Home is { } home ? _folders[home] : null;
 
     internal static TileSaveState Opened(string absoluteDirectory, TileFolderId folder, TileSavedManifest manifest) =>
-        new(folder, null, manifest.At, Empty._paths.Add(Key(absoluteDirectory), folder),
+        new(folder, absoluteDirectory, null, manifest.At, Empty._paths.Add(Key(absoluteDirectory), folder),
             Empty._folders.Add(folder, new(manifest)));
 
     internal TileSaveDestination Destination(string directory, string absoluteDirectory, TileFolderId folder,
@@ -87,9 +89,10 @@ internal sealed class TileSaveState
     {
         var paths = _paths.SetItem(destination.Path, destination.Folder);
         var committed = new TileSaveState(destination.AtHome ? destination.Folder : Home,
+            destination.AtHome ? destination.Path : HomeDirectory,
             destination.AtHome ? null : UnsettledHome,
             destination.AtHome ? next.At : SavedAt, paths, _folders.SetItem(destination.Folder, new(next)));
-        var uncertain = new TileSaveState(Home, destination.AtHome ? destination.Folder : UnsettledHome, SavedAt, paths,
+        var uncertain = new TileSaveState(Home, HomeDirectory, destination.AtHome ? destination.Folder : UnsettledHome, SavedAt, paths,
             _folders.SetItem(destination.Folder, new(previous, next)));
         return (committed, uncertain);
     }

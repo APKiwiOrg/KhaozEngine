@@ -39,6 +39,8 @@ namespace KhaozEngine.Render3D.Rendering
         // below can cover it from offset 0. Grown with the buffer and never shrunk.
         byte[] _uboImage = Array.Empty<byte>();
 
+        internal IGpuBuffer? SnapshotSpectrum => _ocean.SnapshotSpectrum;
+
         /// <summary>Resize the CPU mirror to match a UBO grown to <paramref name="slots"/> slots, keeping what the
         /// old one held (a drawn plane's slot is repacked before every upload, and a culled plane's slot is uploaded
         /// without a repack but never read, so the carry-over only keeps unread bytes stable rather than being
@@ -56,6 +58,10 @@ namespace KhaozEngine.Render3D.Rendering
             MemoryMarshal.Write(_uboImage.AsSpan(checked(plane * (int)SlotBytes), (int)SlotBytes), in u);
 
         /// <summary>Upload every packed slot in ONE whole-buffer write, before the first draw that binds one.</summary>
-        void UploadSlots(IGpuCommandList cl) => cl.UpdateBuffer(_ubo!, 0, (ReadOnlySpan<byte>)_uboImage);
+        void UploadSlots(IGpuCommandList cl)
+        {
+            cl.UpdateBuffer(_ubo!, 0, (ReadOnlySpan<byte>)_uboImage);
+            OceanSnapshotDiagnostics.Current?.Upload("water-slots", _uboImage);
+        }
     }
 }

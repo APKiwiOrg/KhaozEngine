@@ -116,6 +116,8 @@ std::span<const std::byte> read_kept_upload(const recorded_frame_diagnostics& di
 inline std::span<const std::byte> read_nothing(const recorded_frame_diagnostics&) noexcept { return {}; }
 
 inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diagnostics_readers{
+    {KHAOZ_RENDER_DIAGNOSTIC_OCEAN_PARAMETERS, read_kept_upload<KHAOZ_RENDER_DIAGNOSTIC_OCEAN_PARAMETERS>},
+    {KHAOZ_RENDER_DIAGNOSTIC_WATER_SLOTS, read_kept_upload<KHAOZ_RENDER_DIAGNOSTIC_WATER_SLOTS>},
     {KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_COUNTS,
      [](const recorded_frame_diagnostics& diagnostics) noexcept {
          return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.atmosphere_counts, 1})};

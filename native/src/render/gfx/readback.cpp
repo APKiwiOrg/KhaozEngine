@@ -40,7 +40,7 @@ std::vector<uint8_t> map_pixels(const device& gpu, texture_handle staging, const
 texture_desc level_image(const texture_desc& source, uint32_t level) noexcept {
     return {.width = std::max(source.width >> level, 1U),
             .height = std::max(source.height >> level, 1U),
-            .format = source.format,
+            .format = source.format == pixel_format::d32_float_s8_uint ? pixel_format::r32_float : source.format,
             .usage = texture_usage::staging};
 }
 
@@ -97,7 +97,7 @@ std::vector<uint8_t> read_r8(const device& gpu, texture_handle source, const tex
 }
 
 std::vector<uint8_t> read_r32(const device& gpu, texture_handle source, const texture_desc& source_desc) {
-    if (source_desc.format != pixel_format::r32_float)
+    if (source_desc.format != pixel_format::r32_float && source_desc.format != pixel_format::d32_float_s8_uint)
         throw std::invalid_argument("Distance readback requires R32Float pixels");
     return read_pixels(gpu, source, source_desc, 4);
 }

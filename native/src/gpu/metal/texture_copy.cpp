@@ -57,6 +57,11 @@ void require_copy_region(const copy_side& side, const MTL::Size& extent) {
                side.id);
 }
 
+bool depth_readback(const texture& source, const texture& destination) noexcept {
+    return source.image && source.format.metal == MTL::PixelFormatDepth32Float_Stencil8 &&
+           destination.readback && destination.desc.format == abi_u32(KHAOZ_GPU_FORMAT_R32_FLOAT);
+}
+
 void require_copy_compatibility(const copy_side& source, const copy_side& destination) {
     const auto& src = source.image;
     const auto& dst = destination.image;
@@ -66,7 +71,7 @@ void require_copy_compatibility(const copy_side& source, const copy_side& destin
     if ((src.image && src.desc.sample_count != 1) || (dst.image && dst.desc.sample_count != 1))
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE,
                "A Metal texture copy requires single-sample images", destination.id);
-    if (src.readback && dst.readback)
+    if ((src.readback && dst.readback) || depth_readback(src, dst))
         return;
     if (src.format.stencil && dst.readback)
         refuse_texture_format(src.desc, source.id);
@@ -99,6 +104,10 @@ void encode_copy(MTL::BlitCommandEncoder& encoder, const copy_side& source, cons
     if (from.image && to.image) {
         encoder.copyFromTexture(from.image.get(), a.layer, a.mip, origin, extent, to.image.get(), b.layer, b.mip,
                                 origin);
+    } else if (depth_readback(from, to)) {
+        const auto layout = destination.layout();
+        encoder.copyFromTexture(from.image.get(), a.layer, a.mip, origin, extent, to.readback->storage.get(),
+                                layout.offset, layout.row_pitch, layout.size, MTL::BlitOptionDepthFromDepthStencil);
     } else if (from.image) {
         const auto layout = destination.layout();
         encoder.copyFromTexture(from.image.get(), a.layer, a.mip, origin, extent, to.readback->storage.get(),

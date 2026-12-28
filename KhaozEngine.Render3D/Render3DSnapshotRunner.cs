@@ -50,7 +50,9 @@ internal static class Render3DSnapshotRunner
             (uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm,
             GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using IGpuFramebuffer framebuffer = factory.CreateFramebuffer(null, target);
-        using var scene = new Scene3D(gd, framebuffer.Outputs, shadows, renderer: renderer);
+        var oceanDiagnostic = OceanSnapshotDiagnostics.Current;
+        using var scene = new Scene3D(gd, framebuffer.Outputs, shadows, renderer: renderer,
+            keepNativeUploads: oceanDiagnostic is not null);
         using IGpuCommandList commands = factory.CreateCommandList();
         var tail = commands as IGpuCommandListTimestampEnd;
         bool timeCapture = measureGpuTime && firstReadbackFrame < frames && gd.Capabilities.SupportsTimestamps
@@ -79,8 +81,10 @@ internal static class Render3DSnapshotRunner
                 if (timed) gd.Submit(commands, completion!);
                 else gd.Submit(commands);
                 FrameRecorded?.Invoke(scene.LastFrameRenderer);
+                oceanDiagnostic?.Submitted(scene, frame);
                 if (frame < firstReadbackFrame) continue;
                 byte[] rgba = GpuReadback.ToRgba(gd, target, width, height);
+                oceanDiagnostic?.Delivered(scene, gd, target, rgba);
                 onFrame(frame, new Render3DCapture(rgba, width, height, gd.Backend)
                 {
                     Renderer = scene.LastFrameRenderer,

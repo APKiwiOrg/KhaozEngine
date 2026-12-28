@@ -261,7 +261,7 @@ khaoz_status copy_recorded_lut(khaoz::render::gfx::device gpu, const khaoz::rend
         texels += std::max(image.width >> level, 1U) * std::max(image.height >> level, 1U);
     output.size = image.array_layers * texels * texel_bytes;
     return copy_recorded_texture(output, details, [&] {
-        if (format == r32_float)
+        if (format == r32_float || format == d32_float_s8_uint)
             return khaoz::render::gfx::read_r32(gpu, lut.texture, lut.description);
         if (format == rg16_float)
             return khaoz::render::gfx::read_rg16(gpu, lut.texture, lut.description);

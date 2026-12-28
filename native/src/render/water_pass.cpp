@@ -282,6 +282,7 @@ void water_pass::record(pass_context& context) {
     if (water.draws_nothing())
         return;
     upload(commands, slots_.buffer(), water.slots);
+    context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_WATER_SLOTS, std::as_bytes(std::span{water.slots}));
     if (!water.bounded.meshes.empty())
         bounded_.upload_transforms(context);
     if (!water.quads.empty())

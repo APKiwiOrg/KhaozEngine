@@ -64,6 +64,11 @@ internal sealed partial class NativeSceneAssets
             }
             desc.significant_height = WaterShoaling.SignificantHeight(heightVariance);
             _spectrum.Load(key, renderer.CreateWaterSpectrum(desc, waves.AsSpan(0, total)));
+            OceanSnapshotDiagnostics.Current?.SpectrumFacts(
+                MemoryMarshal.CreateReadOnlySpan(ref desc.tile_metres[0], OceanSpectrum.MaxCascades),
+                MemoryMarshal.CreateReadOnlySpan(ref desc.slope_variance[0], OceanSpectrum.MaxCascades),
+                MemoryMarshal.CreateReadOnlySpan(ref desc.mean_wave_number[0], OceanSpectrum.MaxCascades),
+                desc.significant_height);
         }
         finally
         {

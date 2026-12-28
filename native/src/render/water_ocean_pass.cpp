@@ -187,8 +187,9 @@ void water_ocean_pass::record(pass_context& context) {
     if (pending_)
         pending_->clear_foam(commands);
     const auto block = pack_parameters(context.frame.images.water.ocean, time_, step_since(last_time_, time_));
-    state().evolve(commands, (pending_spectrum_ ? pending_spectrum_ : live_spectrum_)->set.borrow(),
-                   std::as_bytes(std::span{&block, 1}));
+    const auto bytes = std::as_bytes(std::span{&block, 1});
+    context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_OCEAN_PARAMETERS, bytes);
+    state().evolve(commands, (pending_spectrum_ ? pending_spectrum_ : live_spectrum_)->set.borrow(), bytes);
     ++context.result.recorded_pass_count;
 }
 

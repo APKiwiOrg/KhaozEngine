@@ -1491,7 +1491,14 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_RUNS = 75,
     /* The 256-byte anchor block of each batch that this record wrote one for, in the order of their first row. Needs */
     /* KEEPS_UPLOADS. */
-    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_ANCHORS = 76
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_ANCHORS = 76,
+    /* The last recorded frame's single-sample depth, as packed floats, on Metal. Submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_SCENE_DEPTH = 77,
+    /* The last recorded frame's R32Float depth colour. Submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_SCENE_DEPTH_COLOR = 78,
+    /* The 80-byte FFT parameter upload and the packed water slots. Needs KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_OCEAN_PARAMETERS = 79,
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_SLOTS = 80
 };
 
 /* A run of ground as the record bound it. */

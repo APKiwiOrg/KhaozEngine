@@ -45,6 +45,7 @@
 3 paired KhaozEngine.Render.Tests/Gpu/PairedRendererParity.cs the managed arm
 1 paired KhaozEngine.Render.Tests/Gpu/RigidPointShadowScene.cs the untraced scene stays the managed control
 8 paired KhaozEngine.Render.Tests/Gpu/SkinnedFixturePreview.cs traces both renderers
+1 paired KhaozEngine.Render.Tests/Gpu/OceanRepeatDiagnosticTests.cs traces each renderer against its own baseline
 1 paired KhaozEngine.Render.Tests/Gpu/WindowSceneGame.cs captures the managed frames of a window pair
 1 paired KhaozEngine.Render.Tests/Gpu/WindowSceneRun.cs captures the managed frames of a window pair
 1 paired KhaozEngine.Render.Tests/Render3D/NativeSceneRendererTests.Assets.cs the managed arm of a pair

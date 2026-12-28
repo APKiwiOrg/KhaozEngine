@@ -76,6 +76,7 @@ namespace KhaozEngine.Render3D.Rendering
         IGpuTexture? _idleMap;
         IGpuSampler? _sampler;
         OceanFftResources? _resources;
+        internal IGpuBuffer? SnapshotSpectrum => _resources?.Spectrum;
         OceanFftResources? _failedReplacement;
         int _pong;
         Bake _baked;
@@ -339,7 +340,7 @@ namespace KhaozEngine.Render3D.Rendering
         /// </para>
         /// </summary>
         static void WriteUbo(IGpuCommandList list, IGpuBuffer uniforms, ReadOnlySpan<float> tileMetres,
-            in Frame frame, float rowTime)
+            in Frame frame, float rowTime, bool priming = false)
         {
             WaterSeaState sea = frame.Sea;
             int cascades = frame.Cascades;
@@ -353,6 +354,8 @@ namespace KhaozEngine.Render3D.Rendering
                     MathF.Max(sea.FoamDissipationPerSecond, 0f), cascades),
             };
             list.UpdateBuffer(uniforms, 0, u);
+            OceanSnapshotDiagnostics.Current?.Upload(priming ? "fft-prime" : "fft",
+                MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref u, 1)));
         }
 
         /// <summary>The row pass on its own list, drained before the caller's list is submitted, into the half of
@@ -372,7 +375,7 @@ namespace KhaozEngine.Render3D.Rendering
             using (GpuRecording.Open(_gd, cl, "the FFT ocean's priming pass"))
             using (Profiling?.Pass(cl, "startup.ocean-prime") ?? default)
             {
-                WriteUbo(cl, resources.Uniforms, tileMetres, frame, timeSeconds);
+                WriteUbo(cl, resources.Uniforms, tileMetres, frame, timeSeconds, priming: true);
                 cl.SetComputePipeline(resources.RowPipeline);
                 cl.SetComputeResourceSet(0, resources.RowSets[pong]);
                 cl.Dispatch(frame.Groups, (uint)frame.Cascades, 1);
@@ -460,6 +463,7 @@ namespace KhaozEngine.Render3D.Rendering
             slopeVariance.CopyTo(SlopeVariance);
             meanWavenumber.CopyTo(MeanWavenumber);
             SignificantHeight = WaterShoaling.SignificantHeight(heightVariance);
+            OceanSnapshotDiagnostics.Current?.SpectrumFacts(tileMetres, slopeVariance, meanWavenumber, SignificantHeight);
             _baked = want;
             _spectrumDirty = false;
         }

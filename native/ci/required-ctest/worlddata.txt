@@ -35,6 +35,11 @@ worlddata.MapWaterSeeds
 worlddata.MapFoliageSeeds
 worlddata.MapTileSeeds
 worlddata.MapGroundSeeds
+worlddata.MapResourcePoseSeeds
+worlddata.MapPosedSurfaceSeeds
+worlddata.MapSpacesSeeds
+worlddata.MapSupportSeeds
+worlddata.MapRoofSeeds
 worlddata.Json
 worlddata.JsonAllocations
 worlddata.TerrainField
@@ -109,8 +114,3 @@ worlddata.TilesPlan
 worlddata.TilesClearanceRules
 worlddata.TilesClearance
 worlddata.TilesTrace
-worlddata.MapResourcePoseSeeds
-worlddata.MapPosedSurfaceSeeds
-worlddata.MapSpacesSeeds
-worlddata.MapSupportSeeds
-worlddata.MapRoofSeeds

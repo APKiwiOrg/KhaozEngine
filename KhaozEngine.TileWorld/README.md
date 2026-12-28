@@ -427,16 +427,33 @@ On Windows, the same process serializes file replacement so concurrent writers c
 `TileWorldException.SourceName` identifies the first disagreeing file, `Region` identifies its coordinate,
 and `ExpectedHash` and `ActualHash` carry the manifest and file-byte hashes.
 
+Opening a world requires the matching `khaoz_native` library with the worlddata domain. The native loader
+captures and admits the manifest once. Registered migrations run on that capture in version order, and an
+exception thrown by a callback reaches the caller. A full load retries once after a region read or hash refusal
+when a new capture proves the manifest changed. The retry can run migration callbacks again. Streaming keeps
+the original manifest and resolves its directory at open, so a later change to the working directory has no effect.
+`TileWorldFiles.Open` exposes the original decoded `ManifestText` and its ordered `Regions` after admission.
+`ReadRegionFile` returns owned bytes matching the captured hash, or null for an unlisted coordinate. Both
+full loads and streams attach native layer and row blocks to the document for its next handover.
+
+The native reader tries the region's normal name, its hash-qualified staging name and the normal name again.
+It only returns bytes matching the requested hash. Reads leave staging files and the world directory untouched.
+`UsedStagedRegion` on a source or raw view becomes true when that instance reads a staging file and stays true.
+A server can log that signal. A false value means the instance has yet to see a staging file.
+
 Manifest loading distinguishes read, JSON, format-version, migration and field admission failures through
-`TileWorldRefusal`. Each carries the manifest path in `SourceName`. `ManifestJsonMalformed` retains the
-original `JsonException` and its nullable JSON path in `Field`. Required or invalid manifest fields use
+`TileWorldRefusal`. Each carries the caller's manifest path in `SourceName`. `ManifestJsonMalformed` carries
+the parser cause in `InnerException` and the nullable JSON path in `Field`. Broken root encoding, duplicate
+root keys and null manifest rows or marker names use that same refusal with their original exception types as causes.
+Null region rows carry `RegionJsonMalformed`, the coordinate in `Region` and the original exception type as the cause.
+Required or invalid manifest fields use
 their property name in `Field`, with the refused `PlaneCount` or `TileSize` where applicable.
 `ManifestFormatVersionUnsupported` carries the requested `FormatVersion` and `SupportedFormatVersion`.
 `ManifestMigrationMissing` carries the original `FormatVersion` and the missing step's `MigrationFrom`
 and `MigrationTo`. `ManifestMigrationReturnedNull` carries the step's `MigrationFrom` and `MigrationTo`.
 `ManifestNotObject` distinguishes a non-object JSON root from `ManifestEmpty`, a null deserialization result.
-`ManifestReadFailed`, `RegionReadFailed` and `WorldStaleRegionDeleteFailed` retain their original I/O cause
-in `InnerException`. The region read and stale-delete failures also carry the file path and region coordinate.
+`ManifestReadFailed`, `RegionReadFailed` and `WorldStaleRegionDeleteFailed` carry the corresponding I/O exception
+type in `InnerException`. The region read and stale-delete failures also carry the file path and region coordinate.
 The [refusal table](#refusals) lists each reason and identifier.
 
 Foliage layers are an optional manifest block. Their density bytes use base64 and retain the row convention
@@ -538,7 +555,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `WorldStaleRegionDeleteFailed` | A save whose stale region file cannot be deleted | `SourceName`, `Region`, original `InnerException` |
 | `ManifestReadFailed` | A world manifest that cannot be read | `SourceName`, original `InnerException` |
 | `ManifestNotObject` | A manifest whose JSON root is not an object | `SourceName` |
-| `ManifestJsonMalformed` | Manifest JSON that cannot be parsed or deserialized | `SourceName`, nullable parser path in `Field`, original `JsonException` in `InnerException` |
+| `ManifestJsonMalformed` | Invalid manifest JSON, including duplicate root keys, invalid root encoding and null rows or marker names | `SourceName`, nullable parser path or refused parameter in `Field`, parser cause in `InnerException` |
 | `ManifestFormatVersionMissing` | A manifest with no format version | `SourceName`, `Field` = `formatVersion` |
 | `ManifestFormatVersionNotInteger` | A manifest whose format version is not an integer | `SourceName`, `Field` = `formatVersion` |
 | `ManifestFormatVersionUnsupported` | A manifest newer than the supported format | `SourceName`, `FormatVersion`, `SupportedFormatVersion` |
@@ -548,6 +565,8 @@ region file and is null for these in-memory attachment, restoration and save che
 | `ManifestPlaneCountInvalid` | A manifest whose plane count is below one | `SourceName`, `Field` = `planeCount`, `PlaneCount` |
 | `ManifestTileSizeInvalid` | A manifest whose tile size is not positive | `SourceName`, `Field` = `tileSize`, `TileSize` |
 | `ManifestIdMissing` | A manifest with a missing or blank world id | `SourceName`, `Field` = `id` |
+| `WorldFileLimitExceeded` | A tile file exceeds an admission limit | `SourceName`, `Field`, `Actual`, `Limit`, plus `Region` for a region file |
+| `WorldFilePathUnsafe` | A tile file path cannot be traversed safely under the world directory | `SourceName`, plus `Region` for a region file |
 | `RegionReadFailed` | A region file that cannot be read | `SourceName`, `Region`, original `InnerException` |
 | `RegionPlaneCountMismatch` | A region whose plane count differs from the document | `Region`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on parse |
 | `RegionObjectOutsideBounds` | An object anchored outside its containing region | `Region`, `ObjectId`, `ArchetypeId`, `Tile`, plus `SourceName` on parse |
@@ -556,7 +575,7 @@ region file and is null for these in-memory attachment, restoration and save che
 | `RegionMarkerPlaneOutsideRange` | A marker on a plane the document does not have | `Region`, `MarkerName`, `Plane`, `PlaneCount`, plus `SourceName` on parse |
 | `RegionCoordinateMismatch` | A region file whose coordinate differs from its manifest row | Expected `Region`, `ActualRegion`, `SourceName` |
 | `RegionFileEmpty` | A region file that deserializes to no region | `SourceName` |
-| `RegionJsonMalformed` | Region JSON that cannot be parsed or deserialized | `SourceName`, `Field` when the parser supplies a JSON path, original `JsonException` in `InnerException` |
+| `RegionJsonMalformed` | Region JSON that cannot be parsed or deserialized, or a null row | `SourceName`, `Field` when the parser supplies a JSON path, parser cause in `InnerException`, plus `Region` for a null row |
 | `ObjectMissing` | Moving, editing or querying a required object id that is absent | `ObjectId` |
 | `ObjectIdDuplicate` | Inserting an object id already in use | `ObjectId` |
 | `ObjectIndexStale` | Moving an indexed object absent from its indexed region | `ObjectId`, indexed `Region` |

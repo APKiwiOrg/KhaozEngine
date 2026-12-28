@@ -33,13 +33,19 @@ internal static class TileNativeRefusal
 
     internal static void ThrowIfFileFailed(int status, in khaoz_tiles_refusal value) => Check(status, value, fileOperation: true);
 
-    private static void Check(int status, in khaoz_tiles_refusal value, bool fileOperation)
+    internal static void ThrowIfFileFailed(int status, in khaoz_tiles_refusal value, string sourceName,
+        RegionCoord? requestedRegion = null) => Check(status, value, fileOperation: true, sourceName, requestedRegion);
+
+    private static void Check(int status, in khaoz_tiles_refusal value, bool fileOperation,
+        string? sourceName = null, RegionCoord? requestedRegion = null)
     {
         using TileStoreHandle? detail = value.detail == 0
             ? null
             : TileStoreHandle.AdoptRefusalDetail(value.detail);
         if (status != (int)KHAOZ_OK)
         {
+            if (sourceName is not null && status == (int)KHAOZ_ERROR_OUT_OF_MEMORY)
+                throw new OutOfMemoryException($"{sourceName}: native tile file operation ran out of memory.");
             if (fileOperation) throw new TileNativeOperationException(status, value);
             throw new InvalidOperationException($"Native tiles operation returned {(khaoz_status_code)status}.");
         }
@@ -62,15 +68,26 @@ internal static class TileNativeRefusal
         if (value.family == (byte)KHAOZ_TILES_FAMILY_INPUT_CONTRACT)
         {
             var fields = detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty;
-            throw (khaoz_tiles_input_failure)value.reason switch
+            var code = (khaoz_tiles_input_failure)value.reason;
+            Exception cause = code switch
             {
-                khaoz_tiles_input_failure.KHAOZ_TILES_DUPLICATE_ROOT => new ArgumentException(),
+                khaoz_tiles_input_failure.KHAOZ_TILES_DUPLICATE_ROOT => new ArgumentException("The manifest has a repeated root key.", "key"),
                 khaoz_tiles_input_failure.KHAOZ_TILES_ARGUMENT_NULL => new ArgumentNullException(fields.Text(KHAOZ_TILES_FIELD_FIELD)),
+                khaoz_tiles_input_failure.KHAOZ_TILES_ARGUMENT_OUT_OF_RANGE => new ArgumentOutOfRangeException(fields.Text(KHAOZ_TILES_FIELD_FIELD)),
+                khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE when sourceName is not null => new NullReferenceException(),
+                khaoz_tiles_input_failure.KHAOZ_TILES_UNICODE_DECODE when sourceName is not null => new InvalidOperationException("A JSON string has invalid encoding."),
+                khaoz_tiles_input_failure.KHAOZ_TILES_INVALID_OPERATION when sourceName is not null => new InvalidOperationException("The region's exclusive edge is outside the signed 32-bit coordinate domain."),
                 khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE or
                 khaoz_tiles_input_failure.KHAOZ_TILES_UNICODE_DECODE or
                 khaoz_tiles_input_failure.KHAOZ_TILES_INVALID_OPERATION => new TileNativeOperationException(status, value),
                 _ => throw new InvalidDataException("Unknown tile input refusal reason."),
             };
+            if (sourceName is null || code == khaoz_tiles_input_failure.KHAOZ_TILES_ARGUMENT_OUT_OF_RANGE ||
+                (requestedRegion is not null && code == khaoz_tiles_input_failure.KHAOZ_TILES_INVALID_OPERATION)) throw cause;
+            var reason = requestedRegion is null ? TileWorldRefusal.ManifestJsonMalformed : TileWorldRefusal.RegionJsonMalformed;
+            string location = requestedRegion is { } coord ? $"{sourceName}: region {coord}" : sourceName;
+            throw new TileWorldException(reason, $"{location}: malformed tile file. {cause.Message}", cause)
+            { SourceName = sourceName, Region = requestedRegion, Field = fields.Text(KHAOZ_TILES_FIELD_FIELD) };
         }
         if (value.family != (byte)KHAOZ_TILES_FAMILY_WORLD || !Enum.IsDefined((TileWorldRefusal)value.reason))
             throw new InvalidOperationException("Native tiles returned an unknown world refusal reason.");
@@ -78,7 +95,7 @@ internal static class TileNativeRefusal
         // A version refuses with details for the plane counts only, a file with many more.
         if (!fileOperation && counts != (detail is not null))
             throw new InvalidOperationException("Native tiles returned an unsupported world refusal detail.");
-        var refusal = (detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty).World(value);
+        var refusal = (detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty).World(value, sourceName);
         if (counts && (refusal.ActualPlaneCount is null || refusal.ExpectedPlaneCount is null))
             throw new InvalidOperationException("Native tiles returned a plane count refusal without its counts.");
         throw refusal;

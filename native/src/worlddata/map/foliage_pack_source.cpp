@@ -50,10 +50,12 @@ constexpr std::int32_t row_from_offset(std::int32_t offset) noexcept {
 }
 
 std::filesystem::path pack_path(std::string_view folder, const pack& reference) {
-    auto root = std::filesystem::path(std::u8string(folder.begin(), folder.end()));
-    return root / "tiles" / "foliage" /
-           ("r_" + std::to_string(reference.region.x) + "_" + std::to_string(reference.region.z)) /
-           (std::string(reference.sha256) + ".pack");
+    const auto root = std::filesystem::path(std::u8string(folder.begin(), folder.end()));
+    std::string region("r_");
+    region.append(std::to_string(reference.region.x)).append("_").append(std::to_string(reference.region.z));
+    std::string filename(reference.sha256);
+    filename.append(".pack");
+    return root / "tiles" / "foliage" / region / filename;
 }
 
 density_read storage_error(surface_storage_failure failed) {
@@ -102,7 +104,8 @@ stored_pack_answer load(std::string_view folder, const pack_slot& slot, std::uin
     if (auto* failed = std::get_if<density_read>(&wire))
         return std::move(*failed);
     auto& available = std::get<pack_file_cell::content>(wire);
-    const auto byte_count = static_cast<std::int64_t>(pack_header_bytes + pack_row_bytes * available->size());
+    const auto byte_count = static_cast<std::int64_t>(pack_header_bytes) +
+                            static_cast<std::int64_t>(pack_row_bytes) * static_cast<std::int64_t>(available->size());
     if (byte_count != reference.byte_length)
         return density_read{density_read_status::invalid,
                             {},
@@ -120,7 +123,9 @@ stored_pack_answer load(std::string_view folder, const pack_slot& slot, std::uin
                                 .actual_count(static_cast<std::int64_t>(available->size()))
                                 .expected_count(static_cast<std::int64_t>(slot.rows.size()))};
     for (std::size_t index = 0; index < slot.rows.size(); ++index) {
-        const auto row = *available->at(index);
+        const auto row = available->at(index);
+        if (!row)
+            return density_read{density_read_status::invalid};
         const auto& expected = *slot.rows[index];
         const auto error = [&](reason code) {
             return pack_error(code, reference)
@@ -128,12 +133,12 @@ stored_pack_answer load(std::string_view folder, const pack_slot& slot, std::uin
                 .foliage_chunk_z(expected.key.z)
                 .index(static_cast<std::int32_t>(index));
         };
-        if (row.key != expected.key)
+        if (row->key != expected.key)
             return density_read{
                 density_read_status::invalid, {}, {}, error(reason::authored_value_mismatch).field_path("Key")};
-        if (row.sha256 != expected.sha256) {
+        if (row->sha256 != expected.sha256) {
             const auto expected_hash = hex_text(expected.sha256);
-            const auto actual_hash = hex_text(row.sha256);
+            const auto actual_hash = hex_text(row->sha256);
             return density_read{density_read_status::invalid,
                                 {},
                                 {},
@@ -240,6 +245,8 @@ density_read foliage_pack_source::read(std::string_view id, coord key, std::uint
         const auto value = owner->bytes->at(static_cast<std::size_t>(index));
         return {density_read_status::found, value, std::move(owner)};
     } catch (const std::system_error&) {
+        return {density_read_status::invalid};
+    } catch (const std::bad_variant_access&) {
         return {density_read_status::invalid};
     } catch (const std::bad_alloc&) {
         return {density_read_status::out_of_memory, {}, {}, refusal(reason::out_of_memory)};

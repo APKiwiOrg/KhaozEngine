@@ -87,14 +87,14 @@ prefab_surface effective_prefab_surface(const root_surface& row) {
 }
 
 void check_effective_attachments(const map_root& root, const effective_authored_rows& authored) {
-    const auto attachments = *authored.attachments;
+    const auto attachments = effective_rows_or_empty(authored.attachments);
     if (std::ranges::none_of(attachments, [](const auto& row) { return !row.retired && !row.children.empty(); }))
         return;
     std::map<std::pair<std::string_view, std::string_view>, const standalone_transform*> frames;
-    for (const auto& pose : *authored.transforms)
+    for (const auto& pose : effective_rows_or_empty(authored.transforms))
         frames.try_emplace({pose.kind, pose.owner_id}, &pose);
     std::map<std::string_view, const root_surface*> surfaces;
-    for (const auto& surface : *authored.geometry.surfaces)
+    for (const auto& surface : effective_rows_or_empty(authored.geometry.surfaces))
         if (surface.id)
             surfaces.try_emplace(*surface.id, &surface);
     descriptor_patches patches;
@@ -110,7 +110,7 @@ void check_effective_attachments(const map_root& root, const effective_authored_
     }
     std::map<patch_key_view, std::map<std::string_view, const topology_record*>, patch_before> record_index;
     std::map<std::string_view, const prefab_light*> lights;
-    for (const auto& light : *authored.lights)
+    for (const auto& light : effective_rows_or_empty(authored.lights))
         lights.try_emplace(light.id, &light);
 
     for (const auto& attachment : attachments) {

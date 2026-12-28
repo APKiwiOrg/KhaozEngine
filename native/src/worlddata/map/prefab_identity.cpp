@@ -267,8 +267,15 @@ prefab_identity_registry::prefab_identity_registry(const map_root& root) : root_
 prefab_identity_registry::~prefab_identity_registry() = default;
 
 prefab_identity_registry_result prefab_identity_registry::start(const map_root& root) noexcept {
-    return guard_identity<prefab_identity_registry_result>(
-        [&] { return std::unique_ptr<prefab_identity_registry>(new prefab_identity_registry(root)); });
+    try {
+        return std::unique_ptr<prefab_identity_registry>(new prefab_identity_registry(root));
+    } catch (refusal_error& error) {
+        return std::move(error.detail);
+    } catch (const std::bad_alloc&) {
+        return refusal(refusal_reason::out_of_memory);
+    } catch (const std::length_error&) {
+        return refusal(refusal_reason::out_of_memory);
+    }
 }
 
 std::optional<refusal> prefab_identity_registry::add_record(prefab_identity_record record) noexcept {
@@ -304,7 +311,10 @@ std::optional<refusal> validate_prefab_identity(const map_root& root,
         auto started = prefab_identity_registry::start(root);
         if (const auto* error = std::get_if<refusal>(&started))
             return *error;
-        auto& registry = *std::get<std::unique_ptr<prefab_identity_registry>>(started);
+        const auto* owner = std::get_if<std::unique_ptr<prefab_identity_registry>>(&started);
+        if (!owner)
+            return refusal(refusal_reason::prefab_state_unreadable);
+        auto& registry = **owner;
         const auto patches = stable_row_order(root.patches(), [](const surface_patch& a, const surface_patch& b) {
             return key_compare(a.data().key, b.data().key);
         });

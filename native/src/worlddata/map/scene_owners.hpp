@@ -64,7 +64,7 @@ class scene_owners {
 
     [[nodiscard]] std::string_view text(std::string_view value);
     [[nodiscard]] scene_dependency_key key(scene_dependency_key value);
-    [[nodiscard]] std::pair<std::string_view, scene_owner&> start(std::string_view kind, std::string_view id,
+    [[nodiscard]] std::pair<std::string_view, scene_owner&> start(scene_dependency_key identity,
                                                                   map_tile_coord storage);
     void add_native(scene_dependency_key key, map_tile_coord storage, scene_box bounds, std::string_view digest);
     void add_owned(scene_owner& owner, std::string_view id, scene_dependency_key key, scene_box bounds,

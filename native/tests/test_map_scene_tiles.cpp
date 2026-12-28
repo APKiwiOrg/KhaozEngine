@@ -98,9 +98,9 @@ TEST_CASE("scene tile metadata charges wire bytes and preserves pinned damage re
         else
             CHECK(scan_text(scan.work(error == nullptr)) == row[8]);
         if (error) {
-            REQUIRE(error->detail);
+            REQUIRE(error->detail.has_value());
+            const auto detail = error->detail.value_or(refusal(refusal_reason::prefab_state_unreadable));
             if (error->status == scene_metadata_status::capacity_exceeded) {
-                const auto& detail = *error->detail;
                 CHECK(std::string(detail.budget().view()) + "," + std::to_string(detail.actual_count()) + "," +
                           std::to_string(detail.limit()) ==
                       row[7]);
@@ -109,7 +109,7 @@ TEST_CASE("scene tile metadata charges wire bytes and preserves pinned damage re
                 const auto* pinned = std::get_if<map_tile_failure>(&raw);
                 REQUIRE(pinned);
                 INFO("managed reason " << row[6] << ", pinned reason " << static_cast<int>(pinned->first.reason));
-                CHECK(error->detail->reason == pinned->first.reason);
+                CHECK(detail.reason == pinned->first.reason);
             }
         }
     }

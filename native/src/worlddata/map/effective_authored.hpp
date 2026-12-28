@@ -16,6 +16,7 @@ struct map_tile_placement;
 
 class effective_authored_instances {
   public:
+    effective_authored_instances() noexcept = default;
     effective_authored_instances(std::span<const prefab_instance> values) noexcept : values_(values) {}
     explicit effective_authored_instances(std::span<const prefab_instance* const> references) noexcept
         : refs_(references) {}
@@ -54,6 +55,10 @@ class effective_authored_instances {
     std::span<const prefab_instance> values_;
     std::span<const prefab_instance* const> refs_;
 };
+
+template <typename Rows> [[nodiscard]] Rows effective_rows_or_empty(const std::optional<Rows>& rows) noexcept {
+    return rows.value_or(Rows{});
+}
 
 struct effective_authored_patch {
     const surface_patch* patch;

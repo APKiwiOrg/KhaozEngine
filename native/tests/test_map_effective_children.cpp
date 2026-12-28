@@ -163,7 +163,7 @@ void check(const effective_enumeration_result& result, std::string_view expected
     } else {
         const auto& effective = *std::get<std::shared_ptr<const effective_context>>(context);
         if (expected_water) {
-            CHECK_FALSE(effective.enumeration().authored.water_bodies->empty());
+            CHECK_FALSE(effective_rows_or_empty(effective.enumeration().authored.water_bodies).empty());
             CHECK(join(effective.water_sources(), ',', [](const auto* body) { return body->id; }) == *expected_water);
         }
         const auto rendered = geometry(effective);
@@ -199,10 +199,16 @@ effective_authored_rows selected_tiled(const map_root& root, std::string_view pi
     owned->pin = pin;
     owned->tile = std::get<tile_cell::content>(std::move(tile));
     REQUIRE(owned->tile != nullptr);
-    REQUIRE(owned->tile->lists.placements.has_value());
-    for (const auto& row : *owned->tile->lists.placements) {
-        REQUIRE(row.has_value());
-        owned->placements.push_back(effective_placement(owned->tile->lists, *row));
+    const auto& placed = owned->tile->lists.placements;
+    if (placed) {
+        for (const auto& row : *placed) {
+            if (row)
+                owned->placements.push_back(effective_placement(owned->tile->lists, *row));
+            else
+                FAIL("The stored tile has an empty placement row");
+        }
+    } else {
+        FAIL("The stored tile has no placements");
     }
     std::ranges::sort(owned->placements, ordinal_less{}, &prefab_placement::id);
     REQUIRE(owned->placements.size() == 2);
@@ -299,7 +305,7 @@ void compare(bool seeded) {
             const auto context = build_effective_context(enumeration);
             REQUIRE(std::holds_alternative<std::shared_ptr<const effective_context>>(context));
             CHECK(std::get<std::shared_ptr<const effective_context>>(context)->water_sources().empty());
-            CHECK(enumeration->authored.roof_links->empty());
+            CHECK(effective_rows_or_empty(enumeration->authored.roof_links).empty());
         }
         ++tested;
     }

@@ -8,6 +8,7 @@
 namespace khaoz::worlddata::map {
 
 enum class scene_channels : std::uint8_t {
+    none = 0,
     terrain = 1,
     placements = 2,
     water = 4,

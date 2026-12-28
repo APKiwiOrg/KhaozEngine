@@ -138,7 +138,8 @@ struct effective_context_draft {
         });
         const auto& root = *enumeration.root;
         const auto& authored = enumeration.authored;
-        output.storeys_.assign(authored.storeys->begin(), authored.storeys->end());
+        const auto storeys = effective_rows_or_empty(authored.storeys);
+        output.storeys_.assign(storeys.begin(), storeys.end());
         for (const auto* child : children) {
             if (child->payload == nullptr)
                 reject(refusal(reason::prefab_state_unreadable));
@@ -171,7 +172,7 @@ struct effective_context_draft {
                     output.water_.push_back(&row);
             }
         }
-        for (const auto& row : *authored.geometry.surfaces) {
+        for (const auto& row : effective_rows_or_empty(authored.geometry.surfaces)) {
             auto& value = output.native_surfaces_.emplace_back(effective_prefab_surface(row));
             if (!surface_ids.insert(value.id).second)
                 reject(refusal(reason::prefab_state_unreadable).surface_id(value.id));

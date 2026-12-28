@@ -61,12 +61,12 @@ scene_merge_result merge(std::shared_ptr<const scene_generation> source, std::sp
         append(owned->lights, input.lights);
         append(owned->markers, input.markers);
         append(owned->water_bodies, input.water_bodies);
-        for (const auto& pose : *input.transforms)
+        for (const auto& pose : effective_rows_or_empty(input.transforms))
             if (poses.insert({pose.kind, pose.owner_id}).second)
                 owned->transforms.push_back(pose);
         if (owner.water && !first_water) {
             first_water = owner.water;
-            for (const auto& medium : *input.water_media)
+            for (const auto& medium : effective_rows_or_empty(input.water_media))
                 if (medium_keys.insert(medium.key).second)
                     owned->water_media.push_back(medium);
         }

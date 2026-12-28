@@ -166,10 +166,11 @@ class enumeration {
         if (options.checked_bases && options.checked_bases->assets == output_.assets)
             checked_bases_ = options.checked_bases.get();
         const auto& authored = output_.authored;
-        output_.transforms.reserve(authored.transforms->size());
-        for (const auto& row : *authored.transforms)
+        const auto transforms = effective_rows_or_empty(authored.transforms);
+        output_.transforms.reserve(transforms.size());
+        for (const auto& row : transforms)
             add_transform({own(row.kind), own(row.owner_id)}, row.pose, own(row.source_digest));
-        for (const auto& row : *authored.roofs)
+        for (const auto& row : effective_rows_or_empty(authored.roofs))
             output_.roofs.push_back({own(row.scope), own(row.kind), own(row.id)});
         output_.digest_parts = {"kemap/effective-resources/1", "2", assets_.graph().hash(), own(options.root_digest)};
         if (options.native_source) {
@@ -181,7 +182,7 @@ class enumeration {
             check_effective_attachments(*output_.root, authored);
         auto& standalone = storage_.layouts.emplace_back();
         suppressions suppressed;
-        for (const auto& row : *authored.attachments) {
+        for (const auto& row : effective_rows_or_empty(authored.attachments)) {
             suppressed.emplace(row.placement_id, row.kind, row.resource_id);
             if (!row.retired)
                 retained_attachment(row);
@@ -194,12 +195,12 @@ class enumeration {
         for (const auto& row : standalone.children)
             emit(row, standalone, standalone_bindings, nullptr);
 
-        for (const auto& instance : *authored.instances)
+        for (const auto& instance : effective_rows_or_empty(authored.instances))
             if (!instance.removed)
                 expand(instance);
         resolve_world_lights();
-        if (observer_)
-            observe();
+        if (const auto& observer = observer_)
+            observe(*observer);
     }
 
   private:
@@ -423,15 +424,15 @@ class enumeration {
         return world;
     }
 
-    void observe() {
+    void observe(const effective_metadata_observer& observer) {
         for (std::size_t index = 0; index < projections_.size(); ++index) {
             const auto& row = projections_[index];
             const auto& result = output_.children[index];
             prefab_remap_storage scratch;
             scratch.borrow_geometry = true;
             const auto world = world_child(scratch, *row.definition, *row.bindings, row.instance, result);
-            if (auto error = observer_->visit(observer_->context, result, world))
-                reject(std::move(*error));
+            if (auto error = observer.visit(observer.context, result, world))
+                reject(*error);
         }
     }
 

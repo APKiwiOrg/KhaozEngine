@@ -62,10 +62,9 @@ std::string_view scene_owners::text(std::string_view value) { return *strings_.e
 
 scene_dependency_key scene_owners::key(scene_dependency_key value) { return {text(value.kind), text(value.id)}; }
 
-std::pair<std::string_view, scene_owner&> scene_owners::start(std::string_view kind, std::string_view id,
-                                                              map_tile_coord storage) {
-    std::string owner_id(kind);
-    owner_id.append(":").append(id);
+std::pair<std::string_view, scene_owner&> scene_owners::start(scene_dependency_key identity, map_tile_coord storage) {
+    std::string owner_id(identity.kind);
+    owner_id.append(":").append(identity.id);
     const auto [found, fresh] = owners.try_emplace(std::move(owner_id));
     if (!fresh)
         reject(refusal(refusal_reason::identity_duplicate)
@@ -108,17 +107,21 @@ void scene_owners::complete_edges() {
     };
     for (const auto key : encounter) {
         const auto& row = rows.find(key)->second;
-        if (!row.owner)
+        const auto from = row.owner.value_or("");
+        if (from.empty())
             continue;
-        const auto& source = owners.find(*row.owner)->second;
+        const auto& source = owners.find(from)->second;
         for (const auto dependency : row.dependencies) {
             const auto target = rows.find(dependency);
-            if (target == rows.end() || !target->second.owner)
+            if (target == rows.end())
                 continue;
-            add_edge(*row.owner, *target->second.owner);
+            const auto to = target->second.owner.value_or("");
+            if (to.empty())
+                continue;
+            add_edge(from, to);
             if (key.kind == "RoofLink" || key.kind == "RoofGroup" || key.kind == "Light" ||
                 (key.kind == "Surface" && (source.instance || !source.attachments.empty())))
-                add_edge(*target->second.owner, *row.owner);
+                add_edge(to, from);
         }
     }
     for (const auto key : encounter) {

@@ -56,12 +56,14 @@ std::optional<refusal> check_pack(std::span<const std::byte> bytes) {
     const auto size = pack_byte_length(count);
     if (const auto* failed = std::get_if<refusal>(&size))
         return *failed;
-    const auto expected = std::get<std::size_t>(size);
-    if (length != expected)
+    const auto expected = std::get_if<std::size_t>(&size);
+    if (!expected)
+        return refusal(reason::schema_malformed);
+    if (length != *expected)
         return refusal(reason::schema_array_length_mismatch)
             .field_path("ByteLength")
             .actual_byte_count(static_cast<std::int64_t>(length))
-            .expected_byte_count(static_cast<std::int64_t>(expected))
+            .expected_byte_count(static_cast<std::int64_t>(*expected))
             .actual_count(count);
 
     coord prior{-1, -1};

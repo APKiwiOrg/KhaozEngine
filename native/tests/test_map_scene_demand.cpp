@@ -54,11 +54,16 @@ std::string_view demand_status(scene_status status) noexcept {
     return {};
 }
 
-std::unique_ptr<open_map> demand_map(std::string_view scene, std::string_view form, std::string_view payload = "-") {
-    const auto folder = std::filesystem::path("fixtures/map/maps") / scene;
-    auto result = payload != "-"    ? open_map::from_memory(payload)
-                  : form == "whole" ? open_map::from_file((folder / "whole.json").string())
-                                    : open_map::from_folder((folder / "tiled").string());
+struct trace_map {
+    std::string_view scene;
+    std::string_view form;
+};
+
+std::unique_ptr<open_map> demand_map(trace_map request, std::string_view payload = "-") {
+    const auto folder = std::filesystem::path("fixtures/map/maps") / request.scene;
+    auto result = payload != "-"            ? open_map::from_memory(payload)
+                  : request.form == "whole" ? open_map::from_file((folder / "whole.json").string())
+                                            : open_map::from_folder((folder / "tiled").string());
     REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(result));
     return std::get<std::unique_ptr<open_map>>(std::move(result));
 }
@@ -77,7 +82,7 @@ TEST_CASE("owner demand follows managed draw and physical windows" * doctest::te
     REQUIRE(input.good());
     std::string line, scene, form;
     std::unique_ptr<open_map> map;
-    std::optional<scene_capture_result> captured;
+    scene_capture_result captured = scene_capture_failure{scene_status::invalid, {}, {}};
     const std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
     std::size_t cases = 0;
     while (std::getline(input, line)) {
@@ -94,10 +99,10 @@ TEST_CASE("owner demand follows managed draw and physical windows" * doctest::te
         if (scene != row[0] || form != row[1]) {
             scene = row[0];
             form = row[1];
-            map = demand_map(scene, form, payload);
+            map = demand_map({scene, form}, payload);
             captured = demand_source(*map, scene);
         }
-        const auto* refused = std::get_if<scene_capture_failure>(&*captured);
+        const auto* refused = std::get_if<scene_capture_failure>(&captured);
         if (row[2] == "capture") {
             REQUIRE(refused != nullptr);
             CHECK(demand_status(refused->status) == row[6]);
@@ -106,7 +111,7 @@ TEST_CASE("owner demand follows managed draw and physical windows" * doctest::te
         CHECK(refused == nullptr);
         if (refused)
             continue;
-        const auto generation = std::get<std::shared_ptr<const scene_generation>>(*captured);
+        const auto generation = std::get<std::shared_ptr<const scene_generation>>(captured);
         const auto numbers = columns<9>(row[3], ',');
         std::array<int, 9> bounds{};
         std::ranges::transform(numbers, bounds.begin(), demand_number);
@@ -143,8 +148,9 @@ TEST_CASE("owner demand follows managed draw and physical windows" * doctest::te
         CHECK(answer.nodes_visited == static_cast<std::uint64_t>(demand_number(row[11])));
         if (row[12] != "-") {
             REQUIRE(answer.detail.has_value());
-            CHECK(answer.detail->budget().view() == row[12]);
-            CHECK(answer.detail->actual_count() == demand_number(row[13]));
+            CHECK(answer.detail.value_or(refusal(refusal_reason::prefab_state_unreadable)).budget().view() == row[12]);
+            CHECK(answer.detail.value_or(refusal(refusal_reason::prefab_state_unreadable)).actual_count() ==
+                  demand_number(row[13]));
         }
         ++cases;
     }
@@ -153,7 +159,7 @@ TEST_CASE("owner demand follows managed draw and physical windows" * doctest::te
 
 TEST_CASE("merged scene rows follow owner order and retain the captured backing" *
           doctest::test_suite("map_scene_demand")) {
-    const auto map = demand_map("shore", "tiled");
+    const auto map = demand_map({"shore", "tiled"});
     auto source = demand_source(*map, "shore");
     REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(source));
     auto captured = std::get<std::shared_ptr<const scene_generation>>(std::move(source));
@@ -162,13 +168,13 @@ TEST_CASE("merged scene rows follow owner order and retain the captured backing"
     captured.reset();
     REQUIRE(std::holds_alternative<scene_merge_result>(selected));
     const auto& input = std::get<scene_merge_result>(selected).authored;
-    REQUIRE(input.placements->size() == 2);
-    CHECK((*input.placements)[0].id == "door");
-    CHECK((*input.placements)[1].id == "roof");
-    REQUIRE(input.roof_links->size() == 1);
-    CHECK(input.roof_links->front().id == "shore-roof");
-    REQUIRE(input.roofs->size() == 1);
-    CHECK(input.roofs->front().id == "roof");
-    REQUIRE(input.storeys->size() == 1);
-    CHECK(input.storeys->front().id == "lower-storey");
+    REQUIRE(effective_rows_or_empty(input.placements).size() == 2);
+    CHECK(effective_rows_or_empty(input.placements)[0].id == "door");
+    CHECK(effective_rows_or_empty(input.placements)[1].id == "roof");
+    REQUIRE(effective_rows_or_empty(input.roof_links).size() == 1);
+    CHECK(effective_rows_or_empty(input.roof_links).front().id == "shore-roof");
+    REQUIRE(effective_rows_or_empty(input.roofs).size() == 1);
+    CHECK(effective_rows_or_empty(input.roofs).front().id == "roof");
+    REQUIRE(effective_rows_or_empty(input.storeys).size() == 1);
+    CHECK(effective_rows_or_empty(input.storeys).front().id == "lower-storey");
 }

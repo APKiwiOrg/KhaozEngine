@@ -3,9 +3,14 @@
 #include "refusal_error.hpp"
 #include "scene_generation.hpp"
 
+#include <exception>
+
 namespace khaoz::worlddata::map {
 
-struct scene_refused {
+struct scene_refused final : std::exception {
+    scene_refused(scene_status value, std::optional<refusal> error) noexcept
+        : status(value), detail(std::move(error)) {}
+
     scene_status status;
     std::optional<refusal> detail;
 };
@@ -20,15 +25,17 @@ void require_prospective_scene_rows(const scene_scan& scan, std::uint64_t count)
 [[nodiscard]] scene_status scene_classify(const refusal& detail) noexcept;
 
 template <typename T, typename... Other> T scene_value(std::variant<T, refusal, Other...> value) {
+    if (auto* admitted = std::get_if<T>(&value))
+        return std::move(*admitted);
     if (auto* error = std::get_if<refusal>(&value))
-        reject(std::move(*error));
+        reject(*error);
     if constexpr (sizeof...(Other) != 0) {
         if (auto* exact = std::get_if<exact_status>(&value))
             throw scene_refused{
                 scene_status::not_representable,
                 refusal(refusal_reason::value_outside_range).actual_integer(static_cast<std::uint8_t>(*exact))};
     }
-    return std::get<T>(std::move(value));
+    reject(refusal(refusal_reason::prefab_state_unreadable));
 }
 
 } // namespace khaoz::worlddata::map

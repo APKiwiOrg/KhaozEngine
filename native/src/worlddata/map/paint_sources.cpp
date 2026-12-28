@@ -255,7 +255,7 @@ const surface_patch& acquired(const space_patch_read& read) {
 std::pmr::vector<source> capture_sources(const fp::FpScope& scope, std::span<const source_input> inputs,
                                          arithmetic& math, work& charges, preparation_bytes& bytes,
                                          std::pmr::memory_resource& memory) {
-    const auto prior = bytes.current();
+    const auto prior = bytes.mark();
     std::pmr::vector<compiled_source> compiled(&memory);
     compiled.reserve(inputs.size());
     for (const auto& input : inputs) {
@@ -263,7 +263,7 @@ std::pmr::vector<source> capture_sources(const fp::FpScope& scope, std::span<con
         adapter.role = static_cast<std::uint8_t>(surface_role::support_floor);
         adapter.paint_priority = 0;
         const auto check = take(validate_ground(adapter, *input.patch));
-        const auto start = bytes.current();
+        const auto start = bytes.mark();
         bytes.before_compile(check, cell_mask::all(), preparation_bytes::subdivisions(*input.patch));
         auto shape = take(compile_ground(check, {}, memory));
         bytes.complete(start, preparation_bytes::compiled(shape.data()));

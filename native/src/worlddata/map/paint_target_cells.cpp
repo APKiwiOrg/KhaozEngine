@@ -134,7 +134,7 @@ std::pmr::vector<target_face> capture_targets(const fp::FpScope& scope, const ef
     const auto pose = pose_of(target);
     std::pmr::vector<target_face> output(&memory);
     for (const auto& row : cells) {
-        const auto start = bytes.current();
+        const auto start = bytes.mark();
         const auto& patch = acquired(*row.read);
         const auto checked = take(validate_ground(target.ground, patch));
         bytes.before_compile(checked, row.cells, preparation_bytes::subdivisions(patch));
@@ -142,7 +142,7 @@ std::pmr::vector<target_face> capture_targets(const fp::FpScope& scope, const ef
         const auto& unposed = local.data();
         const auto inventory = preparation_bytes::compiled(unposed);
         bytes.complete(start, inventory);
-        const auto transform_start = bytes.current();
+        const auto transform_start = bytes.mark();
         if (pose && !unposed.exact.empty())
             bytes.reserve(2U * inventory);
         const auto posed = take(transform_patch(scope, unposed, pose ? &*pose : nullptr, memory));
@@ -173,7 +173,7 @@ std::optional<std::pmr::vector<face_pair>> candidate_pairs(arithmetic& math, std
         return pairs;
     const auto left = faces.size();
     const auto total = left + sources.size();
-    const auto start = bytes.current();
+    const auto start = bytes.mark();
     bytes.reserve(512U + 256U * total * std::bit_width(total));
     const auto box = [&](std::size_t i) -> const bounds& { return i < left ? faces[i].box : sources[i - left].box; };
     const auto before = [&](const wide_rational& a, const wide_rational& b) { return math.compare(a, b) < 0; };

@@ -18,7 +18,6 @@ enum class support_status : std::uint8_t {
     capacity_exceeded,
     not_representable,
     invalid,
-    pose_not_built,
     context_unprepared,
 };
 
@@ -51,8 +50,7 @@ struct support_candidate {
     std::optional<record_ref> via;
 };
 
-struct support_result {
-    support_status status;
+struct support_result : refused_status<support_status> {
     space_read_witness witness;
     std::optional<support_face_key> face;
     float world_y = 0;
@@ -60,7 +58,6 @@ struct support_result {
     std::optional<space_legacy_tag> legacy;
     std::optional<std::string_view> space;
     std::optional<record_ref> via;
-    std::optional<space_refusal> refusal;
     std::vector<std::string_view> overlap_owners{};
 };
 

@@ -18,7 +18,4 @@ using membership_chain_demand_result = std::variant<membership_chain_demand, mem
                                                                     const boundary_chain& chain,
                                                                     std::span<const chain_vertex> vertices) noexcept;
 
-[[nodiscard]] bool portal_uses_prism(const cave_portal& portal,
-                                     std::span<const topology_record* const> records) noexcept;
-
 } // namespace khaoz::worlddata::map

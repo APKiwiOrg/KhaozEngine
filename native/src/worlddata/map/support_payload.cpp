@@ -219,7 +219,7 @@ void write_support(form_writer& out, const support_payload& value) {
 } // namespace
 
 payload_result<support_payload> read_support_payload(payload_source source, payload_claim claim,
-                                                     const prefab_wire::limits& limits) noexcept {
+                                                     const prefab_wire::limits& limits, payload_form form) noexcept {
     if (claim == payload_claim::detect && !carries_typed_payload(source.bytes))
         return opaque_payload{};
     return payload_reading::read<support_payload>(
@@ -245,6 +245,8 @@ payload_result<support_payload> read_support_payload(payload_source source, payl
                 value.space = read_member<record_ref>(reading, fields[5], "$.space", limits);
             value.references = read_slots(reading, fields[4]);
             validate_support(value, has_version, source.resource_id);
+            if (form == payload_form::omit)
+                return;
             write_payload_file(scope, canonical, source.bytes.size(), payload_budget::support,
                                [&](form_writer& out) { write_support(out, value); });
         });

@@ -19,7 +19,8 @@ constexpr std::uint32_t model_channel = 3;
 } // namespace
 
 instance_case::instance_case(int theme, int index) : cleared(theme, index) {
-    map_ground_tests::random_source dice{0x696e7374ULL + static_cast<std::uint64_t>(theme) * 0x100000001b3ULL, index};
+    map_ground_tests::random_source dice{0x696e7374ULL + static_cast<std::uint64_t>(theme % 3) * 0x100000001b3ULL,
+                                         index};
     auto& layer = cleared.ground.layer();
     auto& view = cleared.ground.view;
     const auto count = 1 + dice.below(4);

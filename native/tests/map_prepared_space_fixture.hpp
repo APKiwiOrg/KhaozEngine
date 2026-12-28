@@ -17,7 +17,7 @@ namespace map = khaoz::worlddata::map;
 class prepared_fixture {
   public:
     explicit prepared_fixture(int index, std::string_view fault = {},
-                              std::optional<map::space_query_limits> limits = {});
+                              std::optional<map::space_query_limits> limits = {}, bool posed = false);
     prepared_fixture(const prepared_fixture&) = delete;
 
     map::map_effective_view view;

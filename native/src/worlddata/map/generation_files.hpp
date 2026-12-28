@@ -22,7 +22,7 @@ struct page_account {
 };
 
 template <typename Content> using page_answer = std::variant<std::shared_ptr<const Content>, surface_patch_status>;
-using patch_payload = std::variant<patch_cell::content, surface_storage_failure>;
+using patch_payload = std::variant<patch_content_cell::content, surface_storage_failure>;
 /// Null for a place without a tile.
 using generation_byte_count = std::variant<std::uint64_t, surface_storage_failure>;
 using tile_payload = std::variant<tile_cell::content, map_tile_failure>;
@@ -41,7 +41,7 @@ class generation_files {
     [[nodiscard]] page_answer<index_content> page(std::string_view surface, const directory_content& directory,
                                                   std::size_t row, page_account& account) const;
     /// The patch of an entry, held against everything that the index says about it.
-    [[nodiscard]] patch_payload patch(const surface_index_entry& entry, const patch_cell& cell) const;
+    [[nodiscard]] patch_payload patch(const surface_index_entry& entry, const patch_content_cell& cell) const;
     /// A tile whose content has the hash of its name and passed every check of a tile.
     [[nodiscard]] tile_payload tile(map_tile_coord coord) const;
     [[nodiscard]] generation_byte_count tile_bytes(map_tile_coord coord) const noexcept;

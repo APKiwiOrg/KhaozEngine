@@ -25,7 +25,7 @@ public sealed class MapPlantReviewedSceneTests
         "plain", "tiny-footprint", "high-pose", "room-without-alias", "bound-after-budget", "bound-alias-after-budget",
         "opening-elsewhere",
         "opening-after-budget", "patch-fault-after-budget", "paint-over-face-limit", "edge-of-fade",
-        "world-paint", "posed-paint", "index-level", "far-mask", "tag-ignore-case", "rule-limit",
+        "world-paint", "posed-paint", "index-level", "far-mask", "tag-ignore-case", "rule-limit", "posed-participant", "posed-floor",
     ];
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class MapPlantReviewedSceneTests
             faulty.Cells[0] = faulty.Cells[0] with { Flags = MapCellFlags.NoDraw };
             set.Patches.Add(faulty.Key, faulty);
         }
-        if (scene is "bound-after-budget" or "bound-alias-after-budget")
+        if (scene is "bound-after-budget" or "bound-alias-after-budget" or "posed-participant")
         {
             var span = new MapIndoorSpan("inside", new("room", floor.Key), 1, 2, []);
             set.Refs.Add(new("roof", Frame, MapSurfaceRole.Ceiling, MapPresencePolicy.Native, null, span, ""));
@@ -181,9 +181,14 @@ public sealed class MapPlantReviewedSceneTests
                 poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Placement, "q"), new(1000, 0, 1000, 0, 1));
             if (scene == "posed-paint")
                 poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "paint"), new(0, 0, 0, 0, 1));
+            if (scene == "posed-participant")
+                poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "roof"), new(0, 0, 0, 0, 1));
+            if (scene == "posed-floor")
+                poses.Add(MapEffectiveContext.Key(MapPrefabChildKind.Surface, "floor"), new(0, .5, 0, .0625, 1.125));
+            bool effective = scene is "posed-paint" or "posed-participant" or "posed-floor";
             _placements = [new("p", "prop", "house", null, new(Vector3.Zero, 0, 1), scene == "tag-ignore-case" ? ["CAFÉ"] : [])];
-            var context = new MapEffectiveContext(scene == "posed-paint" ? set : new(), poses, new string('0', 64), []);
-            _view = scene == "posed-paint" ? MapScopedSurfaces.CompleteEffective(context) : MapScopedSurfaces.CompleteView(set);
+            var context = new MapEffectiveContext(effective ? set : new(), poses, new string('0', 64), []);
+            _view = effective ? MapScopedSurfaces.CompleteEffective(context) : MapScopedSurfaces.CompleteView(set);
             var face = new MapFaceKey("floor", new MapPatchKey("floor", 0, 0), 0, 0, 0, MapSide.Front);
             var seat = new MapPlacementSupport("p",
                 new MapSupportResult(MapSupportStatus.Supported, face, 0, null, null, null, null, null, _view.ReadWitness));

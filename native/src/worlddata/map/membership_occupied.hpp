@@ -27,8 +27,9 @@ struct membership_occupied_part {
     bool portal = false;
 };
 
-struct membership_cold_observation {
-    membership_status status = membership_status::outside;
+struct membership_cold_observation : refused_status<membership_status> {
+    membership_cold_observation() noexcept : refused_status(membership_status::outside) {}
+
     membership_frame_point presentation{};
     exact_point point;
     space_read_witness witness;
@@ -37,7 +38,6 @@ struct membership_cold_observation {
     std::vector<std::string_view> domain_keys;
     std::optional<space_legacy_tag> legacy;
     std::optional<membership_occupied_part> selected;
-    std::optional<space_refusal> refusal;
     std::vector<std::string_view> overlap_owners;
 };
 

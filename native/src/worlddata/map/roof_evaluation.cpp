@@ -1,5 +1,7 @@
 #include "roof_evaluation.hpp"
+
 #include "common/fp_scope.hpp"
+#include <limits>
 
 #include "map_text.hpp"
 #include "membership_cold_query.hpp"
@@ -76,20 +78,6 @@ std::optional<roof_scene_header> scene_header(const roof_scene& scene, const mem
         inventory.parts};
 }
 
-std::optional<membership_prepare_limits> header_measurement_limits(const map_effective_view& view) noexcept {
-    header_charge storage;
-    if (!storage.add(view.records.size(), sizeof(const topology_record*)) ||
-        !storage.add(view.reads.size(), sizeof(std::optional<validated_ground>)))
-        return std::nullopt;
-    for (const auto& read : view.reads)
-        if (read.status == surface_patch_status::present && read.payload != nullptr &&
-            !storage.add(read.payload->data().records.size(), sizeof(space_indexed_record)))
-            return std::nullopt;
-    if (!std::in_range<std::size_t>(storage.bytes))
-        return std::nullopt;
-    return membership_prepare_limits{0, static_cast<std::size_t>(storage.bytes)};
-}
-
 roof_prepare_status project(membership_prepare_status status) noexcept {
     switch (status) {
     case membership_prepare_status::complete:
@@ -100,8 +88,6 @@ roof_prepare_status project(membership_prepare_status status) noexcept {
         return capacity_exceeded;
     case membership_prepare_status::not_representable:
         return not_representable;
-    case membership_prepare_status::pose_not_built:
-        return pose_not_built;
     }
     return invalid;
 }
@@ -112,8 +98,6 @@ membership_status project(roof_prepare_status status) noexcept {
         return membership_status::capacity_exceeded;
     case not_representable:
         return membership_status::not_representable;
-    case pose_not_built:
-        return membership_status::pose_not_built;
     default:
         return membership_status::invalid;
     }
@@ -121,11 +105,11 @@ membership_status project(roof_prepare_status status) noexcept {
 
 roof_prepare_result refuse(roof_prepare_status status, std::optional<roof_preparation_counts> counts = {},
                            std::optional<space_refusal> reason = {}) noexcept {
-    return {status, {}, counts, {}, std::move(reason), {}};
+    return {{status, std::move(reason)}, {}, counts, {}, {}};
 }
 
 roof_prepare_result refuse_capacity(const roof_preparation_counts& counts, roof_capacity detail) noexcept {
-    return {capacity_exceeded, {}, counts, detail, {}, {}};
+    return {{capacity_exceeded}, {}, counts, detail, {}};
 }
 
 roof_prepare_result face_refusal(const roof_preparation_counts& counts, membership_face_capacity faces) noexcept {
@@ -146,10 +130,12 @@ roof_prepare_result refuse_compilation(const roof_preparation_counts& counts, co
         return face_refusal(counts, *failure.faces);
     if (bytes)
         return byte_refusal(counts, *bytes, limit);
-    const auto status = failure.reason && failure.reason->detail.reason == refusal_reason::out_of_memory
-                            ? native_out_of_memory
-                            : project(failure.status);
-    return refuse(status, counts, failure.reason);
+    return refuse(project(failure.status()), counts, failure.reason());
+}
+
+roof_policy_result roof_policy_without_memory(const map_effective_view& view) noexcept {
+    return {
+        {membership_status::capacity_exceeded, space_refusal{refusal_reason::out_of_memory}}, {}, view.witness, {}, {}};
 }
 
 } // namespace
@@ -162,13 +148,18 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     if (!scene.complete_for_scope || !scene.view.witness.complete ||
         scene.view.status != space_acquire_status::complete)
         return refuse(invalid);
-    const auto measure_limits = header_measurement_limits(scene.view);
-    if (!measure_limits)
+    constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+    const auto index = membership_record_index::measure(scene.view, maximum);
+    if (!index)
         return refuse(capacity_exceeded);
-    auto measured = membership_preparation::measure(scene.view, *measure_limits, scene.complete_for_scope,
+    auto measurement_bytes = maximum - index->bytes;
+    if (!reserve_membership_bytes(scene.view.reads.size(), sizeof(std::optional<validated_ground>), measurement_bytes))
+        return refuse(capacity_exceeded);
+    const membership_prepare_limits measure_limits{0, maximum - measurement_bytes};
+    auto measured = membership_preparation::measure(scene.view, measure_limits, scene.complete_for_scope,
                                                     membership_preparation::measurement::scene_header);
     if (const auto* failure = std::get_if<membership_prepare_failure>(&measured))
-        return refuse(project(failure->status), {}, failure->reason);
+        return refuse(project(failure->status()), {}, failure->reason());
     auto& preparation = std::get<membership_preparation>(measured);
     const roof_intent_index ids(scene.intent);
     const auto header = scene_header(scene, preparation, ids);
@@ -185,15 +176,17 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     if (const auto status = ids.preflight(); status != membership_prepare_status::complete)
         return refuse(project(status));
     if (const auto failure = preparation.preflight_geometry(fp))
-        return refuse(project(failure->status), {}, failure->reason);
-    if (require_complete_policy && header->prisms != 0)
-        return {not_built, {}, counts, {}, {}, roof_unbuilt_stage::complete_prism_coverage};
+        return refuse(project(failure->status()), {}, failure->reason());
     membership_byte_refusal bytes;
     const auto byte_limit = scene.limits.prepared_bytes;
     auto remaining = static_cast<std::size_t>(byte_limit - header->bytes);
     preparation.admit_scene_bytes(remaining, bytes);
+    if (require_complete_policy && header->prisms != 0)
+        return {{not_built}, {}, counts, {}, roof_unbuilt_stage::complete_prism_coverage};
     if (const auto failure = preparation.plan(&counts.plan))
         return refuse_compilation(counts, *failure, bytes, byte_limit);
+    if (!preparation.reserve_scene_lookup(index->lookup_bytes))
+        return refuse_compilation(counts, {membership_prepare_status::capacity_exceeded, {}}, bytes, byte_limit);
     membership_face_allowance face_allowance(scene.limits.prepared_faces);
     if (const auto failure = face_allowance.reserve(counts.plan.span_faces + counts.plan.chart_faces))
         return refuse_compilation(counts, *failure, bytes, byte_limit);
@@ -206,16 +199,15 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
         return refuse_compilation(counts, {membership_prepare_status::capacity_exceeded, {}}, bytes, byte_limit);
     auto state = std::make_shared<const roof_evaluation_state>(
         roof_evaluation_state{std::get<membership_prepared_view>(std::move(built)), std::move(intent)});
-    return {scene.whole_world_complete ? whole_world_complete : complete_for_scope,
+    return {{scene.whole_world_complete ? whole_world_complete : complete_for_scope},
             roof_evaluation_buffer(std::move(state)),
             counts,
             {},
-            {},
             {}};
 } catch (const std::bad_alloc&) {
-    return refuse(native_out_of_memory);
+    return refuse(capacity_exceeded, {}, space_refusal{refusal_reason::out_of_memory});
 } catch (const std::length_error&) {
-    return refuse(native_out_of_memory);
+    return refuse(capacity_exceeded);
 }
 
 roof_evaluation_scratch::roof_evaluation_scratch(const roof_evaluation_buffer& buffer)
@@ -232,7 +224,7 @@ roof_observation roof_evaluation_buffer::evaluate(membership_frame_point point, 
 }
 
 roof_policy_result evaluate_roof_policy(const roof_resources& resources, const roof_acquisition& acquired,
-                                        membership_frame_point point, roof_mode mode) {
+                                        membership_frame_point point, roof_mode mode) try {
     require_roof_mode(mode);
     if (!acquired.view.has_effective_context || acquired.effective_digest != resources.digest)
         throw std::invalid_argument("roof policy has a different effective view");
@@ -240,22 +232,26 @@ roof_policy_result evaluate_roof_policy(const roof_resources& resources, const r
     const auto query = query_cold_membership(view, point);
     const auto& observed = query.observation;
     auto rows = evaluate_cold_roof_intent(resources.intent,
-                                          {observed.status, observed.space, observed.point, observed.witness}, mode);
-    return {observed.status, observed.space, observed.witness, std::move(rows), {}};
+                                          {observed.status(), observed.space, observed.point, observed.witness}, mode);
+    return {{observed.status(), observed.reason()}, observed.space, observed.witness, std::move(rows), {}};
+} catch (const std::bad_alloc&) {
+    return roof_policy_without_memory(acquired.view);
 }
 
-roof_policy_result evaluate_roof_policy(const roof_scene& scene, membership_frame_point point, roof_mode mode) {
+roof_policy_result evaluate_roof_policy(const roof_scene& scene, membership_frame_point point, roof_mode mode) try {
     require_roof_mode(mode);
     const auto prepared = roof_evaluation_buffer::prepare(scene);
     if (!prepared.buffer)
-        return {project(prepared.status), {}, scene.view.witness, {}, prepared.status};
+        return {{project(prepared.status()), prepared.reason()}, {}, scene.view.witness, {}, prepared.status()};
     roof_evaluation_scratch scratch(*prepared.buffer);
     const auto result = prepared.buffer->evaluate(point, mode, scratch);
-    return {result.status,
+    return {{result.status},
             result.space,
             result.witness,
             std::vector<roof_intent_row>(result.rows.begin(), result.rows.end()),
             {}};
+} catch (const std::bad_alloc&) {
+    return roof_policy_without_memory(scene.view);
 }
 
 } // namespace khaoz::worlddata::map

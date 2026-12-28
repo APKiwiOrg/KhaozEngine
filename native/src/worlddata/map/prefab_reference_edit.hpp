@@ -39,7 +39,10 @@ struct prefab_remap_storage {
 };
 
 struct prefab_remap_draft {
-    std::unique_ptr<prefab_child_product> product{new prefab_child_product};
+    // GCC keeps the block of a throwing constructor when a member initializer allocates it, so the constructor does.
+    prefab_remap_draft() : product(new prefab_child_product) {}
+
+    std::unique_ptr<prefab_child_product> product;
 
     [[nodiscard]] prefab_remap_storage& storage() const noexcept { return *product->storage_; }
     [[nodiscard]] std::vector<prefab_child>& children() const noexcept { return product->children_; }

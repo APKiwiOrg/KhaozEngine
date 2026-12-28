@@ -9,10 +9,15 @@ namespace map_plant_tests {
 struct clearance_theme {
     std::string_view name;
     ground_theme ground;
+    bool posed = false;
 };
 
-inline constexpr std::array<clearance_theme, 3> clearance_themes{
-    {{"plain", ground_theme::plain}, {"layered", ground_theme::layered}, {"spaces", ground_theme::spaces}}};
+inline constexpr std::array<clearance_theme, 6> clearance_themes{{{"plain", ground_theme::plain},
+                                                                  {"layered", ground_theme::layered},
+                                                                  {"spaces", ground_theme::spaces},
+                                                                  {"posed-plain", ground_theme::plain, true},
+                                                                  {"posed-layered", ground_theme::layered, true},
+                                                                  {"posed-spaces", ground_theme::spaces, true}}};
 
 /// A ground chunk with blockers, rules and masks, as the managed driver makes it from the same seed.
 class clearance_case {

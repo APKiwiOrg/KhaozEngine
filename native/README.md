@@ -4031,6 +4031,25 @@ The managed trace compares slot targets, refusal fields and remapped child bytes
 cases and 32 seeded cases. The seeded cases vary all nine topology kinds, ordering and input damages.
 Allocation sweeps cover child remapping, asset annotations and support splits.
 
+**Verified prefab assets**
+
+A verified asset graph retains the submitted resource bytes and their manifest declarations.
+The typed closure opens support and light leaves in asset ID order, using each descriptor's
+authored attachment order. It then admits prefab definitions in resource registration order.
+Each definition passes closure-free checks before resolving its implicit support and light
+targets and verifying its declared leaf dependencies.
+
+Implicit targets use the support's surface and record descriptors without cloning patch geometry.
+The closure retains one typed payload per resource, including the result of detecting opaque
+attachments. Unmodified instances can reuse the validated definition. Capture structure checks
+the canonical child digest. Resource pins are checked at the document's materialization step,
+which can reuse the verdict stored by the closure.
+
+The managed comparison covers five public scenes in whole and tiled form, 28 directed synthetic
+cases and six generated asset shapes with six cases each. The trace includes the child and frame
+digests, typed leaves and structured refusals. One sequence reuses a building before an instance
+supplies different suppressions. The allocation suite sweeps the complete draft and frame hashing.
+
 **Prefab ownership and numeric IDs**
 
 A root with a prefab set reserves world IDs by child kind. Identity validation checks instance
@@ -4084,6 +4103,31 @@ index is proportional to the number of patch keys. The native marker and shadow 
 accept individual typed records for document validation. Managed traces cover all ten child
 kinds across 93 directed cases and 36 seeded inputs. Ten marked rows compare the prefix before
 slot binding and retain the managed slot refusal for integration.
+
+**Prefab document structure**
+
+The document check verifies resolver identity and the support recipe before the prefab set.
+It checks transfer keys before visiting instances, then validates bindings, overrides, attachments,
+building intent, standalone prism storeys and native poses. A removed instance uses ordered
+transfer rows indexed by child key. The storey pass uses patch key order and looks up live transfers
+by instance and world ID. Structured refusals preserve the managed identifiers and finding order.
+
+The root reader checks submitted collection sizes and topology dimensions. The document pass
+checks the canonical byte limit at the end of each respective section through the writer's count
+sink. A compact submitted prefab set can pass while its canonical form exceeds the byte limit,
+because child writing can add default members.
+
+With a verified closure, the checker resolves instance pins and reconciles declared definitions,
+retained Add and Remove intent, and captured owner and child poses. Support and light bindings
+are checked from typed keys without splitting their geometry into child payloads. Repeated
+instances share the verified definition and its binding inventory. An instance with overrides
+has its own reconciled view over the same geometry. Complete documents collect effective marker
+ID collisions first, then name collisions, each in ordinal order.
+
+The managed traces cover 74 authored document, capacity and seeded inputs, and 33 verified
+instance inputs. They include captured frame digests, implicit support and light bindings, and a
+late refusal among 48 instances of one prefab. The allocation runner checks draft cleanup with
+and without a closure.
 
 **Map foliage**
 
@@ -4213,21 +4257,26 @@ supplies one density entry per advertised chunk and one owner entry per exceptio
 density chunk has a null entry, and a mask whose owner is outside the captured window has an empty
 entry. Preparation refuses a mismatched length or fewer placement candidates than supplied blockers.
 World paint targets come from the acquired surface records. Posed paint is handled by the supplied
-partial-paint regions. Posed geometry that participates in support or membership still returns
-`not_built`. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a
-capacity refusal because the refusal can come from a temporary allocation failure.
+partial-paint regions. A posed floor applies world paint before transforming the logical faces. Its
+grid locates samples in local cell units and interpolates height and normal in binary32 before applying
+the pose. Clearance uses the transformed centres and scales cardinal distances by the effective cell
+size. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a capacity
+refusal because the refusal can come from a temporary allocation failure.
 
 A single unit-metre support grid can share a proved support decision per present cell. The flat array
 records either a constant occupied space or the reason exact selection must continue. Only a matching
 physical face can start a proof. The proof checks the prepared window, touching rooms, aligned
-footprints, other floor faces, the cell's triangles and the height interval in managed order. Posed
-lattices cannot reach the proof in the native reader. Allocation and capacity refusals are retryable.
+footprints, other floor faces, the cell's triangles and the height interval in managed order. A posed
+sample grid goes through exact selection. On a plain grid, the proof checks a posed room's bounds and
+rejects cells touching the certified bounds of other posed lattices. Allocation and capacity refusals
+are retryable.
 Both binding kinds and the cardinal fade neighbours use this path.
 
-The plant trace fixtures compare seven ground themes, three clearance themes and three instance
-themes against managed output. The plant-cell fixtures add the count of each proof result per theme.
-Directed proof rows cover 25 cell shapes and exclusions, six two-point sequences, 13 warmed edge samples
-and eight line scenes sampled on each side of their boundaries.
+The plant trace fixtures compare nine ground themes and six clearance and instance themes against
+managed output. The posed themes reuse 32 seeds each. A turned legacy floor exercises the logical
+fallback path. The plant-cell fixtures count each proof result per theme. Directed proof rows cover
+28 cell shapes and exclusions, six two-point sequences, 13 warmed edge samples and eight line scenes
+sampled on each side of their boundaries.
 The same decision fixtures also run with both implementations' cell caches disabled.
 
 **Ground shapes and answers**
@@ -4285,14 +4334,18 @@ ctest --test-dir "$build" -R '^worlddata\.MapGround$'
 
 `map/space_effective_view.hpp` borrows the surface frames, roles and indoor spans, acquired patch reads,
 witness records and the query scope. The effective-context bit is independent of the per-surface and
-per-record poses. A geometry operation that needs a pose returns the internal `not_built` result until
-posed geometry is available. Acquisition and classification still use the underlying unposed facts.
+per-record poses. A surface pose freezes its footprint polygons, physical and opening faces, raised spans
+and portal vertices. A prism uses the pose of its record for its rings and height limits. Acquisition and
+lower-cell classification still use the authored patch and slot.
 
 The space primitives convert observer coordinates to exact world coordinates, prepare affine edges and triangle
 planes, and classify lower cells before compilation. Preparation indexes anchored records, resolves space
 owners, and makes sparse patch masks for closed footprint contact, indoor spans and portal chain endpoints.
 It validates the borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
-segments and room rings once. A ceiling with an opening reference discovers cells on the opening's surface,
+segments and room rings once. Closed footprint contact uses exact polygon tests when either lattice is posed.
+A posed target cell must be at least four coordinate quanta wide to certify the search range. The scene
+allowance charges span faces and four chart faces per selected posed legacy fallback before compilation.
+Prepared posed cells are indexed by exact bounds and retain their acquisition rank. A ceiling with an opening reference discovers cells on the opening's surface,
 then validates the authored ceiling patches at their centres within the per-bound allowance. A resolved ceiling
 uses the opening face set for the discovered slot when available and the discovered physical faces otherwise.
 Failed bound associations retain
@@ -4305,15 +4358,16 @@ the first closed hit.
 `space-primitive-groups.tsv` compares eight observer placements, 38 polygon placements, 33 triangle placements
 and ten lower-cell cases over 192 seeds each. `space-primitive-cases.tsv` keeps the first four seeds readable.
 Set `KE_MAP_SPACES_UPDATE` to the fixture directory when running the managed `MapSpacePrimitiveTraceTests` to
-refresh the files. Run `worlddata.MapSpaces` and the managed test without that setting to compare. Set
+refresh the files. Run `worlddata.MapSpaces` and the managed primitive test without that setting to compare. Set
 `KE_MAP_SPACES_DUMP` to an existing directory on either side to write all rows.
 
-`space-prepared-groups.tsv` compares 2,510 preparation rows over 64 seeded scenes. It includes cell ranks,
-bound associations, height planes, portal junctions and prism containment. The first three scenes have
-113 readable rows. The 28 directed preparation rows cover acquisition completeness, anchored references,
-opening presence, alternate ceiling surfaces, storey ownership, prism precision and the patch face limit.
+`space-prepared-groups.tsv` compares 3,034 preparation rows across 75 scenes, with 64 seeded scenes
+and 11 directed variations. It includes cell ranks, bound associations, height planes, portal junctions
+and prism containment. Six posed scenes cover distinct surface and record transforms, both indoor span
+windings and a turned legacy floor. The 33 directed preparation rows include the patch face limit and
+the four-quantum range certificate.
 `MapPreparedSpaceTraceTests` and `MapSpacePreparationRefusalTests` write these fixtures with the same
-update setting.
+update setting. The C++ prepared comparison runs as `worlddata.MapSpacesSeeds`.
 
 The prepared observer answers points or batches with caller-owned scratch. It queues footprint, portal and
 indoor demands before selecting an interval. Per-query stamps charge each patch, physical cell and opening
@@ -4328,8 +4382,11 @@ The prepared roof buffer admits the borrowed scene header before checking the ro
 geometry. The header uses the C# byte formula. The planner, compiler and intent index spend the remaining
 allowance using native storage sizes, so borderline byte allowances can produce different capacity decisions
 across runtimes. It reserves raised span and chart faces before compiling physical patches and openings against
-the remaining face allowance. A refusal retains the completed geometry counts. Complete-policy prism coverage
-reports a dedicated unavailable stage.
+the remaining face allowance. A posed patch charges the transformed vertices, faces and offsets before it
+allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
+the completed geometry counts. Posed prism sweeps admit their temporary storage through the scene byte
+allowance. Portals that name the same anchored band share its prepared segments. Complete-policy prism
+coverage reports a dedicated unavailable stage.
 
 A shared roof buffer keeps its geometry and concealment rules immutable. Each worker's scratch retains the
 prepared state and exposes live rows until its next query. The acquisition and authored IDs outlive the state
@@ -4339,12 +4396,16 @@ Concealment switches off colour and camera boom blocking. Shadow casting and sky
 The two explicit modes select the same visible or concealed channels independently of membership.
 
 `MapPreparedRoofTraceTests` writes `roof-scenes.tsv`, `roof-cases.tsv` and `roof-groups.tsv` with the
-same update setting. `worlddata.MapRoofs` compares 668 admission and observation rows over 57 scenes,
-including preparation counts and the four channels in every mode.
+same update setting. `worlddata.MapRoofSeeds` compares 728 admission and observation rows over 63 scenes,
+including preparation counts and the four channels in every mode. The posed cases cover a roof link over a
+turned room, the chart face boundary and a byte refusal before a transformed patch copy. The byte case
+uses the storage accounting of each runtime and compares the refusal kind.
 `worlddata.MapRoofAllocations` checks the first query and scratch reuse across a change of membership.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
-physical cell and opening once and can serve repeated queries against the same acquisition. A point budget
+physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
+deduplicate those cells before compilation. A failed allocation refuses with capacity exceeded and leaves the
+boundary or prism cache available for a later attempt. A point budget
 counts only the demanded cells of acquired patches outside the shared context. The raw
 column preserves portal order and carved room intervals. Reused results keep room paths across outside
 answers, refusals and shorter columns. Support inspects all captured floors, groups
@@ -4352,7 +4413,7 @@ reachable spaces through incident apertures, and applies the height, normal, sea
 
 `space-cold-groups.tsv` compares the cold point, raw column, reused context and support against the
 managed entries. The trace includes exact bounds, fragment and boundary digests, candidate order,
-height and normal bits, and the first aperture used to reach a support owner. `worlddata.MapSupport`
+height and normal bits, and the first aperture used to reach a support owner. `worlddata.MapSupportSeeds`
 replays the trace. `space-cold-refusals.tsv` checks typed refusals and names the outcomes C# reports as
 text, with their native reasons and identifiers, including the surviving owners of an occupied overlap.
 Refresh both with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`.
@@ -5708,6 +5769,21 @@ Each compound value occupies fields in a single row.
 - A placement contains placement ID, asset ID, kind, optional numeric ID,
   position vector, binary32 yaw in radians, binary32 scale, tag count and
   that many tag strings in list order.
+
+`worlddata.MapResourcePoseSeeds` and the managed pose trace check 200,000 seeded
+poses and points in eight groups. The digest covers validated and composed poses,
+transformed exact points, rotated normals and the fields of any refusal. A present
+pose freezes XZ to the nearest 2^-20 metre with ties to even and rejects coordinates
+outside the inclusive one-million-metre limit. Height makes the same freeze and
+then passes through binary32.
+
+`worlddata.MapPosedSurfaceSeeds` reuses the ground generator with five poses across
+240 patches. The 108 complete cases cover 432 cell probes. The other cases
+preserve the coordinate and collapsed-triangle refusals. The digest checks the
+turned vertices, normals, cell range, candidate order and sampled legacy and
+indoor span heights. A proved interior uses one candidate. The slow search visits
+nine cells in row and column order and builds the corners before excluding an
+unread patch. Authored edges 1 and 2 are open in either row direction.
 
 #### World-data hash streams
 

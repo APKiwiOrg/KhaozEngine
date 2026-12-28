@@ -41,11 +41,14 @@ struct plant_occupied_space {
 class plant_space {
   public:
     /// The rectangle is the chunk with its read reach, `faces` what the grids left of the face allowance.
-    [[nodiscard]] static std::variant<plant_space, plant_status>
-    prepare(const plant_chunk_view& chunk, exact_xz minimum, exact_xz maximum, std::size_t faces);
+    [[nodiscard]] static std::variant<plant_space, plant_failure> prepare(const fp::FpScope& scope,
+                                                                          const plant_chunk_view& chunk,
+                                                                          exact_xz minimum, exact_xz maximum,
+                                                                          std::size_t faces);
 
-    [[nodiscard]] std::optional<plant_cell_proof>
-    cell_proof(const effective_surface& surface, const foliage::binding& binding, plant_exact_rect window) const;
+    [[nodiscard]] std::optional<plant_cell_proof> cell_proof(const fp::FpScope& scope, const effective_surface& surface,
+                                                             const foliage::binding& binding,
+                                                             plant_exact_rect window) const;
 
     /// The choice of a space binding.
     [[nodiscard]] plant_space_choice bound(const fp::FpScope& scope, exact_xz point, plant_worker& worker,
@@ -58,6 +61,8 @@ class plant_space {
     /// Whether the space is one a room belongs to.
     /// Or the status of a room that has no owner, met before one that matches.
     [[nodiscard]] std::variant<bool, plant_status> indoor(std::string_view space) const;
+    /// The bands whose source cells the preparation worked out, by which a test tells a shared band from two.
+    [[nodiscard]] std::size_t resolved_bands() const noexcept;
 
   private:
     struct state;

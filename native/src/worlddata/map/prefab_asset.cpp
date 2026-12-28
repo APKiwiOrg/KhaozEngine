@@ -105,9 +105,8 @@ void require_asset_header(const prefab_asset& asset) {
     }
 }
 
-} // namespace
-
-payload_result<prefab_asset> read_prefab_asset(payload_source source, const prefab_wire::limits& limits) noexcept {
+payload_result<prefab_asset> decode_prefab(payload_source source, const prefab_wire::limits& limits,
+                                           bool retain_form) noexcept {
     return payload_reading::read<prefab_asset>(
         source, limits.payload_bytes, payload_budget::prefab,
         [&](prefab_wire::texts& strings, prefab_asset& asset, std::string& canonical) {
@@ -120,10 +119,38 @@ payload_result<prefab_asset> read_prefab_asset(payload_source source, const pref
             asset.versioned_id = asset_address(asset.id, sha256(std::as_bytes(std::span(source.bytes))));
             if (source.resource_id != asset.id && (asset.id.empty() || source.resource_id != asset.versioned_id))
                 reject(refusal(refusal_reason::prefab_payload_id_mismatch).entity_id(asset.id).field_path("$.id"));
-            require_asset_header(asset);
-            write_payload_file(scope, canonical, source.bytes.size(), payload_budget::prefab,
-                               [&](form_writer& out) { prefab_wire::write_dto(out, asset); });
+            if (retain_form) {
+                require_asset_header(asset);
+                write_payload_file(scope, canonical, source.bytes.size(), payload_budget::prefab,
+                                   [&](form_writer& out) { prefab_wire::write_dto(out, asset); });
+            }
         });
+}
+
+} // namespace
+
+payload_result<prefab_asset> read_prefab_asset(payload_source source, const prefab_wire::limits& limits) noexcept {
+    return decode_prefab(source, limits, true);
+}
+
+payload_result<prefab_asset> read_prefab_asset_for_validation(payload_source source) noexcept {
+    return decode_prefab(source, {}, false);
+}
+
+void require_prefab_asset_form(const prefab_asset& asset) {
+    const fp::FpScope scope;
+    std::size_t measured = 0;
+    std::string text;
+    form_writer counter(scope, text, measured);
+    prefab_wire::write_dto(counter, asset);
+    counter.flush();
+    require_payload_file_size(measured, payload_budget::prefab, prefab_wire::max_prefab_payload_bytes);
+    text.reserve(measured);
+    form_writer writer(scope, text, member_order::written);
+    prefab_wire::write_dto(writer, asset);
+    require_payload_file_size(text.size(), payload_budget::prefab, prefab_wire::max_prefab_payload_bytes);
+    const payload_reading input(text);
+    prefab_wire::preflight_collections(input.root);
 }
 
 } // namespace khaoz::worlddata::map

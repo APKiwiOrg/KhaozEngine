@@ -39,6 +39,10 @@ public sealed class MapPreparedRoofTraceTests
             (6, "", "duplicate-header"), (6, "", "later-higher"), (6, "", "empty-ids"),
             (6, "", "nan"), (6, "", "positive-infinity"), (6, "", "negative-infinity"),
             (6, "", "cold-overflow"), (6, "", "cold-reference-first"),
+            (6, "pose-room", "turned-room-roof"), (4, "pose-legacy", "turned-chart"),
+            (4, "pose-legacy", "faces-below"), (4, "pose-legacy", "faces-at"),
+            (6, "pose-byte-grid", "transformed-bytes-below"), (2, "reused-bands", "reused-bands"),
+            (6, "pose-prism-edge-order", "header-at"), (6, "pose-prism-later-record", "header-at"),
         ];
         using var documents = MapDocumentSource.FromDocument(new MapDocument());
         var captured = MapPreparedRoofFixture.Capture(documents);
@@ -82,12 +86,22 @@ public sealed class MapPreparedRoofTraceTests
                 }
                 limits = limits with { MaxPreparedFaces = checked((int)faces + Offset(fault)) };
             }
+            bool transformLimit = fault == "transformed-bytes-below";
+            if (transformLimit) limits = limits with { MaxPreparedBytes = fixture.BytesBeforeTransform() };
             scenes.Add(FormattableString.Invariant($"{index}\t{seed}\t{geometry}\t{fault}\t{limits.MaxPreparedBytes}\t{limits.MaxPreparedFaces}\t{Bit(complete)}\t{Bit(whole)}\t{scope.Frame.X}\t{scope.Frame.Z}\t{Bits(scope.LocalMin.X)}\t{Bits(scope.LocalMin.Y)}\t{Bits(scope.LocalMax.X)}\t{Bits(scope.LocalMax.Y)}\t{witness.SnapshotId}\t{witness.ScopedDigest}\t{witness.QueryPolicyVersion}\t{Bit(witness.Complete)}"));
             var result = MapRoofEvaluationBuffer.Prepare(scene, new MapSceneAdmission(limits), fault.StartsWith("complete-policy", StringComparison.Ordinal));
             string status = fault == "complete-policy" ? "NotBuilt" : result.Status.ToString();
             string countsRow = Counts(result, demand, fault == "complete-policy");
             string capacity = result.Capacity is { } limit
                 ? FormattableString.Invariant($"{limit.LimitName},{limit.Requested},{limit.Allowance}") : "-";
+            if (transformLimit)
+            {
+                Assert.Equal(MapSceneStatus.CapacityExceeded, result.Status);
+                Assert.Null(result.Buffer);
+                Assert.Equal("MaxPreparedBytes", result.Capacity!.LimitName);
+                Assert.Equal(result.Capacity.Requested, result.Counts!.Construction.Root.RefusedBytes);
+                capacity = result.Capacity.LimitName;
+            }
             Add(FormattableString.Invariant($"{index}\tprepare\t{status}\t{capacity}\t{countsRow}"));
             if (result.Buffer is { } buffer && fault != "complete-policy")
             {

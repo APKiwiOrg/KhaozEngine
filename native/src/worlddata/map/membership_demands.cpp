@@ -1,5 +1,6 @@
 #include "membership_demands.hpp"
 
+#include "common/fp_scope.hpp"
 #include "filled.hpp"
 #include "map_text.hpp"
 #include "membership_chain.hpp"
@@ -8,14 +9,16 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <limits>
+#include <map>
+#include <set>
 
 namespace khaoz::worlddata::map {
 namespace {
 
 using enum membership_prepare_status;
 const membership_prepare_failure precision{not_representable, {}};
-const membership_prepare_failure posed{pose_not_built, {}};
 const membership_prepare_failure capacity{capacity_exceeded, {}};
 
 bool is_geometry(surface_role role) noexcept {
@@ -33,16 +36,10 @@ std::optional<lattice_rect> patch_cells(const surface_patch_view& patch) noexcep
     return lattice_rect{low_int64(x0), low_int64(z0), low_int64(x1), low_int64(z1)};
 }
 
-membership_rect cell_extent(const std::array<exact_xz, 4>& corners) noexcept {
-    const auto a = corners[0], c = corners[2];
-    return {{a.x, std::min(a.z, c.z)}, {c.x, std::max(a.z, c.z)}};
-}
-
-std::optional<membership_prepare_failure> select_cells(const map_effective_view& view, const space_footprint& footprint,
-                                                       const bound_ref& bound, membership_demands& plan,
-                                                       std::vector<membership_cell_demand>& out,
-                                                       std::size_t association_bytes,
-                                                       membership_byte_refusal* byte_refusal) {
+std::optional<membership_prepare_failure>
+select_cells(const fp::FpScope& scope, const map_effective_view& view, const space_footprint& footprint,
+             const bound_ref& bound, membership_demands& plan, std::vector<membership_cell_demand>& out,
+             std::size_t association_bytes, membership_byte_refusal* byte_refusal) {
     if (bound.kind == bound_kind::open_top)
         return std::nullopt;
     auto id = bound.surface_id;
@@ -58,48 +55,65 @@ std::optional<membership_prepare_failure> select_cells(const map_effective_view&
     const auto* lattice = view.surface(footprint.lattice.surface_id);
     if (lattice == nullptr)
         return membership_prepare_failure{invalid, {}};
-    if (surface->pose || lattice->pose)
-        return posed;
+    if (!certified_membership_range(scope, *surface))
+        return precision;
 
-    std::vector<cell_mask> selected(view.reads.size());
+    const auto pose = pose_for(surface->pose);
+    std::map<std::size_t, cell_mask> selected;
     std::size_t count = 0;
     for (const auto slot : footprint.slot_cells) {
-        const auto authored = authored_cell(*lattice, footprint.lattice, slot);
-        const auto* vertices = std::get_if<std::array<exact_xz, 4>>(&authored);
+        const auto authored = authored_cell(scope, *lattice, footprint.lattice, slot);
+        const auto* vertices = prepared_geometry_value(authored);
         if (vertices == nullptr)
             return precision;
-        const auto extent = cell_extent(*vertices);
-        const auto covered = cell_range(surface->ground.frame, extent.minimum, extent.maximum);
-        const auto* range = std::get_if<lattice_rect>(&covered);
+        const auto extent = polygon_extent(*vertices);
+        const auto covered =
+            surface_cell_range(scope, surface->ground.frame, pose_ptr(pose), extent.minimum, extent.maximum);
+        const auto* range = prepared_geometry_value(covered);
         if (range == nullptr || range->min_x == std::numeric_limits<std::int64_t>::min() ||
             range->min_z == std::numeric_limits<std::int64_t>::min() ||
             range->max_x == std::numeric_limits<std::int64_t>::max() ||
             range->max_z == std::numeric_limits<std::int64_t>::max())
             return precision;
         const lattice_rect closed{range->min_x - 1, range->min_z - 1, range->max_x + 1, range->max_z + 1};
-        const auto first = std::ranges::lower_bound(
-            view.reads, patch_key_view{filled(id), std::numeric_limits<std::int64_t>::min(), floor_slot(closed.min_z)},
-            [](patch_key_view a, patch_key_view b) { return key_compare(a, b) < 0; }, &space_patch_read::key);
-        for (auto read = first; read != view.reads.end() && read->key.surface_id == filled(id) &&
-                                read->key.slot_z <= floor_slot(closed.max_z - 1);
-             ++read) {
-            if (read->status != surface_patch_status::present || read->payload == nullptr ||
-                read->key.slot_x < floor_slot(closed.min_x) || read->key.slot_x > floor_slot(closed.max_x - 1))
+        const auto left = floor_slot(closed.min_x), right = floor_slot(closed.max_x - 1);
+        const auto bottom = floor_slot(closed.max_z - 1);
+        const auto seek = [&](auto from, std::int64_t row) {
+            return std::ranges::lower_bound(
+                from, view.reads.end(), patch_key_view{surface->ground.id, left, row},
+                [](patch_key_view a, patch_key_view b) { return key_compare(a, b) < 0; }, &space_patch_read::key);
+        };
+        for (auto read = seek(view.reads.begin(), floor_slot(closed.min_z));
+             read != view.reads.end() && read->key.surface_id == surface->ground.id && read->key.slot_z <= bottom;) {
+            if (read->key.slot_x > right) {
+                if (read->key.slot_z == bottom)
+                    break;
+                read = seek(read + 1, read->key.slot_z + 1);
                 continue;
-            const auto cells = patch_cells(read->payload->data());
+            }
+            if (read->key.slot_x < left) {
+                read = seek(read + 1, read->key.slot_z);
+                continue;
+            }
+            const auto& patch = *read++;
+            if (patch.status != surface_patch_status::present || patch.payload == nullptr)
+                continue;
+            const auto cells = patch_cells(patch.payload->data());
             if (!cells)
                 return precision;
-            const auto index = static_cast<std::size_t>(read - view.reads.begin());
+            const auto index = static_cast<std::size_t>(&patch - view.reads.data());
             for (auto z = std::max(closed.min_z, cells->min_z); z < std::min(closed.max_z, cells->max_z); ++z)
                 for (auto x = std::max(closed.min_x, cells->min_x); x < std::min(closed.max_x, cells->max_x); ++x) {
                     const auto cell = slot_cell(x, z);
-                    if (selected[index].contains(cell))
+                    const auto previous = selected.find(index);
+                    if (previous != selected.end() && previous->second.contains(cell))
                         continue;
-                    const auto target = authored_cell(*surface, read->key, cell);
-                    const auto* quad = std::get_if<std::array<exact_xz, 4>>(&target);
+                    const auto target = authored_cell(scope, *surface, patch.key, cell);
+                    const auto* quad = prepared_geometry_value(target);
                     if (quad == nullptr)
                         return precision;
-                    if (!extent.touches(cell_extent(*quad)))
+                    if (!extent.touches(polygon_extent(*quad)) ||
+                        ((surface->pose || lattice->pose) && !cells_touch(scope, *vertices, *quad)))
                         continue;
                     constexpr auto stride = sizeof(membership_cell_demand);
                     if (count == association_bytes / stride - plan.associations) {
@@ -114,9 +128,9 @@ std::optional<membership_prepare_failure> select_cells(const map_effective_view&
     }
     out.reserve(count);
     plan.associations += count;
-    for (std::size_t read = 0; read < selected.size(); ++read)
-        for (std::size_t row = 0; row < selected[read].rows.size(); ++row) {
-            auto bits = selected[read].rows[row];
+    for (const auto& [read, mask] : selected)
+        for (std::size_t row = 0; row < mask.rows.size(); ++row) {
+            auto bits = mask.rows[row];
             while (bits != 0) {
                 const auto column = static_cast<std::size_t>(std::countr_zero(bits));
                 const auto slot = static_cast<std::int32_t>(row * 64 + column);
@@ -159,8 +173,7 @@ std::size_t count_slots(const cell_mask& mask) noexcept {
     return count;
 }
 
-std::optional<membership_prepare_failure> count_planned_faces(const map_effective_view& view,
-                                                              const membership_demands& plan,
+std::optional<membership_prepare_failure> count_planned_faces(const map_effective_view& view, membership_demands& plan,
                                                               membership_demand_counts& counts) noexcept {
     for (std::size_t read = 0; read < plan.patches.size(); ++read) {
         if (!plan.patches[read].used)
@@ -195,21 +208,35 @@ std::optional<membership_prepare_failure> count_planned_faces(const map_effectiv
                             static_cast<std::size_t>(local.x);
                         const auto& cell = patch.cells[offset];
                         if (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0)
-                            counts.chart_faces += 4;
+                            plan.patches[read].chart_faces += 4;
                     }
                 }
             }
         }
+        counts.chart_faces += plan.patches[read].chart_faces;
     }
+    plan.extra_faces = counts.span_faces + counts.chart_faces;
+    plan.chart_faces = counts.chart_faces;
     return std::nullopt;
 }
 
 } // namespace
 
+bool certified_membership_range(const fp::FpScope& scope, const effective_surface& surface) noexcept {
+    if (!surface.pose)
+        return true;
+    const auto unit = surface.ground.frame.lattice.cell_unit_metres;
+    exact_value size;
+    return exact_value::make(unit.numerator, unit.denominator, size) == exact_status::ok &&
+           size.to_double(scope) * surface.pose->scale >= 4.0 / pose_quantum &&
+           std::abs(surface.pose->x) <= pose_world_limit && std::abs(surface.pose->z) <= pose_world_limit;
+}
+
 membership_demand_result plan_membership_demands(const map_effective_view& view,
                                                  std::span<const topology_record* const> records,
                                                  std::size_t byte_limit, membership_demand_counts* counts,
                                                  membership_byte_refusal* byte_refusal) {
+    const fp::FpScope scope;
     constexpr auto patch_size = sizeof(membership_patch_demand) + sizeof(cell_mask);
     if (!reserve_membership_bytes(view.reads.size(), patch_size, byte_limit, byte_refusal))
         return capacity;
@@ -226,11 +253,11 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
         if (footprint == nullptr)
             continue;
         auto& bounds = plan.bounds.emplace_back(membership_bound_demand{record, {}});
-        if (auto failure =
-                select_cells(view, *footprint, footprint->lower, plan, bounds.cells[0], byte_limit, byte_refusal))
+        if (auto failure = select_cells(scope, view, *footprint, footprint->lower, plan, bounds.cells[0], byte_limit,
+                                        byte_refusal))
             return *failure;
-        if (auto failure =
-                select_cells(view, *footprint, footprint->upper, plan, bounds.cells[1], byte_limit, byte_refusal))
+        if (auto failure = select_cells(scope, view, *footprint, footprint->upper, plan, bounds.cells[1], byte_limit,
+                                        byte_refusal))
             return *failure;
     }
     if (counts != nullptr)
@@ -257,25 +284,41 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
             }
     }
     std::vector<cell_mask> portal_slots(counts != nullptr ? view.reads.size() : 0);
-    for (const auto* record : records) {
-        const auto* portal = std::get_if<cave_portal>(&record->value);
-        if (portal == nullptr || portal_uses_prism(*portal, records))
-            continue;
-        if (auto failure = add_chain(view, portal->band_bottom, plan, portal_slots))
-            return *failure;
-        if (portal->band_top)
-            if (auto failure = add_chain(view, *portal->band_top, plan, portal_slots))
+    const bool has_portals = std::ranges::any_of(
+        records, [](const auto* record) { return std::holds_alternative<cave_portal>(record->value); });
+    if (has_portals) {
+        auto remaining = byte_limit - plan.associations * sizeof(membership_cell_demand);
+        if (!reserve_membership_bytes(portal_prism_spaces::count(records), sizeof(std::string_view), remaining,
+                                      byte_refusal))
+            return capacity;
+        plan.prisms.build(records);
+        std::set<record_ref, record_reference_less> planned_bands;
+        const auto once = [&](record_ref band) -> std::optional<membership_prepare_failure> {
+            if (!planned_bands.insert(band).second)
+                return std::nullopt;
+            ++measured.resolved_bands;
+            return add_chain(view, band, plan, portal_slots);
+        };
+        for (const auto* record : records) {
+            const auto* portal = std::get_if<cave_portal>(&record->value);
+            if (portal == nullptr || plan.prisms.contains_endpoint(*portal))
+                continue;
+            if (auto failure = once(portal->band_bottom))
                 return *failure;
+            if (portal->band_top)
+                if (auto failure = once(*portal->band_top))
+                    return *failure;
+        }
     }
     for (const auto& patch : plan.patches)
         plan.cells += count_slots(patch.cells);
+    if (const auto failure = count_planned_faces(view, plan, measured))
+        return *failure;
     if (counts != nullptr) {
         for (const auto& slots : portal_slots)
             measured.portal_target_slots += count_slots(slots);
         measured.unique_target_slots = plan.cells;
         measured.bound_associations = plan.associations;
-        if (const auto failure = count_planned_faces(view, plan, measured))
-            return *failure;
         *counts = measured;
     }
     return plan;

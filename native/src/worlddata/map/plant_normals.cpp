@@ -1,5 +1,8 @@
 #include "plant_normals.hpp"
 
+#include "plant_paint.hpp"
+#include "space_geometry.hpp"
+
 #include "worlddata/tiles/vector_math.hpp"
 
 namespace khaoz::worlddata::map {
@@ -69,7 +72,7 @@ std::optional<float> plant_metres(const ground_frame& frame, std::int32_t units)
 
 plant_lattice::plant_lattice(const map_effective_view& view, const effective_surface& surface, float boundary_height,
                              const lattice_rect& cells)
-    : view_(&view), surface_(&surface), boundary_(boundary_height), cells_(cells) {
+    : view_(&view), surface_(&surface), pose_(pose_for(surface.pose)), boundary_(boundary_height), cells_(cells) {
     const auto unit = surface.ground.frame.lattice.cell_unit_metres;
     exact_value size;
     if (exact_value::make(unit.numerator, unit.denominator, size) == exact_status::ok)
@@ -84,16 +87,16 @@ std::optional<float3> plant_lattice::normal(const fp::FpScope& scope, std::int64
         normals_[static_cast<std::size_t>((z - cells_.min_z) * (cells_.max_x - cells_.min_x + 1) + (x - cells_.min_x))];
     if (kept)
         return kept;
-    const auto east = height(x + 1, z);
+    const auto east = height(scope, x + 1, z);
     if (!east)
         return std::nullopt;
-    const auto west = height(x - 1, z);
+    const auto west = height(scope, x - 1, z);
     if (!west)
         return std::nullopt;
-    const auto north = height(x, z + 1);
+    const auto north = height(scope, x, z + 1);
     if (!north)
         return std::nullopt;
-    const auto south = height(x, z - 1);
+    const auto south = height(scope, x, z - 1);
     if (!south)
         return std::nullopt;
     const float hx = *east - *west, hz = *north - *south;
@@ -103,10 +106,10 @@ std::optional<float3> plant_lattice::normal(const fp::FpScope& scope, std::int64
     return kept;
 }
 
-std::optional<float> plant_lattice::height(std::int64_t x, std::int64_t z) {
+std::optional<float> plant_lattice::height(const fp::FpScope& scope, std::int64_t x, std::int64_t z) {
     for (const auto& [cell_x, cell_z] : {std::pair{x, z}, {x - 1, z}, {x, z - 1}, {x - 1, z - 1}}) {
         const auto slot_x = floor_slot(cell_x), slot_z = floor_slot(cell_z);
-        const auto found = patch(slot_x, slot_z, {x, z, 1});
+        const auto found = patch(scope, slot_x, slot_z, {x, z, 1});
         if (!found)
             return std::nullopt;
         if (*found == nullptr)
@@ -125,32 +128,42 @@ std::optional<float> plant_lattice::height(std::int64_t x, std::int64_t z) {
     return boundary_;
 }
 
-std::optional<const surface_patch*> plant_lattice::patch(std::int64_t slot_x, std::int64_t slot_z,
-                                                         const lattice_address& corner) {
-    for (const auto& known : slots_)
-        if (known.x == slot_x && known.z == slot_z)
-            return known.patch;
+std::optional<const surface_patch*> plant_lattice::patch(const fp::FpScope& scope, std::int64_t slot_x,
+                                                         std::int64_t slot_z, const lattice_address& corner) {
+    const auto slot = std::pair{slot_x, slot_z};
+    const auto known = slots_.find(slot);
+    if (known != slots_.end())
+        return known->second;
     const patch_key_view key{surface_->ground.id, slot_x, slot_z};
     const auto found = view_->patch(key);
     const surface_patch* payload = nullptr;
     if (found.status == surface_patch_status::present || found.status == surface_patch_status::known_empty)
         payload = found.payload;
-    else if (view_->read(key) != nullptr || view_->status != space_acquire_status::complete || !in_scope(corner)) {
-        error_ = plant_status::unavailable;
+    else if (view_->read(key) != nullptr || view_->status != space_acquire_status::complete ||
+             !in_scope(scope, corner)) {
+        if (error_ == plant_status::complete)
+            error_ = plant_status::unavailable;
         return std::nullopt;
     }
     // A complete acquisition reads every patch of its scope, so an unread slot with a corner in it has none.
-    slots_.push_back({slot_x, slot_z, payload});
+    slots_.emplace(slot, payload);
     return payload;
 }
 
-bool plant_lattice::in_scope(const lattice_address& corner) noexcept {
-    exact_xz world;
+bool plant_lattice::in_scope(const fp::FpScope& scope, const lattice_address& corner) {
     const auto acquired = plant_acquired(view_->scope);
-    if (!acquired || frame_world(surface_->ground.frame, corner, world) != exact_status::ok)
+    const auto found = surface_vertex(scope, surface_->ground.frame, pose_ptr(pose_), corner);
+    if (const auto* error = std::get_if<refusal>(&found)) {
+        error_ = plant_status_of(*error);
         return false;
-    return world.x >= acquired->minimum.x && world.x <= acquired->maximum.x && world.z >= acquired->minimum.z &&
-           world.z <= acquired->maximum.z;
+    }
+    const auto* world = std::get_if<exact_xz>(&found);
+    if (!acquired || world == nullptr) {
+        error_ = plant_status::not_representable;
+        return false;
+    }
+    return world->x >= acquired->minimum.x && world->x <= acquired->maximum.x && world->z >= acquired->minimum.z &&
+           world->z <= acquired->maximum.z;
 }
 
 std::optional<plant_ground_point> plant_ground_at(const fp::FpScope& scope, const plant_cell_corners& corners,

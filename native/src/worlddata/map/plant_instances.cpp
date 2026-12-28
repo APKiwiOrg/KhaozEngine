@@ -9,16 +9,16 @@ namespace {
 /// The one preparation of a chunk, made for the first candidate that asks.
 class preparation {
   public:
-    [[nodiscard]] plant_status ensure(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                      bool cache_cells) noexcept {
+    [[nodiscard]] plant_failure ensure(const fp::FpScope& scope, const plant_chunk_view& chunk,
+                                       bool cache_cells) noexcept {
         if (clearance_)
             return plant_status::complete;
         auto ground = plant_ground::prepare(scope, chunk, cache_cells);
-        if (const auto* refused = std::get_if<plant_status>(&ground))
+        if (const auto* refused = std::get_if<plant_failure>(&ground))
             return *refused;
         ground_.emplace(std::move(*std::get_if<plant_ground>(&ground)));
         auto clearance = plant_clearance::prepare(scope, *ground_);
-        if (const auto* refused = std::get_if<plant_status>(&clearance))
+        if (const auto* refused = std::get_if<plant_failure>(&clearance))
             return *refused;
         clearance_.emplace(std::move(*std::get_if<plant_clearance>(&clearance)));
         return plant_status::complete;
@@ -35,12 +35,24 @@ class preparation {
     std::optional<plant_clearance> clearance_;
 };
 
-std::int32_t place_of(std::vector<std::string>& table, std::string_view value) {
-    const auto found = std::ranges::find(table, value);
-    if (found != table.end())
-        return static_cast<std::int32_t>(found - table.begin());
+plant_batch refused_batch(plant_failure failure) noexcept {
+    plant_batch batch;
+    batch.status = failure.status;
+    batch.refusal = failure.refusal;
+    return batch;
+}
+
+/// The places of the names of one table, which keeps them in the order in which they came.
+using name_places = std::map<std::string, std::int32_t, std::less<>>;
+
+std::int32_t place_of(std::vector<std::string>& table, name_places& places, std::string_view value) {
+    const auto found = places.find(value);
+    if (found != places.end())
+        return found->second;
+    const auto place = static_cast<std::int32_t>(table.size());
     table.emplace_back(value);
-    return static_cast<std::int32_t>(table.size() - 1);
+    places.emplace(value, place);
+    return place;
 }
 
 plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
@@ -74,6 +86,7 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
     const auto retained = std::min<std::int64_t>(chunk.limits.samples, chunk.limits.query_samples);
 
     plant_batch batch;
+    name_places support_places, model_places;
     preparation made;
     plant_worker worker;
     worker.cell_metrics = options.cell_metrics;
@@ -88,13 +101,14 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
             if (layer.support.kind == foliage::support_kind::surface)
                 point->owner = layer.support.id;
         } else if (candidate.place == plant_candidate_place::on_raster) {
-            if (const auto status = made.ensure(scope, chunk, options.cache_cells); status != plant_status::complete)
-                return {status, {}, {}, {}};
+            if (const auto status = made.ensure(scope, chunk, options.cache_cells);
+                status.status != plant_status::complete)
+                return refused_batch(status);
             if (options.cell_metrics != nullptr)
                 ++options.cell_metrics->roots;
             point = made.evaluate(scope, x, z, worker);
             if (point->status != plant_status::complete)
-                return {point->status, {}, {}, {}};
+                return {point->status, {}, {}, {}, point->refusal};
         }
         if (point && point->reason != plant_reason::outside_domain)
             surface = {1, {}, point->height, point->density, {point->normal.x, point->normal.y, point->normal.z}};
@@ -113,8 +127,8 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
             if (!point)
                 return {plant_status::invalid, {}, {}, {}};
             const float3 position{decision.position.x, decision.position.y, decision.position.z};
-            const auto support = place_of(batch.supports, point->owner.value_or(std::string_view{}));
-            const auto model = place_of(batch.models, layer.models[decision.model_index].asset_id);
+            const auto support = place_of(batch.supports, support_places, point->owner.value_or(std::string_view{}));
+            const auto model = place_of(batch.models, model_places, layer.models[decision.model_index].asset_id);
             const auto transform =
                 tiles::cover_transform(scope, {position,
                                                {decision.normal.x, decision.normal.y, decision.normal.z},
@@ -133,8 +147,8 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
     }
     // The managed digest of a chunk prepares it when no candidate did, and may refuse the whole batch.
     if (!plant_known_off_raster(scope, layer, *rectangle)) {
-        if (const auto status = made.ensure(scope, chunk, options.cache_cells); status != plant_status::complete)
-            return {status, {}, {}, {}};
+        if (const auto status = made.ensure(scope, chunk, options.cache_cells); status.status != plant_status::complete)
+            return refused_batch(status);
     }
     return batch;
 }
@@ -146,7 +160,7 @@ plant_batch plant_instances(const fp::FpScope& scope, const plant_chunk_view& ch
     try {
         return generate(scope, chunk, observe, options);
     } catch (const std::bad_alloc&) {
-        return {plant_status::capacity_exceeded, {}, {}, {}};
+        return refused_batch(plant_allocation_failure());
     }
 }
 

@@ -195,6 +195,14 @@ internal static class MapGroundTraceRow
         {
             if (value is long n) row.Append('|').Append(field).Append('=').Append(n.ToString(CultureInfo.InvariantCulture));
         }
+        if (error.Operation == "Freeze")
+        {
+            if (error.ActualNumber is { } actual) Integer("actual_number", BitConverter.DoubleToInt64Bits(actual));
+            if (error.MinimumNumber is { } minimum) Integer("minimum_number", BitConverter.DoubleToInt64Bits(minimum));
+            Text("operation", error.Operation);
+            if (error.MaximumNumber is { } maximum) Integer("maximum_number", BitConverter.DoubleToInt64Bits(maximum));
+            return row.ToString();
+        }
         if (error.Patch is { } key)
             row.Append(CultureInfo.InvariantCulture, $"|patch={Hex(key.SurfaceId)},{key.SlotX},{key.SlotZ}");
         Text("field_path", error.FieldPath);

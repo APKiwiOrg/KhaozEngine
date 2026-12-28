@@ -22,11 +22,11 @@ std::optional<std::string_view> plant_cell_probe::space() const noexcept {
 }
 
 void plant_cell_probe::remember(const support_result& result, plant_cell_metrics* metrics) const noexcept {
-    if (word == nullptr || observed != 0 || result.status == support_status::capacity_exceeded)
+    if (word == nullptr || observed != 0 || result.status() == support_status::capacity_exceeded)
         return;
 
     auto check = plant_cell_check::exact_result;
-    if (result.status == support_status::supported && result.face && result.face->patch == cell.patch &&
+    if (result.status() == support_status::supported && result.face && result.face->patch == cell.patch &&
         result.face->cell == cell.slot && result.face->owner == cell.patch.surface_id)
         check = proof->check(cell);
 

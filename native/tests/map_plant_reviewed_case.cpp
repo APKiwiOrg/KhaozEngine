@@ -70,7 +70,9 @@ void reviewed_case::add_patch(std::string_view id, int across, std::string_view 
 reviewed_case::reviewed_case(std::string_view scene) {
     patches_.reserve(3);
     add_patch("floor", 16, scene, 1);
-    surfaces_.push_back({{"floor", frame, 0, 0, 0}, {}, {}});
+    const auto floor_pose =
+        scene == "posed-floor" ? std::optional{map::space_pose{0, 0.5, 0, 0.0625, 1.125}} : std::nullopt;
+    surfaces_.push_back({{"floor", frame, 0, 0, 0}, {}, floor_pose});
     if (scene == "paint-over-face-limit" || scene == "world-paint" || scene == "posed-paint") {
         add_patch("paint", scene == "paint-over-face-limit" ? 24 : 16, scene, 3);
         const auto pose = scene == "posed-paint" ? std::optional{map::space_pose{0, 0, 0, 0, 1}} : std::nullopt;
@@ -99,6 +101,7 @@ reviewed_case::reviewed_case(std::string_view scene) {
     effective.reads = reads_;
     effective.records = records_;
     effective.lists_every_surface = true;
+    effective.has_effective_context = scene == "posed-participant" || scene == "posed-floor" || scene == "posed-paint";
     effective.scope.minimum = {0.0F, 0.0F};
     effective.scope.maximum = {64.0F, 64.0F};
 

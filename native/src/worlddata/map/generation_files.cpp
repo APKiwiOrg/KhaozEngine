@@ -145,7 +145,7 @@ page_answer<index_content> generation_files::page(std::string_view surface, cons
         [&](std::string_view bytes) { return decode_surface_index(bytes, page, surface); });
 }
 
-patch_payload generation_files::patch(const surface_index_entry& entry, const patch_cell& cell) const {
+patch_payload generation_files::patch(const surface_index_entry& entry, const patch_content_cell& cell) const {
     return cell.get([&] { return read_patch(files_, entry); });
 }
 

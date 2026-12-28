@@ -52,17 +52,19 @@ std::span<const membership_triangle> opening_triangles(const membership_bound_co
     return plane->faces;
 }
 
-exact_point authored_point(const map_effective_view& view, const membership_cold_chain& plan,
+exact_point authored_point(const fp::FpScope& fp, const map_effective_view& view, const membership_cold_chain& plan,
                            const chain_vertex& vertex) {
     if (!vertex.height_units || view.surface(vertex.vertex.surface_id) == nullptr)
         unresolved(plan);
-    const auto point = cold_value(cold_vertex(view, vertex.vertex));
+    exact_xz point;
     const auto* surface = view.surface(vertex.vertex.surface_id);
+    if (frame_world(surface->ground.frame, vertex.vertex.address, point) != exact_status::ok)
+        throw precision;
     exact_value units, y;
     exact_value::make(*vertex.height_units, 1, units);
     if (frame_metres(surface->ground.frame, units, y) != exact_status::ok)
         throw precision;
-    return {point.x, y, point.z};
+    return cold_value(cold_geometry(placed_point(fp, *surface, {point.x, y, point.z})));
 }
 
 exact_point surface_chain_point(const fp::FpScope& fp, const membership_bound_context& context,
@@ -119,7 +121,7 @@ exact_point surface_chain_point(const fp::FpScope& fp, const membership_bound_co
     }
     if (!found)
         unresolved(plan);
-    return *found;
+    return cold_value(cold_geometry(placed_point(fp, *context.surface(key.surface_id), *found)));
 }
 
 exact_value interpolate(const exact_point& a, const exact_point& b, exact_xz point) {
@@ -155,6 +157,9 @@ std::optional<exact_value> cold_bound_height(const fp::FpScope& fp, const member
         const auto* ground = context.validated(request.cell.read);
         if (ground == nullptr)
             throw unprepared_membership(context.view(), request.cell, "ValidatedPatch");
+        const auto pose = pose_for(context.surface(ground->surface().id)->pose);
+        if (pose)
+            return cold_value(cold_geometry(posed_legacy_height(fp, *ground, *pose, request.cell.slot, point)));
         const auto sampled =
             legacy_height_metres(ground->surface(), *context.view().reads[request.cell.read].payload, point);
         exact_value exact;
@@ -234,7 +239,7 @@ exact_value cold_chain_height(const fp::FpScope& fp, const membership_bound_cont
         unresolved(plan, true);
     const auto height = [&](const auto& vertex) {
         return chain.source_patch ? surface_chain_point(fp, context, plan, cells, vertex)
-                                  : authored_point(context.view(), plan, vertex);
+                                  : authored_point(fp, context.view(), plan, vertex);
     };
     const auto a = height(plan.ends.front()), b = height(plan.ends.back());
     if (!on_segment(fp, point, horizontal(a), horizontal(b)))

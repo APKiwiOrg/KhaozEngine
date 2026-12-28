@@ -134,10 +134,11 @@ class incidence {
             add(row);
         for (auto& list : lists_) {
             // The anchors come in the order of their keys, only the names of one patch may not.
-            std::ranges::stable_sort(list, [&](std::uint32_t a, std::uint32_t b) {
+            std::ranges::sort(list, [&](std::uint32_t a, std::uint32_t b) {
                 if (rows[a].patch != rows[b].patch)
                     return rows[a].patch < rows[b].patch;
-                return ordinal_compare(rows[a].record->id, rows[b].record->id) < 0;
+                const auto order = ordinal_compare(rows[a].record->id, rows[b].record->id);
+                return order == 0 ? a < b : order < 0;
             });
         }
         return std::move(lists_);

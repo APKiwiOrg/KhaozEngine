@@ -3977,6 +3977,19 @@ capture. Once a generated surface names a native surface dependency, the bounds 
 patches whose surfaces match any dependency ID. The managed trace includes zero-channel foliage
 requests, resource limits, delayed marker refusals and a record that shares a native surface ID.
 
+**Scene foliage density**
+
+Scene foliage acquires the raster chunks needed by the requested generation rectangles. The
+foliage demand mode carries discovery admissions forward and defers merging until density has
+been admitted. Acquisition visits layers and density keys in request order and charges a stored
+pack before each logical read. An undeclared density chunk is empty. A declared chunk whose pack cannot be read makes the
+foliage input incomplete.
+
+The pinned pack source checks the manifest length and file digest, then the KEFOLPK1 header,
+row order and digest of each density block. It checks the verified rows against the manifest
+before serving a view. Density views keep the pack live. Requests for the same pinned file
+reuse its verified wire buffer while any view holds it, even across distinct logical layers.
+
 **Prefabs**
 
 The root retains authored instances, bindings, overrides and transfers. The writer orders instances

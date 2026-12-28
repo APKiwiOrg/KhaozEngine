@@ -77,6 +77,7 @@ class scene_owners {
     std::vector<scene_dependency_key> encounter;
     std::set<std::string_view, ordinal_less> required_assets;
     std::set<scene_dependency_key, scene_key_less> globals;
+    std::map<std::string_view, std::pair<const foliage::layer*, foliage::coord>, ordinal_less> foliage_chunks;
     std::map<scene_dependency_key, std::vector<const prefab_reference*>, scene_key_less> roof_annotations;
 
   private:

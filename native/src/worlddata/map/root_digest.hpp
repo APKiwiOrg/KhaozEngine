@@ -40,6 +40,7 @@ struct digest_refusal_error final : std::exception {
 [[nodiscard]] root_digest native_digest_of(const digest_source& source, value_reading& reading);
 
 /// Hashes a resident document's globals as a scene manifest, with its patch lists removed.
-[[nodiscard]] std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& root) noexcept;
+[[nodiscard]] std::variant<std::string, refusal> scene_metadata_root_digest(const map_root& root,
+                                                                            const fp::FpScope& scope) noexcept;
 
 } // namespace khaoz::worlddata::map

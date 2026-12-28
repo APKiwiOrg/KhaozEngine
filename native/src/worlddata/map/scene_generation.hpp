@@ -39,6 +39,10 @@ struct scene_native_rows {
     scene_owners::pose_map poses;
 };
 
+namespace foliage {
+class foliage_pack_source;
+}
+
 class scene_generation;
 using scene_capture_result = std::variant<std::shared_ptr<const scene_generation>, scene_capture_failure>;
 
@@ -57,6 +61,9 @@ class scene_generation {
     [[nodiscard]] std::span<const scene_resource* const> metadata() const noexcept { return ordered_; }
     [[nodiscard]] const scene_spatial_index& spatial() const noexcept { return spatial_; }
     [[nodiscard]] const scene_scan_limits& limits() const noexcept { return limits_; }
+    [[nodiscard]] const std::shared_ptr<const foliage::foliage_pack_source>& foliage_source() const noexcept {
+        return foliage_source_;
+    }
     [[nodiscard]] scene_scan_work work() const noexcept { return work_; }
     [[nodiscard]] std::string_view digest() const noexcept { return digest_; }
     [[nodiscard]] std::string_view root_digest() const noexcept { return root_digest_; }
@@ -69,6 +76,7 @@ class scene_generation {
 
     std::shared_ptr<const map_lease> lease_;
     std::shared_ptr<const verified_assets> assets_;
+    std::shared_ptr<const foliage::foliage_pack_source> foliage_source_;
     scene_scan_limits limits_;
     scene_scan_work work_;
     std::optional<scene_surface_metadata> surface_metadata_;

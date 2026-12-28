@@ -17,6 +17,8 @@ enum class scene_channels : std::uint8_t {
     all = 63
 };
 
+enum class scene_merge_mode : std::uint8_t { merge_owners, defer };
+
 struct scene_scope {
     space_scope surfaces;
     scene_box draw;
@@ -50,6 +52,9 @@ struct scene_demand_result {
     std::uint64_t memberships = 0;
     std::vector<scene_dependency_key> required;
     std::vector<scene_dependency_key> unavailable;
+    std::vector<std::string_view> foliage_selection;
+    std::uint64_t discovery_bytes = 0;
+    std::uint64_t source_bytes = 0;
     std::vector<std::string_view> owners;
     std::vector<patch_key_view> native_patches;
     std::vector<std::string_view> native_surfaces;
@@ -61,6 +66,7 @@ struct scene_demand_result {
 /// Discovers rows and their producers, then merges the owners before native payload acquisition.
 [[nodiscard]] scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const scene_generation> source,
                                                  const scene_scope& scope, scene_demand_limits limits = {},
-                                                 std::optional<scene_foliage_demand> foliage = {}) noexcept;
+                                                 std::optional<scene_foliage_demand> foliage = {},
+                                                 scene_merge_mode mode = scene_merge_mode::merge_owners) noexcept;
 
 } // namespace khaoz::worlddata::map

@@ -97,8 +97,8 @@ class scene_discovery {
     scene_discovery(const scene_generation& capture, scene_demand_result& result, scene_demand_limits limits)
         : capture_(capture), result_(result), limits_(limits) {}
 
-    void run(const fp::FpScope& fp, const open_map& map, scene_scope scope,
-             std::optional<scene_foliage_demand> foliage) {
+    void run(const fp::FpScope& fp, const open_map& map, scene_scope scope, std::optional<scene_foliage_demand> foliage,
+             scene_merge_mode mode) {
         if (limits_.selected_resources < 0 || limits_.prepared_bytes < 0)
             throw scene_refused{scene_status::invalid, refusal(reason::value_outside_range).operation("SceneDemand")};
         const auto draw = validate(scope);
@@ -129,9 +129,13 @@ class scene_discovery {
             pending_.pop_front();
             visit(fp, capture_.contents().owners.find(id)->second);
         }
-        reserve(4096U + 128U * owners_.size() + 128U * native_patches_.size());
+        result_.discovery_bytes = prepared_;
+        result_.source_bytes = foliage_work_.source_bytes;
+        if (mode == scene_merge_mode::merge_owners)
+            reserve(4096U + 128U * owners_.size() + 128U * native_patches_.size());
         result_.owners.assign(owners_.begin(), owners_.end());
-        result_.merged = scene_value(merge_scene_owners(result_.backing, result_.owners));
+        if (mode == scene_merge_mode::merge_owners)
+            result_.merged = scene_value(merge_scene_owners(result_.backing, result_.owners));
     }
 
     void publish() {
@@ -238,8 +242,11 @@ class scene_discovery {
             result_.native_surfaces.push_back(key.id);
             return;
         }
-        if ((key.kind == "Foliage" && row != capture_.contents().rows.end()) ||
-            capture_.contents().globals.contains(key))
+        if (key.kind == "Foliage" && row != capture_.contents().rows.end()) {
+            result_.foliage_selection.push_back(key.id);
+            return;
+        }
+        if (capture_.contents().globals.contains(key))
             return;
         result_.unavailable.push_back(key);
         throw scene_refused{scene_status::missing,
@@ -277,6 +284,8 @@ class scene_discovery {
         const auto bytes = 512U * owner.resources.size();
         if (limits_.foliage)
             before_foliage("MaxSourceUtf8Bytes", foliage_work_.source_bytes, bytes, limits_.foliage->source_bytes);
+        else
+            foliage_work_.source_bytes += bytes;
         reserve(bytes);
         for (const auto& attachment : owner.attachments)
             for (const auto& child : attachment.children) {
@@ -344,7 +353,7 @@ class scene_discovery {
 
 scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const scene_generation> source,
                                    const scene_scope& scope, scene_demand_limits limits,
-                                   std::optional<scene_foliage_demand> foliage) noexcept {
+                                   std::optional<scene_foliage_demand> foliage, scene_merge_mode mode) noexcept {
     scene_demand_result result{};
     result.backing = std::move(source);
     if (!result.backing) {
@@ -355,7 +364,7 @@ scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const sc
         const fp::FpScope fp;
         scene_discovery work(*result.backing, result, limits);
         try {
-            work.run(fp, map, scope, foliage);
+            work.run(fp, map, scope, foliage, mode);
         } catch (scene_refused& error) {
             result.status = error.status;
             result.detail = std::move(error.detail);

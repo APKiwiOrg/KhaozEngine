@@ -8,6 +8,7 @@ storey-version	6|refused|37|field_path=53746f7265792e5061796c6f616456657273696f6
 storey-owner	6|refused|44|field_path=53746f7265792e496e7374616e63654964|actual_text=6f74686572|record_id=726f6f6d2d707269736d|resolution_status=2|subject_kind=73746f726579|entity_id=73746f726579|instance_id=|space_id=642d726f6f6d
 null-instance	6|refused|44|field_path=53746f7265792e496e7374616e63654964|record_id=726f6f6d2d707269736d|resolution_status=2|subject_kind=73746f726579|entity_id=73746f726579|space_id=642d726f6f6d
 wrong-parent	2|refused|154|record_id=726f6f6d2d707269736d|space_id=642d726f6f6d|related_record_id=632d6f757473696465
+column-first-span	2|refused|125|patch=6365696c696e67,-7,-18|record_id=612d63617665|expected_record_type=4d61705370616365446f63|patch_status=3
 unbound-patch	unprepared|refused|104|patch=666c6f6f72,-6,-18|operation=56616c6964617465645061746368
 unbound-cell	unprepared|refused|104|patch=666c6f6f72,-7,-18|operation=4661636573|slot_cell=1454
 unbound-opening	unprepared|refused|104|patch=6365696c696e67,26,56|record_id=6f70656e696e67|operation=4f70656e696e67|slot_cell=788

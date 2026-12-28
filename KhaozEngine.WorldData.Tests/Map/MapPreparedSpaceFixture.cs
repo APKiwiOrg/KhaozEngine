@@ -261,7 +261,12 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             floor.Records.Add(new MapSpaceDoc(self.Id, MapSpaceKind.Cave, FloorRef("missing"), self, [], [], [], []));
             Parent(cave.Id, self);
         }
-        if (fault == "child-cave")
+        if (fault == "child-halls")
+            // Each span names its space on the wrong patch, the lower surface id the farther ancestor.
+            foreach (var (id, parent) in new[] { ("hall-a", cave.Id), ("hall-b", "e-child") })
+                surfaces.Refs.Add(new(id, frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null,
+                    new MapIndoorSpan(id + "-span", CeilingRef(parent), 0, 1, []), ""));
+        if (fault is "child-cave" or "child-halls")
         {
             var child = FloorRef("e-child");
             floor.Records.Add(new MapSpaceDoc(child.Id, MapSpaceKind.Cave, cave, null, [], [], [], []));
@@ -305,7 +310,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             Chain("bottom", c => c with { Kind = MapChainKind.Authored });
         if (index % 2 == 0)
             floor.Records.Reverse();
-        bool effective = fault is "parent-cycle" or "broken-parent" or "child-cave";
+        bool effective = fault is "parent-cycle" or "broken-parent" or "child-cave" or "child-halls";
         var poses = new Dictionary<string, MapEffectiveTransform>();
         if (posed || fault.StartsWith("pose-", StringComparison.Ordinal))
         {

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <new>
 #include <stdexcept>
 #include <utility>
@@ -401,6 +402,55 @@ void keep_first_keys(std::vector<std::string_view>& keys, arrival_groups& groups
     keys.resize(kept);
 }
 
+/// Adds the keys of one indoor surface when its span holds the point.
+void add_indoor(const fp::FpScope& fp, const membership_cold_view& input, const membership_bound_context& context,
+                const effective_surface& surface, exact_point world, std::vector<std::string_view>& keys) {
+    const auto& view = input.indexed();
+    const auto& indoor = filled(surface.indoor);
+    static_cast<void>(cold_value(cold_record(view, indoor.parent_space, "MapSpaceDoc")));
+    const auto xz = horizontal(world);
+    const auto candidates = cold_value(cold_geometry(cells_at(fp, surface, xz)));
+    for (const auto cell : candidates.data()) {
+        const auto key = patch_for_cell(surface.ground.id, cell);
+        const auto acquired = view.patch(key);
+        if (acquired.status != surface_patch_status::present && acquired.status != surface_patch_status::known_empty) {
+            space_refusal reason{refusal_reason::patch_unavailable};
+            reason.detail.patch(key)
+                .surface_id(surface.ground.id)
+                .slot_cell(slot_cell(cell.x, cell.z))
+                .record_id(indoor.id);
+            reason.patch_status = acquired.status;
+            throw membership_cold_failure{missing_geometry, reason};
+        }
+        if (acquired.payload == nullptr)
+            continue;
+        const auto& patch = acquired.payload->data();
+        const auto slot = slot_cell(cell.x, cell.z);
+        const auto local = patch_coordinates(patch, slot);
+        if (!patch_has_cell(patch, local) ||
+            (patch
+                 .cells[static_cast<std::size_t>(local.z) * static_cast<std::size_t>(patch.rectangle.width) +
+                        static_cast<std::size_t>(local.x)]
+                 .flags &
+             2U) == 0)
+            continue;
+        const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
+        const auto span = [&](std::int32_t offset) {
+            const auto height = cold_span_height(fp, context, {read, slot}, xz, offset);
+            if (!height)
+                throw missing_bound(indoor.id);
+            return *height;
+        };
+        const auto lower = span(indoor.lower_offset_units);
+        const auto upper = span(indoor.upper_offset_units);
+        if (world.y >= lower && world.y < upper) {
+            keys.push_back(indoor.id);
+            for (const auto tag : indoor.domain_tags)
+                keys.push_back(tag);
+        }
+    }
+}
+
 void resolve(const fp::FpScope& fp, const membership_cold_view& input, const membership_bound_context& context,
              const cold_kernel_input& adapter, std::size_t selected, exact_point world,
              membership_cold_scratch& scratch, membership_cold_observation& into) {
@@ -422,56 +472,41 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
         for (const auto tag : std::get<space_record>(ancestor->value).domain_tags)
             into.domain_keys.push_back(tag);
 
-    const auto& view = input.indexed();
-    for (const auto* surface : input.indoor_surfaces()) {
-        const auto& indoor = filled(surface->indoor);
-        if (!std::ranges::binary_search(ancestors, indoor.parent_space.id))
+    for (const auto* surface : input.indoor_surfaces())
+        if (std::ranges::binary_search(ancestors, filled(surface->indoor).parent_space.id))
+            add_indoor(fp, input, context, *surface, world, into.domain_keys);
+    keep_first_keys(into.domain_keys, scratch.keys);
+}
+
+/// Meets the refusals of the targets of a column in their order. A lineage and an indoor surface that an earlier target
+/// has met refuse none of the later ones.
+void check_targets(const fp::FpScope& fp, const membership_cold_view& input, const membership_bound_context& context,
+                   const cold_kernel_input& adapter, exact_point world, membership_cold_scratch& scratch) {
+    auto& groups = scratch.target_groups;
+    const auto& targets = scratch.targets;
+    groups.build(targets.size(), [&](std::size_t a, std::size_t b) { return targets[a] <=> targets[b]; });
+    scratch.work.begin_walk();
+    scratch.span_reads = 0;
+    const auto spaces = input.spaces().spaces();
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+        if (!groups.fresh(i))
             continue;
-        static_cast<void>(cold_value(cold_record(view, indoor.parent_space, "MapSpaceDoc")));
-        const auto xz = horizontal(world);
-        const auto candidates = cold_value(cold_geometry(cells_at(fp, *surface, xz)));
-        for (const auto cell : candidates.data()) {
-            const auto key = patch_for_cell(surface->ground.id, cell);
-            const auto acquired = view.patch(key);
-            if (acquired.status != surface_patch_status::present &&
-                acquired.status != surface_patch_status::known_empty) {
-                space_refusal reason{refusal_reason::patch_unavailable};
-                reason.detail.patch(key)
-                    .surface_id(surface->ground.id)
-                    .slot_cell(slot_cell(cell.x, cell.z))
-                    .record_id(indoor.id);
-                reason.patch_status = acquired.status;
-                throw membership_cold_failure{missing_geometry, reason};
-            }
-            if (acquired.payload == nullptr)
-                continue;
-            const auto& patch = acquired.payload->data();
-            const auto slot = slot_cell(cell.x, cell.z);
-            const auto local = patch_coordinates(patch, slot);
-            if (!patch_has_cell(patch, local) ||
-                (patch
-                     .cells[static_cast<std::size_t>(local.z) * static_cast<std::size_t>(patch.rectangle.width) +
-                            static_cast<std::size_t>(local.x)]
-                     .flags &
-                 2U) == 0)
-                continue;
-            const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
-            const auto span = [&](std::int32_t offset) {
-                const auto height = cold_span_height(fp, context, {read, slot}, xz, offset);
-                if (!height)
-                    throw missing_bound(indoor.id);
-                return *height;
-            };
-            const auto lower = span(indoor.lower_offset_units);
-            const auto upper = span(indoor.upper_offset_units);
-            if (world.y >= lower && world.y < upper) {
-                into.domain_keys.push_back(indoor.id);
-                for (const auto tag : indoor.domain_tags)
-                    into.domain_keys.push_back(tag);
-            }
+        const auto space = adapter.target(targets[i]);
+        if (!spaces[space].parent_valid) {
+            resolve(fp, input, context, adapter, targets[i], world, scratch, scratch.discarded);
+            continue;
+        }
+        auto& spans = scratch.spans;
+        spans.clear();
+        for (auto next = space; next != no_space && scratch.work.meet_parent(next); next = spaces[next].parent)
+            std::ranges::copy(input.indoor_ranks(next), std::back_inserter(spans));
+        std::ranges::sort(spans);
+        for (const auto rank : spans) {
+            ++scratch.span_reads;
+            scratch.discarded.domain_keys.clear();
+            add_indoor(fp, input, context, *input.indoor_surfaces()[rank], world, scratch.discarded.domain_keys);
         }
     }
-    keep_first_keys(into.domain_keys, scratch.keys);
 }
 
 void collect_column(const fp::FpScope& fp, const membership_cold_view& view, const membership_bound_context& context,
@@ -534,11 +569,7 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
     }
     if (view.source().status == space_acquire_status::incomplete)
         throw membership_cold_failure{missing_geometry, incomplete_acquisition(view.source())};
-    auto& groups = scratch.target_groups;
-    groups.build(targets.size(), [&](std::size_t a, std::size_t b) { return targets[a] <=> targets[b]; });
-    for (std::size_t i = 0; i < targets.size(); ++i)
-        if (groups.fresh(i))
-            resolve(fp, view, context, adapter, targets[i], world, scratch, scratch.discarded);
+    check_targets(fp, view, context, adapter, world, scratch);
     out.observation.settle(out.column.empty() ? outside : resolved);
 }
 
@@ -641,7 +672,8 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         const auto& context = shared == nullptr ? filled(into.prepared) : *shared;
         into.context_available = true;
         scratch.work.reserve(std::max<std::size_t>(1, plan.candidates.size() + input.prisms().size()),
-                             input.prisms().size(), view.has_effective_context ? input.spaces().spaces().size() : 0);
+                             input.prisms().size(),
+                             column || view.has_effective_context ? input.spaces().spaces().size() : 0);
         cold_kernel_input adapter(fp, input, plan, context, horizontal(query_point),
                                   column ? std::nullopt : std::optional{query_point.y}, scratch);
         if (column) {

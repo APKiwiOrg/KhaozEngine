@@ -6,7 +6,9 @@
 #include "membership_view_cache.hpp"
 #include "space_geometry.hpp"
 
+#include <algorithm>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <variant>
 #include <vector>
@@ -37,6 +39,11 @@ class membership_cold_view {
     /// The surfaces with an indoor span, by id.
     [[nodiscard]] std::span<const effective_surface* const> indoor_surfaces() const& noexcept { return indoor_; }
     std::span<const effective_surface* const> indoor_surfaces() const&& = delete;
+    /// The ranks of those surfaces whose span belongs to one space.
+    [[nodiscard]] auto indoor_ranks(std::size_t space) const noexcept {
+        return std::ranges::equal_range(indoor_spaces_, space, {}, &indoor_space::space) |
+               std::views::transform(&indoor_space::rank);
+    }
     [[nodiscard]] bool portal_uses_prism(const cave_portal& portal) const noexcept {
         return portal_prisms_.contains_endpoint(portal);
     }
@@ -54,6 +61,11 @@ class membership_cold_view {
     const prism_polygon_result& prism_rings(const fp::FpScope&, const topology_record&) const&& = delete;
 
   private:
+    struct indoor_space {
+        std::size_t space;
+        std::size_t rank;
+    };
+
     const map_effective_view& source_;
     membership_record_index records_;
     map_effective_view indexed_;
@@ -63,6 +75,7 @@ class membership_cold_view {
     std::vector<const topology_record*> portals_;
     std::vector<const topology_record*> prisms_;
     std::vector<const effective_surface*> indoor_;
+    std::vector<indoor_space> indoor_spaces_;
     portal_prism_spaces portal_prisms_;
     std::size_t prism_vertices_ = 0;
     membership_room_failure room_failure_ = membership_room_failure::none;

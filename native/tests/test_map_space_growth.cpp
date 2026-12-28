@@ -265,6 +265,15 @@ TEST_SUITE("map_space_growth") {
             records.push_back(footprint);
         });
         scene.view.has_effective_context = true;
+        // Every ancestor has an indoor surface of its own.
+        std::vector<map::effective_surface> surfaces(scene.view.surfaces.begin(), scene.view.surfaces.end());
+        for (std::size_t i = 0; i < many; ++i) {
+            auto hall = *scene.view.surface("floor");
+            hall.ground.id = scene.name(numbered("hall-", i));
+            hall.indoor = map::space_indoor_span{hall.ground.id, scene.at(scene.name(numbered("deep-", i))), 0, 1, {}};
+            surfaces.push_back(hall);
+        }
+        scene.view.surfaces = surfaces;
         const map::membership_cold_view cold(scene.view);
         const auto point = scene.centre();
         map::membership_cold_scratch scratch;
@@ -278,6 +287,14 @@ TEST_SUITE("map_space_growth") {
                                        [](std::string_view owner) { return owner.starts_with("deep-"); }));
             CHECK(scratch.work.parents >= many);
             CHECK(scratch.work.parents <= 2 * many);
+
+            map::query_cold_membership(cold, map::cold_presentation(fp, scene.view.scope, point), {}, {}, nullptr, true,
+                                       false, scratch, answer);
+            CHECK(answer.observation.status() == map::membership_status::resolved);
+            CHECK(answer.column.size() == many + 2);
+            CHECK(scratch.work.parents >= 2 * many);
+            CHECK(scratch.work.parents <= 3 * many + 3);
+            CHECK(scratch.span_reads == many);
         }
     }
 

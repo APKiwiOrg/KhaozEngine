@@ -28,6 +28,9 @@ struct membership_cold_scratch {
     arrival_groups keys;
     std::vector<std::size_t> targets;
     arrival_groups target_groups;
+    std::vector<std::size_t> spans;
+    /// The indoor surfaces that the last column read, by which a test tells one read from one for each target.
+    std::size_t span_reads = 0;
     std::vector<const membership_part*> cuts;
     membership_cold_observation discarded;
 };

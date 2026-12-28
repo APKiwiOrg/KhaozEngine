@@ -76,14 +76,14 @@ void open_scope(map_space_tests::prepared_fixture& fixture) {
 }
 
 std::string point_row(const map::map_effective_view& view, map::exact_xz at,
-                      const map::membership_bound_context* shared = nullptr) {
+                      const map::membership_bound_context* shared = nullptr, bool column = false) {
     const khaoz::fp::FpScope fp;
     map::exact_value height;
     map::exact_value::make(3, 2, height);
     const map::exact_point point{at.x, height, at.z};
     const map::membership_cold_view cold(view);
-    const auto answer =
-        map::query_cold_membership(cold, map::cold_presentation(fp, view.scope, point), point, {}, shared);
+    const auto answer = map::query_cold_membership(cold, map::cold_presentation(fp, view.scope, point),
+                                                   column ? std::nullopt : std::optional{point}, {}, shared, column);
     const auto& reason = answer.observation.reason();
     const auto status = answer.observation.status();
     return (status == map::membership_status::context_unprepared ? "unprepared"
@@ -234,6 +234,19 @@ TEST_SUITE("map_spaces") {
                 chain.source_patch = fixture.view.reads[0].key;
             rows.emplace(name, point_row(fixture.view, fixture.portal_points[4]));
         }
+
+        map_space_tests::prepared_fixture halls(2, "child-cave");
+        open_scope(halls);
+        std::vector<map::effective_surface> surfaces(halls.view.surfaces.begin(), halls.view.surfaces.end());
+        const auto wrong_patch = cell_of(halls.view, "ceiling", 0).cell.read;
+        for (const auto& [id, parent] : {std::pair{"hall-a", "a-cave"}, {"hall-b", "e-child"}}) {
+            auto hall = *halls.view.surface("floor");
+            hall.ground.id = id;
+            hall.indoor = map::space_indoor_span{id, {parent, halls.view.reads[wrong_patch].key}, 0, 1, {}};
+            surfaces.push_back(hall);
+        }
+        halls.view.surfaces = surfaces;
+        rows.emplace("column-first-span", point_row(halls.view, halls.centres[0], nullptr, true));
 
         const std::array<map::space_storey, 1> newer{{{"storey", {}, 2}}}, owned{{{"storey", "other", 1}}};
         for (const std::string_view fault :

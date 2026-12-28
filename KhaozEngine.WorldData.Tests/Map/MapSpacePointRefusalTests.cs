@@ -35,6 +35,9 @@ public sealed class MapSpacePointRefusalTests
             rows.Add(fault + "\t" + Point(fixture.View, fixture.Centres[0], new()));
         }
 
+        var halls = MapPreparedSpaceFixture.Make(2, "child-halls");
+        rows.Add("column-first-span\t" + Point(halls.View, halls.Centres[0], new(), column: true));
+
         var plain = MapPreparedSpaceFixture.Make(2);
         var wide = MapPreparedSpaceFixture.Make(2, "wide-border");
         var opened = MapPreparedSpaceFixture.Make(1);
@@ -98,7 +101,7 @@ public sealed class MapSpacePointRefusalTests
         { Patch = error.Patch, RecordId = error.RecordId, SlotCell = error.SlotCell, Operation = error.Operation });
     }
 
-    private static string Point(MapScopedSurfaces view, MapExactXz point, MapRefinementLimits limits)
+    private static string Point(MapScopedSurfaces view, MapExactXz point, MapRefinementLimits limits, bool column = false)
     {
         MapDocumentException? thrown = null;
         int thread = Environment.CurrentManagedThreadId;
@@ -108,7 +111,9 @@ public sealed class MapSpacePointRefusalTests
         };
         AppDomain.CurrentDomain.FirstChanceException += watch;
         MapMembershipResult result;
-        try { result = new MapSpaceMembership(view).QueryExact(new(point.X, new(3, 2), point.Z)); }
+        var world = new MapExactPoint(point.X, new(3, 2), point.Z);
+        var membership = new MapSpaceMembership(view);
+        try { result = column ? membership.Column(MapEffectiveGeometry.Presentation(view, world), out _) : membership.QueryExact(world); }
         finally { AppDomain.CurrentDomain.FirstChanceException -= watch; }
         string status = FormattableString.Invariant($"{(int)result.Status}|");
         if (thrown is not null) return status + MapSpaceRefusalFieldTests.Row(thrown);

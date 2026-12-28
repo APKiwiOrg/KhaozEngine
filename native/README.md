@@ -1304,11 +1304,14 @@ After submitting the frame, a caller can copy the LUTs as packed RGBA16F rows wh
 successful recording had atmosphere enabled. Texel copies require a live device. Size queries
 and capacity checks use the recorded metadata.
 
-Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
-record count and an FNV-1a digest of the blocks in table order. For each block, the digest hashes
-the 32-bit little-endian kind and byte size followed by the payload. Offsets, gaps and revisions
-are excluded. Prepare packs into reusable staging storage and publishes the frame after packing
-succeeds. A refusal preserves any previous prepared frame. Prepare packs the first-frame upload layouts, even when the packet
+Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns counts for
+blocks, rigid instances and drawn or culled skins. Call `khaoz_render_packet_digest` on demand for
+the FNV-1a digest of the blocks in table order. For each block, the digest hashes the 32-bit
+little-endian kind and byte size followed by
+the payload, including record padding. Offsets, gaps and revisions are excluded. The managed
+diagnostic returns null until the current arena contents have prepared successfully. Prepare
+packs into reusable staging storage and publishes the frame after packing succeeds. A refusal
+preserves any previous prepared frame. Prepare packs the first-frame upload layouts, even when the packet
 requires a feature outside that renderer's support. Record combines declared feature bits with the
 features implied by the packet settings and refuses the lowest unsupported id before recording
 any GPU commands. The native admission table lists settings that imply a feature and the native

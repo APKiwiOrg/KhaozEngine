@@ -217,7 +217,7 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
         return khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, nullptr);
     };
     auto fail_prepare = [&] {
-        khaoz_render_prepare_results results{1, 1, 1, 1, 1};
+        khaoz_render_prepare_results results{1, 1, 1, 1};
         fail_size = allocation;
         fail_mode = mode;
         const auto status = prepare(candidate, results);
@@ -226,9 +226,10 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
         fail_mode = allocation_match_mode::exact;
         REQUIRE(fault_consumed);
         CHECK(status == KHAOZ_ERROR_OUT_OF_MEMORY);
-        CHECK(results.packet_digest == 0);
         CHECK(results.block_count == 0);
         CHECK(results.rigid_instance_count == 0);
+        CHECK(results.drawn_skinned_count == 0);
+        CHECK(results.culled_skinned_count == 0);
     };
 
     fail_prepare();
@@ -273,14 +274,18 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
     REQUIRE(khaoz::render::read_frame_packet(&baseline, sizeof(baseline), parsed_baseline, refusal));
     REQUIRE(khaoz::render::read_frame_packet(&candidate, sizeof(candidate), parsed_candidate, refusal));
     storage.prepare(parsed_baseline, KHAOZ_GPU_BACKEND_VULKAN);
-    REQUIRE(prepared.packet_digest != parsed_candidate.results.packet_digest);
+    uint64_t baseline_digest{};
+    uint64_t candidate_digest{};
+    REQUIRE(khaoz_render_packet_digest(&baseline, sizeof(baseline), &baseline_digest, nullptr) == KHAOZ_OK);
+    REQUIRE(khaoz_render_packet_digest(&candidate, sizeof(candidate), &candidate_digest, nullptr) == KHAOZ_OK);
+    REQUIRE(baseline_digest != candidate_digest);
     REQUIRE(prepared.block_count != parsed_candidate.results.block_count);
     fail_size = allocation;
     fail_mode = mode;
     CHECK_THROWS_AS(storage.prepare(parsed_candidate, KHAOZ_GPU_BACKEND_VULKAN), std::bad_alloc);
     fail_size = 0;
     fail_mode = allocation_match_mode::exact;
-    CHECK(storage.current().results.packet_digest == prepared.packet_digest);
+    CHECK(std::ranges::equal(storage.current().view.view_projection, baseline.view.view_projection));
     CHECK(storage.current().results.block_count == prepared.block_count);
     CHECK(storage.current().results.rigid_instance_count == prepared.rigid_instance_count);
 

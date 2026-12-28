@@ -161,7 +161,6 @@ namespace KhaozEngine.Tests.Render3D.Animation
                 for (int i = 0; i < Characters; i++)
                     from.Slice(i * SkinningMath.MaxBonesPerDraw, palette.Length).CopyTo(into[(i * palette.Length)..]);
             });
-            // The packet digest hashes every block byte by byte, in native prepare on every frame.
             ulong digest = 0;
             Part($"packet digest of {block.Length} bone bytes (the same loop in C#)", () =>
             {

@@ -34,6 +34,7 @@ add_library(khaoz_render_objects OBJECT
     frame_packers.cpp
     debug_vertex_pass.cpp
     frame_packet.cpp
+    frame_packet_digest.cpp
     frame_pipelines.cpp
     frame_recording.cpp
     frame_recording_passes.cpp

@@ -1590,7 +1590,6 @@ typedef struct khaoz_render_temporal_counts {
 } khaoz_render_temporal_counts;
 
 typedef struct khaoz_render_prepare_results {
-    uint64_t packet_digest;
     uint32_t block_count;
     uint32_t rigid_instance_count;
     uint32_t drawn_skinned_count; /* Live skins the camera sees. Shadow-only skins are in neither count. */
@@ -1822,14 +1821,20 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* In shadow settings, supply the active split depths for each possible live cascade count and the hold angle */
 /* from the last held direction in the directional diagnostic. Use positive infinity to adopt immediately. */
 /* Metadata is checked before reading payloads. Keep bytes unchanged and readable throughout this call. */
-/* The digest is FNV-1a in table order, hashing each block's kind and size as 32-bit little-endian values, */
-/* then its size bytes of payload, including record padding. */
-/* Start at 14695981039346656037, XOR each unsigned byte, then multiply by 1099511628211 modulo 2^64. */
-/* Header, offsets, revisions, other table fields, gaps and trailing bytes are excluded. */
 /* Results are zeroed on refusal, and the last successful prepare remains published. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, const void* packet,
                                                        uint32_t packet_size, khaoz_render_prepare_results* results,
                                                        khaoz_render_refusal* refusal);
+
+/* Computes a diagnostic digest without a renderer, device or assets. Keep bytes unchanged and readable. */
+/* Packet layout and environment limits match prepare. Renderer and asset validation belong to prepare. */
+/* The digest is FNV-1a in table order, hashing each block's kind and size as 32-bit little-endian values, */
+/* then its size bytes of payload, including record padding. */
+/* Start at 14695981039346656037, XOR each unsigned byte, then multiply by 1099511628211 modulo 2^64. */
+/* Header, offsets, revisions, other table fields, gaps and trailing bytes are excluded. */
+/* The digest output is required and is zeroed on refusal. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_packet_digest(const void* packet, uint32_t packet_size, uint64_t* digest,
+                                                             khaoz_render_refusal* refusal);
 
 /* Diagnostics copy of a shader-layout image from the last successful prepare. A null destination with zero */
 /* capacity queries the byte count. An absent image has size zero. Image layouts follow the shaders. */

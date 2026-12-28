@@ -1,0 +1,66 @@
+#pragma once
+
+#include "scene_merge.hpp"
+#include "space_effective_view.hpp"
+
+#include <set>
+
+namespace khaoz::worlddata::map {
+
+enum class scene_channels : std::uint8_t {
+    terrain = 1,
+    placements = 2,
+    water = 4,
+    annotations = 8,
+    foliage = 16,
+    rooms = 32,
+    all = 63
+};
+
+struct scene_scope {
+    space_scope surfaces;
+    scene_box draw;
+    scene_channels channels;
+    double motion_padding = 0;
+};
+
+struct scene_foliage_demand {
+    std::span<const scene_dependency_key> owners;
+    std::span<const space_scope> seats;
+};
+
+struct scene_foliage_limits {
+    std::int64_t source_bytes = 134'217'728;
+    std::int32_t chunks = 65'536;
+    std::int32_t placements = 65'536;
+    std::int32_t patches = 65'536;
+};
+
+struct scene_demand_limits {
+    std::int32_t selected_resources = 4096;
+    std::int64_t prepared_bytes = 67'108'864;
+    std::optional<scene_foliage_limits> foliage{};
+};
+
+struct scene_demand_result {
+    scene_status status = scene_status::ready;
+    std::optional<refusal> detail;
+    std::string scope_digest;
+    std::uint64_t nodes_visited = 0;
+    std::uint64_t memberships = 0;
+    std::vector<scene_dependency_key> required;
+    std::vector<scene_dependency_key> unavailable;
+    std::vector<std::string_view> owners;
+    std::vector<patch_key_view> native_patches;
+    std::vector<std::string_view> native_surfaces;
+    std::optional<scene_merge_result> merged;
+    std::shared_ptr<const scene_generation> backing;
+    std::shared_ptr<const std::set<std::string, ordinal_less>> retained_names;
+};
+
+/// Discovers rows and their producers, then merges the owners before native payload acquisition.
+[[nodiscard]] scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const scene_generation> source,
+                                                 const scene_scope& scope, scene_demand_limits limits = {},
+                                                 std::optional<scene_foliage_demand> foliage = {}) noexcept;
+
+} // namespace khaoz::worlddata::map

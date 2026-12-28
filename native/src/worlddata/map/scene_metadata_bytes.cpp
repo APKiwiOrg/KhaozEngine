@@ -174,6 +174,10 @@ void override_bytes(scene_byte_count& count, const prefab_override& override_row
 
 } // namespace
 
+scene_bytes_result scene_patch_bytes(const surface_patch_view& patch) noexcept {
+    return measured([&](scene_byte_count& count) { patch_bytes(count, patch); });
+}
+
 scene_bytes_result scene_child_bytes(const prefab_child& child) noexcept {
     return measured([&](scene_byte_count& count) { child_bytes(count, child); });
 }

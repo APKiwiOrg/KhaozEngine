@@ -1,0 +1,234 @@
+#include "scene_generation.hpp"
+
+#include "answer_errors.hpp"
+#include "map_tile_buckets.hpp"
+#include "map_write.hpp"
+#include "prefab_identity.hpp"
+#include "root_digest.hpp"
+#include "root_surfaces.hpp"
+#include "scene_capture_checks.hpp"
+#include "scene_foliage_capture.hpp"
+#include "scene_owner_capture.hpp"
+#include "typed_value.hpp"
+
+#include "common/fp_scope.hpp"
+
+#include <filesystem>
+#include <limits>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+using reason = refusal_reason;
+
+std::string_view digest_value(const root_digest& source) {
+    if (const auto* hash = std::get_if<std::string>(&source))
+        return *hash;
+    if (const auto* failed = std::get_if<digest_refusal>(&source))
+        reject(*failed->detail);
+    reject(refusal(reason::prefab_state_unreadable));
+}
+
+std::string resident_digest(std::string_view root, const map_picture& picture, std::span<const root_tile> tiles,
+                            std::span<const scene_resource* const> rows) {
+    const fp::FpScope scope;
+    sha256_stream hash;
+    std::string text;
+    form_writer writer(scope, text, member_order::written, hash);
+    writer.array([&] {
+        writer.text(root);
+        writer.text(picture.snapshot_id);
+        for (const auto& tile : tiles) {
+            writer.integer(tile.x);
+            writer.integer(tile.z);
+            writer.text(tile.hash);
+        }
+        for (const auto* row : rows) {
+            writer.text(row->key.kind);
+            writer.text(row->key.id);
+            writer.text(row->digest);
+        }
+    });
+    writer.flush();
+    return hex_text(hash.digest());
+}
+
+template <typename T> T metadata_value(std::variant<T, scene_metadata_failure> value) {
+    if (auto* failed = std::get_if<scene_metadata_failure>(&value))
+        throw scene_failure(std::move(*failed));
+    return std::get<T>(std::move(value));
+}
+
+} // namespace
+
+std::string scene_patch_id(patch_key_view key) {
+    std::string id(key.surface_id);
+    id.push_back('/');
+    with_signed_decimal(key.slot_x, [&](auto text) { id.append(text); });
+    id.push_back('/');
+    with_signed_decimal(key.slot_z, [&](auto text) { id.append(text); });
+    return id;
+}
+
+class scene_capture {
+  public:
+    scene_capture(scene_generation& output, const open_map& map, scene_scan& scan) noexcept
+        : output_(output), map_(map), scan_(scan), picture_(output.lease().picture()), root_(*picture_.root) {}
+
+    void run() {
+        validate_scene_limits(scan_.limits());
+        const auto stored = picture_.form == root_form::manifest;
+        std::optional<map_tile_lists> resident;
+        std::optional<map_tile_buckets> buckets;
+        if (stored) {
+            require(scan_.admit_tiles(root_.tiles().size()));
+            attest_scene_manifest(map_, output_.lease(), scan_);
+        } else {
+            resident.emplace(scene_value(read_map_document_lists(root_)));
+            buckets.emplace(*resident, map_tile_grid{root_.tile_size(), root_.sculpt_cell_size()});
+            require(scan_.admit_tiles(buckets->tiles.size()));
+            admit_resident_scene_patches(root_, scan_);
+        }
+        require_scene_roots(root_, output_.assets().graph());
+        require_scene_foliage(root_, output_.assets().graph());
+        const auto world = checked_scene_world(root_);
+        auto files = scene_value(generation_files::open(map_lease::of(output_.lease_)));
+        output_.surface_metadata_.emplace(metadata_value(read_scene_surfaces(files, scan_)));
+        output_.root_digest_ =
+            stored ? std::string(digest_value(root_.native_digest())) : scene_value(scene_metadata_root_digest(root_));
+
+        auto registry = scene_value(prefab_identity_registry::start(root_));
+        scene_foliage_capture foliage(root_.foliage(), output_.assets().graph(), output_.contents_, scan_);
+        scene_owner_capture owners(picture_.root, output_.assets_, output_.root_digest_, world, output_.contents_,
+                                   scan_, foliage);
+        capture_native(owners, *registry, world, foliage);
+        std::vector<root_tile> tile_hashes;
+        if (stored) {
+            for (const auto& row : root_.tiles()) {
+                const map_tile_coord coord{row.x, row.z};
+                const auto content = metadata_value(read_scene_tile(files, coord, scan_));
+                const auto& lists = content->lists;
+                for (const auto& placed : *lists.placements)
+                    add_placement(owners, *registry, lists, placed, coord);
+            }
+        } else {
+            tile_hashes.reserve(buckets->tiles.size());
+            for (auto& [coord, selected] : buckets->tiles) {
+                scan_.read_tile();
+                for (const auto* placed : selected.placements)
+                    add_placement(owners, *registry, *resident, *placed, coord);
+                tile_hashes.push_back({coord.x, coord.z, scene_value(hash_map_tile(*resident, std::move(selected)))});
+            }
+        }
+        if (auto error = registry->finish())
+            reject(std::move(*error));
+        owners.add_globals();
+        foliage.publish_rows();
+        attest_scene_manifest(map_, output_.lease(), scan_);
+        output_.ordered_.reserve(output_.contents_.rows.size());
+        for (const auto& [key, row] : output_.contents_.rows)
+            output_.ordered_.push_back(&row);
+        output_.digest_ = stored ? picture_.file_sha256
+                                 : resident_digest(output_.root_digest_, picture_, tile_hashes, output_.ordered_);
+        foliage.finish();
+        output_.spatial_.build(output_.ordered_);
+    }
+
+  private:
+    void add_placement(scene_owner_capture& owners, prefab_identity_registry& registry, const map_tile_lists& lists,
+                       const std::optional<map_tile_placement>& placed, map_tile_coord coord) {
+        if (!placed)
+            reject(refusal(reason::prefab_state_unreadable));
+        const auto id = lists.view(placed->id).value_or("");
+        if (auto error = registry.add_placement({id, placed->numeric_id}))
+            reject(std::move(*error));
+        owners.add_placement(effective_placement(lists, *placed), coord);
+    }
+
+    void capture_native(const scene_owner_capture& owners, prefab_identity_registry& registry, scene_box world,
+                        scene_foliage_capture& foliage) {
+        auto& native = output_.native_;
+        auto& rows = output_.contents_;
+        const auto entries = output_.surface_metadata_->entries();
+        for (const auto* entry : entries)
+            for (const auto& record : entry->record_ids)
+                if (auto error = registry.add_record({record, entry->key.view()}))
+                    reject(std::move(*error));
+        for (const auto& column : root_.surfaces())
+            require(scan_.retain(128U + column.id.value_or("").size()));
+        for (const auto* entry : entries) {
+            const auto key = entry->key.view();
+            const auto* surface = output_.lease().surface(key.surface_id);
+            if (!surface)
+                reject(refusal(reason::reference_missing).surface_id(key.surface_id));
+            const auto pose = owners.native_pose({"Surface", key.surface_id});
+            const lattice_rect cells{entry->cells.min_x, entry->cells.min_z, entry->cells.max_x, entry->cells.max_z};
+            const auto bounds = scene_value(scene_rectangle(cells, surface->ground.frame, pose));
+            const auto id = scene_patch_id(key);
+            rows.add_native({"Patch", id}, {}, bounds, entry->semantic_sha256);
+            native.patches.try_emplace(id, entry);
+            native.by_surface[key.surface_id].push_back(entry);
+            for (const auto& record : entry->record_ids)
+                native.records.try_emplace(record, key);
+        }
+        for (const auto& surface : picture_.surfaces)
+            if (!native.by_surface.contains(surface.ground.id)) {
+                const auto digest = surface.row->semantic_sha256.value_or("");
+                rows.add_native({"Surface", surface.ground.id}, {}, world, digest);
+            }
+        for (const auto* entry : entries) {
+            const auto* surface = output_.lease().surface(entry->key.surface_id);
+            const lattice_rect cells{entry->cells.min_x, entry->cells.min_z, entry->cells.max_x, entry->cells.max_z};
+            foliage.add_floor(surface->ground.id, surface->ground.role, cells, surface->ground.frame,
+                              owners.native_pose({"Surface", surface->ground.id}));
+        }
+        for (const auto& surface : picture_.surfaces)
+            foliage.add_native({"Surface", surface.ground.id}, owners.native_pose({"Surface", surface.ground.id}));
+        for (const auto* entry : entries)
+            for (const auto& record : entry->record_ids)
+                foliage.add_native({"Record", record}, owners.native_pose({"Record", record}));
+        if (const auto* poses = root_.resource_transforms())
+            for (const auto& row : poses->rows())
+                native.poses.try_emplace(scene_dependency_key{row.kind, row.owner_id}, row.pose);
+    }
+
+    scene_generation& output_;
+    const open_map& map_;
+    scene_scan& scan_;
+    const map_picture& picture_;
+    const map_root& root_;
+};
+
+scene_capture_result scene_generation::capture(const open_map& map, std::shared_ptr<const verified_assets> assets,
+                                               scene_scan_limits limits) noexcept {
+    scene_scan scan(limits);
+    const auto failed = [&](scene_status status, std::optional<refusal> error = {}) -> scene_capture_result {
+        return scene_capture_failure{status, scan.work(false), std::move(error)};
+    };
+    try {
+        if (!assets)
+            return failed(scene_status::invalid);
+        auto lease = std::make_shared<const map_lease>(map.lease());
+        auto generation =
+            std::shared_ptr<scene_generation>(new scene_generation(std::move(lease), std::move(assets), limits));
+        scene_capture(*generation, map, scan).run();
+        generation->work_ = scan.work(true);
+        return std::shared_ptr<const scene_generation>(std::move(generation));
+    } catch (scene_refused& error) {
+        return failed(error.status, std::move(error.detail));
+    } catch (refusal_error& error) {
+        return failed(scene_classify(error.detail), std::move(error.detail));
+    } catch (limit_reached& error) {
+        return failed(scene_classify(error.detail), std::move(error.detail));
+    } catch (const not_exact&) {
+        return failed(scene_status::not_representable);
+    } catch (const std::filesystem::filesystem_error&) {
+        return failed(scene_status::corrupt);
+    } catch (const std::bad_alloc&) {
+        return failed(scene_status::out_of_memory, refusal(reason::out_of_memory));
+    } catch (const std::length_error&) {
+        return failed(scene_status::out_of_memory, refusal(reason::out_of_memory));
+    }
+}
+
+} // namespace khaoz::worlddata::map

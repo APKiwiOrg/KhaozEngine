@@ -4,6 +4,7 @@
 #include "prefab_records.hpp"
 #include "water_block.hpp"
 
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <span>
@@ -12,6 +13,48 @@ namespace khaoz::worlddata::map {
 
 struct map_tile_lists;
 struct map_tile_placement;
+
+class effective_authored_instances {
+  public:
+    effective_authored_instances() noexcept = default;
+    effective_authored_instances(std::span<const prefab_instance> values) noexcept : values_(values) {}
+    explicit effective_authored_instances(std::span<const prefab_instance* const> references) noexcept
+        : refs_(references) {}
+
+    [[nodiscard]] std::size_t size() const noexcept { return refs_.empty() ? values_.size() : refs_.size(); }
+    [[nodiscard]] bool empty() const noexcept { return size() == 0; }
+    [[nodiscard]] const prefab_instance& operator[](std::size_t index) const noexcept {
+        return refs_.empty() ? values_[index] : *refs_[index];
+    }
+
+    struct iterator {
+        using value_type = prefab_instance;
+        using difference_type = std::ptrdiff_t;
+        using iterator_concept = std::forward_iterator_tag;
+
+        const effective_authored_instances* instances{};
+        std::size_t index{};
+
+        [[nodiscard]] const prefab_instance& operator*() const noexcept { return (*instances)[index]; }
+        iterator& operator++() noexcept {
+            ++index;
+            return *this;
+        }
+        iterator operator++(int) noexcept {
+            auto previous = *this;
+            ++*this;
+            return previous;
+        }
+        bool operator==(const iterator&) const noexcept = default;
+    };
+
+    [[nodiscard]] iterator begin() const noexcept { return {this, 0}; }
+    [[nodiscard]] iterator end() const noexcept { return {this, size()}; }
+
+  private:
+    std::span<const prefab_instance> values_;
+    std::span<const prefab_instance* const> refs_;
+};
 
 struct effective_authored_patch {
     const surface_patch* patch;
@@ -26,7 +69,7 @@ struct effective_authored_geometry {
 /// An absent list borrows the root list. An empty list selects no rows.
 struct effective_authored_rows {
     std::optional<std::span<const prefab_placement>> placements;
-    std::optional<std::span<const prefab_instance>> instances;
+    std::optional<effective_authored_instances> instances;
     std::optional<std::span<const prefab_attachment_transfer>> attachments;
     std::optional<std::span<const standalone_transform>> transforms;
     std::optional<std::span<const prefab_reference>> roofs;

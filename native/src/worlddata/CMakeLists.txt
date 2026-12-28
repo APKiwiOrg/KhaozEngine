@@ -1269,7 +1269,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_product.cpp")
     target_sources(khaoz_native_tiles_allocation_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_map_effective_product_memory.cpp")
-    khaoz_add_doctest(worlddata.MapEffectiveProduct 3 --test-suite=map_effective_product)
+    khaoz_add_doctest(worlddata.MapEffectiveProduct 4 --test-suite=map_effective_product)
     khaoz_add_doctest(worlddata.MapEffectiveProductSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_effective_product_seeds)
     khaoz_add_doctest(worlddata.MapEffectiveProductAllocations 1 TARGET khaoz_native_tiles_allocation_tests
@@ -1278,4 +1278,28 @@ if(BUILD_TESTING)
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/effective-products.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/effective-products.tsv" COPYONLY)
+endif()
+
+target_sources(khaoz_native_worlddata_objects PRIVATE
+    map/scene_capture_checks.cpp map/scene_demand.cpp map/scene_foliage_capture.cpp map/scene_generation.cpp
+    map/scene_merge.cpp map/scene_owner_capture.cpp map/scene_owners.cpp map/scene_spatial_index.cpp)
+foreach(source map/scene_demand.cpp map/scene_foliage_capture.cpp map/scene_generation.cpp
+               map/scene_owner_capture.cpp map/scene_spatial_index.cpp)
+    set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+endforeach()
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_scene_generation.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_scene_demand.cpp")
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_scene_generation_memory.cpp")
+    khaoz_add_doctest(worlddata.MapSceneGeneration 1 --test-suite=map_scene_generation)
+    khaoz_add_doctest(worlddata.MapSceneDemand 2 --test-suite=map_scene_demand)
+    khaoz_add_doctest(worlddata.MapSceneGenerationAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_scene_generation_allocations)
+    set_tests_properties(worlddata.MapSceneGeneration worlddata.MapSceneDemand worlddata.MapSceneGenerationAllocations
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture scene-generation.tsv scene-demand.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
 endif()

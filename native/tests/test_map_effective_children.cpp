@@ -131,7 +131,8 @@ std::array<std::string, 9> rows(const effective_enumeration& output) {
     };
 }
 
-void check(const effective_enumeration_result& result, std::string_view expected, bool metadata) {
+void check(const effective_enumeration_result& result, std::string_view expected, bool metadata,
+           std::optional<std::string_view> expected_water = {}) {
     if (const auto* error = std::get_if<refusal>(&result)) {
         CHECK(map_root_trace::refusal_row(*error) == expected);
         return;
@@ -160,7 +161,12 @@ void check(const effective_enumeration_result& result, std::string_view expected
     if (metadata) {
         CHECK(std::ranges::all_of(output->children, [](const auto& row) { return row.payload == nullptr; }));
     } else {
-        const auto rendered = geometry(*std::get<std::shared_ptr<const effective_context>>(context));
+        const auto& effective = *std::get<std::shared_ptr<const effective_context>>(context);
+        if (expected_water) {
+            CHECK_FALSE(effective.enumeration().authored.water_bodies->empty());
+            CHECK(join(effective.water_sources(), ',', [](const auto* body) { return body->id; }) == *expected_water);
+        }
+        const auto rendered = geometry(effective);
         const auto actual_geometry = columns<5>(rendered, ';');
         const auto expected_geometry = columns<5>(wanted.back(), ';');
         for (std::size_t i = 0; i < actual_geometry.size(); ++i) {
@@ -284,7 +290,9 @@ void compare(bool seeded) {
         options.metadata_only = true;
         const auto metadata = enumerate_effective_children(root, assets, options);
         options.authored = {};
-        check(full, row[4], false);
+        const auto expected_water =
+            row[0] == "authored-and-prefab-water" ? std::optional<std::string_view>("east/pool") : std::nullopt;
+        check(full, row[4], false, expected_water);
         check(metadata, row[5], true);
         if (scoped) {
             const auto& enumeration = std::get<std::shared_ptr<const effective_enumeration>>(full);

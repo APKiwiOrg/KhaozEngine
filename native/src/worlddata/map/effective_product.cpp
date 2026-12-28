@@ -80,7 +80,7 @@ effective_product_result build_effective_product(std::shared_ptr<const effective
         const auto live = live_ids(seating);
         output.roof_ = require(build_effective_roof_intent(
             {enumeration.roofs, selected(authored.roof_links), selected(authored.roof_groups), context->storeys(),
-             selected(authored.instances), selected(authored.transfers), live, enumeration.children, transforms}));
+             *authored.instances, selected(authored.transfers), live, enumeration.children, transforms}));
         std::ranges::sort(output.annotations_.lights, ordinal_less{}, [](const auto& light) { return light.value.id; });
         auto checked = validate_effective_annotations(output.roof_.view(), output.annotations_.lights,
                                                       output.markers_.intent, live, context->source().patches);

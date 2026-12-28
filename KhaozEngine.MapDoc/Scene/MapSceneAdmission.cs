@@ -89,6 +89,7 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
         FoliagePaintTargets++;
     }
     readonly HashSet<MapSceneResourceKey> _resources = new();
+    internal IReadOnlySet<MapSceneResourceKey> AdmittedResources => _resources;
     internal void BeforeResource(MapSceneResourceKey key)
     {
         if (_resources.Contains(key)) return;

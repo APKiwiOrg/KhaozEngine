@@ -89,8 +89,14 @@ std::span<const T> walk::sorted(std::span<const T> rows, prefab_path path, std::
     auto next = mapped.begin();
     ordered(rows, path, name, compare, [&](prefab_path item, const T& row) { *next++ = apply(item, row); });
     const auto less = [&](const T& left, const T& right) { return compare(left, right) < 0; };
-    if (!std::ranges::is_sorted(mapped, less))
-        std::stable_sort(mapped.begin(), mapped.end(), less);
+    if (!std::ranges::is_sorted(mapped, less)) {
+        const auto order = stable_row_order(std::span<const T>(mapped), compare);
+        std::vector<T> sorted;
+        sorted.reserve(order.size());
+        for (const auto* row : order)
+            sorted.push_back(*row);
+        std::ranges::copy(sorted, mapped.begin());
+    }
     return mapped;
 }
 

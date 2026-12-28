@@ -1,5 +1,6 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "worlddata/map/effective_product.hpp"
+#include "worlddata/map/scene_merge.hpp"
 #include "worlddata/map/verified_assets.hpp"
 
 #include <doctest/doctest.h>
@@ -244,4 +245,40 @@ TEST_CASE("a placement cannot seat on its own floor or a later unresolved provid
         CHECK(error.placement_id().view() == "roof");
         CHECK(error.provider_placement_id().view() == provider);
     }
+}
+
+TEST_CASE("roof intent reads reservations from a merged multi-owner scene" *
+          doctest::test_suite("map_effective_product")) {
+    auto bytes = file("fixtures/map/maps/rooms/whole.json");
+    constexpr std::string_view binding = R"("worldId": "west/roof")";
+    const auto binding_at = bytes.find(binding);
+    REQUIRE(binding_at != std::string::npos);
+    const auto child_end = bytes.rfind('}', binding_at);
+    REQUIRE(child_end != std::string::npos);
+    const auto child_start = bytes.rfind('{', child_end);
+    REQUIRE(child_start != std::string::npos);
+    const auto insert_at = bytes.rfind('{', child_start - 1);
+    REQUIRE(insert_at != std::string::npos);
+    bytes.insert(insert_at, R"({"child":{"kind":"Placement","key":"retired-roof"},
+                                "worldId":"west/retired-roof","numericId":null,"removed":true},)");
+    auto map = std::get<std::unique_ptr<open_map>>(open_map::from_memory(bytes));
+    const auto root = map->lease().picture().root;
+    const auto assets = accepted(verify_assets(source(*root, "rooms")));
+    const auto generation =
+        std::get<std::shared_ptr<const scene_generation>>(scene_generation::capture(*map, assets));
+    constexpr std::array<std::string_view, 2> owners{"Prefab:west", "Prefab:east"};
+    const auto selection = accepted(merge_scene_owners(generation, owners));
+
+    const auto build = [&](effective_authored_rows authored) {
+        const auto input = accepted(enumerate_effective_children(
+            root, assets, {.root_digest = selection.root_digest, .authored = std::move(authored)}));
+        auto enumeration = std::make_shared<effective_enumeration>(*input);
+        enumeration->roofs.push_back({"World", "Placement", "west/retired-roof"});
+        return accepted(build_effective_product(accepted(build_effective_context(std::move(enumeration)))));
+    };
+    const auto whole = build({});
+    const auto merged = build(selection.authored);
+    REQUIRE(whole->building_intent().roofs.size() == 2);
+    CHECK(merged->annotation_digest() == whole->annotation_digest());
+    CHECK(merged->context().source().digest == whole->context().source().digest);
 }

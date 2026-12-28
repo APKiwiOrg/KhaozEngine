@@ -3944,6 +3944,36 @@ sorts each collection by ID, except references, which sort by scope, kind and ID
 authored order. Tags retain authored order, empty optional roof and storey collections are omitted,
 and marker bindings write the members of their submitted kind.
 
+**Scene generations**
+
+The scene captures one pinned map generation and verified asset closure. Its surface, patch and
+record indexes refer to the pinned directory and index pages. It reads each stored placement tile
+once and keeps the tile alive while admitting its placements. Published owners retain their own
+placement text and refer to frozen prefab and annotation rows. Payload reads stay with the window.
+
+Capture admits prospective owner rows before expansion. A metadata child projects one remapped
+descriptor in scratch, and generated geometry stays backed by the verified prefab. The capture
+shares one layout for every unchanged prefab resource. Owner edges, resource bounds, patch and
+record indexes and the median spatial tree are built once for the generation.
+
+The stored generation identity is the pinned manifest hash. The resident identity hashes the
+globals without patch lists, the resident surface snapshot, the ordered tile hashes and the
+published metadata. The trace compares five public maps in both storage forms. Shore also
+compares the exact limit and the first excessive count or byte for the reached capture budgets.
+
+**Scene demand**
+
+A scene window queries the generation's median tree for its draw channels, physical surface
+scope and requested seats. Each query limits the hit count before sorting the keys for admission.
+The first occurrence of a key charges its row and visits its producer and siblings. The owner
+queue follows owner and resource dependencies, attached native patches and records, and the
+surface bounds required by seating.
+
+The merge visits selected owners by ordinal ID. It borrows prefab instance rows from the
+generation, keeps the first selected pose and water medium per key, filters roof references
+through the selected resources, and includes the root storeys. The managed trace compares 60
+windows, including zero-channel foliage requests and resource limits that refuse during discovery.
+
 **Prefabs**
 
 The root retains authored instances, bindings, overrides and transfers. The writer orders instances

@@ -53,9 +53,20 @@ struct value_editor {
                                         mapped.patches.push_back(
                                             retain_remapped_patch(walk_patch(visit, item, row.data())));
                                     });
-        std::stable_sort(mapped.patches.begin(), mapped.patches.end(), [](const auto& left, const auto& right) {
+        const auto less = [](const auto& left, const auto& right) {
             return prefab_walk_detail::patch_order(left, right) < 0;
-        });
+        };
+        if (!std::ranges::is_sorted(mapped.patches, less)) {
+            auto order =
+                stable_row_order(std::span<const surface_patch>(mapped.patches), prefab_walk_detail::patch_order);
+            std::vector<surface_patch> sorted;
+            sorted.reserve(order.size());
+            for (const auto* row : order) {
+                const auto index = static_cast<std::size_t>(row - mapped.patches.data());
+                sorted.push_back(std::move(mapped.patches[index]));
+            }
+            mapped.patches = std::move(sorted);
+        }
         return mapped;
     }
 

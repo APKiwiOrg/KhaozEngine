@@ -1,6 +1,7 @@
 #include "common/matrix_inverse.hpp"
 #include "fp_test_environment.hpp"
 #include "gltf_test_tables.hpp"
+#include "render/gltf/accessor_scans.hpp"
 #include "render/gltf/geometry_budget.hpp"
 #include "render/gltf/skinned_geometry.hpp"
 
@@ -298,6 +299,23 @@ TEST_SUITE("RenderGltfContent") {
         work.visit(limits::visited_elements.most - work.elements() - 2, {});
         CHECK_REFUSAL(refusal_of([&] { static_cast<void>(budget_geometry(document.tables, content, work)); }),
                       (refusal{refusal_reason::visits_over_budget, gltf_table::file, 0,
+                               limits::visited_elements.most + 1, limits::visited_elements.most}));
+    }
+
+    TEST_CASE("APairOfWeightAccessorsIsChargedForBoth") {
+        skinned_triangle document;
+        const auto second = document.floats(element_type::vec4, std::vector<float>(12));
+        work_count admission;
+        const auto content = document.check(admission);
+        const auto judge = [&](std::uint64_t left) {
+            work_count work;
+            work.visit(limits::visited_elements.most - left, {});
+            accessor_scans scans(content.accessors, document.tables.accessors, work);
+            return refusal_of([&] { static_cast<void>(scans.bad_weight_pair(document.weights, second)); });
+        };
+        CHECK_FALSE(judge(6));
+        CHECK_REFUSAL(judge(5),
+                      (refusal{refusal_reason::visits_over_budget, gltf_table::accessors, document.weights.get(),
                                limits::visited_elements.most + 1, limits::visited_elements.most}));
     }
 

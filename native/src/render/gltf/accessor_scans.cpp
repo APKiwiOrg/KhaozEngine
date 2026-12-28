@@ -152,7 +152,7 @@ std::optional<std::uint32_t> accessor_scans::bad_weight_pair(accessor_index firs
         return kept->second;
     const checked_accessor& a = accessors_[first.get()];
     const checked_accessor& b = accessors_[second.get()];
-    work_.visit(a.count, {gltf_table::accessors, first.get()});
+    work_.visit(std::uint64_t{2} * a.count, {gltf_table::accessors, first.get()});
     std::optional<std::uint32_t> bad;
     raw_element left{};
     raw_element right{};

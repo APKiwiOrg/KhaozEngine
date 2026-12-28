@@ -2287,7 +2287,7 @@ The limits are constants in `limits.hpp`, with no option. Each has its own reaso
 | Entries of a sparse part | the accessor's count |
 | Each label, listed extension name or external URI | 4,096 bytes |
 
-The content checks cache the facts from each accessor scan and each paired weight scan. When the facts report an
+The content checks cache the facts from each accessor scan and each paired weight scan, which counts the elements of both. When the facts report an
 out-of-range index, a triangle pass finds the largest drawn index for that accessor and primitive mode. It caches the
 maximum so later primitives can compare it against their own vertex counts. If the maximum is out of range, one final
 pass identifies the first bad drawn corner before refusing the file. Separate output budgets bound instance and

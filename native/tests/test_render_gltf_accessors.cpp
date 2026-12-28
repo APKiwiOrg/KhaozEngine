@@ -322,7 +322,7 @@ TEST_SUITE("RenderGltfAccessors") {
 
         work_count work;
         static_cast<void>(document.check(work));
-        // One pass over the positions and one over the pair.
-        CHECK(work.elements() == 2 * count);
+        // One pass over the positions and one over each of the pair.
+        CHECK(work.elements() == 3 * count);
     }
 }

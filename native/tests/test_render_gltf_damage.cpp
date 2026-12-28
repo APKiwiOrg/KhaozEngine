@@ -466,8 +466,8 @@ TEST_SUITE("RenderGltfDamage") {
         work_count work;
         opened_document opened = open_document(file, file_access::none, work);
         static_cast<void>(load_document(std::move(opened), {}, work));
-        // One pass over the positions and one over the pair, not one for each of the users.
-        CHECK(work.elements() == 2 * std::uint64_t{elements});
+        // One pass over the positions and one over each of the pair, not one for each of the users.
+        CHECK(work.elements() == 3 * std::uint64_t{elements});
     }
 
     TEST_CASE("AMillionMembersOfOneObjectAreComparedInNLogNSteps") {

@@ -20,9 +20,33 @@ enum class membership_prepare_status : std::uint8_t {
     pose_not_built
 };
 
+struct membership_face_capacity {
+    std::uint64_t asked;
+    std::uint64_t used;
+    std::uint64_t limit;
+};
+
 struct membership_prepare_failure {
     membership_prepare_status status;
     std::optional<space_refusal> reason;
+    std::optional<membership_face_capacity> faces{};
+};
+
+class membership_face_allowance {
+  public:
+    explicit membership_face_allowance(std::uint64_t limit) noexcept : limit_(limit) {}
+
+    [[nodiscard]] std::optional<membership_prepare_failure> reserve(std::uint64_t asked) noexcept {
+        if (asked > limit_ - used_)
+            return membership_prepare_failure{
+                membership_prepare_status::capacity_exceeded, {}, membership_face_capacity{asked, used_, limit_}};
+        used_ += asked;
+        return std::nullopt;
+    }
+
+  private:
+    std::uint64_t limit_;
+    std::uint64_t used_ = 0;
 };
 
 struct membership_cell_demand {
@@ -55,8 +79,21 @@ struct membership_demands {
 
 using membership_demand_result = std::variant<membership_demands, membership_prepare_failure>;
 
+struct membership_demand_counts {
+    std::size_t unique_target_slots = 0;
+    std::size_t footprint_target_slots = 0;
+    std::size_t indoor_target_slots = 0;
+    std::size_t portal_target_slots = 0;
+    std::size_t face_free_target_slots = 0;
+    std::size_t physical_faces = 0;
+    std::size_t span_faces = 0;
+    std::size_t chart_faces = 0;
+    std::size_t bound_associations = 0;
+};
+
 [[nodiscard]] membership_demand_result plan_membership_demands(const map_effective_view& view,
                                                                std::span<const topology_record* const> records,
-                                                               std::size_t byte_limit);
+                                                               std::size_t byte_limit,
+                                                               membership_demand_counts* counts = nullptr);
 
 } // namespace khaoz::worlddata::map

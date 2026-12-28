@@ -106,7 +106,7 @@ std::optional<float3> plant_lattice::normal(const fp::FpScope& scope, std::int64
 std::optional<float> plant_lattice::height(std::int64_t x, std::int64_t z) {
     for (const auto& [cell_x, cell_z] : {std::pair{x, z}, {x - 1, z}, {x, z - 1}, {x - 1, z - 1}}) {
         const auto slot_x = floor_slot(cell_x), slot_z = floor_slot(cell_z);
-        const auto found = patch(slot_x, slot_z, x, z);
+        const auto found = patch(slot_x, slot_z, {x, z, 1});
         if (!found)
             return std::nullopt;
         if (*found == nullptr)
@@ -126,7 +126,7 @@ std::optional<float> plant_lattice::height(std::int64_t x, std::int64_t z) {
 }
 
 std::optional<const surface_patch*> plant_lattice::patch(std::int64_t slot_x, std::int64_t slot_z,
-                                                         std::int64_t corner_x, std::int64_t corner_z) {
+                                                         const lattice_address& corner) {
     for (const auto& known : slots_)
         if (known.x == slot_x && known.z == slot_z)
             return known.patch;
@@ -135,8 +135,7 @@ std::optional<const surface_patch*> plant_lattice::patch(std::int64_t slot_x, st
     const surface_patch* payload = nullptr;
     if (found.status == surface_patch_status::present || found.status == surface_patch_status::known_empty)
         payload = found.payload;
-    else if (view_->read(key) != nullptr || view_->status != space_acquire_status::complete ||
-             !in_scope(corner_x, corner_z)) {
+    else if (view_->read(key) != nullptr || view_->status != space_acquire_status::complete || !in_scope(corner)) {
         error_ = plant_status::unavailable;
         return std::nullopt;
     }
@@ -145,10 +144,10 @@ std::optional<const surface_patch*> plant_lattice::patch(std::int64_t slot_x, st
     return payload;
 }
 
-bool plant_lattice::in_scope(std::int64_t x, std::int64_t z) noexcept {
+bool plant_lattice::in_scope(const lattice_address& corner) noexcept {
     exact_xz world;
     const auto acquired = plant_acquired(view_->scope);
-    if (!acquired || frame_world(surface_->ground.frame, {x, z, 1}, world) != exact_status::ok)
+    if (!acquired || frame_world(surface_->ground.frame, corner, world) != exact_status::ok)
         return false;
     return world.x >= acquired->minimum.x && world.x <= acquired->maximum.x && world.z >= acquired->minimum.z &&
            world.z <= acquired->maximum.z;

@@ -40,8 +40,8 @@ class plant_lattice {
 
     [[nodiscard]] std::optional<float> height(std::int64_t x, std::int64_t z);
     [[nodiscard]] std::optional<const surface_patch*> patch(std::int64_t slot_x, std::int64_t slot_z,
-                                                            std::int64_t corner_x, std::int64_t corner_z);
-    [[nodiscard]] bool in_scope(std::int64_t x, std::int64_t z) noexcept;
+                                                            const lattice_address& corner);
+    [[nodiscard]] bool in_scope(const lattice_address& corner) noexcept;
 
     const map_effective_view* view_;
     const effective_surface* surface_;

@@ -45,6 +45,7 @@ class membership_prepared_view {
     [[nodiscard]] membership_room_failure room_failure() const noexcept { return room_failure_; }
 
   private:
+    friend class membership_preparation;
     membership_prepared_view(const map_effective_view& view, membership_record_index records,
                              membership_space_index spaces, membership_cells cells) noexcept;
 
@@ -59,6 +60,33 @@ class membership_prepared_view {
     std::size_t parts_ = 0;
     std::size_t prism_vertices_ = 0;
     membership_room_failure room_failure_ = membership_room_failure::none;
+};
+
+/// The borrowed acquisition outlives every stage and the finished view.
+class membership_preparation {
+  public:
+    [[nodiscard]] static std::variant<membership_preparation, membership_prepare_failure>
+    measure(const map_effective_view& view, membership_prepare_limits limits, bool scene_complete);
+    static void measure(const map_effective_view&&, membership_prepare_limits, bool) = delete;
+
+    [[nodiscard]] const membership_inventory& inventory() const noexcept { return inventory_; }
+    [[nodiscard]] std::span<const topology_record* const> records() const noexcept { return records_.witness_order(); }
+    [[nodiscard]] std::optional<membership_prepare_failure> preflight(const fp::FpScope& scope) const;
+    [[nodiscard]] std::optional<membership_prepare_failure> plan(membership_demand_counts* counts = nullptr);
+    [[nodiscard]] std::variant<membership_prepared_view, membership_prepare_failure>
+    finish(const fp::FpScope& scope, membership_face_allowance* faces = nullptr) &&;
+
+  private:
+    membership_preparation(const map_effective_view& view, membership_record_index records,
+                           membership_space_index spaces, membership_inventory inventory,
+                           membership_prepare_limits limits);
+
+    const map_effective_view* source_;
+    membership_record_index records_;
+    membership_space_index spaces_;
+    membership_inventory inventory_;
+    membership_demands demands_;
+    membership_prepare_limits limits_;
 };
 
 } // namespace khaoz::worlddata::map

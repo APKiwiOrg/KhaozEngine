@@ -15,9 +15,14 @@ namespace khaoz::worlddata::map {
 namespace {
 
 map_tile_lists read_tile_lists(std::string_view bytes) {
+    if (bytes.size() > max_map_tile_bytes)
+        reject(refusal(refusal_reason::work_capacity_exceeded)
+                   .budget("MaxTileBytes")
+                   .actual_byte_count(static_cast<std::int64_t>(bytes.size()))
+                   .limit(static_cast<std::int64_t>(max_map_tile_bytes)));
     const auto text = decoded_file(bytes);
-    check_map_json_syntax(text);
-    const auto root = json_value::document(text);
+    const auto spans = check_map_json_syntax(text);
+    const auto root = json_value::document(text, &spans);
     if (root.kind() != json_kind::object)
         reject(refusal(refusal_reason::schema_object_required).field_path("$"));
     require_unique_members(root);

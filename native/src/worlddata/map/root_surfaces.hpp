@@ -6,6 +6,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace khaoz::fp {
@@ -31,8 +32,10 @@ struct patch_digest {
 
 /// The refusal that C#'s SurfaceDigest gives a surface before it hashes anything, if it gives one.
 [[nodiscard]] std::optional<refusal> surface_digest_refusal(const root_surface& surface);
-/// C#'s SurfaceDigest, nothing where C# fails on the surface. The patches are those of this surface, in any order.
-[[nodiscard]] std::optional<std::string> surface_digest(const root_surface& surface, std::vector<patch_digest> patches,
+/// The patches of one surface as its digest writes them, given in any order.
+[[nodiscard]] std::string patch_list_text(std::vector<patch_digest> patches, const fp::FpScope& document_fp);
+/// C#'s SurfaceDigest, nothing where C# fails on the surface. The patches are the patch_list_text of its id.
+[[nodiscard]] std::optional<std::string> surface_digest(const root_surface& surface, std::string_view patches,
                                                         const fp::FpScope& document_fp);
 [[nodiscard]] std::string hex_text(const digest256& digest);
 /// A hash that has taken the domain prefix of a digest.

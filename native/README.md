@@ -22,10 +22,12 @@ a negative constant wrongly: a counter that is only used as an unsigned 32-bit v
 upper half of the register, so a pair `{-1, 0}` arrives as `{-1, -1}`. CMake runs that loop when it
 configures an MSVC build and refuses a compiler that gets it wrong. Install the `v143` build tools
 and open the developer shell with `-vcvars_ver=14.44` for a local build.
-Qualified Windows builds with `worlddata` extract LLVM from the recipe's verified archive into the build
+Qualified Windows builds with `worlddata` or `render` extract LLVM from the recipe's verified archive into the build
 directory. The stage records the LLVM version and archive SHA-256. Pass `--archive-cache` to reuse the
-download. Clang-cl builds the vendored CORE-MATH C files and links the matching static builtins into the
-MSVC library. For a local CMake build, set `KHAOZ_NATIVE_CORE_MATH_CLANG_CL` to that release's clang-cl.
+download. Clang-cl builds the vendored CORE-MATH C files, and the pose loops of `render`, and links the matching static
+builtins into the MSVC library. Each is a small project that the same Ninja builds
+([`ClangClSubBuild.cmake`](cmake/ClangClSubBuild.cmake)). For a local CMake build, set `KHAOZ_NATIVE_CORE_MATH_CLANG_CL`
+to that release's clang-cl. Another version builds with a warning, and the library is not a qualified one.
 
 | RID | CMake preset | Runtime requirements |
 | --- | --- | --- |
@@ -211,7 +213,7 @@ and lint jobs use the same domains and install their prerequisites from
 
 Physics and world data compile with precise floating-point options and contraction disabled.
 [`check-native-build-flags.py`](scripts/check-native-build-flags.py) checks those options on first-party
-targets, Jolt and CORE-MATH, including the Windows clang-cl sub-build. It also keeps Jolt FP options
+targets, Jolt and CORE-MATH, including the Windows clang-cl sub-builds. It also keeps Jolt FP options
 out of shared translation units.
 [`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) confines direct FP environment writes
 in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test probes, and requires
@@ -1296,6 +1298,38 @@ its last owner at begin, so no submit waits.
 | Copy to or from another buffer | A use, on segment 0 | A use, on the list's segment |
 | Copy to or from a texture | No call takes a buffer | No call takes a buffer |
 
+## Animation area
+
+The `render` domain owns the [animation ABI](include/khaoz/khaoz_animation.h), which evaluates skeletal animation
+with no GPU device and no renderer. A skeleton, clip, mask or animator is a token from one process-wide table that
+checks kind and generation. A release ends the token at once, and a step that borrowed the contents keeps them.
+A replace publishes new contents under the old token.
+
+`khaoz_animation_step_batch` advances and poses any number of players and layer stacks in one call. The caller
+holds the clocks and passes them in each step, so the native side owns only scratch and the last pose. A batch is
+validated and computed whole before anything is written, so a refusal moves no clock and no animator. A warm step
+allocates nothing. Any thread may step an animator, one at a time.
+
+The evaluator keeps the operation order of the .NET runtime's quaternion, vector and matrix code in binary32, with
+the fused multiply and add of the calling runtime, and takes `acos` and `sin` from CORE-MATH. A build with `render`
+links `khaoz_core_math` whether or not it selects `worlddata`.
+
+The four pose loops are in `pose_passes.cpp`, and the fused form that uses the processor's instruction is in
+`pose_passes_fma.cpp`. cl builds that second file slower than C#, so Windows builds it with the pinned clang-cl, as a
+sub-build beside the CORE-MATH one, with the floor and the floating point of the cl files. Its FMA code is marked
+function by function, and the start asks the processor for FMA and saved AVX registers before it calls in. Without
+them the slow fused form runs, with the same bits. Every function in the headers of these loops has internal linkage,
+so no copy clang-cl builds can stand in for one that has to run on every processor.
+
+The qualified build holds these rules. The flag audits require precise floating point, no contraction and the static
+runtime for both files, and refuse any other forwarded option in the clang-cl sub-build. After a Windows build with
+`render`, [`native_pose_object.py`](scripts/native_pose_object.py) reads the symbols of that object with the recipe's
+`llvm-objdump`. The object may define its four entry points, the constants whose name is their value and one zero from
+the C runtime headers, and may take from elsewhere only the names listed there, each with its reason. Any other public
+or weak symbol fails the build, as do thread-safe statics and code that runs when the library loads. Static data stays
+inside the object and is allowed. [`native_pdb_lines.py`](scripts/native_pdb_lines.py) then asks DbgHelp for the source
+line of each entry point, so a crash inside them resolves through `khaoz_native.pdb`.
+
 ## Render domain
 
 The `render` domain requires `gpu`. The [render ABI](include/khaoz/khaoz_render.h) supports multiple
@@ -1449,11 +1483,14 @@ After submitting the frame, a caller can copy the LUTs as packed RGBA16F rows wh
 successful recording had atmosphere enabled. Texel copies require a live device. Size queries
 and capacity checks use the recorded metadata.
 
-Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
-record count and an FNV-1a digest of the blocks in table order. For each block, the digest hashes
-the 32-bit little-endian kind and byte size followed by the payload. Offsets, gaps and revisions
-are excluded. Prepare packs into reusable staging storage and publishes the frame after packing
-succeeds. A refusal preserves any previous prepared frame. Prepare packs the first-frame upload layouts, even when the packet
+Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns counts for
+blocks, rigid instances and drawn or culled skins. Call `khaoz_render_packet_digest` on demand for
+the FNV-1a digest of the blocks in table order. For each block, the digest hashes the 32-bit
+little-endian kind and byte size followed by
+the payload, including record padding. Offsets, gaps and revisions are excluded. The managed
+diagnostic returns null until the current arena contents have prepared successfully. Prepare
+packs into reusable staging storage and publishes the frame after packing succeeds. A refusal
+preserves any previous prepared frame. Prepare packs the first-frame upload layouts, even when the packet
 requires a feature outside that renderer's support. Record combines declared feature bits with the
 features implied by the packet settings and refuses the lowest unsupported id before recording
 any GPU commands. The native admission table lists settings that imply a feature and the native

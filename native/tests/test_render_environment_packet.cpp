@@ -103,8 +103,15 @@ TEST_SUITE("RenderPacket") {
         CHECK(refusal.block_index == 2);
         CHECK(refusal.expected == maximum);
         CHECK(refusal.actual == maximum + 1);
-        CHECK(results.packet_digest == 0);
         CHECK(results.block_count == 0);
+        uint64_t digest = 1;
+        CHECK(khaoz_render_packet_digest(&packet, sizeof(packet), &digest, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(digest == 0);
+        CHECK(refusal.reason == reason);
+        CHECK(refusal.block_kind == KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS);
+        CHECK(refusal.block_index == 2);
+        CHECK(refusal.expected == maximum);
+        CHECK(refusal.actual == maximum + 1);
         CHECK(image(KHAOZ_RENDER_IMAGE_SKY, 608) == sky);
         CHECK(image(KHAOZ_RENDER_IMAGE_ATMOSPHERE, 384) == atmosphere);
     }

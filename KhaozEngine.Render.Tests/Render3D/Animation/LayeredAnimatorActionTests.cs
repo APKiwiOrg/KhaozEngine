@@ -231,6 +231,29 @@ namespace KhaozEngine.Tests.Render3D.Animation
             Assert.False(anim.Cancel(default));   // defaulted handle
         }
 
+        [Fact]
+        public void Cancel_RetiredHandleCannotCancelTheActionThatReusesItsSlot()
+        {
+            var anim = new LayeredAnimator(OneBone());
+            var first = TranslationClip("swing", 0, new Vector3(4, 0, 0), duration: 0.25f);
+            ActionHandle retired = anim.PlayAction(first, fadeIn: 0f, fadeOut: 0f);
+            int layerCount = anim.LayerCount;
+            anim.Update(first.Duration);
+            Assert.False(anim.HasActiveActions);
+
+            const float fadeIn = 0.5f;
+            Vector3 translation = new(8, 0, 0);
+            var second = TranslationClip("follow-up", 0, translation, duration: 2f);
+            anim.PlayAction(second, fadeIn: fadeIn, fadeOut: fadeIn);
+            Assert.Equal(layerCount, anim.LayerCount);
+            anim.Update(fadeIn / 2f);
+            Assert.Equal(translation / 2f, Locals(anim)[0].Translation);
+
+            Assert.False(anim.Cancel(retired));
+            anim.Update(fadeIn / 2f);
+            Assert.Equal(translation, Locals(anim)[0].Translation);
+        }
+
         // ---- two simultaneous actions on different masks compose ----
 
         [Fact]

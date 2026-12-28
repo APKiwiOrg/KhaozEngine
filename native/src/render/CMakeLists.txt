@@ -34,6 +34,7 @@ add_library(khaoz_render_objects OBJECT
     frame_packers.cpp
     debug_vertex_pass.cpp
     frame_packet.cpp
+    frame_packet_digest.cpp
     frame_pipelines.cpp
     frame_recording.cpp
     frame_recording_passes.cpp
@@ -138,7 +139,15 @@ add_library(khaoz_render_objects OBJECT
     staged_assets.cpp
     staged_buffer.cpp
     transparent_model_pipeline.cpp
-    vertex_scan.cpp)
+    vertex_scan.cpp
+    animation/animation_abi.cpp
+    animation/clocks.cpp
+    animation/evaluate.cpp
+    animation/pose_math.cpp
+    animation/pose_passes.cpp
+    animation/registry.cpp
+    animation/step.cpp
+    animation/storage.cpp)
 if(MSVC)
     set(render_packer_fp /fp:precise)
 else()
@@ -151,11 +160,25 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
     beam_images.cpp billboard_images.cpp trail_images.cpp overlay_mesh_images.cpp textured_billboard_images.cpp particle_images.cpp
     silhouette_images.cpp outline_images.cpp foliage_anchors.cpp foliage_images.cpp cascade_foliage.cpp point_shadow_foliage.cpp
+    animation/clocks.cpp animation/evaluate.cpp animation/pose_math.cpp animation/storage.cpp animation/step.cpp
+    animation/pose_passes.cpp animation/pose_passes_fma.cpp
+    "${PROJECT_SOURCE_DIR}/tests/test_render_animation.cpp" "${PROJECT_SOURCE_DIR}/tests/test_render_animation_trig.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/render_animation_trig_probe.cpp"
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)
 target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_render_objects> Threads::Threads)
+
+# cl makes the fused pose loops slower than C#, so Windows builds their file, and the trig probe, with clang-cl.
+if(MSVC)
+    include("${PROJECT_SOURCE_DIR}/cmake/ClangClSubBuild.cmake")
+    khaoz_add_clang_cl_sub_build(render-pose-passes "${CMAKE_CURRENT_LIST_DIR}/animation/windows" CXX
+        khaoz_pose_passes khaoz_pose_passes_probe)
+    target_link_libraries(khaoz_native_objects INTERFACE khaoz_pose_passes)
+else()
+    target_sources(khaoz_render_objects PRIVATE animation/pose_passes_fma.cpp)
+endif()
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE
@@ -206,6 +229,22 @@ if(BUILD_TESTING)
     target_include_directories(khaoz_render_frame_storage_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_render_frame_storage_tests PRIVATE
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
+
+    add_executable(khaoz_render_animation_tests
+        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_animation.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_animation_trig.cpp")
+    set_target_properties(khaoz_render_animation_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_include_directories(khaoz_render_animation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_render_animation_tests PRIVATE
+        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
+    if(MSVC)
+        target_link_libraries(khaoz_render_animation_tests PRIVATE khaoz_pose_passes_probe)
+    else()
+        target_sources(khaoz_render_animation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/render_animation_trig_probe.cpp")
+    endif()
+    khaoz_add_doctest(render.Cpu.Animation 8 TARGET khaoz_render_animation_tests --test-suite=RenderAnimation)
 
     khaoz_add_doctest(render.Cpu.RecordingSlots 2 --test-suite=RenderRecordingSlots)
     khaoz_add_doctest(render.Cpu.OutputLayout 2 --test-suite=RenderOutputLayout)
@@ -270,7 +309,7 @@ if(BUILD_TESTING)
             endif()
         endif()
         if(APPLE)
-            target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_recording_meshes.cpp")
+            target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_recording_meshes_metal.cpp")
             khaoz_add_doctest(render.Metal.RecordingMeshes 4 --test-suite=RenderRecordingMeshesMetal)
             set_tests_properties(render.Metal.RecordingMeshes PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")

@@ -161,6 +161,7 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
         unsafe double PreparePacketAgain()
         {
             var packet = _scene.LastNativeFramePacket;
+            ulong expectedDigest = Assert.IsType<ulong>(_scene.LastNativePacketDigest);
             khaoz_render_prepare_results results;
             khaoz_render_refusal refusal;
             fixed (byte* bytes = packet)
@@ -170,7 +171,10 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
                     (uint)packet.Length, &results, &refusal);
                 double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 Assert.Equal((int)khaoz_status_code.KHAOZ_OK, status);
-                Assert.Equal(_scene.LastNativePacketDigest, results.packet_digest);
+                ulong digest;
+                status = KhaozNative.khaoz_render_packet_digest(bytes, (uint)packet.Length, &digest, &refusal);
+                Assert.Equal((int)khaoz_status_code.KHAOZ_OK, status);
+                Assert.Equal(expectedDigest, digest);
                 return elapsed;
             }
         }

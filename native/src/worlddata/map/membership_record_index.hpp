@@ -18,6 +18,8 @@ class membership_record_index {
   private:
     std::vector<space_indexed_record> by_reference_;
     std::vector<const topology_record*> witness_order_;
+    std::vector<std::size_t> witness_by_id_;
+    std::vector<std::size_t> surfaces_by_id_;
 };
 
 } // namespace khaoz::worlddata::map

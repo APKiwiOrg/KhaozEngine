@@ -1,5 +1,6 @@
 #include "membership_occupied.hpp"
 
+#include "map_text.hpp"
 #include "patch_write.hpp"
 #include "root_surfaces.hpp"
 
@@ -77,6 +78,21 @@ void surface(writer& json, const effective_surface& surface) {
     json.end_object();
 }
 
+void write_pose(writer& json, const std::optional<space_pose>& pose) {
+    json.name("pose");
+    if (!pose) {
+        json.value(nullptr);
+        return;
+    }
+    json.begin_object();
+    value(json, "x", pose->x);
+    value(json, "y", pose->y);
+    value(json, "z", pose->z);
+    value(json, "yawRadians", pose->yaw_radians);
+    value(json, "scale", pose->scale);
+    json.end_object();
+}
+
 void fragment_boundary(writer& json, std::string_view key, const membership_boundary_identity& boundary) {
     json.name(key);
     json.begin_array();
@@ -92,14 +108,12 @@ std::variant<std::string, membership_cold_failure>
 occupied_boundary(const map_effective_view& view, std::string_view owner, std::string_view role) try {
     const auto* declared = view.surface(owner);
     const topology_record* record = nullptr;
-    const auto witness = std::ranges::find_if(view.records, [&](const auto& row) { return row.reference.id == owner; });
-    if (witness != view.records.end())
+    const auto* witness = view.record_witness(owner);
+    if (witness != nullptr)
         record = view.record(witness->reference).record;
     if (record != nullptr && std::holds_alternative<space_record>(record->value) && declared != nullptr &&
         (role == "canonical-floor" || role == "canonical-ceiling"))
         record = nullptr;
-    if ((record != nullptr && witness->pose) || (record == nullptr && declared != nullptr && declared->pose))
-        return membership_cold_failure{membership_status::pose_not_built, {}};
     if (record == nullptr && declared != nullptr &&
         (declared->ground.role > 2 || declared->ground.policy > 1 || declared->ground.frame.datum != 0))
         return membership_cold_failure{membership_status::invalid, {}};
@@ -108,19 +122,22 @@ occupied_boundary(const map_effective_view& view, std::string_view owner, std::s
         if (record != nullptr) {
             json.name("record");
             patch_wire::write_record(json, *record);
-            value(json, "pose", nullptr);
+            write_pose(json, witness->pose);
         } else {
             json.name("surface");
             if (declared != nullptr)
                 surface(json, *declared);
             else
                 json.value(nullptr);
-            value(json, "pose", nullptr);
+            write_pose(json, declared == nullptr ? std::optional<space_pose>{} : declared->pose);
             json.name("patches");
             json.begin_array();
-            for (const auto& read : view.reads)
-                if (read.key.surface_id == owner && read.status == surface_patch_status::present)
-                    json.value(read.digest);
+            const auto first = std::ranges::lower_bound(
+                view.reads, owner, [](std::string_view a, std::string_view b) { return ordinal_compare(a, b) < 0; },
+                [](const auto& row) { return row.key.surface_id; });
+            for (auto it = first; it != view.reads.end() && it->key.surface_id == owner; ++it)
+                if (it->status == surface_patch_status::present)
+                    json.value(it->digest);
             json.end_array();
         }
         json.end_object();

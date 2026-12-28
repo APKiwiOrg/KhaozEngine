@@ -1,8 +1,10 @@
 #pragma once
 
+#include "membership_cell_index.hpp"
 #include "membership_coordinates.hpp"
 #include "membership_preflight.hpp"
 #include "membership_triangle.hpp"
+#include "posed_surface.hpp"
 
 #include <limits>
 #include <optional>
@@ -20,7 +22,12 @@ struct membership_prepared_triangles {
 };
 
 struct membership_patch_product {
+    std::optional<validated_ground> validated;
     std::optional<ground_shape> physical;
+    std::optional<posed_patch> placed;
+
+    [[nodiscard]] const ground_shape_view& world() const noexcept { return placed ? placed->data() : physical->data(); }
+
     std::size_t first = 0;
     std::size_t count = 0;
     std::size_t rank = no_membership_cell;
@@ -30,12 +37,12 @@ struct membership_cell_product {
     membership_cell_demand demand;
     const effective_surface* surface;
     exact_xz centre;
-    membership_rect bounds;
+    cell_polygon polygon;
     std::uint32_t physical_faces;
     bool indoor;
     std::array<membership_prepared_triangles, 2> spans;
 
-    [[nodiscard]] bool contains(exact_xz point) const noexcept;
+    [[nodiscard]] bool contains(const fp::FpScope& scope, exact_xz point) const noexcept;
 };
 
 class membership_cells {
@@ -46,8 +53,8 @@ class membership_cells {
           membership_face_allowance* faces = nullptr);
 
     [[nodiscard]] std::size_t find(membership_cell_demand demand) const noexcept;
-    [[nodiscard]] std::size_t find(const map_effective_view& view, const effective_surface& surface,
-                                   exact_xz point) const noexcept;
+    [[nodiscard]] std::size_t find(const fp::FpScope& scope, const map_effective_view& view,
+                                   const effective_surface& surface, exact_xz point) const noexcept;
     [[nodiscard]] std::span<const membership_cell_product> rows() const noexcept { return cells_; }
     [[nodiscard]] const membership_patch_product& patch(std::size_t read) const noexcept { return patches_[read]; }
     [[nodiscard]] std::size_t patch_count() const noexcept { return patch_count_; }
@@ -56,6 +63,7 @@ class membership_cells {
   private:
     std::vector<membership_patch_product> patches_;
     std::vector<membership_cell_product> cells_;
+    membership_cell_index placed_index_;
     std::size_t patch_count_ = 0;
     membership_prepare_limits remaining_;
 };

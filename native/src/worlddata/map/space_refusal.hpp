@@ -16,7 +16,6 @@ enum class membership_status : std::uint8_t {
     capacity_exceeded,
     not_representable,
     invalid,
-    pose_not_built,
     context_unprepared,
 };
 

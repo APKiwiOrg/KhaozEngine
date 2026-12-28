@@ -31,9 +31,8 @@ bool contains_ref(std::span<const record_ref> parents, const std::optional<recor
 }
 
 record_ref witness_ref(const map_effective_view& view, const topology_record& record) {
-    const auto found =
-        std::ranges::find_if(view.records, [&](const auto& row) { return row.reference.id == record.id; });
-    if (found == view.records.end())
+    const auto* found = view.record_witness(record.id);
+    if (found == nullptr)
         throw membership_cold_failure{membership_status::missing_geometry, {}};
     return found->reference;
 }
@@ -101,8 +100,8 @@ bool one_support_seam_owner(const fp::FpScope& fp, const membership_cold_view& i
                             std::span<const support_candidate> highest, exact_xz point) {
     std::vector<const surface_seam*> incident;
     const auto edge_matches = [&](const surface_edge_ref& edge) {
-        const auto from = cold_value(cold_vertex(input.indexed(), edge.from));
-        const auto to = cold_value(cold_vertex(input.indexed(), edge.to));
+        const auto from = cold_value(cold_vertex(fp, input.indexed(), edge.from));
+        const auto to = cold_value(cold_vertex(fp, input.indexed(), edge.to));
         return on_segment(fp, point, from, to);
     };
     for (const auto* record : input.ordered())

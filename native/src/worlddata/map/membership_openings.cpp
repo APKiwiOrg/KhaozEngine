@@ -3,9 +3,11 @@
 #include "filled.hpp"
 #include "map_text.hpp"
 #include "membership_patch_geometry.hpp"
+#include "space_geometry.hpp"
 
 #include <algorithm>
 #include <bit>
+#include <functional>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -15,26 +17,38 @@ const membership_prepare_failure bad{invalid, {}};
 const membership_prepare_failure capacity{capacity_exceeded, {}};
 const membership_prepare_failure precision{not_representable, {}};
 
-bool names_opening(const map_effective_view& view, const bound_ref& bound, const topology_record& record) noexcept {
-    return bound.opening && view.record(*bound.opening).record == &record;
-}
+struct mask_by_opening {
+    struct entry {
+        const topology_record* record;
+        std::size_t read;
+        cell_mask mask;
+    };
 
-cell_mask opening_demands(const map_effective_view& view, const membership_demands& demands, const topology_record& row,
-                          std::size_t read, const cell_mask& allowed) noexcept {
-    cell_mask selected;
-    for (const auto& space : demands.bounds) {
-        const auto& footprint = *std::get_if<space_footprint>(&space.footprint->value);
-        const std::array bounds{footprint.lower, footprint.upper};
-        for (std::size_t i = 0; i < bounds.size(); ++i) {
-            if (!names_opening(view, bounds[i], row))
-                continue;
-            for (const auto& demand : space.cells[i])
-                if (demand.read == read && allowed.contains(demand.slot))
-                    static_cast<void>(selected.add(demand.slot));
+    std::vector<entry> rows;
+
+    [[nodiscard]] entry* find(const topology_record* record) noexcept {
+        const auto found = std::ranges::lower_bound(rows, record, std::less{}, &entry::record);
+        return found != rows.end() && found->record == record ? &*found : nullptr;
+    }
+
+    void collect(const map_effective_view& view, const membership_demands& demands) {
+        std::ranges::sort(rows, std::less{}, &entry::record);
+        for (const auto& space : demands.bounds) {
+            const auto& footprint = std::get<space_footprint>(space.footprint->value);
+            const std::array bounds{footprint.lower.opening, footprint.upper.opening};
+            for (std::size_t i = 0; i < bounds.size(); ++i) {
+                if (!bounds[i])
+                    continue;
+                auto* row = find(view.record(*bounds[i]).record);
+                if (row == nullptr)
+                    continue;
+                for (const auto& demand : space.cells[i])
+                    if (row->read == demand.read)
+                        static_cast<void>(row->mask.add(demand.slot));
+            }
         }
     }
-    return selected;
-}
+};
 
 struct opening_demand {
     const topology_record* record;
@@ -52,8 +66,21 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
                                            membership_face_allowance* faces) {
     const auto total = static_cast<std::size_t>(std::ranges::count_if(
         records, [](const topology_record* row) { return std::holds_alternative<horizontal_opening>(row->value); }));
-    if (total > limits.bytes / sizeof(opening_demand))
+    constexpr auto workspace = sizeof(opening_demand) + sizeof(mask_by_opening::entry);
+    if (total > limits.bytes / workspace)
         return capacity;
+    mask_by_opening requested;
+    requested.rows.reserve(total);
+    for (const auto* row : records) {
+        const auto* opening = std::get_if<horizontal_opening>(&row->value);
+        if (opening == nullptr)
+            continue;
+        const auto* read = view.read(opening->patch);
+        if (read == nullptr)
+            return bad;
+        requested.rows.push_back({row, static_cast<std::size_t>(read - view.reads.data()), {}});
+    }
+    requested.collect(view, demands);
     std::vector<opening_demand> selected;
     selected.reserve(total);
     std::size_t sets = 0;
@@ -61,24 +88,24 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
         const auto* record = std::get_if<horizontal_opening>(&row->value);
         if (record == nullptr)
             continue;
-        const auto* patch = view.read(record->patch);
-        if (patch == nullptr)
-            return bad;
-        const auto read = static_cast<std::size_t>(patch - view.reads.data());
+        const auto* request = requested.find(row);
+        const auto read = request->read;
         if (cells.patch(read).rank == no_membership_cell)
             continue;
         cell_mask allowed;
         for (const auto slot : record->slot_cells)
             if (!allowed.add(slot))
                 return bad;
-        const auto mask = opening_demands(view, demands, *row, read, allowed);
+        cell_mask mask;
+        for (std::size_t i = 0; i < mask.rows.size(); ++i)
+            mask.rows[i] = allowed.rows[i] & request->mask.rows[i];
         std::size_t count = 0;
         for (const auto bits : mask.rows)
             count += static_cast<std::size_t>(std::popcount(bits));
         sets += count;
         selected.push_back({row, read, mask, count});
     }
-    if (sets > (limits.bytes - total * sizeof(opening_demand)) / sizeof(membership_opening) || sets > limits.faces / 4)
+    if (sets > (limits.bytes - total * workspace) / sizeof(membership_opening) || sets > limits.faces / 4)
         return capacity;
     limits.bytes -= sets * sizeof(membership_opening);
     limits.faces -= 4 * sets;
@@ -89,6 +116,7 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
             if (const auto failure = faces->reserve(4 * plane.count))
                 return *failure;
         const auto& validated = filled(inventory.patches[plane.read]);
+        const auto pose = pose_for(view.surface(validated.surface().id)->pose);
         const auto anchored = submission_anchor_of(validated);
         const auto* anchor = std::get_if<submission_anchor>(&anchored);
         if (anchor == nullptr)
@@ -116,6 +144,8 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
                     if (!membership_normal(scope, p[0], b, c, true))
                         return precision;
                     triangles[i] = {p[0].exact, b.exact, c.exact};
+                    if (!place_triangle(scope, pose_ptr(pose), triangles[i]))
+                        return precision;
                 }
                 auto& prepared = result.emplace_back(membership_opening{plane.record, cell, {}});
                 const auto status =

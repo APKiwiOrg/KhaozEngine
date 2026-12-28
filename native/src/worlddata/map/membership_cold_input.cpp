@@ -15,7 +15,6 @@ namespace {
 using enum membership_status;
 using enum refusal_reason;
 const membership_cold_failure precision{not_representable, {}};
-const membership_cold_failure posed{pose_not_built, {}};
 
 bool same_bound(const bound_ref& a, const bound_ref& b) noexcept {
     return a.kind == b.kind && a.surface_id == b.surface_id &&
@@ -47,8 +46,8 @@ membership_cold_failure bad_span(const topology_record& record, std::optional<pa
 
 using bound_result = std::variant<membership_context_bound, membership_cold_failure>;
 
-bound_result plan_bound(const map_effective_view& view, const topology_record& row, const bound_ref& bound,
-                        exact_xz point, membership_patch_validation& validated,
+bound_result plan_bound(const fp::FpScope& fp, const map_effective_view& view, const topology_record& row,
+                        const bound_ref& bound, exact_xz point, membership_patch_validation& validated,
                         const membership_bound_context* shared) {
     const auto& footprint = std::get<space_footprint>(row.value);
     const bool lower = same_bound(bound, footprint.lower);
@@ -82,10 +81,13 @@ bound_result plan_bound(const map_effective_view& view, const topology_record& r
         error.detail.surface_id(opening == nullptr ? filled(bound.surface_id) : opening->patch.surface_id);
         return membership_cold_failure{missing_geometry, error};
     }
-    const auto found_cell = cold_cell(*surface, point);
+    const auto found_cell = cold_geometry(cells_at(fp, *surface, point));
     if (const auto* failure = std::get_if<membership_cold_failure>(&found_cell))
         return *failure;
-    const auto cell = std::get<lattice_cell>(found_cell);
+    const auto candidates = std::get<surface_cells>(found_cell).data();
+    if (candidates.empty())
+        return membership_cold_failure{missing_geometry, {}};
+    const auto cell = candidates.front();
     const auto key = patch_for_cell(surface->ground.id, cell);
     const auto slot = slot_cell(cell.x, cell.z);
     std::optional<space_legacy_tag> legacy;
@@ -162,10 +164,10 @@ chain_result demand_chain(const fp::FpScope& fp, const map_effective_view& view,
     const auto* row = std::get<const topology_record*>(found);
     const auto& chain = std::get<boundary_chain>(row->value);
     for (std::size_t i = 1; i < chain.vertices.size(); ++i) {
-        const auto first = cold_vertex(view, chain.vertices[i - 1].vertex);
+        const auto first = cold_vertex(fp, view, chain.vertices[i - 1].vertex);
         if (const auto* failure = std::get_if<membership_cold_failure>(&first))
             return *failure;
-        const auto second = cold_vertex(view, chain.vertices[i].vertex);
+        const auto second = cold_vertex(fp, view, chain.vertices[i].vertex);
         if (const auto* failure = std::get_if<membership_cold_failure>(&second))
             return *failure;
         const auto end = std::get<exact_xz>(second);
@@ -227,38 +229,25 @@ cold_record(const map_effective_view& view, record_ref reference, std::string_vi
     return membership_cold_failure{project_membership_refusal(reason), reason};
 }
 
-std::variant<lattice_cell, membership_cold_failure> cold_cell(const effective_surface& surface,
-                                                              exact_xz point) noexcept {
-    if (surface.pose)
-        return posed;
-    lattice_cell cell;
-    if (cell_under(surface.ground.frame, point, cell) != exact_status::ok)
-        return precision;
-    return cell;
-}
-
-membership_vertex_result cold_vertex(const map_effective_view& view, const lattice_vertex& vertex) noexcept {
+membership_vertex_result cold_vertex(const fp::FpScope& fp, const map_effective_view& view,
+                                     const lattice_vertex& vertex) noexcept {
     const auto* surface = view.surface(vertex.surface_id);
     if (surface == nullptr) {
         space_refusal error{reference_missing};
         error.detail.surface_id(vertex.surface_id);
         return membership_cold_failure{missing_geometry, error};
     }
-    if (surface->pose)
-        return posed;
-    exact_xz point;
-    if (frame_world(surface->ground.frame, vertex.address, point) != exact_status::ok)
-        return precision;
-    return point;
+    const auto pose = pose_for(surface->pose);
+    return cold_geometry(surface_vertex(fp, surface->ground.frame, pose_ptr(pose), vertex.address));
 }
 
 membership_incidence cold_portal_incident(const fp::FpScope& fp, const map_effective_view& view,
                                           const cave_portal& portal, exact_xz point) noexcept {
     for (std::size_t i = 1; i < portal.interval.size(); ++i) {
-        const auto a = cold_vertex(view, portal.interval[i - 1]);
+        const auto a = cold_vertex(fp, view, portal.interval[i - 1]);
         if (const auto* failure = std::get_if<membership_cold_failure>(&a))
             return *failure;
-        const auto b = cold_vertex(view, portal.interval[i]);
+        const auto b = cold_vertex(fp, view, portal.interval[i]);
         if (const auto* failure = std::get_if<membership_cold_failure>(&b))
             return *failure;
         if (on_segment(fp, point, *std::get_if<exact_xz>(&a), *std::get_if<exact_xz>(&b)))
@@ -287,18 +276,10 @@ std::optional<membership_cold_failure> plan_cold_membership(const fp::FpScope& f
         result.validated.resize(view.reads.size());
     for (const auto* row : input.footprints()) {
         const auto& footprint = std::get<space_footprint>(row->value);
-        const auto cell = footprint_cell(view, footprint, point);
+        const auto cell = cold_geometry(footprint_cell(fp, view, footprint, point));
+        if (const auto* failure = std::get_if<membership_cold_failure>(&cell))
+            return *failure;
         const auto* present = std::get_if<std::optional<std::int32_t>>(&cell);
-        if (present == nullptr) {
-            if (std::holds_alternative<posed_geometry>(cell))
-                return posed;
-            if (std::holds_alternative<exact_status>(cell))
-                return precision;
-            const auto& detail = std::get<refusal>(cell);
-            space_refusal cause{detail.reason};
-            cause.detail = detail;
-            return membership_cold_failure{missing_geometry, cause};
-        }
         if (!*present)
             continue;
         const auto record = cold_record(view, footprint.space, "MapSpaceDoc");
@@ -308,7 +289,7 @@ std::optional<membership_cold_failure> plan_cold_membership(const fp::FpScope& f
         membership_cold_candidate candidate{row, space, {}};
         const std::array bounds{footprint.lower, footprint.upper};
         for (std::size_t side = 0; side < bounds.size(); ++side) {
-            auto planned = plan_bound(view, *row, bounds[side], point, result.validated, shared);
+            auto planned = plan_bound(fp, view, *row, bounds[side], point, result.validated, shared);
             if (const auto* failure = std::get_if<membership_cold_failure>(&planned))
                 return *failure;
             auto& placed = candidate.bounds[side];
@@ -345,26 +326,27 @@ std::optional<membership_cold_failure> plan_cold_membership(const fp::FpScope& f
     for (const auto& surface : view.surfaces) {
         if (!surface.indoor)
             continue;
-        auto found_cell = cold_cell(surface, point);
-        if (const auto* failure = std::get_if<membership_cold_failure>(&found_cell))
+        const auto found = cold_geometry(cells_at(fp, surface, point, &view));
+        if (const auto* failure = std::get_if<membership_cold_failure>(&found))
             return *failure;
-        const auto cell = std::get<lattice_cell>(found_cell);
-        const auto key = patch_for_cell(surface.ground.id, cell);
-        const auto acquired = view.patch(key);
-        if (acquired.payload == nullptr)
-            continue;
-        const auto& patch = acquired.payload->data();
-        const auto slot = slot_cell(cell.x, cell.z);
-        const auto local = patch_coordinates(patch, slot);
-        if (!patch_has_cell(patch, local) ||
-            (patch
-                 .cells[static_cast<std::size_t>(local.z) * static_cast<std::size_t>(patch.rectangle.width) +
-                        static_cast<std::size_t>(local.x)]
-                 .flags &
-             2U) == 0)
-            continue;
-        const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
-        result.demands.push_back({{read, slot}, {}});
+        for (const auto cell : std::get<surface_cells>(found).data()) {
+            const auto key = patch_for_cell(surface.ground.id, cell);
+            const auto acquired = view.patch(key);
+            if (acquired.payload == nullptr)
+                continue;
+            const auto& patch = acquired.payload->data();
+            const auto slot = slot_cell(cell.x, cell.z);
+            const auto local = patch_coordinates(patch, slot);
+            if (!patch_has_cell(patch, local) ||
+                (patch
+                     .cells[static_cast<std::size_t>(local.z) * static_cast<std::size_t>(patch.rectangle.width) +
+                            static_cast<std::size_t>(local.x)]
+                     .flags &
+                 2U) == 0)
+                continue;
+            const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
+            result.demands.push_back({{read, slot}, {}});
+        }
     }
     result.demands.insert(result.demands.end(), extra.begin(), extra.end());
     return std::nullopt;

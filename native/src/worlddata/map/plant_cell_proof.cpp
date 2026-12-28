@@ -207,7 +207,7 @@ std::optional<plant_cell_proof> plant_cell_proof::create(const membership_cold_v
             return std::nullopt;
     }
     for (const auto* record : input.prisms()) {
-        if (input.prism_posed(record->id))
+        if (input.prism_pose(record->id) != nullptr)
             return std::nullopt;
         const auto room = room_bounds(std::get<prism_domain>(record->value).footprint);
         if (!room)

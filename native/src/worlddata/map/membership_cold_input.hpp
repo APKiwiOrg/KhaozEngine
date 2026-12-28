@@ -4,6 +4,7 @@
 #include "membership_point_kernel.hpp"
 #include "membership_prepared_view.hpp"
 #include "membership_view_cache.hpp"
+#include "space_geometry.hpp"
 
 #include <optional>
 #include <span>
@@ -42,7 +43,7 @@ class membership_cold_view {
         return cache_.boundary(owner, role);
     }
     membership_boundary_result boundary(std::string_view, std::string_view) const&& = delete;
-    [[nodiscard]] bool prism_posed(std::string_view id) const noexcept { return cache_.prism_posed(id); }
+    [[nodiscard]] const resource_pose* prism_pose(std::string_view id) const noexcept { return cache_.prism_pose(id); }
     [[nodiscard]] const prism_polygon_result& prism_rings(const fp::FpScope& scope,
                                                           const topology_record& record) const& {
         return cache_.prism_rings(scope, record);
@@ -98,7 +99,7 @@ struct membership_cold_plan {
 using membership_vertex_result = std::variant<exact_xz, membership_cold_failure>;
 using membership_incidence = std::variant<bool, membership_cold_failure>;
 
-[[nodiscard]] membership_vertex_result cold_vertex(const map_effective_view& view,
+[[nodiscard]] membership_vertex_result cold_vertex(const fp::FpScope& scope, const map_effective_view& view,
                                                    const lattice_vertex& vertex) noexcept;
 [[nodiscard]] membership_incidence cold_portal_incident(const fp::FpScope& fp, const map_effective_view& view,
                                                         const cave_portal& portal, exact_xz point) noexcept;
@@ -107,8 +108,16 @@ plan_cold_membership(const fp::FpScope& fp, const membership_cold_view& view, ex
                      std::span<const membership_bound_request> extra, const membership_bound_context* shared,
                      membership_cold_plan& into);
 
-[[nodiscard]] std::variant<lattice_cell, membership_cold_failure> cold_cell(const effective_surface& surface,
-                                                                            exact_xz point) noexcept;
+template <typename T> std::variant<T, membership_cold_failure> cold_geometry(lattice_result<T> value) noexcept {
+    if (auto* refusal = std::get_if<map::refusal>(&value)) {
+        space_refusal cause{refusal->reason};
+        cause.detail = std::move(*refusal);
+        return membership_cold_failure{project_membership_refusal(cause), std::move(cause)};
+    }
+    if (std::holds_alternative<exact_status>(value))
+        return membership_cold_failure{membership_status::not_representable, {}};
+    return std::get<T>(std::move(value));
+}
 [[nodiscard]] std::variant<const topology_record*, membership_cold_failure>
 cold_record(const map_effective_view& view, record_ref reference, std::string_view type) noexcept;
 

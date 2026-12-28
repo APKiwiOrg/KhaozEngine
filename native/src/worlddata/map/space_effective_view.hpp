@@ -164,7 +164,10 @@ struct map_effective_view {
     bool lists_every_surface = false;
     space_building_intent building;
     std::optional<std::span<const space_indexed_record>> record_index;
+    std::span<const std::size_t> witness_by_id{};
+    std::span<const std::size_t> surfaces_by_id{};
 
+    [[nodiscard]] const space_record_read* record_witness(std::string_view id) const noexcept;
     [[nodiscard]] const effective_surface* surface(std::string_view id) const noexcept;
     [[nodiscard]] const space_patch_read* read(patch_key_view key) const noexcept;
     [[nodiscard]] space_lookup_patch patch(patch_key_view key) const noexcept;

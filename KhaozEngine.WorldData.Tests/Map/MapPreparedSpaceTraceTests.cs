@@ -20,7 +20,8 @@ public sealed class MapPreparedSpaceTraceTests
         string? dump = Environment.GetEnvironmentVariable("KE_MAP_SPACES_DUMP");
         var compared = new List<string>();
         const int count = 64;
-        (int Seed, string Fault)[] shapes = [(2, "wide-border"), (6, "twin-rooms"), (6, "alias-twins"), (6, "concave-room"), (1, "ceiling-other-context-limit")];
+        (int Seed, string Fault)[] shapes = [(2, "wide-border"), (6, "twin-rooms"), (6, "alias-twins"), (6, "concave-room"), (1, "ceiling-other-context-limit"),
+            (4, "pose-legacy"), (6, "pose-room"), (6, "pose-surfaces"), (7, "pose-mixed"), (6, "pose-record-namespace"), (10, "pose-spans")];
         for (int index = 0; index < count + shapes.Length; index++)
         {
             var (seed, fault) = index < count ? (index, "") : shapes[index - count];
@@ -52,6 +53,26 @@ public sealed class MapPreparedSpaceTraceTests
                         prepared.Geometry.OpeningSets.TryGetValue(source, out var sets) &&
                         sets.TryGetValue(discovered.Demand.SlotCell, out int faces) && faces == bound.Faces ? source.Id : null;
                     Emit(FormattableString.Invariant($"bound:{id}:{(int)answer.Status}:{bound.Cell?.Id ?? -1}:{Bit(bound.ValidatesPatch)}:{opening ?? "-"}:{answer.Compatibility?.Policy ?? "-"}:{Format(height)}"));
+                }
+            }
+            if (fault is "pose-mixed" or "pose-spans")
+            {
+                foreach (var id in new[] { "ceiling", "floor" })
+                {
+                    var cell = Enumerable.Range(0, prepared.Geometry.Cells.Length).Select(i => prepared.Geometry.Cells[i])
+                        .First(c => c.Surface.Id == id && c.PhysicalFaces == 2);
+                    var bound = MapBoundFaceContext.PrepareBounds(fixture.View, [new(cell.Demand, null)], 1, 2, null, out _)!;
+                    var local = bound.LocalCompiled(cell.Demand.Patch);
+                    var triangles = local.Faces.Select(local.ExactTriangle).ToArray();
+                    var shared = new[] { triangles[0].A, triangles[0].B, triangles[0].C }
+                        .Intersect(new[] { triangles[1].A, triangles[1].B, triangles[1].C })
+                        .Select(p => cell.Transform!.Xz(new(p.X, p.Z))).ToArray();
+                    Assert.Equal(2, shared.Length);
+                    var middle = new MapExactXz(shared[0].X.Add(shared[1].X).Divide(new(2, 1)),
+                        shared[0].Z.Add(shared[1].Z).Divide(new(2, 1)));
+                    var outside = middle with { X = middle.X.Add(new(16, 1)) };
+                    foreach (var at in new[] { middle, outside })
+                        Emit($"span:{id}:{Format(MapEffectiveGeometry.SpanHeight(bound, cell.Demand, at, -7))}");
                 }
             }
             foreach (var portal in prepared.Portals)

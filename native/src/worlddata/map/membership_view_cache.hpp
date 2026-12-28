@@ -24,7 +24,7 @@ class membership_view_cache {
     membership_view_cache& operator=(const membership_view_cache&) = delete;
 
     [[nodiscard]] membership_boundary_result boundary(std::string_view owner, std::string_view role) const;
-    [[nodiscard]] bool prism_posed(std::string_view id) const noexcept;
+    [[nodiscard]] const resource_pose* prism_pose(std::string_view id) const noexcept;
     /// The compiled rings of one prism record, or why they cannot be compiled.
     [[nodiscard]] const prism_polygon_result& prism_rings(const fp::FpScope& scope,
                                                           const topology_record& record) const;

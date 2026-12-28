@@ -15,7 +15,22 @@ std::string_view record_type_name(const record_payload& payload) noexcept {
     return names[payload.index()];
 }
 
+const space_record_read* map_effective_view::record_witness(std::string_view id) const noexcept {
+    if (witness_by_id.empty()) {
+        const auto found = std::ranges::find(records, id, [](const auto& row) { return row.reference.id; });
+        return found == records.end() ? nullptr : &*found;
+    }
+    const auto found =
+        std::ranges::lower_bound(witness_by_id, id, {}, [&](auto index) { return records[index].reference.id; });
+    return found == witness_by_id.end() || records[*found].reference.id != id ? nullptr : &records[*found];
+}
+
 const effective_surface* map_effective_view::surface(std::string_view id) const noexcept {
+    if (!surfaces_by_id.empty()) {
+        const auto found =
+            std::ranges::lower_bound(surfaces_by_id, id, {}, [&](auto index) { return surfaces[index].ground.id; });
+        return found == surfaces_by_id.end() || surfaces[*found].ground.id != id ? nullptr : &surfaces[*found];
+    }
     const auto found = std::ranges::find(surfaces, id, [](const auto& row) { return row.ground.id; });
     return found == surfaces.end() ? nullptr : &*found;
 }

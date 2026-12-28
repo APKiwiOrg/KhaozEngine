@@ -109,12 +109,12 @@ void membership_observer::reset() {
 
 membership_status membership_observer::plan(const fp::FpScope& fp, exact_xz point) {
     for (const auto& footprint : scene_.footprints()) {
-        if (!footprint.contains(indexed_, point))
+        if (!footprint.contains(fp, point))
             continue;
-        const auto& lower = footprint.bounds[0].plan(indexed_, scene_.cells(), point);
+        const auto& lower = footprint.bounds[0].plan(fp, indexed_, scene_.cells(), point);
         if (const auto status = validate_plan(lower); status != resolved)
             return status;
-        const auto& upper = footprint.bounds[1].plan(indexed_, scene_.cells(), point);
+        const auto& upper = footprint.bounds[1].plan(fp, indexed_, scene_.cells(), point);
         if (const auto status = validate_plan(upper); status != resolved)
             return status;
         const auto& record = std::get<space_footprint>(footprint.record->value);
@@ -143,7 +143,7 @@ membership_status membership_observer::plan(const fp::FpScope& fp, exact_xz poin
     for (const auto& surface : indexed_.surfaces) {
         if (!surface.indoor)
             continue;
-        const auto rank = scene_.cells().find(indexed_, surface, point);
+        const auto rank = scene_.cells().find(fp, indexed_, surface, point);
         if (rank != no_membership_cell && scene_.cells().rows()[rank].indoor)
             demands_.push_back({rank, no_membership_cell});
     }
@@ -226,7 +226,7 @@ membership_status membership_observer::check_spans(const fp::FpScope& fp, std::s
             ancestor = spaces[ancestor].parent;
         if (ancestor == no_space)
             continue;
-        const auto rank = cells.find(indexed_, surface, point);
+        const auto rank = cells.find(fp, indexed_, surface, point);
         if (rank == no_membership_cell || !cells.rows()[rank].indoor)
             continue;
         const auto& spans = cells.rows()[rank].spans;

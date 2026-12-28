@@ -17,7 +17,6 @@ enum class membership_prepare_status : std::uint8_t {
     invalid,
     capacity_exceeded,
     not_representable,
-    pose_not_built
 };
 
 struct membership_face_capacity {
@@ -68,6 +67,7 @@ struct membership_bound_demand {
 struct membership_patch_demand {
     cell_mask cells;
     bool used = false;
+    std::size_t chart_faces = 0;
 };
 
 struct membership_demands {
@@ -75,6 +75,7 @@ struct membership_demands {
     std::vector<membership_bound_demand> bounds;
     std::size_t cells = 0;
     std::size_t associations = 0;
+    std::size_t extra_faces = 0;
 };
 
 using membership_demand_result = std::variant<membership_demands, membership_prepare_failure>;
@@ -90,6 +91,8 @@ struct membership_demand_counts {
     std::size_t chart_faces = 0;
     std::size_t bound_associations = 0;
 };
+
+[[nodiscard]] bool certified_membership_range(const fp::FpScope& scope, const effective_surface& surface) noexcept;
 
 [[nodiscard]] membership_demand_result plan_membership_demands(const map_effective_view& view,
                                                                std::span<const topology_record* const> records,

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Spaces;
@@ -12,6 +13,8 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 
 internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnlyList<MapExactXz> PortalPoints)
 {
+    internal MapExactXz[] Centres { get; init; } = [];
+
     internal static MapPreparedSpaceFixture Make(int index, string fault = "", MapQueryLimits? limits = null)
     {
         var dice = new MapGroundRandom(0x6d656d626572UL, index);
@@ -277,15 +280,48 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         if (index % 2 == 0)
             floor.Records.Reverse();
         bool effective = fault is "parent-cycle" or "broken-parent" or "child-cave";
-        var view = room || effective || limits is not null
-            ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(surfaces, new Dictionary<string, MapEffectiveTransform>(),
+        var poses = new Dictionary<string, MapEffectiveTransform>();
+        if (fault.StartsWith("pose-", StringComparison.Ordinal))
+        {
+            var pivot = frame.WorldXz(MapLatticeAddress.Corner(lx, lz));
+            MapEffectiveTransform About(MapEffectiveTransform pose)
+            {
+                var (sine, cosine) = MapYawMath.SinCos(pose.YawRadians);
+                double px = pivot.X.ToDouble(), pz = pivot.Z.ToDouble(), sx = px * pose.Scale, sz = pz * pose.Scale;
+                return pose with { X = px - (cosine * sx + sine * sz), Z = pz - (-sine * sx + cosine * sz) };
+            }
+            if (fault == "pose-legacy") poses.Add("Surface:floor", About(new(0, .5, 0, Math.PI / 2, 1.25)));
+            else if (fault is "pose-cell-limit" or "pose-cell-below")
+                poses.Add("Surface:ceiling", About(new(0, 3, 0, 0, (fault == "pose-cell-limit" ? 4.0 : 3.5) / MapResourceTransform.Quantum)));
+            else if (fault != "pose-room")
+            {
+                var floorPose = About(new(0, 0, 0, .125, 1.125));
+                poses.Add("Surface:floor", floorPose);
+                poses.Add("Surface:ceiling", fault == "pose-mixed" ? About(new(0, .25, 0, -.25, .875)) : floorPose);
+            }
+            if (fault is "pose-room" or "pose-record-namespace")
+                poses.Add("Record:room-prism", About(new(0, .25, 0, -.2, .75)));
+        }
+        var view = room || effective || limits is not null || poses.Count != 0
+            ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(surfaces, poses,
                 new string('0', 64), [new MapStoreyDoc(1, "storey", "Storey", null)]), limits)
             : MapScopedSurfaces.CompleteView(surfaces);
         var points = new MapExactXz[5];
         long shift = wide ? 4 : 0;
         for (int i = 0; i < points.Length; ++i)
             points[i] = frame.WorldXz(MapLatticeAddress.Create(2 * lx + shift + i, 2 * lz, 2));
-        return new(view, points);
+        MapExactXz[] centres =
+        [
+            frame.WorldXz(MapLatticeAddress.Create(2 * lx + shift + 1, 2 * lz + 1, 2)),
+            frame.WorldXz(MapLatticeAddress.Create(2 * lx + shift + 3, 2 * lz + 1, 2)),
+        ];
+        if (poses.TryGetValue("Surface:floor", out var pose))
+        {
+            var kernel = new MapResourceTransform(pose);
+            for (int i = 0; i < points.Length; i++) points[i] = kernel.Xz(points[i]);
+            for (int i = 0; i < centres.Length; i++) centres[i] = kernel.Xz(centres[i]);
+        }
+        return new(view, points) { Centres = centres };
     }
 
     private static long Floor(long value, long size) => value / size - (value % size < 0 ? 1 : 0);

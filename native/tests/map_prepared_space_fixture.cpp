@@ -1,9 +1,11 @@
 #include "map_prepared_space_fixture.hpp"
 
+#include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
 #include "worlddata/map/map_text.hpp"
 #include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/root_surfaces.hpp"
+#include "worlddata/map/space_geometry.hpp"
 
 #include <doctest/doctest.h>
 
@@ -11,6 +13,7 @@
 #include <cstdint>
 #include <memory>
 #include <memory_resource>
+#include <numbers>
 #include <numeric>
 
 namespace map_space_tests {
@@ -519,8 +522,34 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         if (status != map::surface_patch_status::known_empty)
             view.status = map::space_acquire_status::incomplete;
     }
-    const bool effective =
-        room || limits || fault == "parent-cycle" || fault == "broken-parent" || fault == "child-cave";
+    if (fault.starts_with("pose-")) {
+        const khaoz::fp::FpScope scope;
+        map::exact_xz pivot;
+        REQUIRE(map::frame_world(frame, {lx, lz, 1}, pivot) == map::exact_status::ok);
+        const auto about = [&](map::space_pose pose) {
+            const auto [sine, cosine] = map::yaw_sin_cos(scope, pose.yaw_radians);
+            const auto px = pivot.x.to_double(scope), pz = pivot.z.to_double(scope);
+            const auto sx = px * pose.scale, sz = pz * pose.scale;
+            pose.x = px - (cosine * sx + sine * sz);
+            pose.z = pz - (-sine * sx + cosine * sz);
+            return pose;
+        };
+        if (fault == "pose-legacy") {
+            surfaces_[1].pose = about({0, 0.5, 0, std::numbers::pi / 2, 1.25});
+        } else if (fault == "pose-cell-limit" || fault == "pose-cell-below") {
+            surfaces_[0].pose = about({0, 3, 0, 0, (fault == "pose-cell-limit" ? 4.0 : 3.5) / map::pose_quantum});
+        } else if (fault != "pose-room") {
+            surfaces_[1].pose = about({0, 0, 0, 0.125, 1.125});
+            surfaces_[0].pose =
+                fault == "pose-mixed" ? std::optional{about({0, 0.25, 0, -0.25, 0.875})} : surfaces_[1].pose;
+        }
+        if (fault == "pose-room" || fault == "pose-record-namespace")
+            for (auto& witness : records_)
+                if (witness.reference.id == "room-prism")
+                    witness.pose = about({0, 0.25, 0, -0.2, 0.75});
+    }
+    const bool effective = room || limits || fault.starts_with("pose-") || fault == "parent-cycle" ||
+                           fault == "broken-parent" || fault == "child-cave";
     view.has_effective_context = effective;
     if (limits)
         view.scope.limits = *limits;
@@ -534,6 +563,13 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     for (std::size_t i = 0; i < portal_points.size(); ++i)
         REQUIRE(map::frame_world(frame, {2 * lx + shift + static_cast<std::int64_t>(i), 2 * lz, 2}, portal_points[i]) ==
                 map::exact_status::ok);
+    if (const auto pose = map::pose_for(surfaces_[1].pose)) {
+        const khaoz::fp::FpScope scope;
+        for (auto& point : portal_points)
+            point = std::get<map::exact_xz>(pose->xz(scope, point));
+        for (auto& point : centres)
+            point = std::get<map::exact_xz>(pose->xz(scope, point));
+    }
 }
 
 } // namespace map_space_tests

@@ -46,12 +46,21 @@ exact_status membership_observer_input::height(const membership_bound_plan& boun
     const auto& cell = scene_.cells().rows()[bound.cell];
     if (bound.legacy) {
         const auto& patch = *scene_.source().reads[cell.demand.read].payload;
+        if (const auto pose = pose_for(cell.surface->pose)) {
+            const auto& ground = filled(scene_.cells().patch(cell.demand.read).validated);
+            const auto sampled = posed_legacy_height(fp_, ground, *pose, cell.demand.slot, point_);
+            const auto* placed = std::get_if<exact_value>(&sampled);
+            if (placed == nullptr)
+                return exact_status::overflow;
+            result = *placed;
+            return exact_status::ok;
+        }
         const auto sampled = legacy_height_metres(cell.surface->ground, patch, point_);
         if (sampled.status != legacy_status::ok)
             return exact_status::overflow;
         return exact_value::from_single(sampled.metres, result.emplace());
     }
-    const auto& shape = filled(scene_.cells().patch(cell.demand.read).physical).data();
+    const auto& shape = scene_.cells().patch(cell.demand.read).world();
     face_height first;
     const auto sampled = ground_cell_heights(shape, cell.demand.slot, point_, {&first, 1});
     if (sampled.count != 0) {
@@ -146,7 +155,7 @@ int membership_observer_input::direction(const membership_part& part, bool upper
     if (source.cell == no_membership_cell)
         return 0;
     const auto& cell = scene_.cells().rows()[source.cell];
-    const auto& shape = filled(scene_.cells().patch(cell.demand.read).physical).data();
+    const auto& shape = scene_.cells().patch(cell.demand.read).world();
     const auto& rect = shape.rectangle;
     const auto slot = cell.demand.slot;
     const auto offset = static_cast<std::size_t>((slot / 64 - rect.min_z) * rect.width + slot % 64 - rect.min_x);

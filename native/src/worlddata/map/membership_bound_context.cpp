@@ -3,6 +3,7 @@
 #include "filled.hpp"
 
 #include "membership_patch_geometry.hpp"
+#include "space_geometry.hpp"
 #include "space_links.hpp"
 
 #include <algorithm>
@@ -18,7 +19,6 @@ using enum membership_status;
 using enum refusal_reason;
 const membership_cold_failure capacity{capacity_exceeded, {}};
 const membership_cold_failure precision{not_representable, {}};
-const membership_cold_failure posed{pose_not_built, {}};
 
 bool same_ref(record_ref a, record_ref b) noexcept { return a.anchor == b.anchor && a.id == b.id; }
 
@@ -95,7 +95,7 @@ make_opening_parents(const fp::FpScope& fp, const validated_ground& input, std::
 }
 
 std::variant<membership_prepared_triangles, membership_cold_failure>
-build_plane(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot) {
+build_plane(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot, const resource_pose* pose) {
     parents source;
     const auto parent_count = make_opening_parents(fp, input, slot, source);
     if (const auto* failure = std::get_if<membership_cold_failure>(&parent_count))
@@ -109,7 +109,18 @@ build_plane(const fp::FpScope& fp, const validated_ground& input, std::int32_t s
         const auto& c = v[flip ? 1 : 2];
         if (!membership_normal(fp, v[0], b, c, true))
             return precision;
-        triangles[i] = {v[0].exact, b.exact, c.exact};
+        auto& triangle = triangles[i];
+        triangle = {v[0].exact, b.exact, c.exact};
+        if (pose != nullptr)
+            for (auto& point : triangle) {
+                const auto world = pose->point(fp, point);
+                if (const auto* issue = std::get_if<refusal>(&world))
+                    return with_reason(*issue);
+                const auto* placed = std::get_if<exact_point>(&world);
+                if (placed == nullptr)
+                    return precision;
+                point = *placed;
+            }
     }
     membership_prepared_triangles result;
     auto bytes = std::numeric_limits<std::size_t>::max();
@@ -148,8 +159,6 @@ validate_membership_patch(const map_effective_view& view, patch_key_view key, me
             reason.patch_status = live.status;
         return membership_cold_failure{missing_geometry, reason};
     }
-    if (surface->pose)
-        return posed;
     const auto index = static_cast<std::size_t>(row - view.reads.data());
     if (validated[index])
         return index;
@@ -236,6 +245,16 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
         if (const auto* error = std::get_if<refusal>(&shape))
             return with_reason(*error);
         patch.shape.emplace(std::get<ground_shape>(std::move(shape)));
+        const auto pose = pose_for(view.surface(view.reads[i].key.surface_id)->pose);
+        auto world = transform_patch(fp, patch.shape->data(), pose_ptr(pose));
+        if (const auto* issue = std::get_if<refusal>(&world))
+            return with_reason(*issue);
+        if (auto* transformed = std::get_if<std::optional<posed_patch>>(&world)) {
+            if (*transformed)
+                patch.world.emplace(std::move(**transformed));
+        } else {
+            return precision;
+        }
     }
     std::ranges::sort(opening_requests, [](const auto& a, const auto& b) {
         const auto order = compare_record_ref(a.ref, b.ref);
@@ -243,7 +262,8 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
     });
     result.openings_.reserve(opening_requests.size());
     for (const auto& request : opening_requests) {
-        auto plane = build_plane(fp, filled(result.validated_[request.cell.read]), request.cell.slot);
+        const auto pose = pose_for(view.surface(view.reads[request.cell.read].key.surface_id)->pose);
+        auto plane = build_plane(fp, filled(result.validated_[request.cell.read]), request.cell.slot, pose_ptr(pose));
         if (const auto* failure = std::get_if<membership_cold_failure>(&plane))
             return *failure;
         result.openings_.push_back(
@@ -261,9 +281,15 @@ const validated_ground* membership_bound_context::validated(std::size_t read) co
     return slot ? &*slot : nullptr;
 }
 
-const ground_shape_view* membership_bound_context::physical(membership_cell_demand cell) const noexcept {
+const ground_shape_view* membership_bound_context::local(membership_cell_demand cell) const noexcept {
     const auto& patch = patches_[cell.read];
     return patch.shape && patch.mask.contains(cell.slot) ? &patch.shape->data() : nullptr;
+}
+
+const ground_shape_view* membership_bound_context::physical(membership_cell_demand cell) const noexcept {
+    const auto* geometry = local(cell);
+    const auto& patch = patches_[cell.read];
+    return geometry != nullptr && patch.world ? &patch.world->data() : geometry;
 }
 
 const membership_prepared_triangles* membership_bound_context::opening(record_ref ref,

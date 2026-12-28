@@ -47,6 +47,7 @@ internal static class MapColdSpaceRefusalTrace
             "capacity exceeded: prism parent depth" => Text("prism-depth", MapDocumentRefusal.WorkCapacityExceeded),
             "invalid prism parent cycle" => Text("prism-cycle", MapDocumentRefusal.SpacePrismParentCycle),
             "incomplete surface acquisition" => Text("incomplete-acquisition", MapDocumentRefusal.AcquisitionIncomplete),
+            "outside every space" => Text("outside-every-space", null),
             "outside acquired scope" => Text("outside-scope", null),
             "column outside acquired vertical scope" => Text("column-outside-scope", null),
             "surface has no physical support at XZ" => Text("no-physical-support", null),

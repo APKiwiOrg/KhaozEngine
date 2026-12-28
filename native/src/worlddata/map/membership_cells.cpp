@@ -34,6 +34,7 @@ std::optional<membership_prepare_failure> raise_spans(const fp::FpScope& scope, 
     if (!cell.surface->indoor || faces.empty())
         return std::nullopt;
     const auto& indoor = *cell.surface->indoor;
+    const auto pose = pose_for(cell.surface->pose);
     const std::array offsets{indoor.lower_offset_units, indoor.upper_offset_units};
     std::array<std::array<exact_point, 3>, 4 * max_parent_children> triangles;
     for (std::size_t side = 0; side < offsets.size(); ++side) {
@@ -48,6 +49,8 @@ std::optional<membership_prepare_failure> raise_spans(const fp::FpScope& scope, 
             for (auto& point : t)
                 if (point.y.add(offset, point.y) != exact_status::ok)
                     return precision;
+            if (!place_triangle(scope, pose_ptr(pose), t))
+                return precision;
         }
         const auto status = prepare_triangles(scope, std::span{triangles}.first(faces.size()), bytes, cell.spans[side]);
         if (status != complete)
@@ -56,13 +59,12 @@ std::optional<membership_prepare_failure> raise_spans(const fp::FpScope& scope, 
     return std::nullopt;
 }
 
-bool centre_and_bounds(const effective_surface& surface, patch_key_view key, std::int32_t slot,
-                       membership_cell_product& cell) noexcept {
-    const auto polygon = authored_cell(surface, key, slot);
+bool centre_and_polygon(const fp::FpScope& scope, const effective_surface& surface, patch_key_view key,
+                        std::int32_t slot, membership_cell_product& cell) noexcept {
+    const auto polygon = authored_cell(scope, surface, key, slot);
     const auto* quad = std::get_if<std::array<exact_xz, 4>>(&polygon);
     if (quad == nullptr)
         return false;
-    const auto a = (*quad)[0], c = (*quad)[2];
     exact_xz centre;
     for (const auto point : *quad)
         if (centre.x.add(point.x, centre.x) != exact_status::ok || centre.z.add(point.z, centre.z) != exact_status::ok)
@@ -71,7 +73,7 @@ bool centre_and_bounds(const effective_surface& surface, patch_key_view key, std
         centre.z.divide_by_positive(4, centre.z) != exact_status::ok)
         return false;
     cell.centre = centre;
-    cell.bounds = {{a.x, std::min(a.z, c.z)}, {c.x, std::max(a.z, c.z)}};
+    cell.polygon = *quad;
     return true;
 }
 
@@ -110,11 +112,8 @@ membership_prepare_status prepare_triangles(const fp::FpScope& scope,
     return complete;
 }
 
-bool membership_cell_product::contains(exact_xz point) const noexcept {
-    if (!bounds.contains(point) || point.x == bounds.maximum.x)
-        return false;
-    const auto reverse = surface->ground.frame.lattice.rows == row_direction::negative_z;
-    return point.z != (reverse ? bounds.minimum.z : bounds.maximum.z);
+bool membership_cell_product::contains(const fp::FpScope& scope, exact_xz point) const noexcept {
+    return surface_contains(scope, polygon, point, true);
 }
 
 std::variant<membership_cells, membership_prepare_failure>
@@ -134,18 +133,19 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
         if (!demand.used || !validated)
             continue;
         const auto* surface = view.surface(validated->surface().id);
-        if (surface->pose)
-            return membership_prepare_failure{pose_not_built, {}};
+        const auto pose = pose_for(surface->pose);
         const auto count = static_cast<std::size_t>(count_faces(*validated, demand.cells));
         if (face_allowance != nullptr)
             if (const auto failure = face_allowance->reserve(count))
                 return *failure;
-        const auto charges = surface->indoor ? 3 * count : count;
+        const auto charges = (surface->indoor ? 3 * count : count) + demand.chart_faces;
         if (charges > remaining_faces ||
             !charge(count,
                     sizeof(ground_face) + sizeof(paint_coverage) +
                         3 * (sizeof(exact_point) + sizeof(lattice_address) + sizeof(float3)),
                     limits.bytes))
+            return capacity;
+        if (pose && !charge(count, sizeof(ground_face) + 3 * (sizeof(exact_point) + sizeof(float3)), limits.bytes))
             return capacity;
         remaining_faces -= charges;
         auto shape = compile_ground(*validated, {demand.cells});
@@ -156,7 +156,20 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
             return membership_prepare_failure{status, reason};
         }
         auto& patch = result.patches_[read];
-        patch.physical = std::get<ground_shape>(std::move(shape));
+        patch.validated = validated;
+        patch.physical.emplace(std::get<ground_shape>(std::move(shape)));
+        auto world = transform_patch(scope, patch.physical->data(), pose_ptr(pose));
+        if (const auto* error = std::get_if<refusal>(&world)) {
+            space_refusal reason{error->reason};
+            reason.detail = *error;
+            const auto status = error->reason == refusal_reason::out_of_memory ? capacity_exceeded : not_representable;
+            return membership_prepare_failure{status, reason};
+        }
+        auto* placed = std::get_if<std::optional<posed_patch>>(&world);
+        if (placed == nullptr)
+            return precision;
+        if (*placed)
+            patch.placed.emplace(std::move(**placed));
         patch.first = result.cells_.size();
         patch.rank = result.patch_count_++;
         for (std::size_t row = 0; row < 64; ++row) {
@@ -176,7 +189,7 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
                 const bool indoor = (validated->patch().cells[offset].flags & 2U) != 0;
                 membership_cell_product cell{{read, slot}, surface, {}, {}, static_cast<std::uint32_t>(faces.size()),
                                              indoor,       {}};
-                if (!centre_and_bounds(*surface, validated->patch().key, slot, cell))
+                if (!centre_and_polygon(scope, *surface, validated->patch().key, slot, cell))
                     return precision;
                 if (const auto failure = raise_spans(scope, geometry, faces, cell, limits.bytes))
                     return *failure;
@@ -185,6 +198,8 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
         }
         patch.count = result.cells_.size() - patch.first;
     }
+    if (!result.placed_index_.build(result.cells_, limits.bytes))
+        return capacity;
     result.remaining_ = {remaining_faces, limits.bytes};
     return result;
 }
@@ -198,17 +213,21 @@ std::size_t membership_cells::find(membership_cell_demand demand) const noexcept
                : patch.first + static_cast<std::size_t>(at - block.begin());
 }
 
-std::size_t membership_cells::find(const map_effective_view& view, const effective_surface& surface,
-                                   exact_xz point) const noexcept {
-    lattice_cell coord;
-    if (cell_under(surface.ground.frame, point, coord) == exact_status::ok) {
-        const auto* read = view.read(patch_for_cell(surface.ground.id, coord));
-        return read == nullptr
-                   ? no_membership_cell
-                   : find({static_cast<std::size_t>(read - view.reads.data()), slot_cell(coord.x, coord.z)});
+std::size_t membership_cells::find(const fp::FpScope& scope, const map_effective_view& view,
+                                   const effective_surface& surface, exact_xz point) const noexcept {
+    if (surface.pose)
+        return placed_index_.find(scope, surface, cells_, point);
+    {
+        lattice_cell coord{};
+        if (cell_under(surface.ground.frame, point, coord) == exact_status::ok) {
+            const auto* read = view.read(patch_for_cell(surface.ground.id, coord));
+            return read == nullptr
+                       ? no_membership_cell
+                       : find({static_cast<std::size_t>(read - view.reads.data()), slot_cell(coord.x, coord.z)});
+        }
     }
     for (std::size_t i = 0; i < cells_.size(); ++i)
-        if (cells_[i].surface == &surface && cells_[i].contains(point))
+        if (cells_[i].surface == &surface && cells_[i].contains(scope, point))
             return i;
     return no_membership_cell;
 }

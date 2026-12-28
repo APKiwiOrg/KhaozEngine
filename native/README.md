@@ -4004,14 +4004,18 @@ ctest --test-dir "$build" -R '^worlddata\.MapGround$'
 
 `map/space_effective_view.hpp` borrows the surface frames, roles and indoor spans, acquired patch reads,
 witness records and the query scope. The effective-context bit is independent of the per-surface and
-per-record poses. A geometry operation that needs a pose returns the internal `not_built` result until
-posed geometry is available. Acquisition and classification still use the underlying unposed facts.
+per-record poses. A surface pose freezes its footprint polygons, physical and opening faces, raised spans
+and portal vertices. A prism uses the pose of its record for its rings and height limits. Acquisition and
+lower-cell classification still use the authored patch and slot.
 
 The space primitives convert observer coordinates to exact world coordinates, prepare affine edges and triangle
 planes, and classify lower cells before compilation. Preparation indexes anchored records, resolves space
 owners, and makes sparse patch masks for closed footprint contact, indoor spans and portal chain endpoints.
 It validates the borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
-segments and room rings once. A ceiling with an opening reference discovers cells on the opening's surface,
+segments and room rings once. Closed footprint contact uses exact polygon tests when either lattice is posed.
+A posed target cell must be at least four coordinate quanta wide to certify the search range. The scene
+allowance charges span faces and four chart faces per selected posed legacy fallback before compilation.
+Prepared posed cells are indexed by exact bounds and retain their acquisition rank. A ceiling with an opening reference discovers cells on the opening's surface,
 then validates the authored ceiling patches at their centres within the per-bound allowance. A resolved ceiling
 uses the opening face set for the discovered slot when available and the discovered physical faces otherwise.
 Failed bound associations retain
@@ -4027,10 +4031,11 @@ Set `KE_MAP_SPACES_UPDATE` to the fixture directory when running the managed `Ma
 refresh the files. Run `worlddata.MapSpaces` and the managed test without that setting to compare. Set
 `KE_MAP_SPACES_DUMP` to an existing directory on either side to write all rows.
 
-`space-prepared-groups.tsv` compares 2,510 preparation rows over 64 seeded scenes. It includes cell ranks,
-bound associations, height planes, portal junctions and prism containment. The first three scenes have
-113 readable rows. The 28 directed preparation rows cover acquisition completeness, anchored references,
-opening presence, alternate ceiling surfaces, storey ownership, prism precision and the patch face limit.
+`space-prepared-groups.tsv` compares 3,034 preparation rows across 75 scenes, with 64 seeded scenes
+and 11 directed variations. It includes cell ranks, bound associations, height planes, portal junctions
+and prism containment. Six posed scenes cover distinct surface and record transforms, both indoor span
+windings and a turned legacy floor. The 30 directed preparation rows include the patch face limit and
+the four-quantum range certificate.
 `MapPreparedSpaceTraceTests` and `MapSpacePreparationRefusalTests` write these fixtures with the same
 update setting.
 

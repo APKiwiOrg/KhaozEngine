@@ -81,6 +81,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/ground_vertices.cpp
     map/membership_bound_context.cpp
     map/membership_bounds.cpp
+    map/membership_cell_index.cpp
     map/membership_cells.cpp
     map/membership_chain.cpp
     map/membership_cold_geometry.cpp
@@ -275,7 +276,7 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     map/ground_lattice.cpp map/ground_legacy.cpp map/ground_query.cpp map/ground_vertices.cpp map/map_root.cpp
     map/map_tile_document.cpp map/map_tile_file.cpp map/map_tile_hash.cpp map/map_tile_validation.cpp
     map/membership_bound_context.cpp map/membership_cold_query.cpp map/membership_observer.cpp
-    map/membership_prepared_view.cpp map/prefab_set.cpp map/resource_transforms.cpp map/support_selection.cpp
+    map/membership_demands.cpp map/membership_prepared_view.cpp map/prefab_set.cpp map/resource_transforms.cpp map/support_selection.cpp
     map/water_block.cpp map/wide_integer.cpp map/wide_rational_float.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
@@ -404,6 +405,7 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_primitives.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_observations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_intervals.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_bounded.cpp"
@@ -597,7 +599,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapGround 7 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapResourcePose 5 --test-suite=map_resource_pose)
     khaoz_add_doctest(worlddata.MapPosedSurface 4 --test-suite=map_posed_surface)
-    khaoz_add_doctest(worlddata.MapSpaces 5 --test-suite=map_spaces)
+    khaoz_add_doctest(worlddata.MapSpaces 6 --test-suite=map_spaces)
     khaoz_add_doctest(worlddata.MapPlants 14 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapSupport 1 --test-suite=map_support)
     khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)

@@ -1,15 +1,20 @@
 #include "membership_record_index.hpp"
 
 #include <algorithm>
+#include <numeric>
 
 namespace khaoz::worlddata::map {
 
 std::variant<membership_record_index, membership_prepare_failure>
 membership_record_index::build(const map_effective_view& view, std::size_t byte_limit) {
     auto capacity = membership_prepare_failure{membership_prepare_status::capacity_exceeded, {}};
-    if (view.records.size() > byte_limit / sizeof(const topology_record*))
+    constexpr auto witness_bytes = sizeof(const topology_record*) + sizeof(std::size_t);
+    if (view.records.size() > byte_limit / witness_bytes)
         return capacity;
-    byte_limit -= view.records.size() * sizeof(const topology_record*);
+    byte_limit -= view.records.size() * witness_bytes;
+    if (view.surfaces.size() > byte_limit / sizeof(std::size_t))
+        return capacity;
+    byte_limit -= view.surfaces.size() * sizeof(std::size_t);
     const auto max_entries = byte_limit / sizeof(space_indexed_record);
     std::size_t count = 0;
     for (const auto& read : view.reads) {
@@ -33,6 +38,12 @@ membership_record_index::build(const map_effective_view& view, std::size_t byte_
             return order != 0 ? order < 0 : a.record < b.record;
         });
     }
+    index.witness_by_id_.resize(view.records.size());
+    std::iota(index.witness_by_id_.begin(), index.witness_by_id_.end(), std::size_t{0});
+    std::ranges::sort(index.witness_by_id_, {}, [&](auto i) { return std::pair{view.records[i].reference.id, i}; });
+    index.surfaces_by_id_.resize(view.surfaces.size());
+    std::iota(index.surfaces_by_id_.begin(), index.surfaces_by_id_.end(), std::size_t{0});
+    std::ranges::sort(index.surfaces_by_id_, {}, [&](auto i) { return std::pair{view.surfaces[i].ground.id, i}; });
     const auto bound = index.bind(view);
     index.witness_order_.reserve(view.records.size());
     for (const auto& row : view.records)
@@ -43,6 +54,8 @@ membership_record_index::build(const map_effective_view& view, std::size_t byte_
 map_effective_view membership_record_index::bind(const map_effective_view& view) const noexcept {
     auto indexed = view;
     indexed.record_index = std::span<const space_indexed_record>{by_reference_};
+    indexed.witness_by_id = witness_by_id_;
+    indexed.surfaces_by_id = surfaces_by_id_;
     return indexed;
 }
 

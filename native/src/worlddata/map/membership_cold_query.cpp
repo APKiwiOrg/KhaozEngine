@@ -21,7 +21,6 @@ using enum membership_status;
 const membership_cold_failure missing{missing_geometry, {}};
 const membership_cold_failure precision{not_representable, {}};
 const membership_cold_failure capacity{capacity_exceeded, {}};
-const membership_cold_failure posed{pose_not_built, {}};
 
 space_refusal incomplete_acquisition(const map_effective_view& view) noexcept {
     space_refusal reason{refusal_reason::acquisition_incomplete};
@@ -222,8 +221,6 @@ class cold_kernel_input {
     bool prism_contains(std::size_t index) {
         const auto& record = prism(index);
         const auto id = input_.prisms()[index]->id;
-        if (input_.prism_posed(id))
-            throw posed;
         if (!std::isfinite(record.lower_y) || !std::isfinite(record.upper_y) || record.lower_y >= record.upper_y) {
             space_refusal failure{!std::isfinite(record.lower_y) || !std::isfinite(record.upper_y)
                                       ? refusal_reason::value_nonfinite
@@ -242,14 +239,19 @@ class cold_kernel_input {
     }
 
     std::pair<exact_value, exact_value> prism_heights(std::size_t index) const {
-        exact_value lower, upper;
         const auto& source = prism(index);
+        const auto id = input_.prisms()[index]->id;
         if (!std::isfinite(source.lower_y) || !std::isfinite(source.upper_y) || source.lower_y >= source.upper_y)
             throw membership_cold_failure{invalid, {}};
-        if (exact_value::from_single(source.lower_y, lower) != exact_status::ok ||
-            exact_value::from_single(source.upper_y, upper) != exact_status::ok)
-            throw precision;
-        return {lower, upper};
+        auto heights = cold_geometry(placed_prism_heights(fp_, source, input_.prism_pose(id)));
+        if (auto* failure = std::get_if<membership_cold_failure>(&heights)) {
+            if (failure->reason && failure->reason->detail.reason == refusal_reason::space_prism_separation_invalid) {
+                failure->reason->detail.record_id(id);
+                failure->reason->space_id = source.space.id;
+            }
+            throw *failure;
+        }
+        return std::get<prism_height_pair>(heights);
     }
 
     membership_part child(std::size_t index, std::size_t parent_index, const membership_part& root, exact_value lower,
@@ -353,8 +355,6 @@ class cold_kernel_input {
             return precision;
         case membership_prepare_status::capacity_exceeded:
             return capacity;
-        case membership_prepare_status::pose_not_built:
-            return posed;
         default:
             return membership_cold_failure{missing_geometry, failure.reason};
         }
@@ -400,48 +400,51 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
             continue;
         static_cast<void>(cold_value(cold_record(view, indoor.parent_space, "MapSpaceDoc")));
         const auto xz = horizontal(world);
-        const auto cell = cold_value(cold_cell(*surface, xz));
-        const auto key = patch_for_cell(surface->ground.id, cell);
-        const auto acquired = view.patch(key);
-        if (acquired.status != surface_patch_status::present && acquired.status != surface_patch_status::known_empty) {
-            space_refusal reason{refusal_reason::patch_unavailable};
-            reason.detail.patch(key)
-                .surface_id(surface->ground.id)
-                .slot_cell(slot_cell(cell.x, cell.z))
-                .record_id(indoor.id);
-            reason.patch_status = acquired.status;
-            throw membership_cold_failure{missing_geometry, reason};
-        }
-        if (acquired.payload == nullptr)
-            continue;
-        const auto& patch = acquired.payload->data();
-        const auto slot = slot_cell(cell.x, cell.z);
-        const auto local = patch_coordinates(patch, slot);
-        if (!patch_has_cell(patch, local) ||
-            (patch
-                 .cells[static_cast<std::size_t>(local.z) * static_cast<std::size_t>(patch.rectangle.width) +
-                        static_cast<std::size_t>(local.x)]
-                 .flags &
-             2U) == 0)
-            continue;
-        const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
-        const membership_context_bound bound{membership_bound_request{{read, slot}, {}}, {}};
-        const auto y = cold_bound_height(fp, context, bound, xz);
-        if (!y)
-            throw missing_bound(indoor.id);
-        const auto raised = [&](std::int32_t steps) {
-            exact_value units, offset, result;
-            exact_value::make(steps, 1, units);
-            if (frame_metres(surface->ground.frame, units, offset) != exact_status::ok ||
-                y->add(offset, result) != exact_status::ok)
-                throw precision;
-            return result;
-        };
-        const auto lower = raised(indoor.lower_offset_units), upper = raised(indoor.upper_offset_units);
-        if (world.y >= lower && world.y < upper) {
-            unique_key(into.domain_keys, indoor.id);
-            for (const auto tag : indoor.domain_tags)
-                unique_key(into.domain_keys, tag);
+        const auto candidates = cold_value(cold_geometry(cells_at(fp, *surface, xz)));
+        for (const auto cell : candidates.data()) {
+            const auto key = patch_for_cell(surface->ground.id, cell);
+            const auto acquired = view.patch(key);
+            if (acquired.status != surface_patch_status::present &&
+                acquired.status != surface_patch_status::known_empty) {
+                space_refusal reason{refusal_reason::patch_unavailable};
+                reason.detail.patch(key)
+                    .surface_id(surface->ground.id)
+                    .slot_cell(slot_cell(cell.x, cell.z))
+                    .record_id(indoor.id);
+                reason.patch_status = acquired.status;
+                throw membership_cold_failure{missing_geometry, reason};
+            }
+            if (acquired.payload == nullptr)
+                continue;
+            const auto& patch = acquired.payload->data();
+            const auto slot = slot_cell(cell.x, cell.z);
+            const auto local = patch_coordinates(patch, slot);
+            if (!patch_has_cell(patch, local) ||
+                (patch
+                     .cells[static_cast<std::size_t>(local.z) * static_cast<std::size_t>(patch.rectangle.width) +
+                            static_cast<std::size_t>(local.x)]
+                     .flags &
+                 2U) == 0)
+                continue;
+            const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
+            const auto* shape = context.local({read, slot});
+            if (shape == nullptr)
+                throw unprepared_membership(view, {read, slot}, "Faces");
+            const auto pose = pose_for(surface->pose);
+            const auto span = [&](std::int32_t offset) {
+                const auto height =
+                    cold_value(cold_geometry(surface_span_height(fp, *shape, pose_ptr(pose), slot, xz, offset)));
+                if (!height)
+                    throw missing_bound(indoor.id);
+                return *height;
+            };
+            const auto lower = span(indoor.lower_offset_units);
+            const auto upper = span(indoor.upper_offset_units);
+            if (world.y >= lower && world.y < upper) {
+                unique_key(into.domain_keys, indoor.id);
+                for (const auto tag : indoor.domain_tags)
+                    unique_key(into.domain_keys, tag);
+            }
         }
     }
 }

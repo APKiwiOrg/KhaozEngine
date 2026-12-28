@@ -16,7 +16,6 @@ using enum membership_prepare_status;
 const membership_prepare_failure bad{invalid, {}};
 const membership_prepare_failure precision{not_representable, {}};
 const membership_prepare_failure capacity{capacity_exceeded, {}};
-const membership_prepare_failure posed{pose_not_built, {}};
 
 std::optional<membership_prepare_failure> prepare_line(membership_portal_segment& line, exact_xz a, exact_xz b,
                                                        std::size_t& bytes) {
@@ -41,19 +40,20 @@ membership_prepare_failure unresolved_chain(record_ref reference) noexcept {
     return {invalid, reason};
 }
 
-portal_point authored_point(const map_effective_view& view, const lattice_vertex& vertex, std::int32_t units) noexcept {
+portal_point authored_point(const fp::FpScope& scope, const map_effective_view& view, const lattice_vertex& vertex,
+                            std::int32_t units) noexcept {
     const auto* surface = view.surface(vertex.surface_id);
     if (surface == nullptr)
         return bad;
-    if (surface->pose)
-        return posed;
     exact_value authored_y, world_y;
     exact_xz xz;
     exact_value::make(units, 1, authored_y);
     if (frame_world(surface->ground.frame, vertex.address, xz) != exact_status::ok ||
         frame_metres(surface->ground.frame, authored_y, world_y) != exact_status::ok)
         return precision;
-    return exact_point{xz.x, world_y, xz.z};
+    const auto world = placed_point(scope, *surface, {xz.x, world_y, xz.z});
+    const auto* point = std::get_if<exact_point>(&world);
+    return point == nullptr ? portal_point{precision} : portal_point{*point};
 }
 
 portal_point source_point(const map_effective_view& view, record_ref reference, const boundary_chain& chain,
@@ -133,8 +133,14 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
     }
     const auto point = [&](std::size_t vertex) -> portal_point {
         const auto& row = chain->vertices[vertex];
-        return source ? source_point(view, reference, *chain, row, *source)
-                      : authored_point(view, row.vertex, row.height_units.value_or(0));
+        if (!source)
+            return authored_point(scope, view, row.vertex, row.height_units.value_or(0));
+        const auto local = source_point(view, reference, *chain, row, *source);
+        if (const auto* failure = std::get_if<membership_prepare_failure>(&local))
+            return *failure;
+        const auto world = placed_point(scope, *view.surface(row.vertex.surface_id), std::get<exact_point>(local));
+        const auto* placed = std::get_if<exact_point>(&world);
+        return placed == nullptr ? portal_point{precision} : portal_point{*placed};
     };
     // The whole chain resolves before any segment is built, so a later vertex wins over an earlier segment.
     std::vector<exact_point> points;
@@ -216,17 +222,23 @@ membership_portal_result prepare_portal(const fp::FpScope& scope, const map_effe
         return capacity;
     bytes -= segment_count * sizeof(membership_portal_segment);
     result.interval.resize(segment_count);
-    auto first = authored_point(view, portal.interval.front(), 0);
+    const auto endpoint = [&](const lattice_vertex& vertex) -> lattice_result<exact_xz> {
+        const auto* surface = view.surface(vertex.surface_id);
+        if (surface == nullptr)
+            return refusal(refusal_reason::reference_missing).surface_id(vertex.surface_id);
+        const auto pose = pose_for(surface->pose);
+        return surface_vertex(scope, surface->ground.frame, pose_ptr(pose), vertex.address);
+    };
+    auto first = endpoint(portal.interval.front());
     for (std::size_t i = 0; i < result.interval.size(); ++i) {
-        if (const auto* failure = std::get_if<membership_prepare_failure>(&first))
+        auto last = endpoint(portal.interval[i + 1]);
+        const auto* a = std::get_if<exact_xz>(&first);
+        const auto* b = std::get_if<exact_xz>(&last);
+        if (a == nullptr || b == nullptr)
+            return precision;
+        if (const auto failure = prepare_line(result.interval[i], *a, *b, bytes))
             return *failure;
-        const auto last = authored_point(view, portal.interval[i + 1], 0);
-        if (const auto* failure = std::get_if<membership_prepare_failure>(&last))
-            return *failure;
-        if (const auto failure = prepare_line(result.interval[i], horizontal(std::get<exact_point>(first)),
-                                              horizontal(std::get<exact_point>(last)), bytes))
-            return *failure;
-        first = last;
+        first = std::move(last);
     }
     if (!result.ignored) {
         if (const auto failure =

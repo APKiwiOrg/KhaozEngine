@@ -29,6 +29,7 @@ public sealed class MapSpacePreparationRefusalTests
             (2, "chain-mid"), (2, "chain-other-surface"), (2, "chain-twice-mid"), (2, "far-unloaded"),
             (1, "ceiling-unknown-surface"), (1, "ceiling-other-surface"), (1, "ceiling-other-empty"), (1, "ceiling-other-paint"),
             (2, "face-limit"), (2, "face-limit-plus-one"), (2, "face-limit-then-bad"), (2, "face-limit-plus-one-then-bad"),
+            (2, "pose-cell-limit"), (2, "pose-cell-below"),
         ];
         var rows = new List<string> { "case\tseed\tstatus\tnative-status\tdetail" };
         // The real preparation names its source in the identity of each footprint. No asset is read.
@@ -77,7 +78,7 @@ public sealed class MapSpacePreparationRefusalTests
                         return FormattableString.Invariant($"observed|{(int)buffer.Status}|{buffer.SpaceId ?? "-"}");
                     }
                 }
-                else if (fault == "face-limit") Assert.NotNull(result.Buffer);
+                else if (fault is "face-limit" or "pose-cell-limit") Assert.NotNull(result.Buffer);
                 else Assert.Null(result.Buffer);
             }
             catch (MapDocumentException error)

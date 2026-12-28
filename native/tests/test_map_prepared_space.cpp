@@ -45,6 +45,12 @@ std::optional<map::exact_value> height(const khaoz::fp::FpScope& scope, const ma
     }
     const auto& cell = scene.cells().rows()[bound.cell];
     if (bound.legacy) {
+        if (const auto pose = map::pose_for(cell.surface->pose)) {
+            const auto validated = map::validate_ground(cell.surface->ground, *view.reads[cell.demand.read].payload);
+            const auto sampled = map::posed_legacy_height(scope, std::get<map::validated_ground>(validated), *pose,
+                                                          cell.demand.slot, point);
+            return std::get<map::exact_value>(sampled);
+        }
         const auto sampled =
             map::legacy_height_metres(cell.surface->ground, *view.reads[cell.demand.read].payload, point);
         REQUIRE(sampled.status == map::legacy_status::ok);
@@ -54,8 +60,7 @@ std::optional<map::exact_value> height(const khaoz::fp::FpScope& scope, const ma
     }
     map::face_height answer;
     const auto& patch = scene.cells().patch(cell.demand.read);
-    const auto found =
-        map::ground_cell_heights(map::filled(patch.physical).data(), cell.demand.slot, point, {&answer, 1});
+    const auto found = map::ground_cell_heights(patch.world(), cell.demand.slot, point, {&answer, 1});
     return found.count == 0 ? std::nullopt : std::optional{answer.height};
 }
 
@@ -103,7 +108,7 @@ void record_trace(int seed, std::string_view fault, const auto& emit) {
              ":" + format(high));
         for (const auto& footprint : scene.footprints())
             for (const auto& table : footprint.bounds) {
-                const auto& bound = table.plan(indexed, scene.cells(), point);
+                const auto& bound = table.plan(scope, indexed, scene.cells(), point);
                 const auto opening =
                     bound.opening == map::no_membership_cell ? "-" : scene.openings()[bound.opening].record->id;
                 emit("bound:" + std::string(footprint.record->id) + ":" +
@@ -113,6 +118,44 @@ void record_trace(int seed, std::string_view fault, const auto& emit) {
                      std::string(bound.legacy ? bound.legacy->policy : "-") + ":" +
                      format(height(scope, indexed, scene, bound, point)));
             }
+    }
+    if (fault == "pose-mixed" || fault == "pose-spans") {
+        for (const auto id : {"ceiling", "floor"}) {
+            const auto rows = scene.cells().rows();
+            const auto chosen = std::ranges::find_if(
+                rows, [&](const auto& row) { return row.surface->ground.id == id && row.physical_faces == 2; });
+            REQUIRE(chosen != rows.end());
+            const auto& patch = scene.cells().patch(chosen->demand.read);
+            const auto& world = patch.world();
+            const auto first =
+                std::ranges::lower_bound(world.faces, chosen->demand.slot, {}, &map::ground_face::slot_cell);
+            const auto second = first + 1;
+            const std::array one{first->a, first->b, first->c};
+            const std::array two{second->a, second->b, second->c};
+            std::array<map::exact_xz, 2> shared{};
+            std::size_t matches = 0;
+            for (const auto a : one)
+                if (std::ranges::find(two, a) != two.end()) {
+                    REQUIRE(matches < shared.size());
+                    shared[matches++] = map::horizontal(world.exact[a]);
+                }
+            REQUIRE(matches == 2);
+            map::exact_xz middle{};
+            REQUIRE(shared[0].x.add(shared[1].x, middle.x) == map::exact_status::ok);
+            REQUIRE(shared[0].z.add(shared[1].z, middle.z) == map::exact_status::ok);
+            REQUIRE(middle.x.divide_by_positive(2, middle.x) == map::exact_status::ok);
+            REQUIRE(middle.z.divide_by_positive(2, middle.z) == map::exact_status::ok);
+            auto outside = middle;
+            map::exact_value shift;
+            REQUIRE(map::exact_value::make(16, 1, shift) == map::exact_status::ok);
+            REQUIRE(outside.x.add(shift, outside.x) == map::exact_status::ok);
+            const auto pose = map::pose_for(chosen->surface->pose);
+            for (const auto point : {middle, outside}) {
+                const auto span = map::surface_span_height(scope, patch.physical->data(), map::pose_ptr(pose),
+                                                           chosen->demand.slot, point, -7);
+                emit("span:" + std::string(id) + ":" + format(std::get<std::optional<map::exact_value>>(span)));
+            }
+        }
     }
     for (const auto& portal : scene.portals())
         for (const auto point : fixture.portal_points) {
@@ -224,11 +267,17 @@ TEST_SUITE("map_spaces") {
         if (dump)
             details.open(std::filesystem::path(*dump) / "prepared.native.tsv");
         constexpr int count = 64;
-        constexpr std::array<std::pair<int, std::string_view>, 5> shapes{{{2, "wide-border"},
-                                                                          {6, "twin-rooms"},
-                                                                          {6, "alias-twins"},
-                                                                          {6, "concave-room"},
-                                                                          {1, "ceiling-other-context-limit"}}};
+        constexpr std::array<std::pair<int, std::string_view>, 11> shapes{{{2, "wide-border"},
+                                                                           {6, "twin-rooms"},
+                                                                           {6, "alias-twins"},
+                                                                           {6, "concave-room"},
+                                                                           {1, "ceiling-other-context-limit"},
+                                                                           {4, "pose-legacy"},
+                                                                           {6, "pose-room"},
+                                                                           {6, "pose-surfaces"},
+                                                                           {7, "pose-mixed"},
+                                                                           {6, "pose-record-namespace"},
+                                                                           {10, "pose-spans"}}};
         constexpr int total = count + static_cast<int>(shapes.size());
         for (int index = 0; index < total; ++index) {
             const auto [seed, fault] =
@@ -249,8 +298,36 @@ TEST_SUITE("map_spaces") {
         compare("space-prepared-groups.tsv", summary);
     }
 
+    TEST_CASE("posed fallback charts consume four faces before physical compilation") {
+        const khaoz::fp::FpScope scope;
+        const map_space_tests::prepared_fixture fixture(4, "pose-legacy");
+        const auto prepare = [&](std::size_t limit) {
+            auto measured = map::membership_preparation::measure(fixture.view, {}, true);
+            REQUIRE(std::holds_alternative<map::membership_preparation>(measured));
+            auto& stages = std::get<map::membership_preparation>(measured);
+            REQUIRE_FALSE(stages.preflight(scope));
+            map::membership_demand_counts counts{};
+            REQUIRE_FALSE(stages.plan(&counts));
+            CHECK(counts.chart_faces == 4);
+            map::membership_face_allowance faces(limit);
+            return std::move(stages).finish(scope, &faces);
+        };
+        const auto below = prepare(3);
+        const auto& refused = std::get<map::membership_prepare_failure>(below);
+        REQUIRE(refused.faces);
+        CHECK(refused.faces->asked == 4);
+        CHECK(refused.faces->used == 0);
+        CHECK(refused.faces->limit == 3);
+
+        const auto at = prepare(4);
+        const auto& next = std::get<map::membership_prepare_failure>(at);
+        REQUIRE(next.faces);
+        CHECK(next.faces->used == 4);
+        CHECK(next.faces->asked > 0);
+    }
+
     TEST_CASE("prepared-scene refusals match C# preflight") {
-        constexpr std::array<std::pair<int, std::string_view>, 28> cases{{
+        constexpr std::array<std::pair<int, std::string_view>, 30> cases{{
             {0, "incomplete"},
             {1, "present-opening"},
             {2, "missing-space"},
@@ -279,6 +356,8 @@ TEST_SUITE("map_spaces") {
             {2, "face-limit-plus-one"},
             {2, "face-limit-then-bad"},
             {2, "face-limit-plus-one-then-bad"},
+            {2, "pose-cell-limit"},
+            {2, "pose-cell-below"},
         }};
         std::vector<std::string> rows{"case\tseed\tstatus\tnative-status\tdetail"};
         for (const auto& [seed, fault] : cases) {

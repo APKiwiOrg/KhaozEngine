@@ -398,9 +398,9 @@ TEST_SUITE("map_support") {
         std::ofstream details;
         if (dump)
             details.open(std::filesystem::path(*dump) / "cold.native.tsv");
-        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6,
-                                         6, 2, 2, 2, 2, 2, 2, 2, 2, 6, 2, 1, 1, 2, 2, 2, 2, 2,
-                                         2, 6, 6, 6, 6, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 6, 2};
+        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6, 6, 2,
+                                         2, 2, 2, 2, 2, 2, 2, 6, 2, 1, 1, 2, 2, 2, 2, 2, 2, 6, 6, 6,
+                                         6, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 6, 2, 4, 6, 6, 7, 6};
         constexpr std::array extra_faults{"alias-chain",
                                           "equal-floor",
                                           "floor-hole",
@@ -453,7 +453,12 @@ TEST_SUITE("map_support") {
                                           "vertical-portal",
                                           "vertical-opening",
                                           "tight-reads",
-                                          "known-empty-lower"};
+                                          "known-empty-lower",
+                                          "pose-legacy",
+                                          "pose-room",
+                                          "pose-surfaces",
+                                          "pose-mixed",
+                                          "pose-record-namespace"};
         const khaoz::fp::FpScope fp;
         warm_worker worker;
         // Every status each entry can give appears somewhere in these scenes.

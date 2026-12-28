@@ -3,6 +3,7 @@
 
 #include "map_text.hpp"
 #include "membership_point_kernel.hpp"
+#include "space_geometry.hpp"
 
 #include <algorithm>
 #include <new>
@@ -116,6 +117,9 @@ std::optional<membership_prepare_failure> membership_preparation::plan(membershi
 std::variant<membership_prepared_view, membership_prepare_failure>
 membership_preparation::finish(const fp::FpScope& scope, membership_face_allowance* faces) && {
     auto indexed_view = records_.bind(*source_);
+    if (faces != nullptr && demands_.extra_faces != 0)
+        if (const auto failure = faces->reserve(demands_.extra_faces))
+            return *failure;
     auto built_cells = membership_cells::build(scope, indexed_view, inventory_, demands_, limits_, faces);
     if (const auto* failure = std::get_if<membership_prepare_failure>(&built_cells))
         return *failure;
@@ -140,7 +144,8 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
         !reserve_items(result.prisms_, inventory_.prisms, available.bytes))
         return capacity;
     for (const auto& footprint : demands_.bounds) {
-        auto built = prepare_footprint(indexed_view, footprint, result.cells_, result.openings_, available.bytes);
+        auto built =
+            prepare_footprint(scope, indexed_view, footprint, result.cells_, result.openings_, available.bytes);
         if (const auto* failure = std::get_if<membership_prepare_failure>(&built))
             return *failure;
         result.footprints_.push_back(std::get<membership_footprint>(std::move(built)));
@@ -159,10 +164,15 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
         const auto space = result.spaces_.find(prism->space.id), parent = result.spaces_.find(prism->parent.id);
         membership_prepared_prism built{row, space, result.spaces_[space].owner, result.spaces_[parent].owner, {},
                                         {},  {}};
-        if (exact_value::from_single(prism->lower_y, built.lower) != exact_status::ok ||
-            exact_value::from_single(prism->upper_y, built.upper) != exact_status::ok)
+        const auto* witness = indexed_view.record_witness(row->id);
+        const auto pose = witness == nullptr ? std::nullopt : pose_for(witness->pose);
+        const auto heights = placed_prism_heights(scope, *prism, pose_ptr(pose));
+        const auto* interval = std::get_if<prism_height_pair>(&heights);
+        if (interval == nullptr)
             return precision;
-        auto rings = prepare_prism_rings(scope, prism->footprint, available.bytes);
+        built.lower = interval->first;
+        built.upper = interval->second;
+        auto rings = prepare_prism_rings(scope, prism->footprint, available.bytes, false, pose_ptr(pose));
         if (const auto* failure = std::get_if<membership_prepare_failure>(&rings))
             return *failure;
         built.pieces = std::get<std::vector<membership_ring_storage>>(std::move(rings));

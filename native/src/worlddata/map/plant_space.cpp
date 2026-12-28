@@ -29,8 +29,6 @@ plant_status status_of(membership_status status) noexcept {
         return plant_status::capacity_exceeded;
     case membership_status::not_representable:
         return plant_status::not_representable;
-    case membership_status::pose_not_built:
-        return plant_status::not_built;
     default:
         return plant_status::invalid;
     }
@@ -49,8 +47,6 @@ plant_status status_of(support_status status) noexcept {
         return plant_status::capacity_exceeded;
     case support_status::not_representable:
         return plant_status::not_representable;
-    case support_status::pose_not_built:
-        return plant_status::not_built;
     default:
         return plant_status::invalid;
     }
@@ -59,7 +55,7 @@ plant_status status_of(support_status status) noexcept {
 /// MapFoliageSupport.Classify for a refusal of the preparation, which is not what a point's query would report.
 plant_status preparation_status(const membership_cold_failure& failure) noexcept {
     if (!failure.reason || failure.status == membership_status::capacity_exceeded ||
-        failure.status == membership_status::not_representable || failure.status == membership_status::pose_not_built)
+        failure.status == membership_status::not_representable)
         return status_of(failure.status);
     const auto& detail = failure.reason->detail;
     const bool unread = detail.reason == refusal_reason::patch_unavailable && detail.record_id().view().empty();

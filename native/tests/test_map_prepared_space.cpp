@@ -220,7 +220,7 @@ TEST_SUITE("map_spaces") {
     }
 
     TEST_CASE("prepared-scene refusals match C# preflight") {
-        constexpr std::array<std::pair<int, std::string_view>, 23> cases{{
+        constexpr std::array<std::pair<int, std::string_view>, 27> cases{{
             {0, "incomplete"},           {1, "present-opening"},    {2, "missing-space"},
             {3, "missing-storey"},       {6, "wrong-parent"},       {9, "prism-precision"},
             {12, "pair-capacity"},       {6, "null-instance"},      {1, "ceiling-unnamed-opening"},
@@ -229,6 +229,7 @@ TEST_SUITE("map_spaces") {
             {1, "opening-unreferenced"}, {2, "chain-mid"},          {2, "chain-other-surface"},
             {2, "chain-twice-mid"},      {2, "far-unloaded"},
             {1, "ceiling-unknown-surface"}, {1, "ceiling-other-surface"}, {1, "ceiling-other-empty"},
+            {2, "face-limit"}, {2, "face-limit-plus-one"}, {2, "face-limit-then-bad"}, {2, "face-limit-plus-one-then-bad"},
         }};
         std::vector<std::string> rows{"case\tseed\tstatus\tnative-status\tdetail"};
         for (const auto& [seed, fault] : cases) {
@@ -238,6 +239,22 @@ TEST_SUITE("map_spaces") {
             const auto built = map::membership_prepared_view::build(fixture.view, {}, fault != "incomplete");
             const auto* refusal = std::get_if<map::membership_prepare_failure>(&built);
             INFO("seed " << seed << " " << fault);
+            if (fault.starts_with("face-limit")) {
+                const auto& patch = fixture.view.reads.back();
+                const auto* surface = fixture.view.surface(patch.key.surface_id);
+                REQUIRE(surface != nullptr);
+                REQUIRE(patch.payload != nullptr);
+                const auto cells = map::leading_valid_cells(surface->ground, *patch.payload);
+                const auto faces = fault.find("plus-one") == std::string_view::npos ? 65'536 : 65'537;
+                CHECK(map::count_leading_faces(surface->ground, *patch.payload, cells) == faces);
+                if (fault == "face-limit") {
+                    CHECK(refusal == nullptr);
+                    if (refusal == nullptr) {
+                        rows.push_back("face-limit\t2\tCompleteForScope\tCompleteForScope\t-");
+                        continue;
+                    }
+                }
+            }
             if (fault == "ceiling-other-surface" || fault == "ceiling-other-empty") {
                 REQUIRE(refusal == nullptr);
                 const auto& prepared = std::get<map::membership_prepared_view>(built);

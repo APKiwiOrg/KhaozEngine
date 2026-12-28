@@ -3555,8 +3555,8 @@ refresh the files. Run `worlddata.MapSpaces` and the managed test without that s
 
 `space-prepared-groups.tsv` compares 2,510 preparation rows over 64 seeded scenes. It includes cell ranks,
 bound associations, height planes, portal junctions and prism containment. The first three scenes have
-113 readable rows. Seven directed preparation refusals cover acquisition completeness, anchored
-references, opening presence, storey ownership, prism precision and the domain pair-check allowance.
+113 readable rows. The 27 directed preparation rows cover acquisition completeness, anchored references,
+opening presence, alternate ceiling surfaces, storey ownership, prism precision and the patch face limit.
 `MapPreparedSpaceTraceTests` and `MapSpacePreparationRefusalTests` write these fixtures with the same
 update setting.
 

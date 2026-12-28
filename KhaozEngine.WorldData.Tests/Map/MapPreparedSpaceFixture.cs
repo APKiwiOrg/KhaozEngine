@@ -89,6 +89,12 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             var crowdKey = new MapPatchKey("floor", x + 1, z);
             surfaces.Patches.Add(crowdKey, Crowded(crowdKey, fault == "bad-then-crowded" ? 0 : CrowdWidth * CrowdDepth - 1));
         }
+        if (fault.StartsWith("face-limit", StringComparison.Ordinal))
+        {
+            var crowdKey = new MapPatchKey("floor", x + 1, z);
+            int bad = fault.EndsWith("then-bad", StringComparison.Ordinal) ? CrowdWidth * CrowdDepth - 1 : -1;
+            surfaces.Patches.Add(crowdKey, Crowded(crowdKey, bad, fault.Contains("plus-one", StringComparison.Ordinal) ? 65_537 : 65_536));
+        }
         if (fault is "seam-tie" or "independent-tie")
         {
             var peerKey = new MapPatchKey("peer-floor", x, z);
@@ -268,7 +274,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
     private const int CrowdWidth = 40, CrowdDepth = 16;
 
     // Lone cells with every edge split in 64 pass the face limit of one patch. One cell is refused on a native surface.
-    private static MapSurfacePatch Crowded(MapPatchKey key, int bad)
+    private static MapSurfacePatch Crowded(MapPatchKey key, int bad, int faces = 0)
     {
         var cells = new MapSurfaceCell[CrowdWidth * CrowdDepth];
         for (int i = 0; i < cells.Length; i++)
@@ -279,12 +285,22 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             Heights = new int[(CrowdWidth + 1) * (CrowdDepth + 1)], Cells = cells,
             Presence = new ulong[cells.Length / 64],
         };
+        int present = 0;
         for (int i = 0; i < cells.Length; i++)
         {
             if ((i % CrowdWidth + i / CrowdWidth) % 2 != 0) continue;
+            int ordinal = present++;
+            if (faces != 0 && ordinal > 254) break;
             patch.Presence[i / 64] |= 1UL << (i % 64);
+            // 254 cells contribute 258 faces each, and a single split on the last cell adds five faces.
+            if (faces != 0 && ordinal == 254)
+            {
+                patch.EdgeSubdivisions.Add(new(i % CrowdWidth, i / CrowdWidth, MapCellEdge.South, 2));
+                break;
+            }
             foreach (var edge in Enum.GetValues<MapCellEdge>())
-                patch.EdgeSubdivisions.Add(new(i % CrowdWidth, i / CrowdWidth, edge, 64));
+                patch.EdgeSubdivisions.Add(new(i % CrowdWidth, i / CrowdWidth, edge,
+                    faces == 65_536 && ordinal == 0 && edge == MapCellEdge.South ? 63 : 64));
         }
         return patch;
     }

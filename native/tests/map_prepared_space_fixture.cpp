@@ -8,6 +8,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <memory_resource>
 #include <numeric>
@@ -43,8 +44,10 @@ std::unique_ptr<map::patch_storage> patch_of(map::patch_key_view key, int column
     return storage;
 }
 
-// Lone cells with every edge split in 64 pass the face limit of one patch. One cell is refused on a native surface.
-std::unique_ptr<map::patch_storage> crowded_patch(map::patch_key_view key, int bad) {
+enum class crowd_size : std::uint8_t { full, at_limit, above_limit };
+
+// A checkerboard isolates edges so the fixture controls each cell's face count.
+std::unique_ptr<map::patch_storage> crowded_patch(map::patch_key_view key, int bad, crowd_size size) {
     constexpr int width = 40, depth = 16, count = width * depth;
     auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), std::size_t{1} << 20U);
     auto* heights = storage->allocate<std::int32_t>(std::size_t{width + 1} * std::size_t{depth + 1});
@@ -54,13 +57,22 @@ std::unique_ptr<map::patch_storage> crowded_patch(map::patch_key_view key, int b
     auto* presence = storage->allocate<std::uint64_t>(count / 64);
     std::fill_n(presence, count / 64, std::uint64_t{0});
     std::size_t listed = 0;
+    int present = 0;
     for (int i = 0; i < count; ++i) {
         cells[i] = {1, 0, 0, 0, static_cast<std::uint8_t>(i == bad ? 8 : 0), 0};
         if ((i % width + i / width) % 2 != 0)
             continue;
+        const auto ordinal = present++;
+        if (size != crowd_size::full && ordinal > 254)
+            continue;
         presence[i / 64] |= std::uint64_t{1} << static_cast<unsigned>(i % 64);
-        for (int edge = 0; edge < 4; ++edge)
-            edges[listed++] = {i % width, i / width, static_cast<std::uint8_t>(edge), 64};
+        if (size != crowd_size::full && ordinal == 254) {
+            edges[listed++] = {i % width, i / width, 0, 2};
+        } else {
+            for (int edge = 0; edge < 4; ++edge)
+                edges[listed++] = {i % width, i / width, static_cast<std::uint8_t>(edge),
+                                   size == crowd_size::at_limit && ordinal == 0 && edge == 0 ? 63 : 64};
+        }
     }
     storage->view = {key,
                      {0, 0, width, depth},
@@ -210,10 +222,16 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         }
         patches_[2] = map::patch_storage::finish(std::move(peer));
     }
-    const bool crowded_cells = fault == "crowded-then-bad" || fault == "bad-then-crowded";
+    const bool face_limit = fault.starts_with("face-limit");
+    const bool crowded_cells = face_limit || fault == "crowded-then-bad" || fault == "bad-then-crowded";
     const map::patch_key_view crowd_key{"floor", x + 1, z};
-    if (crowded_cells)
-        patches_[2] = map::patch_storage::finish(crowded_patch(crowd_key, fault == "bad-then-crowded" ? 0 : 639));
+    if (crowded_cells) {
+        const int bad = fault == "bad-then-crowded" ? 0 : fault.ends_with("then-bad") ? 639 : -1;
+        const auto size = !face_limit                                 ? crowd_size::full
+                          : fault.find("plus-one") == std::string_view::npos ? crowd_size::at_limit
+                                                                            : crowd_size::above_limit;
+        patches_[2] = map::patch_storage::finish(crowded_patch(crowd_key, bad, size));
+    }
     const map::patch_key_view next_floor{"floor", x + 1, z}, next_ceiling{"ceiling", x + 1, z},
         far_floor{"floor", x + 5, z};
     const bool far = fault.starts_with("far-") && fault != "far-footprints";

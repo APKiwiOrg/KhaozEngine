@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.TileWorld;
 using ModelContextProtocol;
 
 namespace KhaozEngine.TileEdit.Tools;
@@ -31,4 +32,31 @@ internal static class ToolGuard
             throw new McpException(ex.Message, ex);
         }
     }
+
+    internal static T Save<T>(TileEditSession session, Func<T> save, bool create = false)
+    {
+        if (!session.UsesVersionWriter) return Guard(save);
+        try { return save(); }
+        catch (Exception error) when (error is not McpException)
+        {
+            var outcome = (error as TileWorldException)?.SaveOutcome ?? TileWorldSaveOutcome.Refused;
+            throw new TileSaveToolException(outcome, create, error);
+        }
+    }
+}
+
+internal sealed class TileSaveToolException(TileWorldSaveOutcome outcome, bool create, Exception error) :
+    McpException(Describe(outcome, create, error.Message), error)
+{
+    internal TileWorldSaveOutcome Outcome { get; } = outcome;
+
+    private static string Describe(TileWorldSaveOutcome outcome, bool create, string details) => outcome switch
+    {
+        TileWorldSaveOutcome.SavedWithLeftovers =>
+            "The world is saved with leftovers. Save again or run world_finish_save to clean them up. Do not create the world again. " + details,
+        TileWorldSaveOutcome.Uncertain when create => details,
+        TileWorldSaveOutcome.Uncertain =>
+            "The save outcome is uncertain. Open the destination to check which revision is there, or save again. " + details,
+        _ => "Save refused. No new world revision was published. Address the error before retrying. " + details,
+    };
 }

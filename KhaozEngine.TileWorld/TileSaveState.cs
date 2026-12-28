@@ -30,7 +30,20 @@ internal sealed class TileSavedManifest(
     }
 }
 
-internal sealed record TileSaveBaseline(TileSavedManifest Known, TileSavedManifest? Attempted = null);
+internal sealed record TileSaveBaseline(TileSavedManifest Known, TileSavedManifest? Attempted = null)
+{
+    internal bool BothContain(RegionCoord coord, string hash) =>
+        Contains(Known.Rows, coord, hash) && Contains(Attempted?.Rows, coord, hash);
+
+    private static bool Contains(TileManifestRows? rows, RegionCoord coord, string hash)
+    {
+        if (rows is not null)
+            foreach (var row in rows.Manifest.Regions)
+                if (row.Rx == coord.Rx && row.Rz == coord.Rz)
+                    return StringComparer.OrdinalIgnoreCase.Equals(row.Hash, hash);
+        return false;
+    }
+}
 
 internal readonly record struct TileSaveDestination(string Directory, string Path, TileFolderId Folder,
     TileSaveBaseline? Baseline, bool AtHome, bool ReplacedFolder, bool Force, bool Replace);
@@ -40,28 +53,32 @@ internal sealed class TileSaveState
     private readonly ImmutableDictionary<string, TileFolderId> _paths;
     private readonly ImmutableDictionary<TileFolderId, TileSaveBaseline> _folders;
 
-    private TileSaveState(TileFolderId? home, ulong savedAt, ImmutableDictionary<string, TileFolderId> paths,
+    private TileSaveState(TileFolderId? home, TileFolderId? unsettledHome, ulong savedAt,
+        ImmutableDictionary<string, TileFolderId> paths,
         ImmutableDictionary<TileFolderId, TileSaveBaseline> folders) =>
-        (Home, SavedAt, _paths, _folders) = (home, savedAt, paths, folders);
+        (Home, UnsettledHome, SavedAt, _paths, _folders) = (home, unsettledHome, savedAt, paths, folders);
 
-    internal static TileSaveState Empty { get; } = new(null, 0,
+    internal static TileSaveState Empty { get; } = new(null, null, 0,
         ImmutableDictionary.Create<string, TileFolderId>(StringComparer.Ordinal),
         ImmutableDictionary<TileFolderId, TileSaveBaseline>.Empty);
 
     internal TileFolderId? Home { get; }
+    internal TileFolderId? UnsettledHome { get; }
+    internal TileSaveBaseline? UnsettledHomeBaseline => UnsettledHome is { } folder ? _folders[folder] : null;
     internal ulong SavedAt { get; }
     internal TileSaveBaseline? HomeBaseline => Home is { } home ? _folders[home] : null;
 
     internal static TileSaveState Opened(string absoluteDirectory, TileFolderId folder, TileSavedManifest manifest) =>
-        new(folder, manifest.At, Empty._paths.Add(Key(absoluteDirectory), folder),
+        new(folder, null, manifest.At, Empty._paths.Add(Key(absoluteDirectory), folder),
             Empty._folders.Add(folder, new(manifest)));
 
     internal TileSaveDestination Destination(string directory, string absoluteDirectory, TileFolderId folder,
         bool force, bool replace)
     {
         string path = Key(absoluteDirectory);
-        TileFolderId expected = _paths.GetValueOrDefault(path, folder);
-        bool atHome = Home is null || Home == expected || Home == folder;
+        TileFolderId expected = Home is null ? folder : _paths.GetValueOrDefault(path, folder);
+        bool atHome = Home is null || Home == expected || Home == folder ||
+            UnsettledHome == expected || UnsettledHome == folder;
         return new(directory, path, folder, _folders.GetValueOrDefault(expected), atHome, expected != folder, force, replace);
     }
 
@@ -70,8 +87,9 @@ internal sealed class TileSaveState
     {
         var paths = _paths.SetItem(destination.Path, destination.Folder);
         var committed = new TileSaveState(destination.AtHome ? destination.Folder : Home,
+            destination.AtHome ? null : UnsettledHome,
             destination.AtHome ? next.At : SavedAt, paths, _folders.SetItem(destination.Folder, new(next)));
-        var uncertain = new TileSaveState(destination.AtHome && Home.HasValue ? destination.Folder : Home, SavedAt, paths,
+        var uncertain = new TileSaveState(Home, destination.AtHome ? destination.Folder : UnsettledHome, SavedAt, paths,
             _folders.SetItem(destination.Folder, new(previous, next)));
         return (committed, uncertain);
     }

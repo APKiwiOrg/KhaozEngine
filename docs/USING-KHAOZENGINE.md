@@ -16232,9 +16232,8 @@ the `TileEditHistory`, the saved marker and the derived `TileCollisionMap`. `Exe
 rebake collision over the command's dirty rects before returning, so a query right after an edit sees
 consistent collision without a full world rebake, and each raises `CommandApplied` / `CommandUndone` /
 `CommandRedone` once the map is up to date. A command reporting a rect on a plane the map does not have is
-rejected in one pass BEFORE anything applies. `IsDirty` clears when both the history and authored content
-match `MarkSaved`. An exact undo can clear it. A direct edit or a redo that produces different content keeps
-it set even at the saved history depth.
+rejected in one pass BEFORE anything applies. `IsDirty` clears when history reaches the saved position
+recorded by `MarkSaved`.
 
 **Dirty rects are the contract.** A command reports every tile whose layers, corners or collision moved,
 including the FULL footprint of anything it removed (measured before the removal, because a rebake cannot

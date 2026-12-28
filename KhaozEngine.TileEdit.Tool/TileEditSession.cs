@@ -31,7 +31,7 @@ public sealed partial class TileEditSession
         _saveBackend = TilePendingSave.Backend;
     }
 
-    internal TileEditSession(string? contentRoot, ITileSaveBackend backend) : this(contentRoot) => _saveBackend = backend;
+    internal TileEditSession(string? contentRoot, ITileSaveBackend? backend) : this(contentRoot) => _saveBackend = backend;
 
     /// <summary>Opens a world and resolves its catalogs within the selected content root.</summary>
     public OpenResult Open(string path, string? contentRoot = null)
@@ -100,7 +100,7 @@ public sealed partial class TileEditSession
             // Validated before the first byte lands, so a bad header (a plane count a region cannot carry, a
             // tile size no load would accept) fails with the validator's message rather than half a world.
             TileWorldValidator.ValidateOrThrow(doc, catalogs);
-            var editing = new TileEditingDocument(doc, catalogs);
+            var editing = new TileEditingDocument(doc, catalogs, compareSavedContent: UsesVersionWriter);
             if (_saveBackend is { } backend)
                 return CreateVersionLocked(editing, lease, root, resolved, backend);
 
@@ -131,8 +131,7 @@ public sealed partial class TileEditSession
             }
         }
         if (replace) throw new NotSupportedException("Replacing a changed world requires the new save writer.");
-        return Save(static (doc, path) =>
-            TileWorldFile.SaveWithLock(doc, path, force: false, authored: doc.SavedContent));
+        return Save(static (doc, path) => TileWorldFile.SaveWithLock(doc, path, force: false));
     }
 
     internal SaveResult Save(Func<TileWorldDocument, string, bool> write)
@@ -141,9 +140,8 @@ public sealed partial class TileEditSession
         {
             TileEditingDocument e = RequireOpenLocked();
             ValidateSaveLocked(e);
-            var saved = new TileSavedContent(e.Document);
             bool exclusive = write(e.Document, _path!);
-            e.AcknowledgeSave(saved);
+            e.MarkSaved();
             WarnIfUnlocked(_path!, exclusive);
             return new SaveResult(_path!, TileWorldHash.OfWorld(e.Document));
         }
@@ -474,7 +472,7 @@ public sealed partial class TileEditSession
     OpenResult OpenLocked(TileWorldDocument doc, TileWorldCatalogs catalogs, string absolutePath,
         string contentRoot, IReadOnlyList<string> resolved)
     {
-        var editing = new TileEditingDocument(doc, catalogs);
+        var editing = new TileEditingDocument(doc, catalogs, compareSavedContent: UsesVersionWriter);
         var opened = new OpenResult(absolutePath, doc.Id, doc.DisplayName, BuildSummary(editing, absolutePath));
         InstallOpen(editing, absolutePath, contentRoot, resolved);
         return opened;

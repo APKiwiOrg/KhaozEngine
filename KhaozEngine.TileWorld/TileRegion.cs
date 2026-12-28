@@ -65,7 +65,7 @@ public sealed class TileRegion
     /// <summary>Counts a change of the region. Outside of a world it does nothing, because joining one counts.</summary>
     internal void Touch()
     {
-        if (World is not null) EditedAt = ChangedAt = World.Tick();
+        if (World is not null) EditedAt = ChangedAt = World.TickAuthored();
     }
 
     /// <summary>The same for a change that leaves the file as it is.</summary>
@@ -79,7 +79,7 @@ public sealed class TileRegion
     {
         World = world;
         if (world is null) return;
-        JoinedAt = ChangedAt = world.Tick();
+        JoinedAt = ChangedAt = arrival == TileArrival.Loaded ? world.Tick() : world.TickAuthored();
         EditedAt = arrival == TileArrival.Loaded ? 0 : JoinedAt;
         if (arrival == TileArrival.Loaded)
         {

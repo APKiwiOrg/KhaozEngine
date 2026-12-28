@@ -8,6 +8,8 @@ namespace KhaozEngine.TileEdit;
 
 public sealed partial class TileEditSession
 {
+    internal bool UsesVersionWriter => _saveBackend is not null;
+
     /// <summary>Saves a copy without moving the editor's home save point.</summary>
     public SaveResult SaveCopy(string path)
     {
@@ -35,7 +37,7 @@ public sealed partial class TileEditSession
             };
             var outcome = pending.Commit();
             if (pending.AtHome && outcome is TileWorldSaveOutcome.Saved or TileWorldSaveOutcome.SavedWithLeftovers)
-                editing.AcknowledgeSave(pending.Content!);
+                editing.MarkSaved();
             pending.ThrowIfFailed(outcome);
             exclusive = lease.Exclusive;
         }
@@ -53,7 +55,7 @@ public sealed partial class TileEditSession
         var outcome = pending.Commit();
         if (outcome is TileWorldSaveOutcome.Saved or TileWorldSaveOutcome.SavedWithLeftovers)
         {
-            editing.AcknowledgeSave(pending.Content!);
+            editing.MarkSaved();
             InstallOpen(editing, path, root, resolved);
         }
         pending.ThrowIfFailed(outcome);

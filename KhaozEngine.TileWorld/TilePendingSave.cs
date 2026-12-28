@@ -37,11 +37,14 @@ internal sealed class TilePendingSave : IDisposable
 
     private readonly TileWorldDocument _doc;
     private readonly TilePreparedSave _plan;
+    private readonly TileSaveDestination _destination;
     private readonly TileSaveState _committed, _uncertain;
     private readonly TileWorldSource.PreparedIndex? _index;
     private readonly TileRegion[] _covered;
     private readonly TileSaveLock _lease;
     private readonly bool _create;
+    private readonly TileSavedContent? _content;
+    private bool _spent;
     private Exception? _missingReply;
 
     private TilePendingSave(TileWorldDocument doc, TileSaveLock lease, TileSaveDestination destination,
@@ -50,6 +53,7 @@ internal sealed class TilePendingSave : IDisposable
         _doc = doc;
         _lease = lease;
         _plan = plan;
+        _destination = destination;
         _create = create;
         var manifest = plan.Next.Rows?.Manifest ?? throw new InvalidDataException("The save plan has no next manifest.");
         var next = new TileSavedManifest(plan.Next.Revision, plan.Next.Rows, plan.Next.File, at);
@@ -70,13 +74,12 @@ internal sealed class TilePendingSave : IDisposable
             hashes[coord] = canonical;
         }
         WorldHash = TileWorldHash.OfSavedWorld(doc, hashes);
-        _index = AtHome ? doc.Source?.PrepareIndex(manifest) : null;
-        Content = AtHome && doc.SavedContent is not null ? new(doc) : null;
+        _index = AtHome ? doc.Source?.PrepareIndex(lease.Directory, lease.AbsoluteDirectory, manifest) : null;
+        _content = AtHome && doc.TracksSavedContent ? new(doc) : null;
     }
 
     internal bool AtHome { get; }
     internal string WorldHash { get; }
-    internal TileSavedContent? Content { get; }
 
     internal static TilePendingSave Prepare(TileWorldDocument doc, TileSaveLock lease, ITileSaveBackend backend,
         bool force, bool replace, bool create = false, bool copyOnly = false)
@@ -95,17 +98,23 @@ internal sealed class TilePendingSave : IDisposable
 
         var version = TileNativeWorld.Of(doc).Ask();
         using var hold = version.Hold();
-        var plan = backend.Prepare(lease, destination, hold, ChangedKeys(doc, destination.Baseline), create);
+        TilePreparedSave plan;
+        try { plan = backend.Prepare(lease, destination, hold, ChangedKeys(doc, destination), create); }
+        catch (TileWorldException error) when (error.Reason == TileWorldRefusal.WorldChangedOnDisk && error.DiskChange is null)
+        {
+            throw TileSaveConflict.Describe(lease, destination, error.ExpectedHash, error.ActualHash, error.Region);
+        }
         try { return new(doc, lease, destination, plan, version.At, create); }
         catch { plan.Dispose(); throw; }
     }
 
-    private static RegionCoord[] ChangedKeys(TileWorldDocument doc, TileSaveBaseline? baseline)
+    private static RegionCoord[] ChangedKeys(TileWorldDocument doc, TileSaveDestination destination)
     {
         var keys = new HashSet<RegionCoord>();
+        var baseline = destination.Baseline;
         ulong at = baseline?.Known.At ?? 0;
         foreach (var region in doc.LoadedRegions)
-            if (region.EditedAt > at) keys.Add(region.Coord);
+            if (!destination.AtHome || region.EditedAt > at) keys.Add(region.Coord);
         AddDepartures(baseline?.Known.Rows);
         AddDepartures(baseline?.Attempted?.Rows);
         return [.. keys.OrderBy(key => key.Rz).ThenBy(key => key.Rx)];
@@ -123,6 +132,8 @@ internal sealed class TilePendingSave : IDisposable
 
     internal TileWorldSaveOutcome Commit()
     {
+        if (_spent) throw new InvalidOperationException("The save plan has already been committed.");
+        _spent = true;
         TileWorldSaveOutcome outcome;
         try { outcome = _plan.Commit(); }
         catch (Exception error)
@@ -137,7 +148,7 @@ internal sealed class TilePendingSave : IDisposable
                 _plan.RetainSnapshots(previous: false);
                 _doc.SaveState = _committed;
                 if (_index is not null) _doc.Source!.Install(_index);
-                if (Content is not null) _doc.SavedContent = Content;
+                if (_content is not null) _doc.SavedContent = _content;
                 foreach (var region in _covered)
                     if (region.EditedAt <= _committed.SavedAt && ReferenceEquals(region, _doc.GetRegion(region.Coord)))
                         region.Dirty = false;
@@ -164,7 +175,12 @@ internal sealed class TilePendingSave : IDisposable
             ? $"{_lease.Directory}: the save outcome is uncertain. A complete new world may be there. Open it to check."
             : error?.Message ?? $"{_lease.Directory}: the save ended with {outcome}.";
         if (error is TileWorldException tileError)
+        {
+            if (outcome == TileWorldSaveOutcome.Refused && tileError.Reason == TileWorldRefusal.WorldChangedOnDisk &&
+                tileError.DiskChange is null)
+                throw TileSaveConflict.Describe(_lease, _destination, tileError.ExpectedHash, tileError.ActualHash, tileError.Region);
             throw tileError.WithSaveResult(message, _lease.Directory, outcome);
+        }
         throw new TileWorldException(TileWorldRefusal.WorldSaveIoFailed, message, error!)
         {
             SourceName = TileWorldFile.ManifestPath(_lease.Directory), WorldDirectory = _lease.Directory, SaveOutcome = outcome,

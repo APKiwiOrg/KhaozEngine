@@ -49,7 +49,8 @@ public class TileWorldSourceTests
         Assert.True(keys.Contains(before));
         Assert.False(keys.Contains(after));
 
-        source.Install(source.PrepareIndex(new() { Regions = [new() { Rx = after.Rx, Rz = after.Rz, Hash = "after" }] }));
+        source.Install(source.PrepareIndex(source.Directory, source.Directory,
+            new() { Regions = [new() { Rx = after.Rx, Rz = after.Rz, Hash = "after" }] }));
 
         Assert.False(keys.Contains(before));
         Assert.True(keys.Contains(after));

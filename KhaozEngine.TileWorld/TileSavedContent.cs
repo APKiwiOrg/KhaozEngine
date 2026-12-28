@@ -61,10 +61,6 @@ internal sealed class TileSavedContent
             _regions[region.Coord] = new(region, new());
     }
 
-    internal bool RegionMatches(TileRegion region) =>
-        _regions.TryGetValue(region.Coord, out var old) &&
-        (region.EditedAt <= At || old?.Matches(region, new()) == true);
-
     private bool SameMetadata(TileWorldDocument doc) =>
         (doc.ChangedAt(TileWorldPart.Header) <= At ||
             (_id == doc.Id && _name == doc.DisplayName && TileValueEquality.SameBits(_tileSize, doc.TileSize) &&

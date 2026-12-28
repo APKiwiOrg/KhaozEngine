@@ -28,7 +28,7 @@ public sealed partial class TileWorldDocument
     /// <summary>Catalog files this world was authored against, relative to <c>world.json</c>.</summary>
     public TileList<string> CatalogPaths { get; }
     /// <summary>Document-wide object id allocator. Never reused.</summary>
-    public long NextObjectId { get; set { field = value; Touch(TileWorldPart.Header); } } = 1;
+    public long NextObjectId { get; set { field = value; Touch(TileWorldPart.Header, authored: false); } } = 1;
 
     readonly TileRegionTable _regions = new();
     readonly Dictionary<long, TileRegion> _objectIndex = new(TileFileKeyHash.Instance);

@@ -15,6 +15,7 @@ public sealed class TileEditingDocument
     const int Unreachable = -1;
 
     int _savedMarker;
+    readonly bool _compareSavedContent;
     // An undo or redo that threw can leave a part of its step anywhere in the document. No depth names one state after that.
     bool _depthsLost;
     readonly List<TileDirtyRect> _pending = new();
@@ -24,11 +25,16 @@ public sealed class TileEditingDocument
     /// <see cref="TileWorldDocument.PlaneCount"/> here and keeps it: a later change to the document's plane
     /// count is not tracked, and needs a fresh editing document.</summary>
     public TileEditingDocument(TileWorldDocument doc, TileWorldCatalogs catalogs)
+        : this(doc, catalogs, TilePendingSave.Backend is not null ||
+            doc?.SaveState.Home is not null || doc?.TracksSavedContent == true) { }
+
+    internal TileEditingDocument(TileWorldDocument doc, TileWorldCatalogs catalogs, bool compareSavedContent)
     {
         Document = doc ?? throw new ArgumentNullException(nameof(doc));
         Catalogs = catalogs ?? throw new ArgumentNullException(nameof(catalogs));
         Collision = TileCollisionBaker.Bake(doc, catalogs);
-        doc.SavedContent = new(doc);
+        _compareSavedContent = compareSavedContent;
+        if (compareSavedContent) doc.TrackSavedContent();
     }
 
     /// <summary>The world being edited.</summary>
@@ -44,9 +50,10 @@ public sealed class TileEditingDocument
     /// it applies, reverts or reapplies. Never authored and never saved.</summary>
     public TileCollisionMap Collision { get; }
 
-    /// <summary>True when history, authored content or an unsettled home save differs from the saved point.</summary>
+    /// <summary>True when the current history position is unsaved or the versioned writer has unacknowledged content.</summary>
     public bool IsDirty => History.UndoDepth != _savedMarker ||
-        Document.SaveState.HomeBaseline?.Attempted is not null || !Document.SavedContent!.Matches(Document);
+        (_compareSavedContent &&
+            (Document.SaveState.UnsettledHome is not null || Document.SavedContent?.Matches(Document) != true));
 
     /// <summary>The tile rects, per plane, that changed since the last <see cref="AcknowledgeRebuilds"/>, in the
     /// order the edits touched them. A renderer rebuilds the chunks they cover (its own seam margin is its
@@ -136,14 +143,11 @@ public sealed class TileEditingDocument
     /// <see cref="Execute"/> starts a new undo step instead of coalescing into the current one. Idempotent.</summary>
     public void SealGesture() => History.SealGesture();
 
-    /// <summary>Marks the current history position as the on-disk saved state, clearing <see cref="IsDirty"/>.
-    /// A save is always a gesture boundary, so it also seals the current gesture: a later same-gesture edit can
-    /// never merge into the saved command and hide itself from <see cref="IsDirty"/>.</summary>
-    public void MarkSaved() => AcknowledgeSave(new(Document));
-
-    internal void AcknowledgeSave(TileSavedContent saved)
+    /// <summary>Seals the gesture and marks the current history position, capturing tracked content only for a document without a save home.</summary>
+    public void MarkSaved()
     {
-        Document.SavedContent = saved;
+        if (_compareSavedContent && Document.SaveState.Home is null)
+            Document.SavedContent = new(Document);
         History.SealGesture();
         _savedMarker = History.UndoDepth;
     }

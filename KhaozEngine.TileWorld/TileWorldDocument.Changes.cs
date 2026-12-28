@@ -23,12 +23,24 @@ public sealed partial class TileWorldDocument
     internal TileNativeWorld? Native { get; set; }
     internal TileSaveState SaveState { get; set; } = TileSaveState.Empty;
     internal TileSavedContent? SavedContent { get; set; }
+    internal bool TracksSavedContent { get; private set; }
+    internal ulong AuthoredAt { get; private set; }
+
+    internal void TrackSavedContent()
+    {
+        if (TracksSavedContent) return;
+        if (SaveState.Home is null || AuthoredAt <= SaveState.SavedAt) SavedContent = new(this);
+        TracksSavedContent = true;
+    }
 
     /// <summary>Counts a change and gives its time.</summary>
     internal ulong Tick() => ++Now;
 
+    internal ulong TickAuthored() => AuthoredAt = Tick();
+
     /// <summary>A part has changed.</summary>
-    internal void Touch(TileWorldPart part) => _partChangedAt[(int)part] = Tick();
+    internal void Touch(TileWorldPart part, bool authored = true) =>
+        _partChangedAt[(int)part] = authored && part != TileWorldPart.Index ? TickAuthored() : Tick();
 
     /// <summary>The time of the last change of a part.</summary>
     internal ulong ChangedAt(TileWorldPart part) => _partChangedAt[(int)part];

@@ -11,13 +11,13 @@ namespace KhaozEngine.TileWorld;
 public sealed class TileWorldSource
 {
     Dictionary<RegionCoord, string> _known;
-    readonly string _absoluteDirectory;
+    string _absoluteDirectory;
     // The manifest's marker index, read once at Open. Keyed by name, which is document-unique, and holding the
     // manifest's own copy rather than a region's, because none of the regions is materialised yet.
     Dictionary<string, TileMarker> _markers;
 
-    /// <summary>The world directory this source reads from.</summary>
-    public string Directory { get; }
+    /// <summary>The directory this source reads from, updated when a home save commits.</summary>
+    public string Directory { get; private set; }
     /// <summary>The document being filled in, header fields already populated from the manifest.</summary>
     public TileWorldDocument Document { get; }
     /// <summary>Every region the manifest lists, loaded or not.</summary>
@@ -58,19 +58,21 @@ public sealed class TileWorldSource
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    internal sealed record PreparedIndex(Dictionary<RegionCoord, string> Regions,
+    internal sealed record PreparedIndex(string Directory, string AbsoluteDirectory, Dictionary<RegionCoord, string> Regions,
         Dictionary<string, TileMarker> Markers, bool MarkersChanged);
 
-    internal PreparedIndex PrepareIndex(TileWorldManifest manifest)
+    internal PreparedIndex PrepareIndex(string directory, string absoluteDirectory, TileWorldManifest manifest)
     {
         var regions = new Dictionary<RegionCoord, string>(manifest.Regions.Count);
         foreach (var row in manifest.Regions) regions.Add(new(row.Rx, row.Rz), row.Hash);
         var markers = MarkerIndex(manifest.Markers);
-        return new(regions, markers, !SameIndexRows(_markers.Keys, markers));
+        return new(directory, absoluteDirectory, regions, markers, !SameIndexRows(_markers.Keys, markers));
     }
 
     internal void Install(PreparedIndex index)
     {
+        Directory = index.Directory;
+        _absoluteDirectory = index.AbsoluteDirectory;
         _known = index.Regions;
         _markers = index.Markers;
         if (index.MarkersChanged) Document.Touch(TileWorldPart.Index);
@@ -202,14 +204,16 @@ public sealed class TileWorldSource
     {
         TileRegion? r = Document.GetRegion(c);
         if (r is null) return false;
-        bool tracked = Document.SaveState.Home is not null;
-        if (r.Dirty || (tracked && (!_known.ContainsKey(c) || r.EditedAt > Document.SaveState.SavedAt ||
-            Document.SaveState.HomeBaseline?.Attempted is not null)))
+        var state = Document.SaveState;
+        bool tracked = state.Home is not null;
+        _known.TryGetValue(c, out string? savedHash);
+        if (r.Dirty || (tracked && (savedHash is null || r.EditedAt > state.SavedAt ||
+            state.UnsettledHomeBaseline?.BothContain(c, savedHash) == false)))
             throw new TileWorldException(TileWorldRefusal.RegionDirty,
                 $"region {c} has unsaved changes and cannot be unloaded")
             { Region = c };
         // A clean region can reflect a save made since Open, so refresh its hash and marker rows from the live region.
-        string hash = tracked ? _known[c] : TileWorldHash.OfRegionBytes(TileRegionFile.PreviewCanonical(r));
+        string hash = tracked ? savedHash! : TileWorldHash.OfRegionBytes(TileRegionFile.PreviewCanonical(r));
         var stale = IndexedMarkerNames(c);
         var refreshed = new Dictionary<string, TileMarker>(r.Markers.Count, StringComparer.Ordinal);
         foreach (TileMarker marker in r.Markers) refreshed[marker.Name] = marker.Copy();

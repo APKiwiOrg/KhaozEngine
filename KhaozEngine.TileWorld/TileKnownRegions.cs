@@ -123,7 +123,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
     {
         ReserveDeparture();
         RegionCoord key = region.Coord;
-        ulong at = world.Tick();
+        ulong at = edited ? world.TickAuthored() : world.Tick();
         if (_known.TryGetValue(key, out var known)) known.Value = new(key, known.Value.Value with { At = at });
         else _departed[key] = at;
         ulong edit = edited ? at : region.EditedAt;
@@ -134,7 +134,7 @@ internal sealed class TileKnownRegions(TileWorldDocument world) : IReadOnlyDicti
     {
         ReserveDeparture();
         TakeOut(key);
-        ulong at = world.Tick();
+        ulong at = world.TickAuthored();
         _departed[key] = at;
         _edits[key] = at;
     }

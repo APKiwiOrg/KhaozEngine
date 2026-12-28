@@ -64,8 +64,7 @@ public static partial class TileWorldFile
         SaveWithLock(doc, directory, force);
     }
 
-    internal static bool SaveWithLock(TileWorldDocument doc, string directory, bool force, TileSaveFault fault = default,
-        TileSavedContent? authored = null)
+    internal static bool SaveWithLock(TileWorldDocument doc, string directory, bool force, TileSaveFault fault = default)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
@@ -73,7 +72,7 @@ public static partial class TileWorldFile
         ValidateRegions(doc);
         fault.ThrowAt(TileSaveStep.Lock);
         using var lease = TileSaveLock.Acquire(directory, create: true);
-        SaveMarkedRegions(doc, lease, force, fault, authored);
+        SaveLocked(doc, lease, force, fault);
         return lease.Exclusive;
     }
 

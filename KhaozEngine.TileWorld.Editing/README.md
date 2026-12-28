@@ -47,7 +47,7 @@ foreach (TileDirtyRect d in editing.PendingRebuilds)
 editing.AcknowledgeRebuilds();
 
 TileWorldFile.Save(doc, "assets/worlds/hollowmere");
-editing.MarkSaved();                  // records the current history position and authored content
+editing.MarkSaved();                  // records the current history position and seals the gesture
 ```
 
 ## The command contract
@@ -111,11 +111,9 @@ The open world plus its editing state, and the one mutation path a frontend uses
   idempotent and folding rects from unrelated edits into one bounding rect would cover the whole world after
   two edits at opposite corners. A renderer's own seam margin is its own business (`TileWorldView.MarkDirty`
   grows a rect by two tiles for exactly that reason).
-- `IsDirty` clears when the history reaches its saved point and the authored content matches. An exact undo
-  can clear it. Direct edits, changed prefab object IDs and a redo that writes different values keep it set.
-  Advancing the next object ID alone does not change authored content. `MarkSaved()` seals the current gesture
-  and records both history and content. If a fresh edit discards the history branch that held the saved point,
-  `IsDirty` stays true until the next save.
+- `IsDirty` tracks the saved history position. Undoing back to that position clears it. `MarkSaved()`
+  records the position and seals the current gesture. If a fresh edit discards the history branch that
+  held the saved point, `IsDirty` stays true until the next save.
 - An `Undo()` or `Redo()` that throws can have written a part of its step. It counts as a change, and the collision
   map and `PendingRebuilds` take the rects of the step. No event is raised. From then on a history position no longer
   names one state of the world, so `IsDirty` turns true with every later change and only a save clears it.

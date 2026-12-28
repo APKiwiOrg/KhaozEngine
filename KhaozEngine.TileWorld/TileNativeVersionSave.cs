@@ -53,7 +53,7 @@ internal sealed unsafe class TileNativeVersionSave : ITileSaveBackend
                 fixed (khaoz_tiles_region_coord* key = keys)
                 {
                     borrowed.changed = key;
-                    return Plan(lease, destination, token, &borrowed, commit);
+                    return Plan(lease, token, &borrowed, commit);
                 }
             });
         }));
@@ -62,7 +62,7 @@ internal sealed unsafe class TileNativeVersionSave : ITileSaveBackend
     private static TilePreparedSave Borrow(TileFileHandle? file, Func<ulong, TilePreparedSave> use) =>
         file is null ? use(0) : file.Borrow(use);
 
-    private static PlanReceipt Plan(TileSaveLock lease, TileSaveDestination destination, ulong token,
+    private static PlanReceipt Plan(TileSaveLock lease, ulong token,
         khaoz_tiles_save_version_input* input, nint commit)
     {
         var plan = new TileFileHandle();
@@ -77,10 +77,6 @@ internal sealed unsafe class TileNativeVersionSave : ITileSaveBackend
             old.Own(prepared.previous_world);
             next.Own(prepared.next_world);
             try { TileNativeRefusal.ThrowIfSaveFailed(status, refusal, lease); }
-            catch (TileWorldException error) when (error.Reason == TileWorldRefusal.WorldChangedOnDisk)
-            {
-                throw TileSaveConflict.Describe(lease, destination, error.ExpectedHash, error.ActualHash, error.Region);
-            }
             catch (TileWorldException error)
             {
                 throw error.WithSaveResult(error.Message, lease.Directory, TileWorldSaveOutcome.Refused);
@@ -90,7 +86,7 @@ internal sealed unsafe class TileNativeVersionSave : ITileSaveBackend
             var before = old.IsInvalid ? new TileSavedManifest(prepared.previous_revision, null) : Manifest(old, prepared.previous_revision);
             var after = Manifest(next, prepared.next_revision);
             var hashes = DecodeReceipt(plan.Read(KHAOZ_TILES_FILE_SAVE_RECEIPT), after.Rows!.Manifest);
-            return new(lease, plan, prepared.plan, commit, before, after, hashes);
+            return new(lease, plan, commit, before, after, hashes);
         }
         catch
         {
@@ -127,7 +123,7 @@ internal sealed unsafe class TileNativeVersionSave : ITileSaveBackend
         return resident;
     }
 
-    private sealed class PlanReceipt(TileSaveLock lease, TileFileHandle plan, ulong token, nint commit,
+    internal sealed class PlanReceipt(TileSaveLock lease, TileFileHandle plan, nint commit,
         TileSavedManifest before, TileSavedManifest after, Dictionary<RegionCoord, string> resident) : TilePreparedSave
     {
         private int _status;
@@ -137,15 +133,14 @@ internal sealed unsafe class TileNativeVersionSave : ITileSaveBackend
         internal override TileSavedManifest Next => after;
         internal override IReadOnlyDictionary<RegionCoord, string> ResidentHashes => resident;
 
-        internal override TileWorldSaveOutcome Commit()
+        internal override TileWorldSaveOutcome Commit() => plan.Borrow(token =>
         {
             khaoz_tiles_save_reply reply = default;
             _status = ((delegate* unmanaged[Cdecl]<ulong, khaoz_tiles_save_reply*, int>)commit)(token, &reply);
             _refusal = reply.refusal;
             if (_status != (int)KHAOZ_OK) return TileWorldSaveOutcome.Uncertain;
-            plan.SetHandleAsInvalid();
             return (TileWorldSaveOutcome)reply.outcome;
-        }
+        });
 
         internal override void ThrowFailure()
         {

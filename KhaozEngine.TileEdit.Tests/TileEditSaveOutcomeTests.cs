@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using KhaozEngine.TileEdit;
+using KhaozEngine.TileEdit.Tools;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Editing;
+using ModelContextProtocol;
 using Xunit;
 
 namespace KhaozEngine.Tests.TileEdit;
@@ -26,8 +28,15 @@ public sealed class TileEditSaveOutcomeTests
         session.Execute(_ => new SetMarkerCommand("m", 5, 5, 0));
 
         if (outcome == TileWorldSaveOutcome.Saved) session.Save();
-        else Assert.Equal(outcome, Assert.Throws<TileWorldException>(() => session.Save()).SaveOutcome);
+        else
+        {
+            var tool = new WorldTools(session, new QueryService(session), new MutationService(session));
+            var error = Assert.Throws<TileSaveToolException>(() => tool.WorldSave());
+            Assert.Equal(outcome, error.Outcome);
+            Assert.Equal(outcome, Assert.IsType<TileWorldException>(error.InnerException).SaveOutcome);
+        }
 
+        Assert.Equal(1, backend.LastPlan!.ReleaseCount);
         Assert.Equal(!committed, session.Summary().Dirty);
         Assert.Equal(committed, doc.Source.FindMarker("m") is not null);
         Assert.Equal(committed, TileWorldFile.Load(path).FindMarker("m") is not null);
@@ -84,7 +93,9 @@ public sealed class TileEditSaveOutcomeTests
         var session = Open(tmp, backend);
         session.Execute(_ => new SetMarkerCommand("m", 5, 5, 0));
         session.Save();
-        session.Editing!.Document.FindMarker("m")!.X = 6;
+        var doc = session.Editing!.Document;
+        doc.FindMarker("m")!.X = 6;
+        Assert.False(doc.GetRegion(new RegionCoord(0, 0))!.Dirty);
 
         var copy = session.SaveCopy(tmp.Sub("copy"));
 
@@ -128,6 +139,28 @@ public sealed class TileEditSaveOutcomeTests
     }
 
     [Fact]
+    public void A_commit_recheck_conflict_reaches_the_tool_with_the_same_diff_as_a_plan_conflict()
+    {
+        using var tmp = new TempDir();
+        var backend = new SaveBackend(tmp) { ChangeBeforeCommit = true };
+        var session = Open(tmp, backend);
+        session.Execute(_ => new SetMarkerCommand("m", 6, 5, 0));
+        var tool = new WorldTools(session, new QueryService(session), new MutationService(session));
+
+        var error = Assert.IsType<TileWorldException>(Assert.ThrowsAny<McpException>(() => tool.WorldSave()).InnerException);
+
+        Assert.Equal(TileWorldRefusal.WorldChangedOnDisk, error.Reason);
+        Assert.Equal(TileWorldSaveOutcome.Refused, error.SaveOutcome);
+        var diff = Assert.IsType<TileWorldDiskChange>(error.DiskChange);
+        Assert.True(diff.RegionComparisonAvailable);
+        Assert.True(diff.OtherManifestChanged);
+        Assert.Empty(diff.ChangedRegions);
+        Assert.Null(TileWorldFile.Load(tmp.Sub("world")).FindMarker("m"));
+        Assert.True(session.Summary().Dirty);
+        Assert.Equal(1, backend.LastPlan!.ReleaseCount);
+    }
+
+    [Fact]
     public void Tracked_unload_refuses_an_edit_that_did_not_set_the_region_dirty_flag()
     {
         using var tmp = new TempDir();
@@ -163,9 +196,24 @@ public sealed class TileEditSaveOutcomeTests
         else
             Assert.Throws<InvalidDataException>(() => session.Save());
 
+        var doc = session.Editing!.Document;
+        var firstPlan = backend.LastPlan!;
+        Assert.Equal(1, firstPlan.ReleaseCount);
         Assert.True(session.Summary().Dirty);
-        Assert.Null(session.Editing!.Document.Source!.FindMarker("m"));
+        Assert.True(doc.GetRegion(new RegionCoord(0, 0))!.Dirty);
+        Assert.NotNull(doc.FindMarker("m"));
+        Assert.Null(doc.Source!.FindMarker("m"));
         Assert.Equal(lostReply, TileWorldFile.Load(path).FindMarker("m") is not null);
+        if (lostReply)
+        {
+            backend.LoseReply = false;
+            session.Save();
+            Assert.False(session.Summary().Dirty);
+            Assert.Equal(5, TileWorldFile.Load(path).FindMarker("m")!.X);
+            Assert.NotSame(firstPlan, backend.LastPlan);
+            Assert.Equal(1, backend.LastPlan!.ReleaseCount);
+            Assert.Equal(1, firstPlan.ReleaseCount);
+        }
     }
 
     [Theory]
@@ -180,12 +228,13 @@ public sealed class TileEditSaveOutcomeTests
         var backend = new SaveBackend(tmp) { Outcome = outcome, PublishUncertain = true };
         var session = Open(tmp, backend);
         string next = tmp.Sub("created");
+        var tool = new WorldTools(session, new QueryService(session), new MutationService(session));
 
         if (outcome == TileWorldSaveOutcome.Saved)
-            Assert.False(session.Create(next, "created", "New", 1, 1f, []).Summary.Dirty);
+            Assert.False(tool.WorldCreate(next, "created", "New", [], 1).Summary.Dirty);
         else
-            Assert.Equal(outcome, Assert.Throws<TileWorldException>(() =>
-                session.Create(next, "created", "New", 1, 1f, [])).SaveOutcome);
+            Assert.Equal(outcome, Assert.Throws<TileSaveToolException>(() =>
+                tool.WorldCreate(next, "created", "New", [], 1)).Outcome);
 
         Assert.Equal(installed ? next : tmp.Sub("world"), session.DocumentPath);
         Assert.Equal(onDisk, TileWorldFile.Exists(next));
@@ -219,7 +268,7 @@ public sealed class TileEditSaveOutcomeTests
     {
         using var tmp = new TempDir();
         string path = tmp.Sub("world");
-        TileEditTestWorld.NewSession(path);
+        TileEditTestWorld.NewSession(path, new TileEditSession(null, backend: null));
         var disk = TileWorldFile.Load(path);
         var removed = new RegionCoord(1, 0);
         disk.GetOrCreateRegion(removed);
@@ -241,22 +290,24 @@ public sealed class TileEditSaveOutcomeTests
         Assert.Empty(refusal.DiskChange.ChangedRegions);
     }
 
-    private static TileEditSession Open(TempDir tmp, SaveBackend backend)
+    internal static TileEditSession Open(TempDir tmp, SaveBackend backend)
     {
         string path = tmp.Sub("world");
-        TileEditTestWorld.NewSession(path);
+        TileEditTestWorld.NewSession(path, new TileEditSession(null, backend: null));
         var session = new TileEditSession(null, backend);
         session.Open(path);
         return session;
     }
 
-    private sealed class SaveBackend(TempDir tmp) : ITileSaveBackend
+    internal sealed class SaveBackend(TempDir tmp) : ITileSaveBackend
     {
         private static readonly RegionCoord Key = new(0, 0);
         internal TileWorldSaveOutcome Outcome { get; set; } = TileWorldSaveOutcome.Saved;
         internal bool PublishUncertain { get; init; }
-        internal bool LoseReply { get; init; }
+        internal bool LoseReply { get; set; }
         internal bool OmitResidentHash { get; init; }
+        internal bool ChangeBeforeCommit { get; init; }
+        internal Plan? LastPlan { get; private set; }
 
         public TilePreparedSave Prepare(TileSaveLock lease, TileSaveDestination destination, TileVersionHold version,
             RegionCoord[] changed, bool create)
@@ -270,10 +321,12 @@ public sealed class TileEditSaveOutcomeTests
             string stage = tmp.Sub(Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(stage);
             var region = TileFileWriter.WriteRegion(version, Key);
-            var manifest = TileFileWriter.WriteManifest(version, [], []);
+            var old = previous.Rows?.Manifest.Regions.Find(row => row.Rx == Key.Rx && row.Rz == Key.Rz);
+            bool writeRegion = old is null || destination.Force || destination.Replace || Array.IndexOf(changed, Key) >= 0;
+            var manifest = TileFileWriter.WriteManifest(version, !writeRegion && old is not null ? [old] : [], []);
             File.WriteAllBytes(TileWorldFile.ManifestPath(stage), manifest.Bytes);
-            return new Plan(lease.AbsoluteDirectory, previous, Read(stage), region, manifest,
-                Outcome, PublishUncertain, LoseReply, OmitResidentHash);
+            return LastPlan = new Plan(lease.AbsoluteDirectory, previous, Read(stage), region, manifest,
+                Outcome, PublishUncertain, LoseReply, OmitResidentHash, writeRegion, ChangeBeforeCommit);
         }
 
         private static bool SameRevision(TileSavedManifest a, TileSavedManifest b) =>
@@ -286,10 +339,11 @@ public sealed class TileEditSaveOutcomeTests
             return capture.Open(null, trackSaveState: true).SavedManifest!;
         }
 
-        private sealed class Plan(string path, TileSavedManifest before, TileSavedManifest after,
+        internal sealed class Plan(string path, TileSavedManifest before, TileSavedManifest after,
             TileFileBytes region, TileFileBytes manifest, TileWorldSaveOutcome outcome, bool publishUncertain,
-            bool loseReply, bool omitResidentHash) : TilePreparedSave
+            bool loseReply, bool omitResidentHash, bool writeRegion, bool changeBeforeCommit) : TilePreparedSave
         {
+            internal int ReleaseCount { get; private set; }
             internal override TileSavedManifest Previous => before;
             internal override TileSavedManifest Next => after;
             internal override IReadOnlyDictionary<RegionCoord, string> ResidentHashes { get; } =
@@ -297,19 +351,43 @@ public sealed class TileEditSaveOutcomeTests
 
             internal override TileWorldSaveOutcome Commit()
             {
+                if (changeBeforeCommit)
+                {
+                    var other = TileWorldFile.Load(path);
+                    other.DisplayName = "External edit";
+                    using var version = TileNativeWorld.Of(other).Ask().Hold();
+                    File.WriteAllBytes(TileWorldFile.ManifestPath(path),
+                        TileFileWriter.WriteManifest(version, [], []).Bytes);
+                    return TileWorldSaveOutcome.Refused;
+                }
                 if (outcome is TileWorldSaveOutcome.Saved or TileWorldSaveOutcome.SavedWithLeftovers ||
-                    (outcome == TileWorldSaveOutcome.Uncertain && publishUncertain))
+                    (outcome == TileWorldSaveOutcome.Uncertain && publishUncertain) || loseReply)
                 {
                     Directory.CreateDirectory(Path.Combine(path, TileWorldFile.RegionsDirectoryName));
-                    TileWorldFile.WriteAtomic(TileWorldFile.RegionPath(path, Key), region.Bytes);
+                    if (writeRegion) TileWorldFile.WriteAtomic(TileWorldFile.RegionPath(path, Key), region.Bytes);
                     TileWorldFile.WriteAtomic(TileWorldFile.ManifestPath(path), manifest.Bytes);
                 }
                 if (loseReply) throw new IOException("The commit reply was lost.");
                 return outcome;
             }
 
-            internal override void ThrowFailure() => throw new TileWorldException(TileWorldRefusal.WorldSaveIoFailed, "Save interrupted.");
-            public override void Dispose() { }
+            internal override void ThrowFailure()
+            {
+                if (changeBeforeCommit)
+                    throw new TileWorldException(TileWorldRefusal.WorldChangedOnDisk, "Revision changed.")
+                    {
+                        ExpectedHash = before.Hash,
+                        ActualHash = TileWorldHash.OfRegionBytes(File.ReadAllBytes(TileWorldFile.ManifestPath(path))),
+                    };
+                throw new TileWorldException(TileWorldRefusal.WorldSaveIoFailed, "Save interrupted.");
+            }
+
+            public override void Dispose()
+            {
+                ReleaseCount++;
+                if (!RetainedPrevious) before.File?.Dispose();
+                if (!RetainedNext) after.File?.Dispose();
+            }
         }
     }
 }

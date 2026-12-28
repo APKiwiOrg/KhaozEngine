@@ -59,7 +59,7 @@ struct membership_view_cache::boundary_slot {
 
 struct membership_view_cache::prism_slot {
     std::string_view id;
-    bool posed = false;
+    std::optional<bool> posed;
     std::atomic<bool> made{false};
     prism_polygon_result rings;
 };
@@ -75,11 +75,18 @@ membership_view_cache::membership_view_cache(const map_effective_view& view,
     const auto ids = prism_ids(records);
     prisms_ = std::make_unique<prism_slot[]>(ids.size());
     prism_count_ = ids.size();
-    for (std::size_t i = 0; i < ids.size(); ++i) {
+    for (std::size_t i = 0; i < ids.size(); ++i)
         prisms_[i].id = ids[i];
-        const auto found =
-            std::ranges::find_if(view.records, [&](const auto& row) { return row.reference.id == ids[i]; });
-        prisms_[i].posed = found != view.records.end() && found->pose;
+    auto remaining = ids.size();
+    if (remaining == 0)
+        return;
+    for (const auto& row : view.records) {
+        auto* slot = find_prism(row.reference.id);
+        if (slot != nullptr && !slot->posed.has_value()) {
+            slot->posed = row.pose.has_value();
+            if (--remaining == 0)
+                break;
+        }
     }
 }
 
@@ -111,7 +118,7 @@ membership_view_cache::prism_slot* membership_view_cache::find_prism(std::string
 
 bool membership_view_cache::prism_posed(std::string_view id) const noexcept {
     const auto* slot = find_prism(id);
-    return slot != nullptr && slot->posed;
+    return slot != nullptr && slot->posed.value_or(false);
 }
 
 const prism_polygon_result& membership_view_cache::prism_rings(const fp::FpScope& scope,

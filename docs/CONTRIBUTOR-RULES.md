@@ -153,6 +153,9 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   mention that is not listed, a stale file or a count above the number found. Adding a file or increasing its count
   requires the reviewer to accept the updated list. A test that wraps a GPU device can draw with the managed renderer
   without naming it, which the check cannot see.
+- A test that can skip on the hosted Vulkan legs needs a row with its skip reason in `scripts/vulkan-suite-roster.json`,
+  or the receipt of the leg fails after an hour. `scripts/check-vulkan-skips.py` finds a missing row in seconds. It
+  counts every fact attribute as one that can skip, unless its `RUNS` set names it. A renamed test takes its row along.
 - A test that needs private state uses an internal `<Thing>ForTests` seam beside the type, never reflection.
   A seam returns the narrowest thing the test reads: a value, a count, an identity predicate or token, a
   snapshot copy or a genuine read-only view. It never returns a live mutable collection behind an

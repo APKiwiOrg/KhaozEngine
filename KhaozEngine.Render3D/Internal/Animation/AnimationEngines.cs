@@ -21,14 +21,11 @@ internal static class AnimationEngines
 
     static readonly Lazy<AnimationEngine> Probed = new(Probe);
 
-    // C# poses are the faster ones today, so native code is chosen only by the override.
-    static readonly bool NativeByDefault = false;
-
     /// <summary>The engine a test host asks for, set before it constructs anything.</summary>
     internal static AnimationEngine? Override { get; set; }
 
     /// <summary>The engine a new player or stack gets.</summary>
-    internal static AnimationEngine Current => Override ?? (NativeByDefault ? Probed.Value : AnimationEngine.Managed);
+    internal static AnimationEngine Current => Override ?? Probed.Value;
 
     static AnimationEngine Probe()
     {

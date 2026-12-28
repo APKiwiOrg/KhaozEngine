@@ -25,6 +25,8 @@ constexpr std::string_view new_west =
     R"({"rx":0,"rz":0,"planes":[null],"objects":[{"id":-9,"archetypeId":"new","x":1,"z":1,"plane":0,"rotation":0}],"markers":[]})";
 constexpr std::string_view new_north =
     R"({"rx":0,"rz":1,"planes":[null],"objects":[{"id":-9,"archetypeId":"new","x":1,"z":65,"plane":0,"rotation":0}],"markers":[]})";
+constexpr std::string_view retry_west =
+    R"({"rx":0,"rz":0,"planes":[null],"objects":[{"id":-9,"archetypeId":"retry","x":1,"z":1,"plane":0,"rotation":0}],"markers":[]})";
 
 constexpr std::u16string_view test_directory = u"model-world";
 constexpr std::u16string_view manifest_file = u"world.json";
@@ -56,11 +58,11 @@ test::save_disk_image old_disk() {
     return disk;
 }
 
-test::product_input version_input() {
+test::product_input version_input(std::string_view west_id = "new") {
     auto input = test::empty_world();
     input.header.id = std::string("model");
     auto west = test::empty_region({0, 0});
-    west.objects.push_back(test::stored_object(std::string("new"), {1, 1, 0}));
+    west.objects.push_back(test::stored_object(std::string(west_id), {1, 1, 0}));
     input.residents.push_back(std::move(west));
     auto north = test::empty_region({0, 1});
     north.objects.push_back(test::stored_object(std::string("new"), {1, 65, 0}));
@@ -87,7 +89,7 @@ std::string read_text(test::save_disk_model& fs, folder_part part, std::u16strin
     return file ? std::string(file_byte_text(file->bytes)) : std::string{};
 }
 
-enum class disk_world : std::uint8_t { absent, previous, next, incomplete };
+enum class disk_world : std::uint8_t { absent, empty, previous, next, retry, incomplete };
 
 bool region_loads(const khaoz::fp::FpScope& scope, test::save_disk_model& fs, const manifest_region& row,
                   std::int32_t planes, std::string_view expected_bytes) {
@@ -122,16 +124,24 @@ disk_world load_disk(const khaoz::fp::FpScope& scope, const test::save_disk_imag
     refusal_detail refusal;
     if (parse_manifest(scope, {manifest_input_tag::original, bytes, "model-manifest", true}, opened, refusal) !=
             KHAOZ_OK ||
-        !opened.id || file_text(*opened.id) != "model" || opened.known.size() != 2 || opened.plane_count != 1)
+        !opened.id || file_text(*opened.id) != "model" || opened.plane_count != 1)
+        return disk_world::incomplete;
+    if (opened.known.empty())
+        return disk_world::empty;
+    if (opened.known.size() != 2)
         return disk_world::incomplete;
     const auto* west = opened.find_region(0, 0);
     if (!west || !west->hash)
         return disk_world::incomplete;
     const bool next = opened.find_region(0, 1) != nullptr;
+    const bool retry = next && file_text(required_row(west->hash)) == digest_of(retry_west);
+    const auto expected_west = retry ? retry_west : (next ? new_west : old_west);
     const auto* second = next ? opened.find_region(0, 1) : opened.find_region(1, 0);
-    if (!second || !second->hash || !region_loads(scope, fs, *west, opened.plane_count, next ? new_west : old_west) ||
+    if (!second || !second->hash || !region_loads(scope, fs, *west, opened.plane_count, expected_west) ||
         !region_loads(scope, fs, *second, opened.plane_count, next ? new_north : old_east))
         return disk_world::incomplete;
+    if (retry)
+        return disk_world::retry;
     return next ? disk_world::next : disk_world::previous;
 }
 
@@ -146,12 +156,32 @@ khaoz_tiles_save_outcome commit(const prepared_commit& plan, test::save_disk_mod
     return static_cast<khaoz_tiles_save_outcome>(reply.outcome);
 }
 
-bool all_power_cuts_load(const khaoz::fp::FpScope& scope, const test::save_disk_image& disk, disk_world starting) {
+template <class Visit> bool each_power_cut(const test::save_disk_image& disk, const Visit& visit) {
     const auto optional = disk.optional_writeback();
-    for (unsigned background = 0; background < background_states; ++background)
-        if ((background & ~optional) == 0 && !complete_world(load_disk(scope, disk.power_cut(background)), starting))
+    for (unsigned background = 0; background < background_states; ++background) {
+        if ((background & ~optional) != 0)
+            continue;
+        if (!visit(disk.power_cut(background)))
             return false;
+        if ((background & (2U | 4U)) != 0)
+            continue;
+        // Test single edits and pairs without splitting a rename into independent names.
+        for (std::size_t first = 0; first < disk.pending_names.size(); ++first) {
+            const std::array single{first};
+            if (!visit(disk.power_cut(background, std::span<const std::size_t>(single))))
+                return false;
+            for (std::size_t second = first + 1; second < disk.pending_names.size(); ++second) {
+                const std::array pair{first, second};
+                if (!visit(disk.power_cut(background, std::span<const std::size_t>(pair))))
+                    return false;
+            }
+        }
+    }
     return true;
+}
+
+bool all_power_cuts_load(const khaoz::fp::FpScope& scope, const test::save_disk_image& disk, disk_world starting) {
+    return each_power_cut(disk, [&](const auto& cut) { return complete_world(load_disk(scope, cut), starting); });
 }
 
 bool published_manifest_survives(const test::save_disk_image& disk, const prepared_commit& plan) {
@@ -160,22 +190,28 @@ bool published_manifest_survives(const test::save_disk_image& disk, const prepar
 }
 
 void prove_second_save(const khaoz::fp::FpScope& scope, const version& world, test::save_disk_image disk,
-                       disk_world starting) {
-    REQUIRE(complete_world(load_disk(scope, disk), starting));
+                       disk_world starting, disk_world destination = disk_world::next) {
+    const auto inherited = load_disk(scope, disk);
+    REQUIRE(complete_world(inherited, starting));
     disk.visible_parents = 3;
     test::save_disk_model retry(std::move(disk));
     const auto plan = prepare(scope, world, retry);
     REQUIRE(commit(plan, retry) == KHAOZ_TILES_SAVE_SAVED);
-    CHECK(load_disk(scope, retry.disk.power_cut(0)) == disk_world::next);
+    CHECK(load_disk(scope, retry.disk.power_cut(0)) == destination);
     CHECK(published_manifest_survives(retry.disk, plan));
     REQUIRE_FALSE(retry.events.empty());
+    const auto accepted = [&](const auto& image) {
+        const auto loaded = load_disk(scope, image);
+        return loaded == starting || loaded == inherited || loaded == destination;
+    };
     for (const auto& event : retry.events) {
-        CHECK(complete_world(load_disk(scope, event.disk), starting));
-        CHECK(all_power_cuts_load(scope, event.disk, starting));
+        CHECK(accepted(event.disk));
+        CHECK(each_power_cut(event.disk, accepted));
     }
 }
 
-void prove_first_save(const khaoz::fp::FpScope& scope, const version& world, test::save_disk_image disk) {
+void prove_first_save(const khaoz::fp::FpScope& scope, const version& world, test::save_disk_image disk,
+                      const version* alternate = nullptr) {
     const auto starting = load_disk(scope, disk);
     REQUIRE(starting != disk_world::incomplete);
     disk.visible_parents = 3;
@@ -184,18 +220,18 @@ void prove_first_save(const khaoz::fp::FpScope& scope, const version& world, tes
     REQUIRE(commit(plan, fs) == KHAOZ_TILES_SAVE_SAVED);
     REQUIRE_FALSE(fs.events.empty());
     CHECK(load_disk(scope, fs.disk.power_cut(0)) == disk_world::next);
+    const auto& retry = alternate ? *alternate : world;
+    const auto wanted = alternate ? disk_world::retry : disk_world::next;
     for (const auto& event : fs.events) {
         CAPTURE(static_cast<int>(event.kind));
         CHECK(complete_world(load_disk(scope, event.disk), starting));
-        prove_second_save(scope, world, event.disk, starting);
-        const auto optional = event.disk.optional_writeback();
-        for (unsigned background = 0; background < background_states; ++background) {
-            if ((background & ~optional) != 0)
-                continue;
-            auto restarted = event.disk.power_cut(background);
-            REQUIRE(complete_world(load_disk(scope, restarted), starting));
-            prove_second_save(scope, world, std::move(restarted), starting);
-        }
+        prove_second_save(scope, retry, event.disk, starting, wanted);
+        CHECK(each_power_cut(event.disk, [&](auto restarted) {
+            if (!complete_world(load_disk(scope, restarted), starting))
+                return false;
+            prove_second_save(scope, retry, std::move(restarted), starting, wanted);
+            return true;
+        }));
     }
 }
 
@@ -224,6 +260,14 @@ TEST_CASE("A stop and a second stop preserve the complete revision selected by t
             disk.visible_parents = disk.durable_parents = parents;
             prove_first_save(scope, *authored.snapshot, std::move(disk));
         }
+    }
+    SUBCASE("An existing empty world retries with different region content") {
+        test::save_disk_image disk;
+        disk.put(folder_part::root, manifest_file, R"({"formatVersion":1,"id":"model","planeCount":1})");
+        test::product_document retry_document;
+        const auto retry = retry_document.publish(version_input("retry"));
+        REQUIRE(retry.snapshot);
+        prove_first_save(scope, *authored.snapshot, std::move(disk), retry.snapshot.get());
     }
 }
 
@@ -291,8 +335,13 @@ TEST_CASE("Save outcomes distinguish a refused write, uncertain publication and 
     folder_part folder = folder_part::regions;
     auto expected = KHAOZ_TILES_SAVE_REFUSED;
     auto problem = test::save_disk_fault::effect::disk_full;
+    bool directory_diagnostic = false;
     SUBCASE("There is no space for an initial payload write") { operation = save_file_step::write; }
     SUBCASE("There is no space to flush a staged payload") { operation = save_file_step::flush_file; }
+    SUBCASE("The refused pre-publication directory flush names that directory") {
+        operation = save_file_step::flush_directory;
+        directory_diagnostic = true;
+    }
     SUBCASE("The staging rename took effect before reporting an error") {
         operation = save_file_step::replace_stage;
         problem = test::save_disk_fault::effect::after_rename;
@@ -325,7 +374,17 @@ TEST_CASE("Save outcomes distinguish a refused write, uncertain publication and 
     REQUIRE(event != control.events.end());
     const auto index = static_cast<std::size_t>(event - control.events.begin()) + 1;
     test::save_disk_model disk(witness, {index, problem});
-    CHECK(commit(plan, disk) == expected);
+    const auto reply = commit_files(plan, disk);
+    CHECK(reply.outcome == static_cast<std::uint32_t>(expected));
+    if (directory_diagnostic) {
+        CHECK(reply.refusal.detail != 0);
+        if (reply.refusal.detail) {
+            const auto directory = std::filesystem::path(test_directory) / "regions";
+            CHECK(test::file_refusal_text(reply.refusal, KHAOZ_TILES_FIELD_SOURCE) == directory.string());
+        }
+    }
+    if (reply.refusal.detail)
+        CHECK(khaoz_tiles_release_refusal(reply.refusal.detail) == KHAOZ_OK);
     CHECK(all_power_cuts_load(scope, disk.disk, disk_world::previous));
     if (expected == KHAOZ_TILES_SAVE_SAVED_WITH_LEFTOVERS)
         CHECK(load_disk(scope, disk.disk.power_cut(0)) == disk_world::next);

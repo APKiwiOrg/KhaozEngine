@@ -2807,8 +2807,8 @@ region is written to a new exclusive scratch file, flushed, closed,
 then renamed to its digest-qualified stage. A matching stage from an earlier attempt supplies no
 durability evidence. The regions directory barrier records the stages before publication. On a
 first save, the world folder and parent barriers record the path to the regions folder, even
-when an earlier attempt already created it. A new regions folder also needs its entry in the
-world folder recorded before publication.
+when an earlier attempt already created it. A save that adds the first region to an empty
+world also records the regions directory entry before publication.
 
 The manifest scratch file is flushed and closed before it replaces `world.json`. This rename
 selects the new revision. POSIX then flushes the published manifest and world directory before
@@ -2830,6 +2830,8 @@ the same ordering with no power-loss guarantee.
 `worlddata.TilesSaveModel` runs the production transaction against a disk model that keeps
 visible and durable state distinct. It checks region selection after each stop, each modeled
 power cut and a second interrupted save. It also checks what each omitted barrier can lose.
+`worlddata.TilesSaveKills` verifies the same save runner in separate processes on hosted runners
+with `KE_SAVE_KILLS=1`. Without that opt-in it reports a skip.
 
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.

@@ -524,6 +524,19 @@ class NativeCiTests(unittest.TestCase):
         abi, driver = REQUIRED_TEST_GATE["ctest_groups"]("render", native)
         self.assertEqual(registered, abi | driver | REQUIRED_TEST_GATE["METAL_RENDER_TESTS"])
 
+    def test_hosted_save_stop_suite_requires_an_explicit_opt_out(self):
+        name = "worlddata.TilesSaveKills"
+        verifier = REQUIRED_TEST_GATE["ctest_passed"]
+        for message, output, expected in (
+            ("SKIP_RETURN_CODE=77", "Hosted save process stops are disabled\n", True),
+            ("SKIP_RETURN_CODE=77", "", False),
+            ("Unable to find executable", "Hosted save process stops are disabled\n", False),
+        ):
+            with self.subTest(message=message, output=output):
+                case = results("ctest", [name], name, message)[0]
+                ET.SubElement(case, "system-out").text = output
+                self.assertEqual(verifier(case), expected)
+
     @staticmethod
     def registered_gpu_cases(text):
         def expanded(loop):

@@ -138,7 +138,10 @@ bool transaction::stage() {
     if (!plan_.writes.empty() && !flush_directory(folder_part::regions))
         return false;
     const bool first_manifest = plan_.previous.revision.state == KHAOZ_TILES_REVISION_ABSENT;
-    if ((first_manifest || !plan_.regions_exist) && !flush_directory(folder_part::root))
+    const bool regions_need_root_barrier =
+        first_manifest || !plan_.regions_exist ||
+        (!plan_.writes.empty() && (!plan_.previous.content || plan_.previous.content->known.empty()));
+    if (regions_need_root_barrier && !flush_directory(folder_part::root))
         return false;
     return !first_manifest || flush_directory(folder_part::created_parents);
 }
@@ -299,11 +302,10 @@ void transaction::describe_failure() noexcept {
         return;
     auto& reply = reply_.refusal;
     try {
-        const auto& name = failure_->name ? *failure_->name : plan_.manifest_name;
         if (conflict_)
-            detail_.publish_conflict(reply, plan_.previous.revision, *conflict_, name);
+            detail_.publish_conflict(reply, plan_.previous.revision, *conflict_, plan_.manifest_name);
         else
-            detail_.publish_io(reply, failure_->error, failure_->folder, name, failure_->key);
+            detail_.publish_io(reply, failure_->error, failure_->folder, failure_->name, failure_->key);
     } catch (...) {
         reply.present = reply.has_reason = 1;
         reply.family = KHAOZ_TILES_FAMILY_WORLD;

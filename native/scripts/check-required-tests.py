@@ -2551,7 +2551,14 @@ def ctest_passed(case):
     if any(case.find(fault) is not None for fault in ("failure", "error")):
         return False
     if (skipped := case.find("skipped")) is not None:
-        return case.attrib["name"] in TIMESTAMP_CTESTS and skipped.get("message") == "SKIP_RETURN_CODE=77"
+        if skipped.get("message") != "SKIP_RETURN_CODE=77":
+            return False
+        name = case.attrib["name"]
+        if name in TIMESTAMP_CTESTS:
+            return True
+        return name == "worlddata.TilesSaveKills" and (
+            case.findtext("system-out", "").strip() == "Hosted save process stops are disabled"
+        )
     return case.get("status") == "run"
 
 

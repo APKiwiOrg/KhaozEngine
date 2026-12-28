@@ -442,8 +442,7 @@ void planner::plan_region(region_coord key, bool resident, std::int32_t planes, 
     region_block decoded;
     const auto path = source(folder_part::regions, normal);
     require_ok(decode_payload(scope_, bytes, key, planes, path, decoded, refusal_));
-    if (!matches_region_read_back(*find_region(snapshot, key), decoded))
-        refuse(KHAOZ_TILES_REASON_WORLD_SAVE_READ_BACK_MISMATCH, key);
+    require_ok(check_saved_region(*find_region(snapshot, key), decoded, path, refusal_));
     rows.hashes.push_back({key.rx, key.rz, canonical_hash});
     record(key, canonical, canonical);
     result_.writes.push_back({key, normal, ascii_entry(spelling + '.' + canonical_hash + ".new"),
@@ -477,8 +476,7 @@ void planner::plan_manifest(save_rows& rows) {
     copy_revision(*capture, {bytes.begin(), bytes.end()}, source_name, request_.identity);
     manifest decoded;
     require_ok(read_manifest(scope_, *capture, decoded, refusal_));
-    if (!matches_manifest_read_back(snapshot, rows, decoded))
-        refuse(KHAOZ_TILES_REASON_WORLD_SAVE_READ_BACK_MISMATCH);
+    require_ok(check_saved_manifest(snapshot, rows, decoded, source_name, refusal_));
     result_.next = {capture->revision, std::move(capture), std::move(decoded)};
 }
 

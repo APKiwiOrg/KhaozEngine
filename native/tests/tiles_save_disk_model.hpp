@@ -19,6 +19,13 @@ struct save_disk_image {
 
     using names = std::map<std::u16string, std::size_t, std::less<>>;
 
+    struct name_edit {
+        save_files::folder_part part;
+        std::u16string source;
+        std::u16string destination;
+        std::size_t inode;
+    };
+
     unsigned visible_parents = 0;
     unsigned durable_parents = 0;
     bool visible_regions = false;
@@ -29,9 +36,11 @@ struct save_disk_image {
     names durable_region_names;
     std::vector<payload> payloads;
     std::set<std::size_t> unreadable_inodes;
+    std::vector<name_edit> pending_names;
 
     [[nodiscard]] unsigned optional_writeback() const;
-    [[nodiscard]] save_disk_image power_cut(unsigned background) const;
+    [[nodiscard]] save_disk_image power_cut(unsigned background,
+                                            std::optional<std::span<const std::size_t>> edits = {}) const;
     void put(save_files::folder_part folder, std::u16string_view name, std::string_view bytes,
              std::optional<std::string_view> stale = {});
 };

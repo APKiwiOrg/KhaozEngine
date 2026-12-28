@@ -51,12 +51,26 @@ unsigned save_disk_image::optional_writeback() const {
     return bits;
 }
 
-save_disk_image save_disk_image::power_cut(unsigned background) const {
+save_disk_image save_disk_image::power_cut(unsigned background,
+                                           std::optional<std::span<const std::size_t>> edits) const {
     auto recovered = *this;
     recovered.visible_parents = (background & 1U) != 0 ? visible_parents : durable_parents;
     recovered.visible_regions = (background & 16U) != 0 ? visible_regions : durable_regions;
     recovered.visible_root = (background & 2U) != 0 ? visible_root : durable_root;
     recovered.visible_region_names = (background & 4U) != 0 ? visible_region_names : durable_region_names;
+    if (edits) {
+        recovered.visible_root = durable_root;
+        recovered.visible_region_names = durable_region_names;
+        for (const auto index : *edits) {
+            const auto& edit = pending_names.at(index);
+            auto& directory = visible_names(recovered, edit.part);
+            const auto origin = directory.find(edit.source);
+            if (origin != directory.end() && origin->second == edit.inode)
+                directory.erase(origin);
+            if (!edit.destination.empty())
+                directory.insert_or_assign(edit.destination, edit.inode);
+        }
+    }
     if (recovered.visible_parents != parent_depth) {
         recovered.visible_regions = false;
         recovered.visible_root.clear();
@@ -67,6 +81,7 @@ save_disk_image save_disk_image::power_cut(unsigned background) const {
     recovered.durable_regions = recovered.visible_regions;
     recovered.durable_root = recovered.visible_root;
     recovered.durable_region_names = recovered.visible_region_names;
+    recovered.pending_names.clear();
     for (auto& content : recovered.payloads) {
         if ((background & 8U) != 0 && content.dirty)
             content.durable = content.cached;
@@ -127,6 +142,7 @@ save_step_result save_disk_model::operate(const save_tiles::save_step& step, std
     case save_file_step::create_file:
         if (found != names.end())
             return failed(io_reason::already_exists);
+        disk.pending_names.push_back({step.folder, {}, std::u16string(source), disk.payloads.size()});
         open_ = names.emplace(source, disk.payloads.size()).first->second;
         disk.payloads.emplace_back();
         break;
@@ -167,6 +183,7 @@ save_step_result save_disk_model::operate(const save_tiles::save_step& step, std
         } else {
             disk.durable_region_names = disk.visible_region_names;
         }
+        std::erase_if(disk.pending_names, [&](const auto& edit) { return edit.part == step.folder; });
         break;
     case save_file_step::replace_manifest:
     case save_file_step::replace_stage:
@@ -176,6 +193,8 @@ save_step_result save_disk_model::operate(const save_tiles::save_step& step, std
         const auto selected = found->second;
         if (step.kind != save_file_step::promote_region && std::exchange(sealed_, std::nullopt) != selected)
             return failed(io_reason::invalid_state);
+        disk.pending_names.push_back(
+            {step.folder, std::u16string(source), std::u16string(step.destination->text()), selected});
         names.erase(found);
         names.insert_or_assign(std::u16string(step.destination->text()), selected);
         if (fault == effect::after_rename)
@@ -185,8 +204,10 @@ save_step_result save_disk_model::operate(const save_tiles::save_step& step, std
         return {rename_effect::replaced, {}};
     }
     case save_file_step::remove:
-        if (found != names.end())
+        if (found != names.end()) {
+            disk.pending_names.push_back({step.folder, std::u16string(source), {}, found->second});
             names.erase(found);
+        }
         break;
     }
     return {};

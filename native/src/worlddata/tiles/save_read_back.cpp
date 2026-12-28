@@ -2,6 +2,7 @@
 
 #include "manifest_rows.hpp"
 #include "marker_index.hpp"
+#include "region_write.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -123,6 +124,23 @@ std::string encode_manifest_metadata(const manifest& value) {
     metadata.source_name = manifest_text{};
     metadata.regions.emplace();
     return encode_manifest_rows(metadata);
+}
+
+khaoz_status check_saved_manifest(const version& snapshot, const save_rows& rows, const manifest& loaded,
+                                  std::string_view source, refusal_detail& refusal) {
+    if (matches_manifest_read_back(snapshot, rows, loaded))
+        return KHAOZ_OK;
+    refusal.set({manifest_input_tag::original, {}, source}, KHAOZ_TILES_REASON_WORLD_SAVE_READ_BACK_MISMATCH);
+    return KHAOZ_ERROR_INVALID_ARGUMENT;
+}
+
+khaoz_status check_saved_region(const region_block& authored, const region_block& loaded, std::string_view source,
+                                refusal_detail& refusal) {
+    if (matches_region_read_back(authored, loaded))
+        return KHAOZ_OK;
+    refusal.set({manifest_input_tag::original, {}, source}, KHAOZ_TILES_REASON_WORLD_SAVE_READ_BACK_MISMATCH);
+    name_region(refusal, authored.coord);
+    return KHAOZ_ERROR_INVALID_ARGUMENT;
 }
 
 } // namespace khaoz::worlddata::tiles

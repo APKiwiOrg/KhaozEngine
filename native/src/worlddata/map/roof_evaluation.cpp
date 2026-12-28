@@ -1,8 +1,8 @@
 #include "roof_evaluation.hpp"
 
-#include "common/fp_scope.hpp"
-#include <limits>
+#include "membership_byte_sizes.hpp"
 
+#include "common/fp_scope.hpp"
 #include "map_text.hpp"
 #include "membership_cold_query.hpp"
 #include "roof_intent_index.hpp"
@@ -15,10 +15,15 @@
 
 namespace khaoz::worlddata::map {
 
+static_assert(sizeof(std::optional<validated_ground>) <= membership_byte_sizes::patch_descriptor);
+
 struct roof_evaluation_state {
     membership_prepared_view geometry;
     roof_intent intent;
 };
+
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(roof_evaluation_state) <= membership_byte_sizes::roof_state);
 
 namespace {
 
@@ -55,7 +60,7 @@ bool charge_intent(header_charge& charge, roof_intent_view intent, const roof_in
 }
 
 std::optional<roof_scene_header> scene_header(const roof_scene& scene, const membership_preparation& preparation,
-                                              const roof_intent_index& ids) noexcept {
+                                              const roof_intent_index& ids, std::size_t& intent_bytes) noexcept {
     // The released scene allowance uses the managed borrowed-input header, including its 64-bit scratch layout.
     constexpr auto exact_storage = 24 * (129 + 2) * 4 + 64;
     constexpr auto part_stride = 2 * 136 + 4 + 1;
@@ -70,8 +75,10 @@ std::optional<roof_scene_header> scene_header(const roof_scene& scene, const mem
     for (const auto* record : records)
         if (record != nullptr && (!charge.add(1, 4096) || !charge.add(utf16_length(record->id), 16)))
             return std::nullopt;
+    const auto geometry_bytes = charge.bytes;
     if (!charge_intent(charge, scene.intent, ids))
         return std::nullopt;
+    intent_bytes = static_cast<std::size_t>(charge.bytes - geometry_bytes);
     const bool cells = std::ranges::any_of(inventory.patches, [](const auto& patch) { return patch.has_value(); });
     return roof_scene_header{
         charge.bytes,   0, static_cast<std::size_t>(cells), count, inventory.footprints, inventory.prisms,
@@ -153,7 +160,7 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     if (!index)
         return refuse(capacity_exceeded);
     auto measurement_bytes = maximum - index->bytes;
-    if (!reserve_membership_bytes(scene.view.reads.size(), sizeof(std::optional<validated_ground>), measurement_bytes))
+    if (!reserve_membership_bytes(scene.view.reads.size(), membership_byte_sizes::patch_descriptor, measurement_bytes))
         return refuse(capacity_exceeded);
     const membership_prepare_limits measure_limits{0, maximum - measurement_bytes};
     auto measured = membership_preparation::measure(scene.view, measure_limits, scene.complete_for_scope,
@@ -161,8 +168,15 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     if (const auto* failure = std::get_if<membership_prepare_failure>(&measured))
         return refuse(project(failure->status()), {}, failure->reason());
     auto& preparation = std::get<membership_preparation>(measured);
+    membership_byte_refusal bytes;
+    const auto byte_limit = scene.limits.prepared_bytes;
+    auto index_room = static_cast<std::size_t>(byte_limit);
+    if (!roof_intent_index::reserve_bytes(scene.intent, index_room, bytes))
+        return byte_refusal({}, *bytes, byte_limit);
+    const auto index_bytes = static_cast<std::size_t>(byte_limit) - index_room;
     const roof_intent_index ids(scene.intent);
-    const auto header = scene_header(scene, preparation, ids);
+    std::size_t intent_bytes = 0;
+    const auto header = scene_header(scene, preparation, ids, intent_bytes);
     if (!header)
         return refuse(capacity_exceeded);
     roof_preparation_counts counts{};
@@ -177,8 +191,6 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
         return refuse(project(status));
     if (const auto failure = preparation.preflight_geometry(fp))
         return refuse(project(failure->status()), {}, failure->reason());
-    membership_byte_refusal bytes;
-    const auto byte_limit = scene.limits.prepared_bytes;
     auto remaining = static_cast<std::size_t>(byte_limit - header->bytes);
     preparation.admit_scene_bytes(remaining, bytes);
     if (require_complete_policy && header->prisms != 0)
@@ -194,8 +206,11 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
     if (const auto* failure = std::get_if<membership_prepare_failure>(&built))
         return refuse_compilation(counts, *failure, bytes, byte_limit);
     roof_intent intent;
-    if (!ids.reserve_bytes(remaining, bytes) || !intent.build(scene.intent, ids, remaining, bytes) ||
-        !reserve_membership_bytes(1, sizeof(roof_evaluation_state), remaining, &bytes))
+    // The released header already admits the intent rows and their ID index.
+    intent_bytes -= index_bytes;
+    if (!intent.build(scene.intent, ids, intent_bytes, bytes) ||
+        !reserve_membership_bytes(1, membership_byte_sizes::roof_state + membership_byte_sizes::shared_control,
+                                  remaining, &bytes))
         return refuse_compilation(counts, {membership_prepare_status::capacity_exceeded, {}}, bytes, byte_limit);
     auto state = std::make_shared<const roof_evaluation_state>(
         roof_evaluation_state{std::get<membership_prepared_view>(std::move(built)), std::move(intent)});

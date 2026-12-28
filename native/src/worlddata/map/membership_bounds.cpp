@@ -1,5 +1,7 @@
 #include "membership_bounds.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include "membership_patch_geometry.hpp"
 #include "space_geometry.hpp"
 #include "space_links.hpp"
@@ -8,6 +10,9 @@
 #include <set>
 
 namespace khaoz::worlddata::map {
+
+static_assert(sizeof(membership_bound_plan) <= membership_byte_sizes::bound);
+static_assert(sizeof(cell_polygon) <= membership_byte_sizes::cell_polygon);
 namespace {
 
 using enum membership_prepare_status;
@@ -168,7 +173,7 @@ build_bound(const fp::FpScope& scope, const map_effective_view& view, const topo
             return membership_prepare_failure{invalid, reason};
         }
     }
-    if (!reserve_membership_bytes(demands.size(), sizeof(membership_bound_plan), bytes, byte_refusal))
+    if (!reserve_membership_bytes(demands.size(), membership_byte_sizes::bound, bytes, byte_refusal))
         return capacity;
     into.by_cell.reserve(demands.size());
     const bool lower = same_bound(footprint.lower, bound);
@@ -257,7 +262,8 @@ membership_footprint_result prepare_footprint(const fp::FpScope& scope, const ma
     const auto* surface = view.surface(footprint.lattice.surface_id);
     if (surface == nullptr)
         return bad;
-    if (!reserve_membership_bytes(footprint.slot_cells.size(), sizeof(cell_polygon), bytes, byte_refusal))
+    if (!reserve_membership_bytes(footprint.slot_cells.size(), membership_byte_sizes::cell_polygon, bytes,
+                                  byte_refusal))
         return capacity;
     membership_footprint prepared{demand.footprint, surface, {}, {}};
     prepared.polygons.reserve(footprint.slot_cells.size());

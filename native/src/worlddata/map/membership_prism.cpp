@@ -1,5 +1,7 @@
 #include "membership_prism.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include "membership_prism_piece.hpp"
 #include "membership_ring.hpp"
 #include "space_geometry.hpp"
@@ -10,6 +12,11 @@
 #include <utility>
 
 namespace khaoz::worlddata::map {
+
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_ring_storage) <= membership_byte_sizes::ring);
+static_assert(sizeof(exact_xz) <= membership_byte_sizes::exact_xz);
+static_assert(sizeof(membership_polygon_edge) <= membership_byte_sizes::polygon_edge);
 namespace {
 
 using enum membership_prepare_status;
@@ -159,9 +166,9 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
                                   refusal(refusal_reason::water_domain_empty).field_path("Domain").actual_count(0));
     }
     if (count > max_prism_pieces || vertices > max_prism_vertices ||
-        !reserve_membership_bytes(count, sizeof(membership_ring_storage), byte_limit, byte_refusal))
+        !reserve_membership_bytes(count, membership_byte_sizes::ring, byte_limit, byte_refusal))
         return capacity;
-    constexpr auto vertex_size = sizeof(exact_xz) + sizeof(membership_polygon_edge);
+    constexpr auto vertex_size = membership_byte_sizes::exact_xz + membership_byte_sizes::polygon_edge;
     if (!reserve_membership_bytes(vertices, vertex_size, byte_limit, byte_refusal))
         return capacity;
     std::vector<membership_ring_storage> result(count);

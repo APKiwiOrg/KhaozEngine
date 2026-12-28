@@ -4057,9 +4057,8 @@ The first two seeded scenes and the nine directed scenes have readable rows. The
 the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` refreshes these files.
 
 The prepared roof buffer admits the borrowed scene header before checking the roof inventory and acquired
-geometry. The header uses the C# byte formula. The planner, compiler and intent index spend the remaining
-allowance using native storage sizes, so borderline byte allowances can produce different capacity decisions
-across runtimes. It reserves raised span and chart faces before compiling physical patches and openings against
+geometry. The header uses the C# byte formula and funds the native intent rows and their ID index. The
+planner and compiler spend the remaining allowance using fixed native row sizes. It reserves raised span and chart faces before compiling physical patches and openings against
 the remaining face allowance. A posed patch charges the transformed vertices, faces and offsets before it
 allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
 the completed geometry counts. Posed prism sweeps admit their temporary storage through the scene byte

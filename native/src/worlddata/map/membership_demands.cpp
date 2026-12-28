@@ -1,5 +1,7 @@
 #include "membership_demands.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include "common/fp_scope.hpp"
 #include "filled.hpp"
 #include "map_text.hpp"
@@ -15,6 +17,13 @@
 #include <set>
 
 namespace khaoz::worlddata::map {
+
+static_assert(sizeof(membership_cell_demand) <= membership_byte_sizes::cell_demand);
+static_assert(sizeof(membership_patch_demand) <= membership_byte_sizes::patch_demand);
+static_assert(sizeof(cell_mask) <= membership_byte_sizes::cell_mask);
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_bound_demand) <= membership_byte_sizes::bound_demand);
+static_assert(sizeof(std::string_view) <= membership_byte_sizes::id);
 namespace {
 
 using enum membership_prepare_status;
@@ -115,7 +124,7 @@ select_cells(const fp::FpScope& scope, const map_effective_view& view, const spa
                     if (!extent.touches(polygon_extent(*quad)) ||
                         ((surface->pose || lattice->pose) && !cells_touch(scope, *vertices, *quad)))
                         continue;
-                    constexpr auto stride = sizeof(membership_cell_demand);
+                    constexpr auto stride = membership_byte_sizes::cell_demand;
                     if (count == association_bytes / stride - plan.associations) {
                         if (byte_refusal != nullptr)
                             *byte_refusal = membership_byte_request{stride, association_bytes % stride};
@@ -237,12 +246,12 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
                                                  std::size_t byte_limit, membership_demand_counts* counts,
                                                  membership_byte_refusal* byte_refusal) {
     const fp::FpScope scope;
-    constexpr auto patch_size = sizeof(membership_patch_demand) + sizeof(cell_mask);
+    constexpr auto patch_size = membership_byte_sizes::patch_demand + membership_byte_sizes::cell_mask;
     if (!reserve_membership_bytes(view.reads.size(), patch_size, byte_limit, byte_refusal))
         return capacity;
     const auto count = static_cast<std::size_t>(std::ranges::count_if(
         records, [](const topology_record* record) { return std::holds_alternative<space_footprint>(record->value); }));
-    if (!reserve_membership_bytes(count, sizeof(membership_bound_demand), byte_limit, byte_refusal))
+    if (!reserve_membership_bytes(count, membership_byte_sizes::bound_demand, byte_limit, byte_refusal))
         return capacity;
     membership_demands plan;
     membership_demand_counts measured;
@@ -287,8 +296,8 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
     const bool has_portals = std::ranges::any_of(
         records, [](const auto* record) { return std::holds_alternative<cave_portal>(record->value); });
     if (has_portals) {
-        auto remaining = byte_limit - plan.associations * sizeof(membership_cell_demand);
-        if (!reserve_membership_bytes(portal_prism_spaces::count(records), sizeof(std::string_view), remaining,
+        auto remaining = byte_limit - plan.associations * membership_byte_sizes::cell_demand;
+        if (!reserve_membership_bytes(portal_prism_spaces::count(records), membership_byte_sizes::id, remaining,
                                       byte_refusal))
             return capacity;
         plan.prisms.build(records);

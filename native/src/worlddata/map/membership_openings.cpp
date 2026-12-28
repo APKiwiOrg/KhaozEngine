@@ -1,5 +1,7 @@
 #include "membership_openings.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include "filled.hpp"
 #include "map_text.hpp"
 #include "membership_patch_geometry.hpp"
@@ -10,6 +12,9 @@
 #include <functional>
 
 namespace khaoz::worlddata::map {
+
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_opening) <= membership_byte_sizes::opening);
 namespace {
 
 using enum membership_prepare_status;
@@ -22,6 +27,8 @@ struct opening_demand {
     std::size_t read;
     cell_mask slots;
 };
+
+static_assert(sizeof(opening_demand) <= membership_byte_sizes::opening_demand);
 
 std::size_t slot_count(const cell_mask& mask) noexcept {
     std::size_t count = 0;
@@ -40,7 +47,7 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
     const auto total = static_cast<std::size_t>(std::ranges::count_if(
         records, [](const topology_record* row) { return std::holds_alternative<horizontal_opening>(row->value); }));
     auto available = limits.bytes;
-    if (!reserve_membership_bytes(total, sizeof(opening_demand), available, limits.byte_refusal))
+    if (!reserve_membership_bytes(total, membership_byte_sizes::opening_demand, available, limits.byte_refusal))
         return capacity;
     std::vector<opening_demand> selected;
     selected.reserve(total);
@@ -88,12 +95,12 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
         const auto order = ordinal_compare(a.record->id, b.record->id);
         return order == 0 ? a.read < b.read : order < 0;
     });
-    if (!reserve_membership_bytes(sets, sizeof(membership_opening), available, limits.byte_refusal) ||
+    if (!reserve_membership_bytes(sets, membership_byte_sizes::opening, available, limits.byte_refusal) ||
         (faces == nullptr && sets > limits.faces / 4))
         return capacity;
     if (faces == nullptr) {
         limits.faces -= 4 * sets;
-        available += total * sizeof(opening_demand);
+        available += total * membership_byte_sizes::opening_demand;
     }
     std::vector<membership_opening> result;
     result.reserve(sets);
@@ -150,7 +157,7 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
             }
         }
     }
-    limits.bytes = faces == nullptr ? available : available + total * sizeof(opening_demand);
+    limits.bytes = faces == nullptr ? available : available + total * membership_byte_sizes::opening_demand;
     return result;
 }
 

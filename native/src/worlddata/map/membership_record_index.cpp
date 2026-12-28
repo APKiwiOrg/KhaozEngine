@@ -1,27 +1,31 @@
 #include "membership_record_index.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include <algorithm>
 #include <numeric>
 
 namespace khaoz::worlddata::map {
 
+static_assert(sizeof(space_indexed_record) <= membership_byte_sizes::indexed_record);
+
 std::optional<membership_index_storage> membership_record_index::measure(const map_effective_view& view,
                                                                          std::size_t bytes) noexcept {
     auto remaining = bytes;
-    constexpr auto witness_bytes = sizeof(const topology_record*) + sizeof(std::size_t);
+    constexpr auto witness_bytes = membership_byte_sizes::rank + membership_byte_sizes::rank;
     if (!reserve_membership_bytes(view.records.size(), witness_bytes, remaining) ||
-        !reserve_membership_bytes(view.surfaces.size(), sizeof(std::size_t), remaining))
+        !reserve_membership_bytes(view.surfaces.size(), membership_byte_sizes::rank, remaining))
         return std::nullopt;
     std::size_t count = 0;
     for (const auto& read : view.reads) {
         if (read.status != surface_patch_status::present || read.payload == nullptr)
             continue;
         const auto size = read.payload->data().records.size();
-        if (!reserve_membership_bytes(size, sizeof(space_indexed_record), remaining))
+        if (!reserve_membership_bytes(size, membership_byte_sizes::indexed_record, remaining))
             return std::nullopt;
         count += size;
     }
-    const auto lookup_bytes = (view.records.size() + view.surfaces.size()) * sizeof(std::size_t);
+    const auto lookup_bytes = (view.records.size() + view.surfaces.size()) * membership_byte_sizes::rank;
     return membership_index_storage{bytes - remaining, count, lookup_bytes};
 }
 

@@ -160,9 +160,7 @@ struct transformed_budget {
 };
 
 transformed_budget bytes_before_transform(const map::roof_scene& scene) {
-    auto header_only = scene;
-    header_only.limits.prepared_bytes = 0;
-    const auto baseline = map::roof_evaluation_buffer::prepare(header_only);
+    const auto baseline = map::roof_evaluation_buffer::prepare(scene);
     REQUIRE(baseline.counts);
     const auto& counts = map::filled(baseline.counts);
     const auto index = map::membership_record_index::build(scene.view, map::membership_prepare_limits{}.bytes);

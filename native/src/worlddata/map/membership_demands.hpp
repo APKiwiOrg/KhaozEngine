@@ -2,6 +2,7 @@
 
 #include "ground_shape.hpp"
 #include "membership_byte_request.hpp"
+#include "membership_byte_sizes.hpp"
 #include "space_effective_view.hpp"
 #include "space_refusal.hpp"
 
@@ -82,7 +83,7 @@ class portal_prism_spaces {
     [[nodiscard]] static std::size_t count(std::span<const topology_record* const> records) noexcept;
     void build(std::span<const topology_record* const> records);
     [[nodiscard]] bool contains_endpoint(const cave_portal& portal) const noexcept;
-    [[nodiscard]] std::size_t bytes() const noexcept { return ids_.capacity() * sizeof(std::string_view); }
+    [[nodiscard]] std::size_t bytes() const noexcept { return ids_.size() * membership_byte_sizes::id; }
 
   private:
     std::vector<std::string_view> ids_;

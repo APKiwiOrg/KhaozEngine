@@ -1,6 +1,7 @@
 #include "roof_intent.hpp"
 
 #include "map_text.hpp"
+#include "membership_byte_sizes.hpp"
 #include "membership_observer.hpp"
 #include "roof_intent_index.hpp"
 
@@ -43,22 +44,28 @@ void require_roof_mode(roof_mode mode) {
 
 bool roof_intent::build(roof_intent_view source, const roof_intent_index& index, std::size_t& bytes,
                         membership_byte_refusal& refusal) {
-    if (!reserve_membership_bytes(source.roofs.size(), sizeof(roof_intent_row), bytes, &refusal) ||
-        !reserve_membership_bytes(source.links.size(), sizeof(intent_link), bytes, &refusal))
+    static_assert(sizeof(roof_intent_row) <= membership_byte_sizes::roof_row);
+    static_assert(sizeof(intent_link) <= membership_byte_sizes::roof_link);
+    static_assert(sizeof(room_edge) <= membership_byte_sizes::room_edge);
+    static_assert(sizeof(group_edge) <= membership_byte_sizes::group_edge);
+    if (!reserve_membership_bytes(source.roofs.size(), membership_byte_sizes::roof_row, bytes, &refusal) ||
+        !reserve_membership_bytes(source.links.size(), membership_byte_sizes::roof_link, bytes, &refusal))
         return false;
     auto available = bytes;
     std::size_t room_groups = 0, room_links = 0, group_links = 0;
     for (const auto& group : source.groups) {
-        if (!reserve_membership_bytes(group.rooms.size(), sizeof(room_edge), available, &refusal))
+        if (!reserve_membership_bytes(group.rooms.size(), membership_byte_sizes::room_edge, available, &refusal))
             return false;
         room_groups += group.rooms.size();
     }
     for (const auto& link : source.links) {
-        if (!reserve_membership_bytes(link.rooms.size(), sizeof(room_edge), available, &refusal) ||
-            !reserve_membership_bytes(link.groups.size(), sizeof(group_edge), available, &refusal))
+        const auto groups = static_cast<std::size_t>(
+            std::ranges::count_if(link.groups, [&](const auto& group) { return index.expanded_rooms(group.id) != 0; }));
+        if (!reserve_membership_bytes(link.rooms.size(), membership_byte_sizes::room_edge, available, &refusal) ||
+            !reserve_membership_bytes(groups, membership_byte_sizes::group_edge, available, &refusal))
             return false;
         room_links += link.rooms.size();
-        group_links += link.groups.size();
+        group_links += groups;
     }
     bytes = available;
     rows_.reserve(source.roofs.size());
@@ -79,7 +86,8 @@ bool roof_intent::build(roof_intent_view source, const roof_intent_index& index,
         for (const auto& room : link.rooms)
             direct_.emplace_back(room.id, id);
         for (const auto& group : link.groups)
-            group_links_.emplace_back(index.group(group.id), id);
+            if (index.expanded_rooms(group.id) != 0)
+                group_links_.emplace_back(index.group(group.id), id);
     }
     const auto compact = [](auto& edges) {
         std::ranges::sort(edges);

@@ -108,6 +108,7 @@ class ground_shape {
 struct ground_compile_storage {
     std::size_t limit;
     std::size_t requested = 0;
+    std::size_t retained = 0;
 };
 
 struct ground_compile {

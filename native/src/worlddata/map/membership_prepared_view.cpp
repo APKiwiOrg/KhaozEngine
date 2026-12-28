@@ -1,5 +1,7 @@
 #include "membership_prepared_view.hpp"
+
 #include "common/fp_scope.hpp"
+#include "membership_byte_sizes.hpp"
 
 #include "map_text.hpp"
 #include "membership_point_kernel.hpp"
@@ -11,6 +13,22 @@
 #include <utility>
 
 namespace khaoz::worlddata::map {
+
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_footprint) <= membership_byte_sizes::footprint);
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_prepared_portal) <= membership_byte_sizes::portal);
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_prepared_prism) <= membership_byte_sizes::prism);
+
+static_assert(sizeof(membership_patch_demand) <= membership_byte_sizes::patch_demand);
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_bound_demand) <= membership_byte_sizes::bound_demand);
+static_assert(sizeof(membership_cell_demand) <= membership_byte_sizes::cell_demand);
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_ring_storage) <= membership_byte_sizes::ring);
+static_assert(sizeof(exact_xz) <= membership_byte_sizes::exact_xz);
+static_assert(sizeof(membership_polygon_edge) <= membership_byte_sizes::polygon_edge);
 namespace {
 
 using enum membership_prepare_status;
@@ -18,8 +36,9 @@ const membership_prepare_failure bad{invalid, {}};
 const membership_prepare_failure capacity{capacity_exceeded, {}};
 const membership_prepare_failure precision{not_representable, {}};
 
-template <typename T> bool reserve_items(std::vector<T>& into, std::size_t count, membership_prepare_limits& limits) {
-    if (!reserve_membership_bytes(count, sizeof(T), limits.bytes, limits.byte_refusal))
+template <typename T>
+bool reserve_items(std::vector<T>& into, std::size_t count, std::size_t stride, membership_prepare_limits& limits) {
+    if (!reserve_membership_bytes(count, stride, limits.bytes, limits.byte_refusal))
         return false;
     into.reserve(count);
     return true;
@@ -35,8 +54,8 @@ std::optional<membership_room_failure> unresolved_rooms(const membership_space_i
         if (index != no_space && std::get<space_record>(spaces[index].record->value).kind == space_kind::room)
             return membership_room_failure::footprint;
     }
-    if (limits.byte_refusal != nullptr &&
-        !reserve_membership_bytes(spaces.spaces().size(), sizeof(std::size_t), limits.bytes, limits.byte_refusal))
+    if (limits.byte_refusal != nullptr && !reserve_membership_bytes(spaces.spaces().size(), membership_byte_sizes::rank,
+                                                                    limits.bytes, limits.byte_refusal))
         return std::nullopt;
     std::vector<std::size_t> counts(spaces.spaces().size());
     for (const auto& prism : prisms)
@@ -132,9 +151,9 @@ std::optional<membership_prepare_failure> membership_preparation::plan(membershi
         return *failure;
     demands_ = std::get<membership_demands>(std::move(planned));
     if (limits_.byte_refusal != nullptr)
-        limits_.bytes -= demands_.patches.size() * sizeof(membership_patch_demand) +
-                         demands_.bounds.size() * sizeof(membership_bound_demand) +
-                         demands_.associations * sizeof(membership_cell_demand) + demands_.prisms.bytes();
+        limits_.bytes -= demands_.patches.size() * membership_byte_sizes::patch_demand +
+                         demands_.bounds.size() * membership_byte_sizes::bound_demand +
+                         demands_.associations * membership_byte_sizes::cell_demand + demands_.prisms.bytes();
     return std::nullopt;
 }
 
@@ -154,7 +173,7 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
     const auto witness_order = result.records_.witness_order();
     auto available = result.cells_.remaining();
     available.byte_refusal = limits_.byte_refusal;
-    const auto ordered_bytes = witness_order.size_bytes();
+    const auto ordered_bytes = witness_order.size() * membership_byte_sizes::rank;
     if (available.byte_refusal != nullptr &&
         !reserve_membership_bytes(ordered_bytes, 1, available.bytes, available.byte_refusal))
         return capacity;
@@ -169,9 +188,9 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
     result.openings_ = std::get<std::vector<membership_opening>>(std::move(openings));
     const auto portals = static_cast<std::size_t>(std::ranges::count_if(
         ordered, [](const topology_record* record) { return std::holds_alternative<cave_portal>(record->value); }));
-    if (!reserve_items(result.footprints_, inventory_.footprints, available) ||
-        !reserve_items(result.portals_, portals, available) ||
-        !reserve_items(result.prisms_, inventory_.prisms, available))
+    if (!reserve_items(result.footprints_, inventory_.footprints, membership_byte_sizes::footprint, available) ||
+        !reserve_items(result.portals_, portals, membership_byte_sizes::portal, available) ||
+        !reserve_items(result.prisms_, inventory_.prisms, membership_byte_sizes::prism, available))
         return capacity;
     for (const auto& footprint : demands_.bounds) {
         auto built = prepare_footprint(scope, indexed_view, footprint, result.cells_, result.openings_, available.bytes,
@@ -210,8 +229,8 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
             return *failure;
         built.pieces = std::get<std::vector<membership_ring_storage>>(std::move(rings));
         for (const auto& ring : built.pieces) {
-            available.bytes -= sizeof(membership_ring_storage) + ring.vertices.size() * sizeof(exact_xz) +
-                               ring.edges.size() * sizeof(membership_polygon_edge) + ring.coefficients.size();
+            available.bytes -= membership_byte_sizes::ring + ring.vertices.size() * membership_byte_sizes::exact_xz +
+                               ring.edges.size() * membership_byte_sizes::polygon_edge + ring.coefficients.size();
             if (counts != nullptr)
                 counts->polygon_corners += ring.vertices.size();
         }

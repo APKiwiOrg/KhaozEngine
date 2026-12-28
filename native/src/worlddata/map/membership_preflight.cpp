@@ -1,5 +1,7 @@
 #include "membership_preflight.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include "membership_coordinates.hpp"
 #include "membership_patch_geometry.hpp"
 #include "membership_prism.hpp"
@@ -11,6 +13,8 @@
 #include <set>
 
 namespace khaoz::worlddata::map {
+
+static_assert(sizeof(std::optional<validated_ground>) <= membership_byte_sizes::patch_descriptor);
 namespace {
 
 using enum membership_prepare_status;
@@ -185,7 +189,7 @@ membership_inventory_result measure_membership(const map_effective_view& view,
     if (parts > max_parts)
         return capacity;
     result.parts = parts;
-    if (view.reads.size() > limits.bytes / sizeof(std::optional<validated_ground>))
+    if (view.reads.size() > limits.bytes / membership_byte_sizes::patch_descriptor)
         return capacity;
     result.patches.resize(view.reads.size());
     if (result.footprints == 0 && result.prisms == 0 && !has_portal &&

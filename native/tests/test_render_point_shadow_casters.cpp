@@ -1,4 +1,3 @@
-#include "common/fp_scope.hpp"
 #include "fp_test_environment.hpp"
 #include "render/foliage_anchor.hpp"
 #include "render/point_shadow_schedule.hpp"
@@ -134,10 +133,8 @@ TEST_SUITE("RenderPointShadows") {
             return request.signature;
         };
         point_shadow_casters reused;
-        const auto nearest = [&] {
-            const fp::FpScope to_nearest;
-            return signature(reused);
-        }();
+        khaoz::test::set_default_fp();
+        const auto nearest = signature(reused);
 
         khaoz::test::set_upward_with_flush();
         point_shadow_casters fresh;

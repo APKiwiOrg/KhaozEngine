@@ -187,7 +187,6 @@ endif()
 set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambient_occlusion_images.cpp frame_packers.cpp ground_decal_images.cpp water_images.cpp water_clipmap.cpp screen_effect_images.cpp rigid_packer.cpp environment_images.cpp directional_cascade_images.cpp directional_cascade_math.cpp
     directional_shadow_casters.cpp point_cluster_grid.cpp point_cluster_ranges.cpp point_light_clusters.cpp
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
-    point_shadow_signatures.cpp
     skin_deform.cpp skinned_packer.cpp cascade_skins.cpp lighting_clusters.cpp water_volume_bounds.cpp
     water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
     beam_images.cpp billboard_images.cpp trail_images.cpp overlay_mesh_images.cpp textured_billboard_images.cpp particle_images.cpp
@@ -199,14 +198,15 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     "${PROJECT_SOURCE_DIR}/tests/render_animation_trig_probe.cpp"
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 if(MSVC)
-    set(gltf_geometry_fp /fp:precise "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")
+    set(render_fp_environment /fp:precise "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")
 else()
-    set(gltf_geometry_fp -ffp-contract=off -frounding-math)
+    set(render_fp_environment -ffp-contract=off -frounding-math)
 endif()
 set_source_files_properties(gltf/accessor_scans.cpp gltf/accessor_values.cpp gltf/animations.cpp gltf/document.cpp
     gltf/geometry.cpp gltf/json_values.cpp gltf/materials.cpp gltf/matrix_checks.cpp gltf/node_checks.cpp
     gltf/primitive_checks.cpp gltf/skeleton.cpp gltf/skinned_geometry.cpp gltf/world_matrices.cpp
-    PROPERTIES COMPILE_OPTIONS "${gltf_geometry_fp}")
+    point_shadow_signatures.cpp
+    PROPERTIES COMPILE_OPTIONS "${render_fp_environment}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)

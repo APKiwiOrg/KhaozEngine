@@ -173,7 +173,7 @@ std::ofstream details(std::string_view name) {
 
 TEST_SUITE("map_plants") {
 
-    TEST_CASE("candidates of a chunk match the managed scan") {
+    TEST_CASE("candidates of a chunk match the managed scan" * doctest::test_suite("map_plant_seeds")) {
         const khaoz::fp::FpScope scope;
         std::vector<std::string> rows{"theme\tcase\tstatus\tclipped\toff\ton\tunavailable\tsha256"};
         std::vector<std::string> groups{"group\tcount\titems\tkinds\tsha256"};
@@ -233,7 +233,7 @@ TEST_SUITE("map_plants") {
         compare("plant-scan-groups.tsv", groups);
     }
 
-    TEST_CASE("support points of a chunk match the managed support") {
+    TEST_CASE("support points of a chunk match the managed support" * doctest::test_suite("map_plant_seeds")) {
         const khaoz::fp::FpScope scope;
         std::ifstream scopes("fixtures/map/plant-ground-scopes.tsv", std::ios::binary);
         REQUIRE(scopes.is_open());
@@ -310,7 +310,7 @@ TEST_SUITE("map_plants") {
             compare("plant-cell-ground.tsv", cell_rows);
     }
 
-    TEST_CASE("clearing of a chunk matches the managed clearing") {
+    TEST_CASE("clearing of a chunk matches the managed clearing" * doctest::test_suite("map_plant_seeds")) {
         const khaoz::fp::FpScope scope;
         std::vector<std::string> rows{"theme\tcase\tstatus\tpoints\tsha256"};
         std::vector<std::string> groups{"group\tcount\titems\tkinds\tsha256"};
@@ -387,7 +387,7 @@ TEST_SUITE("map_plants") {
             compare("plant-cell-clearance.tsv", cell_rows);
     }
 
-    TEST_CASE("plants of a chunk match the managed instances") {
+    TEST_CASE("plants of a chunk match the managed instances" * doctest::test_suite("map_plant_seeds")) {
         const khaoz::fp::FpScope scope;
         std::vector<std::string> rows{"theme\tcase\tstatus\ttied\tdecisions\tinstances\tsha256"};
         std::vector<std::string> groups{"group\tcount\titems\tkinds\tsha256"};

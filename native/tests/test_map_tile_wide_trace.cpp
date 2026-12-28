@@ -178,7 +178,8 @@ std::string answer_hash(std::string_view answer) {
 
 TEST_SUITE_BEGIN("map_tiles");
 
-TEST_CASE("wide maps and member edits match managed records findings and digests") {
+TEST_CASE("wide maps and member edits match managed records findings and digests" *
+          doctest::test_suite("map_tile_seeds")) {
     std::ifstream fixture("fixtures/map/map-tile-wide.tsv");
     std::ifstream edits("fixtures/map/map-tile-member-edits.tsv");
     REQUIRE(fixture.is_open());

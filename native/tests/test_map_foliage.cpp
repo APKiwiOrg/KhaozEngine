@@ -103,7 +103,8 @@ void compare(std::string_view fixture, const std::string& result) {
 
 TEST_SUITE_BEGIN("map_foliage");
 
-TEST_CASE("foliage storage and authored digest agree with the managed codec") {
+TEST_CASE("foliage storage and authored digest agree with the managed codec" *
+          doctest::test_suite("map_foliage_seeds")) {
     const auto input = map_foliage_cases::load();
     std::string groups = "group\tplaces\taccepted\tsha256\n";
     std::string rows = "case\tplace\tanswer\n";
@@ -134,7 +135,8 @@ TEST_CASE("foliage storage and authored digest agree with the managed codec") {
     compare("foliage-groups.tsv", groups);
 }
 
-TEST_CASE("seeded foliage roots and shared damages agree with the managed loader") {
+TEST_CASE("seeded foliage roots and shared damages agree with the managed loader" *
+          doctest::test_suite("map_foliage_seeds")) {
     std::string groups = "group\tplaces\taccepted\tsha256\n";
     std::string rows = "case\tplace\tanswer\n";
     std::ofstream full;

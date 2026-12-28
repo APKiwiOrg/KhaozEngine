@@ -156,6 +156,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/surface_page_json.cpp
     map/surface_page_lookup.cpp
     map/surface_pages.cpp
+    map/generation_files.cpp
+    map/generation_identity.cpp
     map/open_map.cpp
     map/surface_ranges.cpp
     map/surface_scope.cpp
@@ -278,7 +280,7 @@ else()
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/content_digest.cpp map/exact_affine.cpp
-    map/exact_geometry.cpp map/exact_interval.cpp map/exact_value.cpp map/foliage_read.cpp map/ground_compile.cpp
+    map/exact_geometry.cpp map/exact_interval.cpp map/exact_value.cpp map/foliage_read.cpp map/generation_identity.cpp map/ground_compile.cpp
     map/ground_lattice.cpp map/ground_legacy.cpp map/ground_query.cpp map/ground_vertices.cpp map/map_root.cpp
     map/map_tile_document.cpp map/map_tile_file.cpp map/map_tile_hash.cpp map/map_tile_validation.cpp
     map/membership_bound_context.cpp map/membership_cold_query.cpp map/membership_observer.cpp
@@ -493,6 +495,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_wide_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_storage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_open.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_session_folder.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_generation_identity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_session.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_world_hash.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_validation.cpp"
@@ -615,7 +619,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWater 2 --test-suite=map_water)
     khaoz_add_doctest(worlddata.MapFoliage 2 --test-suite=map_foliage)
     khaoz_add_doctest(worlddata.MapTiles 20 --test-suite=map_tiles)
-    khaoz_add_doctest(worlddata.MapOpen 11 --test-suite=map_open)
+    khaoz_add_doctest(worlddata.MapOpen 12 --test-suite=map_open)
     khaoz_add_doctest(worlddata.MapNumbers 7 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
 
@@ -638,6 +642,8 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapFoliageSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_foliage_seeds)
     khaoz_add_doctest(worlddata.MapTileSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_tile_seeds)
     khaoz_add_doctest(worlddata.MapSessionSeeds 3 TARGET khaoz_native_map_seed_tests --test-suite=map_session_seeds)
+    khaoz_add_doctest(worlddata.MapIdentitySeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_identity_seeds)
     khaoz_add_doctest(worlddata.MapIncidenceSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_incidence_seeds)
     khaoz_add_doctest(worlddata.MapGroundSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_ground_seeds)
@@ -646,14 +652,14 @@ if(BUILD_TESTING)
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapOpen worlddata.MapPrefabBlocks
         worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces worlddata.MapRoofs worlddata.MapPlants worlddata.MapSupport
         worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds
-        worlddata.MapPrefabSeeds worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds worlddata.MapSessionSeeds worlddata.MapIncidenceSeeds
+        worlddata.MapPrefabSeeds worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds worlddata.MapSessionSeeds worlddata.MapIncidenceSeeds worlddata.MapIdentitySeeds
         worlddata.MapGroundSeeds worlddata.MapPlantSeeds
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture map-tile-trace.tsv map-tile-wide.tsv map-tile-member-edits.tsv refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
             prefab-roots.tsv prefab-directed.tsv prefab-capacity.tsv prefab-production-limits.tsv prefab-copy-size.tsv prefab-answers.tsv prefab-groups.tsv prefab-rows.tsv
             foliage-recipes.tsv foliage-rows.tsv foliage-groups.tsv foliage-rich-rows.tsv foliage-rich-groups.tsv
-            open-maps.tsv session-folder.tsv session-questions.tsv session-answers.tsv session-scopes.tsv session-document.json session-incidence.tsv root-public.tsv root-grammar.txt root-groups.tsv root-rows.tsv root-seed-groups.tsv
+            open-maps.tsv session-folder.tsv session-questions.tsv session-answers.tsv session-scopes.tsv session-document.json session-incidence.tsv generation-identities.tsv root-public.tsv root-grammar.txt root-groups.tsv root-rows.tsv root-seed-groups.tsv
             root-seeds.tsv root-skips.tsv
             ground-cases.tsv ground-groups.tsv space-primitive-cases.tsv space-primitive-groups.tsv
             space-prepared-cases.tsv space-prepared-groups.tsv space-prepared-refusals.tsv space-cold-refusals.tsv
@@ -669,9 +675,9 @@ if(BUILD_TESTING)
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
     foreach(map cave river rooms shore stacked)
-        file(GLOB_RECURSE surface_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}"
-            "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/tiled/tiles/surfaces/*.json")
-        foreach(file whole.json tiled/map.json ${surface_files})
+        file(GLOB_RECURSE map_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}"
+            "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/tiled/tiles/*.json")
+        foreach(file whole.json tiled/map.json ${map_files})
             configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/${file}"
                            "${PROJECT_BINARY_DIR}/fixtures/map/maps/${map}/${file}" COPYONLY)
         endforeach()
@@ -866,7 +872,7 @@ if(BUILD_TESTING)
         --test-suite=map_root_allocations)
     khaoz_add_doctest(worlddata.MapTileAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_tile_allocations)
-    khaoz_add_doctest(worlddata.MapSessionAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSessionAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_session_allocations)
     khaoz_add_doctest(worlddata.MapOpenAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_open_allocations)

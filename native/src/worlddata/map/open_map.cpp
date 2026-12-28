@@ -124,14 +124,22 @@ std::vector<map_surface> surfaces_of(const map_root& root) {
 map_lease::map_lease(version_lease blocks)
     : blocks_(std::move(blocks)), picture_(find_entry<root_entry>(*blocks_, key_of(root_kind))->picture.get()) {}
 
-const tile_cell* map_lease::tile(map_tile_coord coord) const {
+std::optional<std::size_t> map_lease::tile_row(map_tile_coord coord) const noexcept {
     const auto rows = picture_->root->tiles();
     const auto place = [](const root_tile& row) { return map_tile_coord{row.x, row.z}; };
     const auto found = std::ranges::lower_bound(rows, coord, {}, place);
     if (found == rows.end() || place(*found) != coord)
-        return nullptr;
-    const auto number = picture_->tiles[static_cast<std::size_t>(found - rows.begin())];
-    return find_entry<tile_entry>(*blocks_, key_of(tile_kind, number))->cell.get();
+        return std::nullopt;
+    return static_cast<std::size_t>(found - rows.begin());
+}
+
+const tile_cell* map_lease::tile(std::size_t row) const {
+    return find_entry<tile_entry>(*blocks_, key_of(tile_kind, picture_->tiles.at(row)))->cell.get();
+}
+
+const tile_cell* map_lease::tile(map_tile_coord coord) const {
+    const auto row = tile_row(coord);
+    return row ? tile(*row) : nullptr;
 }
 
 const directory_cell* map_lease::directory(std::size_t row) const {

@@ -1,7 +1,7 @@
 #include "scoped_acquisition.hpp"
 
 #include "acquisition_facts.hpp"
-#include "exact_checked.hpp"
+#include "answer_errors.hpp"
 #include "native_bound_slots.hpp"
 #include "normal_form.hpp"
 #include "refusal_error.hpp"
@@ -11,7 +11,6 @@
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
-#include <exception>
 #include <limits>
 #include <type_traits>
 
@@ -20,15 +19,10 @@ namespace {
 
 using reason = refusal_reason;
 
-struct capacity_reached final : std::exception {
-    explicit capacity_reached(refusal value) noexcept : detail(std::move(value)) {}
-    refusal detail;
-};
-
 [[noreturn]] void stop_at_capacity(refusal error) {
     if (error.reason == reason::out_of_memory)
         reject(error);
-    throw capacity_reached{std::move(error)};
+    throw limit_reached{std::move(error)};
 }
 
 void check_count(std::int64_t requested, std::int32_t limit, std::string_view budget) {
@@ -302,7 +296,7 @@ void acquisition_run::run(const acquisition_request& request) {
         view.status = facts_->complete() ? space_acquire_status::complete : space_acquire_status::incomplete;
         facts_->publish(view);
         result_.data_->facts = std::move(facts_);
-    } catch (capacity_reached& error) {
+    } catch (limit_reached& error) {
         view.status = space_acquire_status::capacity_exceeded;
         result_.capacity_ = std::move(error.detail);
     } catch (const not_exact&) {

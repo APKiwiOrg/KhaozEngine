@@ -24,11 +24,18 @@ public sealed class MapScopedAcquisitionTraceTests
         string work = Directory.CreateTempSubdirectory("map-acquisition-").FullName;
         try
         {
-            var folders = Names.ToDictionary(name => name, name => name == "dense"
-                ? File.ReadAllText(MapPageTrace.Fixture("session-folder.tsv"))
-                : MapSurfaceSessionFolder.Lines(MapPageTrace.Fixture($"maps/{name}/tiled")), StringComparer.Ordinal);
-            foreach (var (name, files) in folders)
-                Restore(name, Path.Combine(work, name), files);
+            string dense = Path.Combine(work, "dense");
+            MapSurfaceSessionFolder.Restore(dense, File.ReadAllText(MapPageTrace.Fixture("session-folder.tsv")));
+            var folders = new Dictionary<string, Dictionary<string, byte[]>>(StringComparer.Ordinal)
+            {
+                ["dense"] = MapSurfaceSessionFolder.Snapshot(dense)
+            };
+            foreach (var name in Names.Skip(1))
+            {
+                var files = MapSurfaceSessionFolder.Snapshot(MapPageTrace.Fixture($"maps/{name}/tiled"));
+                folders.Add(name, files);
+                MapSurfaceSessionFolder.Restore(Path.Combine(work, name), files);
+            }
             Compare("acquisition-directed.tsv", Directed(), folders, work);
             Compare("acquisition-seeds.tsv", Seeded(), folders, work);
         }
@@ -51,6 +58,9 @@ public sealed class MapScopedAcquisitionTraceTests
                 yield return new(name + "-" + budget, name, scene with { Limits = limits, Roles = [0] });
             }
         }
+        var overlap = new ScopeText([0, 0], [-1, -1, 17, 17], null, null, [0], null, [3, 4096, 64, 32, 64, 8], null);
+        yield return new("stacked-bound-overlap", "stacked-file", overlap);
+        yield return new("stacked-bound-capacity", "stacked-file", overlap with { Limits = [2, 4096, 64, 32, 64, 8] });
         int index = 0;
         foreach (string row in File.ReadLines(MapPageTrace.Fixture("session-questions.tsv")).Take(10))
         {
@@ -91,7 +101,7 @@ public sealed class MapScopedAcquisitionTraceTests
     static int Number(string text) => int.Parse(text, CultureInfo.InvariantCulture);
     static int[] Numbers(string text) => text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Number).ToArray();
 
-    static void Compare(string file, IEnumerable<Request> requests, Dictionary<string, string> folders, string work)
+    static void Compare(string file, IEnumerable<Request> requests, Dictionary<string, Dictionary<string, byte[]>> folders, string work)
     {
         var trace = new StringBuilder();
         foreach (var request in requests)
@@ -108,20 +118,13 @@ public sealed class MapScopedAcquisitionTraceTests
             }
             finally
             {
-                if (request.Damage != "-") Restore(request.Map, folder, folders[request.Map]);
+                if (request.Damage != "-") MapSurfaceSessionFolder.Restore(folder, folders[request.Map]);
             }
         }
         if (Environment.GetEnvironmentVariable("KE_MAP_ACQUISITION_UPDATE") is { } output)
             File.WriteAllText(Path.Combine(output, file), trace.ToString());
         else
             Assert.Equal(File.ReadAllText(MapPageTrace.Fixture(file)).ReplaceLineEndings("\n"), trace.ToString());
-    }
-
-    static void Restore(string map, string folder, string files)
-    {
-        MapSurfaceSessionFolder.Restore(folder, files);
-        if (map != "dense")
-            File.Copy(MapPageTrace.Fixture($"maps/{map}/tiled/map.json"), Path.Combine(folder, "map.json"), overwrite: true);
     }
 
     static IMapSurfaceSource Open(string map, string folder)

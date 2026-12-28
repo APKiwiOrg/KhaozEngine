@@ -13,6 +13,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -81,7 +82,10 @@ class map_lease {
     [[nodiscard]] std::uint64_t generation() const noexcept { return blocks_->generation(); }
     [[nodiscard]] const map_picture& picture() const noexcept { return *picture_; }
     [[nodiscard]] const version& blocks() const noexcept { return *blocks_; }
-    /// The cell of a tile or of a directory page that the map names, or null.
+    /// The place of a tile in the list of the root.
+    [[nodiscard]] std::optional<std::size_t> tile_row(map_tile_coord coord) const noexcept;
+    [[nodiscard]] const tile_cell* tile(std::size_t row) const;
+    /// The cell of a tile that the map names, or null.
     [[nodiscard]] const tile_cell* tile(map_tile_coord coord) const;
     [[nodiscard]] const directory_cell* directory(std::size_t row) const;
     [[nodiscard]] const surface_patch* embedded_patch(std::size_t row) const;

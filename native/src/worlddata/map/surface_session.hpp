@@ -1,9 +1,7 @@
 #pragma once
 
+#include "generation_files.hpp"
 #include "membership_coordinates.hpp"
-#include "open_map.hpp"
-#include "surface_page_lookup.hpp"
-#include "surface_storage.hpp"
 
 #include <map>
 #include <memory>
@@ -65,7 +63,7 @@ class surface_session {
     }
     /// The pages that this session had to read from files.
     [[nodiscard]] std::int32_t pages_read() const noexcept { return pages_read_; }
-    [[nodiscard]] const map_lease& lease() const noexcept { return lease_; }
+    [[nodiscard]] const map_lease& lease() const noexcept { return files_.lease(); }
     [[nodiscard]] const space_scope& scope() const noexcept { return scope_; }
 
   private:
@@ -75,13 +73,11 @@ class surface_session {
     };
     using candidates = std::map<patch_key_view, candidate, surface_detail::key_less>;
     using record_rows = std::optional<std::span<const surface_incident_record>>;
-    template <typename Content> using page_result = std::variant<std::shared_ptr<const Content>, surface_patch_status>;
 
-    surface_session(map_lease lease, const space_scope& scope, std::shared_ptr<const resident_pages> resident);
+    surface_session(generation_files files, const space_scope& scope);
 
-    [[nodiscard]] const surface_storage_index& pages() const noexcept;
-    [[nodiscard]] page_result<directory_content> directory(const directory_page_ref& page);
-    [[nodiscard]] page_result<index_content> index(std::string_view surface, const directory_content& pages,
+    [[nodiscard]] page_answer<directory_content> directory(const directory_page_ref& page);
+    [[nodiscard]] page_answer<index_content> index(std::string_view surface, const directory_content& pages,
                                                    std::size_t row);
     void find_on(const map_surface& surface, const membership_rect& world, candidates& found, found_patches& result);
     [[nodiscard]] bool wanted(const surface_index_entry& entry, const map_surface& surface) const;
@@ -89,14 +85,11 @@ class surface_session {
     [[nodiscard]] patch_answer payload(const candidate& found);
     [[nodiscard]] patch_answer answer(patch_key_view key);
 
-    map_lease lease_;
-    /// The pages of a one-file map, which need no file.
-    std::shared_ptr<const resident_pages> resident_;
+    generation_files files_;
     std::vector<surface_role> roles_;
     std::set<std::string, std::less<>> spaces_;
     space_scope scope_;
     surface_page_budget budget_;
-    surface_folder_source files_;
     std::int32_t pages_read_ = 0;
     std::set<surface_page_key, surface_detail::key_less> reserved_;
     std::map<surface_page_key, record_rows, surface_detail::key_less> served_;

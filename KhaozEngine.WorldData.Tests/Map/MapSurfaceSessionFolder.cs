@@ -98,27 +98,40 @@ internal static class MapSurfaceSessionFolder
         return lines.ToString();
     }
 
+    /// <summary>Every file of a folder as it is, by its place.</summary>
+    internal static Dictionary<string, byte[]> Snapshot(string folder) => Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+        .ToDictionary(file => Path.GetRelativePath(folder, file), File.ReadAllBytes);
+
+    internal static void Restore(string folder, string lines) =>
+        Restore(folder, lines.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('\t'))
+            .ToDictionary(fields => fields[0].Replace('/', Path.DirectorySeparatorChar), fields => Encoding.UTF8.GetBytes(fields[1])));
+
     /// <summary>Brings the folder to these files, writing only what differs.</summary>
-    internal static void Restore(string folder, string lines)
+    internal static void Restore(string folder, IReadOnlyDictionary<string, byte[]> files)
     {
-        var wanted = lines.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('\t'))
-            .ToDictionary(fields => Path.Combine(folder, fields[0].Replace('/', Path.DirectorySeparatorChar)), fields => fields[1]);
+        var wanted = files.ToDictionary(f => Path.Combine(folder, f.Key), f => f.Value);
         Directory.CreateDirectory(folder);
         foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToArray())
-            if (!wanted.TryGetValue(file, out string? text)) File.Delete(file);
-            else if (File.ReadAllText(file) == text) wanted.Remove(file);
-        foreach ((string file, string text) in wanted)
+            if (!wanted.TryGetValue(file, out byte[]? bytes)) File.Delete(file);
+            else if (File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes)) wanted.Remove(file);
+        foreach ((string file, byte[] bytes) in wanted)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, text);
+            File.WriteAllBytes(file, bytes);
         }
     }
 
-    internal static string[] Files(string folder, char kind) =>
-        Directory.EnumerateFiles(Path.Combine(folder, "tiles", "surfaces", kind.ToString()), "*.json", SearchOption.AllDirectories)
+    /// <summary>The files of a kind: d, i and p of the surfaces, t for the tiles and m for the manifest.</summary>
+    internal static string[] Files(string folder, char kind)
+    {
+        if (kind == 'm') return [Path.Combine(folder, "map.json")];
+        string tiles = Path.Combine(folder, "tiles");
+        return (kind == 't' ? Directory.EnumerateFiles(tiles, "t_*.json", SearchOption.AllDirectories)
+            : Directory.EnumerateFiles(Path.Combine(tiles, "surfaces", kind.ToString()), "*.json", SearchOption.AllDirectories))
             .OrderBy(Path.GetFileName, StringComparer.Ordinal).ToArray();
+    }
 
-    /// <summary>Damages are separated by a blank: m, b, t and s name a file by kind and place, e rewrites an index page.</summary>
+    /// <summary>Damages are separated by a blank: m, b, t and s name a file by kind and place, e rewrites an index page, j replaces text.</summary>
     internal static void Damage(string folder, string damages)
     {
         foreach (string damage in damages.Split(' ', StringSplitOptions.RemoveEmptyEntries))
@@ -133,6 +146,7 @@ internal static class MapSurfaceSessionFolder
                 case 'b': bytes[int.Parse(parts[1], CultureInfo.InvariantCulture) % bytes.Length] ^= 1; File.WriteAllBytes(file, bytes); break;
                 case 't': File.WriteAllBytes(file, bytes[..int.Parse(parts[1], CultureInfo.InvariantCulture)]); break;
                 case 's': File.WriteAllBytes(file, File.ReadAllBytes(At(folder, kind, parts[1]))); break;
+                case 'j': File.WriteAllText(file, File.ReadAllText(file).Replace(parts[1], parts[2], StringComparison.Ordinal)); break;
                 case 'e': Rewrite(folder, file, parts[1], parts[2]); break;
                 default: throw new InvalidOperationException(damage);
             }

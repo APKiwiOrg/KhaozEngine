@@ -1,5 +1,7 @@
 #include "map_open_folder.hpp"
 #include "worlddata/map/content_cell.hpp"
+#include "worlddata/map/generation_files.hpp"
+#include "worlddata/map/map_tile_storage.hpp"
 #include "worlddata/map/refusal_error.hpp"
 #include "worlddata/map/surface_incidence.hpp"
 #include "worlddata/map/surface_session.hpp"
@@ -199,6 +201,34 @@ TEST_CASE("a reload shares what did not change and leaves the old generation as 
         write_bytes(file, first_bytes);
         CHECK(reloaded(*map).tile(place) != nullptr);
     }
+}
+
+TEST_CASE("a tile is read once, stays as long as somebody holds it and is refused with its place") {
+    scratch_folder folder;
+    fs::copy(public_map("cave") / "tiled", folder.path, fs::copy_options::recursive);
+    const auto map = opened(open_map::from_folder(text_of(folder.path)));
+    auto opened_files = generation_files::open(map->lease());
+    REQUIRE(std::holds_alternative<generation_files>(opened_files));
+    const auto& files = *std::get_if<generation_files>(&opened_files);
+    const auto content = [](const tile_payload& read) {
+        REQUIRE(std::holds_alternative<tile_cell::content>(read));
+        return *std::get_if<tile_cell::content>(&read);
+    };
+    CHECK(content(files.tile({7, 7})) == nullptr);
+
+    const auto path = map_tile_path(text_of(folder.path), {0, 0}, map->lease().picture().root->tiles()[0].hash);
+    REQUIRE(std::holds_alternative<fs::path>(path));
+    auto held = content(files.tile({0, 0}));
+    REQUIRE(held != nullptr);
+    CHECK(held->lists.placements.has_value());
+    fs::remove(*std::get_if<fs::path>(&path));
+    CHECK(content(files.tile({0, 0})) == held);
+    held.reset();
+    const auto gone = files.tile({0, 0});
+    REQUIRE(std::holds_alternative<map_tile_failure>(gone));
+    const auto& error = std::get_if<map_tile_failure>(&gone)->first;
+    CHECK(error.reason == refusal_reason::pinned_content_unavailable);
+    CHECK(error.has(refusal_field::tile_x));
 }
 
 TEST_CASE("a refused reload keeps the generation, and the next one works") {

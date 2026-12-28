@@ -38,13 +38,13 @@ public sealed class MapSurfaceSessionTraceTests
 
             var questions = new StringBuilder();
             var answers = new StringBuilder();
-            var known = new Known[Maps.Length];
+            var known = new MapSurfaceSessionKnown[Maps.Length];
             for (int map = 0; map < Maps.Length; map++)
             {
                 string folder = Path.Combine(work, Maps[map]);
                 string files = map == 0 ? lines : MapSurfaceSessionFolder.Lines(MapPageTrace.Fixture("maps/" + Maps[map] + "/tiled"));
                 MapSurfaceSessionFolder.Restore(folder, files);
-                known[map] = new Known(folder);
+                known[map] = new MapSurfaceSessionKnown(folder);
                 for (int index = 0; index < (map == 0 ? DenseCases : MapCases); index++)
                 {
                     Question question = map == 0 && index < DirectedCases ? Question.Directed(known[map], index) : Question.Make(known[map], map, index);
@@ -206,34 +206,14 @@ public sealed class MapSurfaceSessionTraceTests
             string.Join(',', Limits), Refinement is null ? "-" : string.Join(',', Refinement));
     }
 
-    /// <summary>What the questions of a map can name.</summary>
-    sealed class Known
-    {
-        internal readonly Dictionary<char, int> Files;
-        internal readonly string[] Pages, Spaces;
-        internal readonly (MapSurfaceIndexEntry Entry, MapExactRect World)[] Entries;
-
-        internal Known(string folder)
-        {
-            Files = "dip".ToDictionary(kind => kind, kind => MapSurfaceSessionFolder.Files(folder, kind).Length);
-            Pages = MapSurfaceSessionFolder.Files(folder, 'i').Select(File.ReadAllText).ToArray();
-            MapStoredSurfaceSource source = MapStoredSurfaceSource.Open(folder);
-            using IMapSurfaceAcquisitionSession all = source.OpenAcquisition(new(default, new(-5000, -5000), new(5000, 5000), null, null,
-                [MapSurfaceRole.SupportFloor, MapSurfaceRole.Ceiling, MapSurfaceRole.PaintOverride], null, new(1000, MaxPageReads: 1000)));
-            Assert.Equal(MapFindStatus.Complete, all.FindPatches().Status);
-            Entries = source.Index.Entries.Select(e => (e, MapSurfaceRanges.World(e.Cells, source.Surfaces.Single(s => s.Id == e.Key.SurfaceId).Frame))).ToArray();
-            Spaces = Entries.SelectMany(e => e.Entry.SpaceIds).Distinct().Order(StringComparer.Ordinal).ToArray();
-        }
-    }
-
     sealed record Question(int Map, int Index, ScopeText Scope, MapPatchKey[] Reads, string Damages)
     {
         /// <summary>The whole map with one field of the index changed, then with a height bound exactly on a patch.</summary>
-        internal static Question Directed(Known known, int index)
+        internal static Question Directed(MapSurfaceSessionKnown known, int index)
         {
             var dice = new MapGroundRandom(0x6469726563746564UL, index);
             var all = new ScopeText([0, 0], [-2000, -2000, 2000, 2000], null, null, [0, 1, 2], null, [256, 4096, 64, 1000, 64, 8], null);
-            if (index < IndexEdits) return new(0, index, all, [], Edit(ref dice, known, dice.Below(known.Pages.Length), index));
+            if (index < IndexEdits) return new(0, index, all, [], known.Edit(ref dice, dice.Below(known.Pages.Length), index));
             MapSurfaceIndexEntry[] roofs = known.Entries.Select(e => e.Entry).Where(e => e.Key.SurfaceId == "roof").OrderBy(e => e.MinHeightUnits).ToArray();
             MapSurfaceIndexEntry middle = roofs[roofs.Length / 2];
             float low = middle.MinHeightUnits / 64f, high = middle.MaxHeightUnits / 64f;
@@ -245,7 +225,7 @@ public sealed class MapSurfaceSessionTraceTests
             }, [], "");
         }
 
-        internal static Question Make(Known known, int map, int index)
+        internal static Question Make(MapSurfaceSessionKnown known, int map, int index)
         {
             var dice = new MapGroundRandom(0x7175657374UL + (ulong)map, index);
             var entries = known.Entries;
@@ -268,7 +248,7 @@ public sealed class MapSurfaceSessionTraceTests
             return new(map, index, ScopeText.Random(ref dice, known.Spaces, new(near.MinX.ToSingle(), near.MinZ.ToSingle())), [.. reads], damages);
         }
 
-        static string Damage(ref MapGroundRandom dice, Known known)
+        static string Damage(ref MapGroundRandom dice, MapSurfaceSessionKnown known)
         {
             char kind = "pppiid"[dice.Below(6)];
             int count = known.Files[kind];
@@ -280,24 +260,7 @@ public sealed class MapSurfaceSessionTraceTests
                 case 2: return FormattableString.Invariant($"t{kind}{file}~{dice.Below(3) * 20}");
                 case 3: return FormattableString.Invariant($"s{kind}{file}~{dice.Below(count)}");
             }
-            return Edit(ref dice, known, dice.Below(known.Pages.Length), dice.Below(IndexEdits));
-        }
-
-        static string Edit(ref MapGroundRandom dice, Known known, int page, int wrong)
-        {
-            MapSurfaceIndexEntry entry = known.Entries.First(e => known.Pages[page].Contains(e.Entry.PayloadSha256, StringComparison.Ordinal)).Entry;
-            string hash = wrong == 0 ? entry.SemanticSha256 : entry.PayloadSha256;
-            (string before, string after) = wrong switch
-            {
-                0 => (hash, (hash[0] == '0' ? '1' : '0') + hash[1..]),
-                1 => (hash, known.Entries[dice.Below(known.Entries.Length)].Entry.PayloadSha256),
-                2 => (FormattableString.Invariant($"\"minHeightUnits\":{entry.MinHeightUnits}"), FormattableString.Invariant($"\"minHeightUnits\":{entry.MinHeightUnits - 1}")),
-                3 => (FormattableString.Invariant($"\"maxHeightUnits\":{entry.MaxHeightUnits}"), FormattableString.Invariant($"\"maxHeightUnits\":{entry.MaxHeightUnits + 1}")),
-                4 => ("\"recordIds\":[", entry.RecordIds.Count == 0 ? "\"recordIds\":[\"!\"" : "\"recordIds\":[\"!\","),
-                5 => ("\"dependencies\":[]", "\"dependencies\":[{\"surfaceId\":\"" + entry.Key.SurfaceId + "\",\"slotX\":\"77\",\"slotZ\":\"77\"}]"),
-                _ => (FormattableString.Invariant($"\"cells\":{{\"minX\":{entry.Cells.MinX},"), FormattableString.Invariant($"\"cells\":{{\"minX\":{entry.Cells.MinX - (MapSurfaceRanges.Floor(entry.Cells.MinX, 64) * 64 == entry.Cells.MinX ? 0 : 1)},")),
-            };
-            return FormattableString.Invariant($"ei{page}~{before}~{after}");
+            return known.Edit(ref dice, dice.Below(known.Pages.Length), dice.Below(IndexEdits));
         }
 
         public override string ToString() => string.Join('\t', Map < Maps.Length ? Maps[Map] : Maps[Map - Maps.Length] + "-file", Scope, Reads.Length == 0 ? "-" : string.Join(' ', Reads.Select(Key)), Damages.Length == 0 ? "-" : Damages);

@@ -1,6 +1,7 @@
 #include "counted_allocations.hpp"
 #include "failing_allocations.hpp"
 #include "map_open_folder.hpp"
+#include "worlddata/map/generation_identity.hpp"
 #include "worlddata/map/scoped_acquisition.hpp"
 #include "worlddata/map/surface_session.hpp"
 
@@ -75,6 +76,27 @@ TEST_CASE("a session reports every failed allocation and leaves the map whole fo
         },
         find_all);
     CHECK(patches.value_or(0) > 1);
+}
+
+TEST_CASE("a whole identity and a tile report every failed allocation") {
+    const auto map = opened(open_map::from_folder(text_of(fs::path("fixtures/map/maps/river/tiled"))));
+    authored_options options;
+    options.builder_id = "b";
+    options.builder_version = 1;
+    options.options_hash = "o";
+    options.resolver_version = 2;
+    std::size_t length = 0;
+    khaoz::test::fail_each_allocation([] {},
+                                      [&] {
+                                          const auto result = hash_generation_identity(map->lease(), "c", options);
+                                          if (const auto* failure = std::get_if<map_tile_failure>(&result))
+                                              return failure->first.reason == refusal_reason::out_of_memory;
+                                          const auto* made = std::get_if<std::string>(&result);
+                                          REQUIRE(made != nullptr);
+                                          length = made->size();
+                                          return false;
+                                      });
+    CHECK(length == 64);
 }
 
 TEST_SUITE_END();

@@ -153,6 +153,13 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   mention that is not listed, a stale file or a count above the number found. Adding a file or increasing its count
   requires the reviewer to accept the updated list. A test that wraps a GPU device can draw with the managed renderer
   without naming it, which the check cannot see.
+- A test that can skip on the hosted Vulkan legs needs a row with its skip reason in `scripts/vulkan-suite-roster.json`,
+  or the receipt of the leg fails after an hour. `scripts/check-vulkan-skips.py` finds a missing row in seconds. It
+  counts every fact attribute as one that can skip, unless its `RUNS` set names it, and every data attribute that is
+  not in `DATA`. A renamed test takes its row along. An attribute that skips under one provider or one compiler is
+  listed in `PROVIDER_SKIPS` or `COMPILER_SKIPS`, and its row must carry that condition and the reason from its file.
+  The check finds test attributes by name, so it refuses an alias for one and a class whose name lacks the ending
+  `Fact`, `Theory` or `Data` of its base.
 - A test that needs private state uses an internal `<Thing>ForTests` seam beside the type, never reflection.
   A seam returns the narrowest thing the test reads: a value, a count, an identity predicate or token, a
   snapshot copy or a genuine read-only view. It never returns a live mutable collection behind an
@@ -390,6 +397,11 @@ tree, and lint of the sources the branch changed and of all that only a Mac comp
 sources with `metal` or `cocoa` in their path or `__APPLE__` in their text. It leaves out whole areas only. After a
 change of nothing but prose it runs the checks of the documents and the tree. Without a change under `native/`,
 `build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
+
+Nearly every native change reaches all managed test projects that load the library, over three hours of tests. A
+working run takes the tests of the projects that changed themselves and then the shortest ones, 15 minutes by their
+measured times. The verdict names the projects it leaves to Product CI. When the change is about one of those, run the
+classes that matter yourself.
 
 The gate uses the host's measured class times to divide long managed suites. It aims for about 110 seconds per
 part, including test-host startup, and gives any longer class its own part. The last part runs every class the

@@ -190,6 +190,7 @@ public sealed partial class NativeShadowAtlasFaultTests
                     scene.Begin();
                     device.WaitForIdle();
                 }
+                UploadBlocks.Reset(device);
             }
         }
         finally { NativeLibrary.Free(fixture); }

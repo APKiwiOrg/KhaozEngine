@@ -94,10 +94,14 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
     if scope == "focused":
         methods.update(entry for group in VK["required"].values() for entry in map(tuple, group) if entry[0] == RENDER)
         methods.update(tuple(entry) for entry in VK["positive"] if entry[0] == RENDER)
-        theories.update({row["method"]: row["suffixes"] for group in VK["required_theory_rows"].values() for row in group})
+        candidate_only = {tuple(entry) for group in VK["candidate_required"].values() for entry in group}
+        theories.update({row["method"]: row["suffixes"] for group in VK["required_theory_rows"].values() for row in group
+                         if (row["assembly"], row["method"]) not in candidate_only})
         methods.update((RENDER, name) for name in theories)
     if exceptions:
         methods.add((RENDER, "Example.Optional"))
+    provider_skips = {(row["assembly"], method): row["reason"] for row in VK["skips"]
+                      if row.get("provider") == provider for method in row.get("methods", [])}
     roots, records = {}, []
     adapter, version = "llvmpipe", 1
     if leg == V["EVIDENCE"]["WINDOWS"]:
@@ -110,7 +114,9 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
             if assembly in VK["stock_hosts"]:
                 stdout = "KE_GPU_STOCK_PROVIDER " + V["EVIDENCE"]["PROVIDERS"]["stock"][0]
             outcome, message = "Passed", ""
-            if method == "Example.Optional":
+            if reason := provider_skips.get((assembly, method)):
+                outcome, message, stdout = "NotExecuted", reason, ""
+            elif method == "Example.Optional":
                 outcome, message = "Failed", "same result"
                 stdout += '\nKE_VULKAN_FAILURE [{"type":"Xunit.Sdk.TrueException"}]'
             records.append(trx_case(root, assembly, method, suffix, len(records), stdout, outcome=outcome, message=message))

@@ -27,7 +27,7 @@ public sealed class LavapipeEntryRuleDataAttribute : DataAttribute
         => windows && deviceName?.StartsWith("llvmpipe (LLVM 21.1.4,", StringComparison.Ordinal) == true
             ? "lavapipe with LLVM 21.1.4 on Windows compiles the two temporal entry points further apart than the "
                 + "software rule measured on Linux allows. The Linux vulkan-native leg runs this case under that rule. "
-                + "The metal-native and direct3d11-native legs compare it bit for bit."
+                + "The metal-native leg compares it bit for bit."
             : null;
 
     static string? DeviceName()

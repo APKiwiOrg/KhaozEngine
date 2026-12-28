@@ -573,19 +573,23 @@ namespace KhaozEngine.Render2D
             IGpuBuffer vb = AcquireFlushBuffer((uint)totalCount * VertexSizeBytes);
             _stats.Flushes++;   // a flush that actually issues draws (totalCount > 0)
 
-            if (_groupByTexture) FlushGrouped(f, vb, allVerts);
-            else FlushInSubmissionOrder(f, vb, allVerts);
+            IReadOnlyList<object>? groups = _groupByTexture ? _runs.GroupKeysInFirstSeenOrder() : null;
+            // One device write per flush, ahead of every bind, so a refused upload leaves the list as it was.
+            _gd.UpdateBuffer(vb, 0, groups == null ? (ReadOnlySpan<V>)allVerts : _runs.ItemsInGroupOrder());
+            _stats.AddSpriteUpload((long)totalCount * VertexSizeBytes);   // vertex bytes counted at upload
+
+            if (groups == null) FlushInSubmissionOrder(f, vb);
+            else FlushGrouped(f, vb, groups);
 
             _runs.Reset();
         }
 
         // Default path: one draw call per submission-order run, so painter's order across textures is preserved
         // exactly (byte-identical to before texture-grouping existed).
-        void FlushInSubmissionOrder(IGpuResourceFactory f, IGpuBuffer vb, Span<V> allVerts)
+        void FlushInSubmissionOrder(IGpuResourceFactory f, IGpuBuffer vb)
         {
-            uint byteOffset = 0;
             uint vertexStart = 0;
-            foreach (var (key, start, count) in _runs.Runs)
+            foreach (var (key, _, count) in _runs.Runs)
             {
                 if (count == 0) continue;
                 ResolveKey(key, out IGpuTexture tex, out IGpuPipeline pipeline);
@@ -595,39 +599,22 @@ namespace KhaozEngine.Render2D
                 // flushes within the frame.
                 if (!ReferenceEquals(tex, _lastBoundTex)) { _stats.TextureSwitches++; _lastBoundTex = tex; }
                 _cl.SetPipeline(pipeline);
-                _gd.UpdateBuffer(vb, byteOffset, (ReadOnlySpan<V>)allVerts.Slice(start, count));
                 _stats.DrawCalls++;                                        // one draw call per emitted run
-                _stats.AddSpriteUpload((long)count * VertexSizeBytes);     // vertex bytes counted at upload
                 BindAndDraw(f, key, tex, vb, (uint)count, vertexStart);
-                byteOffset += (uint)count * VertexSizeBytes;
                 vertexStart += (uint)count;
             }
         }
 
-        // GroupByTexture path: one draw call PER DISTINCT TEXTURE KEY, merging runs that share a key even when
-        // submission order interleaved them with other textures. Each source run may be a non-contiguous slice
-        // of allVerts, but every run in a group is uploaded to CONSECUTIVE destination offsets in the shared
-        // flush buffer, so a single Draw can still span the whole group. Preserves order WITHIN a group. Does
-        // not preserve order BETWEEN groups (see GroupByTexture doc).
-        void FlushGrouped(IGpuResourceFactory f, IGpuBuffer vb, Span<V> allVerts)
+        // GroupByTexture path: one draw call per distinct key, over the group-ordered vertices FlushCore uploaded.
+        // Preserves order within a group, not between groups (see the GroupByTexture doc).
+        void FlushGrouped(IGpuResourceFactory f, IGpuBuffer vb, IReadOnlyList<object> keys)
         {
-            IReadOnlyList<object> keys = _runs.GroupKeysInFirstSeenOrder();
             IReadOnlyList<(object Key, int Start, int Count)> runs = _runs.Runs;
-            uint byteOffset = 0;
             uint vertexStart = 0;
             foreach (object key in keys)
             {
-                IReadOnlyList<int> runIndices = _runs.RunIndicesForGroup(key);
                 uint groupCount = 0;
-                foreach (int idx in runIndices)
-                {
-                    var (_, start, count) = runs[idx];
-                    if (count == 0) continue;
-                    _gd.UpdateBuffer(vb, byteOffset, (ReadOnlySpan<V>)allVerts.Slice(start, count));
-                    _stats.AddSpriteUpload((long)count * VertexSizeBytes);   // vertex bytes counted at upload
-                    byteOffset += (uint)count * VertexSizeBytes;
-                    groupCount += (uint)count;
-                }
+                foreach (int idx in _runs.RunIndicesForGroup(key)) groupCount += (uint)runs[idx].Count;
                 if (groupCount == 0) continue;
                 ResolveKey(key, out IGpuTexture tex, out IGpuPipeline pipeline);
                 _texLastUsedFrame[tex] = _frame;

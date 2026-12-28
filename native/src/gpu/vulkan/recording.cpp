@@ -52,6 +52,7 @@ recording::~recording() {
     if (has_host_completion())
         owner_.api.vkDestroyFence(owner_.handle, host_completion_, nullptr);
     owner_.api.vkDestroyCommandPool(owner_.handle, pool_, nullptr);
+    recycle_uploads();
 }
 
 VkFence recording::prepare_host_completion() {
@@ -144,61 +145,19 @@ void recording::copy_region(const std::shared_ptr<buffer>& source, const std::sh
 
 void recording::transfer_barrier() { order_after_copies(owner_.api, commands); }
 
-namespace {
+void recording::recycle_uploads() noexcept { upload_blocks_.recycle(owner_.uploads_); }
 
-constexpr uint32_t chunk_bytes = 256 * 1024;
-
-} // namespace
-
-std::shared_ptr<buffer> device::acquire_upload(uint32_t length) {
-    if (length <= chunk_bytes) {
-        std::lock_guard retirement(retirement_mutex_);
-        if (free_upload_count_ != 0)
-            return std::move(free_uploads_[--free_upload_count_]);
-    }
-    return std::make_shared<buffer>(allocator, memory(), buffer_allocation{std::max(chunk_bytes, length), 0, true});
-}
-
-void device::recycle_upload(std::shared_ptr<buffer>& chunk) noexcept {
-    if (chunk->size != chunk_bytes)
-        return;
-    std::unique_lock retirement(retirement_mutex_, std::try_to_lock);
-    if (retirement && free_upload_count_ < free_uploads_.size())
-        free_uploads_[free_upload_count_++] = std::move(chunk);
-}
-
-void recording::recycle_uploads() noexcept {
-    for (auto& chunk : upload_chunks_)
-        owner_.recycle_upload(chunk);
-}
-
-uint32_t recording::stage(std::span<const std::byte> data, uint32_t alignment) {
-    const auto length = static_cast<uint32_t>(data.size());
-    const auto mask = uint64_t{alignment - 1};
-    const uint64_t aligned = (uint64_t{upload_offset_} + mask) & ~mask;
-    uint32_t start{};
-    if (upload_chunks_.empty() || aligned + length > upload_chunks_.back()->size) {
-        upload_chunks_.emplace_back();
-        try {
-            upload_chunks_.back() = owner_.acquire_upload(length);
-        } catch (...) {
-            upload_chunks_.pop_back();
-            throw;
-        }
-        upload_offset_ = 0;
-    } else {
-        start = static_cast<uint32_t>(aligned);
-    }
-
-    upload_chunks_.back()->write(start, data.data(), length);
-    upload_offset_ = start + length;
-    return start;
+upload_pool::slice recording::stage(std::span<const std::byte> data, uint32_t alignment) {
+    const auto upload = upload_blocks_.take(owner_.uploads_, {data.size(), alignment}, [&](uint64_t size) {
+        return std::make_shared<buffer>(owner_.allocator, owner_.memory(), buffer_allocation{.upload_capacity = size});
+    });
+    upload.buffer->write(static_cast<uint32_t>(upload.offset), data.data(), static_cast<uint32_t>(data.size()));
+    return upload;
 }
 
 void recording::upload(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data, uint32_t length) {
     // MoltenVK can return inline-update allocations after the timeline signals.
-    const auto start = stage({static_cast<const std::byte*>(data), length}, 4);
-    const auto& source = upload_chunks_.back();
+    const auto [source, start] = stage({static_cast<const std::byte*>(data), length}, 4);
     if (target->uniform_stride == 0) {
         copy_region(source, target, {start, offset, length});
         return;
@@ -219,11 +178,11 @@ void recording::upload(const std::shared_ptr<buffer>& target, uint32_t offset, c
 
 void recording::upload_all_uniform_frames(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data,
                                           uint32_t length) {
-    const auto start = stage({static_cast<const std::byte*>(data), length}, 4);
+    const auto [source, start] = stage({static_cast<const std::byte*>(data), length}, 4);
     updates_all_uniform_frames_ = target->uniform_stride != 0;
     const auto count = updates_all_uniform_frames_ ? owner_.uniforms.count() : 1u;
     for (uint32_t frame = 0; frame < count; ++frame)
-        copy_region(upload_chunks_.back(), target, {start, target->frame_base(frame) + offset, length});
+        copy_region(source, target, {start, target->frame_base(frame) + offset, length});
 }
 
 } // namespace khaoz::vulkan

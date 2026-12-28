@@ -47,7 +47,7 @@ def vulkan(directory, provider, tier, scope, source, library, *, ordinary=False,
     failed = report["outcomes"].get("Failed", 0)
     require(report["test_exit"] == int(bool(failed)) if differential else not failed, "TEST_EXIT")
     device, *driver = EVIDENCE["device_identity"](report)
-    required, theories = VK["required_rows"](VULKAN, scope, leg)
+    required, theories = VK["required_rows"](VULKAN, scope, leg, provider=provider)
     return dict(device=device, driver=driver, counts=report["outcomes"], skipped=report["skipped"],
                 known=report["known_control_findings"], injected=report["expected_validation_errors"],
                 required=required, theories=theories)

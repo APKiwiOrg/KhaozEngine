@@ -76,9 +76,13 @@ void effective_patch_storage::add_authored(const map_root& root) {
         put_authored(source[i], i < known.size() ? &known[i] : nullptr);
 }
 
-void effective_patch_storage::add_authored(std::span<const surface_patch* const> selected) {
-    for (const auto* patch : selected)
-        put_authored(*patch, nullptr);
+void effective_patch_storage::add_authored(std::span<const effective_authored_patch> selected) {
+    for (const auto& row : selected) {
+        if (!row.patch)
+            reject(refusal(reason::prefab_state_unreadable));
+        const auto known = row.digest ? std::optional<patch_digest_result>(*row.digest) : std::nullopt;
+        put_authored(*row.patch, known ? &*known : nullptr);
+    }
 }
 
 void effective_patch_storage::put_authored(const surface_patch& patch, const patch_digest_result* known) {

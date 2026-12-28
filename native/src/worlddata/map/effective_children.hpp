@@ -1,7 +1,6 @@
 #pragma once
 
-#include "map_root.hpp"
-#include "prefab_records.hpp"
+#include "effective_authored.hpp"
 
 #include <memory>
 #include <optional>
@@ -18,21 +17,6 @@ struct effective_enumeration_storage;
 namespace prefab_document {
 struct prefab_base_cache;
 }
-
-struct effective_authored_geometry {
-    std::span<const root_surface> surfaces;
-    std::span<const surface_patch* const> patches;
-};
-
-struct effective_authored_rows {
-    std::optional<std::span<const prefab_placement>> placements;
-    std::optional<std::span<const prefab_instance>> instances;
-    std::optional<std::span<const prefab_attachment_transfer>> attachments;
-    std::optional<std::span<const standalone_transform>> transforms;
-    std::optional<std::span<const prefab_reference>> roofs;
-    std::shared_ptr<const void> backing;
-    std::optional<effective_authored_geometry> geometry;
-};
 
 struct effective_source_identity {
     std::string_view root_sha256;
@@ -85,7 +69,7 @@ struct effective_enumeration {
     std::shared_ptr<const effective_enumeration_storage> backing;
     std::shared_ptr<const map_root> root;
     std::shared_ptr<const verified_assets> assets;
-    std::optional<effective_authored_geometry> authored_geometry;
+    effective_authored_rows authored;
     std::vector<effective_child> children;
     std::vector<standalone_transform> transforms;
     std::vector<effective_owner> owners;

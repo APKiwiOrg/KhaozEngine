@@ -1,8 +1,10 @@
 #include "map_prefab_inventory_trace.hpp"
 #include "map_root_trace.hpp"
 #include "worlddata/map/effective_context.hpp"
+#include "worlddata/map/foliage_json.hpp"
 #include "worlddata/map/prefab_digest.hpp"
 #include "worlddata/map/prefab_document_rules.hpp"
+#include "worlddata/map/surface_session.hpp"
 #include "worlddata/map/verified_assets.hpp"
 
 #include <doctest/doctest.h>
@@ -168,6 +170,80 @@ void check(const effective_enumeration_result& result, std::string_view expected
     }
 }
 
+struct tiled_selection {
+    std::shared_ptr<const map_tile_content> tile;
+    std::vector<prefab_placement> placements;
+    std::array<patch_answer, 2> payloads{};
+    std::array<effective_authored_patch, 2> patches{};
+    std::array<prefab_attachment_transfer, 1> attachments{};
+    std::array<standalone_transform, 1> transforms{};
+    std::array<prefab_storey, 1> storeys{{{1, "selected-floor", "Selected floor", {}}}};
+    std::string pin;
+};
+
+effective_authored_rows selected_tiled(const map_root& root, std::string_view pin) {
+    const auto opened = open_map::from_folder("fixtures/map/maps/shore/tiled");
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+    const auto storage = generation_files::open(map.lease());
+    REQUIRE(std::holds_alternative<generation_files>(storage));
+    auto tile = std::get<generation_files>(storage).tile({0, 0});
+    REQUIRE(std::holds_alternative<tile_cell::content>(tile));
+    auto owned = std::make_shared<tiled_selection>();
+    owned->pin = pin;
+    owned->tile = std::get<tile_cell::content>(std::move(tile));
+    REQUIRE(owned->tile != nullptr);
+    REQUIRE(owned->tile->lists.placements.has_value());
+    for (const auto& row : *owned->tile->lists.placements) {
+        REQUIRE(row.has_value());
+        owned->placements.push_back(effective_placement(owned->tile->lists, *row));
+    }
+    std::ranges::sort(owned->placements, ordinal_less{}, &prefab_placement::id);
+    REQUIRE(owned->placements.size() == 2);
+
+    space_scope scope;
+    scope.minimum = {-16, -16};
+    scope.maximum = {16, 16};
+    auto session = surface_session::open(map.lease(), scope);
+    REQUIRE(std::holds_alternative<std::unique_ptr<surface_session>>(session));
+    constexpr std::array<patch_key_view, 2> keys{{{"floor", 0, 0}, {"floor", -1, 0}}};
+    for (std::size_t index = 0; index < keys.size(); ++index) {
+        auto found = std::get<std::unique_ptr<surface_session>>(session)->read(keys[index]);
+        REQUIRE(std::holds_alternative<patch_answer>(found));
+        auto& row = owned->payloads[index] = std::get<patch_answer>(std::move(found));
+        REQUIRE(row.patch != nullptr);
+        owned->patches[index].patch = row.patch.get();
+        if (index == 0)
+            owned->patches[index].digest = foliage::parse_digest(row.semantic_sha256);
+    }
+
+    constexpr std::string_view captured = "outside";
+    owned->attachments[0] = {owned->placements.front().id,
+                             "captured",
+                             std::string_view("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+                             "Support",
+                             {{{"Record", captured}, captured, keys.front(), {0, 0, 0, 0, 1}, owned->pin}},
+                             false};
+    owned->transforms[0] = {"Record", captured, {1, 2, 3, 0.25, 2}, owned->pin};
+    const auto surface = std::ranges::find(root.surfaces(), std::optional(std::string("floor")), &root_surface::id);
+    REQUIRE(surface != root.surfaces().end());
+    return {.placements = std::span<const prefab_placement>(owned->placements),
+            .instances = std::span<const prefab_instance>{},
+            .attachments = std::span<const prefab_attachment_transfer>(owned->attachments),
+            .transforms = std::span<const standalone_transform>(owned->transforms),
+            .roofs = std::span<const prefab_reference>{},
+            .backing = owned,
+            .geometry = {std::span(&*surface, 1), std::span<const effective_authored_patch>(owned->patches)},
+            .transfers = std::span<const prefab_binding_transfer>{},
+            .roof_links = std::span<const prefab_roof_link>{},
+            .roof_groups = std::span<const prefab_roof_group>{},
+            .lights = std::span<const prefab_light>{},
+            .markers = std::span<const prefab_marker>{},
+            .storeys = std::span<const prefab_storey>(owned->storeys),
+            .water_media = std::span<const water_medium>{},
+            .water_bodies = std::span<const water_body>{}};
+}
+
 void compare(bool seeded) {
     std::ifstream input("fixtures/map/effective-children.tsv");
     REQUIRE(input.good());
@@ -180,8 +256,10 @@ void compare(bool seeded) {
         if ((row[0].starts_with("seed-") || row[0].starts_with("repeated-")) != seeded)
             continue;
         CAPTURE(row[0]);
-        const auto parsed =
-            read_map_root(row[3], {row[2] == "tiled" ? root_form::manifest : root_form::document, {}, {}});
+        constexpr std::string_view selected = "selected-tiled:";
+        const bool scoped = row[2].starts_with(selected);
+        const auto form = row[2] == "tiled" || scoped ? root_form::manifest : root_form::document;
+        const auto parsed = read_map_root(row[3], {form, {}, {}});
         if (const auto* error = std::get_if<refusal>(&parsed))
             FAIL(map_root_trace::refusal_row(*error));
         const auto root = std::get<std::shared_ptr<const map_root>>(parsed);
@@ -194,15 +272,27 @@ void compare(bool seeded) {
         const auto assets = std::get<std::shared_ptr<const verified_assets>>(verified);
         effective_enumeration_options options{.root_digest = "trace-root"};
         if (row[2] == "selected-empty")
-            options.authored.geometry = effective_authored_geometry{root->surfaces(), {}};
+            options.authored.geometry.patches = std::span<const effective_authored_patch>{};
+        if (scoped)
+            options.authored = selected_tiled(*root, row[2].substr(selected.size()));
         if (row[0] == "public-rooms") {
             const auto cache = prepare_prefab_document(*root, assets);
             REQUIRE(std::holds_alternative<std::shared_ptr<const prefab_document::prefab_base_cache>>(cache));
             options.checked_bases = std::get<std::shared_ptr<const prefab_document::prefab_base_cache>>(cache);
         }
-        check(enumerate_effective_children(root, assets, options), row[4], false);
+        const auto full = enumerate_effective_children(root, assets, options);
         options.metadata_only = true;
-        check(enumerate_effective_children(root, assets, options), row[5], true);
+        const auto metadata = enumerate_effective_children(root, assets, options);
+        options.authored = {};
+        check(full, row[4], false);
+        check(metadata, row[5], true);
+        if (scoped) {
+            const auto& enumeration = std::get<std::shared_ptr<const effective_enumeration>>(full);
+            const auto context = build_effective_context(enumeration);
+            REQUIRE(std::holds_alternative<std::shared_ptr<const effective_context>>(context));
+            CHECK(std::get<std::shared_ptr<const effective_context>>(context)->water_sources().empty());
+            CHECK(enumeration->authored.roof_links->empty());
+        }
         ++tested;
     }
     CHECK(tested > 0);

@@ -1,6 +1,5 @@
 #include "effective_children.hpp"
 
-#include "building_intent.hpp"
 #include "effective_attachments.hpp"
 #include "map_tile_content.hpp"
 #include "map_write.hpp"
@@ -8,7 +7,6 @@
 #include "prefab_document_values.hpp"
 #include "prefab_reconcile.hpp"
 #include "prefab_reference_edit.hpp"
-#include "prefab_set.hpp"
 #include "prefab_slots.hpp"
 #include "resource_pose.hpp"
 #include "support_children.hpp"
@@ -134,7 +132,6 @@ void missing_leaf(const verified_assets& assets, std::string_view resource, bool
 
 struct effective_enumeration_storage {
     prefab_remap_storage memory;
-    std::shared_ptr<const void> authored;
     std::deque<definition_layout> layouts;
     std::deque<prefab_child> standalone;
     std::deque<prefab_child> world;
@@ -152,34 +149,23 @@ class enumeration {
     void seed(const effective_enumeration_options& options) {
         if (options.checked_bases && options.checked_bases->assets == output_.assets)
             checked_bases_ = options.checked_bases.get();
-        auto& root = *output_.root;
-        const auto* set = root.prefabs();
-        const auto* intent = root.building_intent();
-        const auto* poses = root.resource_transforms();
-        const auto authored =
-            options.authored.transforms.value_or(poses ? poses->rows() : std::span<const standalone_transform>{});
-        const auto roofs = options.authored.roofs.value_or(intent ? std::span(intent->data().roofs)
-                                                                  : std::span<const prefab_reference>{});
-        const auto attachments = options.authored.attachments.value_or(
-            set ? std::span(set->data().attachments) : std::span<const prefab_attachment_transfer>{});
-        const auto instances = options.authored.instances.value_or(set ? std::span(set->data().instances)
-                                                                       : std::span<const prefab_instance>{});
-        output_.transforms.reserve(authored.size());
-        for (const auto& row : authored)
+        const auto& authored = output_.authored;
+        output_.transforms.reserve(authored.transforms->size());
+        for (const auto& row : *authored.transforms)
             add_transform({own(row.kind), own(row.owner_id)}, row.pose, own(row.source_digest));
-        for (const auto& row : roofs)
+        for (const auto& row : *authored.roofs)
             output_.roofs.push_back({own(row.scope), own(row.kind), own(row.id)});
         output_.digest_parts = {"kemap/effective-resources/1", "2", assets_.graph().hash(), own(options.root_digest)};
         if (options.native_source) {
             output_.digest_parts.push_back(own(options.native_source->root_sha256));
             output_.digest_parts.push_back(own(options.native_source->snapshot_id));
         }
-        read_placements(options.authored.placements);
+        read_placements(authored.placements);
         if (!output_.metadata_only)
-            check_effective_attachments(root, attachments, authored, output_.authored_geometry);
+            check_effective_attachments(*output_.root, authored);
         auto& standalone = storage_.layouts.emplace_back();
         suppressions suppressed;
-        for (const auto& row : attachments) {
+        for (const auto& row : *authored.attachments) {
             suppressed.emplace(row.placement_id, row.kind, row.resource_id);
             if (!row.retired)
                 retained_attachment(row);
@@ -192,7 +178,7 @@ class enumeration {
         for (const auto& row : standalone.children)
             emit(row, standalone, standalone_bindings, nullptr);
 
-        for (const auto& instance : instances)
+        for (const auto& instance : *authored.instances)
             if (!instance.removed)
                 expand(instance);
         resolve_world_lights();
@@ -257,33 +243,7 @@ class enumeration {
         for (const auto& row : *lists.placements) {
             if (!row)
                 reject(refusal(reason::prefab_state_unreadable));
-            const auto& item = *row;
-            prefab_placement value{lists.view(item.id).value_or(std::string_view{}),
-                                   lists.view(item.kind).value_or(std::string_view{}),
-                                   item.x,
-                                   item.z,
-                                   item.y,
-                                   item.yaw,
-                                   item.scale,
-                                   {},
-                                   {},
-                                   item.numeric_id,
-                                   lists.view(item.asset_id),
-                                   lists.view(item.display_name)};
-            if (item.tags)
-                for (const auto& tag : *item.tags)
-                    value.tags.push_back(lists.view(tag).value_or(std::string_view{}));
-            const auto placed_on = item.support_binding;
-            if (placed_on) {
-                const auto& binding = *placed_on;
-                value.support_binding = prefab_placement_binding{binding.kind == 0 ? "Surface" : "Space",
-                                                                 lists.view(binding.surface_id),
-                                                                 lists.view(binding.space_id),
-                                                                 binding.reference_y,
-                                                                 binding.search_below,
-                                                                 binding.search_above};
-            }
-            retain_placement(std::move(value));
+            retain_placement(effective_placement(lists, *row));
         }
     }
 
@@ -661,11 +621,10 @@ effective_enumeration_result enumerate_effective_children(std::shared_ptr<const 
         const fp::FpScope scope;
         auto output = std::make_shared<effective_enumeration>();
         auto storage = std::make_shared<effective_enumeration_storage>();
-        storage->authored = options.authored.backing;
         output->root = std::move(root);
         output->assets = std::move(assets);
         output->metadata_only = options.metadata_only;
-        output->authored_geometry = options.authored.geometry;
+        output->authored = effective_root_defaults(*output->root, options.authored);
         enumeration(scope, *output, *storage).seed(options);
         output->backing = std::move(storage);
         return std::shared_ptr<const effective_enumeration>(std::move(output));

@@ -1,6 +1,5 @@
 #include "effective_context.hpp"
 
-#include "building_intent.hpp"
 #include "effective_attachments.hpp"
 #include "effective_patches.hpp"
 #include "prefab_document_values.hpp"
@@ -138,8 +137,10 @@ struct effective_context_draft {
             return first == second ? ordinal_compare(a.key.key, b.key.key) : first < second ? -1 : 1;
         });
         const auto& root = *enumeration.root;
-        if (const auto* intent = root.building_intent())
-            output.storeys_ = intent->data().storeys;
+        const auto& authored = enumeration.authored;
+        output.storeys_.assign(authored.storeys->begin(), authored.storeys->end());
+        for (const auto& body : *authored.water_bodies)
+            output.water_.push_back(&body);
         for (const auto* child : children) {
             if (child->payload == nullptr)
                 reject(refusal(reason::prefab_state_unreadable));
@@ -172,15 +173,14 @@ struct effective_context_draft {
                     output.water_.push_back(&row);
             }
         }
-        const auto& geometry = enumeration.authored_geometry;
-        for (const auto& row : geometry ? geometry->surfaces : root.surfaces()) {
+        for (const auto& row : *authored.geometry.surfaces) {
             auto& value = output.native_surfaces_.emplace_back(effective_prefab_surface(row));
             if (!surface_ids.insert(value.id).second)
                 reject(refusal(reason::prefab_state_unreadable).surface_id(value.id));
             surface(value, row.semantic_sha256 ? std::string_view(*row.semantic_sha256) : std::string_view{});
         }
-        if (geometry)
-            patches.add_authored(geometry->patches);
+        if (authored.geometry.patches)
+            patches.add_authored(*authored.geometry.patches);
         else
             patches.add_authored(root);
         output.patches_ = patches.input();

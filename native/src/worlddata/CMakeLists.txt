@@ -1179,7 +1179,7 @@ if(BUILD_TESTING)
                    "${PROJECT_BINARY_DIR}/fixtures/map/verified-assets.tsv" COPYONLY)
 endif()
 
-target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_attachments.cpp map/effective_children.cpp)
+target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_attachments.cpp map/effective_authored.cpp map/effective_children.cpp)
 set_property(SOURCE map/effective_children.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_context.cpp map/effective_patches.cpp)
 set_property(SOURCE map/effective_context.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})

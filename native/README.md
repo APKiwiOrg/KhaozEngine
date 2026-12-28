@@ -3922,6 +3922,12 @@ on their wrapped text. A set that takes the digest copy can also hold its writte
 second admitted set. The allocation tests exercise the early bad row, path growth and the full
 set with nested overrides, attachments, transfers and both patch routes.
 
+Effective resolution can borrow one authored selection for a tiled window. Each absent list takes
+its root value, and an explicit empty list selects no rows. Enumeration retains the selection
+owner so its tile rows and acquired patches remain valid during context installation. A supplied
+patch digest belongs to the borrowed patch object. The context calculates the digest when the
+selection supplies only the patch.
+
 **Verified asset graph**
 
 The map reader admits payload-1 manifests with exact member and resource-kind spellings. It keeps

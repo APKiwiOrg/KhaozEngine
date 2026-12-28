@@ -24,7 +24,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     into a folder where `world.json`, `regions` or a region file is a link is refused. Save the loaded world into a new folder.
   - `ke-tileedit` reads the catalogs and models that a world names only inside a content folder. Start it with
     `--content-root <directory>` or give `contentRoot` to `world_open` and `world_create`. Without one it is the world folder,
-    so a world with its catalogs beside it needs one. An absolute catalog path in `world.json` is refused.
+    so a world with its catalogs beside it needs one. An absolute path or a backslash in such a name is refused.
 - A save of a tile world holds the empty file `.tileworld-save.lock` in the world folder, and a second save at the same time
   is refused with `WorldSaveLockBusy`. A drive without locks saves without one. A save into a folder without write
   permission is refused before it changes a region.

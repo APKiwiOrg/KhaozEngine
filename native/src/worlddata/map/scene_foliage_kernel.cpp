@@ -239,7 +239,7 @@ std::size_t scene_foliage_kernel::build_floors(const fp::FpScope& scope, effecti
 std::vector<foliage_paint_target> scene_foliage_kernel::paint_for(const space_scope& scope) const {
     const fp::FpScope fp;
     if (auto failure = check_scope(scope))
-        reject(std::move(*failure));
+        reject(*failure);
     membership_rect rectangle{};
     require(scope_rectangle(scope, rectangle));
     auto hits = paint_index_.query(foliage_envelope(fp, rectangle)).rows;
@@ -299,7 +299,7 @@ scoped_acquisition_result scene_foliage_kernel::acquire(space_scope scope) const
         return refusal(reason::prefab_state_unreadable);
     scope.limits = intersect(scope.limits, limits_);
     const std::array digests{product_->context().source().digest};
-    return acquire_effective(std::get<effective_source>(*retained_source_), {scope, digests, 2, 2});
+    return acquire_effective(*retained_source_, {scope, digests, 2, 2});
 }
 
 scene_foliage_kernel_result build_scene_foliage_kernel(const scene_foliage_window& window,
@@ -404,7 +404,7 @@ scene_foliage_kernel_result build_scene_foliage_kernel(const scene_foliage_windo
                                .limit(static_cast<std::int64_t>(std::min(prepared_bytes, largest)));
             if (fits && output->inventory_bytes_ <= largest)
                 failure.actual_count(static_cast<std::int64_t>(output->inventory_bytes_));
-            reject(std::move(failure));
+            reject(failure);
         }
 
         const auto closure = output->generation_->assets().graph().hash();

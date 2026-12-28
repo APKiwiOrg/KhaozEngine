@@ -18,9 +18,13 @@ namespace {
 
 using reason = refusal_reason;
 
+enum class raster_axis : std::uint8_t { x, z };
+
 class chunk_axis {
   public:
-    chunk_axis(float origin, float cell) noexcept : origin_(origin), metres_(32.0 * static_cast<double>(cell)) {}
+    chunk_axis(const foliage::layer& layer, raster_axis axis) noexcept
+        : origin_(axis == raster_axis::x ? layer.origin_x : layer.origin_z),
+          metres_(32.0 * static_cast<double>(layer.cell_size)) {}
 
     [[nodiscard]] float edge(std::int64_t index) const noexcept {
         return static_cast<float>(static_cast<double>(origin_) + static_cast<double>(index) * metres_);
@@ -54,10 +58,10 @@ class chunk_axis {
     double metres_;
 };
 
-[[noreturn]] void capacity(std::string_view name, std::uint64_t requested, std::int64_t maximum) {
-    auto error = refusal(reason::work_capacity_exceeded).budget(name).limit(maximum);
-    if (requested <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
-        error.actual_count(static_cast<std::int64_t>(requested));
+[[noreturn]] void capacity(std::string_view name, scene_capacity_demand demand) {
+    auto error = refusal(reason::work_capacity_exceeded).budget(name).limit(demand.allowance);
+    if (demand.requested <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+        error.actual_count(static_cast<std::int64_t>(demand.requested));
     throw limit_reached(std::move(error));
 }
 
@@ -81,7 +85,7 @@ class window_planner {
             return;
         const auto& assets = output_.generation->assets().graph();
         const auto radius = scene_value(scene_foliage_radius(layer, assets));
-        const chunk_axis x_axis(layer.origin_x, layer.cell_size), z_axis(layer.origin_z, layer.cell_size);
+        const chunk_axis x_axis(layer, raster_axis::x), z_axis(layer, raster_axis::z);
         constexpr auto down = -std::numeric_limits<float>::infinity();
         const auto first_x = x_axis.owner(foliage_outward(bounds.min_x - radius, true));
         const auto first_z = z_axis.owner(foliage_outward(bounds.min_z - radius, true));
@@ -103,10 +107,10 @@ class window_planner {
     void chunk(const foliage::layer& layer, foliage::coord key) {
         const auto count = ++output_.chunk_descriptors;
         if (count > static_cast<std::uint64_t>(foliage_limits_.chunks))
-            capacity("MaxChunkDescriptors", count, foliage_limits_.chunks);
+            capacity("MaxChunkDescriptors", {count, foliage_limits_.chunks});
         const auto bytes = output_.prepared_bytes + 128U;
         if (bytes > static_cast<std::uint64_t>(limits_.prepared_bytes))
-            capacity("MaxPreparedBytes", bytes, limits_.prepared_bytes);
+            capacity("MaxPreparedBytes", {bytes, limits_.prepared_bytes});
         output_.prepared_bytes = bytes;
         output_.chunks.push_back({layer.id, key});
         plant_chunk_view input({0, 0});

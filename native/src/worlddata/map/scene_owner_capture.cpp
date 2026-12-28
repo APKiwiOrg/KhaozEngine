@@ -50,7 +50,7 @@ struct dependencies {
 std::vector<scene_dependency_key> child_dependencies(const prefab_child& child) {
     dependencies draft;
     if (auto error = scene_dependencies(child, {&draft, dependencies::visit}))
-        reject(std::move(*error));
+        reject(*error);
     if (draft.allocation_failed)
         throw std::bad_alloc();
     return std::move(draft.keys);

@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <fstream>
 #include <ostream>
 #include <string>
@@ -17,10 +16,7 @@ using namespace map_prefab_inventory_trace;
 
 template <typename T> T integer(std::string_view text) {
     T value{};
-    const auto end = text.data() + text.size();
-    const auto result = std::from_chars(text.data(), end, value);
-    REQUIRE(result.ec == std::errc{});
-    REQUIRE(result.ptr == end);
+    REQUIRE(parse_integer(text, value));
     return value;
 }
 
@@ -96,9 +92,10 @@ kernel_rows capture(std::span<const std::string_view, 8> row) {
     REQUIRE(failure != nullptr);
     CHECK(failure->status == scene_status::capacity_exceeded);
     REQUIRE(failure->detail.has_value());
-    CHECK(failure->detail->budget().view() == "MaxPreparedBytes");
-    CHECK(failure->detail->actual_count() == static_cast<std::int64_t>(bytes));
-    CHECK(failure->detail->limit() == static_cast<std::int64_t>(bytes - 1));
+    const auto detail = failure->detail.value_or(refusal(refusal_reason::prefab_state_unreadable));
+    CHECK(detail.budget().view() == "MaxPreparedBytes");
+    CHECK(detail.actual_count() == static_cast<std::int64_t>(bytes));
+    CHECK(detail.limit() == static_cast<std::int64_t>(bytes - 1));
     return {std::move(kernel), root};
 }
 

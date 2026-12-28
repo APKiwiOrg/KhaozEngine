@@ -57,7 +57,9 @@ std::string resident_digest(std::string_view root, const map_picture& picture, s
 template <typename T> T metadata_value(std::variant<T, scene_metadata_failure> value) {
     if (auto* failed = std::get_if<scene_metadata_failure>(&value))
         throw scene_failure(std::move(*failed));
-    return std::get<T>(std::move(value));
+    if (auto* selected = std::get_if<T>(&value))
+        return std::move(*selected);
+    reject(refusal(reason::prefab_state_unreadable));
 }
 
 } // namespace
@@ -111,8 +113,9 @@ class scene_capture {
                 const map_tile_coord coord{row.x, row.z};
                 const auto content = metadata_value(read_scene_tile(files, coord, scan_));
                 const auto& lists = content->lists;
-                for (const auto& placed : *lists.placements)
-                    add_placement(owners, *registry, lists, placed, coord);
+                if (lists.placements)
+                    for (const auto& placed : *lists.placements)
+                        add_placement(owners, *registry, lists, placed, coord);
             }
         } else {
             tile_hashes.reserve(buckets->tiles.size());
@@ -124,7 +127,7 @@ class scene_capture {
             }
         }
         if (auto error = registry->finish())
-            reject(std::move(*error));
+            reject(*error);
         owners.add_globals();
         foliage.publish_rows();
         attest_scene_manifest(map_, output_.lease(), scan_);
@@ -146,7 +149,7 @@ class scene_capture {
             reject(refusal(reason::prefab_state_unreadable));
         const auto id = lists.view(placed->id).value_or("");
         if (auto error = registry.add_placement({id, placed->numeric_id}))
-            reject(std::move(*error));
+            reject(*error);
         owners.add_placement(effective_placement(lists, *placed), coord);
     }
 
@@ -154,11 +157,13 @@ class scene_capture {
                         scene_foliage_capture& foliage) {
         auto& native = output_.native_;
         auto& rows = output_.contents_;
+        if (!output_.surface_metadata_)
+            reject(refusal(reason::prefab_state_unreadable));
         const auto entries = output_.surface_metadata_->entries();
         for (const auto* entry : entries)
             for (const auto& record : entry->record_ids)
                 if (auto error = registry.add_record({record, entry->key.view()}))
-                    reject(std::move(*error));
+                    reject(*error);
         for (const auto& column : root_.surfaces())
             require(scan_.retain(128U + column.id.value_or("").size()));
         for (const auto* entry : entries) {

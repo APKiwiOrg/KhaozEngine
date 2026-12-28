@@ -40,7 +40,8 @@ foliage_bounds foliage_proxy(const fp::FpScope& scope, const effective_transform
     if (door)
         local = local.united({0, 0, 0, 0}).padded(*door);
     const auto [sine, cosine] = yaw_sin_cos(scope, pose.yaw_radians);
-    std::optional<foliage_bounds> bounds;
+    constexpr auto infinity = std::numeric_limits<double>::infinity();
+    foliage_bounds bounds{infinity, infinity, -infinity, -infinity};
     for (const auto x : {local.min_x, local.max_x})
         for (const auto z : {local.min_z, local.max_z}) {
             const auto world_x = pose.x + (cosine * x + sine * z) * pose.scale;
@@ -48,9 +49,9 @@ foliage_bounds foliage_proxy(const fp::FpScope& scope, const effective_transform
             if (!std::isfinite(world_x) || !std::isfinite(world_z))
                 throw not_exact(exact_status::overflow);
             const foliage_bounds point{world_x, world_z, world_x, world_z};
-            bounds = bounds ? bounds->united(point) : point;
+            bounds = bounds.united(point);
         }
-    return bounds->envelope();
+    return bounds.envelope();
 }
 
 foliage_bounds foliage_chunk_bounds(const fp::FpScope& scope, const foliage::layer& layer, foliage::coord chunk) {

@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <charconv>
 #include <fstream>
 #include <ostream>
 #include <string>
@@ -19,10 +18,7 @@ using namespace map_prefab_inventory_trace;
 
 std::int32_t read_integer(std::string_view text) {
     std::int32_t value{};
-    const auto end = text.data() + text.size();
-    const auto result = std::from_chars(text.data(), end, value);
-    REQUIRE(result.ec == std::errc{});
-    REQUIRE(result.ptr == end);
+    REQUIRE(parse_integer(text, value));
     return value;
 }
 
@@ -51,7 +47,9 @@ exact_value exact_integer(std::int32_t value) {
     return answer;
 }
 
-std::shared_ptr<const scene_generation> capture(std::string_view name, std::string_view form) {
+std::shared_ptr<const scene_generation> capture(std::span<const std::string_view, 4> row) {
+    const auto name = row[1];
+    const auto form = row[2];
     const auto folder = std::filesystem::path("fixtures/map/maps") / name;
     auto opened = form == "whole" ? open_map::from_file((folder / "whole.json").string())
                                   : open_map::from_folder((folder / "tiled").string());
@@ -110,7 +108,7 @@ TEST_CASE("the captured foliage index returns managed floor, proxy and seat rows
             const auto row = columns<4>(line, '\t');
             CAPTURE(row[1]);
             CAPTURE(row[2]);
-            generation = capture(row[1], row[2]);
+            generation = capture(row);
             const auto* block = generation->lease().picture().root->foliage();
             CHECK((block ? block->layers.size() : 0) == static_cast<std::size_t>(read_integer(row[3])));
             ++generations;

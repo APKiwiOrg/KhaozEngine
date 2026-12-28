@@ -9,7 +9,6 @@
 
 #include <array>
 #include <bit>
-#include <charconv>
 #include <fstream>
 #include <ostream>
 #include <string>
@@ -20,10 +19,7 @@ using namespace map_prefab_inventory_trace;
 
 template <typename T> T integer(std::string_view text) {
     T value{};
-    const auto end = text.data() + text.size();
-    const auto result = std::from_chars(text.data(), end, value);
-    REQUIRE(result.ec == std::errc{});
-    REQUIRE(result.ptr == end);
+    REQUIRE(parse_integer(text, value));
     return value;
 }
 
@@ -42,7 +38,9 @@ struct scene_source {
     std::shared_ptr<const scene_generation> generation;
 };
 
-scene_source capture(std::string_view name, std::string_view form) {
+scene_source capture(std::span<const std::string_view, 3> row) {
+    const auto name = row[1];
+    const auto form = row[2];
     const auto folder = std::filesystem::path("fixtures/map/maps") / name;
     auto opened = form == "whole" ? open_map::from_file((folder / "whole.json").string())
                                   : open_map::from_folder((folder / "tiled").string());
@@ -99,9 +97,10 @@ void check_refusal(const scene_source& source, std::span<const std::string_view,
     const auto& failure = std::get<scene_foliage_window_failure>(result);
     CHECK(failure.status == scene_status::capacity_exceeded);
     REQUIRE(failure.detail.has_value());
-    CHECK(failure.detail->budget().view() == row[3]);
-    CHECK(failure.detail->actual_count() == integer<std::int64_t>(row[4]));
-    CHECK(failure.detail->limit() == integer<std::int64_t>(row[5]));
+    const auto detail = failure.detail.value_or(refusal(refusal_reason::prefab_state_unreadable));
+    CHECK(detail.budget().view() == row[3]);
+    CHECK(detail.actual_count() == integer<std::int64_t>(row[4]));
+    CHECK(detail.limit() == integer<std::int64_t>(row[5]));
     CHECK(failure.chunk_descriptors == integer<std::uint64_t>(row[6]));
 }
 
@@ -118,7 +117,7 @@ TEST_CASE("foliage windows request managed chunks, owners and dependency scopes"
             line.pop_back();
         if (line.starts_with("G\t")) {
             const auto row = columns<3>(line, '\t');
-            source = capture(row[1], row[2]);
+            source = capture(row);
         } else {
             CAPTURE(line);
             REQUIRE(source.map != nullptr);

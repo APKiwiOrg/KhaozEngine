@@ -95,7 +95,7 @@ class scene_foliage_kernel {
     std::string snapshot_;
     std::size_t inventory_bytes_{};
     space_query_limits limits_;
-    std::optional<effective_product_source> retained_source_;
+    std::optional<effective_source> retained_source_;
     std::map<std::string_view, std::vector<foliage::coord>, ordinal_less> chunks_;
     std::map<std::string_view, const scene_foliage_layer*, ordinal_less> density_;
     std::vector<plant_blocker> owner_placements_;

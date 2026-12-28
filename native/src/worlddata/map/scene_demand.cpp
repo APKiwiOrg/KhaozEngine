@@ -83,17 +83,17 @@ std::pair<double, double> support_marker_position(const fp::FpScope& scope, cons
 bool physical(std::string_view kind) noexcept { return kind == "Surface" || kind == "Record" || kind == "Patch"; }
 
 bool draw_kind(std::string_view kind, scene_channels channels) noexcept {
-    const auto bits = static_cast<std::uint8_t>(channels);
+    const auto bits = static_cast<unsigned>(channels);
     if (kind == "Placement")
-        return (bits & static_cast<std::uint8_t>(scene_channels::placements)) != 0;
+        return (bits & static_cast<unsigned>(scene_channels::placements)) != 0;
     if (physical(kind))
-        return (bits & (static_cast<std::uint8_t>(scene_channels::terrain) |
-                        static_cast<std::uint8_t>(scene_channels::rooms))) != 0;
+        return (bits &
+                (static_cast<unsigned>(scene_channels::terrain) | static_cast<unsigned>(scene_channels::rooms))) != 0;
     if (kind == "WaterBody" || kind == "WaterMedium")
-        return (bits & static_cast<std::uint8_t>(scene_channels::water)) != 0;
+        return (bits & static_cast<unsigned>(scene_channels::water)) != 0;
     if (kind == "Foliage")
-        return (bits & static_cast<std::uint8_t>(scene_channels::foliage)) != 0;
-    return (bits & static_cast<std::uint8_t>(scene_channels::annotations)) != 0;
+        return (bits & static_cast<unsigned>(scene_channels::foliage)) != 0;
+    return (bits & static_cast<unsigned>(scene_channels::annotations)) != 0;
 }
 
 class scene_discovery {
@@ -159,23 +159,23 @@ class scene_discovery {
         }
     };
 
-    [[noreturn]] void limit(std::string_view name, std::uint64_t requested, std::int64_t ceiling) const {
-        auto error = refusal(reason::work_capacity_exceeded).budget(name).limit(ceiling);
-        if (requested <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
-            error.actual_count(static_cast<std::int64_t>(requested));
+    [[noreturn]] void limit(std::string_view name, scene_capacity_demand demand) const {
+        auto error = refusal(reason::work_capacity_exceeded).budget(name).limit(demand.allowance);
+        if (demand.requested <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+            error.actual_count(static_cast<std::int64_t>(demand.requested));
         throw limit_reached(std::move(error));
     }
 
     void reserve(std::uint64_t amount) {
         const auto attempted = prepared_ + amount;
         if (attempted > static_cast<std::uint64_t>(limits_.prepared_bytes) || attempted < prepared_)
-            limit("MaxPreparedBytes", attempted, limits_.prepared_bytes);
+            limit("MaxPreparedBytes", {attempted, limits_.prepared_bytes});
         prepared_ = attempted;
     }
 
     void before_key(scene_dependency_key key) {
         if (required_.size() >= static_cast<std::size_t>(limits_.selected_resources))
-            limit("MaxSelectedResources", required_.size() + 1, limits_.selected_resources);
+            limit("MaxSelectedResources", {required_.size() + 1, limits_.selected_resources});
         if (limits_.foliage) {
             const auto& foliage = *limits_.foliage;
             if (key.kind == "Foliage")
@@ -190,7 +190,7 @@ class scene_discovery {
 
     void before_foliage(std::string_view name, std::uint64_t& count, std::uint64_t extra, std::int64_t ceiling) {
         if (ceiling < 0 || count + extra > static_cast<std::uint64_t>(ceiling))
-            limit(name, count + extra, ceiling);
+            limit(name, {count + extra, ceiling});
         count += extra;
     }
 
@@ -206,7 +206,7 @@ class scene_discovery {
         if (owners_.contains(id))
             return;
         if (owners_.size() >= static_cast<std::size_t>(limits_.selected_resources))
-            limit("MaxSelectedResources", owners_.size() + 1, limits_.selected_resources);
+            limit("MaxSelectedResources", {owners_.size() + 1, limits_.selected_resources});
         owners_.insert(id);
         pending_.push_back(id);
         for (const auto key : capture_.contents().owners.find(id)->second.resources)
@@ -231,10 +231,11 @@ class scene_discovery {
         key = keep(key);
         required_.insert(key);
         const auto row = capture_.contents().rows.find(key);
-        if (row != capture_.contents().rows.end() && row->second.owner) {
-            add_owner(*row->second.owner);
-            return;
-        }
+        if (row != capture_.contents().rows.end())
+            if (const auto owner = row->second.owner) {
+                add_owner(*owner);
+                return;
+            }
         if (key.kind == "Patch") {
             const auto found = capture_.native().patches.find(key.id);
             if (found != capture_.native().patches.end()) {
@@ -307,8 +308,8 @@ class scene_discovery {
                         for (const auto* row : native->second)
                             add_patch(row->key.view());
                 }
-                if (child.anchor)
-                    add_patch(*child.anchor);
+                if (const auto anchor = child.anchor)
+                    add_patch(*anchor);
             }
         for (const auto key : owner.resources) {
             if (key.kind != "Surface")

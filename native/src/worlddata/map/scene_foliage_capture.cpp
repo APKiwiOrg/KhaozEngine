@@ -179,26 +179,24 @@ void scene_foliage_capture::add_floor(std::string_view id, std::uint8_t role, la
     require(scan_.retain(256U + 2U * utf16_length(id)));
     const fp::FpScope scope;
     const resource_pose world(pose);
-    std::optional<membership_rect> bounds;
-    for (const auto x : {cells.min_x, cells.max_x})
-        for (const auto z : {cells.min_z, cells.max_z}) {
-            exact_xz local{};
-            require(frame_world(frame, {x, z, 1}, local));
-            const auto point = scene_value(world.point(scope, {local.x, {}, local.z}));
-            const exact_xz horizontal{point.x, point.z};
-            const membership_rect box{horizontal, horizontal};
-            if (!bounds)
-                bounds = box;
-            else {
-                bounds->minimum.x = std::min(bounds->minimum.x, horizontal.x);
-                bounds->minimum.z = std::min(bounds->minimum.z, horizontal.z);
-                bounds->maximum.x = std::max(bounds->maximum.x, horizontal.x);
-                bounds->maximum.z = std::max(bounds->maximum.z, horizontal.z);
-            }
-        }
+    const auto corner = [&](std::int64_t x, std::int64_t z) {
+        exact_xz local{};
+        require(frame_world(frame, {x, z, 1}, local));
+        const auto point = scene_value(world.point(scope, {local.x, {}, local.z}));
+        return exact_xz{point.x, point.z};
+    };
+    const auto first = corner(cells.min_x, cells.min_z);
+    membership_rect bounds{first, first};
+    for (const auto point :
+         {corner(cells.min_x, cells.max_z), corner(cells.max_x, cells.min_z), corner(cells.max_x, cells.max_z)}) {
+        bounds.minimum.x = std::min(bounds.minimum.x, point.x);
+        bounds.minimum.z = std::min(bounds.minimum.z, point.z);
+        bounds.maximum.x = std::max(bounds.maximum.x, point.x);
+        bounds.maximum.z = std::max(bounds.maximum.z, point.z);
+    }
     const auto kept = output_.text(id);
     metadata_.floors_.push_back({kept, frame});
-    floor_bounds_.push_back(foliage_envelope(scope, *bounds));
+    floor_bounds_.push_back(foliage_envelope(scope, bounds));
     metadata_.poses_.try_emplace(kept, pose);
 }
 
@@ -251,6 +249,8 @@ void scene_foliage_capture::add_owner(const fp::FpScope& scope, scene_dependency
                     require(scan_.retain(96));
                     bounds.masks.push_back(projected_mask);
                 }
+        if (!proxy)
+            continue;
         const auto& layer = block_->layers[index];
         require(scan_.retain(192U + 2U * (utf16_length(layer.id) + utf16_length(owner.id))));
         const auto key = output_.key(owner);

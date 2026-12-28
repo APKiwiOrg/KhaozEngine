@@ -3936,6 +3936,12 @@ Footprint and triangle counts retain the last accepted charge. A wide traversal 
 requested capacity through decimal range and its finding count through Int64 range.
 `worlddata.MapWaterWork` compares 17 directed charge and validation sequences against C#.
 
+The exact polygon kernel keeps half-open ring ownership and the reference vertex order for convex
+clips, hole subtraction, chords and horizontal splits. Semantic polygon coordinates remain wide.
+The drawing adapter narrows exactly when both coordinates fit and uses the posed-coordinate freeze
+for both coordinates when either fails. Retained limbs belong to their preparation part.
+`worlddata.MapWaterPolygon` compares 28 directed geometry and drawing rows against C#.
+
 **Standalone resource transforms**
 
 The root retains authored pose order and binary64 components, including signed zero. The codec

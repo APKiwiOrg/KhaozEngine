@@ -188,6 +188,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/surface_storage_index.cpp
     map/terrain_overrides_value.cpp
     map/typed_value.cpp
+    map/water_exact.cpp
+    map/water_polygon.cpp
     map/water_work.cpp
     map/wide_integer.cpp
     map/wide_magnitude.cpp
@@ -675,6 +677,13 @@ if(BUILD_TESTING)
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-work.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/water-work.tsv" COPYONLY)
     set_tests_properties(worlddata.MapWaterWork PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_water_polygon.cpp")
+    khaoz_add_doctest(worlddata.MapWaterPolygon 1 --test-suite=map_water_polygon)
+    set_property(SOURCE "${PROJECT_SOURCE_DIR}/tests/test_map_water_polygon.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/water-polygons.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/water-polygons.tsv" COPYONLY)
+    set_tests_properties(worlddata.MapWaterPolygon PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.MapFoliage 2 --test-suite=map_foliage)
     khaoz_add_doctest(worlddata.MapTiles 20 --test-suite=map_tiles)
     khaoz_add_doctest(worlddata.MapOpen 12 --test-suite=map_open)

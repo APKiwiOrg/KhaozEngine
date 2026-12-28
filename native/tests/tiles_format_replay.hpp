@@ -37,8 +37,6 @@ std::string replay_metadata(const fp::FpScope&, std::uint32_t, std::string, std:
 std::string replay_region(const fp::FpScope&, std::uint32_t, std::string, std::string_view);
 std::string replay_catalog(const fp::FpScope&, std::uint32_t, std::string, std::string_view);
 std::string replay_schema(const fp::FpScope&, std::uint32_t, std::string, std::string_view);
-std::string replay_live(const fp::FpScope&, std::uint32_t, std::string_view, std::optional<std::string_view>);
 std::string replay_identity(const frame&, std::string_view);
-std::vector<std::string> replay_scope();
 
 } // namespace khaoz::worlddata::tiles::trace

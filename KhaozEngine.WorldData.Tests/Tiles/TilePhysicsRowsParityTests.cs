@@ -11,7 +11,6 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
 using static KhaozEngine.Native.Interop.khaoz_tiles_admission_reason;
 using static KhaozEngine.Native.Interop.khaoz_tiles_collider_kind;
-using static KhaozEngine.Native.Interop.khaoz_tiles_outcome_kind;
 using static KhaozEngine.Tests.WorldData.TileKeyedCatalogs;
 using static KhaozEngine.Tests.WorldData.TileProductFixture;
 
@@ -29,7 +28,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
     public void DeckProjectionUsesStablePlacementOrder()
     {
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         var region = document.GetOrCreateRegion(default);
         region.Planes[0].HeightsOrAlloc().Fill((short)100);
         (long Id, char Key, int X, int Z, int Rotation)[] listed =
@@ -63,7 +62,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
     {
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = document.StartNativeMirror();
+        using var lifetime = TileVersionReads.Open(document);
         var objects = document.GetRegion(default)!.Objects;
         var oak = catalogs.Archetypes["oak"];
         oak.CollisionBoxes = [null!, new() { MinX = -0.25f, MaxX = 0.25f, MinY = 0.5f, MaxY = 2f, MinZ = -0.5f, MaxZ = 0.5f }];
@@ -82,14 +81,10 @@ public sealed unsafe class TilePhysicsRowsParityTests
         oak.IsRoof = true;
         using (var covered = Read(document, catalogs)) AssertEmpty(Project(covered, document, catalogs, default, Thickness, out _));
 
-        objects.Add(null!);
-        using var holed = Read(document, catalogs);
-        AssertEmpty(Project(holed, null, null, default, Thickness, out var outcome));
-        Assert.Equal((KHAOZ_TILES_OUTCOME_NULL_REFERENCE, 1u), (TileProductOutcome.Read(outcome).Kind, TileProductOutcome.Read(outcome).Index));
-
         var after = Project(held, null, null, default, Thickness, out _);
         Assert.Equal(before.Boxes.Select(Bytes), after.Boxes.Select(Bytes));
         Assert.Equal(before.Decks.Select(Bytes), after.Decks.Select(Bytes));
+        TileNativeWorld.Of(document).End();
         using var bare = Read(document, null);
         Assert.Equal(KHAOZ_TILES_CATALOG_UNAVAILABLE,
             Refused<TileAdmissionException>(bare, read => Project(read, null, null, default, Thickness, out _)).Reason);
@@ -111,16 +106,16 @@ public sealed unsafe class TilePhysicsRowsParityTests
             TileBoxParityTests.SetShapes(catalogs, scene.Walk.Placed.Archetypes, scene.Shapes);
         }
 
-        List<TileRow> Answer(in TileNativeRead read, TileWorldDocument? live)
+        List<TileRow[]> Answer(in TileVersionHold read, TileWorldDocument? live)
         {
-            var rows = new List<TileRow>();
+            var rows = new List<TileRow[]>();
             for (int at = queries; at < command.Payload.Length / sizeof(uint);)
             {
                 var query = PhysicsRowsOracle.ReadQuery(command, ref at);
                 Assert.Equal(0, query.Plane);
                 var (boxes, decks) = Project(read, live, catalogs, new(query.Region.Rx, query.Region.Rz), query.Thickness, out var outcome);
-                if (TileProductOutcome.Read(outcome).ToException() is { } error) rows.AddRange(TileOutcomeRows.Failure(error));
-                else rows.AddRange([new(1, TileFieldType.U32, (uint)boxes.Length), new(2, TileFieldType.U32, (uint)decks.Length),
+                if (TileProductOutcome.Read(outcome).ToException() is { } error) rows.Add(TileOutcomeRows.Failure(error));
+                else rows.Add([new(1, TileFieldType.U32, (uint)boxes.Length), new(2, TileFieldType.U32, (uint)decks.Length),
                     .. boxes.Concat(decks).SelectMany(Fields)]);
             }
             return rows;
@@ -143,7 +138,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
     }
 
     /// <summary>Sizes and fills on one lease on plane 0, and compares the boxes with the live ones unless there is no document or a failure.</summary>
-    internal static Rows Project(in TileNativeRead read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region, float thickness,
+    internal static Rows Project(in TileVersionHold read, TileWorldDocument? live, TileWorldCatalogs? catalogs, RegionCoord region, float thickness,
         out khaoz_tiles_product_outcome outcome)
     {
         ulong lease = read.ProductLease(out var context);

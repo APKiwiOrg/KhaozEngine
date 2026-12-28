@@ -120,7 +120,7 @@ def renderer_part_rows(suite):
     return rows
 
 
-DROPPED_COMPANION = "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase"
+DROPPED_COMPANION = "TileNativeWorldTests.EqualCatalogsReuseTheVersionAndRememberTheLastSelection"
 PRODUCT_SEGMENTS = ((14001, 14003), (14100, 14100))
 PRODUCT_STEPS = [
     "opcode\tsegment\tstep\toperation\tcase\tpair\tphase",
@@ -143,7 +143,7 @@ def tile_faults():
         text[digit] = "0" if text[digit] == "1" else "1"
         entry[name] = "".join(text)
 
-    first, second, header, patch = step(1), step(2), step(2001), step(10001)
+    first, second, header, residency = step(1), step(2), step(2001), step(10001)
     witness, repeat, product = step(1001), step(1002), step(14013)
 
     def managed(inventory):
@@ -169,8 +169,8 @@ def tile_faults():
         "native side": lambda r: header(r).update(executingSides=["managed", "native-metadata"]),
         "managed only": lambda r: first(r).update(executingSides=["managed"]),
         "swapped sides": lambda r: first(r).update(executingSides=["native", "managed"]),
-        "unprojected frame byte": lambda r: flip(patch(r), "expected", 37),
-        "projected frame byte": lambda r: flip(patch(r), "expected", 59),
+        "unprojected frame byte": lambda r: flip(residency(r), "expected", 37),
+        "projected frame byte": lambda r: flip(residency(r), "expected", 59),
         "pending frame byte": lambda r: flip(witness(r), "expected", -1),
         "residency input": lambda r: r["residencyCanonical"].reverse(),
         "product side": lambda r: product(r).update(executingSides=["managed", "native-ground"]),
@@ -181,8 +181,7 @@ def tile_faults():
         "product payload": lambda r: flip(product(r), "input", -1),
         "product frame byte": lambda r: flip(product(r), "expected", -1),
         "product native input": lambda r: product(r).update(nativeInput="{}"),
-        "product live canonical": lambda r: product(r).update(liveCanonical="{}"),
-        "product live input": lambda r: product(r).update(liveInput="00"),
+        "extra product input": lambda r: product(r).update(extraInput="00"),
         "dropped companion": lambda r: managed(r).pop("capture"),
         "renamed companion": lambda r: managed(r).update(capture=managed(r)["selection"]),
         "added companion": lambda r: managed(r).update(extra=managed(r)["selection"]),
@@ -233,18 +232,14 @@ def trace_report(side, names, skipped=None, change=None, target=None, tiles=TILE
     if case not in names:
         return report
     raw = (tiles / "inventory.json").read_bytes()
-    fixture = json.loads(raw)
     hashes = [line.split() for line in (tiles / "tiles.sha256").read_text().splitlines()]
     counts = Counter(str(int(row[1]) // 1000 + 1) for row in hashes if row[0] == "step")
     record = {
         "case": case, "side": side, "schema": 1, "inventory": hashlib.sha256(raw).hexdigest(),
         "families": {row[1]: {"count": counts[row[1]], "digest": row[2]} for row in hashes if row[0] == "family"},
         "all": hashes[-1][1],
-        "companions": {"callbacks": "passed", "residency": "passed"} if managed else {"scope": "passed"},
+        "companions": {"callbacks": "passed", "residency": "passed"} if managed else {},
     }
-    if not managed:
-        scope = [bytes.fromhex(r["expected"]) for r in fixture["pending"] if r["opcode"] == 10]
-        record["kernel"] = {"10": {"count": len(scope), "digest": hashlib.sha256(b"".join(scope)).hexdigest()}}
     if change:
         change(record)
     if managed:
@@ -476,7 +471,7 @@ class NativeCiTests(unittest.TestCase):
             headless = CTEST_NAMES + [abi, render_abi, render_cpu]
             metal_cases = ["gpu.Metal.Readback", "gpu.Metal.Draw"]
             (declaration.parent / "gpu-metal.txt").write_text("\n".join(metal_cases) + "\n", encoding="utf-8")
-            macos_cases = ["render.Metal.Assets", "render.Metal.Gfx", *metal_cases]
+            macos_cases = ["render.Metal.Assets", "render.Metal.Gfx", "render.Metal.RecordingMeshes", *metal_cases]
             full_macos = headless + macos_cases
             self.assertEqual(CHECK_RESULTS(results("ctest", full_macos), "ctest", "gpu;render", native,
                                            rid="osx-arm64"), len(full_macos))
@@ -705,7 +700,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         temporal_settings_parity = settings_parity.replace("row: 32", "row: 55")
         tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
                          "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
-        for suite, expected_count in (("metal-native-renderer", 1174), ("vulkan-native-renderer", 1175),
+        for suite, expected_count in (("metal-native-renderer", 1175), ("vulkan-native-renderer", 1175),
                                       ("windows-vulkan-native-renderer", 1175)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
@@ -1298,10 +1293,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "wrong count": trace_report(side, names, change=lambda r: r["families"]["1"].update(count=3)),
                 "wrong family": trace_report(side, names, change=lambda r: r["families"]["1"].update(digest="0" * 64)),
                 "wrong digest": trace_report(side, names, change=lambda r: r.update(all="0" * 64)),
-                "no companion": trace_report(side, names, change=lambda r: r.update(companions={})),
+                "wrong companions": trace_report(side, names, change=lambda r: r.update(
+                    companions={} if side == "managed" else {"callbacks": "passed"})),
             }
-            if side == "native":
-                faults["wrong kernel"] = trace_report(side, names, change=lambda r: r["kernel"]["10"].update(digest="0" * 64))
             for fault, report in faults.items():
                 with self.subTest(side=side, fault=fault), self.assertRaises(ValueError):
                     CHECK_RESULTS(report, suite, domains)

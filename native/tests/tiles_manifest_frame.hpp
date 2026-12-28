@@ -84,6 +84,11 @@ class manifest_frame {
         return bytes + fields_;
     }
 
+    void append(const manifest_frame& frame) {
+        count_ += frame.count_;
+        fields_ += frame.fields_;
+    }
+
   private:
     void field(std::uint32_t id, field_type type, std::string_view data, bool present) {
         write_little(fields_, id);

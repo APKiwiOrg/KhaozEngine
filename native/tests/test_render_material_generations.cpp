@@ -21,7 +21,7 @@ class late_frame_binding final : public recording_pass {
                                           {uniform_.borrow().id(), 0, rigid_resources::frame_uniform_bytes});
         color = context.targets.attachment(frame_target::color);
     }
-    void record(pass_context&) override {}
+    void record(record_context&) override {}
     void abandon() noexcept override { uniform_.abandon(); }
 
     gfx::texture_handle color;

@@ -270,7 +270,7 @@ void water_pass::draw_geometry(const gfx::recorder& commands, const water_images
                           static_cast<int32_t>(draw.slice * (quad ? water_quad_vertices : water_grid_vertices)));
 }
 
-void water_pass::record(pass_context& context) {
+void water_pass::record(record_context& context) {
     const auto& water = context.frame.images.water;
     if (!water.queued)
         return;

@@ -4,6 +4,7 @@
 #include "interior_cut_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "renderer_state.hpp"
+#include "rigid_run_draws.hpp"
 
 #include <algorithm>
 #include <array>
@@ -35,7 +36,7 @@ void point_shadow_pass::prepare(pass_context& context) {
     transient_cleared_ = transient != nullptr && transient->cleared;
     casters_.foliage().forget_released(context.renderer.assets.foliage());
     if (base && !points.requests.empty())
-        casters_.collect(frame.images.rigid, foliage_.casting(), context.renderer.assets,
+        casters_.collect(frame.images.rigid, foliage_.casting(), context.renderer.assets, context.meshes,
                          {.fused_transforms = points.fused,
                           .terrain_casts = frame.shadow.terrain_casts_shadows != 0,
                           .interior_version = interiors_.version()});
@@ -115,7 +116,7 @@ void point_shadow_pass::prepare_receivers(const prepared_frame& frame) {
     std::ranges::copy(transient ? atlas_parameters(*transient) : frame_vec4{}, receivers_.begin() + 72);
 }
 
-void point_shadow_pass::record(pass_context& context) {
+void point_shadow_pass::record(record_context& context) {
     if (!schedule_.rows().empty()) {
         const auto& commands = context.commands;
         const auto& faces = atlases_.faces();
@@ -199,14 +200,15 @@ point_shadow_pass::face_draws point_shadow_pass::draw_face(pass_context& context
     if (!spans.empty())
         commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
     auto bound = shadow_cast_kind::none;
+    rigid_geometry_binding geometry;
     for (const auto& span : spans) {
         if (span.kind != bound) {
             pipelines.bind_caster(commands, span.kind, face);
             bound = span.kind;
         }
-        commands.set_vertex_buffer(0, span.mesh.vertices);
-        commands.set_index_buffer(span.mesh.indices, span.mesh.index_format);
-        commands.draw_indexed(span.mesh.index_count, span.count, 0, 0, span.first);
+        const auto& mesh = *context.meshes[span.run];
+        geometry.bind(commands, mesh);
+        commands.draw_indexed(mesh.index_count, span.count, 0, 0, span.first);
     }
     const auto plants = casters_.foliage().draw(context, row.plants, pipelines, face);
     return {static_cast<uint32_t>(spans.size()), plants, skins_.draw(context, row.skins, pipelines, face)};

@@ -12,7 +12,7 @@ class temporal_debug_view final : public recording_pass {
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void abandon() noexcept override {}
 
   private:

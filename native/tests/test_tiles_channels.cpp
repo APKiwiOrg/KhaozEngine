@@ -153,13 +153,15 @@ void run_filed_region() {
     world.install(wrapped);
     history.record("both", world.owner.lease_current(), world.context());
     CHECK(history.moved(reach));
-    const auto body = *find_region(*world.owner.lease_current(), home);
-    history.record("home again",
-                   test::patch_regions(world.owner,
-                                       {{home, KHAOZ_TILES_UPSERT, body}, {wrapped, KHAOZ_TILES_REMOVE, {}}},
-                                       test::patch_scope::whole),
-                   world.context());
-    CHECK(history.moved(reach));
+    auto input = world.content();
+    test::product_document live;
+    const auto both = live.publish(input);
+    stamp_history handed;
+    handed.record("both from files", version_lease(both.snapshot), both.context);
+    std::erase_if(input.residents, [wrapped](const auto& row) { return row.coord == wrapped; });
+    const auto home_again = live.publish(input);
+    handed.record("home again", version_lease(home_again.snapshot), home_again.context);
+    CHECK(handed.moved(reach));
 }
 
 /// A version on which nothing is proved yet, whose last change is the small deck two regions away.
@@ -251,7 +253,7 @@ TEST_SUITE("tiles_channels") {
             object.z = region.rz * region_edge + local.z;
             for (const std::int32_t turn : {0, 1, 2, 3}) {
                 object.rotation = turn;
-                const auto at = world_anchor(scope, {archetype, object}, view.geometry.tile_size);
+                const auto at = world_anchor(scope, {archetype, test::object_view_of(object)}, view.geometry.tile_size);
                 taps.clear();
                 add_bilinear_regions(scope, view, {at.x, at.z, 0}, taps);
                 for (const auto tap : taps)
@@ -328,7 +330,7 @@ TEST_SUITE("tiles_channels") {
         for (const auto& world : test::requests::request_worlds()) {
             CAPTURE(world.name);
             test::product_document document;
-            const auto publication = document.publish(world.input);
+            const auto publication = document.publish_drafted(world.input);
             version_lease snapshot(publication.snapshot);
             if (world.draft) {
                 std::shared_ptr<khaoz::worlddata::document> writer;

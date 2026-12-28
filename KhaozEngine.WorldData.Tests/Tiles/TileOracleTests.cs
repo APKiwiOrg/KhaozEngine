@@ -191,8 +191,6 @@ public sealed class TileOracleTests
     [InlineData("product payload")]
     [InlineData("product frame byte")]
     [InlineData("product native input")]
-    [InlineData("product live canonical")]
-    [InlineData("product live input")]
     public void InventoryRefusesEachCorruptedDeclaration(string fault)
     {
         TileCommand[] common = TileOracleRunner.Common();
@@ -241,8 +239,6 @@ public sealed class TileOracleTests
             case "product payload": Flip(Entry(14013), "input", ^1); break;
             case "product frame byte": Flip(Entry(14013), "expected", ^1); break;
             case "product native input": Entry(14013)["nativeInput"] = "{}"; break;
-            case "product live canonical": Entry(14013)["liveCanonical"] = "{}"; break;
-            case "product live input": Entry(14013)["liveInput"] = "00"; break;
             default: throw new ArgumentOutOfRangeException(nameof(fault));
         }
 
@@ -518,17 +514,9 @@ public sealed class TileOracleTests
             Assert.False(entry.TryGetProperty("nativeInput", out _));
         else
             Assert.Equal(nativeInput, entry.GetProperty("nativeInput").GetString());
-        if (command.Opcode == TileOpcode.Live && LiveOracle.Canonical(command.Step) is { } canonical)
-            Assert.Equal(canonical, entry.GetProperty("liveCanonical").GetString());
-        else
-            Assert.False(entry.TryGetProperty("liveCanonical", out _));
         TileRowFrame expected = TileRowCodec.DecodeFrame(Convert.FromHexString(entry.GetProperty("expected").GetString()!));
         var actual = TileRowCodec.EncodeFrame(command.Step, TileOracleRunner.Evaluate(command));
         Assert.Null(TileRowCodec.FirstDifference(expected, actual));
-        if (command.Opcode == TileOpcode.Live)
-            Assert.Equal(actual.Bytes[4..], Convert.FromHexString(entry.GetProperty("liveInput").GetString()!));
-        else
-            Assert.False(entry.TryGetProperty("liveInput", out _));
     }
 
     private static byte[] Fixture(string name) => File.ReadAllBytes(Path.Combine(TileOracleRunner.FixtureRoot, name));

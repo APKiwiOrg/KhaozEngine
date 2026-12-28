@@ -75,10 +75,9 @@ public sealed class TileTraceTests(ITestOutputHelper output)
             TileFormatParityTests.ReplayOriginal(command),
         TileOpcode.Catalog when CatalogReadback(command) => TileFormatParityTests.ReplayCatalog(command, native: true),
         TileOpcode.Catalog => TileFormatParityTests.ReplaySchema(command),
-        TileOpcode.Live => TileLiveProjectionTests.ReplayLive(command),
         TileOpcode.Identity => TileFormatParityTests.ReplayIdentity(command),
         TileOpcode.Edit or TileOpcode.Unload or TileOpcode.Delete or TileOpcode.Reload =>
-            TileResidencyTests.ReplayResidency(command, publish: true),
+            TileNativeWorldResidencyTests.Replay(command),
         TileOpcode.Coordinates when command.Step >= LatticeOracle.First => TileLatticeParityTests.Replay(command),
         TileOpcode.Coordinates => TileCoordinatesRows.Replay(command),
         TileOpcode.Ground when command.Step >= GroundRayOracle.First => TileGroundRayParityTests.Replay(command),

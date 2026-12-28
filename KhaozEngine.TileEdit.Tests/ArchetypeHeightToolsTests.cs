@@ -10,9 +10,13 @@ using Xunit;
 
 namespace KhaozEngine.Tests.TileEdit;
 
+[CollectionDefinition("CatalogWrites", DisableParallelization = true)]
+public sealed class CatalogWritesCollection;
+
 /// <summary>The two archetype height verbs: <c>archetype_measure_heights</c> reads each archetype's model top out
 /// of its glb, and <c>archetype_set_collision_heights</c> writes heights into the catalog file that defines each
 /// archetype. Called on the tool class directly, so the guard's error mapping is in the path.</summary>
+[Collection("CatalogWrites")]
 public class ArchetypeHeightToolsTests
 {
     sealed class Fixture : IDisposable
@@ -170,6 +174,9 @@ public class ArchetypeHeightToolsTests
         Assert.Contains("\"collisionHeight\": 2.5 }", File.ReadAllText(path), StringComparison.Ordinal);
         Assert.Equal(2.5f, f.Session.Editing!.Catalogs.Archetype("pillar")!.CollisionHeight);
 
+        var catalog = f.Session.Editing.Catalogs;
+        var image = new TileCatalogImage(TileCatalogRows.Stage(catalog)!);
+        long beforeRefresh = TileCatalogWrites.Count;
         string beforeOverwrite = File.ReadAllText(path);
         CollisionHeightsResult replaced = f.Tools.SetCollisionHeights(
             new[] { new ArchetypeHeight("pillar", 3f) }, overwrite: true);
@@ -180,6 +187,9 @@ public class ArchetypeHeightToolsTests
         Assert.Equal(beforeOverwrite.Replace("\"collisionHeight\": 2.5 }", "\"collisionHeight\": 3 }",
             StringComparison.Ordinal), File.ReadAllText(path));
         Assert.Equal(3f, f.Session.Editing!.Catalogs.Archetype("pillar")!.CollisionHeight);
+        Assert.Same(catalog, f.Session.Editing.Catalogs);
+        Assert.True(TileCatalogWrites.Count > beforeRefresh);
+        Assert.False(image.MatchesValues(catalog));
     }
 
     // Ruling B2: a value the loader would reject is an error entry and never reaches the file. Ruling B12: an id the

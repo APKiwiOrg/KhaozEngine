@@ -65,6 +65,12 @@ manifest_foliage read_layer(reader& in) {
 
 } // namespace
 
+bool same_manifest_identity(const manifest& a, const manifest& b) {
+    return a.id == b.id && a.display_name == b.display_name && a.next_object_id == b.next_object_id &&
+           a.catalog_paths == b.catalog_paths && a.schema == b.schema && a.format_version == b.format_version &&
+           a.source_name == b.source_name;
+}
+
 std::string encode_manifest_rows(const manifest& m) {
     writer out;
     out.number(1, static_cast<u32>(m.format_version));
@@ -137,7 +143,7 @@ bool decode_manifest_rows(std::string_view bytes, manifest& value) {
         const auto markers = in.count(10);
         auto& path_rows = m.catalog_paths.emplace();
         auto& region_rows = m.regions.emplace();
-        auto& marker_rows = m.markers.emplace();
+        auto& marker_items = m.markers.emplace();
         for (u32 i = 0; i < paths; ++i)
             path_rows.push_back(in.string(11));
         for (u32 i = 0; i < regions; ++i) {
@@ -148,8 +154,8 @@ bool decode_manifest_rows(std::string_view bytes, manifest& value) {
         for (u32 i = 0; i < markers; ++i) {
             if (!in.number<bool>(16))
                 return false;
-            marker_rows.emplace_back(manifest_marker{required_row(in.string(17)), in.number<i32>(18),
-                                                     in.number<i32>(19), in.number<i32>(20), in.tags(21)});
+            marker_items.emplace_back(manifest_marker{required_row(in.string(17)), in.number<i32>(18),
+                                                      in.number<i32>(19), in.number<i32>(20), in.tags(21)});
         }
         m.schema = in.string(23);
         m.source_name = required_row(in.string(24));
@@ -177,8 +183,8 @@ bool decode_manifest_rows(std::string_view bytes, manifest& value) {
             }
         }
         refusal_detail error;
-        if (!in.done() || !index_manifest(m, {manifest_input_tag::trusted_live, {}, {}}, error) ||
-            marker_rows.size() != markers)
+        if (!in.done() || !index_manifest(m, {manifest_input_tag::managed_rows, {}, {}}, error) ||
+            marker_items.size() != markers)
             return false;
         value = std::move(m);
         return true;

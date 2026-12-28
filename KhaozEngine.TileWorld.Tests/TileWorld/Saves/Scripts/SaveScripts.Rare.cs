@@ -167,7 +167,7 @@ internal static partial class SaveScripts
         {
             var doc = new TileWorldDocument { Id = "layers", PlaneCount = 2 };
             TileRegion region = doc.GetOrCreateRegion(Home);
-            fill(region.Plane(0), region.Plane(1));
+            c.Try("assign layers", () => fill(region.Plane(0), region.Plane(1)));
             c.Save("saved", doc);
             c.Load("loaded");
         });

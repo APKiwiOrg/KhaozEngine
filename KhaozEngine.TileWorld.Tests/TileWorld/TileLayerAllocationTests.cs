@@ -50,6 +50,13 @@ public class TileLayerAllocationTests
             foreach (ushort material in doc.GetRegion(default)!.Planes[0].Underlay!) sum += material;
             return sum;
         }, TileRegion.TileCount + 3),
+        ["foreach over planes"] = ((doc, _) =>
+        {
+            int mask = 0;
+            foreach (TilePlaneData plane in doc.GetRegion(default)!.Planes)
+                mask = (mask << 1) | (plane.Underlay is null ? 0 : 1);
+            return mask;
+        }, 0b1000),
     };
 
     public static TheoryData<string> Names => [.. Cases.Keys];

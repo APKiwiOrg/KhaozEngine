@@ -67,8 +67,7 @@ inline test::product_input read_rule_world(row_reader& input) {
     world.catalog = std::move(catalog);
     for (auto& body : world.residents)
         for (auto& object : body.objects)
-            if (object)
-                object->tags = read_tags(input);
+            object.tags = read_tags(input);
     return world;
 }
 

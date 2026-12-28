@@ -100,15 +100,15 @@ std::vector<attached_object> resolved_objects(const product_view& view, product_
     std::vector<attached_object> found;
     for (const auto region : view.order) {
         const auto* body = view.resident(region);
-        for (std::size_t slot = 0; body && slot < body->objects.size(); ++slot) {
-            const auto* object = object_at(*body, slot, outcome);
-            if (!object)
+        for (std::size_t slot = 0; body && slot < object_count(*body); ++slot) {
+            const auto held = object_at(*body, slot, outcome);
+            if (!held)
                 return {};
-            if (const auto* archetype = find_archetype(*view.catalog, object->archetype_id))
-                found.push_back({object, archetype});
+            if (const auto* archetype = find_archetype(*view.catalog, borrowed(held).archetype_id))
+                found.push_back({held, archetype});
         }
     }
-    std::ranges::stable_sort(found, {}, [](const attached_object& placed) { return placed.object->id; });
+    std::ranges::stable_sort(found, {}, [](const attached_object& placed) { return borrowed(placed.object).id; });
     return found;
 }
 
@@ -130,7 +130,7 @@ using edge_set = std::bitset<edge_steps.size()>;
 
 /// Empty for a diagonal wall, which stands on no edge.
 edge_set edges_of(const attached_object& wall) {
-    const auto turn = static_cast<std::uint32_t>(wall.object->rotation) % edge_steps.size();
+    const auto turn = static_cast<std::uint32_t>(borrowed(wall.object).rotation) % edge_steps.size();
     edge_set edges;
     if (wall.archetype->collision == collision_kind::diagonal)
         return edges;
@@ -140,20 +140,20 @@ edge_set edges_of(const attached_object& wall) {
     return edges;
 }
 
-tile_coord tile_of(const region_object& object) noexcept { return {object.x, object.z, object.plane}; }
+tile_coord tile_of(const object_ref& object) noexcept { return {object.x, object.z, object.plane}; }
 
 /// Finds the walls that make their tile unsafe.
 class wall_check {
   public:
     wall_check(const indoor_tiles& indoor, const std::vector<attached_object>& walls) : indoor_(indoor) {
         for (const auto& wall : walls)
-            edges_[place_of(tile_of(*wall.object))] |= edges_of(wall);
+            edges_[place_of(tile_of(borrowed(wall.object)))] |= edges_of(wall);
     }
 
     /// A wall is unsafe when the ground behind it is outside and no wall closes that side. A diagonal one needs indoor
     /// ground on all four sides.
     [[nodiscard]] std::optional<unsafe_wall_reason> fault_of(const attached_object& wall) const {
-        const auto tile = tile_of(*wall.object);
+        const auto tile = tile_of(borrowed(wall.object));
         if (!indoor_.contains(tile))
             return std::nullopt;
         const bool diagonal = wall.archetype->collision == collision_kind::diagonal;
@@ -403,7 +403,7 @@ class interior_tables {
         const wall_check check(indoor, walls);
         for (const auto& wall : walls)
             if (const auto reason = check.fault_of(wall)) {
-                const auto& object = *wall.object;
+                const auto object = borrowed(wall.object);
                 walls_.push_back({object.id, texts.range_of(object.archetype_id), tile_of(object),
                                   lattice.sides_of({object.x, object.z, 1, 1}), *reason});
             }
@@ -417,19 +417,20 @@ class interior_tables {
             text_range id, mesh;
         };
         std::map<const catalog_archetype*, archetype_texts> named;
-        for (const auto& [object, archetype] : objects) {
+        for (const auto& [held, archetype] : objects) {
             if (!archetype->is_roof)
                 continue;
+            const auto object = borrowed(held);
             const auto [names, is_new] = named.try_emplace(archetype);
             if (is_new)
                 names->second = {texts.range_of(archetype->id), texts.range_of(archetype->mesh_ref)};
-            const auto size = rotated_dimensions(*archetype, object->rotation);
-            const auto placed = placement_matrix(scope, view, {*archetype, *object}, outcome);
+            const auto size = rotated_dimensions(*archetype, object.rotation);
+            const auto placed = placement_matrix(scope, view, {*archetype, object}, outcome);
             if (outcome.failed())
                 return;
-            roofs_.push_back({object->id, texts.range_of(object->archetype_id), names->second.id, names->second.mesh,
-                              tile_of(*object), size.x, size.z,
-                              lattice.sides_of({object->x, object->z, size.x, size.z}), placed});
+            roofs_.push_back({object.id, texts.range_of(object.archetype_id), names->second.id, names->second.mesh,
+                              tile_of(object), size.x, size.z, lattice.sides_of({object.x, object.z, size.x, size.z}),
+                              placed});
         }
     }
 

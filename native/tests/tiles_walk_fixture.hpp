@@ -51,8 +51,8 @@ namespace khaoz::test::walk {
 using slots = std::vector<std::optional<tiles::catalog_surface>>;
 
 /// Ground at one height on the first plane. The others have no heights of their own.
-inline tiles::region_block level(tiles::region_coord coord, std::int16_t height_cm,
-                                 std::vector<std::optional<tiles::region_object>> objects, std::size_t planes = 1) {
+inline region_draft level(tiles::region_coord coord, std::int16_t height_cm, std::vector<tiles::region_object> objects,
+                          std::size_t planes = 1) {
     constexpr std::size_t tiles_per_region = 4096;
     auto body = empty_region(coord, planes);
     body.planes.front().heights.emplace(tiles_per_region, height_cm);

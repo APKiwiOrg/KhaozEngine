@@ -70,9 +70,9 @@ void apply_objects(const product_view& view, region_coord region, flag_canvas& c
     const auto* body = view.resident(region);
     if (!body)
         throw std::logic_error("A bake needs an admitted version");
-    for (std::size_t slot = 0; slot < body->objects.size() && !outcome.failed(); ++slot)
-        if (const auto* object = object_at(*body, slot, outcome))
-            apply_object(*view.catalog, *object, region, canvas, outcome);
+    for (std::size_t slot = 0; slot < object_count(*body) && !outcome.failed(); ++slot)
+        if (const auto held = object_at(*body, slot, outcome))
+            apply_object(*view.catalog, borrowed(held), region, canvas, outcome);
 }
 
 } // namespace
@@ -152,7 +152,7 @@ tile_dimensions rotated_dimensions(const catalog_archetype& archetype, std::int3
     return {archetype.size_z, archetype.size_x};
 }
 
-tile_rect footprint(const catalog_archetype& archetype, const region_object& object) noexcept {
+tile_rect footprint(const catalog_archetype& archetype, const object_ref& object) noexcept {
     const auto size = rotated_dimensions(archetype, object.rotation);
     return {object.x, object.z, size.x, size.z};
 }
@@ -167,7 +167,7 @@ void bake_region_ground(const product_view& view, region_coord region, flag_canv
         bake_ground(view, region, plane, canvas, outcome);
 }
 
-void apply_object(const catalog_data& catalog, const region_object& object, region_coord region, flag_canvas& canvas,
+void apply_object(const catalog_data& catalog, const object_ref& object, region_coord region, flag_canvas& canvas,
                   product_outcome& outcome) {
     const auto* archetype = find_archetype(catalog, object.archetype_id);
     if (!archetype || static_cast<std::uint32_t>(object.plane) >= static_cast<std::uint32_t>(canvas.plane_count()))

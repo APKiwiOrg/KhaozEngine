@@ -105,9 +105,9 @@ jobs:
             -DBUILD_TESTING=OFF -DKHAOZ_NATIVE_DOMAINS=gpu -DKHAOZ_NATIVE_BUILD_WINDOW_PROBE=ON "-DSDL3_DIR=$env:SDL3_DIR"
           cmake --build "$env:RUNNER_TEMP/wsi-candidate" --target window-system-candidate
           if (-not $env:WSI_STAGE) {
-            cmake -S native -B "$env:RUNNER_TEMP/wsi-native" -G Ninja -DCMAKE_BUILD_TYPE=Release `
-              -DBUILD_TESTING=OFF "-DKHAOZ_NATIVE_DOMAINS=gpu;platform;render"
-            cmake --build "$env:RUNNER_TEMP/wsi-native" --target khaoz_native
+            # Render takes the recipe's clang-cl on Windows, never the one of the runner image.
+            python -B native/scripts/build-qualified.py win-x64 windows-x64 "$env:RUNNER_TEMP/wsi-native" `
+              "--domains=gpu;platform;render"
           }
           Get-FileHash "$env:RUNNER_TEMP/wsi/window-system-probe.exe", "$env:RUNNER_TEMP/wsi-candidate/window-system-candidate.exe" |
             Format-List | Out-File "$env:RUNNER_TEMP/profile-inputs.txt" -Append

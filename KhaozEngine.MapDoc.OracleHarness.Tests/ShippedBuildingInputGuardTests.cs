@@ -457,7 +457,7 @@ internal sealed class ShippedBuildingGuardFixtures : IDisposable
                 Z = o.Z,
                 Plane = o.Plane,
                 Rotation = o.Rotation,
-                Tags = o.Tags
+                Tags = o.Tags?.ToList()
             }).ToList()
         };
         TilePrefabFile.Save(sourcePrefab, Path.Combine(root, "definitions/cabin.json"));

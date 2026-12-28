@@ -8,8 +8,7 @@ using System.Text;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>Retain says that the base has the same and stays as it is. Only the patch writer uses it.</summary>
-internal enum TileBlockAction : byte { Keep = 0, Clear = 1, Replace = 2, Retain = 3 }
+internal enum TileBlockAction : byte { Keep = 0, Clear = 1, Replace = 2 }
 
 internal sealed record TileManifestRows(TileWorldManifest Manifest, string SourceName,
     TileBlockAction Foliage, TileBlockAction Clearance)
@@ -21,35 +20,32 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         manifest.FoliageLayers is null ? TileBlockAction.Clear : TileBlockAction.Replace,
         manifest.Clearance is null ? TileBlockAction.Clear : TileBlockAction.Replace);
 
-    internal static TileManifestRows Stage(TileWorldDocument doc, in TileReadScope scope)
-    {
-        var m = new TileWorldManifest
-        {
-            FormatVersion = TileWorldFile.CurrentFormatVersion, Id = doc.Id, DisplayName = doc.DisplayName,
-            TileSize = doc.TileSize, PlaneHeight = doc.PlaneHeight, PlaneCount = doc.PlaneCount,
-            NextObjectId = doc.NextObjectId, CatalogPaths = doc.CatalogPaths,
-        };
-        foreach (var (coord, hash) in doc.UnloadedRegionHashes)
-            m.Regions.Add(new() { Rx = coord.Rx, Rz = coord.Rz, Hash = hash });
-        if (doc.Source is { } source)
-            foreach (var marker in source.CopyIndex().Markers.Values)
-                m.Markers.Add(new() { Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane, Tags = marker.Tags });
-        if (scope.Foliage && doc.FoliageLayers.Count != 0)
-        {
-            m.FoliageLayers = [];
-            for (int i = 0; i < doc.FoliageLayers.Count; i++)
-                m.FoliageLayers.Add(TileWorldFile.FoliageToDto(doc.FoliageLayers[i]));
-        }
-        if (scope.Clearance && doc.Clearance is { } clearance) m.Clearance = TileWorldFile.ClearanceToDto(clearance);
-        var rows = Stage(m, "");
-        return rows with
-        {
-            Foliage = scope.Foliage ? rows.Foliage : TileBlockAction.Keep,
-            Clearance = scope.Clearance ? rows.Clearance : TileBlockAction.Keep,
-        };
-    }
-
     internal byte[] Encode() => Encode(Foliage, Manifest.FoliageLayers);
+
+    /// <summary>Encodes one replaceable handover part without copying the rest of the world.</summary>
+    internal static byte[] EncodeHandoverPart(TileWorldDocument doc, TileWorldPart part)
+    {
+        var manifest = new TileWorldManifest { FormatVersion = TileWorldFile.CurrentFormatVersion };
+        switch (part)
+        {
+            case TileWorldPart.Foliage:
+                if (doc.FoliageLayers.Count == 0) return [];
+                manifest.FoliageLayers = new(doc.FoliageLayers.Count);
+                foreach (var layer in doc.FoliageLayers) manifest.FoliageLayers.Add(TileWorldFile.FoliageToDto(layer));
+                break;
+            case TileWorldPart.Clearance:
+                if (doc.Clearance is not { } clearance) return [];
+                manifest.Clearance = TileWorldFile.ClearanceToDto(clearance);
+                break;
+            case TileWorldPart.Index:
+                if (doc.Source is not { } source || source.Markers.Count == 0) return [];
+                foreach (var marker in source.MarkerEntries)
+                    manifest.Markers.Add(new() { Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane, Tags = marker.Tags is { } tags ? [.. tags] : null });
+                break;
+            default: throw new ArgumentOutOfRangeException(nameof(part));
+        }
+        return Stage(manifest, "").Encode();
+    }
 
     /// <summary>The rows with these foliage layers in place of those of the manifest.</summary>
     internal byte[] Encode(TileBlockAction foliage, List<TileFoliageLayerDto>? layers)
@@ -242,11 +238,11 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
             return false;
         }
 
-        internal void Tags(uint id, List<string>? values)
+        internal void Tags(uint id, IReadOnlyList<string>? values)
         {
             if (values is null) { Header(id, 4, 0, false); return; }
             Count(id, values.Count);
-            foreach (var tag in values) Text(id + 1, tag);
+            for (int i = 0; i < values.Count; i++) Text(id + 1, values[i]);
         }
 
         internal void Action(uint id, TileBlockAction action, bool present)

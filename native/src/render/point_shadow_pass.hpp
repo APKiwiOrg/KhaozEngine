@@ -21,7 +21,7 @@ class point_shadow_pass final : public recording_pass {
     pass_access access(const pass_context&) const override { return {.writes = point_shadow_target}; }
     void prepare(pass_context& context) override;
     void bind_shared_rows(pass_context& context) override;
-    void record(pass_context& context) override;
+    void record(record_context& context) override;
     void publish() noexcept override;
     void discard() noexcept override;
     void abandon() noexcept override;

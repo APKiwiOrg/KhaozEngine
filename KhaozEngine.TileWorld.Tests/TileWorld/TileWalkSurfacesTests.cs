@@ -282,7 +282,7 @@ public class TileWalkSurfacesTests
     {
         TileWorldDocument doc = CarvedWorld();
         TileLayer<short> heights = doc.GetRegion(default)!.Plane(0).Heights!;
-        TileLayer<short>? snapshot = shared ? heights.Share() : null;
+        TileLayer<short>? snapshot = shared ? heights.Copy() : null;
         short[] before = heights.ToArray();
 
         List<float> seen = RaiseAtEachDeck(doc, _ => { });
@@ -296,7 +296,7 @@ public class TileWalkSurfacesTests
     public void A_point_filter_that_writes_and_throws_leaves_what_it_wrote()
     {
         TileWorldDocument doc = CarvedWorld();
-        TileLayer<short> heights = doc.GetRegion(default)!.Plane(0).Heights!, snapshot = heights.Share();
+        TileLayer<short> heights = doc.GetRegion(default)!.Plane(0).Heights!, snapshot = heights.Copy();
         short[] before = heights.ToArray();
         var failure = new InvalidOperationException();
 

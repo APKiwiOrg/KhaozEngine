@@ -45,6 +45,7 @@ WORLD_DATA_STAGE_WATCHED = (
     'native/exports/**',
     'native/CMakeLists.txt',
     'native/CMakePresets.json',
+    'native/cmake/**',
     'native/ci/build-recipe.json',
     'native/scripts/build-qualified.py',
     'native/scripts/check-native-abi.py',
@@ -54,12 +55,15 @@ WORLD_DATA_STAGE_WATCHED = (
     'native/scripts/native_binary_identity.py',
     'native/scripts/native_source.py',
     'native/scripts/native_stage.py',
+    'native/scripts/native_sub_builds.py',
     'scripts/gpu_suite_stage.py',
     'native/scripts/check-stage.py',
     'native/scripts/compile_commands.py',
     'native/scripts/native_archive.py',
     'native/scripts/native_isa.py',
     'native/scripts/native_notices.py',
+    'native/scripts/native_pdb_lines.py',
+    'native/scripts/native_pose_object.py',
     'native/scripts/ninja_qualification.py',
 )
 ITEMS_WATCHED = (

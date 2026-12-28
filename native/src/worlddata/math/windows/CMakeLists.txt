@@ -6,6 +6,8 @@ if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8
     message(FATAL_ERROR "The Windows CORE-MATH sub-build requires x64 clang-cl")
 endif()
 
+set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT Embedded)
+
 include(../core-math-sources.cmake)
 add_library(khaoz_core_math STATIC ${core_math_sources})
 set_target_properties(khaoz_core_math PROPERTIES

@@ -22,6 +22,16 @@ void append(std::string& row, const map::lattice_address& at) {
 }
 void append(std::string& row, const map::refusal_versions& versions) { row.append(std::to_string(versions[0])); }
 void append(std::string& row, double value) { row.append(std::to_string(std::bit_cast<std::int64_t>(value))); }
+void append(std::string& row, const map::refusal_pose& pose) {
+    for (const auto part : {pose.x, pose.y, pose.z, pose.yaw_radians, pose.scale}) {
+        append(row, part);
+        row.append(",");
+    }
+}
+void append(std::string& row, const map::refusal_names& names) {
+    for (const auto& name : *names)
+        row.append(hex(name)).append(",");
+}
 template <typename Integer> void append(std::string& row, Integer value) { row.append(std::to_string(value)); }
 
 void write_counts(const compiled_case& of, words& into) {

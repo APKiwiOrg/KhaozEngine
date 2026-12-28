@@ -3866,7 +3866,9 @@ with input parts, status, exact-path flag and result words. Floating-point resul
 `refusals.tsv` records the managed document refusal names and numeric values.
 The private native map readers use those values and allocate storage only for identifiers that are set.
 A failed allocation reports out of memory, and copying a refusal makes an independent record.
-Each diagnostic string retains up to 192 UTF-8 bytes on a code point boundary and marks truncation.
+Each diagnostic string retains up to 192 UTF-8 bytes on a code point boundary and marks truncation. A list of
+names, such as the resources of a dependency cycle, keeps every name whole. A check that collects its findings
+returns `findings_refusal`, the first one promoted and all of them in C#'s order.
 Refresh the table with `KE_MAP_REFUSALS_UPDATE` set to the fixture directory when the managed enum changes,
 then run `worlddata.MapRefusals` and the managed `MapRefusalTests`.
 

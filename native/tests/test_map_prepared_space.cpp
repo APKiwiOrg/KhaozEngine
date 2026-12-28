@@ -440,7 +440,7 @@ TEST_SUITE("map_spaces") {
         CHECK(std::holds_alternative<std::vector<map::membership_ring_storage>>(cold));
     }
 
-    TEST_CASE("the ceiling scratch asks for the reads it keeps") {
+    TEST_CASE("the ceiling scratch charges one stamp per acquired read before allocation") {
         const khaoz::fp::FpScope scope;
         const map_space_tests::prepared_fixture fixture(1, "ceiling-other-context-limit");
         const auto built = map::membership_prepared_view::build(fixture.view);
@@ -454,15 +454,16 @@ TEST_SUITE("map_spaces") {
         const auto& bounds = std::get<map::membership_demands>(planned).bounds;
         REQUIRE(bounds.size() == 1);
         const auto& cells = bounds.front().cells;
-        const auto reads = std::min(scene.cells().patch_count() + 1, cells[1].size());
+        const auto reads = view.reads.size();
         REQUIRE(reads > 1);
         namespace charge = map::membership_byte_sizes;
         const auto& footprint = std::get<map::space_footprint>(bounds.front().footprint->value);
         const auto held =
             footprint.slot_cells.size() * charge::cell_polygon + (cells[0].size() + cells[1].size()) * charge::bound;
-        const auto scratch = reads * 8;
+        const auto scratch = reads * charge::rank;
         const auto prepare = [&](std::size_t bytes, map::membership_byte_refusal& refused) {
-            return map::prepare_footprint(scope, view, bounds.front(), scene.cells(), scene.openings(), bytes,
+            map::membership_ceiling_marks marks;
+            return map::prepare_footprint(scope, view, bounds.front(), scene.cells(), scene.openings(), marks, bytes,
                                           &refused);
         };
         map::membership_byte_refusal refused;

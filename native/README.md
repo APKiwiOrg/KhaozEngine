@@ -4026,7 +4026,9 @@ segments and room rings once. Closed footprint contact uses exact polygon tests 
 A posed target cell must be at least four coordinate quanta wide to certify the search range. The scene
 allowance charges span faces and four chart faces per selected posed legacy fallback before compilation.
 Prepared posed cells are indexed by exact bounds and retain their acquisition rank. A ceiling with an opening reference discovers cells on the opening's surface,
-then validates the authored ceiling patches at their centres within the per-bound allowance. A resolved ceiling
+then validates the authored ceiling patches at their centres in demand order. When those surfaces differ,
+the first matching patch reserves one eight-byte stamp per acquired read. Each bound counts its own distinct
+reads. The stamps are reused across footprints and released before preparing portals. A resolved ceiling
 uses the opening face set for the discovered slot when available and the discovered physical faces otherwise.
 Failed bound associations retain
 their point-time status. Footprint cells

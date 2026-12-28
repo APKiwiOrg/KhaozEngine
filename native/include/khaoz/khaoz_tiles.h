@@ -1982,6 +1982,16 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_commit_save(khaoz_worldstore_token
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_finish_save(khaoz_worldstore_token locked_world, uint32_t mode,
                                                           khaoz_tiles_save_reply* reply);
 
+/* Saves validated prefab rows through a fresh sibling file. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_save_prefab(const khaoz_tiles_file_path* path,
+                                                          const khaoz_tiles_byte_view* rows,
+                                                          khaoz_tiles_save_reply* reply);
+
+/* Hashes the canonical region text from borrowed blocks. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_region_blocks(const khaoz_tiles_region_blocks* region,
+                                                                 khaoz_tiles_digest256* digest,
+                                                                 khaoz_tiles_refusal* refusal);
+
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_load_file_region(const khaoz_tiles_file_path* directory,
                                                                khaoz_tiles_region_coord key,
                                                                const khaoz_tiles_text_view* expected_hash,

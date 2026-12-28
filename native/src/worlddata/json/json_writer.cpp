@@ -48,10 +48,12 @@ void writer::end_scope(scope_kind kind, char close) {
 }
 
 void writer::before_value() {
+    drain();
     if (scopes_.empty()) {
-        if (!text_.empty()) {
+        if (has_root_) {
             throw std::logic_error("The JSON document already has a root value");
         }
+        has_root_ = true;
         return;
     }
     auto& frame = scopes_.back();
@@ -87,6 +89,7 @@ void writer::quoted(std::string_view text) {
 }
 
 void writer::name(std::string_view key) {
+    drain();
     if (scopes_.empty() || scopes_.back().kind != scope_kind::object || scopes_.back().waiting_for_value) {
         throw std::logic_error("The JSON writer cannot accept a property name here");
     }
@@ -156,10 +159,32 @@ std::string writer::write(writer_options options, const std::function<void(write
     const fp::FpScope document_fp;
     writer output(document_fp, options);
     body(output);
-    if (output.text_.empty() || !output.scopes_.empty()) {
-        throw std::logic_error("The JSON document is incomplete");
-    }
+    output.require_complete();
     return std::move(output.text_);
+}
+
+void writer::write_to(writer_options options, const std::function<void(writer&)>& body,
+                      const std::function<void(std::string_view)>& sink) {
+    const fp::FpScope document_fp;
+    writer output(document_fp, options);
+    output.sink_ = &sink;
+    body(output);
+    output.require_complete();
+    if (!output.text_.empty())
+        sink(output.text_);
+}
+
+void writer::drain() {
+    constexpr std::size_t chunk = 8192;
+    if (sink_ && text_.size() >= chunk) {
+        (*sink_)(text_);
+        text_.clear();
+    }
+}
+
+void writer::require_complete() const {
+    if (!has_root_ || !scopes_.empty())
+        throw std::logic_error("The JSON document is incomplete");
 }
 
 } // namespace khaoz::worlddata::json

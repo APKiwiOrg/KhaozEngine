@@ -161,6 +161,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/manifest_write.cpp
     tiles/prefab_read.cpp
     tiles/prefab_write.cpp
+    tiles/prefab_save.cpp
     tiles/refusal.cpp
     tiles/tile_math.cpp
     tiles/wire.cpp)
@@ -518,7 +519,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesIdentity 4 --test-suite=tiles_identity)
     khaoz_add_doctest(worlddata.TilesFormat 7 --test-suite=tiles_format)
     khaoz_add_doctest(worlddata.TilesWrite 12 --test-suite=tiles_write)
-    khaoz_add_doctest(worlddata.TilesWriteAbi 9 --test-suite=tiles_write_abi)
+    khaoz_add_doctest(worlddata.TilesWriteAbi 10 --test-suite=tiles_write_abi)
     foreach(fixture prefab.json world/world.json world/regions/r_0_-1.json)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/saved-worlds/small/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/saved-worlds/small/${fixture}" COPYONLY)

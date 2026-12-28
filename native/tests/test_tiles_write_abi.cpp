@@ -40,6 +40,12 @@ const std::uint8_t* bytes_of(std::string_view text) {
     return static_cast<const std::uint8_t*>(data);
 }
 
+void point_at(test::file_fixture& target, const std::filesystem::path& path) {
+    const auto name = path.u16string();
+    target.units.assign(name.begin(), name.end());
+    target.path.path = {target.units.data(), static_cast<std::uint32_t>(target.units.size()), 1, {}};
+}
+
 std::uint32_t length(std::string_view text) { return static_cast<std::uint32_t>(text.size()); }
 
 std::string hash_of(std::string_view text) { return digest_hex(sha256(std::as_bytes(std::span(text)))); }
@@ -311,6 +317,18 @@ TEST_SUITE("tiles_write_abi") {
         const auto placed = ask(prefab_call(encode(corner)));
         CHECK(placed.text == fixture("saved-worlds/small/prefab.json"));
         CHECK(placed.lineage == 0);
+
+        const auto prefab_path = target.folder.path / "nested" / "prefab.json";
+        point_at(target, prefab_path);
+        const auto rows = encode(corner);
+        const auto view = view_of(rows);
+        REQUIRE(khaoz_tiles_save_prefab(&target.path, &view, &reply) == KHAOZ_OK);
+        target.refusal = reply.refusal;
+        REQUIRE(reply.outcome == static_cast<std::uint32_t>(KHAOZ_TILES_SAVE_SAVED));
+        std::ifstream prefab_disk(prefab_path, std::ios::binary);
+        REQUIRE(prefab_disk.is_open());
+        const std::string prefab_bytes{std::istreambuf_iterator<char>(prefab_disk), std::istreambuf_iterator<char>()};
+        CHECK(prefab_bytes == placed.text);
     }
 
     TEST_CASE("AFileByHandComesOutAsTheFrozenEngineSavesIt") {
@@ -318,9 +336,44 @@ TEST_SUITE("tiles_write_abi") {
         loaded_world world(R"({"formatVersion":1,"id":"hand","planeCount":3,"regions":[{"rx":-1,"rz":0,"hash":")" +
                            hash_of(by_hand) + "\"}]}");
         world.load({-1, 0}, by_hand);
-        const auto saved = ask(region_call(world.publication().lease.token, {-1, 0}), true).text;
+        const auto publication = world.publication();
+        const auto saved = ask(region_call(publication.lease.token, {-1, 0}), true).text;
         CHECK(saved.size() == 60613);
         CHECK(hash_of(saved) == "1b989ad34abe12489aaa25835a7b0b46cffa949d4aa087aa1c8da1361f435a50");
+        const auto* body = find_region(*publication.snapshot, {-1, 0});
+        REQUIRE(body);
+        test::handover_rows blocks;
+        const auto& region = blocks.add_loaded(*body);
+        khaoz_tiles_digest256 digest{};
+        khaoz_tiles_refusal refusal{};
+        CHECK(khaoz_tiles_hash_region_blocks(&region, &digest, &refusal) == KHAOZ_OK);
+        CHECK_FALSE(refusal.present);
+        CHECK(hash_of(digest) == "1b989ad34abe12489aaa25835a7b0b46cffa949d4aa087aa1c8da1361f435a50");
+    }
+
+    TEST_CASE("A prefab that cannot be loaded leaves the previous file whole") {
+        test::file_fixture target;
+        const auto path = target.folder.path / "prefab.json";
+        point_at(target, path);
+        const auto old = fixture("saved-worlds/small/prefab.json");
+        files::test::put_file(path, old);
+
+        prefab invalid;
+        invalid.name = std::string("invalid");
+        invalid.width = 0;
+        invalid.height = invalid.plane_count = 1;
+        const auto rows = encode(invalid);
+        const auto view = view_of(rows);
+        khaoz_tiles_save_reply reply{};
+        REQUIRE(khaoz_tiles_save_prefab(&target.path, &view, &reply) == KHAOZ_OK);
+        target.refusal = reply.refusal;
+        CHECK(reply.outcome == static_cast<std::uint32_t>(KHAOZ_TILES_SAVE_REFUSED));
+        CHECK(target.refusal.reason == static_cast<std::uint32_t>(KHAOZ_TILES_REASON_PREFAB_SIZE_NON_POSITIVE));
+        std::ifstream disk(path, std::ios::binary);
+        REQUIRE(disk.is_open());
+        const std::string bytes{std::istreambuf_iterator<char>(disk), std::istreambuf_iterator<char>()};
+        CHECK(bytes == old);
+        CHECK(std::ranges::distance(std::filesystem::directory_iterator(target.folder.path)) == 1);
     }
 
     TEST_CASE("ALoadGivesTheWorldThatWasWritten") {

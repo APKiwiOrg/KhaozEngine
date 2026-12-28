@@ -8,12 +8,12 @@
 #include "region_source.hpp"
 #include "region_write.hpp"
 #include "save_read_back.hpp"
+#include "worlddata/files/folder_write_os.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
-#include <random>
 #include <set>
 
 namespace khaoz::worlddata::tiles {
@@ -51,18 +51,6 @@ std::string revision_text(const khaoz_tiles_file_revision& value) {
     digest256 digest;
     std::memcpy(digest.data(), value.digest.bytes, digest.size());
     return digest_hex(digest);
-}
-
-std::string scratch_suffix() {
-    std::random_device random;
-    constexpr std::string_view digits = "0123456789abcdef";
-    std::string suffix(32, '0');
-    for (std::size_t index = 0; index < suffix.size(); index += 8) {
-        const auto word = static_cast<std::uint32_t>(random());
-        for (unsigned digit = 0; digit < 8; ++digit)
-            suffix[index + digit] = digits[(word >> (digit * 4U)) & 0xfU];
-    }
-    return '.' + suffix + ".tmp";
 }
 
 struct region_receipt {
@@ -107,7 +95,7 @@ void require_ok(khaoz_status status) {
 class planner {
   public:
     planner(const fp::FpScope& scope, const save_plan_request& request, save_file_ops& fs, refusal_detail& refusal)
-        : scope_(scope), request_(request), fs_(fs), refusal_(refusal), suffix_(scratch_suffix()),
+        : scope_(scope), request_(request), fs_(fs), refusal_(refusal), suffix_(files::scratch_suffix()),
           result_{.directory = std::u16string(request.directory),
                   .guarantee = request.guarantee,
                   .previous = {},

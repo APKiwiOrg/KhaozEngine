@@ -35,6 +35,8 @@ struct world_changes {
     std::set<block_key> changed_regions;
 };
 
+[[nodiscard]] khaoz_status share_loaded_region(const khaoz_tiles_region_blocks& row, region_block& body);
+
 /// Validates the records and shares their immutable blocks without inspecting their values.
 [[nodiscard]] khaoz_status read_handover(const version& base, const khaoz_tiles_handover& handover,
                                          world_changes& changes, refusal_detail& refusal);

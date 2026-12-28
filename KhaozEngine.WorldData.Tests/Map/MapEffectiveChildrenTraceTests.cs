@@ -95,6 +95,25 @@ public sealed class MapEffectiveChildrenTraceTests
             """)!;
         Add(missingAnchor["prefabs"]!["instances"]![0]!, orphan, "orphan");
         Append(trace, "missing-effective-anchor", "packed-implicit", missingAnchor.ToJsonString(), "whole");
+        var authoredAndPrefabWater = JsonNode.Parse(basis)!;
+        var water = JsonNode.Parse(File.ReadAllText(Path.Combine(Fixture, "maps", "river", "whole.json")))!["water"]!;
+        authoredAndPrefabWater["water"] = water.DeepClone();
+        var pool = water["bodies"]![0]!.DeepClone();
+        pool["id"] = "pool";
+        pool["covers"] = new JsonArray();
+        var poolChild = new JsonObject
+        {
+            ["type"] = "WaterBody",
+            ["key"] = new JsonObject { ["kind"] = "WaterBody", ["key"] = "pool" },
+            ["value"] = pool,
+            ["references"] = new JsonArray(new JsonObject
+            {
+                ["path"] = "/value/medium",
+                ["target"] = new JsonObject { ["scope"] = "World", ["kind"] = "WaterMedium", ["id"] = pool["medium"]!.DeepClone() },
+            }),
+        };
+        Add(authoredAndPrefabWater["prefabs"]!["instances"]![0]!, poolChild, "east/pool");
+        Append(trace, "authored-and-prefab-water", "packed-implicit", authoredAndPrefabWater.ToJsonString(), "whole");
         string scene = "cave";
         var cave = JsonNode.Parse(File.ReadAllText(Path.Combine(Fixture, "maps", scene, "whole.json")))!.AsObject();
         var document = Read(cave.ToJsonString());

@@ -139,8 +139,6 @@ struct effective_context_draft {
         const auto& root = *enumeration.root;
         const auto& authored = enumeration.authored;
         output.storeys_.assign(authored.storeys->begin(), authored.storeys->end());
-        for (const auto& body : *authored.water_bodies)
-            output.water_.push_back(&body);
         for (const auto* child : children) {
             if (child->payload == nullptr)
                 reject(refusal(reason::prefab_state_unreadable));

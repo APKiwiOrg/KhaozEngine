@@ -59,7 +59,7 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
         if (patch == nullptr)
             return bad;
         const auto read = static_cast<std::size_t>(patch - view.reads.data());
-        if (cells.patch(read).rank != no_membership_cell)
+        if (cells.has_patch(read))
             selected.push_back({row, read, {}});
     }
 

@@ -153,9 +153,7 @@ std::optional<membership_prepare_failure> membership_preparation::plan(membershi
         return *failure;
     demands_ = std::get<membership_demands>(std::move(planned));
     if (limits_.byte_refusal != nullptr)
-        limits_.bytes -= demands_.patches.size() * membership_byte_sizes::patch_demand +
-                         demands_.bounds.size() * membership_byte_sizes::bound_demand +
-                         demands_.associations * membership_byte_sizes::cell_demand + demands_.prisms.bytes();
+        limits_.bytes -= demands_.retained_bytes();
     return std::nullopt;
 }
 

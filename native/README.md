@@ -4067,7 +4067,11 @@ The prepared roof buffer admits the borrowed scene header before checking the ro
 geometry. The header uses the C# byte formula and funds the native intent rows and their ID index. The
 planner and compiler spend the remaining allowance using fixed native row sizes so refusal byte demands
 are stable across platforms. A scoped scene's native byte demand is at most its C# demand, so the native
-reader admits the scene at the same limit that C# does.
+reader admits the scene at the same limit that C# does. An untouched acquired patch must stay within
+the managed planning index's 256 bytes per read at every stage. Its 64-byte descriptor and two
+eight-byte index entries peak at 80 bytes. The demand index and its masks are released before a
+ceiling stamp can replace that index. Only the first demand for a patch reserves its mask, and only
+selected patches get a compiled product. An opening uses the remaining bound associations.
 Measurement, lookup and sweep storage is admitted before allocation and can refuse before the header
 is ready. Raised span and chart faces are reserved before physical patches and openings are compiled
 against the remaining face allowance. A posed patch charges transformed vertices, faces and offsets
@@ -4088,7 +4092,11 @@ same update setting. `worlddata.MapRoofSeeds` compares 728 admission and observa
 including preparation counts and the four channels in every mode. The posed cases cover a roof link over a
 turned room, the chart face boundary and a byte refusal before a transformed patch copy. The byte case
 uses the storage accounting of each runtime and compares the refusal kind.
-`worlddata.MapRoofAllocations` checks the first query and scratch reuse across a change of membership.
+`roof-byte-limits.tsv` records four pairs of native and managed minima. They include an open top and
+an opening below a separately named ceiling, each with 384 distant one-cell patches. Both readers
+check the last refused byte and the first accepted byte. The native test also tries the managed limit.
+`worlddata.MapRoofAllocations` checks that the masks and their charge are released together, plus
+the first query and scratch reuse across a change of membership.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks

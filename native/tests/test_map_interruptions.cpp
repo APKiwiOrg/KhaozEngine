@@ -1,8 +1,11 @@
 #include "common/fp_scope.hpp"
+#include "counted_allocations.hpp"
 #include "map_allocation_sweep.hpp"
 #include "map_grown_scene.hpp"
 #include "map_prepared_roof_fixture.hpp"
+#include "map_roof_byte_fixture.hpp"
 #include "worlddata/map/filled.hpp"
+#include "worlddata/map/membership_byte_sizes.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"
 #include "worlddata/map/support_reach.hpp"
 #include "worlddata/map/support_selection.hpp"
@@ -10,6 +13,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <new>
@@ -174,6 +178,38 @@ TEST_SUITE("map_space_allocations") {
 }
 
 TEST_SUITE("map_roof_allocations") {
+
+    TEST_CASE("building the cells returns the patch masks and their allowance exactly once") {
+        namespace charge = map::membership_byte_sizes;
+        namespace counted = khaoz::test;
+        const khaoz::fp::FpScope fp;
+        const map_space_tests::roof_byte_fixture fixture(1, "open-top", 384);
+        const auto scene = fixture.scene();
+        const auto& view = scene.view;
+        const auto measured = map::membership_preparation::measure(view, {}, true);
+        const auto& prep = std::get<map::membership_preparation>(measured);
+        constexpr std::size_t allowance = 1U << 20U;
+        map::membership_byte_refusal refused;
+        auto planned = map::plan_membership_demands(view, prep.records(), allowance, nullptr, &refused);
+        auto& demands = std::get<map::membership_demands>(planned);
+        const auto index = view.reads.size() * charge::rank;
+        const auto bounds = charge::bound_demand + demands.associations * charge::cell_demand;
+        const auto masks = index + charge::patch_demand;
+        CHECK(demands.retained_bytes() == bounds + masks);
+        const auto live = counted::live_bytes();
+        std::size_t remaining = 0, retained = 0;
+        {
+            const map::membership_prepare_limits limits{262144, allowance - bounds - masks, &refused};
+            const auto made = map::membership_cells::build(fp, view, prep.inventory(), demands, limits);
+            const auto& cells = std::get<map::membership_cells>(made);
+            remaining = cells.remaining().bytes;
+            retained = bounds + index + charge::patch_product + cells.rows().size() * charge::cell_product +
+                       map::filled(cells.patch(0).physical).storage_bytes();
+        }
+        const auto returned = live - counted::live_bytes();
+        CHECK(returned >= static_cast<std::ptrdiff_t>(sizeof(map::cell_mask) + view.reads.size() * sizeof(void*)));
+        CHECK(remaining + retained == allowance);
+    }
 
     TEST_CASE("every byte budget of a scene names a failed allocation before its own refusal") {
         const map_space_tests::prepared_roof_fixture fixture(2);

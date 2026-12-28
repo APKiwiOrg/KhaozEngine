@@ -168,7 +168,7 @@ std::optional<std::uint32_t> accessor_scans::bad_weight_pair(accessor_index firs
     return pairs_.emplace(pair, bad).first->second;
 }
 
-std::optional<std::uint32_t> accessor_scans::drawn_index_past(accessor_index accessor, std::uint32_t mode,
+std::optional<std::uint32_t> accessor_scans::drawn_index_past(std::uint32_t mode, accessor_index accessor,
                                                               std::uint32_t bound) {
     const checked_accessor& shape = accessors_[accessor.get()];
     triangle_stream triangles;

@@ -63,7 +63,7 @@ void check_indices(const index_use& use, const primitive_context& context, acces
     if (facts.largest_integer >= use.vertices) {
         // The loader of today names an index only out of a drawn triangle, and looks through every mesh for one.
         if (use.positioned && use.mode >= 4) {
-            if (const auto drawn = scans.drawn_index_past(index, use.mode, use.vertices))
+            if (const auto drawn = scans.drawn_index_past(use.mode, index, use.vertices))
                 refuse(refusal_reason::index_past_vertices, at, *drawn, use.vertices);
         }
         if (!undrawn)

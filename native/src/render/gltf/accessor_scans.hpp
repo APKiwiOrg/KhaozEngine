@@ -37,7 +37,7 @@ class accessor_scans {
     // The first element whose eight weights of both accessors do not sum to one. Checked once for each pair.
     [[nodiscard]] std::optional<std::uint32_t> bad_weight_pair(accessor_index first, accessor_index second);
     // The first index at or past the bound in the triangles that the mode draws, in drawing order.
-    [[nodiscard]] std::optional<std::uint32_t> drawn_index_past(accessor_index accessor, std::uint32_t mode,
+    [[nodiscard]] std::optional<std::uint32_t> drawn_index_past(std::uint32_t mode, accessor_index accessor,
                                                                 std::uint32_t bound);
 
   private:

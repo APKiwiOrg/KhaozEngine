@@ -80,6 +80,7 @@ inline constexpr std::size_t sculpt_tile_cells = std::size_t{sculpt_tile_side} *
 struct map_tile_sculpt {
     map_tile_coord coord;
     std::size_t delta_start = 0;
+    std::size_t delta_wire_bytes = 0;
 };
 
 template <typename T> using map_tile_rows = std::optional<std::vector<std::optional<T>>>;

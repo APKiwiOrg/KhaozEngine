@@ -82,6 +82,7 @@ struct expansion_rows {
     [[nodiscard]] std::string fingerprint() const {
         std::vector<patch_digest> digests;
         std::vector<root_tile> tile_hashes;
+        std::vector<std::size_t> empty_tiles;
         auto tiles = root().tiles();
         if (input->whole) {
             tile_hashes = admitted(hash_document_tiles(root(), *input->whole));
@@ -96,13 +97,22 @@ struct expansion_rows {
             }
             std::ranges::sort(digests, surface_detail::key_less{}, &patch_digest::key);
         } else {
+            for (std::size_t at = 0; at < input->tiles.size(); ++at) {
+                const auto& lists = input->tiles[at]->lists;
+                if (lists.placements && lists.placements->empty() && lists.spawns && lists.spawns->empty() &&
+                    lists.player_spawns && lists.player_spawns->empty() && lists.sculpt.empty())
+                    empty_tiles.push_back(at);
+            }
             digests.reserve(input->patches.size());
-            for (const auto& row : input->patches)
+            for (const auto& row : input->patches) {
+                if (!row.digest)
+                    refuse_unreadable();
                 digests.push_back({row.patch->data().key, *row.digest});
+            }
         }
         const fp::FpScope scope;
         value_reading reading{scope, {}};
-        return source_fingerprint(root(), tiles, digests, reading);
+        return source_fingerprint(root(), tiles, empty_tiles, digests, reading);
     }
 
     std::shared_ptr<const map_expansion_input> input;
@@ -135,8 +145,8 @@ complete_map_expansion_result expand(map_lease lease, const std::shared_ptr<cons
         return std::move(*error);
     if (request.partial) {
         auto error = refusal(reason::complete_document_required).operation("Expand");
-        if (root.id())
-            error.document_id(std::string_view(*root.id()));
+        if (const auto& id = root.id())
+            error.document_id(std::string_view(*id));
         return error;
     }
     auto numeric = admitted(validate_numeric_ownership(root, placements));

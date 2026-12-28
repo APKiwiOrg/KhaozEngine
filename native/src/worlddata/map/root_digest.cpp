@@ -266,7 +266,8 @@ root_digest native_digest_of(const digest_source& source, value_reading& reading
 }
 
 std::string source_fingerprint(const map_root& root, std::span<const root_tile> tiles,
-                               std::span<const patch_digest> patches, value_reading& reading) {
+                               std::span<const std::size_t> empty_tiles, std::span<const patch_digest> patches,
+                               value_reading& reading) {
     digest_source source;
     const auto table = members_of(type_named("MapDocument"));
     source.found.reserve(table.size());
@@ -281,12 +282,19 @@ std::string source_fingerprint(const map_root& root, std::span<const root_tile> 
     members.globals();
     members.add("tiles", [&] {
         out.array([&] {
-            for (const auto& tile : tiles)
+            auto empty = empty_tiles.begin();
+            for (std::size_t at = 0; at < tiles.size(); ++at) {
+                if (empty != empty_tiles.end() && *empty == at) {
+                    ++empty;
+                    continue;
+                }
+                const auto& tile = tiles[at];
                 out.array([&] {
                     out.integer(tile.x);
                     out.integer(tile.z);
                     out.text(tile.hash);
                 });
+            }
         });
     });
     members.block("supportRecipe");

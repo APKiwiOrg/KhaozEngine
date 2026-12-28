@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc;
@@ -86,6 +87,51 @@ public sealed class MapCompleteExpansionTraceTests
                 error.Limit?.ToString(CultureInfo.InvariantCulture), error.PlacementId, error.LayerId, error.SurfaceId ?? "-");
             trace.Append('\n');
         }
+    }
+
+    [Fact]
+    public void Source_fingerprint_uses_live_tiles_in_coordinate_order()
+    {
+        const string occupied = """{"placements":[],"spawns":[],"playerSpawns":[{"id":"north-start","x":1,"z":-31,"yaw":0,"enabled":true,"tags":[]}],"sculpt":[]}""";
+        const string empty = """{"placements":[],"spawns":[],"playerSpawns":[],"sculpt":[]}""";
+        string folder = Path.Combine(MapScenesStorage.Fixtures, "shore");
+        var original = MapSurfaceSessionFolder.Snapshot(Path.Combine(folder, "tiled"));
+        string scratch = Directory.CreateTempSubdirectory("expansion-occupied-tiles-").FullName;
+        try
+        {
+            MapSurfaceSessionFolder.Restore(scratch, original);
+            string path = Path.Combine(scratch, "map.json");
+            var manifest = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            var baseTile = manifest["tiles"]!.AsArray().Single()!;
+            var options = MapScenesStorage.Verify();
+            var assets = MapScenesStorage.ReadAssets(folder, MapDocumentFile.Load(Path.Combine(folder, "whole.json")));
+            var extraTile = Tile(new(0, -2), occupied);
+            var emptyTile = Tile(new(0, 1), empty);
+            manifest["tiles"] = new JsonArray(extraTile, baseTile.DeepClone());
+            File.WriteAllText(path, manifest.ToJsonString());
+            var ordered = MapPrefabResolver.Expand(MapDocumentFile.LoadTiled(scratch, options), assets);
+            Assert.NotNull(ordered.SourceFingerprint);
+            manifest["tiles"] = new JsonArray(baseTile.DeepClone(), extraTile.DeepClone());
+            File.WriteAllText(path, manifest.ToJsonString());
+            var reordered = MapDocumentFile.LoadTiled(scratch, options);
+            Assert.Equal(new[] { -2, 0 }, reordered.Tiles!.Entries.Select(entry => entry.Coord.Z));
+            Assert.Equal(ordered.SourceFingerprint, MapPrefabResolver.Expand(reordered, assets).SourceFingerprint);
+            manifest["tiles"] = new JsonArray(extraTile.DeepClone(), baseTile.DeepClone(), emptyTile);
+            File.WriteAllText(path, manifest.ToJsonString());
+            var loaded = MapDocumentFile.LoadTiled(scratch, options);
+            Assert.Equal(new[] { -2, 0, 1 }, loaded.Tiles!.Entries.Select(entry => entry.Coord.Z));
+            Assert.Equal(ordered.SourceFingerprint, MapPrefabResolver.Expand(loaded, assets).SourceFingerprint);
+
+            JsonObject Tile(MapTileCoord coordinate, string body)
+            {
+                var content = MapTileFile.Parse(body, scratch, coordinate, new string('0', 64), options.Registry);
+                string hash = MapDocumentHash.OfLists(content.Lists, options.Registry);
+                Directory.CreateDirectory(MapTileFile.ShardPath(scratch, coordinate));
+                File.WriteAllText(MapTileFile.PathOf(scratch, coordinate, hash), body);
+                return new() { ["x"] = coordinate.X, ["z"] = coordinate.Z, ["hash"] = hash };
+            }
+        }
+        finally { Directory.Delete(scratch, recursive: true); }
     }
 
     static void Compare(string fixture, StringBuilder trace)

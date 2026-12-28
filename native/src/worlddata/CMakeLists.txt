@@ -1344,7 +1344,7 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
 set_property(SOURCE map/map_expansion.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
     target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_expansion.cpp")
-    khaoz_add_doctest(worlddata.MapExpansion 3 --test-suite=map_expansion)
+    khaoz_add_doctest(worlddata.MapExpansion 4 --test-suite=map_expansion)
     set_tests_properties(worlddata.MapExpansion PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture complete-expansion.tsv complete-expansion-refusals.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"

@@ -1,5 +1,8 @@
 #include "map_prefab_inventory_trace.hpp"
+#include "map_session_folder.hpp"
 #include "worlddata/map/map_expansion.hpp"
+#include "worlddata/map/map_tile_hash.hpp"
+#include "worlddata/map/map_tile_storage.hpp"
 #include "worlddata/map/verified_assets.hpp"
 
 #include <doctest/doctest.h>
@@ -122,4 +125,48 @@ TEST_CASE("the first failed complete expansion stage preserves the managed refus
         ++count;
     }
     CHECK(count == 7);
+}
+
+TEST_CASE("the source fingerprint omits indexed empty tiles and follows live tile order" *
+          doctest::test_suite("map_expansion")) {
+    constexpr std::string_view occupied =
+        R"({"placements":[],"spawns":[],"playerSpawns":[{"id":"north-start","x":1,"z":-31,"yaw":0,"enabled":true,"tags":[]}],"sculpt":[]})";
+    constexpr std::string_view empty = R"({"placements":[],"spawns":[],"playerSpawns":[],"sculpt":[]})";
+    auto files = map_session::files_of_map("shore");
+    const auto add_tile = [&](map_tile_coord coordinate, std::string_view body) {
+        const auto parsed = parse_map_tile(body, coordinate, "expansion test", "tile");
+        REQUIRE(std::holds_alternative<map_tile_content>(parsed));
+        const auto hashed = hash_map_tile(std::get<map_tile_content>(parsed).lists);
+        REQUIRE(std::holds_alternative<std::string>(hashed));
+        const auto& hash = std::get<std::string>(hashed);
+        const auto path = map_tile_path({}, coordinate, hash);
+        REQUIRE(std::holds_alternative<std::filesystem::path>(path));
+        files.emplace(std::get<std::filesystem::path>(path), body);
+        return "{\"x\":" + std::to_string(coordinate.x) + ",\"z\":" + std::to_string(coordinate.z) + ",\"hash\":\"" +
+               hash + "\"}";
+    };
+    const auto extra_tile = add_tile({0, -2}, occupied);
+    const auto empty_tile = add_tile({0, 1}, empty);
+    const auto manifest = files.at("map.json");
+    const auto begin = manifest.find('[', manifest.find("\"tiles\""));
+    REQUIRE(begin != std::string::npos);
+    const auto end = manifest.find(']', begin);
+    REQUIRE(end != std::string::npos);
+    const auto base_tile = manifest.substr(begin + 1, end - begin - 1);
+    map_trace::scratch_folder folder;
+    const auto fingerprint = [&](const std::string& entries) {
+        files.at("map.json") = std::string(manifest).replace(begin + 1, end - begin - 1, entries);
+        map_session::restore(folder.path, files);
+        const auto map = map_trace::opened(open_map::from_folder(folder.path.string()));
+        auto lease = map->lease();
+        auto assets = verify_scene_assets(*lease.picture().root, "shore");
+        const auto expanded = expand_map_document(std::move(lease), std::move(assets));
+        REQUIRE(std::holds_alternative<complete_map_expansion>(expanded));
+        const auto& result = std::get<complete_map_expansion>(expanded);
+        REQUIRE(result.source_fingerprint.has_value());
+        return result.source_fingerprint.value_or("");
+    };
+    const auto ordered = fingerprint(extra_tile + "," + base_tile);
+    CHECK(fingerprint(base_tile + "," + extra_tile) == ordered);
+    CHECK(fingerprint(extra_tile + "," + base_tile + "," + empty_tile) == ordered);
 }

@@ -1038,3 +1038,7 @@ if(BUILD_TESTING)
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/prefab-document.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/prefab-document.tsv" COPYONLY)
 endif()
+
+target_sources(khaoz_native_worlddata_objects PRIVATE
+    map/prefab_digest.cpp map/prefab_materialization.cpp map/prefab_asset_rules.cpp map/prefab_asset_targets.cpp map/verified_assets.cpp)
+set_property(SOURCE map/prefab_digest.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})

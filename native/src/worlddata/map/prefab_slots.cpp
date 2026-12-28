@@ -125,11 +125,20 @@ struct slot_check {
         if (!targets.has || !targets.has(targets.context, key))
             return failure(reason::reference_missing, &occurrence, &slot);
         if (occurrence.role == role::record_id && (!targets.deferred || !targets.deferred(targets.context, key))) {
-            const auto actual = targets.anchor ? targets.anchor(targets.context, target.id) : std::nullopt;
-            if (!occurrence.record || actual != occurrence.record->anchor) {
+            prefab_slot_anchor anchor{};
+            if (occurrence.record) {
+                if (targets.compare_anchor) {
+                    anchor = targets.compare_anchor(targets.context, target.id, occurrence.record->anchor);
+                } else if (targets.anchor) {
+                    const auto actual = targets.anchor(targets.context, target.id);
+                    if (actual)
+                        anchor = {*actual == occurrence.record->anchor, refusal_key(*actual)};
+                }
+            }
+            if (!anchor.matches) {
                 auto result = failure(reason::authored_ownership_mismatch, &occurrence, &slot);
-                if (actual)
-                    result.actual_anchor(*actual);
+                if (anchor.actual)
+                    result.actual_anchor(*anchor.actual);
                 return result;
             }
         }

@@ -3839,11 +3839,12 @@ for its role, even if its remaining bytes are malformed.
 
 These readers use the managed 256 MiB payload ceiling and JSON depth 64. They preserve the
 managed member and collection checks, canonical ordering, and the difference between support and
-prefab byte refusals. Support patches are checked against their declared native floors. Prefab
+prefab byte refusals. Support patches are checked against their declared native floors in
+patch-key order. Duplicate patch keys are refused in file order. Prefab
 child semantics, reference-slot binding and verified leaf attachment checks run downstream
 of the envelope boundary.
 
-The managed trace compares prefab addresses, canonical text and structured refusals across 68
+The managed trace compares prefab addresses, canonical text and structured refusals across 69
 directed cases and 144 seeded files. The directed cases include light and support leaves from
 five public maps. The native allocation suite sweeps failure through the three owning readers.
 

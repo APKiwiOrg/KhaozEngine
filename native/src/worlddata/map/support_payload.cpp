@@ -1,6 +1,7 @@
 #include "support_payload.hpp"
 
 #include "ground_shape.hpp"
+#include "map_write.hpp"
 #include "payload_reading.hpp"
 #include "prefab_value_codec.hpp"
 
@@ -101,8 +102,11 @@ void validate_support(const support_payload& value, bool has_version) {
         check_support_floor(surface, index);
     }
     std::set<std::string_view, ordinal_less> records;
-    for (const auto& patch : value.patches) {
-        const auto key = patch.data().key;
+    const auto ordered = stable_row_order(std::span(value.patches), [](const auto& left, const auto& right) {
+        return key_compare(left.data().key, right.data().key);
+    });
+    for (const auto* patch : ordered) {
+        const auto key = patch->data().key;
         const auto found = surfaces.find(key.surface_id);
         if (found == surfaces.end())
             reject(refusal(reason::reference_missing)
@@ -110,15 +114,15 @@ void validate_support(const support_payload& value, bool has_version) {
                        .patch(key)
                        .expected_patch(key)
                        .surface_id(key.surface_id));
-        if (const auto encoded = encode_surface_patch(patch); std::holds_alternative<refusal>(encoded))
+        if (const auto encoded = encode_surface_patch(*patch); std::holds_alternative<refusal>(encoded))
             reject(std::get<refusal>(encoded));
-        const auto ground = validate_ground(ground_of(*found->second), patch);
+        const auto ground = validate_ground(ground_of(*found->second), *patch);
         if (const auto* error = std::get_if<refusal>(&ground))
             reject(*error);
         const auto compiled = compile_ground(std::get<validated_ground>(ground));
         if (const auto* error = std::get_if<refusal>(&compiled))
             reject(*error);
-        for (const auto& record : patch.data().records)
+        for (const auto& record : patch->data().records)
             if (!records.insert(record.id).second)
                 reject(refusal(reason::identity_duplicate)
                            .record_id(record.id)

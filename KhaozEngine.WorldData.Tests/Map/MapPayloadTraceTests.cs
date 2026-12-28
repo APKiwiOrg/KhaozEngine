@@ -125,11 +125,24 @@ public sealed class MapPayloadTraceTests
         yield return With(support, "support-role", root => root["surfaces"]![0]!["role"] = "Ceiling");
         yield return With(support, "support-presence", root => root["surfaces"]![0]!["presencePolicy"] = "LegacyTileWorld");
         yield return With(support, "support-undeclared", root => root["patches"]![0]!["key"]!["surfaceId"] = "undeclared");
+        yield return With(support, "support-undeclared-key-order", root =>
+        {
+            var patches = root["patches"]!.AsArray();
+            patches[0]!["key"]!["surfaceId"] = "zzz-missing";
+            patches[1]!["key"]!["surfaceId"] = "yyy-missing";
+        });
         yield return With(support, "support-record-duplicate", root =>
         {
             var patches = root["patches"]!.AsArray();
-            var record = patches.Single(patch => patch!["records"]!.AsArray().Count > 0)!["records"]!;
-            patches.First(patch => patch!["records"]!.AsArray().Count == 0)!["records"] = record.DeepClone();
+            var record = patches.Single(patch => patch!["records"]!.AsArray().Count > 0)!["records"]!.DeepClone();
+            var early = patches.Single(patch => (string?)patch!["key"]!["surfaceId"] == "🧱")!;
+            var late = patches.Single(patch => (string?)patch!["key"]!["surfaceId"] == "\uE000")!;
+            early["records"] = record.DeepClone();
+            late["records"] = record;
+            patches.Remove(late);
+            patches.Remove(early);
+            patches.Insert(0, late);
+            patches.Insert(1, early);
         });
 
         foreach (string folder in Directory.GetDirectories(Path.Combine(Files, "maps")).Order(StringComparer.Ordinal))

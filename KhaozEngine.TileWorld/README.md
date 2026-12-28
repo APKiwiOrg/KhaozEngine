@@ -16,7 +16,13 @@ reader adopts each region or catalog request after the full readback succeeds, a
 loaded objects and catalog selection. Catalogs load one at a time in caller order. A failed native append needs a
 fresh catalog request, even when an allocation failed. The reader can rebuild a streaming source and its catalog from
 a retained lease after the files are gone, and compares the world, catalog and combined identities of scheme 2 on that
-lease. The native calls reject output storage that overlaps their input.
+lease. The native calls reject output storage that overlaps their input. The engine decodes refusal details for
+these reads, including their structured identifiers and underlying causes, and releases the detail after projection.
+
+The region materializer can take ownership of native layer and row shares while it builds a detached region.
+Layers keep their original storage until the first write. The materializer decodes objects and markers once and
+reuses equal text, including tags. The next hand-over uses the original row shares until a list or its entries
+change. A failed materialization releases all its shares before the caller can attach the region.
 
 ## Native versions
 

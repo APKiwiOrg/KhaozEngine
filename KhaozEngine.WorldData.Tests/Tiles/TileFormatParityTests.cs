@@ -47,13 +47,13 @@ public sealed partial class TileFormatParityTests
         using var reader = result;
         if (failure is not null)
         {
-            if (failure is OriginalOperationFailure { Reason: khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE })
+            if (failure is TileNativeOperationException { Reason: khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE })
             {
                 AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE);
                 return AssertRows(command, ManifestOracle.Refused(untyped: 5));
             }
             Assert.IsNotType<NullReferenceException>(failure);
-            if (failure is OriginalOperationFailure)
+            if (failure is TileNativeOperationException)
             {
                 AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_UNICODE_DECODE);
                 return AssertRows(command, ManifestOracle.Refused(untyped: ManifestOracle.UnicodeDecodeFailure));
@@ -98,7 +98,7 @@ public sealed partial class TileFormatParityTests
 
     private static void AssertInputFailure(Exception failure, khaoz_tiles_input_failure expected)
     {
-        var result = Assert.IsType<OriginalOperationFailure>(failure);
+        var result = Assert.IsType<TileNativeOperationException>(failure);
         Assert.Equal(khaoz_status_code.KHAOZ_OK, result.Status);
         Assert.Equal(khaoz_tiles_refusal_family.KHAOZ_TILES_FAMILY_INPUT_CONTRACT, result.Family);
         Assert.Equal(expected, result.Reason);
@@ -255,7 +255,7 @@ public sealed partial class TileFormatParityTests
             Assert.True(name == a || name == b);
             return Path.GetFileName(name);
         }
-        if (failure is NullReferenceException or OriginalOperationFailure)
+        if (failure is NullReferenceException or TileNativeOperationException)
         {
             if (native) AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE);
             return AssertRows(command, CatalogOracle.NullEntry());
@@ -412,7 +412,7 @@ public sealed partial class TileFormatParityTests
         if (failure is not null)
         {
             Assert.False(reader is null ? source!.IsLoaded(key) : Assert.Single(reader.CopyManifest().Loaded));
-            if (failure is NullReferenceException or OriginalOperationFailure { Reason: khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE })
+            if (failure is NullReferenceException or TileNativeOperationException { Reason: khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE })
             {
                 if (native) AssertInputFailure(failure, khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE);
                 return AssertRows(command, RegionOracle.Refused(null, untyped: RegionOracle.NullReference));

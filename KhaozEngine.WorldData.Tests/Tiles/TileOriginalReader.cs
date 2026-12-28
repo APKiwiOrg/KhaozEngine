@@ -1,18 +1,12 @@
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.Json;
-using KhaozEngine.Content;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.TileWorld;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
-using static KhaozEngine.Native.Interop.khaoz_tiles_refusal_field;
-using static KhaozEngine.Native.Interop.khaoz_tiles_refusal_family;
-using static KhaozEngine.Native.Interop.khaoz_tiles_scalar_presence;
 
 namespace KhaozEngine.Tests.WorldData;
 
@@ -92,7 +86,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
             byte_size = (uint)sizeof(khaoz_worldstore_document_desc), abi_version = KHAOZ_NATIVE_ABI_VERSION,
         };
         ulong token;
-        OriginalRefusal.Check(khaoz_worldstore_create_document(&desc, &token), default);
+        TileNativeRefusal.ThrowIfFileFailed(khaoz_worldstore_create_document(&desc, &token), default);
         var owner = TileStoreHandle.AdoptDocument(token);
         TileStoreHandle? lease = null;
         try
@@ -122,7 +116,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
             khaoz_tiles_publication_info info;
             khaoz_tiles_refusal error;
             int status = khaoz_tiles_read_manifest(token, &desc, &info, &error);
-            OriginalRefusal.Check(status, error);
+            TileNativeRefusal.ThrowIfFileFailed(status, error);
             if (info.lineage == 0 || info.lineage == token || info.binding != 0 || info.selection != 0)
                 throw new InvalidDataException();
             return info;
@@ -132,7 +126,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
     private static TileStoreHandle Retain(ulong token, khaoz_tiles_publication_info info)
     {
         khaoz_worldstore_lease_info current;
-        OriginalRefusal.Check(khaoz_worldstore_lease_current(token, &current), default);
+        TileNativeRefusal.ThrowIfFileFailed(khaoz_worldstore_lease_current(token, &current), default);
         var lease = TileStoreHandle.AdoptLease(current.lease);
         if (info.generation == current.generation) return lease;
         lease.Dispose();
@@ -158,7 +152,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
         {
             buffers = new() { rows = dst, row_capacity = (uint)rows.Length, loaded = flags, loaded_capacity = (uint)loaded.Length };
             status = khaoz_tiles_copy_manifest(lease, &buffers, &counts, &error);
-            OriginalRefusal.Check(status, error);
+            TileNativeRefusal.ThrowIfFileFailed(status, error);
         }
         var decoded = TileManifestRows.Decode(rows);
         if (counts.lineage != lineage || counts.rows_written != rows.Length || counts.loaded_written != loaded.Length ||
@@ -171,7 +165,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
     {
         if (status != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY || error.present != 0)
         {
-            OriginalRefusal.Check(status, error);
+            TileNativeRefusal.ThrowIfFileFailed(status, error);
             throw new InvalidDataException();
         }
         if (actual != lineage || required == 0) throw new InvalidDataException();
@@ -288,7 +282,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
             khaoz_tiles_publication_info info;
             khaoz_tiles_refusal error;
             int status = khaoz_tiles_read_original_region(token, &input, &info, &error);
-            OriginalRefusal.Check(status, error);
+            TileNativeRefusal.ThrowIfFileFailed(status, error);
             if (info.lineage != lineage || info.binding != 0 || info.selection != 0) throw new InvalidDataException();
             return Retain(token, info);
         }
@@ -317,7 +311,8 @@ internal sealed unsafe class TileOriginalReader : IDisposable
             buffers = new() { rows = dst, row_capacity = (uint)rows.Length, hash = text, hash_capacity = (uint)hash.Length };
             if (shortRead) buffers.row_capacity--;
             status = khaoz_tiles_read_region(token, coord, &buffers, &counts, &error);
-            OriginalRefusal.Check(status, error);
+            if (shortRead && (error.present != 0 || error.has_reason != 0)) throw new InvalidDataException();
+            TileNativeRefusal.ThrowIfFileFailed(status, error);
         }
         var decoded = TileRegionRows.Decode(rows);
         if (counts.lineage != lineage || counts.key.rx != key.Rx || counts.key.rz != key.Rz ||
@@ -341,241 +336,4 @@ internal sealed unsafe class TileOriginalReader : IDisposable
     }
 
     public void Dispose() => _current.Dispose();
-}
-
-internal sealed class OriginalOperationFailure(int status, khaoz_tiles_refusal error) : InvalidOperationException
-{
-    internal khaoz_status_code Status { get; } = (khaoz_status_code)status;
-    internal khaoz_tiles_refusal_family? Family { get; } = error.present == 1 ? (khaoz_tiles_refusal_family)error.family : null;
-    internal khaoz_tiles_input_failure? Reason { get; } =
-        error.has_reason == 1 ? (khaoz_tiles_input_failure)error.reason : null;
-}
-
-internal sealed class OriginalRefusal
-{
-    private readonly Dictionary<khaoz_tiles_refusal_field, byte[]> _values = [];
-    private static readonly UTF8Encoding Utf8 = new(false, true);
-
-    internal static void Check(int status, khaoz_tiles_refusal error)
-    {
-        if (status != (int)KHAOZ_OK)
-        {
-            using var discarded = error.detail == 0 ? null : TileStoreHandle.AdoptRefusalDetail(error.detail);
-            throw new OriginalOperationFailure(status, error);
-        }
-        if (error.present == 0 || error.family == (byte)KHAOZ_TILES_FAMILY_ADMISSION)
-        {
-            TileNativeRefusal.ThrowIfFailed(status, error);
-            return;
-        }
-        using var owner = error.detail == 0 ? null : TileStoreHandle.AdoptRefusalDetail(error.detail);
-        var detail = owner?.Borrow(Read) ?? new OriginalRefusal();
-        if (error.has_reason != 1) throw new InvalidDataException();
-        if (error.family == (byte)KHAOZ_TILES_FAMILY_INPUT_CONTRACT)
-            throw (khaoz_tiles_input_failure)error.reason switch
-            {
-                khaoz_tiles_input_failure.KHAOZ_TILES_DUPLICATE_ROOT => new ArgumentException(),
-                khaoz_tiles_input_failure.KHAOZ_TILES_ARGUMENT_NULL => new ArgumentNullException(detail.Text(KHAOZ_TILES_FIELD_FIELD)),
-                khaoz_tiles_input_failure.KHAOZ_TILES_NULL_REFERENCE or
-                khaoz_tiles_input_failure.KHAOZ_TILES_UNICODE_DECODE or
-                    khaoz_tiles_input_failure.KHAOZ_TILES_INVALID_OPERATION => new OriginalOperationFailure(status, error),
-                _ => new InvalidDataException(),
-            };
-        if (error.family != (byte)KHAOZ_TILES_FAMILY_WORLD || !Enum.IsDefined((TileWorldRefusal)error.reason))
-            throw new InvalidDataException();
-        throw detail.World(error);
-    }
-
-    private static unsafe OriginalRefusal Read(ulong token)
-    {
-        uint size;
-        if (khaoz_tiles_read_refusal(token, null, 0, &size) != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
-            throw new InvalidDataException();
-        var bytes = new byte[size];
-        uint written;
-        fixed (byte* dst = bytes)
-            if (khaoz_tiles_read_refusal(token, dst, size, &written) != 0 || written != size)
-                throw new InvalidDataException();
-        using var reader = new BinaryReader(new MemoryStream(bytes));
-        var detail = new OriginalRefusal();
-        for (uint remaining = reader.ReadUInt32(); remaining != 0; remaining--)
-        {
-            var tag = (khaoz_tiles_refusal_field)reader.ReadUInt16();
-            var type = (khaoz_tiles_wire_type)reader.ReadByte();
-            if (!Enum.IsDefined(tag) || !Enum.IsDefined(type) || reader.ReadByte() != 1) throw new InvalidDataException();
-            int length = checked((int)reader.ReadUInt32());
-            var value = reader.ReadBytes(length);
-            if (value.Length != length) throw new InvalidDataException();
-            detail._values.Add(tag, value);
-        }
-        if (reader.BaseStream.Position != size) throw new InvalidDataException();
-        return detail;
-    }
-
-    private string? Text(khaoz_tiles_refusal_field tag) => _values.TryGetValue(tag, out var data) ? Utf8.GetString(data) : null;
-    private int? Int(khaoz_tiles_refusal_field tag) => _values.TryGetValue(tag, out var data) ? BinaryPrimitives.ReadInt32LittleEndian(data) : null;
-    private float? Float(khaoz_tiles_refusal_field tag) => _values.TryGetValue(tag, out var data) ? BinaryPrimitives.ReadSingleLittleEndian(data) : null;
-    private long? Long(khaoz_tiles_refusal_field tag) => _values.TryGetValue(tag, out var data) ? BinaryPrimitives.ReadInt64LittleEndian(data) : null;
-    private ushort? Material(khaoz_tiles_refusal_field tag) => _values.TryGetValue(tag, out var data) ? BinaryPrimitives.ReadUInt16LittleEndian(data) : null;
-
-    private bool? Flag(khaoz_tiles_refusal_field tag) => _values.TryGetValue(tag, out var data) ? data[0] != 0 : null;
-
-    private delegate T Decode<T>(ref TileManifestRows.Reader row);
-
-    private T[]? Rows<T>(khaoz_tiles_refusal_field tag, Decode<T> decode)
-    {
-        if (!_values.TryGetValue(tag, out var data)) return null;
-        using var reader = new BinaryReader(new MemoryStream(data));
-        var rows = new T[reader.ReadUInt32()];
-        for (int i = 0; i < rows.Length; i++)
-        {
-            var row = new TileManifestRows.Reader(reader.ReadBytes(reader.ReadInt32()));
-            rows[i] = decode(ref row);
-            row.End();
-        }
-        if (reader.BaseStream.Position != data.Length) throw new InvalidDataException();
-        return rows;
-    }
-
-    private Exception? Cause(int? plane)
-    {
-        if (!_values.TryGetValue(KHAOZ_TILES_FIELD_INNER_CAUSE, out var cause)) return null;
-        if (cause.Length != 13 || BinaryPrimitives.ReadUInt32LittleEndian(cause) != 1 ||
-            BinaryPrimitives.ReadUInt32LittleEndian(cause.AsSpan(4)) != 5) throw new InvalidDataException();
-        var reason = (TileWorldRefusal)BinaryPrimitives.ReadInt32LittleEndian(cause.AsSpan(9));
-        return cause[8] switch
-        {
-            1 => new JsonException("Invalid tile JSON.", Text(KHAOZ_TILES_FIELD_FIELD), null, null),
-            2 => new TileFoliageArgumentException(reason, "Invalid foliage.", Text(KHAOZ_TILES_FIELD_PARAM_NAME))
-            {
-                Plane = plane,
-                ExpectedCount = Long(KHAOZ_TILES_FIELD_FOLIAGE_EXPECTED_COUNT),
-                LayerId = Text(KHAOZ_TILES_FIELD_LAYER_ID),
-                LayerIndex = Int(KHAOZ_TILES_FIELD_LAYER_INDEX),
-                PlaneCount = Int(KHAOZ_TILES_FIELD_PLANE_COUNT),
-                OriginX = Float(KHAOZ_TILES_FIELD_ORIGIN_X),
-                OriginZ = Float(KHAOZ_TILES_FIELD_ORIGIN_Z),
-                CellSize = Float(KHAOZ_TILES_FIELD_CELL_SIZE),
-                Width = Int(KHAOZ_TILES_FIELD_WIDTH),
-                Height = Int(KHAOZ_TILES_FIELD_HEIGHT),
-                SampleCount = Long(KHAOZ_TILES_FIELD_SAMPLE_COUNT),
-                MaximumSampleCount = Int(KHAOZ_TILES_FIELD_MAXIMUM_SAMPLE_COUNT),
-                ActualCount = Int(KHAOZ_TILES_FIELD_ACTUAL_COUNT),
-                Spacing = Float(KHAOZ_TILES_FIELD_SPACING),
-                ScaleMin = Float(KHAOZ_TILES_FIELD_SCALE_MIN),
-                ScaleMax = Float(KHAOZ_TILES_FIELD_SCALE_MAX),
-                RootOffset = Float(KHAOZ_TILES_FIELD_ROOT_OFFSET),
-                DoorClearance = Float(KHAOZ_TILES_FIELD_DOOR_CLEARANCE),
-                EdgeFade = Float(KHAOZ_TILES_FIELD_EDGE_FADE),
-                ArchetypeCount = Int(KHAOZ_TILES_FIELD_ARCHETYPE_COUNT),
-                ArchetypeId = Text(KHAOZ_TILES_FIELD_ARCHETYPE_ID),
-                ArchetypeIndex = Int(KHAOZ_TILES_FIELD_ARCHETYPE_INDEX),
-                Weight = Float(KHAOZ_TILES_FIELD_WEIGHT),
-                TotalWeight = Float(KHAOZ_TILES_FIELD_TOTAL_WEIGHT),
-                MaterialId = Material(KHAOZ_TILES_FIELD_MATERIAL_ID),
-            },
-            3 => new TileClearanceArgumentException(reason, "Invalid clearance.", Text(KHAOZ_TILES_FIELD_PARAM_NAME))
-            {
-                MeshRoot = Text(KHAOZ_TILES_FIELD_MESH_ROOT),
-                CellSize = Float(KHAOZ_TILES_FIELD_CELL_SIZE),
-                Minimum = Float(KHAOZ_TILES_FIELD_MINIMUM),
-                Maximum = Float(KHAOZ_TILES_FIELD_MAXIMUM),
-                WaiverTag = Text(KHAOZ_TILES_FIELD_WAIVER_TAG),
-                RuleName = Text(KHAOZ_TILES_FIELD_RULE_NAME),
-                RuleCount = Int(KHAOZ_TILES_FIELD_RULE_COUNT),
-                RuleIndex = Int(KHAOZ_TILES_FIELD_RULE_INDEX),
-                Field = Text(KHAOZ_TILES_FIELD_FIELD),
-                Tolerance = Float(KHAOZ_TILES_FIELD_TOLERANCE),
-                TagCount = Int(KHAOZ_TILES_FIELD_TAG_COUNT),
-                TagIndex = Int(KHAOZ_TILES_FIELD_TAG_INDEX),
-                Tag = Text(KHAOZ_TILES_FIELD_TAG),
-            },
-            4 => new ArgumentNullException(Text(KHAOZ_TILES_FIELD_PARAM_NAME)),
-            5 => new FormatException(),
-            _ => throw new InvalidDataException(),
-        };
-    }
-
-    private TileWorldException World(khaoz_tiles_refusal error)
-    {
-        bool Has(khaoz_tiles_scalar_presence bit) => (error.scalar_presence & (ulong)bit) != 0;
-        var reason = (TileWorldRefusal)error.reason;
-        int? plane = Has(KHAOZ_TILES_HAS_PLANE) ? error.plane : null;
-        static int Word(byte[] data, int offset) => BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset));
-        return new TileWorldException(reason, $"Original TileWorld input refused ({reason}).", Cause(plane)!)
-        {
-            Region = Has(KHAOZ_TILES_HAS_REGION) ? new(error.rx, error.rz) : null,
-            Plane = plane,
-            ObjectId = Has(KHAOZ_TILES_HAS_OBJECT_ID) ? error.object_id : null,
-            ActualRegion = _values.TryGetValue(KHAOZ_TILES_FIELD_ACTUAL_REGION, out var key)
-                ? new(Word(key, 0), Word(key, 4)) : null,
-            Tile = _values.TryGetValue(KHAOZ_TILES_FIELD_TILE, out var tile)
-                ? new(Word(tile, 0), Word(tile, 4), Word(tile, 8)) : null,
-            SourceName = Text(KHAOZ_TILES_FIELD_SOURCE),
-            FirstSourceName = Text(KHAOZ_TILES_FIELD_FIRST_SOURCE),
-            MaterialName = Text(KHAOZ_TILES_FIELD_MATERIAL_NAME),
-            CollisionKind = (TileCollisionKind?)Int(KHAOZ_TILES_FIELD_COLLISION_KIND),
-            SurfaceIndex = Int(KHAOZ_TILES_FIELD_SURFACE_INDEX),
-            CollisionBoxIndex = Int(KHAOZ_TILES_FIELD_COLLISION_BOX_INDEX),
-            Value = Float(KHAOZ_TILES_FIELD_VALUE),
-            MinField = Text(KHAOZ_TILES_FIELD_MIN_FIELD),
-            MaxField = Text(KHAOZ_TILES_FIELD_MAX_FIELD),
-            CompanionMaterialId = Material(KHAOZ_TILES_FIELD_COMPANION_MATERIAL_ID),
-            CompanionMaterialName = Text(KHAOZ_TILES_FIELD_COMPANION_MATERIAL_NAME),
-            FromDegrees = Float(KHAOZ_TILES_FIELD_FROM_DEGREES),
-            ToDegrees = Float(KHAOZ_TILES_FIELD_TO_DEGREES),
-            FromIsDefault = Flag(KHAOZ_TILES_FIELD_FROM_IS_DEFAULT),
-            ToIsDefault = Flag(KHAOZ_TILES_FIELD_TO_IS_DEFAULT),
-            SchemaFields = Rows(KHAOZ_TILES_FIELD_SCHEMA_FIELDS, (ref TileManifestRows.Reader row) => row.RequiredText(171)),
-            SchemaFindings = Rows(KHAOZ_TILES_FIELD_SCHEMA_FINDINGS, (ref TileManifestRows.Reader row) =>
-                new JsonSchemaFinding(row.RequiredText(173), row.RequiredText(174), row.Text(175))),
-            Field = Text(KHAOZ_TILES_FIELD_FIELD),
-            ExpectedHash = Text(KHAOZ_TILES_FIELD_EXPECTED_HASH),
-            ActualHash = Text(KHAOZ_TILES_FIELD_ACTUAL_HASH),
-            FormatVersion = Int(KHAOZ_TILES_FIELD_FORMAT_VERSION),
-            SupportedFormatVersion = Int(KHAOZ_TILES_FIELD_SUPPORTED_FORMAT_VERSION),
-            PlaneCount = Int(KHAOZ_TILES_FIELD_PLANE_COUNT),
-            TileSize = Float(KHAOZ_TILES_FIELD_TILE_SIZE),
-            LayerId = Text(KHAOZ_TILES_FIELD_LAYER_ID),
-            ArchetypeId = Text(KHAOZ_TILES_FIELD_ARCHETYPE_ID),
-            LayerIndex = Int(KHAOZ_TILES_FIELD_LAYER_INDEX),
-            Width = Int(KHAOZ_TILES_FIELD_WIDTH),
-            Height = Int(KHAOZ_TILES_FIELD_HEIGHT),
-            MaximumSampleCount = Int(KHAOZ_TILES_FIELD_MAXIMUM_SAMPLE_COUNT),
-            ActualCount = Int(KHAOZ_TILES_FIELD_ACTUAL_COUNT),
-            ExpectedCount = Int(KHAOZ_TILES_FIELD_EXPECTED_COUNT),
-            SampleCount = Long(KHAOZ_TILES_FIELD_SAMPLE_COUNT),
-            OriginX = Float(KHAOZ_TILES_FIELD_ORIGIN_X),
-            OriginZ = Float(KHAOZ_TILES_FIELD_ORIGIN_Z),
-            CellSize = Float(KHAOZ_TILES_FIELD_CELL_SIZE),
-            Spacing = Float(KHAOZ_TILES_FIELD_SPACING),
-            ScaleMin = Float(KHAOZ_TILES_FIELD_SCALE_MIN),
-            ScaleMax = Float(KHAOZ_TILES_FIELD_SCALE_MAX),
-            RootOffset = Float(KHAOZ_TILES_FIELD_ROOT_OFFSET),
-            DoorClearance = Float(KHAOZ_TILES_FIELD_DOOR_CLEARANCE),
-            EdgeFade = Float(KHAOZ_TILES_FIELD_EDGE_FADE),
-            ArchetypeCount = Int(KHAOZ_TILES_FIELD_ARCHETYPE_COUNT),
-            ArchetypeIndex = Int(KHAOZ_TILES_FIELD_ARCHETYPE_INDEX),
-            Weight = Float(KHAOZ_TILES_FIELD_WEIGHT),
-            TotalWeight = Float(KHAOZ_TILES_FIELD_TOTAL_WEIGHT),
-            MaterialId = Material(KHAOZ_TILES_FIELD_MATERIAL_ID),
-            MeshRoot = Text(KHAOZ_TILES_FIELD_MESH_ROOT),
-            WaiverTag = Text(KHAOZ_TILES_FIELD_WAIVER_TAG),
-            RuleName = Text(KHAOZ_TILES_FIELD_RULE_NAME),
-            Tag = Text(KHAOZ_TILES_FIELD_TAG),
-            Minimum = Float(KHAOZ_TILES_FIELD_MINIMUM),
-            Maximum = Float(KHAOZ_TILES_FIELD_MAXIMUM),
-            Tolerance = Float(KHAOZ_TILES_FIELD_TOLERANCE),
-            RuleCount = Int(KHAOZ_TILES_FIELD_RULE_COUNT),
-            RuleIndex = Int(KHAOZ_TILES_FIELD_RULE_INDEX),
-            TagCount = Int(KHAOZ_TILES_FIELD_TAG_COUNT),
-            TagIndex = Int(KHAOZ_TILES_FIELD_TAG_INDEX),
-            MarkerName = Text(KHAOZ_TILES_FIELD_MARKER_NAME),
-            LayerName = Text(KHAOZ_TILES_FIELD_LAYER_NAME),
-            ActualPlaneCount = Int(KHAOZ_TILES_FIELD_ACTUAL_PLANE_COUNT),
-            ExpectedPlaneCount = Int(KHAOZ_TILES_FIELD_EXPECTED_PLANE_COUNT),
-            ActualByteCount = Int(KHAOZ_TILES_FIELD_ACTUAL_BYTE_COUNT),
-            ExpectedByteCount = Int(KHAOZ_TILES_FIELD_EXPECTED_BYTE_COUNT),
-        };
-    }
 }

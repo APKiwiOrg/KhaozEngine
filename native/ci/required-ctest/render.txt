@@ -51,6 +51,7 @@ render.Cpu.GltfMaterialParity
 render.Cpu.GltfMaterialRepositoryModels
 render.Cpu.GltfMemory
 render.Cpu.GltfParity
+render.Cpu.GltfRefusalFiles
 render.Cpu.GltfRepositoryModels
 render.Cpu.GltfSkeleton
 render.Cpu.GltfSkinBudget

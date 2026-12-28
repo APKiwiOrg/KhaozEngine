@@ -214,6 +214,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_geometry.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_material_parity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_parity.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_refusal_files.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skin_budget.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skin_parity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skeleton.cpp"
@@ -318,7 +319,7 @@ if(BUILD_TESTING)
                     skin-models/skeleton-reflection.glb skin-models/skeleton-small-scales.glb
                     skin-models/skin-different-skins.glb skin-models/skin-float.glb skin-models/skin-no-node-skin.glb
                     skin-models/skin-u16.glb skin-models/skin-u8.glb skin-models/skin-zero.glb
-                    materials.txt material-models/material-channels.glb material-models/material-images.glb
+                    refused.txt materials.txt material-models/material-channels.glb material-models/material-images.glb
                     material-models/material-invalid.glb material-models/material-overrides.glb
                     material-models/material-single.glb material-models/material-skinned.glb
                     material-models/material-untextured.glb material-models/material-texture.png
@@ -327,11 +328,13 @@ if(BUILD_TESTING)
                        "${PROJECT_BINARY_DIR}/fixtures/gltf/${fixture}" COPYONLY)
     endforeach()
     khaoz_add_doctest(render.Cpu.GltfParity 1 --test-suite=RenderGltfParity)
+    khaoz_add_doctest(render.Cpu.GltfRefusalFiles 1 --test-suite=RenderGltfRefusalFiles)
     khaoz_add_doctest(render.Cpu.GltfRepositoryModels 1 --test-suite=RenderGltfRepositoryModels)
     set_tests_properties(render.Cpu.GltfGeometryParity render.Cpu.GltfGeometryRepositoryModels
                          render.Cpu.GltfSkinParity render.Cpu.GltfSkinRepositoryModels
                          render.Cpu.GltfMaterialParity render.Cpu.GltfMaterialRepositoryModels
-                         render.Cpu.GltfParity render.Cpu.GltfRepositoryModels PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+                         render.Cpu.GltfParity render.Cpu.GltfRepositoryModels render.Cpu.GltfRefusalFiles
+                         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     # A build without the models skips, which the required tests refuse on a hosted job.
     set_tests_properties(render.Cpu.GltfRepositoryModels render.Cpu.GltfGeometryRepositoryModels
                          render.Cpu.GltfSkinRepositoryModels render.Cpu.GltfMaterialRepositoryModels

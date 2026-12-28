@@ -2406,7 +2406,8 @@ no model is there. `render.Cpu.GltfSkinParity` and `render.Cpu.GltfSkinRepositor
 skeletons, clips and the coverage record with C# lists in all three arithmetic forms, for the models under
 `tests/fixtures/gltf/skin-models` and for `Player.glb`. `render.Cpu.GltfMaterialParity` and
 `render.Cpu.GltfMaterialRepositoryModels` compare the material records and the single material of the built and
-repository models with `materials.txt`, which `GltfLoader` wrote.
+repository models with `materials.txt`, which `GltfLoader` wrote. `render.Cpu.GltfRefusalFiles` checks the reason
+for each damaged model of `refused.txt`, whose exceptions from `GltfLoader` are tested in `KhaozEngine.Render.Tests`.
 `render.Cpu.GltfGeometryParity` compares the built models with managed geometry and named-node bits across all three
 arithmetic forms. `render.Cpu.GltfGeometryRepositoryModels` checks all 24 repository models once any is present.
 It reports a skip when the root has none. Hosted checks require it to pass.

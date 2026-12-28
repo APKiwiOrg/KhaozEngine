@@ -342,6 +342,7 @@ if(BUILD_TESTING)
     set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/test_render_gltf_parity.cpp"
                                 "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skin_parity.cpp"
                                 "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_material_parity.cpp"
+                                "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_refusal_files.cpp"
         TARGET_DIRECTORY khaoz_native_tests PROPERTIES COMPILE_DEFINITIONS "KHAOZ_REPOSITORY_ROOT=\"${PROJECT_SOURCE_DIR}/..\"")
 
     function(khaoz_add_render_driver_tests)

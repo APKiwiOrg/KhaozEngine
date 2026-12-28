@@ -27,21 +27,12 @@ std::optional<plant_exact_rect> unit_cell(row_direction rows, plant_cell_address
     return result;
 }
 
-bool touches(const plant_exact_rect& a, const plant_exact_rect& b) noexcept {
-    return a.minimum.x <= b.maximum.x && a.maximum.x >= b.minimum.x && a.minimum.z <= b.maximum.z &&
-           a.maximum.z >= b.minimum.z;
-}
-
 std::optional<plant_exact_rect> room_bounds(const water_domain& domain) noexcept {
-    exact_value unit;
-    if (exact_value::make(domain.frame.cell_unit_metres.numerator, domain.frame.cell_unit_metres.denominator, unit) !=
-        exact_status::ok)
-        return std::nullopt;
+    const ground_frame frame{domain.frame, 0};
     std::optional<plant_exact_rect> result;
-    const bool negative = domain.frame.rows == row_direction::negative_z;
     const auto include = [&](lattice_address address) {
         exact_xz point;
-        if (world(unit, negative, address, point) != exact_status::ok)
+        if (frame_world(frame, address, point) != exact_status::ok)
             return false;
         if (!result)
             result = plant_exact_rect{point, point};
@@ -242,7 +233,8 @@ plant_cell_check plant_cell_proof::check(const plant_proof_cell& cell) const noe
         area->minimum.z < window_.minimum.z || area->maximum.z > window_.maximum.z)
         return scope;
     for (const auto& box : rooms_)
-        if (touches(box, *area))
+        if (box.minimum.x <= area->maximum.x && box.maximum.x >= area->minimum.x && box.minimum.z <= area->maximum.z &&
+            box.maximum.z >= area->minimum.z)
             return room;
 
     const auto by_space = kind_ == foliage::support_kind::space;

@@ -88,19 +88,25 @@ prefab_surface effective_prefab_surface(const root_surface& row) {
 }
 
 void check_effective_attachments(const map_root& root, std::span<const prefab_attachment_transfer> attachments,
-                                 std::span<const standalone_transform> poses) {
+                                 std::span<const standalone_transform> poses,
+                                 const std::optional<effective_authored_geometry>& geometry) {
     if (std::ranges::none_of(attachments, [](const auto& row) { return !row.retired && !row.children.empty(); }))
         return;
     std::map<std::pair<std::string_view, std::string_view>, const standalone_transform*> frames;
     for (const auto& pose : poses)
         frames.try_emplace({pose.kind, pose.owner_id}, &pose);
     std::map<std::string_view, const root_surface*> surfaces;
-    for (const auto& surface : root.surfaces())
+    for (const auto& surface : geometry ? geometry->surfaces : root.surfaces())
         if (surface.id)
             surfaces.try_emplace(*surface.id, &surface);
     descriptor_patches patches;
-    for (const auto& patch : root.patches())
-        patches.try_emplace(patch.data().key, &patch);
+    if (geometry) {
+        for (const auto* patch : geometry->patches)
+            patches.try_emplace(patch->data().key, patch);
+    } else {
+        for (const auto& patch : root.patches())
+            patches.try_emplace(patch.data().key, &patch);
+    }
     std::map<patch_key_view, std::map<std::string_view, const topology_record*>, patch_before> record_index;
     std::map<std::string_view, const prefab_light*> lights;
     if (const auto* intent = root.building_intent())
@@ -130,12 +136,14 @@ void check_effective_attachments(const map_root& root, std::span<const prefab_at
                 }
                 descriptor.value = std::move(value);
             } else if (key.kind == "Record") {
-                if (!child.anchor)
+                const auto selected = child.anchor;
+                if (!selected)
                     reject(attachment_failure(attachment, child));
-                const auto patch = patches.find(*child.anchor);
+                const auto anchor = *selected;
+                const auto patch = patches.find(anchor);
                 if (patch == patches.end())
                     reject(attachment_failure(attachment, child));
-                const auto [entry, inserted] = record_index.try_emplace(*child.anchor);
+                const auto [entry, inserted] = record_index.try_emplace(anchor);
                 auto& records = entry->second;
                 if (inserted)
                     for (const auto& record : patch->second->data().records)
@@ -143,7 +151,7 @@ void check_effective_attachments(const map_root& root, std::span<const prefab_at
                 const auto record = records.find(key.key);
                 if (record == records.end())
                     reject(attachment_failure(attachment, child));
-                descriptor.value = prefab_record_child{retain_remapped_record(*record->second, memory), *child.anchor};
+                descriptor.value = prefab_record_child{retain_remapped_record(*record->second, memory), anchor};
             } else if (key.kind == "Light") {
                 const auto light = lights.find(key.key);
                 if (light == lights.end())

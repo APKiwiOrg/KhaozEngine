@@ -176,7 +176,7 @@ class enumeration {
         }
         read_placements(options.authored.placements);
         if (!output_.metadata_only)
-            check_effective_attachments(root, attachments, authored);
+            check_effective_attachments(root, attachments, authored, output_.authored_geometry);
         auto& standalone = storage_.layouts.emplace_back();
         suppressions suppressed;
         for (const auto& row : attachments) {
@@ -257,7 +257,7 @@ class enumeration {
         for (const auto& row : *lists.placements) {
             if (!row)
                 reject(refusal(reason::prefab_state_unreadable));
-            const auto& item = row.value();
+            const auto& item = *row;
             prefab_placement value{lists.view(item.id).value_or(std::string_view{}),
                                    lists.view(item.kind).value_or(std::string_view{}),
                                    item.x,
@@ -273,8 +273,9 @@ class enumeration {
             if (item.tags)
                 for (const auto& tag : *item.tags)
                     value.tags.push_back(lists.view(tag).value_or(std::string_view{}));
-            if (item.support_binding.has_value()) {
-                const auto& binding = item.support_binding.value();
+            const auto placed_on = item.support_binding;
+            if (placed_on) {
+                const auto& binding = *placed_on;
                 value.support_binding = prefab_placement_binding{binding.kind == 0 ? "Surface" : "Space",
                                                                  lists.view(binding.surface_id),
                                                                  lists.view(binding.space_id),
@@ -601,7 +602,7 @@ class enumeration {
                 instance ? bindings.rows.at(child_pair(child.key))->numeric_id : standalone_numbers_.at(key.key);
         }
         if (result.instance && key.kind == "Storey")
-            output_.storey_owners.push_back({key.key, result.instance.value()});
+            output_.storey_owners.push_back({key.key, *result.instance});
         if (!output_.metadata_only) {
             auto world = materialize(storage_.memory, row, bindings, instance);
             if (auto* value = std::get_if<prefab_placement>(&world.value))
@@ -664,6 +665,7 @@ effective_enumeration_result enumerate_effective_children(std::shared_ptr<const 
         output->root = std::move(root);
         output->assets = std::move(assets);
         output->metadata_only = options.metadata_only;
+        output->authored_geometry = options.authored.geometry;
         enumeration(scope, *output, *storage).seed(options);
         output->backing = std::move(storage);
         return std::shared_ptr<const effective_enumeration>(std::move(output));

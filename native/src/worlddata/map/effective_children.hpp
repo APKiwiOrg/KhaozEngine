@@ -19,6 +19,11 @@ namespace prefab_document {
 struct prefab_base_cache;
 }
 
+struct effective_authored_geometry {
+    std::span<const root_surface> surfaces;
+    std::span<const surface_patch* const> patches;
+};
+
 struct effective_authored_rows {
     std::optional<std::span<const prefab_placement>> placements;
     std::optional<std::span<const prefab_instance>> instances;
@@ -26,6 +31,7 @@ struct effective_authored_rows {
     std::optional<std::span<const standalone_transform>> transforms;
     std::optional<std::span<const prefab_reference>> roofs;
     std::shared_ptr<const void> backing;
+    std::optional<effective_authored_geometry> geometry;
 };
 
 struct effective_source_identity {
@@ -79,6 +85,7 @@ struct effective_enumeration {
     std::shared_ptr<const effective_enumeration_storage> backing;
     std::shared_ptr<const map_root> root;
     std::shared_ptr<const verified_assets> assets;
+    std::optional<effective_authored_geometry> authored_geometry;
     std::vector<effective_child> children;
     std::vector<standalone_transform> transforms;
     std::vector<effective_owner> owners;
@@ -93,7 +100,7 @@ struct effective_enumeration {
 
 using effective_enumeration_result = std::variant<std::shared_ptr<const effective_enumeration>, refusal>;
 
-/// Enumerates an admitted root or selected rows belonging to that root.
+/// Enumerates admitted rows owned by the root or the caller's immutable backing.
 [[nodiscard]] effective_enumeration_result
 enumerate_effective_children(std::shared_ptr<const map_root> root, std::shared_ptr<const verified_assets> assets,
                              const effective_enumeration_options& options = {}) noexcept;

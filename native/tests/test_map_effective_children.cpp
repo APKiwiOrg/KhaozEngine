@@ -193,6 +193,8 @@ void compare(bool seeded) {
             FAIL(map_root_trace::refusal_row(failure->first));
         const auto assets = std::get<std::shared_ptr<const verified_assets>>(verified);
         effective_enumeration_options options{.root_digest = "trace-root"};
+        if (row[2] == "selected-empty")
+            options.authored.geometry = effective_authored_geometry{root->surfaces(), {}};
         if (row[0] == "public-rooms") {
             const auto cache = prepare_prefab_document(*root, assets);
             REQUIRE(std::holds_alternative<std::shared_ptr<const prefab_document::prefab_base_cache>>(cache));

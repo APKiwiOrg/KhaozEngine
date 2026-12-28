@@ -19,11 +19,13 @@ struct effective_patch_storage {
     void add_surface(const prefab_surface_child& child);
     void add_record(const effective_child& child);
     void add_authored(const map_root& root);
+    void add_authored(std::span<const surface_patch* const> selected);
     void seal_generated();
     [[nodiscard]] std::vector<effective_patch_input> input() const;
     [[nodiscard]] std::vector<patch_digest> surface(std::string_view id) const;
 
   private:
+    void put_authored(const surface_patch& patch, const patch_digest_result* known);
     struct patch_row {
         const surface_patch* source = nullptr;
         std::vector<topology_record> records;

@@ -134,6 +134,7 @@ public sealed class MapEffectiveChildrenTraceTests
             new MapStandaloneResourceTransform(recordKey.Kind, recordKey.Key, pose, recordPin),
         }));
         Append(trace, "reuse-captured-record", scene, cave.ToJsonString(), "whole");
+        Append(trace, "captured-record-outside-selection", scene, cave.ToJsonString(), "selected-empty");
         cave["prefabs"]!["attachments"]![0]!["children"]![0]!["anchor"]!["slotZ"] = "9223372036854775807";
         Append(trace, "missing-captured-record", scene, cave.ToJsonString(), "whole");
     }
@@ -150,7 +151,9 @@ public sealed class MapEffectiveChildrenTraceTests
 
     static void Append(StringBuilder trace, string name, string scene, string root, string form)
     {
-        var document = form == "whole" ? Read(root) : MapTiledFile.ReadManifest(Path.Combine(Fixture, "maps", scene, "tiled"), new(), out _);
+        var document = form == "tiled" ? MapTiledFile.ReadManifest(Path.Combine(Fixture, "maps", scene, "tiled"), new(), out _) : Read(root);
+        if (form == "selected-empty")
+            document.Surfaces.Patches.Clear();
         IMapAssetSource source = new MapDirectoryAssetSource(Path.Combine(Fixture, "maps", scene));
         if (scene.StartsWith("packed", StringComparison.Ordinal))
         {

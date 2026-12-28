@@ -172,13 +172,17 @@ struct effective_context_draft {
                     output.water_.push_back(&row);
             }
         }
-        for (const auto& row : root.surfaces()) {
+        const auto& geometry = enumeration.authored_geometry;
+        for (const auto& row : geometry ? geometry->surfaces : root.surfaces()) {
             auto& value = output.native_surfaces_.emplace_back(effective_prefab_surface(row));
             if (!surface_ids.insert(value.id).second)
                 reject(refusal(reason::prefab_state_unreadable).surface_id(value.id));
             surface(value, row.semantic_sha256 ? std::string_view(*row.semantic_sha256) : std::string_view{});
         }
-        patches.add_authored(root);
+        if (geometry)
+            patches.add_authored(geometry->patches);
+        else
+            patches.add_authored(root);
         output.patches_ = patches.input();
         for (const auto& [key, pose] : poses)
             if (key.first == "Record")

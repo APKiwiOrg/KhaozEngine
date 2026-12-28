@@ -53,7 +53,7 @@ public struct WaterSurfaceFrame
 
 float finiteWaterFootprint(float width)
 {
-    return asuint(width) < 0x7f800000u ? width : 1e4;
+    return width <= 3.402823466e38f ? width : 1e4;
 }
 
 float2 waterRayFootprints(WaterParameters water, float2 ndc, float2 size, float waveHeight)

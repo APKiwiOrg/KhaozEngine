@@ -1,4 +1,4 @@
 # SHA-256 of the exact shader bundle KhaozEngine.Render3D embeds.
 # Every CI host compares against this file.
 # Regenerate only with scripts/update-shader-bundle-hashes.sh, after the goldens pass.
-bundle 1f8cadc61eece1239c893458da26967cd4ebfde0efff8195dbd74f36e2bd5b46
+bundle 84c7b041e216fe3fec6f3b3fc8acf7ec8947ba66688b6d4d4cb76ed4ec0c7197

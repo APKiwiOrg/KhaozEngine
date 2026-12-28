@@ -2,6 +2,7 @@
 
 #include "answer_errors.hpp"
 #include "map_text.hpp"
+#include "map_write.hpp"
 #include "member_name.hpp"
 #include "plant_dependencies.hpp"
 #include "plant_raster.hpp"
@@ -15,6 +16,7 @@
 #include <cmath>
 #include <limits>
 #include <new>
+#include <span>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -161,7 +163,7 @@ struct plant_clearance::builder {
         if (owner.refused != plant_status::complete)
             return owner.refused;
         const float door = into.chunk_->layer->door_clearance;
-        entry made{owner.seat, kind, target, {}, 0, 0, 0, 0, 0, 0, 0, 0};
+        entry made{owner.seat, kind, target, {}, 0, 0, 0, 0, 0, 0, 0, 0, into.entries_.size()};
         const std::array<std::pair<float, float>, 4> corners{{{footprint.min_x, footprint.min_z},
                                                               {footprint.max_x, footprint.min_z},
                                                               {footprint.max_x, footprint.max_z},
@@ -205,13 +207,11 @@ struct plant_clearance::builder {
         }
         const auto blockers = chunk.kernel != nullptr ? std::span<const plant_blocker>(rows.blockers) : chunk.blockers;
         std::map<std::string_view, std::vector<const foliage::rule*>, ordinal_less> rules_by_asset;
-        for (const auto& rule : layer.rules)
-            rules_by_asset[rule.asset_id].push_back(&rule);
-        for (auto& [asset, rules] : rules_by_asset)
-            std::ranges::sort(rules, [](const auto* a, const auto* b) {
-                const auto by_id = ordinal_compare(a->id, b->id);
-                return by_id == 0 ? a < b : by_id < 0;
-            });
+        const auto ordered = stable_row_order(std::span(layer.rules), [](const auto& a, const auto& b) {
+            return ordinal_compare(a.id, b.id);
+        });
+        for (const auto* rule : ordered)
+            rules_by_asset[rule->asset_id].push_back(rule);
         for (const auto& blocker : blockers) {
             const auto rules = rules_by_asset.find(blocker.asset_id);
             if (rules == rules_by_asset.end())
@@ -310,7 +310,10 @@ struct plant_clearance::builder {
                 found->max_z >= read.min_z)
                 near.push_back({&mask, &*owner});
         }
-        std::ranges::stable_sort(near, ordinal_less{}, [](const owned_mask& entry) { return entry.mask->id; });
+        std::ranges::sort(near, [](const owned_mask& a, const owned_mask& b) {
+            const auto order = ordinal_compare(a.mask->id, b.mask->id);
+            return order == 0 ? a.mask < b.mask : order < 0;
+        });
         for (const auto& [mask, owner] : near) {
             if (!enabled(layer, mask->kind))
                 continue;
@@ -352,7 +355,7 @@ std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::
     if (const auto status = build.masks(read); status != plant_status::complete)
         return status;
     build.describe();
-    std::ranges::stable_sort(made.entries_, {}, &entry::level);
+    std::ranges::sort(made.entries_, {}, [](const entry& row) { return std::tie(row.level, row.rank); });
     if (layer.edge_fade > 0) {
         made.cardinals_.reserve(ground.grids_.size());
         for (const auto& grid : ground.grids_)

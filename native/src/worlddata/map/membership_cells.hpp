@@ -9,6 +9,7 @@
 #include "posed_surface.hpp"
 
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <variant>
@@ -53,14 +54,17 @@ class membership_cells {
   public:
     [[nodiscard]] static std::variant<membership_cells, membership_prepare_failure>
     build(const fp::FpScope& scope, const map_effective_view& view, const membership_inventory& inventory,
-          const membership_demands& demands, membership_prepare_limits limits,
-          membership_face_allowance* faces = nullptr, membership_geometry_counts* counts = nullptr);
+          membership_demands& demands, membership_prepare_limits limits, membership_face_allowance* faces = nullptr,
+          membership_geometry_counts* counts = nullptr);
 
     [[nodiscard]] std::size_t find(membership_cell_demand demand) const noexcept;
     [[nodiscard]] std::size_t find(const fp::FpScope& scope, const map_effective_view& view,
                                    const effective_surface& surface, exact_xz point) const noexcept;
     [[nodiscard]] std::span<const membership_cell_product> rows() const noexcept { return cells_; }
-    [[nodiscard]] const membership_patch_product& patch(std::size_t read) const noexcept { return patches_[read]; }
+    [[nodiscard]] bool has_patch(std::size_t read) const noexcept {
+        return read < patches_.size() && patches_[read] != nullptr;
+    }
+    [[nodiscard]] const membership_patch_product& patch(std::size_t read) const noexcept { return *patches_[read]; }
     [[nodiscard]] const membership_prepared_triangles* charts(std::size_t cell) const noexcept;
     [[nodiscard]] std::size_t patch_count() const noexcept { return patch_count_; }
     [[nodiscard]] membership_prepare_limits remaining() const noexcept { return remaining_; }
@@ -71,7 +75,7 @@ class membership_cells {
         membership_prepared_triangles triangles;
     };
     std::vector<legacy_chart> legacy_charts_;
-    std::vector<membership_patch_product> patches_;
+    std::vector<std::unique_ptr<membership_patch_product>> patches_;
     std::vector<membership_cell_product> cells_;
     membership_cell_index placed_index_;
     std::size_t patch_count_ = 0;

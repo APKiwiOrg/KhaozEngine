@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <limits>
 #include <new>
+#include <tuple>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -30,7 +31,7 @@ membership_cold_view::membership_cold_view(const map_effective_view& view)
     for (std::size_t i = 0; i < indoor_.size(); ++i)
         if (const auto space = spaces_.find(filled(indoor_[i]->indoor).parent_space.id); space != no_space)
             indoor_spaces_.push_back({space, i});
-    std::ranges::stable_sort(indoor_spaces_, {}, &indoor_space::space);
+    std::ranges::sort(indoor_spaces_, {}, [](const indoor_space& row) { return std::tie(row.space, row.rank); });
     const auto records = records_.witness_order();
     if (std::ranges::any_of(
             records, [](const auto* row) { return row != nullptr && std::holds_alternative<cave_portal>(row->value); }))

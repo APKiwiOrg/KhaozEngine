@@ -21,6 +21,7 @@ public sealed class MapPreparedRoofTraceTests
     {
         var rows = File.ReadAllLines(Path.Combine(
             AppContext.BaseDirectory, "Fixtures", "map", "roof-byte-limits.tsv"));
+        var recorded = new List<string> { rows[0] };
         Assert.True(rows.Length > 1);
         using var documents = MapDocumentSource.FromDocument(new MapDocument());
         var captured = MapPreparedRoofFixture.Capture(documents);
@@ -28,9 +29,17 @@ public sealed class MapPreparedRoofTraceTests
         {
             string[] fields = row.Split('\t');
             int seed = int.Parse(fields[0], CultureInfo.InvariantCulture);
-            long header = long.Parse(fields[1], CultureInfo.InvariantCulture);
-            long minimum = long.Parse(fields[3], CultureInfo.InvariantCulture);
-            var fixture = new MapPreparedRoofFixture(captured, seed, "", "", true, false);
+            int distant = int.Parse(fields[2], CultureInfo.InvariantCulture);
+            var fixture = new MapPreparedRoofFixture(captured, seed, fields[1], "", true, false, distant);
+            var measured = MapMembershipPreparation.Measure(fixture.Scene, out var demand, out _);
+            Assert.Equal(MapSceneStatus.CompleteForScope, measured);
+            long header = demand.Bytes;
+            var admission = new MapSceneAdmission(new MapSceneLimits());
+            var baseline = MapRoofEvaluationBuffer.Prepare(fixture.Scene, admission);
+            Assert.NotNull(baseline.Buffer);
+            baseline.Buffer.PreparationOwnership?.Dispose();
+            long minimum = admission.PeakBytes;
+            recorded.Add(FormattableString.Invariant($"{seed}\t{fields[1]}\t{distant}\t{header}\t{fields[4]}\t{minimum}"));
 
             MapRoofEvaluationBufferResult Prepare(long allowance) => MapRoofEvaluationBuffer.Prepare(
                 fixture.Scene, new MapSceneAdmission(new MapSceneLimits(MaxPreparedBytes: allowance)));
@@ -48,6 +57,7 @@ public sealed class MapPreparedRoofTraceTests
             Assert.NotNull(accepted.Buffer);
             accepted.Buffer.PreparationOwnership?.Dispose();
         }
+        Fixture("roof-byte-limits.tsv", recorded);
     }
 
     [Fact]

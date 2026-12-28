@@ -1,8 +1,10 @@
 #include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
 #include "map_prepared_roof_fixture.hpp"
+#include "map_roof_byte_fixture.hpp"
 #include "map_trace_environment.hpp"
 #include "worlddata/map/filled.hpp"
+#include "worlddata/map/membership_byte_sizes.hpp"
 
 #include <doctest/doctest.h>
 
@@ -170,7 +172,7 @@ transformed_budget bytes_before_transform(const map::roof_scene& scene) {
     const auto demands =
         map::plan_membership_demands(indexed, records.witness_order(), map::membership_prepare_limits{}.bytes);
     const auto& plan = std::get<map::membership_demands>(demands);
-    const auto patch = std::ranges::find_if(plan.patches, &map::membership_patch_demand::used);
+    const auto patch = std::ranges::find_if(plan.patches, [](const auto& row) { return row != nullptr; });
     REQUIRE(patch != plan.patches.end());
     const auto read = static_cast<std::size_t>(patch - plan.patches.begin());
     const auto& input = scene.view.reads[read];
@@ -180,13 +182,11 @@ transformed_budget bytes_before_transform(const map::roof_scene& scene) {
     REQUIRE(input.payload != nullptr);
     const auto validated = map::validate_ground(surface->ground, *input.payload);
     const auto& descriptor = std::get<map::validated_ground>(validated);
-    const auto compiled = map::compile_ground(descriptor, {patch->cells});
+    const auto compiled = map::compile_ground(descriptor, {(*patch)->cells});
     const auto& shape = std::get<map::ground_shape>(compiled);
-    const auto used = counts.header.bytes + plan.patches.size() * sizeof(map::membership_patch_demand) +
-                      plan.bounds.size() * sizeof(map::membership_bound_demand) + plan.prisms.bytes() +
-                      plan.associations * sizeof(map::membership_cell_demand) +
-                      plan.cells * sizeof(map::membership_cell_product) +
-                      plan.patches.size() * sizeof(map::membership_patch_product) + shape.storage_bytes();
+    namespace charge = map::membership_byte_sizes;
+    const auto used = counts.header.bytes + plan.retained_bytes() + plan.cells * charge::cell_product +
+                      plan.patches.size() * charge::rank + charge::patch_product + shape.storage_bytes();
     return {used, used + shape.data().exact.size() * sizeof(map::exact_point)};
 }
 
@@ -385,7 +385,8 @@ TEST_SUITE("map_roofs") {
         REQUIRE(baseline.counts);
         const auto& baseline_counts = map::filled(baseline.counts);
         const auto header = baseline_counts.header.bytes;
-        const auto plan_patches = view.reads.size() * (sizeof(map::membership_patch_demand) + sizeof(map::cell_mask));
+        namespace charge = map::membership_byte_sizes;
+        const auto plan_patches = view.reads.size() * charge::rank;
         REQUIRE(plan_patches > 1);
         const auto faces = scene.limits.prepared_faces;
         for (const auto limits : {map::roof_scene_limits{header, faces}, map::roof_scene_limits{header, 0},
@@ -400,10 +401,9 @@ TEST_SUITE("map_roofs") {
             CHECK(capacity.allowance == limits.prepared_bytes);
         }
         const auto& plan = baseline_counts.plan;
-        const auto plan_bytes = plan_patches +
-                                baseline_counts.header.footprints * sizeof(map::membership_bound_demand) +
-                                baseline_counts.header.prisms * sizeof(std::string_view) +
-                                plan.bound_associations * sizeof(map::membership_cell_demand);
+        const auto plan_bytes =
+            plan_patches + 2 * charge::patch_demand + baseline_counts.header.footprints * charge::bound_demand +
+            baseline_counts.header.prisms * charge::id + plan.bound_associations * charge::cell_demand;
         const map::roof_scene limited_scene{view, scene.intent, {67'000, faces}, true, false};
         const auto limited = map::roof_evaluation_buffer::prepare(limited_scene);
         REQUIRE(limited.status() == map::roof_prepare_status::capacity_exceeded);
@@ -411,8 +411,8 @@ TEST_SUITE("map_roofs") {
         REQUIRE(limited.capacity);
         const auto& capacity = map::filled(limited.capacity);
         CHECK(capacity.limit == map::roof_capacity_limit::prepared_bytes);
-        CHECK(capacity.used == header + plan_bytes - view.reads.size() * sizeof(map::cell_mask));
-        CHECK(capacity.demand == capacity.used + plan.unique_target_slots * sizeof(map::membership_cell_product));
+        CHECK(capacity.used == header + plan_bytes);
+        CHECK(capacity.demand == capacity.used + plan.unique_target_slots * charge::cell_product);
         CHECK(capacity.allowance == limited_scene.limits.prepared_bytes);
         CHECK(map::filled(limited.counts).plan.unique_target_slots == plan.unique_target_slots);
         const auto policy =
@@ -426,16 +426,21 @@ TEST_SUITE("map_roofs") {
         const auto rows = read_rows("fixtures/map/roof-byte-limits.tsv");
         REQUIRE(rows.size() > 1);
         for (const auto& line : std::span{rows}.subspan(1)) {
-            std::array<std::string, 4> fields;
+            std::array<std::string, 6> fields;
             std::istringstream columns(line);
             for (auto& field : fields)
                 REQUIRE(std::getline(columns, field, '\t'));
             const auto seed = number<int>(fields[0]);
-            const auto header = number<std::uint64_t>(fields[1]);
-            const auto boundary = number<std::uint64_t>(fields[2]);
-            CAPTURE(seed);
-            map_space_tests::prepared_roof_fixture fixture(seed);
-            map::roof_scene scene{fixture.spaces.view, fixture.intent(), {}, true, false};
+            const auto header = number<std::uint64_t>(fields[3]);
+            const auto boundary = number<std::uint64_t>(fields[4]);
+            const auto managed = number<std::uint64_t>(fields[5]);
+            CAPTURE(line);
+            const map_space_tests::roof_byte_fixture fixture(seed, fields[1], number<std::size_t>(fields[2]));
+            auto scene = fixture.scene();
+            scene.limits.prepared_bytes = managed;
+            const auto at_managed = map::roof_evaluation_buffer::prepare(scene);
+            CHECK(at_managed.buffer.has_value());
+            CHECK(boundary <= managed);
             scene.limits.prepared_bytes = header - 1;
             const auto early = map::roof_evaluation_buffer::prepare(scene);
             REQUIRE(early.capacity);

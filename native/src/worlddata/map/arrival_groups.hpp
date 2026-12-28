@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <numeric>
 #include <vector>
 
 namespace khaoz::worlddata::map {
@@ -19,7 +18,8 @@ class arrival_groups {
             ++comparisons_;
             return compare(a, b);
         };
-        std::iota(order_.begin(), order_.end(), std::size_t{0});
+        for (std::size_t i = 0; i < order_.size(); ++i)
+            order_[i] = i;
         std::ranges::sort(order_, [&](std::size_t a, std::size_t b) {
             const auto order = counted(a, b);
             return order == 0 ? a < b : order < 0;

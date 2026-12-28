@@ -204,19 +204,11 @@ membership_inventory_result measure_membership(const map_effective_view& view,
             return bad;
         if (surface->ground.role == static_cast<std::uint8_t>(surface_role::paint_override))
             continue;
-        const auto checked = validate_ground(surface->ground, *read.payload);
+        std::int64_t faces = 0;
+        const auto checked = validated_ground::for_membership(surface->ground, *read.payload, faces);
         const auto* validated = prepared_geometry_value(checked);
-        if (validated == nullptr) {
-            // The released walk checks a cell and adds its faces in turn, so a full patch wins over a later bad cell.
-            const auto leading = leading_valid_cells(surface->ground, *read.payload);
-            if (!leading)
-                throw std::bad_alloc{};
-            if (count_leading_faces(surface->ground, *read.payload, *leading) > max_faces_per_patch)
-                return capacity;
-            return bad;
-        }
-        if (count_faces(*validated, cell_mask::all()) > max_faces_per_patch)
-            return capacity;
+        if (validated == nullptr)
+            return faces > max_faces_per_patch ? capacity : bad;
         result.patches[i] = *validated;
     }
     return result;

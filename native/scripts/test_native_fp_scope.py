@@ -304,6 +304,18 @@ g" asm("nop"); )tag";
         self.write_source(WORKER_POOL, '#include "common/fp_scope.hpp"\n#include <numeric>\n')
         self.assert_rejected(self.run_guard(), WORKER_POOL)
 
+    def test_numeric_in_nested_headers_follows_only_reachable_includes(self):
+        leaf = "src/physics/world/detail/order.hpp"
+        self.write_source(leaf, '#include "../batch.hpp"\n#include <numeric>\n')
+        self.write_source("src/physics/world/batch.hpp", '#include "detail/order.hpp"\n')
+        self.write_source(ABI_VERSION, '#include "physics/world/batch.hpp"\n')
+        self.write_source(WORKER_POOL, '#include "common/fp_scope.hpp"\n// #include "batch.hpp"\n')
+        self.assert_passed(self.run_guard())
+        self.write_source(WORKER_POOL, '#include "common/fp_scope.hpp"\n#include "batch.hpp"\n')
+        result = self.run_guard()
+        self.assert_rejected(result, WORKER_POOL)
+        self.assertIn(leaf, result.stderr.replace("\\", "/"))
+
     def test_msvc_force_include_by_include_path_leaks(self):
         self.entries[ABI_VERSION]["command"] = (
             r'"C:\Program Files\MSVC\cl.exe" /fp:precise /I src '

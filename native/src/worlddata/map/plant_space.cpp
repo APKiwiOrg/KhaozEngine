@@ -2,6 +2,7 @@
 
 #include "ground_lattice.hpp"
 #include "map_text.hpp"
+#include "map_write.hpp"
 #include "membership_chain.hpp"
 #include "membership_cold_geometry.hpp"
 #include "plant_pose_geometry.hpp"
@@ -211,20 +212,17 @@ std::variant<plant_bounds, plant_failure> prepare_plant_bounds(const fp::FpScope
         if (!demands.stopped && (floor || surface.indoor || bounding.contains(surface.ground.id)))
             demands.surface(surface);
     }
-    std::vector<std::pair<const space_record_read*, const horizontal_opening*>> openings;
-    for (const auto& row : effective.records) {
-        const auto found = input.indexed().record(row.reference);
+    const auto records = stable_row_order(effective.records, [](const auto& a, const auto& b) {
+        return ordinal_compare(a.reference.id, b.reference.id);
+    });
+    for (const auto* row : records) {
+        if (demands.stopped)
+            break;
+        const auto found = input.indexed().record(row->reference);
         if (found.record != nullptr)
             if (const auto* opening = std::get_if<horizontal_opening>(&found.record->value))
-                openings.emplace_back(&row, opening);
+                demands.opening(row->reference, *opening);
     }
-    std::ranges::sort(openings, [](const auto& a, const auto& b) {
-        const auto by_id = ordinal_compare(a.first->reference.id, b.first->reference.id);
-        return by_id == 0 ? a.first < b.first : by_id < 0;
-    });
-    for (const auto& [row, opening] : openings)
-        if (!demands.stopped)
-            demands.opening(row->reference, *opening);
     for (const auto* row : input.portals()) {
         const auto& portal = std::get<cave_portal>(row->value);
         if (!demands.stopped)
@@ -284,12 +282,11 @@ std::variant<plant_space, plant_failure> plant_space::prepare(const fp::FpScope&
     made->search_below = support.search_below;
     made->search_above = support.search_above;
 
-    std::vector<record_ref> records;
-    records.reserve(effective.records.size());
-    for (const auto& entry : effective.records)
-        records.push_back(entry.reference);
-    std::ranges::stable_sort(records, ordinal_less{}, [](record_ref reference) { return reference.id; });
-    for (const auto reference : records) {
+    const auto records = stable_row_order(effective.records, [](const auto& a, const auto& b) {
+        return ordinal_compare(a.reference.id, b.reference.id);
+    });
+    for (const auto* row : records) {
+        const auto reference = row->reference;
         const auto found = input.indexed().record(reference);
         if (found.record == nullptr)
             continue;
@@ -310,7 +307,7 @@ std::variant<plant_space, plant_failure> plant_space::prepare(const fp::FpScope&
         }
     }
     const bool bound_space = support.kind == foliage::support_kind::space;
-    const auto anchor = std::ranges::find_if(records, [&](record_ref reference) { return reference.id == support.id; });
+    const auto anchor = std::ranges::find(records, support.id, [](const auto* row) { return row->reference.id; });
     if (bound_space && (input.spaces().find(support.id) == no_space || anchor == records.end()))
         return plant_status::unavailable;
 
@@ -321,7 +318,7 @@ std::variant<plant_space, plant_failure> plant_space::prepare(const fp::FpScope&
     made->resolved_bands = ready.resolved_bands;
     made->context = std::move(ready.context);
     if (bound_space)
-        made->owner = support_owner(input, *anchor);
+        made->owner = support_owner(input, (*anchor)->reference);
     return plant_space(std::move(made));
 } catch (const membership_cold_failure& failure) {
     return preparation_failure(failure);

@@ -8,9 +8,11 @@
 #include <algorithm>
 #include <bit>
 #include <limits>
+#include <memory>
 
 namespace khaoz::worlddata::map {
 
+static_assert(sizeof(std::unique_ptr<membership_patch_product>) <= membership_byte_sizes::rank);
 static_assert(sizeof(membership_triangle) <= membership_byte_sizes::triangle);
 static_assert(!membership_byte_sizes::release_container_layout ||
               sizeof(membership_cell_product) <= membership_byte_sizes::cell_product);
@@ -143,12 +145,12 @@ bool membership_cell_product::contains(const fp::FpScope& scope, exact_xz point)
 
 std::variant<membership_cells, membership_prepare_failure>
 membership_cells::build(const fp::FpScope& scope, const map_effective_view& view, const membership_inventory& inventory,
-                        const membership_demands& demands, membership_prepare_limits limits,
+                        membership_demands& demands, membership_prepare_limits limits,
                         membership_face_allowance* face_allowance, membership_geometry_counts* counts) {
     membership_cells result;
     if (!reserve_membership_bytes(demands.cells, membership_byte_sizes::cell_product, limits.bytes,
                                   limits.byte_refusal) ||
-        !reserve_membership_bytes(demands.patches.size(), membership_byte_sizes::patch_product, limits.bytes,
+        !reserve_membership_bytes(demands.patches.size(), membership_byte_sizes::rank, limits.bytes,
                                   limits.byte_refusal))
         return capacity;
     if (limits.byte_refusal != nullptr) {
@@ -164,10 +166,10 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
     result.patches_.resize(demands.patches.size());
     std::size_t remaining_faces = limits.faces;
     for (std::size_t read = 0; read < demands.patches.size(); ++read) {
-        const auto& demand = demands.patches[read];
         const auto& validated = inventory.patches[read];
-        if (!demand.used || !validated)
+        if (!demands.patches[read] || !validated)
             continue;
+        const auto& demand = *demands.patches[read];
         const auto* surface = view.surface(validated->surface().id);
         const auto pose = pose_for(surface->pose);
         const auto count = static_cast<std::size_t>(count_faces(*validated, demand.cells));
@@ -191,6 +193,8 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
             if (pose && !reserve_membership_bytes(count, placed_face_bytes, limits.bytes))
                 return capacity;
         }
+        if (!reserve_membership_bytes(1, membership_byte_sizes::patch_product, limits.bytes, limits.byte_refusal))
+            return capacity;
         ground_compile_storage storage{limits.bytes};
         ground_compile request{demand.cells};
         if (limits.byte_refusal != nullptr)
@@ -206,7 +210,8 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
             reason.detail = *error;
             return membership_prepare_failure{not_representable, std::move(reason)};
         }
-        auto& patch = result.patches_[read];
+        result.patches_[read] = std::make_unique<membership_patch_product>();
+        auto& patch = *result.patches_[read];
         auto& compiled = std::get<ground_shape>(shape);
         if (limits.byte_refusal != nullptr)
             limits.bytes -= storage.retained;
@@ -279,6 +284,9 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
         }
         patch.count = result.cells_.size() - patch.first;
     }
+    const auto released = demands.release_patches();
+    if (limits.byte_refusal != nullptr)
+        limits.bytes += released;
     if (!result.placed_index_.build(result.cells_, limits.bytes, limits.byte_refusal))
         return capacity;
     result.remaining_ = {remaining_faces, limits.bytes};
@@ -286,7 +294,9 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
 }
 
 std::size_t membership_cells::find(membership_cell_demand demand) const noexcept {
-    const auto& patch = patches_[demand.read];
+    if (!has_patch(demand.read))
+        return no_membership_cell;
+    const auto& patch = *patches_[demand.read];
     const auto block = std::span{cells_}.subspan(patch.first, patch.count);
     const auto at = std::ranges::lower_bound(block, demand.slot, {}, [](const auto& row) { return row.demand.slot; });
     return at == block.end() || at->demand.slot != demand.slot

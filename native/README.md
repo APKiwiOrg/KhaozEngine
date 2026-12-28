@@ -218,8 +218,9 @@ in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test 
 FP environment access when compiling a translation unit that uses the guard. Windows boundaries
 force-include the [shared pragma header](src/common/fp_environment.hpp). Such a unit can't include
 `<numeric>`, because the MSVC header turns precise semantics off, so the check refuses it on every
-platform. Product CI audits each
-shipping RID's compile database against its source snapshot and also audits the Linux sanitizer build.
+platform. It follows quoted includes through first-party headers and identifies the file that includes
+`<numeric>`. Product CI audits each shipping RID's compile database against its source snapshot and
+also audits the Linux sanitizer build.
 Both checks use the [same exception list](scripts/native_fp_exceptions.py) for the JPEG thumbnail
 decoder in the shared native object target. The decoder uses `/fp:strict` with MSVC and
 `-ffp-contract=off` on other compilers.
@@ -4431,7 +4432,9 @@ partial-paint regions. A posed floor applies world paint before transforming the
 grid locates samples in local cell units and interpolates height and normal in binary32 before applying
 the pose. Clearance uses the transformed centres and scales cardinal distances by the effective cell
 size. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a capacity
-refusal because the refusal can come from a temporary allocation failure.
+refusal because the refusal can come from a temporary allocation failure. Equal sort keys keep their
+input order by row position. Only the cell proof and cache may fall back to uncached selection on
+allocation failure. All other interruptions report missing memory, including diagnostic storage.
 
 A single unit-metre support grid can share a proved support decision per present cell. The flat array
 records either a constant occupied space or the reason exact selection must continue. Only a matching
@@ -4511,12 +4514,16 @@ lower-cell classification still use the authored patch and slot.
 The space primitives convert observer coordinates to exact world coordinates, prepare affine edges and triangle
 planes, and classify lower cells before compilation. Preparation indexes anchored records, resolves space
 owners, and makes sparse patch masks for closed footprint contact, indoor spans and portal chain endpoints.
-It validates the borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
+Measurement checks each acquired ground cell before adding its physical faces. The first cell over the
+patch limit stops the walk before any later cell can produce a diagnostic. Preparation validates the
+borrowed inputs before publishing cells in witness order, and prepares opening planes, portal
 segments and room rings once. Closed footprint contact uses exact polygon tests when either lattice is posed.
 A posed target cell must be at least four coordinate quanta wide to certify the search range. The scene
 allowance charges span faces and four chart faces per selected posed legacy fallback before compilation.
 Prepared posed cells are indexed by exact bounds and retain their acquisition rank. A ceiling with an opening reference discovers cells on the opening's surface,
-then validates the authored ceiling patches at their centres within the per-bound allowance. A resolved ceiling
+then validates the authored ceiling patches at their centres in demand order. When those surfaces differ,
+the first matching patch reserves one eight-byte stamp per acquired read. Each bound counts its own distinct
+reads. The stamps are reused across footprints and released before preparing portals. A resolved ceiling
 uses the opening face set for the discovered slot when available and the discovered physical faces otherwise.
 Failed bound associations retain
 their point-time status. Footprint cells
@@ -4552,7 +4559,11 @@ The prepared roof buffer admits the borrowed scene header before checking the ro
 geometry. The header uses the C# byte formula and funds the native intent rows and their ID index. The
 planner and compiler spend the remaining allowance using fixed native row sizes so refusal byte demands
 are stable across platforms. A scoped scene's native byte demand is at most its C# demand, so the native
-reader admits the scene at the same limit that C# does.
+reader admits the scene at the same limit that C# does. An untouched acquired patch must stay within
+the managed planning index's 256 bytes per read at every stage. Its 64-byte descriptor and two
+eight-byte index entries peak at 80 bytes. The demand index and its masks are released before a
+ceiling stamp can replace that index. Only the first demand for a patch reserves its mask, and only
+selected patches get a compiled product. An opening uses the remaining bound associations.
 Measurement, lookup and sweep storage is admitted before allocation and can refuse before the header
 is ready. Raised span and chart faces are reserved before physical patches and openings are compiled
 against the remaining face allowance. A posed patch charges transformed vertices, faces and offsets
@@ -4573,7 +4584,11 @@ same update setting. `worlddata.MapRoofSeeds` compares 728 admission and observa
 including preparation counts and the four channels in every mode. The posed cases cover a roof link over a
 turned room, the chart face boundary and a byte refusal before a transformed patch copy. The byte case
 uses the storage accounting of each runtime and compares the refusal kind.
-`worlddata.MapRoofAllocations` checks the first query and scratch reuse across a change of membership.
+`roof-byte-limits.tsv` records four pairs of native and managed minima. They include an open top and
+an opening below a separately named ceiling, each with 384 distant one-cell patches. Both readers
+check the last refused byte and the first accepted byte. The native test also tries the managed limit.
+`worlddata.MapRoofAllocations` checks that the masks and their charge are released together, plus
+the first query and scratch reuse across a change of membership.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks

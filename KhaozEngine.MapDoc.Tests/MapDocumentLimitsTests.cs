@@ -119,6 +119,44 @@ public sealed class MapDocumentLimitsTests
             () => MapTileFile.Parse(json, "map", tile, "hash", MapDocRegistry.CreateDefault(), Limits(rows: 6))).Reason);
     }
 
+    /// <summary>A long list of plain values must not get an object for each value, whatever stands in the list or beside it.</summary>
+    [Theory]
+    [InlineData("numbers", "0", "")]
+    [InlineData("numbers and a list", "0", ",[]")]
+    [InlineData("texts", "\"\"", "")]
+    [InlineData("texts in a one-file map", "\"\"", "")]
+    public void LongList_TakesMemoryByItsSize(string list, string value, string end)
+    {
+        string values = string.Join(',', Enumerable.Repeat(value, (1 << 20) / (value.Length + 1))) + end;
+        string json = list switch
+        {
+            "texts" => $$"""{"placements":[{"id":"a","kind":"b","x":0,"z":0,"tags":[{{values}}]}]}""",
+            "texts in a one-file map" => $$"""{"formatVersion":9,"id":"m","terrain":{},"placements":[{"id":"a","kind":"b","x":0,"z":0,"tags":[{{values}}]}]}""",
+            _ => $$"""{"sculpt":[{"tileX":0,"tileZ":0,"deltas":[{{values}}]}]}"""
+        };
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Exception? refusal = Record.Exception(() =>
+        {
+            if (list == "texts in a one-file map") MapDocumentFile.LoadText(json);
+            else MapTileFile.Parse(json, "map", default, "hash", MapDocRegistry.CreateDefault());
+        });
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(refusal is null or MapDocumentException, refusal?.ToString());
+        Assert.True(bytes < 60L * json.Length, $"{bytes / json.Length} bytes for each byte of the file");
+    }
+
+    [Fact]
+    public void RepeatedName_BehindPlainValuesIsRefusedAtItsObject()
+    {
+        const string json = """{"sculpt":[{"tileX":0,"tileZ":0,"deltas":[0,1,[],{"a":1,"b":{"c":1,"C":2},"A":2}]}]}""";
+        var error = Assert.Throws<MapDocumentException>(() => MapTileFile.Parse(json, "map", default, "hash", MapDocRegistry.CreateDefault()));
+        Assert.Equal(MapDocumentRefusal.SchemaMemberDuplicate, error.Reason);
+        Assert.Equal("$.sculpt[0].deltas[3]", error.FieldPath);
+        error = Assert.Throws<MapDocumentException>(() => MapTileFile.Parse(json.Replace(",\"A\":2", ""), "map", default, "hash", MapDocRegistry.CreateDefault()));
+        Assert.Equal(MapDocumentRefusal.SchemaMemberDuplicate, error.Reason);
+        Assert.Equal("$.sculpt[0].deltas[3].b", error.FieldPath);
+    }
+
     static MapDocument Document(int placements)
     {
         MapDocument doc = MapDocumentFile.LoadText(NativeFixtures.AnalyticV3Json());

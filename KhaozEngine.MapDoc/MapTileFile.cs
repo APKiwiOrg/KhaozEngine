@@ -85,9 +85,9 @@ internal static class MapTileFile
                 { SourceName = where, FieldPath = "$", Tile = coord, Path = path };
             long rows = RowCount(document.RootElement);
             if (rows > limits.TileRows) throw limits.RowsRead(rows, where, coord, path);
+            MapDocumentMembers.RequireUniqueMembers(document.RootElement, where);
+            MapDocumentMembers.ValidateTile(document.RootElement, where);
             JsonObject root = JsonObject.Create(document.RootElement, Jsonc.NodeOptions)!;
-            MapDocumentMembers.RequireUniqueMembers(root, where);
-            MapDocumentMembers.ValidateTile(root, where);
             dto = MapDocumentJsonErrors.RequireDeserializedValue(root.Deserialize<MapTileFileDoc>(MapDocumentFile.CreateOptions(registry, write: false)),
                 $"{where}: tile ({coord.X}, {coord.Z}) deserialized to null.", where, coord, path);
         }

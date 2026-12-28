@@ -1906,8 +1906,8 @@ somebody else and a small file can need many times its size in memory.
 
 | Limit | Value | `Budget` |
 |---|---|---|
-| `MaxRootBytes` | 256 MiB for a one-file map and for the `map.json` of a tiled one | `MaxRootBytes` |
-| `MaxTileBytes` | 256 MiB for a tile file | `MaxTileBytes` |
+| `MaxRootBytes` | 128 MiB for a one-file map and for the `map.json` of a tiled one | `MaxRootBytes` |
+| `MaxTileBytes` | 128 MiB for a tile file | `MaxTileBytes` |
 | `MaxTileRows` | 1,048,576 placements, spawns, player spawns and sculpt tiles in one tile file together | `MaxTileRows` |
 
 A file beyond a limit is refused with `WorkCapacityExceeded`, the `Budget`, `ActualByteCount` or `ActualCount`,

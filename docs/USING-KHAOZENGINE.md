@@ -14016,7 +14016,7 @@ retain the surface and both hashes. Missing or corrupt pages report `PatchUnavai
 reason and its identifiers.
 
 **The size of map files and bounded surface embedding.** A one-file map, a `map.json` and a tile file can
-have 256 MiB each, and a tile file 1,048,576 placements, spawns, player spawns and sculpt tiles together
+have 128 MiB each, and a tile file 1,048,576 placements, spawns, player spawns and sculpt tiles together
 (`MapDocumentLimits`). A load and a save beyond that throw `WorkCapacityExceeded` with `Budget` `MaxRootBytes`,
 `MaxTileBytes` or `MaxTileRows`, and a refused save writes nothing. Save a large map as a directory of tiles, and use
 a smaller `TileSize` when one tile is too large. Native surface

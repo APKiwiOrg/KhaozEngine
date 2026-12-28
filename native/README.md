@@ -3605,7 +3605,7 @@ comparison or an intentional fixture refresh.
 
 `read_map_root` in [map_root.hpp](src/worlddata/map/map_root.hpp) reads a `map.json`, a whole map or
 the manifest of a tiled one, into an unchangeable `map_root` or returns the first refusal. It builds
-no tree of the file, and no exception leaves it. A file above 256 MiB is refused by its size before it is
+no tree of the file, and no exception leaves it. A file above 128 MiB is refused by its size before it is
 read, as in C#. Then it refuses in C#'s order:
 
 1. Text that is no JSON, comments and trailing commas allowed, depth 64.
@@ -3730,7 +3730,7 @@ The hash omits the schema annotation and null optional record members.
 
 The tile loader accepts exactly 64 lowercase hex digits before constructing a path.
 Tiles use signed decimal coordinates under `tiles/s_<x >> 4>_<z >> 4>/`. The loader opens
-a file once and checks the size on that handle against the 256 MiB budget, which the parser has as well.
+a file once and checks the size on that handle against the 128 MiB budget, which the parser has as well.
 The rows of the four lists are counted before one is made, and more than 1,048,576 are refused. C# has both
 limits in `MapDocumentLimits`. Like .NET, the loader resolves
 the dot segments of the directory by text before it opens the file, and a refusal keeps the

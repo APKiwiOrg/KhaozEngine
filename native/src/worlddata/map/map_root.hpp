@@ -155,8 +155,8 @@ class map_root {
 
 using map_root_result = std::variant<std::shared_ptr<const map_root>, refusal>;
 
-/// The largest map.json that is read. C# has no limit of its own here.
-inline constexpr std::size_t max_map_root_bytes = std::size_t{256} * 1024 * 1024;
+/// The largest map.json or one-file map that is read, as MapDocumentLimits.MaxRootBytes.
+inline constexpr std::size_t max_map_root_bytes = std::size_t{128} * 1024 * 1024;
 
 /// Reads map.json as C# does, or returns C#'s first refusal. No exception leaves it.
 [[nodiscard]] map_root_result read_map_root(std::string_view file, const root_options& options = {}) noexcept;

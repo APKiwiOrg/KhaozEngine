@@ -63,21 +63,9 @@ internal static partial class MapTiledFile
     {
         string json = DecodeManifest(manifestBytes);
 
-        JsonObject root;
-        try
-        {
-            root = Jsonc.ParseNode(json) as JsonObject
-                ?? throw new MapDocumentException(MapDocumentRefusal.SchemaObjectRequired, $"{path}: manifest root must be a JSON object.")
-                { SourceName = path, FieldPath = "$" };
-            MapDocumentMembers.RequireUniqueMembers(root, path);
-        }
-        catch (JsonException ex)
-        {
-            throw MapDocumentJsonErrors.Wrap(ex, path, $"{path}: invalid JSON. {ex.Message}");
-        }
-
-        root = MapDocumentFile.Migrate(root, options, path);
-        MapDocumentMembers.ValidateManifest(root, path);
+        using JsonDocument read = MapDocumentFile.ParseRoot(json, path, "manifest");
+        JsonObject root = MapDocumentFile.MigrateRoot(read, options, path, out JsonElement migrated);
+        MapDocumentMembers.ValidateManifest(migrated, path);
 
         int schemeVersion = ReadInt(root, "schemeVersion") ?? MapDocumentHash.SchemeVersion;
         float sculptCellSize = ReadFloat(root, "sculptCellSize") ?? MapTerrainOverrides.DefaultCellSize;

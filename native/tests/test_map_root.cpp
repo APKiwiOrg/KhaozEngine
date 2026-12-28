@@ -410,7 +410,7 @@ TEST_CASE("every generated root answers as C# does" * doctest::test_suite("map_r
     CHECK(joined(read_generated(all).groups) == joined(lines_of("root-groups.tsv")));
 }
 
-TEST_CASE("a manifest of 256 MiB reads" * doctest::test_suite("map_root_diagnostic") * doctest::skip()) {
+TEST_CASE("a manifest at its byte limit reads" * doctest::test_suite("map_root_diagnostic") * doctest::skip()) {
     constexpr std::size_t wanted = max_map_root_bytes - 256;
     std::string text = R"({"formatVersion":9,"id":"m","terrain":{},"tiles":[)";
     text.reserve(max_map_root_bytes);

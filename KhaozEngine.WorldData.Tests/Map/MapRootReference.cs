@@ -85,10 +85,10 @@ internal static class MapRootReference
     // MapDocumentFile.LoadTextCore up to the validator, with no migration registered.
     static string Document(byte[] bytes, bool custom, bool library)
     {
-        JsonObject root = Parse(Text(bytes));
         var options = custom ? LoadOptions(custom: true) : DefaultLoad;
-        root = MapDocumentFile.Migrate(root, options, "x");
-        MapDocumentMembers.Validate(root, "x");
+        using JsonDocument read = MapDocumentFile.ParseRoot(Text(bytes), "x", "document");
+        JsonObject root = MapDocumentFile.MigrateRoot(read, options, "x", out JsonElement migrated);
+        MapDocumentMembers.Validate(migrated, "x");
         var patches = new MapSurfaceSet();
         MapSurfaceEmbedding.Read(root, patches);
         foreach (string name in root.Select(p => p.Key).Where(n => string.Equals(n, "surfacePatches", StringComparison.OrdinalIgnoreCase)).ToArray())
@@ -98,18 +98,6 @@ internal static class MapRootReference
         catch (JsonException ex) { throw MapDocumentJsonErrors.Wrap(ex, "x", ex.Message); }
         foreach (var patch in patches.Patches) doc.Surfaces.Patches.Add(patch.Key, patch.Value);
         return Accepted(doc, manifest: false, options.Registry, library || custom);
-    }
-
-    static JsonObject Parse(string text)
-    {
-        try
-        {
-            JsonObject root = Jsonc.ParseNode(text) as JsonObject
-                ?? throw new MapDocumentException(MapDocumentRefusal.SchemaObjectRequired, "root") { FieldPath = "$" };
-            MapDocumentMembers.RequireUniqueMembers(root, "x");
-            return root;
-        }
-        catch (JsonException ex) { throw MapDocumentJsonErrors.Wrap(ex, "x", ex.Message); }
     }
 
     // The manifest reader runs the validator too, so these cases are valid maps or refused before it.
@@ -130,9 +118,9 @@ internal static class MapRootReference
     static string ManifestWithoutFiles(byte[] bytes, out bool wholeCheck)
     {
         wholeCheck = false;
-        JsonObject root = Parse(Text(bytes));
-        root = MapDocumentFile.Migrate(root, DefaultLoad, "x");
-        MapDocumentMembers.ValidateManifest(root, "x");
+        using JsonDocument read = MapDocumentFile.ParseRoot(Text(bytes), "x", "manifest");
+        JsonObject root = MapDocumentFile.MigrateRoot(read, DefaultLoad, "x", out JsonElement migrated);
+        MapDocumentMembers.ValidateManifest(migrated, "x");
         if (MapDocumentMembers.TryGetProperty(root, "foliage", out _)) return Manifest(bytes);
         int scheme = root["schemeVersion"] is JsonValue version && version.TryGetValue(out int number)
             ? number : MapDocumentHash.SchemeVersion;

@@ -179,22 +179,9 @@ public static class MapDocumentFile
     internal static MapDocument ReadTextContents(string json, MapDocumentLoadOptions options, string where,
         JsonSerializerOptions? serializer = null)
     {
-        JsonObject root;
-        try
-        {
-            JsonNode? node = Jsonc.ParseNode(json);
-            root = node as JsonObject
-                ?? throw new MapDocumentException(MapDocumentRefusal.SchemaObjectRequired, $"{where}: document root must be a JSON object.")
-                { SourceName = where, FieldPath = "$" };
-            MapDocumentMembers.RequireUniqueMembers(root, where);
-        }
-        catch (JsonException ex)
-        {
-            throw MapDocumentJsonErrors.Wrap(ex, where, $"{where}: invalid JSON. {ex.Message}");
-        }
-
-        root = Migrate(root, options, where);
-        MapDocumentMembers.Validate(root, where);
+        using JsonDocument read = ParseRoot(json, where, "document");
+        JsonObject root = MigrateRoot(read, options, where, out JsonElement migrated);
+        MapDocumentMembers.Validate(migrated, where);
         var patches = new MapSurfaceSet();
         MapSurfaceEmbedding.Read(root, patches);
         foreach (string name in root.Select(p => p.Key).Where(n => string.Equals(n, "surfacePatches", StringComparison.OrdinalIgnoreCase)).ToArray())
@@ -213,6 +200,45 @@ public static class MapDocumentFile
         foreach (var patch in patches.Patches) doc.Surfaces.Patches.Add(patch.Key, patch.Value);
 
         return doc;
+    }
+
+    /// <summary>Parses the root of a document or a manifest and refuses a name that an object has twice.</summary>
+    internal static JsonDocument ParseRoot(string json, string where, string what)
+    {
+        JsonDocument? document = null;
+        try
+        {
+            document = Jsonc.ParseDocument(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw new MapDocumentException(MapDocumentRefusal.SchemaObjectRequired, $"{where}: {what} root must be a JSON object.")
+                { SourceName = where, FieldPath = "$" };
+            MapDocumentMembers.RequireUniqueMembers(document.RootElement, where);
+            return document;
+        }
+        catch (Exception ex)
+        {
+            document?.Dispose();
+            if (ex is JsonException) throw MapDocumentJsonErrors.Wrap(ex, where, $"{where}: invalid JSON. {ex.Message}");
+            throw;
+        }
+    }
+
+    /// <summary>Migrates a parsed root. <paramref name="migrated"/> is the parsed text itself where no step ran, so a map
+    /// of the current version is checked without a copy.</summary>
+    internal static JsonObject MigrateRoot(JsonDocument read, MapDocumentLoadOptions options, string where, out JsonElement migrated)
+    {
+        JsonObject root = JsonObject.Create(read.RootElement, Jsonc.NodeOptions)!;
+        bool current = root["formatVersion"] is JsonValue value && value.TryGetValue(out int version) && version == CurrentFormatVersion;
+        root = Migrate(root, options, where);
+        if (current)
+        {
+            migrated = read.RootElement;
+            return root;
+        }
+        // A step may have changed any node, so an older map is checked on a copy of its text.
+        try { migrated = JsonSerializer.SerializeToElement(root); }
+        catch (JsonException ex) { throw MapDocumentJsonErrors.Wrap(ex, where, $"{where}: invalid JSON. {ex.Message}"); }
+        return root;
     }
 
     /// <summary>The version gate and the migration chain, shared by the monolithic loader and the tiled

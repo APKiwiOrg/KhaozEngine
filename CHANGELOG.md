@@ -95,7 +95,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
   placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
   each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
-- **Breaking.** A map file has a largest size. A one-file map, a `map.json` and a tile file can have 256 MiB each, and
+- **Breaking.** A map file has a largest size. A one-file map, a `map.json` and a tile file can have 128 MiB each, and
   one tile file 1,048,576 placements, spawns, player spawns and sculpt tiles together. Loading or saving more throws
   `MapDocumentException` with `WorkCapacityExceeded`, and a refused save writes nothing. The numbers are in
   `MapDocumentLimits`. Load a larger map with the engine version before and save it as a directory of tiles, or with

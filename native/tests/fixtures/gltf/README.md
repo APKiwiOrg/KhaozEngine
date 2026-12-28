@@ -56,10 +56,11 @@ MASK with a cutoff of 0 and images that are empty, short, unknown or of each typ
 reason has several rows, the loader entry, the model, what `GltfLoader` answers for bytes and for a path, and the
 edits. An edit exchanges a part of the JSON that stands there once (`json`), overwrites bytes of the binary chunk
 (`bin`) or of the whole file (`file`), shortens it (`cut`) or appends to it (`grow`). `~N..M*text~` in an edit stands
-for the text once for each number from N up to but excluding M, with `^` as the number and `&` as the next one. An answer is the
-exception type with its reason and identifiers. `HostPathIoFailure` permits an `IOException` or
-`UnauthorizedAccessException` from the current path loader. The answer after `=>` pins the exact outcome for the
-loader on the native reader. No model is stored damaged: `render.Cpu.GltfRefusalFiles` and
-`GltfLoaderRefusalTests` each make the edits themselves, the first to check the reason and the second the exception.
+for the text once for each number from N up to but excluding M, with `^` as the number and `&` as the next one.
+An answer gives the exception type with its reason and identifiers. A `|` between two current answers allows either
+exact answer. `HostPathIoFailure` permits an `IOException` or `UnauthorizedAccessException` from the current path loader.
+The answer after `=>` pins the exact outcome for the loader on the native reader. Both tests make their edits from
+intact models. `render.Cpu.GltfRefusalFiles` checks the native reason and `GltfLoaderRefusalTests` checks the managed
+exception.
 Limits that take a very large file have no row, nor has a rule that no file can break. `IncompatibleSkin` needs a
 coverage map and is pinned by `CoverageImportTests`.

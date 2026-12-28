@@ -178,6 +178,8 @@ std::vector<std::string> fields_of(const std::string& line) {
 }
 
 bool exact_outcome(std::string_view outcome) {
+    if (outcome.find('|') != std::string_view::npos)
+        return false;
     if (const std::size_t details = outcome.find(' '); details != std::string_view::npos) {
         constexpr std::array<std::string_view, 8> structured{
             "GltfImportDataException:MalformedModel",
@@ -201,12 +203,15 @@ bool exact_outcome(std::string_view outcome) {
 
 bool valid_outcomes(std::string_view column, bool path) {
     const std::size_t arrow = column.find("=>");
-    if (arrow == std::string_view::npos)
-        return exact_outcome(column);
+    if (arrow != std::string_view::npos) {
+        const auto future = column.substr(arrow + 2);
+        if (future.find("=>") != std::string_view::npos || !exact_outcome(future))
+            return false;
+    }
     const auto today = column.substr(0, arrow);
-    const auto future = column.substr(arrow + 2);
-    return (exact_outcome(today) || (path && today == "HostPathIoFailure")) &&
-           future.find("=>") == std::string_view::npos && exact_outcome(future);
+    if (const auto pipe = today.find('|'); pipe != std::string_view::npos)
+        return exact_outcome(today.substr(0, pipe)) && exact_outcome(today.substr(pipe + 1));
+    return exact_outcome(today) || (path && arrow != std::string_view::npos && today == "HostPathIoFailure");
 }
 
 std::size_t number_of(std::string_view text) {

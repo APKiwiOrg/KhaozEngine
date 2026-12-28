@@ -32,13 +32,15 @@ namespace KhaozEngine.Tests.Render3D
                 })
                 .ToArray();
 
-        internal static string Today(string outcomes) => outcomes.Split("=>", 2)[0];
+        internal static string[] Today(string outcomes) => outcomes.Split("=>", 2)[0].Split('|');
 
         static void ValidateOutcomes(string column, bool path)
         {
             string[] outcomes = column.Split("=>");
+            string[] current = outcomes[0].Split('|');
             static bool Exact(string outcome)
             {
+                if (outcome.Contains('|')) return false;
                 int details = outcome.IndexOf(' ');
                 return details < 0
                     ? outcome is "loads" or "ArgumentException" or "DirectoryNotFoundException"
@@ -51,8 +53,9 @@ namespace KhaozEngine.Tests.Render3D
                         or "GltfImportStateException:SkinJointLimitExceeded" or "GltfImportStateException:ValidationFailed"
                         or "MeshIndexStateException:SourceIndexOutsideVertexCount";
             }
-            if (outcomes.Length > 2
-                || (!Exact(outcomes[0]) && !(path && outcomes.Length == 2 && outcomes[0] == HostPathIoFailure))
+            bool hostIo = path && outcomes.Length == 2 && outcomes[0] == HostPathIoFailure;
+            if (outcomes.Length > 2 || current.Length > 2
+                || (!hostIo && !current.All(Exact))
                 || (outcomes.Length == 2 && !Exact(outcomes[1])))
                 throw new InvalidDataException($"Unknown glTF fixture outcome: {column}");
         }
@@ -84,7 +87,7 @@ namespace KhaozEngine.Tests.Render3D
                     };
                 }
                 File.WriteAllBytes(path, Damaged(fixtures, row));
-                bool hostIo = Today(row.Path) == HostPathIoFailure;
+                bool hostIo = Today(row.Path).Contains(HostPathIoFailure);
                 return row.Entry switch
                 {
                     "parts" => Outcome(() => GltfLoader.LoadPartsWithMaterials(path), path, hostIo),

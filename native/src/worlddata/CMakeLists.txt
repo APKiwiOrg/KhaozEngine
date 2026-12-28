@@ -548,7 +548,7 @@ if(BUILD_TESTING)
     if(MSVC)
         target_compile_options(khaoz_native_tiles_catalog_failure_tests PRIVATE /EHsc)
     endif()
-    khaoz_add_doctest(worlddata.TilesCatalogFailure 1 TARGET khaoz_native_tiles_catalog_failure_tests
+    khaoz_add_doctest(worlddata.TilesCatalogFailure 2 TARGET khaoz_native_tiles_catalog_failure_tests
         --test-suite=tiles_catalog_failure)
 
     add_executable(khaoz_native_tiles_allocation_tests

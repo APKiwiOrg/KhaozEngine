@@ -21,8 +21,8 @@ namespace KhaozEngine.Tests.Render3D
         public void EachDamagedFixtureIsAnsweredAsTheListSays(string name)
         {
             var row = RefusedModels.Read(Fixtures).Single(each => each.Name == name);
-            Assert.Equal(row.Bytes.Split("=>")[0], RefusedModels.FromBytes(Fixtures, row));
-            Assert.Equal(row.Path.Split("=>")[0], RefusedModels.FromPath(Fixtures, row));
+            Assert.Equal(RefusedModels.Today(row.Bytes), RefusedModels.FromBytes(Fixtures, row));
+            Assert.Equal(RefusedModels.Today(row.Path), RefusedModels.FromPath(Fixtures, row));
         }
     }
 }

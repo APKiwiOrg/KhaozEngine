@@ -177,6 +177,38 @@ std::vector<std::string> fields_of(const std::string& line) {
     return fields;
 }
 
+bool exact_outcome(std::string_view outcome) {
+    if (const std::size_t details = outcome.find(' '); details != std::string_view::npos) {
+        constexpr std::array<std::string_view, 8> structured{
+            "GltfImportDataException:MalformedModel",
+            "GltfImportStateException:LimitExceeded",
+            "GltfImportStateException:NoSkinnedMesh",
+            "GltfImportStateException:NoTriangles",
+            "GltfImportStateException:SkinJointIndexOutsideRange",
+            "GltfImportStateException:SkinJointLimitExceeded",
+            "GltfImportStateException:ValidationFailed",
+            "MeshIndexStateException:SourceIndexOutsideVertexCount",
+        };
+        return std::ranges::find(structured, outcome.substr(0, details)) != structured.end();
+    }
+    constexpr std::array<std::string_view, 11> exact{
+        "loads", "ArgumentException", "DirectoryNotFoundException", "FileNotFoundException",
+        "InvalidOperationException", "LinkException", "ModelException", "NotImplementedException",
+        "NotSupportedException", "SchemaException", "UnauthorizedAccessException",
+    };
+    return std::ranges::find(exact, outcome) != exact.end();
+}
+
+bool valid_outcomes(std::string_view column, bool path) {
+    const std::size_t arrow = column.find("=>");
+    if (arrow == std::string_view::npos)
+        return exact_outcome(column);
+    const auto today = column.substr(0, arrow);
+    const auto future = column.substr(arrow + 2);
+    return (exact_outcome(today) || (path && today == "HostPathIoFailure")) &&
+           future.find("=>") == std::string_view::npos && exact_outcome(future);
+}
+
 std::size_t number_of(std::string_view text) {
     std::size_t value = 0;
     const auto end = std::from_chars(text.data(), text.data() + text.size(), value).ptr;
@@ -184,7 +216,7 @@ std::size_t number_of(std::string_view text) {
     return value;
 }
 
-// ~N..M*text~ stands for the text once for each i from N to M, with ^ as i and & as i + 1.
+// ~N..M*text~ stands for the text once for each i from N up to but excluding M, with ^ as i and & as i + 1.
 std::string expanded(std::string text) {
     for (std::size_t open = text.find('~'); open != std::string::npos; open = text.find('~', open)) {
         const std::size_t dots = text.find("..", open);
@@ -299,6 +331,8 @@ TEST_SUITE("RenderGltfRefusalFiles") {
             const std::vector<std::string> fields = fields_of(lines[line]);
             REQUIRE(fields.size() >= 6);
             INFO(fields[0] << ' ' << fields[1]);
+            REQUIRE(valid_outcomes(fields[4], false));
+            REQUIRE(valid_outcomes(fields[5], true));
             const std::filesystem::path model = std::filesystem::path{"fixtures/gltf"} / fields[3];
             std::vector<std::byte>& file = models[fields[3]];
             if (file.empty())

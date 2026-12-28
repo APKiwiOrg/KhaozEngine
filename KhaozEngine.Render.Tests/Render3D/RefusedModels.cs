@@ -19,11 +19,43 @@ namespace KhaozEngine.Tests.Render3D
             public string Name => Label == "-" ? Reason : $"{Reason} {Label}";
         }
 
+        internal const string HostPathIoFailure = "HostPathIoFailure";
+
         internal static IReadOnlyList<Row> Read(string fixtures) =>
             File.ReadAllLines(System.IO.Path.Combine(fixtures, "refused.txt")).Skip(1)
                 .Select(line => line.Split('\t'))
-                .Select(f => new Row(f[0], f[1], f[2], f[3], f[4], f[5], f[6..]))
+                .Select(fields =>
+                {
+                    ValidateOutcomes(fields[4], path: false);
+                    ValidateOutcomes(fields[5], path: true);
+                    return new Row(fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6..]);
+                })
                 .ToArray();
+
+        internal static string Today(string outcomes) => outcomes.Split("=>", 2)[0];
+
+        static void ValidateOutcomes(string column, bool path)
+        {
+            string[] outcomes = column.Split("=>");
+            static bool Exact(string outcome)
+            {
+                int details = outcome.IndexOf(' ');
+                return details < 0
+                    ? outcome is "loads" or "ArgumentException" or "DirectoryNotFoundException"
+                        or "FileNotFoundException" or "InvalidOperationException" or "LinkException" or "ModelException"
+                        or "NotImplementedException" or "NotSupportedException" or "SchemaException"
+                        or "UnauthorizedAccessException"
+                    : outcome[..details] is "GltfImportDataException:MalformedModel"
+                        or "GltfImportStateException:LimitExceeded" or "GltfImportStateException:NoSkinnedMesh"
+                        or "GltfImportStateException:NoTriangles" or "GltfImportStateException:SkinJointIndexOutsideRange"
+                        or "GltfImportStateException:SkinJointLimitExceeded" or "GltfImportStateException:ValidationFailed"
+                        or "MeshIndexStateException:SourceIndexOutsideVertexCount";
+            }
+            if (outcomes.Length > 2
+                || (!Exact(outcomes[0]) && !(path && outcomes.Length == 2 && outcomes[0] == HostPathIoFailure))
+                || (outcomes.Length == 2 && !Exact(outcomes[1])))
+                throw new InvalidDataException($"Unknown glTF fixture outcome: {column}");
+        }
 
         internal static string FromBytes(string fixtures, Row row)
         {
@@ -39,28 +71,42 @@ namespace KhaozEngine.Tests.Render3D
 
         internal static string FromPath(string fixtures, Row row)
         {
-            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"ke_refused_{Guid.NewGuid():N}.glb");
-            File.WriteAllBytes(path, Damaged(fixtures, row));
+            DirectoryInfo directory = Directory.CreateTempSubdirectory("ke_refused_");
             try
             {
+                string path = System.IO.Path.Combine(directory.FullName, "model.glb");
+                if (row.Reason is "external_path_rooted" or "external_path_character")
+                {
+                    row = row with
+                    {
+                        Edits = row.Edits.Select(edit =>
+                            edit.Replace("/a.png", $"/{directory.Name}.png", StringComparison.Ordinal)).ToArray(),
+                    };
+                }
+                File.WriteAllBytes(path, Damaged(fixtures, row));
+                bool hostIo = Today(row.Path) == HostPathIoFailure;
                 return row.Entry switch
                 {
-                    "parts" => Outcome(() => GltfLoader.LoadPartsWithMaterials(path), path),
-                    "skinned" => Outcome(() => GltfLoader.LoadSkinned(path), path),
-                    "clips" => Outcome(() => GltfLoader.LoadAnimations(path), path),
+                    "parts" => Outcome(() => GltfLoader.LoadPartsWithMaterials(path), path, hostIo),
+                    "skinned" => Outcome(() => GltfLoader.LoadSkinned(path), path, hostIo),
+                    "clips" => Outcome(() => GltfLoader.LoadAnimations(path), path, hostIo),
                     _ => throw new InvalidDataException(row.Entry),
                 };
             }
-            finally { File.Delete(path); }
+            finally { directory.Delete(recursive: true); }
         }
 
         // The type and every identifier it carries, and no message.
-        static string Outcome(Func<object> load, string identity)
+        static string Outcome(Func<object> load, string identity, bool hostIo = false)
         {
             try
             {
                 load();
                 return "loads";
+            }
+            catch (Exception error) when (hostIo && error is (IOException or UnauthorizedAccessException))
+            {
+                return HostPathIoFailure;
             }
             catch (Exception error)
             {
@@ -148,7 +194,7 @@ namespace KhaozEngine.Tests.Render3D
 
         static int Number(string text) => int.Parse(text, CultureInfo.InvariantCulture);
 
-        // ~N..M*text~ stands for the text once for each i from N to M, with ^ as i and & as i + 1.
+        // The upper bound in ~N..M*text~ is exclusive.
         static string Expanded(string text) => Regex.Replace(text, @"~(\d+)\.\.(\d+)\*([^~]*)~", match =>
         {
             var run = new StringBuilder();

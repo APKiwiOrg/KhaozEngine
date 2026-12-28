@@ -1310,7 +1310,9 @@ drawable past both completions and lets a newer drawable retire across a resize.
 bytes, apply coalesced resize and VSync while an old present is in flight, and resize a real
 AppWindow. On the hosted Metal full suite, both legs run the Cocoa window contracts in separate
 candidate processes. The public entry point opens a borrowed Cocoa window against a GPU product
-binary built alongside the window fixture, independently of the hosted physics stage. The hidden
+binary built alongside the window fixture, independently of the hosted physics stage. A Product CI
+call with a current stage takes both dylibs from the native macOS build, which builds every shipping
+domain. Direct dispatches and calls with a retained stage build the pair when they select the contracts. The hidden
 Silk `AppWindow` starts at its open-time backing pixels, forwards
 the Silk framebuffer resize, advances the presentation sequence and reads back the resized
 fallback texture through the fixture. The SDL resize row does the same on a leased platform window.
@@ -1513,7 +1515,7 @@ The required `VulkanNative_follows_an_SDL_window_through_its_life` replay shows 
 enters and leaves both fullscreen modes, minimizes it and restores it. The replay checks that Vulkan marks
 the drawable unavailable while minimized and that the live framebuffer matches the restored size.
 
-The Windows native build of Product CI enables the replay with `KE_WINDOWS_VULKAN_TESTS=1` and installs
+The job `Test: native-managed-win-x64` of Product CI enables the replay with `KE_WINDOWS_VULKAN_TESTS=1` and installs
 [pinned lavapipe](#windows-vulkan-leg). Visible steps must advance the present count. The completion record
 written after close names the active adapter and driver, which the result checker verifies against the pin.
 

@@ -29,7 +29,7 @@ VULKAN_BACKEND = re.compile(r"native/src/gpu/.*vulkan|KhaozEngine\.Gpu\.Vulkan/"
 # Only the dev presets read these headers, and no job builds with one.
 PRECOMPILED = "native/cmake/precompiled/"
 # The jobs of Product CI that hold what the gate leaves out.
-PRODUCT, LINT = "Linux x64 product", "Test: native-lint"
+PRODUCT, TOOLING, LINT = "Linux x64 product", "Test: tooling", "Test: native-lint"
 # Window tests of a Mac. They take the focus or open windows on the desktop, so no run of the gate has them.
 COCOA_TESTS = ("platform.CocoaDeferredWarp", "CocoaInputPreferences", "CocoaGestureDelivery")
 METAL_WINDOW_CLASSES = ("MetalCandidateWindowFrameGpuTests", "MetalWindowCaptureGpuTests")
@@ -125,7 +125,7 @@ class Planner:
         if others := self.reached.difference(*map(self.gate.projects.closure, built)):
             notes.hosted.append(f"the compile of {len(others)} projects that no step here builds: {PRODUCT}")
         if self.changed:
-            notes.hosted.append(f"the tests of the repository's scripts: {PRODUCT}, Tooling validation and {LINT}")
+            notes.hosted.append(f"the tests of the repository's scripts: {TOOLING}, Tooling validation and {LINT}")
         for group in self.gate.options.skip:
             if groups[group]:
                 notes.partial.append(f"{group}: {len(groups[group])} steps, because of --skip {group}")

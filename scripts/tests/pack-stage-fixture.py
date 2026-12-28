@@ -1,15 +1,21 @@
 """Create a synthetic four-RID stage for the distribution pack script fixtures."""
 
+import json
 from pathlib import Path
 import shutil
 import sys
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE_SCRIPTS = ROOT / "native/scripts"
 sys.path.insert(0, str(NATIVE_SCRIPTS))
 from native_notices import NOTICE_FILE, render_notices
-from native_stage import write_inventory
+from native_stage import LIBRARIES, read_inventory, sha256, write_inventory
 from test_native_pack import fixture, shipping_domains
+
+CHECKOUT = "Run actions/checkout@" + "a" * 40
+SETUP = "Run actions/setup-dotnet@" + "b" * 40
+UPLOAD = "Run actions/upload-artifact@" + "c" * 40
 
 
 def copy_validation(repo):
@@ -66,10 +72,60 @@ def write_stage(repo, stage, fault=""):
     (stage / NOTICE_FILE).write_bytes(render_notices(repo / "native", domains, entries))
 
 
+def publish_stage(host, run_id, stage, commit, *, checkout=None, event="push", branch="main"):
+    def api(path):
+        return host / path.replace("/", "_")
+
+    host.mkdir(parents=True, exist_ok=True)
+    identity = dict(id=run_id, head_sha=commit, head_branch=branch, event=event, path=".github/workflows/product-ci.yml",
+                    status="completed", conclusion="success", run_attempt=1,
+                    repository=dict(id=9, full_name="APKiwiOrg/KhaozEngine"), head_repository=dict(id=9))
+    run = f"actions/runs/{run_id}"
+    attempt = run + "/attempts/1"
+    for endpoint in (run, attempt):
+        api(endpoint).write_text(json.dumps(identity))
+
+    inventory = read_inventory(stage)
+    names = {"Package: native": ("khaoz-native-package", None),
+             **{f"Build: native-{rid}": (f"khaoz-native-stage-{rid}", rid) for rid in LIBRARIES}}
+    jobs = []
+    for job_id, (job, (name, rid)) in enumerate(names.items(), start=100 + (42 - run_id) * 10):
+        steps = [dict(number=i, name=step, status="completed", conclusion="success")
+                 for i, step in enumerate((CHECKOUT, SETUP, UPLOAD), start=2)]
+        jobs.append(dict(id=job_id, name=job, run_id=run_id, run_attempt=1, head_sha=commit,
+                         status="completed", conclusion="success", steps=steps))
+        artifact_id = job_id + 100
+        archive = api(f"actions/artifacts/{artifact_id}/zip")
+        with ZipFile(archive, "w") as zip_file:
+            if rid is None:
+                zip_file.write(stage / "inventory.json", "inventory.json")
+            else:
+                zip_file.writestr("inventory.json", json.dumps({rid: inventory[rid]}))
+                for kind in ("lib", "symbols"):
+                    for asset in sorted((stage / kind / rid).rglob("*")):
+                        if asset.is_file():
+                            zip_file.write(asset, asset.relative_to(stage))
+        rows = [
+            f"##[group]{CHECKOUT}", "Syncing repository: APKiwiOrg/KhaozEngine",
+            "[command]/usr/bin/git log -1 --format=%H", checkout or commit, f"##[group]{SETUP}",
+            f"##[group]{UPLOAD}", f"  name: {name}", "##[endgroup]",
+            f"SHA256 digest of uploaded artifact is {sha256(archive)}",
+            f"Artifact {name} has been successfully uploaded! Final size is "
+            f"{archive.stat().st_size} bytes. Artifact ID is {artifact_id}",
+        ]
+        api(f"actions/jobs/{job_id}/logs").write_text(
+            "".join(f"2026-01-01T00:00:00Z {row}\n" for row in rows))
+    api(attempt + "/jobs?per_page=100").write_text(json.dumps(dict(total_count=len(jobs), jobs=jobs)))
+    return {job["name"]: job["id"] for job in jobs}
+
+
 if __name__ == "__main__":
-    command, repo, *args = sys.argv[1:]
+    command, path, *args = sys.argv[1:]
     if command == "copy":
-        copy_validation(Path(repo))
+        copy_validation(Path(path))
+    elif command == "publish":
+        run_id, stage, commit = args
+        publish_stage(Path(path), int(run_id), Path(stage), commit)
     else:
         stage, *fault = args
-        write_stage(Path(repo), Path(stage), *fault)
+        write_stage(Path(path), Path(stage), *fault)

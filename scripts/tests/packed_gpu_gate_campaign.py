@@ -91,7 +91,9 @@ class Campaign:
             return dict(id=index, sha256=sha256(archive), job=job["id"], bytes=archive.stat().st_size)
 
     def product(self):
-        self.job("product", "Linux x64 product", ["Build", "Test: tooling", "Test: product"])
+        self.job("product", "Linux x64 product", ["Build", "Test: product"])
+        self.job("product", "Test: tooling", ["Test: tooling"])
+        self.job("product", "Linux x64 water", ["Build", "Test: water-kernel", "Test: water-census"])
         self.job("product", "Test: native-lint", ["Check and test native sources offline", "Check generated bindings",
                                                  "Test: native pack contract"])
         stage = self.root / "stage"
@@ -101,7 +103,11 @@ class Campaign:
         for rid in RUNNERS:
             name = "khaoz-native-stage-" + rid
             shutil.copytree(stage / "lib" / rid, self.root / "product" / name)
-            uploads[rid] = self.job("product", "Build: native-"+rid, ["Test: managed native", "Test: native GPU ABI"], [name])
+            uploads[rid] = self.job("product", f"Build: native-{rid}", ["Test: native GPU ABI"], [name])
+            managed = ["Test: managed native"]
+            if rid == "osx-arm64":
+                managed.append("Test: native physics")
+            self.job("product", f"Test: native-managed-{rid}", managed)
             steps = ["Verify native package receipt", "Test: native package JIT and NativeAOT on hosted runtime"]
             if rid.startswith("linux-"):
                 steps.append("Test: native package JIT on headless Linux SDK")

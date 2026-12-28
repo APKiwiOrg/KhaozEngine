@@ -49,10 +49,12 @@ DESKTOP_DEPENDENCIES = {
 PACKAGE_JOB = "Package: native"
 PACKAGE_ARTIFACT = "khaoz-native-package"
 PARTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}
-TEST_JOBS = ("Scope", "Linux x64 product", "macOS ARM64 water", "Test: native-lint",
+TEST_JOBS = ("Scope", "Linux x64 product", "Test: tooling", "Linux x64 water", "macOS ARM64 water",
+             "Test: native-lint", "Build: GPU test output",
              "Test: native-gpu-linux-x64", "Test: native-gpu-sanitized-linux-x64", "Test: native-gpu-osx-arm64",
              *(f"Test: native-gpu-faults-linux-x64 ({part})" for part in (1, 2, 3)),
              "Test: native-smoke-unsupported", "CI passed",
+             *(f"Test: native-managed-{rid}" for rid in LIBRARIES),
              *(f"Test: native-smoke-{rid}" for rid in LIBRARIES))
 TARGET_RID = "linux-arm64"
 TARGET_PART = f"khaoz-native-stage-{TARGET_RID}"
@@ -199,7 +201,9 @@ class ProductFixture:
         for job_id, name in enumerate((*PARTS, PACKAGE_JOB, *TEST_JOBS), start=10):
             if fault == "partial-stage" and PARTS.get(name) == TARGET_PART:
                 continue
-            if fault == "missing-test-job" and name == "Test: native-gpu-sanitized-linux-x64":
+            if fault == "missing-test-job" and name == f"Test: native-managed-{TARGET_RID}":
+                continue
+            if fault == "missing-sanitizer-job" and name == "Test: native-gpu-sanitized-linux-x64":
                 continue
             conclusion = "cancelled" if fault == "cancelled-fault-part" and name == "Test: native-gpu-faults-linux-x64 (2)" else "success"
             job = {"name": name, "id": job_id, "run_id": RUN, "run_attempt": ATTEMPT,
@@ -312,7 +316,8 @@ class DesktopFeedTests(unittest.TestCase):
             "mixed-run": ("MIXED_RUN", {"artifact": 110, "expected_run": RUN, "actual_run": RUN + 1}),
             "wrong-branch": ("WRONG_BRANCH", {"artifact": 110, "expected_branch": BRANCH, "actual_branch": "other-branch"}),
             "partial-stage": ("PARTIAL_STAGE", {"missing": ["Build: native-linux-arm64"]}),
-            "missing-test-job": ("PRODUCT_RUN", {"missing": ["Test: native-gpu-sanitized-linux-x64"]}),
+            "missing-test-job": ("PRODUCT_RUN", {"missing": [f"Test: native-managed-{TARGET_RID}"]}),
+            "missing-sanitizer-job": ("PRODUCT_RUN", {"missing": ["Test: native-gpu-sanitized-linux-x64"]}),
             "cancelled-fault-part": ("PRODUCT_RUN", {"missing": ["Test: native-gpu-faults-linux-x64 (2)"]}),
             "wrong-rid": ("WRONG_RID", {"expected": [TARGET_RID], "actual": ["linux-x64"]}),
             "stale-tree": ("STALE_TREE", {"rid": TARGET_RID, "actual": {"tree": "d" * 40}}),

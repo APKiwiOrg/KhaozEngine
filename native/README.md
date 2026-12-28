@@ -5852,8 +5852,8 @@ Physics test projects require the host library with the `physics` domain. Test p
 restored references reach Terrain, TileWorld or MapDoc also require `worlddata`. The build checks
 the actual exports before compiling, and a no-build run checks the copies in the test output. The Audio,
 BugReports.Client, Native, Physics.Jolt, Render and WorldData test projects copy
-test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
-`KhaozNativeLibPath` points to a separate verified stage. Physics lanes set `KhaozNativeLibraryOnly=true`
+test-only fixtures. When `KhaozNativeLibPath` points to a separate verified stage, set
+`KhaozNativeFixturePath` to the native build directory or the extracted managed fixture archive. Physics lanes set `KhaozNativeLibraryOnly=true`
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
 The Render platform replays run on the child process's main thread. They load the test fixture
 built with the shipping platform objects and SDL event injectors. The offscreen presentation
@@ -5863,7 +5863,7 @@ which has only the core exports, and `khaoz_native_platform_partial_fixture`, wh
 without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
 capture replay uses SDL's headless dummy driver, which supports relative mouse mode. On Windows the host state
 replay and the [Vulkan window life replay](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
-Product CI requires the Vulkan replay on the pinned software driver in its Windows native build.
+Product CI requires the Vulkan replay on the pinned software driver in its Windows managed native job.
 Each visible step records a fresh present. The required-results checker verifies the completion record
 written after close, including the active adapter and pinned lavapipe driver and compiler.
 The host state and window life replays stay in the serial `NativeDeviceLifecycle` collection. The other
@@ -5877,11 +5877,13 @@ and the next host that makes a copy removes it. On macOS and Linux a child that 
 only protects the files already there. Have a child write to a temporary directory of its own.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Each RID's native build runs the listed projects against its staged shipping
-library. On Linux and Windows a path followed by `physics` runs in the `native-physics` job instead,
-against the uploaded stage. Use the label for long physics suites, because every job that needs the
-stage waits for the native build. Leave it off a suite that needs test-only fixtures, which the stage
-omits, or references Render3D, whose shaders the second job would compile again.
+project path per line. Each `native-managed` row runs the listed projects against the shipping
+library from its native build job. The build also uploads the `native-managed-fixtures-<rid>` tar
+with the fixture libraries, tile ordinal executable and `CMakeCache.txt`. The tar preserves the
+executable mode on Unix and lasts as long as the shipping stage, so a retry after seven days needs
+the native build again. A path followed by `physics` runs in `native-physics` on Linux and Windows
+and in the physics step of `native-managed` on macOS, using the uploaded library alone. Use the label
+for long physics suites that need neither test-only fixtures nor the Render3D shader build.
 Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
 The Windows Render invocation also selects `WindowsVulkan=Required`.
@@ -5966,15 +5968,13 @@ package, with two uninterrupted runs and one restore in each worker mode.
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/` and populates
-a cache miss from matching artifacts on a successful Product CI run.
-A pull request run counts only
-when its head repository is this repository, because a fork's pull request runs the fork's workflow
-and its logged checkout and uploads cannot be trusted. If the stage is unavailable,
-dispatch `product-ci.yml` on the ref to regenerate the artifacts. The release workflow resolves and
-validates the stage before packing. A host-only stage supports development builds and tests.
+a cache miss from a successful Product CI run. See
+[Version, package and release rules](../docs/CONTRIBUTOR-RULES.md#version-package-and-release-rules) for hosted lookup requirements.
+A host-only stage supports development builds and tests.
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
-jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
+build jobs builds once and runs CTest. The managed jobs run the registered tests against the staged
+shipping library.
 CTest JUnit results must include each required case, with no skipped or failed results. The six
 `gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with

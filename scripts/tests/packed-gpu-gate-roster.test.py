@@ -134,6 +134,10 @@ class RosterTests(unittest.TestCase):
              {("vulkan-headless-linux-arm64/reference", "job", f"vulkan-headless-linux-arm64 / {reference}"),
               ("vulkan-headless-windows/reference", "job", f"vulkan-headless-windows / {reference}"),
               ("desktop-packed/reference", "job", f"desktop-packed / windows-goldens / {reference}")}),
+            ("managed native job excluded", (product, "native-managed", "needs.native-build.result != 'skipped'",
+                                            "needs.native-build.result == 'skipped'"),
+             {(f"product/managed/{rid}", "job", f"Test: native-managed-{rid}")
+              for rid in ("linux-x64", "linux-arm64", "osx-arm64", "win-x64")}),
             ("renderer fault part omitted",
              (product, "native-gpu-faults-linux-x64", "part: [1, 2, 3]", "part: [1, 2]"),
              {("product/vulkan-faults/3", "job", "Test: native-gpu-faults-linux-x64 (3)")}),

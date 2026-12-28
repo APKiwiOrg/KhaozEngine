@@ -362,6 +362,11 @@ fallback full scope, a newer failed attempt, a retained-stage miss or any lookup
 in full. The rules are in
 [Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).
 
+Product CI runs the managed native tests in `Test: native-managed-<rid>` against the shipping stage
+and fixture archive uploaded by `Build: native-<rid>`. Both jobs are required when native build scope
+is selected. The build uploads the stage for other jobs in the same run. Retained-stage consumers
+require a successful producer run.
+
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
 normally while the [held validation lanes](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
 their PR jobs. M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches GPU
@@ -591,11 +596,11 @@ forces a FULL selective CI run.
 `Product CI` handles main pushes, pull requests into main, merge groups, the nightly schedule and manual
 validation. Its dependency map selects Release build roots and the corresponding headless, live SQL
 Server and water tests. The Linux job runs convention and doc-version guards even on a prose-only
-change. It shares its build with the selected tests. Both the Linux x64 and macOS ARM64 water legs run on
-full runs and changes that reach the water inputs. A change to ignored prose omits both legs. The
+change. It shares its build with the selected tests. The Linux x64 and macOS ARM64 water jobs run on
+full runs and changes that reach the water inputs. A change to ignored prose omits both. The
 ARM64 differential uses the osx-arm64 native stage. Linux and ARM64 tests that need native physics
 or world data use same-run artifacts or parts verified by Scope, which schedules a native build when retained parts
-are unavailable. The script and hook fixtures run on full runs and
+are unavailable. The script and hook fixtures have a job of their own, `Test: tooling`, on full runs and
 changes that reach their inputs. `CI passed` reports the verdict. A full-scope merge group or
 full-scope PR without hold labels validates all of its lanes and records the tested tree after the full audit passes.
 A merge group that reuses a PR run gives a scoped verdict and records no tree.
@@ -714,8 +719,12 @@ The local-feed wrapper validates an explicit `KHAOZ_NATIVE_STAGE`. When unset, i
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/`, keyed by the Git
 tree ID of `native/`. On a cache miss it uses `gh` to download and validate artifacts from the
 newest successful Product CI run with matching inventory, then caches the verified stage.
-A pull request artifact is eligible only if its head is reachable from the packing commit or a
-fetched ref from the canonical origin.
+The lookup reads the package and four build job logs and verifies each download against the artifact ID
+and digest logged by its producer. The producers have to be green in the run's latest attempt. A rerun
+of only the failed jobs keeps them, a full rerun that skipped them offers no stage. If `gh` uses a
+fine-grained token, give it Actions read access to the repository. Explicit stages and cache hits need no GitHub
+access. A pull request run must come from this repository, and its head must be reachable from the
+packing commit or a fetched ref from the canonical origin.
 `--dry-run` resolves and reports the stage and feed. If the stage is unavailable, dispatch
 `product-ci.yml` on the ref and wait for it to pass before retrying. Product CI retains the
 artifacts for seven days. The release workflow resolves the same stage before packing.

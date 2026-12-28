@@ -171,7 +171,7 @@ native tree and records the replacement receipt. A miss directs the operator to 
 
 ## Decision 5: product and release validation
 
-`product-ci.yml` builds one Release solution on hosted Linux x64. The solution combines selected
+The job `Linux x64 product` of `product-ci.yml` builds one Release solution. The solution combines selected
 test and compile-only roots. A full run includes every canonical solution root and every tracked
 project outside it, found by `scripts/outside-solution-projects.py` (#1847). Two selected segments
 that share a root compile it once. The temporary test solution uses only canonical test roots, keeps
@@ -182,15 +182,17 @@ determinism rerun under tiering 0 and 1 when their assemblies are selected.
 Live catalog, account and journal/world-store/commerce tests use the same build and one disposable
 SQL Server. Each suite has its own database environment, with separate journal and commerce
 databases for the server suite. Each selected filter must execute every fact. The water segment
-checks the same frozen differential corpus in both tiering modes on Linux x64 and macOS ARM64,
-with one two-root Release build on ARM64. Linux also checks census output isolation against its
-already built ordinary physics DLL, a separate census build and a private test package. The
-package verifies that the normal DLL stays unchanged and free of census code.
+checks the same frozen differential corpus in both tiering modes in the jobs `Linux x64 water` and
+`macOS ARM64 water`, each with a Release build of the water roots and the Jolt canary alone. Linux
+also checks census output isolation against its already built ordinary physics DLL, a separate census
+build and a private test package. The package verifies that the normal DLL stays unchanged and free of
+census code.
 
-The Linux `Test: tooling` stage runs the script and hook fixtures on full runs and changes that
-reach their inputs. The native build recipe is one of those inputs because the Gate 3 roster test reads
-the native job names and runners from it. Package wrappers and their shared policy scripts force a full
-run because the census proof exercises their refusal to pack a census build.
+The job `Test: tooling` runs the script and hook fixtures on full runs and changes that
+reach their inputs. It reads no build output and starts right after Scope. The native build recipe is
+one of those inputs because the Gate 3 roster test reads the native job names and runners from it.
+Package wrappers and their shared policy scripts force a full run because the census proof exercises
+their refusal to pack a census build.
 
 `Test: secrets` scans the full checkout history with gitleaks on every Product CI run. It runs
 independently of scope and prior-verdict reuse because the same tree can have different histories.
@@ -198,11 +200,14 @@ independently of scope and prior-verdict reuse because the same tree can have di
 [Repository secret scanning](../SECURITY-BASELINE.md#repository-secret-scanning) for handling findings.
 
 Native build runs cover the four hosted RIDs, native lint, the verified package and its supported
-and unsupported RID smokes. Each build tests the linked C ABI and the managed loader against its
-native artifact. On Linux and Windows the long physics suites then run in their own job against the
-uploaded stage, so the jobs that wait for the stage start sooner. macOS runs them in its build, because
-few hosted macOS jobs can run at once and a second one waits for a runner. The shipping recipe lives
-under `native/` and is part of the stage identity.
+and unsupported RID smokes. Each build runs CTest, the native desktop checks and the linked GPU ABI
+checks, then uploads the shipping stage. Jobs that need the stage can start alongside
+`Test: native-managed-<rid>`, which tests the uploaded library with the managed test fixtures from
+the same build. Linux and Windows run the long physics suites in `Test: native-physics-<rid>`.
+macOS runs those suites in its managed job after the stage is available, including when managed tests
+fail, to keep one hosted Mac for both. The build archives CTest reports in `native-results-<rid>`.
+The managed and physics jobs keep their TRX reports in `native-managed-results-<rid>` and
+`native-physics-results-<rid>`. The shipping recipe lives under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
 
 Linux product builds stage a verified host part when they include a physics test or a test project
@@ -225,7 +230,9 @@ renderer legs require passing TRX rows. Full runs and explicit native selections
 validate the native artifacts. The resolver refuses unverifiable or expired
 stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
 driver rosters and sanitizer tests. The sanitized GPU scenes have their own Linux job, which a run
-without a native build skips. The additional candidate build roots are included when Product CI
+without a native build skips. The native GPU jobs take the managed test output from
+`Build: GPU test output`, which builds only their two test projects, because they are the last jobs
+of a run and must not wait for the product tests. The additional candidate build roots are included when Product CI
 requests its candidate gate. The foliage workflow builds the roots selected for foliage.
 
 The last job, `CI passed`, waits on every job and writes the run summary. A full-scope merge group
@@ -251,7 +258,8 @@ Product CI reuses the landing verdict.
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.
 The release test lane takes the host part from the full stage used for packing. A fresh hosted
-lookup binds the archives to the producing Product CI attempt's logged artifact IDs and digests.
+lookup binds the archives to the Product CI producer jobs' logged artifact IDs and digests. The run's
+latest attempt must have succeeded. A partial retry can carry forward producers from an earlier attempt.
 Before requesting producer evidence, hosted lookups filter by the consumer's committed native
 tree. Push, schedule, dispatch and merge-group runs package their head, so that tree must match.
 A merge-group producer is eligible once its head is an ancestor of the consuming checkout. A pull request
@@ -374,7 +382,8 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
 
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
 `scripts/ci_product_pr_routes.py group-reuse` reduces the plan to the extras. The Linux product,
-ARM64 water, native build and physics, lint, package, smoke and native GPU jobs and the terrain call are reused.
+tooling, both water jobs, native build, managed native tests and physics, lint, package, smoke, GPU test
+output and native GPU jobs and the terrain call are reused.
 A selected GPU route calls `cross-platform-gpu.yml` with `legs: metal-native`, which runs the Metal
 full suite in its four shards on the retained `osx-arm64` stage that Scope resolves for the tree. A
 selected renderer suite calls `tooling-validation.yml` with only that suite and `renderer-platforms`
@@ -517,10 +526,11 @@ routes, the headless Vulkan and packed Metal routes and `desktop-packed`, run on
 Windows Vulkan golden, Showcase and size jobs share one authenticated feed. The size job requires both
 publish inventories from every headless RID. The [Gate 3 collector](../CROSS-PLATFORM.md#gate-3-receipt)
 runs locally to keep physical evidence private. Its fixtures run in the full Product CI tooling step.
-The full PR verdict allows each skipped caller job by display name through `FULL_PR_NON_TEST_SKIPS`,
-and the build-only Metal window fixture job, which only the dispatched Metal window contracts consume.
-The Product CI tooling fixture checks that this list covers every dispatch-only caller job and every
-job gated on those contracts. Route inputs and receipts are documented in the cross-platform guide for
+The full PR verdict allows the skipped setup and dispatch-only caller jobs by display name through
+`FULL_PR_NON_TEST_SKIPS`. This includes the Metal window fixture build, which a current-stage GPU
+call skips because the native macOS build already uploads the pair. Dispatches and retained-stage
+calls build the pair when they select the Cocoa window contracts. Route inputs and receipts are documented
+in the cross-platform guide for
 the [headless routes](../CROSS-PLATFORM.md#dedicated-hosted-headless-qualification) and the
 [packed desktop cells](../CROSS-PLATFORM.md#packed-desktop-gpu-cells).
 

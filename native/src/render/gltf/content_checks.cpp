@@ -3,6 +3,7 @@
 #include "accessor_scans.hpp"
 #include "primitive_checks.hpp"
 #include "rig_checks.hpp"
+#include "skin_budget.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -56,6 +57,18 @@ void check_meshes(const document_tables& tables, checked_content& content, acces
         throw refused(*undrawn);
 }
 
+void check_keys(const document_tables& tables, accessor_scans& scans) {
+    for (const animation_row& animation : tables.animations) {
+        for (const channel_row& channel : animation.channels) {
+            if (!is_pose_channel(channel))
+                continue;
+            const auto& sampler = tables.animation_samplers[animation.first_sampler + channel.sampler];
+            scans.require_finite(sampler.input);
+            scans.require_finite(sampler.output);
+        }
+    }
+}
+
 } // namespace
 
 checked_content check_content(const document_tables& tables, std::span<const byte_view> buffers, work_count& work) {
@@ -70,6 +83,7 @@ checked_content check_content(const document_tables& tables, std::span<const byt
     check_skins(tables.skins, content.accessors, content.views, content.forest, scans);
     check_meshes(tables, content, scans);
     check_samplers(tables.animation_samplers, content.accessors, content.views);
+    check_keys(tables, scans);
     content.images.reserve(tables.images.size());
     for (std::uint32_t index = 0; index < tables.images.size(); ++index) {
         const image_row& image = tables.images[index];

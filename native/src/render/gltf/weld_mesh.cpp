@@ -1,6 +1,8 @@
 #include "weld_mesh.hpp"
 
+#include "finite.hpp"
 #include "geometry_vertex.hpp"
+#include "refusal.hpp"
 #include "render/frame_math.hpp"
 #include "tangent_directions.hpp"
 #include "weld_key.hpp"
@@ -53,6 +55,8 @@ rigid_mesh weld_mesh::finish() {
         const auto& state = state_[i];
         vertex.tangent = resolve_tangent(vertex.normal, state.sums,
                                          state.has_tangent ? std::optional{vertex.tangent} : std::nullopt);
+        if (!finite(vertex.normal) || !finite(vertex.tangent))
+            refuse(refusal_reason::arithmetic_overflow, {}, i);
     }
     return std::move(mesh_);
 }

@@ -8,7 +8,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -129,19 +128,11 @@ TEST_SUITE("RenderGltfAnimations") {
         clip_fixture source;
         source.channel(0, 2, animated_property::translation);
         source.put(source.times, 0, 9.0F);
-        SUBCASE("Positive zero wins when the last key is negative zero") {
-            source.put(source.times, 1, -0.0F);
-            work_count work;
-            const auto clip = read_animations(source.load(), work).at(0);
-            CHECK(std::bit_cast<std::uint32_t>(clip.duration) == 0U);
-            CHECK(std::bit_cast<std::uint32_t>(clip.times.at(1)) == 0x80000000U);
-        }
-        SUBCASE("A last key that is NaN remains the duration") {
-            source.put(source.times, 1, std::numeric_limits<float>::quiet_NaN());
-            work_count work;
-            const auto clip = read_animations(source.load(), work).at(0);
-            CHECK(std::bit_cast<std::uint32_t>(clip.duration) == std::bit_cast<std::uint32_t>(clip.times.at(1)));
-        }
+        source.put(source.times, 1, -0.0F);
+        work_count work;
+        const auto clip = read_animations(source.load(), work).at(0);
+        CHECK(std::bit_cast<std::uint32_t>(clip.duration) == 0U);
+        CHECK(std::bit_cast<std::uint32_t>(clip.times.at(1)) == 0x80000000U);
     }
 
     TEST_CASE("AnimationPointerResolvesOnlyTheNodeTransform") {

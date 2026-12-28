@@ -2534,6 +2534,8 @@ It refuses, among others:
 - A normal or tangent further than 0.00674 from unit length, a node rotation further than 0.00769, skin weights that do
   not sum to one, a joint or vertex index past its table, a node with two parents, a cycle and a node transform that
   cannot be decomposed.
+- NaN or infinity in a position, joint, weight, texture coordinate or colour, and in the times and values of a channel
+  that moves a node. The format forbids them in a vertex attribute. `GltfLoader` lets the last four through.
 - An image in a view with a GPU target.
 - A base colour factor or metallic factor outside 0 to 1, and an emissive strength below 0. Roughness, emissive factor,
   occlusion strength, normal scale and alpha cutoff have no range here because `GltfLoader` holds them to none.
@@ -2546,6 +2548,10 @@ uses mesh order, then node order within a mesh. Groups use node order and then u
 Unplaced meshes use the identity matrix. Parts use the first reference to each material, with one shared part for
 primitives without a material. The caller can supply a base colour for every material. `load_named_nodes` returns
 named nodes, including empties, in node order.
+
+A build also refuses a product that is not finite, so nothing it hands out is. `arithmetic_overflow` names the node that
+moves a position past every float, the primitive of a skinned tangent, the material of an emissive factor or no table
+for a welded normal or tangent. `invalid_world_transform` names a node whose own world matrix is not finite.
 
 Each geometry call admits up to 8,388,608 potential corners before allocating output. The reader visit budget
 includes those corners, even when repeated indices later remove a triangle. A primitive with no candidate triangle

@@ -1,5 +1,6 @@
 #include "node_checks.hpp"
 
+#include "finite.hpp"
 #include "limits.hpp"
 #include "matrix_checks.hpp"
 
@@ -11,10 +12,6 @@ namespace khaoz::render::gltf {
 namespace {
 
 constexpr float unit_rotation_tolerance = 0.00769F;
-
-template <std::size_t Size> bool finite(const std::array<float, Size>& values) noexcept {
-    return std::all_of(values.begin(), values.end(), [](float value) { return std::isfinite(value); });
-}
 
 // Summed in pairs, as the vector length of .NET.
 bool unit_rotation(const std::array<float, 4>& q) noexcept {

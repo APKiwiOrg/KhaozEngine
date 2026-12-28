@@ -3,6 +3,7 @@
 #include "common/fp_scope.hpp"
 #include "common/matrix_inverse.hpp"
 #include "document.hpp"
+#include "finite.hpp"
 #include "matrix_checks.hpp"
 #include "refusal.hpp"
 #include "render/frame_math.hpp"
@@ -112,6 +113,8 @@ std::vector<node_world> world_matrices(const fp::FpScope& scope, const loaded_do
             else
                 resolved.matrix =
                     parent == index ? local : frame_multiply(local, result[parent].matrix, math.fused_steps);
+            if (!resolved.failure && !finite(resolved.matrix))
+                resolved.failure = failure(refusal_reason::invalid_world_transform);
         }
 
         // SharpGLTF guards a world matrix only when it becomes a parent operand of LocalToWorld.

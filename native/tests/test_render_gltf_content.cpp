@@ -3,6 +3,7 @@
 #include "gltf_test_tables.hpp"
 #include "render/gltf/accessor_scans.hpp"
 #include "render/gltf/geometry_budget.hpp"
+#include "render/gltf/materials.hpp"
 #include "render/gltf/skinned_geometry.hpp"
 
 #include <doctest/doctest.h>
@@ -180,6 +181,53 @@ constexpr std::array<rule, 34> vertex_rules{{
      {refusal_reason::index_past_vertices, gltf_table::primitives, 1, 7, 3}},
 }};
 
+void add_attribute(skinned_triangle& d, attribute_semantic semantic, element_type element,
+                   const std::vector<float>& data) {
+    d.primitive().attributes.push_back({semantic, d.floats(element, data)});
+}
+
+void animate(skinned_triangle& d, animated_property property) {
+    d.tables.animations.push_back({.sampler_count = 1, .channels = {{0, node(d, 2), property}}, .name = {}});
+}
+
+constexpr refusal of_accessor(std::uint32_t index, std::uint64_t element) {
+    return {refusal_reason::accessor_value_not_finite, gltf_table::accessors, index, element, 0};
+}
+
+// The first accessor that a rule adds is number 9.
+constexpr std::array<rule, 5> finite_rules{{
+    {"a texture coordinate",
+     [](skinned_triangle& d) {
+         add_attribute(d, attribute_semantic::texcoord_0, element_type::vec2, {0, 0, 0, infinity, 1, 0});
+     },
+     of_accessor(9, 1)},
+    {"a colour",
+     [](skinned_triangle& d) {
+         add_attribute(d, attribute_semantic::color_0, element_type::vec4,
+                       {1, 1, 1, 1, 1, 1, 1, 1, 1, not_a_number, 1, 1});
+     },
+     of_accessor(9, 2)},
+    {"a weight laid over good base data",
+     [](skinned_triangle& d) {
+         const std::vector<std::uint16_t> keys{1};
+         const std::vector<float> weight{not_a_number, 0, 0, 0};
+         d.row(d.weights).sparse = sparse_row{1, d.values(keys), 0, component_type::u16, d.values(weight), 0};
+     },
+     of_accessor(4, 1)},
+    {"a key time",
+     [](skinned_triangle& d) {
+         animate(d, animated_property::translation);
+         d.put(d.times, 1, not_a_number);
+     },
+     of_accessor(7, 1)},
+    {"a key value",
+     [](skinned_triangle& d) {
+         animate(d, animated_property::scale);
+         d.put(d.moves, 2, -infinity);
+     },
+     of_accessor(8, 0)},
+}};
+
 constexpr std::array<rule, 13> node_rules{{
     {"a node with two parents", [](skinned_triangle& d) { d.tables.nodes[0].children.push_back(node(d, 3)); },
      of_node(3, refusal_reason::node_two_parents, 2)},
@@ -327,6 +375,27 @@ TEST_SUITE("RenderGltfContent") {
     TEST_CASE("EveryNodeSkinAndSamplerRuleRefusesWithItsOwnReason") {
         expect(node_rules);
         expect(rig_rules);
+    }
+
+    TEST_CASE("AValueThatABuildHandsOutHasToBeFinite") {
+        expect(finite_rules);
+
+        skinned_triangle unread;
+        add_attribute(unread, attribute_semantic::other, element_type::scalar, {0, not_a_number, 0});
+        animate(unread, animated_property::weights);
+        unread.put(unread.times, 1, not_a_number);
+        CHECK_FALSE(unread.refused());
+    }
+
+    TEST_CASE("AnEmissiveFactorPastEveryFloatNamesItsMaterial") {
+        skinned_triangle source;
+        source.tables.materials.resize(2);
+        source.tables.materials[1].emissive_factor = {0, 4, 0};
+        source.tables.materials[1].emissive_strength = 1e38F;
+        const auto document = source.load();
+        const auto material = material_index::check(1, 2, {});
+        CHECK_REFUSAL(refusal_of([&] { static_cast<void>(material_record_of(document, material)); }),
+                      (refusal{refusal_reason::arithmetic_overflow, gltf_table::materials, 1, 0, 0}));
     }
 
     TEST_CASE("InverseBindsAreJudgedOnTheDataThatIsHandedOut") {

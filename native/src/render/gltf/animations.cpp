@@ -24,7 +24,7 @@ constexpr auto untracked = std::numeric_limits<std::uint32_t>::max();
 float duration_with(float duration, float key) noexcept {
     if (duration == key)
         return std::signbit(key) ? duration : key;
-    return duration > key || std::isnan(duration) ? duration : key;
+    return duration > key ? duration : key;
 }
 
 std::uint32_t key_source(std::uint32_t key, interpolation mode) noexcept {

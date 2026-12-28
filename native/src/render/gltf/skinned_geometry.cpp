@@ -4,6 +4,7 @@
 #include "common/matrix_inverse.hpp"
 #include "coverage_source.hpp"
 #include "document.hpp"
+#include "finite.hpp"
 #include "geometry_streams.hpp"
 #include "refusal.hpp"
 #include "render/frame_math.hpp"
@@ -131,6 +132,9 @@ void finish_tangents(skinned_part& part, const skinned_plan& plan, const skinned
             const auto normal = length > 1e-12F ? value.normal / std::sqrt(length) : frame_vec3{0, 1, 0};
             value.tangent = resolve_tangent(normal, sums[vertex],
                                             source_tangents[index] ? std::optional{value.tangent} : std::nullopt);
+            if (!finite(value.tangent))
+                refuse(refusal_reason::arithmetic_overflow, {gltf_table::primitives, use.ordinal},
+                       vertex - use.base_vertex);
         }
     }
 }

@@ -163,8 +163,9 @@ constexpr std::array reason_names{
     "skin_joint_index",
     "animation_sparse_rotation",
     "incompatible_skin",
+    "accessor_value_not_finite",
 };
-static_assert(reason_names.size() == static_cast<std::size_t>(refusal_reason::incompatible_skin) + 1);
+static_assert(reason_names.size() == static_cast<std::size_t>(refusal_reason::accessor_value_not_finite) + 1);
 
 std::vector<std::string> fields_of(const std::string& line) {
     std::vector<std::string> fields;
@@ -336,7 +337,7 @@ std::optional<refusal> answer(const std::vector<std::byte>& file, const std::fil
 TEST_SUITE("RenderGltfRefusalFiles") {
     TEST_CASE("EveryDamagedFixtureIsRefusedWithItsReason") {
         const std::vector<std::string> lines = lines_of(read_text(refused_list));
-        REQUIRE(lines.size() == 116);
+        REQUIRE(lines.size() == 117);
         REQUIRE(lines.front() == "refused");
         std::map<std::string, std::vector<std::byte>> models;
         for (std::size_t line = 1; line < lines.size(); ++line) {

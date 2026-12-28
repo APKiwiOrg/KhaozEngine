@@ -131,6 +131,9 @@ void check_weights(const weight_sets& sets, const primitive_context& context, ac
         if (const auto bad = scans.facts(*sets.first).bad_weights)
             refuse(refusal_reason::weight_sum, at, *bad);
     }
+    // The sum judges the base data alone, and a build hands out what a sparse part lays over it.
+    if (sets.first && context.accessors[sets.first->get()].sparse)
+        scans.require_finite(*sets.first);
 }
 
 void check_attribute(const attribute_row& attribute, const primitive_context& context,
@@ -184,6 +187,8 @@ void check_attribute(const attribute_row& attribute, const primitive_context& co
         break;
     case attribute_semantic::texcoord_0:
     case attribute_semantic::color_0:
+        scans.require_finite(attribute.accessor);
+        break;
     case attribute_semantic::other:
         break;
     }

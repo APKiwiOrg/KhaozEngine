@@ -1,16 +1,22 @@
 #include "counted_allocations.hpp"
 #include "failing_allocations.hpp"
 #include "map_trace_environment.hpp"
+#include "worlddata/map/asset_requests.hpp"
+#include "worlddata/map/root_surfaces.hpp"
 #include "worlddata/map/scene_metadata.hpp"
 #include "worlddata/map/scene_shape_reach.hpp"
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <memory>
+#include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -26,6 +32,28 @@ std::variant<generation_files, refusal> open_cave() {
     if (const auto* failed = std::get_if<refusal>(&opened))
         return *failed;
     return generation_files::open((*std::get_if<std::unique_ptr<open_map>>(&opened))->lease());
+}
+
+std::span<const std::byte> shape_bytes(std::string_view text) noexcept { return std::as_bytes(std::span(text)); }
+
+std::shared_ptr<const asset_graph> captured_shape() {
+    constexpr std::string_view payload = "opaque collision";
+    const auto digest = hex_text(khaoz::worlddata::sha256(shape_bytes(payload)));
+    const auto manifest =
+        std::string(
+            R"({"payloadVersion":1,"assets":[],"resources":[{"reference":{"id":"shape","path":"shape","sha256":")") +
+        digest + R"(","payloadVersion":1},"kind":"Collider","dependencies":[]}]})";
+    const auto manifest_digest = hex_text(khaoz::worlddata::sha256(shape_bytes(manifest)));
+    const std::array<std::optional<asset_reference_input>, 1> roots{
+        asset_reference_input{"root", "root", manifest_digest, 1}};
+    asset_requests requests(roots);
+    REQUIRE(requests.requests().size() == 1);
+    requests.answer(shape_bytes(manifest));
+    REQUIRE(requests.requests().size() == 1);
+    requests.answer(shape_bytes(payload));
+    auto graph = requests.graph();
+    REQUIRE(graph);
+    return graph;
 }
 
 } // namespace
@@ -84,4 +112,35 @@ TEST_CASE("scene reach measures point-heavy shapes without a vertex allocation" 
     if (measure)
         std::cout << "shape bytes=" << payload.size() << " seconds=" << elapsed << " allocations=" << after - before
                   << '\n';
+}
+
+TEST_CASE("scene shape cache admits a verified resource once and releases failed allocations" *
+          doctest::test_suite("map_scene_allocations")) {
+    const auto graph = captured_shape();
+    asset_descriptor asset;
+    asset.collision_resource_id = "shape";
+    scene_shape_reach cached(graph);
+    scene_scan scan;
+    CHECK(std::holds_alternative<double>(cached.radius(asset, scan)));
+    const auto counts = scan.work(true);
+    CHECK(counts.scanned_bytes > 0);
+    CHECK(counts.retained_bytes > 0);
+    CHECK(std::holds_alternative<double>(cached.radius(asset, scan)));
+    CHECK(scan.work(true).scanned_bytes == counts.scanned_bytes);
+    CHECK(scan.work(true).retained_bytes == counts.retained_bytes);
+
+    std::ptrdiff_t live = 0;
+    bool leaked = false;
+    allocations::fail_each_allocation([&] { live = allocations::live_allocations(); },
+                                      [&] {
+                                          const auto read = [&] {
+                                              scene_shape_reach draft(graph);
+                                              scene_scan account;
+                                              return draft.radius(asset, account);
+                                          }();
+                                          const auto* error = std::get_if<refusal>(&read);
+                                          leaked = leaked || allocations::live_allocations() != live;
+                                          return error && error->reason == refusal_reason::out_of_memory;
+                                      });
+    CHECK_FALSE(leaked);
 }

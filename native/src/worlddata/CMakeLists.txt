@@ -1098,7 +1098,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapSceneDiscovery 3 --test-suite=map_scene)
     khaoz_add_doctest(worlddata.MapSceneDiscoverySeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_scene_seeds)
-    khaoz_add_doctest(worlddata.MapSceneDiscoveryAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSceneDiscoveryAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_allocations)
     set_tests_properties(worlddata.MapSceneDiscovery worlddata.MapSceneDiscoverySeeds worlddata.MapSceneDiscoveryAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")

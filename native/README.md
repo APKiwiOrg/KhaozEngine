@@ -3488,6 +3488,17 @@ partial-paint regions. Posed geometry that participates in support or membership
 `not_built`. Blocker placement tags use ordinal case-insensitive matching. Edge fade retries a
 capacity refusal because the refusal can come from a temporary allocation failure.
 
+A single unit-metre support grid can share a proved support decision per present cell. The flat array
+records either a constant occupied space or the reason exact selection must continue. Only a matching
+physical face can start a proof. The proof checks the prepared window, touching rooms, aligned
+footprints, other floor faces, the cell's triangles and the height interval in managed order. Posed
+lattices cannot reach the proof in the native reader. Allocation and capacity refusals are retryable.
+Both binding kinds and the cardinal fade neighbours use this path.
+
+The plant trace fixtures compare seven ground themes, three clearance themes and three instance
+themes against managed output. The plant-cell fixtures add the count of each proof result per theme.
+The same decision fixtures also run with both implementations' cell caches disabled.
+
 **Ground shapes and answers**
 
 `map/ground_surface.hpp` checks a surface against its decoded patch and `map/ground_shape.hpp` compiles it, as

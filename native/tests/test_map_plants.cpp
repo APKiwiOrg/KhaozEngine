@@ -12,6 +12,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <barrier>
 #include <bit>
 #include <charconv>
 #include <filesystem>
@@ -23,6 +24,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <variant>
 #include <vector>
@@ -81,6 +83,18 @@ void point(map_ground_tests::words& into, const map::plant_surface_point& answer
     into.add(answer.density);
     into.add(answer.material);
     text(into, answer.space.value_or("-"));
+}
+
+constexpr std::string_view cell_columns =
+    "theme\tconstant\troom\tother-lattice\tfootprint\tfaces\theight\tscope\texact-result";
+
+bool cache_cells() { return map_trace::environment("KE_MAP_PLANTS_NO_CELLS").value_or("") != "1"; }
+
+std::string cell_row(std::string_view theme, const map::plant_cell_metrics& metrics) {
+    std::string result(theme);
+    for (std::size_t i = 1; i < metrics.checks.size(); ++i)
+        result += "\t" + std::to_string(metrics.checks[i]);
+    return result;
 }
 
 void compare(std::string_view name, const std::vector<std::string>& rows) {
@@ -228,16 +242,20 @@ TEST_SUITE("map_plants") {
         std::vector<std::string> rows{"theme\tcase\tstatus\tpoints\tsha256"};
         std::vector<std::string> groups{"group\tcount\titems\tkinds\tsha256"};
         auto dump = details("ground.native.tsv");
+        const bool use_cache = cache_cells();
+        std::vector<std::string> cell_rows{std::string(cell_columns)};
         for (std::size_t theme = 0; theme < map_plant_tests::ground_theme_names.size(); ++theme) {
             const auto name = map_plant_tests::ground_theme_names[theme];
             map_ground_tests::group group;
+            map::plant_cell_metrics metrics;
             long long points = 0;
             for (int index = 0; index < ground_cases; ++index) {
                 map_plant_tests::ground_case made(static_cast<map_plant_tests::ground_theme>(theme), index);
                 load_scope(scopes, made.effective.scope);
                 INFO(name, " case ", index);
-                const auto prepared = map::plant_ground::prepare(scope, made.view);
+                const auto prepared = map::plant_ground::prepare(scope, made.view, use_cache);
                 map::plant_worker worker;
+                worker.cell_metrics = &metrics;
                 const auto* refused = std::get_if<map::plant_status>(&prepared);
                 const auto status = refused ? static_cast<int>(*refused) : 0;
                 map_ground_tests::words words;
@@ -283,10 +301,13 @@ TEST_SUITE("map_plants") {
                 rows.push_back(std::string(name) + "\t" + std::to_string(index) + "\t" + std::to_string(status) + "\t" +
                                std::to_string(asked) + "\t" + digest);
             }
+            cell_rows.push_back(cell_row(name, metrics));
             groups.push_back(group.row(name, points));
         }
         compare("plant-ground-cases.tsv", rows);
         compare("plant-ground-groups.tsv", groups);
+        if (use_cache)
+            compare("plant-cell-ground.tsv", cell_rows);
     }
 
     TEST_CASE("clearing of a chunk matches the managed clearing") {
@@ -298,16 +319,19 @@ TEST_SUITE("map_plants") {
         std::string header;
         REQUIRE(std::getline(scopes, header));
         auto dump = details("clearance.native.tsv");
+        const bool use_cache = cache_cells();
+        std::vector<std::string> cell_rows{std::string(cell_columns)};
         for (std::size_t theme = 0; theme < map_plant_tests::clearance_themes.size(); ++theme) {
             const auto name = map_plant_tests::clearance_themes[theme].name;
             map_ground_tests::group group;
+            map::plant_cell_metrics metrics;
             long long points = 0;
             for (int index = 0; index < clearance_cases; ++index) {
                 map_plant_tests::clearance_case made(static_cast<int>(theme), index);
                 load_scope(scopes, made.ground.effective.scope);
                 const auto& view = made.ground.view;
                 INFO(name, " case ", index);
-                const auto prepared = map::plant_ground::prepare(scope, view);
+                const auto prepared = map::plant_ground::prepare(scope, view, use_cache);
                 const auto cleared = prepare_clearing(scope, prepared);
                 const auto* refusal = std::get_if<map::plant_status>(&cleared);
                 const auto status = refusal ? static_cast<int>(*refusal) : 0;
@@ -320,6 +344,7 @@ TEST_SUITE("map_plants") {
                     const auto& ground = std::get<map::plant_ground>(prepared);
                     const auto& clearing = std::get<map::plant_clearance>(cleared);
                     map::plant_worker worker;
+                    worker.cell_metrics = &metrics;
                     auto begun = map::plant_scan::of(scope, view);
                     REQUIRE(std::holds_alternative<map::plant_scan>(begun));
                     auto& scan = std::get<map::plant_scan>(begun);
@@ -353,10 +378,13 @@ TEST_SUITE("map_plants") {
                 rows.push_back(std::string(name) + "\t" + std::to_string(index) + "\t" + std::to_string(status) + "\t" +
                                std::to_string(asked) + "\t" + digest);
             }
+            cell_rows.push_back(cell_row(name, metrics));
             groups.push_back(group.row(name, points));
         }
         compare("plant-clearance-cases.tsv", rows);
         compare("plant-clearance-groups.tsv", groups);
+        if (use_cache)
+            compare("plant-cell-clearance.tsv", cell_rows);
     }
 
     TEST_CASE("plants of a chunk match the managed instances") {
@@ -368,9 +396,13 @@ TEST_SUITE("map_plants") {
         std::string header;
         REQUIRE(std::getline(scopes, header));
         auto dump = details("instances.native.tsv");
+        const bool use_cache = cache_cells();
+        std::vector<std::string> cell_rows{std::string(cell_columns)};
         for (std::size_t theme = 0; theme < map_plant_tests::clearance_themes.size(); ++theme) {
             const auto name = map_plant_tests::clearance_themes[theme].name;
             map_ground_tests::group group;
+            map::plant_cell_metrics metrics;
+            const map::plant_instance_options options{.cache_cells = use_cache, .cell_metrics = &metrics};
             long long decisions = 0;
             for (int index = 0; index < clearance_cases; ++index) {
                 map_plant_tests::instance_case made(static_cast<int>(theme), index);
@@ -379,27 +411,33 @@ TEST_SUITE("map_plants") {
                 INFO(name, " case ", index);
                 std::optional<std::pair<std::int32_t, std::int32_t>> accepted;
                 if (made.tied) {
-                    static_cast<void>(map::plant_instances(scope, view, [&](const map::plant_decision& of) {
-                        if (!accepted && of.instance)
-                            accepted.emplace(of.x, of.z);
-                    }));
+                    static_cast<void>(map::plant_instances(
+                        scope, view,
+                        [&](const map::plant_decision& of) {
+                            if (!accepted && of.instance)
+                                accepted.emplace(of.x, of.z);
+                        },
+                        options));
                     if (accepted)
                         made.tie(accepted->first, accepted->second);
                 }
                 map_ground_tests::words words;
                 long long asked = 0;
-                const auto plants = map::plant_instances(scope, view, [&](const map::plant_decision& of) {
-                    map_ground_tests::words one;
-                    decision(one, *view.layer, of);
-                    const auto digest = one.digest();
-                    words.text(digest);
-                    group.tally(static_cast<int>(of.reason));
-                    ++asked;
-                    if (dump.is_open())
-                        dump << name << '\t' << index << '\t' << of.x << '\t' << of.z << '\t'
-                             << static_cast<int>(of.reason) << '\t' << static_cast<unsigned>(of.distribution.kind)
-                             << '\n';
-                });
+                const auto plants = map::plant_instances(
+                    scope, view,
+                    [&](const map::plant_decision& of) {
+                        map_ground_tests::words one;
+                        decision(one, *view.layer, of);
+                        const auto digest = one.digest();
+                        words.text(digest);
+                        group.tally(static_cast<int>(of.reason));
+                        ++asked;
+                        if (dump.is_open())
+                            dump << name << '\t' << index << '\t' << of.x << '\t' << of.z << '\t'
+                                 << static_cast<int>(of.reason) << '\t' << static_cast<unsigned>(of.distribution.kind)
+                                 << '\n';
+                    },
+                    options);
                 batch(words, plants);
                 if (plants.status != map::plant_status::complete)
                     group.tally(100 + static_cast<int>(plants.status));
@@ -410,10 +448,13 @@ TEST_SUITE("map_plants") {
                                std::to_string(static_cast<int>(plants.status)) + "\t" + (accepted ? "1" : "0") + "\t" +
                                std::to_string(asked) + "\t" + std::to_string(plants.instances.size()) + "\t" + digest);
             }
+            cell_rows.push_back(cell_row(name, metrics));
             groups.push_back(group.row(name, decisions));
         }
         compare("plant-instance-cases.tsv", rows);
         compare("plant-instance-groups.tsv", groups);
+        if (use_cache)
+            compare("plant-cell-instance.tsv", cell_rows);
     }
 
     TEST_CASE("plant preparation refuses a chunk view with inconsistent counts") {
@@ -507,6 +548,42 @@ TEST_SUITE("map_plants") {
                            "\t" + words.digest());
         }
         compare("plant-reviewed-cases.tsv", rows);
+    }
+
+    TEST_CASE("two workers publish one cell proof and project their own points") {
+        const khaoz::fp::FpScope scope;
+        const map_plant_tests::reviewed_case fixture("plain");
+        const auto prepared = map::plant_ground::prepare(scope, fixture.view);
+        const auto exact = map::plant_ground::prepare(scope, fixture.view, false);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        REQUIRE(std::holds_alternative<map::plant_ground>(exact));
+        const auto& ground = std::get<map::plant_ground>(prepared);
+        const auto& reference = std::get<map::plant_ground>(exact);
+        const std::array xs{4.25F, 4.75F};
+        constexpr float z = 4.625F;
+        std::array<map::plant_surface_point, 2> actual;
+        std::array<map::plant_cell_metrics, 2> counters;
+        std::barrier ready(2);
+        const auto work = [&](std::size_t index) {
+            const khaoz::fp::FpScope worker_scope;
+            map::plant_worker worker;
+            worker.cell_metrics = &counters[index];
+            ready.arrive_and_wait();
+            actual[index] = ground.sample(worker_scope, xs[index], z, worker);
+        };
+        std::jthread first(work, 0);
+        work(1);
+        first.join();
+        constexpr auto constant = static_cast<std::size_t>(map::plant_cell_check::constant);
+        CHECK(counters[0].checks[constant] + counters[1].checks[constant] == 1);
+        map::plant_worker worker;
+        for (std::size_t index = 0; index < xs.size(); ++index) {
+            const auto expected = reference.sample(scope, xs[index], z, worker);
+            map_ground_tests::words a, b;
+            point(a, actual[index]);
+            point(b, expected);
+            CHECK(a.digest() == b.digest());
+        }
     }
 
     TEST_CASE("a posed non-floor surface with indoor geometry has no plant context yet") {

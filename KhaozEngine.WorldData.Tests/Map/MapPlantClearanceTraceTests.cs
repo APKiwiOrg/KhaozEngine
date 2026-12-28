@@ -32,8 +32,11 @@ public sealed class MapPlantClearanceTraceTests
         var details = new List<string>();
         var words = new MapGroundWords();
         var one = new MapGroundWords();
+        var cellRows = new List<string> { MapPlantCellTrace.Header };
         for (int theme = 0; theme < Themes.Length; theme++)
         {
+            var cellWork = new MapFoliageEvaluationWork { EveryCellForTests = !MapPlantCellTrace.Enabled };
+            using var cells = cellWork.ObserveForTests();
             var group = new MapGroundGroup();
             long points = 0;
             for (int index = 0; index < Cases; index++)
@@ -77,13 +80,17 @@ public sealed class MapPlantClearanceTraceTests
                 group.Add(digest);
                 points += asked;
                 rows.Add(FormattableString.Invariant($"{Themes[theme].Name}\t{index}\t{(int)cleared.Status}\t{asked}\t{digest}"));
+                cellWork.Neighbours.Clear();
             }
+            cellRows.Add(MapPlantCellTrace.Row(Themes[theme].Name, cellWork));
             groups.Add(group.Row(Themes[theme].Name, points));
         }
         if (dump is not null) File.WriteAllLines(Path.Combine(dump, "clearance.managed.tsv"), details);
         MapPlantGroundTraceTests.Fixture("plant-clearance-scopes.tsv", scopes);
         MapPlantGroundTraceTests.Fixture("plant-clearance-cases.tsv", rows);
         MapPlantGroundTraceTests.Fixture("plant-clearance-groups.tsv", groups);
+        if (MapPlantCellTrace.Enabled)
+            MapPlantGroundTraceTests.Fixture("plant-cell-clearance.tsv", cellRows);
     }
 
     /// <summary>The captured inputs of one chunk, as the clearing asks for them, with the scene's own placements.</summary>

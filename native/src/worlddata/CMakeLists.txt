@@ -96,6 +96,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/patch_read_water.cpp
     map/patch_write_records.cpp
     map/patch_write_surface.cpp
+    map/plant_cell_cache.cpp
+    map/plant_cell_proof.cpp
     map/plant_clearance.cpp
     map/plant_ground.cpp
     map/plant_instances.cpp
@@ -527,7 +529,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapGround 7 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapSpaces 5 --test-suite=map_spaces)
-    khaoz_add_doctest(worlddata.MapPlants 9 --test-suite=map_plants)
+    khaoz_add_doctest(worlddata.MapPlants 10 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapSupport 1 --test-suite=map_support)
     khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
@@ -548,6 +550,7 @@ if(BUILD_TESTING)
             plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv
             plant-clearance-scopes.tsv plant-clearance-cases.tsv
             plant-clearance-groups.tsv plant-instance-cases.tsv plant-instance-groups.tsv plant-reviewed-cases.tsv
+            plant-cell-ground.tsv plant-cell-clearance.tsv plant-cell-instance.tsv
             space-cold-cases.tsv space-cold-groups.tsv space-cold-scopes.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
@@ -737,7 +740,7 @@ if(BUILD_TESTING)
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
-    khaoz_add_doctest(worlddata.MapPlantAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapPlantAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
     khaoz_add_doctest(worlddata.MapSpaceAllocations 10 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)

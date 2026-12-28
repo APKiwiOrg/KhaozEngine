@@ -42,8 +42,14 @@ struct plant_decision {
     const plant_instance* instance;
 };
 
+struct plant_instance_options {
+    bool cache_cells = true;
+    plant_cell_metrics* cell_metrics = nullptr;
+};
+
 /// MapFoliageDistribution.GenerateInstances. `observe` sees every candidate up to a refusal.
 [[nodiscard]] plant_batch plant_instances(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                          const std::function<void(const plant_decision&)>& observe = {});
+                                          const std::function<void(const plant_decision&)>& observe = {},
+                                          plant_instance_options options = {});
 
 } // namespace khaoz::worlddata::map

@@ -23,8 +23,11 @@ public sealed class MapPlantGroundTraceTests
         var details = new List<string>();
         var words = new MapGroundWords();
         var one = new MapGroundWords();
+        var cellRows = new List<string> { MapPlantCellTrace.Header };
         for (int theme = 0; theme < Themes.Length; theme++)
         {
+            var cellWork = new MapFoliageEvaluationWork { EveryCellForTests = !MapPlantCellTrace.Enabled };
+            using var cells = cellWork.ObserveForTests();
             var group = new MapGroundGroup();
             long points = 0;
             for (int index = 0; index < Cases; index++)
@@ -70,13 +73,17 @@ public sealed class MapPlantGroundTraceTests
                 group.Add(digest);
                 points += asked;
                 rows.Add(FormattableString.Invariant($"{Themes[theme]}\t{index}\t{(int)status}\t{asked}\t{digest}"));
+                cellWork.Neighbours.Clear();
             }
+            cellRows.Add(MapPlantCellTrace.Row(Themes[theme], cellWork));
             groups.Add(group.Row(Themes[theme], points));
         }
         if (dump is not null) File.WriteAllLines(Path.Combine(dump, "ground.managed.tsv"), details);
         Fixture("plant-ground-scopes.tsv", scopes);
         Fixture("plant-ground-cases.tsv", rows);
         Fixture("plant-ground-groups.tsv", groups);
+        if (MapPlantCellTrace.Enabled)
+            MapPlantGroundTraceTests.Fixture("plant-cell-ground.tsv", cellRows);
     }
 
     private static uint Bits(float value) => BitConverter.SingleToUInt32Bits(value);

@@ -277,7 +277,14 @@ std::variant<plant_space, plant_status> plant_space::prepare(const plant_chunk_v
     return plant_status::capacity_exceeded;
 }
 
-plant_space_choice plant_space::bound(const fp::FpScope& scope, exact_xz point, plant_worker& worker) const {
+std::optional<plant_cell_proof> plant_space::cell_proof(const effective_surface& surface,
+                                                        const foliage::binding& binding,
+                                                        plant_exact_rect window) const {
+    return plant_cell_proof::create(state_->view, state_->context, surface, binding, window);
+}
+
+plant_space_choice plant_space::bound(const fp::FpScope& scope, exact_xz point, plant_worker& worker,
+                                      plant_cell_probe probe) const {
     const auto& input = state_->view;
     plant_space_choice choice;
     exact_point world{point.x, {}, point.z};
@@ -290,8 +297,16 @@ plant_space_choice plant_space::bound(const fp::FpScope& scope, exact_xz point, 
     request.space = state_->binding;
     request.step_up = state_->search_above;
     request.drop_down = state_->search_below;
+    if (worker.cell_metrics != nullptr)
+        ++worker.cell_metrics->questions;
+    if (probe.constant()) {
+        if (worker.cell_metrics != nullptr)
+            ++worker.cell_metrics->hits;
+        return {plant_status::complete, probe.cell.patch, probe.cell.slot, probe.cell.patch.surface_id, probe.space()};
+    }
     const auto selected = select_support(input, request, false, world, &state_->context);
     const auto& result = selected.result;
+    probe.remember(result, worker.cell_metrics);
     if (result.status == support_status::supported && result.face) {
         choice.patch = result.face->patch;
         choice.slot_cell = result.face->cell;
@@ -323,14 +338,22 @@ plant_space_choice plant_space::bound(const fp::FpScope& scope, exact_xz point, 
     return choice;
 }
 
-plant_occupied_space plant_space::occupied(const fp::FpScope& scope, exact_xz point, float height,
-                                           plant_worker& worker) const {
+plant_occupied_space plant_space::occupied(const fp::FpScope& scope, exact_xz point, float height, plant_worker& worker,
+                                           plant_cell_probe probe) const {
+    if (worker.cell_metrics != nullptr)
+        ++worker.cell_metrics->questions;
+    if (probe.constant()) {
+        if (worker.cell_metrics != nullptr)
+            ++worker.cell_metrics->hits;
+        return {plant_status::complete, probe.space()};
+    }
     const auto& input = state_->view;
     exact_point world{point.x, {}, point.z};
     support_request request;
     request.point = cold_presentation(scope, input.source().scope, world);
     request.surface = state_->binding;
     const auto selected = select_support(input, request, true, world, &state_->context);
+    probe.remember(selected.result, worker.cell_metrics);
     if (selected.result.status == support_status::supported)
         return {plant_status::complete, selected.result.space};
     if (selected.result.status != support_status::no_support)

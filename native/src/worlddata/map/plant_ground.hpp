@@ -31,8 +31,8 @@ struct plant_surface_point {
 class plant_ground {
   public:
     /// Or the status every point of the chunk would report.
-    [[nodiscard]] static std::variant<plant_ground, plant_status> prepare(const fp::FpScope& scope,
-                                                                          const plant_chunk_view& chunk) noexcept;
+    [[nodiscard]] static std::variant<plant_ground, plant_status>
+    prepare(const fp::FpScope& scope, const plant_chunk_view& chunk, bool cache_cells = true) noexcept;
 
     /// MapPreparedFoliageSupport.Sample for a point of the chunk. Views in the answer end with this object.
     [[nodiscard]] plant_surface_point sample(const fp::FpScope& scope, float x, float z,
@@ -69,6 +69,8 @@ class plant_ground {
         std::vector<std::int32_t> index;
         std::vector<cell> rows;
         std::vector<patch> patches;
+        std::optional<plant_cell_cache> proved;
+        [[nodiscard]] plant_cell_probe probe(exact_xz point) const noexcept;
 
         [[nodiscard]] located locate(float_xz world) const noexcept;
         /// The place in the index of a cell that stands, empty without one.

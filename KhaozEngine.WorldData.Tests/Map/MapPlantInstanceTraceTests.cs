@@ -29,8 +29,11 @@ public sealed class MapPlantInstanceTraceTests
         var details = new List<string>();
         var words = new MapGroundWords();
         var one = new MapGroundWords();
+        var cellRows = new List<string> { MapPlantCellTrace.Header };
         for (int theme = 0; theme < Themes.Length; theme++)
         {
+            var cellWork = new MapFoliageEvaluationWork { EveryCellForTests = !MapPlantCellTrace.Enabled };
+            using var cells = cellWork.ObserveForTests();
             var group = new MapGroundGroup();
             long decisions = 0;
             for (int index = 0; index < Cases; index++)
@@ -76,12 +79,16 @@ public sealed class MapPlantInstanceTraceTests
                 decisions += asked;
                 rows.Add(FormattableString.Invariant(
                     $"{Themes[theme].Name}\t{index}\t{(int)batch.Status}\t{(accepted is null ? 0 : 1)}\t{asked}\t{batch.Count}\t{digest}"));
+                cellWork.Neighbours.Clear();
             }
+            cellRows.Add(MapPlantCellTrace.Row(Themes[theme].Name, cellWork));
             groups.Add(group.Row(Themes[theme].Name, decisions));
         }
         if (dump is not null) File.WriteAllLines(Path.Combine(dump, "instances.managed.tsv"), details);
         MapPlantGroundTraceTests.Fixture("plant-instance-cases.tsv", rows);
         MapPlantGroundTraceTests.Fixture("plant-instance-groups.tsv", groups);
+        if (MapPlantCellTrace.Enabled)
+            MapPlantGroundTraceTests.Fixture("plant-cell-instance.tsv", cellRows);
     }
 
     private static MapFoliageInstanceBatch Generate(MapPlantClearanceTraceTests.Scene scene, MapFoliageLayer layer,

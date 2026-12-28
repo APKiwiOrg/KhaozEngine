@@ -1,7 +1,7 @@
 #pragma once
 
 #include "membership_cold_query.hpp"
-#include "plant_chunk_view.hpp"
+#include "plant_cell_cache.hpp"
 
 #include <memory>
 #include <optional>
@@ -14,6 +14,7 @@ namespace khaoz::worlddata::map {
 struct plant_worker {
     membership_cold_scratch scratch;
     membership_cold_result result;
+    plant_cell_metrics* cell_metrics = nullptr;
 };
 
 /// Where a point of a space binding stands. Without a patch it is outside the domain.
@@ -43,11 +44,15 @@ class plant_space {
     [[nodiscard]] static std::variant<plant_space, plant_status>
     prepare(const plant_chunk_view& chunk, exact_xz minimum, exact_xz maximum, std::size_t faces);
 
+    [[nodiscard]] std::optional<plant_cell_proof>
+    cell_proof(const effective_surface& surface, const foliage::binding& binding, plant_exact_rect window) const;
+
     /// The choice of a space binding.
-    [[nodiscard]] plant_space_choice bound(const fp::FpScope& scope, exact_xz point, plant_worker& worker) const;
+    [[nodiscard]] plant_space_choice bound(const fp::FpScope& scope, exact_xz point, plant_worker& worker,
+                                           plant_cell_probe probe) const;
     /// The space a point of a surface binding occupies on its surface.
     [[nodiscard]] plant_occupied_space occupied(const fp::FpScope& scope, exact_xz point, float height,
-                                                plant_worker& worker) const;
+                                                plant_worker& worker, plant_cell_probe probe) const;
     /// MapFoliageSupportIdentity.ForClearance over the selection of a mask's binding.
     [[nodiscard]] plant_target target(const fp::FpScope& scope, const foliage::binding& of, exact_xz point) const;
     /// Whether the space is one a room belongs to.

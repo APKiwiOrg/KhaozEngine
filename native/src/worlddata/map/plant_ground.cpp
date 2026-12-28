@@ -188,7 +188,7 @@ struct plant_ground::builder {
                           (static_cast<double>(cells.max_z) - static_cast<double>(cells.min_z));
         if (area > 4.0 * static_cast<double>(chunk.limits.faces) + 64.0)
             return plant_status::capacity_exceeded;
-        into = {&surface, size.to_single(), cells, {}, {}, {}};
+        into = {&surface, size.to_single(), cells, {}, {}, {}, {}};
         into.index.assign(static_cast<std::size_t>((cells.max_x - cells.min_x) * (cells.max_z - cells.min_z)), -1);
         plant_lattice lattice(*chunk.effective, surface, chunk.layer->sampling.normal_boundary_height, cells);
         if (lattice.error() != plant_status::complete)
@@ -245,6 +245,21 @@ std::optional<std::pair<float, float>> plant_ground::grid::centre(std::int64_t c
     return std::pair{x.to_single(), z.to_single()};
 }
 
+plant_cell_probe plant_ground::grid::probe(exact_xz point) const noexcept {
+    if (!proved)
+        return {};
+    const auto address = plant_cell_at(surface->ground.frame.lattice.rows, point);
+    if (!address)
+        return {};
+    const auto place = find(address->x, address->z);
+    if (!place)
+        return {};
+    const auto item = static_cast<std::size_t>(index[*place]);
+    const auto& row = rows[item];
+    const auto key = patches[row.patch].shape.data().key;
+    return proved->read(item, {*address, key, row.slot_cell, row.fallback});
+}
+
 plant_surface_point plant_refused(plant_status status) noexcept {
     plant_surface_point point;
     point.status = status;
@@ -252,8 +267,8 @@ plant_surface_point plant_refused(plant_status status) noexcept {
     return point;
 }
 
-std::variant<plant_ground, plant_status> plant_ground::prepare(const fp::FpScope& scope,
-                                                               const plant_chunk_view& chunk) noexcept {
+std::variant<plant_ground, plant_status> plant_ground::prepare(const fp::FpScope& scope, const plant_chunk_view& chunk,
+                                                               bool cache_cells) noexcept {
     const auto& view = *chunk.effective;
     const auto& layer = *chunk.layer;
     if (chunk.densities.size() != layer.chunks.size())
@@ -327,7 +342,19 @@ std::variant<plant_ground, plant_status> plant_ground::prepare(const fp::FpScope
                                           static_cast<std::size_t>(chunk.limits.faces - build.fallback_faces));
         if (const auto* status = std::get_if<plant_status>(&space))
             return *status;
-        return plant_ground(chunk, std::move(grids), std::move(*std::get_if<plant_space>(&space)));
+        auto ready = std::move(*std::get_if<plant_space>(&space));
+        if (cache_cells && grids.size() == 1 && !grids.front().rows.empty()) {
+            auto& only = grids.front();
+            try {
+                if (auto proof = ready.cell_proof(*only.surface, layer.support, wanted))
+                    only.proved.emplace(std::move(*proof), only.rows.size());
+            } catch (const std::bad_alloc&) {
+                only.proved.reset();
+            } catch (const std::length_error&) {
+                only.proved.reset();
+            }
+        }
+        return plant_ground(chunk, std::move(grids), std::move(ready));
     } catch (const std::bad_alloc&) {
         return plant_status::capacity_exceeded;
     } catch (const std::length_error&) {
@@ -379,7 +406,8 @@ plant_surface_point plant_ground::decide(const fp::FpScope& scope, float_xz worl
                 owner = candidate.surface->ground.id;
         }
     } else {
-        const auto choice = space_.bound(scope, point, worker);
+        const auto choice =
+            space_.bound(scope, point, worker, grids_.size() == 1 ? grids_.front().probe(point) : plant_cell_probe{});
         if (choice.status != plant_status::complete)
             return plant_refused(choice.status);
         if (choice.patch) {
@@ -416,7 +444,7 @@ plant_surface_point plant_ground::decide(const fp::FpScope& scope, float_xz worl
     if (density <= 0.0F)
         result.reason = plant_reason::raster_zero;
     if (named) {
-        const auto seen = space_.occupied(scope, point, ground->height, worker);
+        const auto seen = space_.occupied(scope, point, ground->height, worker, chosen_grid->probe(point));
         if (seen.status != plant_status::complete)
             return plant_refused(seen.status);
         occupied = seen.space;

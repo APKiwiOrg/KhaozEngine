@@ -66,6 +66,8 @@ public sealed class TileRegionMaterializerTests(ITestOutputHelper output)
             Assert.NotEqual(objects, adopted.ObjectRows.Token);
             Assert.Equal(markers, adopted.MarkerRows.Token);
             Assert.Equal(otherObjects, neighbor.ObjectRows.Token);
+            using var held = next.Hold();
+            Assert.Equal(adopted.Objects[0].X, held.CopyRegion(adopted.Coord).Objects[0].X);
 
             var heights = adopted.Plane(0).Heights!;
             short initialHeight = heights[0];

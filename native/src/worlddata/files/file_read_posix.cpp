@@ -64,7 +64,8 @@ measure_result measure_file(const opened_file& file) noexcept {
 
 chunk_result read_chunk(const opened_file& file, std::span<std::byte> bytes, std::uint64_t offset) noexcept {
     const auto descriptor = static_cast<int>(file_handle_access::get(file));
-    const auto length = std::min(bytes.size(), static_cast<std::size_t>(std::numeric_limits<ssize_t>::max()));
+    // macOS refuses to read more than INT_MAX bytes at once.
+    const auto length = std::min(bytes.size(), static_cast<std::size_t>(std::numeric_limits<int>::max()));
     const auto count =
         retry_interrupted([&] { return pread(descriptor, bytes.data(), length, static_cast<off_t>(offset)); });
     if (count < 0)

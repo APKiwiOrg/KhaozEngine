@@ -282,6 +282,17 @@ TEST_CASE("a checked POSIX close reports a descriptor already closed" * doctest:
 }
 #endif
 
+#ifdef _WIN32
+TEST_CASE("an NT path creates its missing folders and locks the same world" * doctest::test_suite("folder_write")) {
+    const temporary_folder fixture;
+    const auto path = std::filesystem::absolute(fixture.path) / "new" / "world";
+    const auto lock = take(locked_folder::acquire(std::filesystem::path(LR"(\??\)" + path.native()), true));
+    CHECK(lock.exclusive());
+    CHECK(std::filesystem::exists(path / ".tileworld-save.lock"));
+    expect_error(locked_folder::acquire(path, false), io_reason::lock_busy);
+}
+#endif
+
 TEST_CASE("lock acquisition refuses a folder where creating a file is denied" * doctest::test_suite("folder_write")) {
     const temporary_folder fixture;
     check_denied_folder(fixture.path / "read-only");

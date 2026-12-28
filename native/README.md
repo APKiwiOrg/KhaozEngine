@@ -3570,7 +3570,8 @@ The first two seeded scenes and the nine directed scenes have readable rows. The
 the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` refreshes these files.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
-physical cell and opening once and can serve repeated queries against the same acquisition. The raw
+physical cell and opening once and can serve repeated queries against the same acquisition. A point budget
+counts only the demanded cells of acquired patches outside the shared context. The raw
 column preserves portal order and carved room intervals. Support inspects all captured floors, groups
 reachable spaces through incident apertures, and applies the height, normal, seam and current-face rules.
 

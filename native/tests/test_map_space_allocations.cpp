@@ -53,6 +53,30 @@ TEST_SUITE("map_space_allocations") {
         CHECK(map::count_membership_point_faces(map::filled(first.prepared), demands, 0, tally).has_value());
     }
 
+    TEST_CASE("counting an unheld cell ignores a bad neighbour in its acquired patch") {
+        map_space_tests::prepared_fixture fixture(2, "crowded-then-bad");
+        open_scope(fixture);
+        const map::membership_cold_view cold(fixture.view);
+        const khaoz::fp::FpScope fp;
+        const auto point = centre(fixture);
+        const auto frame = map::cold_presentation(fp, fixture.view.scope, point);
+        const auto first = map::query_cold_membership(cold, frame, point);
+        REQUIRE(first.prepared);
+        const auto& context = map::filled(first.prepared);
+        const auto unheld = fixture.view.reads.size() - 1;
+        REQUIRE(context.validated(unheld) == nullptr);
+        const map::membership_bound_request demand{{unheld, 0}, {}};
+        const std::span extra{&demand, 1};
+        map::membership_face_tally tally;
+        CHECK(!map::count_membership_point_faces(context, extra, 4096, tally));
+        const auto exhausted = map::count_membership_point_faces(context, extra, 0, tally);
+        REQUIRE(exhausted);
+        const auto& failure = map::filled(exhausted);
+        CHECK(failure.status == map::membership_status::capacity_exceeded);
+        REQUIRE(failure.reason);
+        CHECK(map::filled(failure.reason).detail.reason == map::refusal_reason::work_capacity_exceeded);
+    }
+
     TEST_CASE("planning a question over a shared context takes no memory once the plan is warm") {
         map_space_tests::prepared_fixture fixture(2);
         open_scope(fixture);

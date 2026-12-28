@@ -78,10 +78,9 @@ validate_membership_patch(const map_effective_view& view, patch_key_view key, me
 struct membership_face_tally {
     std::vector<membership_cell_demand> cells;
     std::vector<membership_bound_request> openings;
-    membership_patch_validation unheld;
 };
 
-/// Counts the faces one point's own context would hold, from the patches a shared context has already checked.
+/// Counts the faces one point's own context would hold, checking only the requested cells of unheld patches.
 [[nodiscard]] std::optional<membership_cold_failure>
 count_membership_point_faces(const membership_bound_context& context, std::span<const membership_bound_request> demands,
                              std::size_t max_faces, membership_face_tally& tally);

@@ -122,6 +122,10 @@ compile_ground(const validated_ground& ground, const ground_compile& request = {
                                        bool logical = false) noexcept;
 /// The physical faces of one slot cell, zero outside the patch.
 [[nodiscard]] std::int64_t count_cell_faces(const validated_ground& ground, std::int32_t cell) noexcept;
+/// Counts and checks only the requested cell of an acquired patch.
+[[nodiscard]] std::variant<std::int64_t, refusal> count_acquired_cell_faces(const ground_surface& surface,
+                                                                            const surface_patch_view& patch,
+                                                                            std::int32_t slot) noexcept;
 /// The physical faces of the first `cells` cells of a patch that may be refused further on. Those must be valid.
 [[nodiscard]] std::int64_t count_leading_faces(const ground_surface& surface, const surface_patch& patch,
                                                std::size_t cells) noexcept;

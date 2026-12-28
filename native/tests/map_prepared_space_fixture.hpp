@@ -14,6 +14,10 @@ namespace map = khaoz::worlddata::map;
 /// The reason and every identifier of a refusal as one line.
 [[nodiscard]] std::string refusal_row(const map::space_refusal& error);
 
+/// The surfaces of a view, one of them in a frame whose height datum is unknown.
+[[nodiscard]] std::vector<map::effective_surface> with_datum(const map::map_effective_view& view,
+                                                             std::string_view surface);
+
 class prepared_fixture {
   public:
     explicit prepared_fixture(int index, std::string_view fault = {},

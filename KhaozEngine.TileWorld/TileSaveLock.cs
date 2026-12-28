@@ -29,6 +29,7 @@ internal sealed unsafe class TileSaveLock : IDisposable
                 _handle.Own(token);
                 string source = Path.Combine(directory, ".tileworld-save.lock");
                 TileNativeRefusal.ThrowIfFileFailed(status, refusal, source);
+                Folder = new(folder);
                 Exclusive = exclusive != 0;
             }
         }
@@ -42,6 +43,7 @@ internal sealed unsafe class TileSaveLock : IDisposable
     internal string Directory { get; }
     internal string AbsoluteDirectory { get; }
     internal bool Exclusive { get; }
+    internal TileFolderId Folder { get; }
 
     internal static TileSaveLock Acquire(string directory, bool create) => new(directory, create);
 

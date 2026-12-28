@@ -245,13 +245,13 @@ public static partial class TileWorldFile
         LoadWithRegionReader(directory, options, TileRegionDiskReader.Load);
 
     internal static TileWorldDocument LoadWithRegionReader(string directory, TileWorldLoadOptions? options,
-        TileRegionReader readRegion, string? absoluteDirectory = null)
+        TileRegionReader readRegion, string? absoluteDirectory = null, bool trackSaveState = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         absoluteDirectory ??= Path.GetFullPath(directory);
         TileLoadedManifest manifest;
         using (var capture = TileManifestCapture.Read(directory, absoluteDirectory))
-            manifest = capture.Open(options);
+            manifest = capture.Open(options, trackSaveState);
         try { return LoadRegions(manifest); }
         catch (TileWorldException first) when (first.Reason is TileWorldRefusal.RegionReadFailed or TileWorldRefusal.RegionHashMismatch)
         {
@@ -259,7 +259,7 @@ public static partial class TileWorldFile
             using (var second = CaptureAgain(directory, absoluteDirectory))
             {
                 if (second is null || second.ReadRevision() == manifest.Revision) throw;
-                next = second.Open(options);
+                next = second.Open(options, trackSaveState);
             }
             return LoadRegions(next);
         }
@@ -268,6 +268,7 @@ public static partial class TileWorldFile
         {
             var source = TileWorldSource.FromRows(directory, opened.Rows, [], absoluteDirectory);
             foreach (RegionCoord coord in source.KnownRegions) source.EnsureLoaded(coord, readRegion);
+            source.TrackOpenedManifest(opened);
             return source.Document;
         }
     }

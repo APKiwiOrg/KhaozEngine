@@ -38,16 +38,6 @@ class unit_reader {
     char16_t low_ = 0;
 };
 
-/// FNV-1a over whole units.
-class unit_hash {
-  public:
-    void add(char16_t unit) noexcept { state_ = (state_ ^ unit) * 0x100000001b3U; }
-    [[nodiscard]] std::size_t value() const noexcept { return static_cast<std::size_t>(state_); }
-
-  private:
-    std::uint64_t state_ = 0xcbf29ce484222325U;
-};
-
 } // namespace
 
 std::optional<std::u16string> ordinal_key(const text_ref& name) {
@@ -89,18 +79,18 @@ bool utf8_key::operator==(std::u16string_view units) const noexcept {
 }
 
 std::size_t ordinal_hash::operator()(std::u16string_view units) const noexcept {
-    unit_hash hash;
+    siphash13 hash(key_);
     for (const auto unit : units)
-        hash.add(unit);
-    return hash.value();
+        hash.append_unit(unit);
+    return static_cast<std::size_t>(hash.finish());
 }
 
 std::size_t ordinal_hash::operator()(utf8_key key) const noexcept {
-    unit_hash hash;
+    siphash13 hash(key_);
     unit_reader units(key.bytes);
     while (const auto unit = units.next())
-        hash.add(*unit);
-    return hash.value();
+        hash.append_unit(*unit);
+    return static_cast<std::size_t>(hash.finish());
 }
 
 } // namespace khaoz::worlddata::tiles

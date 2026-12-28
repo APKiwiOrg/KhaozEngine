@@ -4,8 +4,8 @@
 #include "../json/json_reader.hpp"
 
 #include <charconv>
+#include <set>
 #include <system_error>
-#include <unordered_set>
 
 namespace khaoz::worlddata::tiles {
 namespace {
@@ -37,7 +37,7 @@ bool admit_manifest_root(manifest_input input, json::node root, refusal_detail& 
         return true;
 
     // The loader materializes the whole JsonObject dictionary on its first lookup.
-    std::unordered_set<std::string> keys;
+    std::set<std::string> keys;
     std::optional<json::node> version;
     bool duplicate = false;
     root.for_each_member_node([&](json::node key, json::node value) {

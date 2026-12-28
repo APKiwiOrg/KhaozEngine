@@ -9,7 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iterator>
-#include <unordered_set>
+#include <set>
 #include <utility>
 
 namespace khaoz::worlddata::tiles {
@@ -168,7 +168,7 @@ class validator {
 
     void evaluate(node root, schema_report& result) {
         check(root, {}, rule::catalog);
-        std::unordered_set<std::string> seen;
+        std::set<std::string> seen;
         // OutputFormat.List flattens the schema evaluation breadth first.
         for (auto& level : levels_) {
             for (auto& finding : level) {

@@ -38,6 +38,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     common/sha256.cpp
     common/sha256_arm.cpp
     common/sha256_x86.cpp
+    common/siphash_key.cpp
     files/file_read.cpp
     files/folder_errors.cpp
     files/folder_names.cpp
@@ -176,6 +177,9 @@ target_include_directories(khaoz_native_worlddata_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_native_warnings Threads::Threads)
 target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_native_worlddata_objects>)
+if(WIN32)
+    target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:bcrypt>)
+endif()
 target_include_directories(khaoz_native_objects INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 if(MSVC)
     set(worlddata_fp_options /fp:precise)
@@ -355,6 +359,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_worldmath.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_text.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_text_hash.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_file_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_folder_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_folder_write.cpp"
@@ -573,6 +578,7 @@ if(BUILD_TESTING)
                        "${PROJECT_BINARY_DIR}/fixtures/json/${fixture}" COPYONLY)
     endforeach()
     khaoz_add_doctest(worlddata.Json 18 --test-suite=worlddata_json)
+    khaoz_add_doctest(worlddata.TilesTextHash 2 --test-suite=tiles_text_hash)
     set_tests_properties(worlddata.Json PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
     add_executable(khaoz_native_worldstore_layout_fixture "${PROJECT_SOURCE_DIR}/tests/worldstore_layout_fixture.c")

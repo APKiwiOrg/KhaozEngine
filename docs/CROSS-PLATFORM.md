@@ -1549,13 +1549,13 @@ only the Wayland socket. With an X display beside it the SDL host would take X11
 
 Direct3D 11 on an SDL window has hosted evidence only. The `Direct3D11_follows_an_SDL_window_through_its_life` replay
 shows and resizes such a window, takes it through both fullscreen modes, minimizes and restores it, and waits for a
-shown frame after each step but the minimize. It runs in the Windows native build of Product CI, on the software adapter
-that the job log names. No packed window cell and no hardware run covers this pair.
+shown frame after each step but the minimize. It runs in the job `Test: native-managed-win-x64` of Product CI, on the software
+adapter that the job log names. No packed window cell and no hardware run covers this pair.
 
 `VulkanNative_follows_an_SDL_window_through_its_life` takes a `vulkan-native` window through the same steps.
 While minimized, Vulkan withdraws the swapchain and marks the drawable unavailable. Its replay checks the live
 framebuffer size after restore. The Direct3D 11 replay also checks the retained size while minimized.
-The Windows native build of Product CI installs [pinned lavapipe](#windows-vulkan-leg) and requires both replays to pass.
+The same job installs [pinned lavapipe](#windows-vulkan-leg) and requires both replays to pass.
 A visible step must advance the backend's present count. The completion record written after close includes the active
 adapter and driver version, and the Vulkan record must match the pin.
 The Vulkan replay reports a named skip unless Windows Vulkan testing is enabled with `KE_WINDOWS_VULKAN_TESTS=1`.

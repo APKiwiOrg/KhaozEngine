@@ -382,8 +382,8 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
 
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
 `scripts/ci_product_pr_routes.py group-reuse` reduces the plan to the extras. The Linux product,
-tooling, both water jobs, native build and physics, lint, package, smoke, GPU test output and native GPU
-jobs and the terrain call are reused.
+tooling, both water jobs, native build, managed native tests and physics, lint, package, smoke, GPU test
+output and native GPU jobs and the terrain call are reused.
 A selected GPU route calls `cross-platform-gpu.yml` with `legs: metal-native`, which runs the Metal
 full suite in its four shards on the retained `osx-arm64` stage that Scope resolves for the tree. A
 selected renderer suite calls `tooling-validation.yml` with only that suite and `renderer-platforms`

@@ -3,6 +3,7 @@
 
 import argparse
 from datetime import datetime, timedelta, timezone
+import errno
 from functools import lru_cache
 import hashlib
 from http.client import parse_headers
@@ -37,6 +38,8 @@ RID_ARTIFACTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in 
 # The step name that scripts/tests-without-a-run.py looks for. The job listing shows it instead of the upload action.
 KEEPS_RESULTS = "Keep test results: "
 INVALID_INVENTORY = (OSError, ValueError, TypeError, KeyError, AttributeError)
+# These are faults of this machine, so an older run would not help.
+LOCAL_FAULTS = {errno.ENOSPC, errno.EDQUOT, errno.EROFS, errno.EACCES, errno.EPERM, errno.EMFILE}
 GITHUB_REQUEST_SECONDS = 60
 GITHUB_RETRY_SECONDS = 180
 GITHUB_RETRY_DELAYS = (2, 4, 8)
@@ -662,7 +665,9 @@ def hosted_stage(cache, domains, source, *, rid=None, native=NATIVE, gpu_suite=N
                     package = qualified_package(scratch, gpu_package, rid, inventory[rid], origin)
                 if rid is None:
                     check_stage(stage, domains, source)
-            except (*INVALID_INVENTORY, BadZipFile, subprocess.CalledProcessError):
+            except (*INVALID_INVENTORY, BadZipFile, subprocess.CalledProcessError) as error:
+                if isinstance(error, OSError) and error.errno in LOCAL_FAULTS:
+                    raise
                 continue
             print(f"native-stage: using Product CI run https://github.com/{REPO}/actions/runs/{run_id}", file=sys.stderr)
             try:

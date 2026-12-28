@@ -1166,7 +1166,7 @@ Direct3D 11 the interval is an argument of `Present`, so there is no swapchain t
 
 There is deliberately no flip model, no `ALLOW_TEARING`, no waitable frame-latency object and no pacing. One
 automated test presents through this swapchain, `Direct3D11_follows_an_SDL_window_through_its_life`, in the hosted
-Windows native build, whose log names the adapter. It takes a real SDL window through a resize, borderless and
+job `Test: native-managed-win-x64`, whose log names the adapter. It takes a real SDL window through a resize, borderless and
 exclusive fullscreen, a minimize and the close. After each step it reads the backbuffer size, and unless the window
 is minimized it waits for a present that answers `S_OK`. An occluded present answers a different success code and
 does not count. The test never sees the picture on the screen. A flip model is therefore validated only by a human

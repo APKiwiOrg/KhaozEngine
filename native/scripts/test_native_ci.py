@@ -2,6 +2,7 @@
 
 from collections import Counter
 from contextlib import contextmanager, redirect_stdout
+import errno
 import hashlib
 from io import BytesIO, StringIO
 import json
@@ -1963,6 +1964,11 @@ class NativeHandoffTests(unittest.TestCase):
     def test_pr_stage_skips_a_log_with_an_upload_that_no_step_made(self):
         self.check_hosted_pr_stage("unlisted-upload")
 
+    def test_a_full_disk_is_no_missing_stage(self):
+        with self.assertRaises(OSError) as failure:
+            self.check_hosted_pr_stage("full-disk", event="push")
+        self.assertEqual(failure.exception.errno, errno.ENOSPC)
+
     def test_pr_stage_uses_each_exact_producer_archive_after_the_merge_ref_moves(self):
         self.check_hosted_pr_stage()
 
@@ -1985,9 +1991,11 @@ class NativeHandoffTests(unittest.TestCase):
 
             def setup(run, source, newer, responses, logs, package_job):
                 inventory_source = newer if fault == "other-checkout" else source
+                hooks = self.stub_pr_stage(root, fault, run, inventory_source, responses, logs, package_job)
                 if fault in ("tree", "native_inputs"):
-                    inventory_source = {**source, fault: "1" * 40}
-                return self.stub_pr_stage(root, fault, run, inventory_source, responses, logs, package_job)
+                    parents = [responses["actions/runs/12"]["pull_requests"][0]["base"]["sha"], run["headSha"]]
+                    hooks["checkout_identity"] = lambda _commit, _native=None: ({**source, fault: "1" * 40}, parents)
+                return hooks
 
             with self.pr_checkout_fixture(stage_setup=setup, event=event, **evidence) as (resolver, source):
                 cache = root / "cache" / "stage"
@@ -2067,6 +2075,8 @@ class NativeHandoffTests(unittest.TestCase):
                 archive_bytes[artifact_id] = buffer.getvalue()
 
         def download_by_id(artifact_id, destination):
+            if fault == "full-disk":
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
             destination.write_bytes(archive_bytes[artifact_id])
 
         return {"successful_runs": lambda: [run], "trusted_run": lambda _run, _native=None: True,

@@ -140,6 +140,7 @@ add_library(khaoz_render_objects OBJECT
     point_shadow_geometry.cpp
     point_shadow_pass.cpp
     point_shadow_schedule.cpp
+    point_shadow_signatures.cpp
     point_shadow_skins.cpp
     point_shadow_slots.cpp
     post_chain_targets.cpp
@@ -186,6 +187,7 @@ endif()
 set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambient_occlusion_images.cpp frame_packers.cpp ground_decal_images.cpp water_images.cpp water_clipmap.cpp screen_effect_images.cpp rigid_packer.cpp environment_images.cpp directional_cascade_images.cpp directional_cascade_math.cpp
     directional_shadow_casters.cpp point_cluster_grid.cpp point_cluster_ranges.cpp point_light_clusters.cpp
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
+    point_shadow_signatures.cpp
     skin_deform.cpp skinned_packer.cpp cascade_skins.cpp lighting_clusters.cpp water_volume_bounds.cpp
     water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
     beam_images.cpp billboard_images.cpp trail_images.cpp overlay_mesh_images.cpp textured_billboard_images.cpp particle_images.cpp
@@ -317,7 +319,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
     khaoz_add_doctest(render.Cpu.Water 15 --test-suite=RenderWater)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)
-    khaoz_add_doctest(render.Cpu.PointShadows 4 --test-suite=RenderPointShadows)
+    khaoz_add_doctest(render.Cpu.PointShadows 6 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
     khaoz_add_doctest(render.Cpu.GltfAccessors 8 --test-suite=RenderGltfAccessors)

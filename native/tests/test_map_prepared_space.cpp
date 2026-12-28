@@ -449,6 +449,38 @@ TEST_SUITE("map_spaces") {
         CHECK(std::holds_alternative<std::vector<map::membership_ring_storage>>(cold));
     }
 
+    TEST_CASE("the ceiling scratch asks for the reads it keeps") {
+        const khaoz::fp::FpScope scope;
+        const map_space_tests::prepared_fixture fixture(1, "ceiling-other-context-limit");
+        const auto built = map::membership_prepared_view::build(fixture.view);
+        REQUIRE(std::holds_alternative<map::membership_prepared_view>(built));
+        const auto& scene = std::get<map::membership_prepared_view>(built);
+        const auto index = map::membership_record_index::build(fixture.view, map::membership_prepare_limits{}.bytes);
+        const auto& records = std::get<map::membership_record_index>(index);
+        const auto view = records.bind(fixture.view);
+        const auto planned =
+            map::plan_membership_demands(view, records.witness_order(), map::membership_prepare_limits{}.bytes);
+        const auto& bounds = std::get<map::membership_demands>(planned).bounds;
+        REQUIRE(bounds.size() == 1);
+        const auto& cells = bounds.front().cells;
+        const auto reads = std::min(scene.cells().patch_count() + 1, cells[1].size());
+        REQUIRE(reads > 1);
+        const auto held = std::get<map::space_footprint>(bounds.front().footprint->value).slot_cells.size() *
+                              sizeof(map::cell_polygon) +
+                          (cells[0].size() + cells[1].size()) * sizeof(map::membership_bound_plan);
+        const auto prepare = [&](std::size_t bytes, map::membership_byte_refusal& refused) {
+            return map::prepare_footprint(scope, view, bounds.front(), scene.cells(), scene.openings(), bytes,
+                                          &refused);
+        };
+        map::membership_byte_refusal refused;
+        CHECK(std::holds_alternative<map::membership_footprint>(prepare(held + reads * 8, refused)));
+        CHECK_FALSE(refused);
+        CHECK(std::holds_alternative<map::membership_prepare_failure>(prepare(held + reads * 8 - 1, refused)));
+        REQUIRE(refused);
+        CHECK(map::filled(refused).asked == reads * 8);
+        CHECK(map::filled(refused).remaining == reads * 8 - 1);
+    }
+
     TEST_CASE("prepared-scene refusals match C# preflight") {
         constexpr std::array<std::pair<int, std::string_view>, 33> cases{{
             {0, "incomplete"},

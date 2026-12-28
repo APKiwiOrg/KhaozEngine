@@ -5,7 +5,7 @@
 #include "space_links.hpp"
 
 #include <algorithm>
-#include <set>
+#include <vector>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -39,9 +39,10 @@ membership_status classification_status(lower_cell_kind kind) noexcept {
 
 struct ceiling_patch_checks {
     std::size_t limit;
-    std::set<std::size_t> validated;
     std::size_t bytes;
     membership_byte_refusal* byte_refusal;
+    /// The reads in ascending order, with the room for the limit taken and charged at the first of them.
+    std::vector<std::size_t> validated;
 };
 
 std::variant<membership_status, membership_prepare_failure> ceiling_cell(const fp::FpScope& scope,
@@ -64,12 +65,13 @@ std::variant<membership_status, membership_prepare_failure> ceiling_cell(const f
     if (!patch_has_cell(patch, local))
         return membership_status::missing_geometry;
     const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
-    if (!checks.validated.contains(read)) {
+    if (!std::ranges::binary_search(checks.validated, read)) {
         if (checks.validated.size() >= checks.limit)
             return membership_status::capacity_exceeded;
-        if (checks.byte_refusal != nullptr && checks.validated.empty()) {
-            if (!reserve_membership_bytes(checks.limit, sizeof(patch_key_view), checks.bytes, checks.byte_refusal))
+        if (checks.validated.empty()) {
+            if (!reserve_membership_bytes(checks.limit, sizeof(std::size_t), checks.bytes, checks.byte_refusal))
                 return capacity;
+            checks.validated.reserve(checks.limit);
         }
         const auto validated = validate_ground(surface.ground, *acquired.payload);
         if (const auto* detail = std::get_if<refusal>(&validated)) {
@@ -77,7 +79,7 @@ std::variant<membership_status, membership_prepare_failure> ceiling_cell(const f
             reason.detail = *detail;
             return membership_prepare_failure{invalid, reason};
         }
-        checks.validated.insert(read);
+        checks.validated.insert(std::ranges::lower_bound(checks.validated, read), read);
     }
     return patch_present(patch, local) ? membership_status::resolved : membership_status::missing_geometry;
 }
@@ -177,7 +179,7 @@ build_bound(const fp::FpScope& scope, const map_effective_view& view, const topo
     if (opening != nullptr)
         for (const auto slot : std::get<horizontal_opening>(opening->value).slot_cells)
             static_cast<void>(opening_cells.add(slot));
-    ceiling_patch_checks checks{std::min(cells.patch_count() + 1, demands.size()), {}, bytes, byte_refusal};
+    ceiling_patch_checks checks{std::min(cells.patch_count() + 1, demands.size()), bytes, byte_refusal, {}};
     for (const auto demand : demands) {
         const auto rank = cells.find(demand);
         if (rank == no_membership_cell)

@@ -11,7 +11,7 @@ ROSTER = "scripts/vulkan-suite-roster.json"
 SOLUTION = "KhaozEngine.slnx"
 # These run on the legs. Any other attribute can skip there, a new one included.
 RUNS = {"Fact", "Theory", "GpuFact", "GpuTheory", "CrossBackendGoldenFact",
-        "TemporalProductionGateGpuTheory", "UploadBlocksTheory", "VulkanAuditFixtureFact", "WorldMapGpuFact"}
+        "TemporalProductionGateGpuTheory", "VulkanAuditFixtureFact", "WorldMapGpuFact"}
 # The legs' test filters leave these out.
 NOT_SELECTED = {("Category", "Diagnostic"), ("Category", "LiveSocket"), ("NativeRendererGpu", "Required"),
                 ("VulkanFixture", "Required")}

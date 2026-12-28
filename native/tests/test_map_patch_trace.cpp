@@ -76,7 +76,7 @@ TEST_SUITE("map_patch") {
         CHECK(file.peek() == std::char_traits<char>::eof());
     }
 
-    TEST_CASE("seeded valid and damaged patches match managed group digests") {
+    TEST_CASE("seeded valid and damaged patches match managed group digests" * doctest::test_suite("map_patch_seeds")) {
         auto file = fixture({"patch-groups.tsv", "group\tseed\tcount\tsha256"});
         const auto check = [&](std::string_view group, unsigned count,
                                const std::function<std::string(unsigned, std::uint32_t)>& input, bool valid_group) {

@@ -6385,7 +6385,9 @@ the standard setting too, so both settings act alike:
 - A second release stops with `0xc0000421` and stop code `7`.
 
 Its 294 tests take 11.5 seconds with page heap and 9.4 without
-([#2260](https://github.com/APKiwiOrg/KhaozEngine/issues/2260)).
+([#2260](https://github.com/APKiwiOrg/KhaozEngine/issues/2260)). A test with millions of small blocks takes 10 to 40
+times as long with it. So the comparisons over the generated map files run in `khaoz_native_map_seed_tests`, from the
+same objects. AddressSanitizer covers them on Linux.
 
 A crash of this program leaves a crash report in the job log and in the `native-crash-report-win-x64` artifact. The other
 native test programs leave none. They run without page heap, and a crash in one of them is red and prints the name of its

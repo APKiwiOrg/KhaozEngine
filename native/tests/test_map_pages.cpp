@@ -74,7 +74,7 @@ const refusal& require_detail(const std::optional<refusal>& detail) {
 
 TEST_SUITE("map_pages") {
 
-    TEST_CASE("directory and index page answers match the managed traces") {
+    TEST_CASE("directory and index page answers match the managed traces" * doctest::test_suite("map_page_seeds")) {
         compare_trace("pages.tsv", map_page_trace::page_groups());
     }
 

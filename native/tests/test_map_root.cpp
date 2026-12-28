@@ -270,7 +270,7 @@ TEST_CASE("the support recipe block reads an enum as C# does") {
     CHECK(std::get<std::shared_ptr<const map_root>>(root)->support_recipe() == 2);
 }
 
-TEST_CASE("every hand-written root has C#'s answer") {
+TEST_CASE("every hand-written root has C#'s answer" * doctest::test_suite("map_root_seeds")) {
     const auto cases = lines_of("root-cases.tsv");
     const auto answers = lines_of("root-answers.tsv");
     REQUIRE_FALSE(answers.empty());
@@ -293,7 +293,7 @@ TEST_CASE("every hand-written root has C#'s answer") {
     }
 }
 
-TEST_CASE("the roots of the public maps answer as C# does") {
+TEST_CASE("the roots of the public maps answer as C# does" * doctest::test_suite("map_root_seeds")) {
     const auto answers = lines_of("root-public.tsv");
     std::size_t row = 0;
     for (const std::string_view map : {"cave", "river", "rooms", "shore", "stacked"}) {
@@ -315,7 +315,7 @@ TEST_CASE("the roots of the public maps answer as C# does") {
     CHECK(row == answers.size());
 }
 
-TEST_CASE("generated roots answer as C# does") {
+TEST_CASE("generated roots answer as C# does" * doctest::test_suite("map_root_seeds")) {
     std::vector<std::uint32_t> seeds;
     for (const auto& line : lines_of("root-seeds.tsv"))
         seeds.push_back(static_cast<std::uint32_t>(std::stoul(line)));

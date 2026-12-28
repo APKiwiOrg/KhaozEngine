@@ -107,7 +107,7 @@ void encode_copy(MTL::BlitCommandEncoder& encoder, const copy_side& source, cons
     } else if (depth_readback(from, to)) {
         const auto layout = destination.layout();
         encoder.copyFromTexture(from.image.get(), a.layer, a.mip, origin, extent, to.readback->storage.get(),
-                                layout.offset, layout.row_pitch, layout.size, MTL::BlitOptionDepthFromDepthStencil);
+                                layout.offset, layout.row_pitch, 0, MTL::BlitOptionDepthFromDepthStencil);
     } else if (from.image) {
         const auto layout = destination.layout();
         encoder.copyFromTexture(from.image.get(), a.layer, a.mip, origin, extent, to.readback->storage.get(),

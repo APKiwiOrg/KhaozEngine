@@ -27,7 +27,7 @@ internal sealed partial class MetalCommandList
                 + "destinationOffset:destinationBytesPerRow:destinationBytesPerImage:options:"),
             source.Handle.Handle, 0, 0, new MTLOrigin(0, 0, 0), new MTLSize(source.Width, source.Height, 1),
             destination.StagingBuffer.Handle, (nuint)region.BufferOffset, (nuint)region.BytesPerRow,
-            (nuint)region.BytesPerImage, DepthFromDepthStencil);
+            0, DepthFromDepthStencil);
     }
 }
 

@@ -425,12 +425,13 @@ void planner::plan_region(region_coord key, bool resident, std::int32_t planes, 
     const bool candidates_agree = !flag(KHAOZ_TILES_SAVE_UNCERTAIN_KNOWN) ||
                                   (!previous_hash.empty() && previous_hash == region_hash_of(request_.baseline, key) &&
                                    previous_hash == region_hash_of(request_.uncertain, key));
-    const bool retain = !flag(KHAOZ_TILES_SAVE_FORCE) && !changed && previous &&
-                        (flag(KHAOZ_TILES_SAVE_HOME) ? (matches_baseline || matches_uncertain) && candidates_agree
-                                                     : previous_hash == canonical_hash);
+    const bool canonical_match = previous_hash == canonical_hash;
+    const bool retain_home =
+        !changed && flag(KHAOZ_TILES_SAVE_HOME) && candidates_agree && (matches_baseline || matches_uncertain);
+    const bool retain = !flag(KHAOZ_TILES_SAVE_FORCE) && previous && (canonical_match || retain_home);
     if (retain || stages_.contains(ordered_key(key))) {
         const auto retained = target_region(key, normal, previous_hash);
-        if (retain && retained && required_row(result_.previous.content).plane_count == planes) {
+        if (retain && retained && (canonical_match || required_row(result_.previous.content).plane_count == planes)) {
             rows.hashes.push_back(*previous);
             record(key, sha256(retained->bytes), canonical);
             discard_redundant_stage(key);

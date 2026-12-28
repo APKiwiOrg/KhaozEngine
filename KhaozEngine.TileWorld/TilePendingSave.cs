@@ -50,7 +50,6 @@ internal sealed class TilePendingSave : IDisposable
     private readonly TilePreparedSave _plan;
     private readonly TileSaveDestination _destination;
     private readonly TileSaveState _committed, _uncertain;
-    private readonly TileWorldSource.PreparedIndex? _index;
     private readonly TileRegion[] _covered;
     private readonly TileSaveLock _lease;
     private readonly bool _create;
@@ -85,7 +84,6 @@ internal sealed class TilePendingSave : IDisposable
             hashes[coord] = canonical;
         }
         WorldHash = TileWorldHash.OfSavedWorld(doc, hashes);
-        _index = AtHome ? doc.Source?.PrepareIndex(lease.Directory, lease.AbsoluteDirectory, manifest) : null;
         _content = AtHome && doc.TracksSavedContent ? new(doc) : null;
     }
 
@@ -157,6 +155,9 @@ internal sealed class TilePendingSave : IDisposable
     internal TileWorldSaveOutcome Commit()
     {
         if (_spent) throw new InvalidOperationException("The save plan has already been committed.");
+        // A deletion after preparation must stay absent from the live index, even while the saved manifest still names it.
+        var source = AtHome ? _doc.Source : null;
+        var index = source?.PrepareIndex(_lease.Directory, _lease.AbsoluteDirectory, _plan.Next.Rows!.Manifest);
         _spent = true;
         TileWorldSaveOutcome outcome;
         try { outcome = _plan.Commit(); }
@@ -171,7 +172,7 @@ internal sealed class TilePendingSave : IDisposable
             case TileWorldSaveOutcome.SavedWithLeftovers:
                 _plan.RetainSnapshots(previous: false);
                 _doc.SaveState = _committed;
-                if (_index is not null) _doc.Source!.Install(_index);
+                if (index is not null) source!.Install(index);
                 if (_content is not null) _doc.SavedContent = _content;
                 foreach (var region in _covered)
                     if (region.EditedAt <= _committed.SavedAt && ReferenceEquals(region, _doc.GetRegion(region.Coord)))

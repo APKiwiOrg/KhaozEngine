@@ -64,8 +64,13 @@ public sealed class TileWorldSource
     internal PreparedIndex PrepareIndex(string directory, string absoluteDirectory, TileWorldManifest manifest)
     {
         var regions = new Dictionary<RegionCoord, string>(manifest.Regions.Count);
-        foreach (var row in manifest.Regions) regions.Add(new(row.Rx, row.Rz), row.Hash);
-        var markers = MarkerIndex(manifest.Markers);
+        foreach (var row in manifest.Regions)
+        {
+            var key = new RegionCoord(row.Rx, row.Rz);
+            if (Document.GetRegion(key) is not null || Document.UnloadedRegionHashes.ContainsKey(key))
+                regions.Add(key, row.Hash);
+        }
+        var markers = MarkerIndex(manifest.Markers, regions);
         return new(directory, absoluteDirectory, regions, markers, !SameIndexRows(_markers.Keys, markers));
     }
 
@@ -150,10 +155,13 @@ public sealed class TileWorldSource
         return doc;
     }
 
-    static Dictionary<string, TileMarker> MarkerIndex(List<TileWorldManifestMarker> rows)
+    static Dictionary<string, TileMarker> MarkerIndex(List<TileWorldManifestMarker> rows,
+        Dictionary<RegionCoord, string>? regions = null)
     {
         var markers = new Dictionary<string, TileMarker>(StringComparer.Ordinal);
         foreach (TileWorldManifestMarker mk in rows)
+        {
+            if (regions is not null && !regions.ContainsKey(RegionCoord.Of(mk.X, mk.Z))) continue;
             markers[mk.Name] = new TileMarker
             {
                 Name = mk.Name,
@@ -162,6 +170,7 @@ public sealed class TileWorldSource
                 Plane = mk.Plane,
                 Tags = mk.Tags,
             };
+        }
         return markers;
     }
 

@@ -2,6 +2,7 @@
 
 #include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
+#include "worlddata/map/int128.hpp"
 #include "worlddata/map/map_text.hpp"
 #include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/root_surfaces.hpp"
@@ -14,7 +15,6 @@
 #include <memory>
 #include <memory_resource>
 #include <numbers>
-#include <numeric>
 
 namespace map_space_tests {
 namespace {
@@ -325,8 +325,9 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         const auto make_ring = [&](std::size_t i, std::initializer_list<std::pair<int, int>> corners) {
             for (const auto& [dx, dz] : corners) {
                 const auto vx = 4 * lx + dx, vz = 4 * lz + dz;
-                const auto gcd = std::gcd(std::gcd(vx, vz), std::int64_t{4});
-                ring_vertices_[i].push_back({vx / gcd, vz / gcd, static_cast<std::int32_t>(4 / gcd)});
+                const auto common = map::gcd(map::int128{vx}.absolute(), map::int128{vz}.absolute());
+                const auto divisor = static_cast<std::int64_t>(map::gcd(common, map::uint128::from(4)).low);
+                ring_vertices_[i].push_back({vx / divisor, vz / divisor, static_cast<std::int32_t>(4 / divisor)});
             }
             rings_[i] = ring_vertices_[i];
         };

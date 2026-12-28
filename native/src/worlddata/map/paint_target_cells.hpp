@@ -26,9 +26,9 @@ find_target_cells(arithmetic& math, const effective_surface& target, std::span<c
                   std::span<const space_patch_read> reads, std::int64_t allowance, std::pmr::memory_resource& memory);
 std::pmr::vector<target_face> capture_targets(const fp::FpScope& scope, const effective_surface& target,
                                               std::span<const target_cells> cells, arithmetic& math,
-                                              std::pmr::memory_resource& memory);
+                                              preparation_bytes& bytes, std::pmr::memory_resource& memory);
 std::optional<std::pmr::vector<face_pair>> candidate_pairs(arithmetic& math, std::span<const target_face> faces,
                                                            std::span<const source> sources, std::int64_t limit,
-                                                           std::pmr::memory_resource& memory);
+                                                           preparation_bytes& bytes, std::pmr::memory_resource& memory);
 
 } // namespace khaoz::worlddata::map::paint

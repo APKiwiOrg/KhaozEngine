@@ -4,6 +4,10 @@
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
+#include <string>
+#include <vector>
+
 TEST_SUITE("map_roof_allocations") {
 
     TEST_CASE("the first and subsequent answers use only caller scratch") {
@@ -29,5 +33,33 @@ TEST_SUITE("map_roof_allocations") {
         CHECK(outside.status == map::membership_status::outside);
         CHECK(visible);
         CHECK(before == after);
+    }
+
+    TEST_CASE("a large header index is refused before allocating its rows") {
+        namespace map = khaoz::worlddata::map;
+        namespace counted = khaoz::test;
+        constexpr std::size_t groups_count = 8192;
+        std::vector<std::string> names;
+        std::vector<map::prefab_roof_group> groups;
+        names.reserve(groups_count);
+        groups.reserve(groups_count);
+        for (std::size_t i = 0; i < groups_count; ++i) {
+            const auto& id = names.emplace_back(std::to_string(i));
+            groups.push_back({id, {}});
+        }
+        map::map_effective_view view{};
+        view.witness.complete = true;
+        constexpr std::size_t allowance = 65536;
+        const map::roof_scene scene{view, {{}, groups, {}}, {allowance, 262144}, true, false};
+        const auto initial = counted::live_bytes();
+        counted::reset_peak_bytes();
+        const auto result = map::roof_evaluation_buffer::prepare(scene);
+        const auto peak = counted::peak_bytes() - initial;
+        REQUIRE(result.capacity);
+        CHECK(result.status() == map::roof_prepare_status::capacity_exceeded);
+        CHECK(map::filled(result.capacity).limit == map::roof_capacity_limit::prepared_bytes);
+        CHECK(map::filled(result.capacity).demand == 262144);
+        CHECK(map::filled(result.capacity).allowance == allowance);
+        CHECK(peak < static_cast<std::ptrdiff_t>(allowance));
     }
 }

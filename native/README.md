@@ -4221,10 +4221,13 @@ original face keys and a digest over their exact coordinates.
 The compiler checks patch, face, pair, region and vertex limits in managed order. A bounded cell
 or pair producer keeps the requested demand on its capacity cause when it has no measured count.
 Temporary polygons stay wide. Published points narrow only after the target plane supplies
-their exact height. Native prepared bytes are charged to the remaining allowance.
+their exact height. Preparation charges the managed live inventory before compiling patches,
+building the bounds sweep or partitioning a face. Each completed target holds its region bytes
+against the same allowance while later targets compile.
 
-The managed trace compares 37 directed and 24 seeded cases. The native allocation suite interrupts
-compilation and checks that the same view can produce a complete answer again.
+The managed trace compares 37 directed and 24 seeded cases. Three preparations compare the peak,
+retained bytes and first refusals below the peak and at a zero allowance. The native allocation
+suite interrupts compilation and checks that the same view can produce a complete answer again.
 
 **Effective prefab owners and geometry**
 
@@ -4243,6 +4246,35 @@ their immutable owner. The context supplies the existing effective surface sourc
 The managed trace covers 47 whole-map, tiled-manifest, captured and generated cases in both
 modes. It checks the ordered rows, exact pose bits, descriptor pins and installed digests.
 
+
+**Effective annotations**
+
+The annotation stages read the admitted authored rows and the remapped prefab children. Generated
+water stores its raised binary32 height and exact world corners. Local lights use their explicit
+frame when present, then their placement owner for authored lights. Prefab lights use their final
+frame. Authored entries precede generated entries.
+
+Roof intent filters inactive world placements before sorting and checking its references against
+live placements and room records. A live transferred placement wins over an inactive reservation.
+Marker capture keeps the authored order, follows it with prefab markers in ordinal order, and
+collects duplicate IDs before duplicate names. Support sampling runs after marker capture.
+
+**Effective map product**
+
+Placement supports share one initial source per resolution. The resolver prepares local bindings
+in world space, samples the admitted window, and refuses support from a placement whose own
+height is still missing. It applies accepted height deltas to placements and their resources
+only after every placement resolves. The new context retains the sealed patch, record, surface
+hash and storey storage and computes a digest over the changed transforms.
+
+Marker heights sample the final source. The annotation digest includes value provenance for
+payload-2 markers. Support witnesses are retained beside the marker and placement results.
+The product compiles sorted partial paint targets from one window when a native source is
+present, or from the complete effective context when all patches are local. Resident membership,
+roof policy and plant queries receive the existing intent, paint and blocker views.
+The managed trace covers 32 whole, tiled, directed and seeded products. Seeded products run in
+the native seeds program. The allocation suite interrupts preparation and checks that the same
+context can produce a complete answer again.
 
 **Map foliage**
 
@@ -4494,11 +4526,14 @@ The first two seeded scenes and the nine directed scenes have readable rows. The
 the acquired frame and witness for both sides. `MapSpaceObservationTraceTests` refreshes these files.
 
 The prepared roof buffer admits the borrowed scene header before checking the roof inventory and acquired
-geometry. The header uses the C# byte formula. The planner, compiler and intent index spend the remaining
-allowance using native storage sizes, so borderline byte allowances can produce different capacity decisions
-across runtimes. It reserves raised span and chart faces before compiling physical patches and openings against
-the remaining face allowance. A posed patch charges the transformed vertices, faces and offsets before it
-allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
+geometry. The header uses the C# byte formula and funds the native intent rows and their ID index. The
+planner and compiler spend the remaining allowance using fixed native row sizes so refusal byte demands
+are stable across platforms. A scoped scene's native byte demand is at most its C# demand, so the native
+reader admits the scene at the same limit that C# does.
+Measurement, lookup and sweep storage is admitted before allocation and can refuse before the header
+is ready. Raised span and chart faces are reserved before physical patches and openings are compiled
+against the remaining face allowance. A posed patch charges transformed vertices, faces and offsets
+before it allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
 the completed geometry counts. Posed prism sweeps admit their temporary storage through the scene byte
 allowance. Portals that name the same anchored band share its prepared segments. Complete-policy prism
 coverage reports a dedicated unavailable stage.
@@ -4520,8 +4555,11 @@ uses the storage accounting of each runtime and compares the refusal kind.
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
 physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
 deduplicate those cells before compilation. A failed allocation refuses with capacity exceeded and leaves the
-boundary or prism cache available for a later attempt. A point budget
-counts only the demanded cells of acquired patches outside the shared context. The raw
+boundary or prism cache available for a later attempt. Missing memory in a part of a question ends the
+whole question, since the refusal it replaced may have been one that the managed code reads on past. A point budget
+counts only the demanded cells of acquired patches outside the shared context. A portal source patch past
+that budget refuses only when the context is prepared, so an earlier rule still wins, while a footprint cell
+past it refuses at once. The raw
 column preserves portal order and carved room intervals. Reused results keep room paths across outside
 answers, refusals and shorter columns. Support inspects all captured floors, groups
 reachable spaces through incident apertures, and applies the height, normal, seam and current-face rules.
@@ -4531,7 +4569,8 @@ managed entries. The trace includes exact bounds, fragment and boundary digests,
 height and normal bits, and the first aperture used to reach a support owner. `worlddata.MapSupportSeeds`
 replays the trace. `space-cold-refusals.tsv` checks typed refusals and names the outcomes C# reports as
 text, with their native reasons and identifiers, including the surviving owners of an occupied overlap.
-Refresh both with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`.
+Refresh both with `MapColdSpaceTraceTests` and `KE_MAP_SPACES_UPDATE`. `space-point-refusals.tsv` holds the
+refusal that a point gives first, with every field. `MapSpacePointRefusalTests` refreshes it.
 
 
 

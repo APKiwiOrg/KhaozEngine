@@ -1,5 +1,7 @@
 #include "membership_preflight.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include "membership_coordinates.hpp"
 #include "membership_patch_geometry.hpp"
 #include "membership_prism.hpp"
@@ -11,6 +13,8 @@
 #include <set>
 
 namespace khaoz::worlddata::map {
+
+static_assert(sizeof(std::optional<validated_ground>) <= membership_byte_sizes::patch_descriptor);
 namespace {
 
 using enum membership_prepare_status;
@@ -72,7 +76,7 @@ std::optional<membership_prepare_failure> check_patch(const fp::FpScope& scope, 
                                                       const validated_ground& validated) {
     const auto pose = pose_for(surface.pose);
     const auto anchor_value = submission_anchor_of(validated);
-    const auto* anchor = std::get_if<submission_anchor>(&anchor_value);
+    const auto* anchor = prepared_geometry_value(anchor_value);
     if (anchor == nullptr)
         return precision;
     const membership_patch_geometry geometry(scope, validated, *anchor);
@@ -185,7 +189,7 @@ membership_inventory_result measure_membership(const map_effective_view& view,
     if (parts > max_parts)
         return capacity;
     result.parts = parts;
-    if (view.reads.size() > limits.bytes / sizeof(std::optional<validated_ground>))
+    if (view.reads.size() > limits.bytes / membership_byte_sizes::patch_descriptor)
         return capacity;
     result.patches.resize(view.reads.size());
     if (result.footprints == 0 && result.prisms == 0 && !has_portal &&
@@ -201,11 +205,13 @@ membership_inventory_result measure_membership(const map_effective_view& view,
         if (surface->ground.role == static_cast<std::uint8_t>(surface_role::paint_override))
             continue;
         const auto checked = validate_ground(surface->ground, *read.payload);
-        const auto* validated = std::get_if<validated_ground>(&checked);
+        const auto* validated = prepared_geometry_value(checked);
         if (validated == nullptr) {
             // The released walk checks a cell and adds its faces in turn, so a full patch wins over a later bad cell.
             const auto leading = leading_valid_cells(surface->ground, *read.payload);
-            if (count_leading_faces(surface->ground, *read.payload, leading) > max_faces_per_patch)
+            if (!leading)
+                throw std::bad_alloc{};
+            if (count_leading_faces(surface->ground, *read.payload, *leading) > max_faces_per_patch)
                 return capacity;
             return bad;
         }
@@ -238,17 +244,33 @@ std::optional<membership_prepare_failure> preflight_membership(const fp::FpScope
     return preflight_membership_geometry(scope, view, records, spaces, inventory);
 }
 
-std::optional<membership_prepare_failure> preflight_membership_geometry(const fp::FpScope& scope,
-                                                                        const map_effective_view& view,
-                                                                        std::span<const topology_record* const> records,
-                                                                        const membership_space_index& spaces,
-                                                                        const membership_inventory& inventory) {
+std::optional<membership_prepare_failure>
+preflight_membership_geometry(const fp::FpScope& scope, const map_effective_view& view,
+                              std::span<const topology_record* const> records, const membership_space_index& spaces,
+                              const membership_inventory& inventory, membership_prepare_limits workspace) {
+    namespace charge = membership_byte_sizes;
+    static_assert(sizeof(record_ref) <= charge::record_reference);
+    if (workspace.byte_refusal != nullptr && inventory.prisms != 0 &&
+        !reserve_membership_bytes(view.building.storeys.size(), charge::rank, workspace.bytes, workspace.byte_refusal))
+        return capacity;
     const auto storeys = inventory.prisms == 0 ? std::vector<const space_storey*>{} : order_storeys(view);
-    std::set<record_ref, record_reference_less> checked_chains;
+    std::optional<std::set<record_ref, record_reference_less>> checked_chains;
     const auto once = [&](record_ref ref) -> std::optional<membership_prepare_failure> {
-        if (checked_chains.insert(ref).second)
-            return check_chain(scope, view, ref);
-        return std::nullopt;
+        constexpr auto node_bytes = charge::record_reference + charge::tree_links;
+        if (!checked_chains) {
+            if (workspace.byte_refusal != nullptr &&
+                !reserve_membership_bytes(1, node_bytes, workspace.bytes, workspace.byte_refusal))
+                return capacity;
+            checked_chains.emplace();
+        }
+        const auto at = checked_chains->lower_bound(ref);
+        if (at != checked_chains->end() && same_record(*at, ref))
+            return std::nullopt;
+        if (workspace.byte_refusal != nullptr &&
+            !reserve_membership_bytes(1, node_bytes, workspace.bytes, workspace.byte_refusal))
+            return capacity;
+        checked_chains->emplace_hint(at, ref);
+        return check_chain(scope, view, ref);
     };
     for (std::size_t i = 0; i < records.size(); ++i) {
         const auto* row = records[i];

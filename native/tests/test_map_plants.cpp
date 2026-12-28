@@ -3,8 +3,10 @@
 #include "map_plant_instance_case.hpp"
 #include "map_plant_reviewed_case.hpp"
 #include "map_plant_scan_case.hpp"
+#include "map_prepared_space_fixture.hpp"
 #include "map_trace_environment.hpp"
 #include "worlddata/map/plant_instances.hpp"
+#include "worlddata/map/plant_space.hpp"
 
 #include "common/fp_scope.hpp"
 #include "map_ground_trace.hpp"
@@ -601,6 +603,20 @@ TEST_SUITE("map_plants") {
             point(b, expected);
             CHECK(a.digest() == b.digest());
         }
+    }
+
+    TEST_CASE("a chunk works out the bands that two portals share once each") {
+        const khaoz::fp::FpScope fp;
+        const map_space_tests::prepared_fixture fixture(2, "reused-bands");
+        map::foliage::layer layer{};
+        layer.support = {map::foliage::support_kind::surface, "floor"};
+        map::plant_chunk_view chunk{{.blockers = 0, .masks = 0}};
+        chunk.effective = &fixture.view;
+        chunk.layer = &layer;
+        const auto planted =
+            map::plant_space::prepare(fp, chunk, fixture.portal_points.front(), fixture.portal_points.front(), 4096);
+        REQUIRE(std::holds_alternative<map::plant_space>(planted));
+        CHECK(std::get<map::plant_space>(planted).resolved_bands() == 2);
     }
 
 } // TEST_SUITE

@@ -3,6 +3,7 @@
 #include "space_effective_view.hpp"
 
 #include <cstdint>
+#include <new>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -72,6 +73,15 @@ template <typename Status> class refused_status {
     Status status_;
     std::optional<space_refusal> reason_;
 };
+
+/// Ends a question when a part of it ran out of memory, before anything is made of that part's answer.
+inline void require_memory(const std::optional<space_refusal>& reason) {
+    if (reason && reason->detail.reason == refusal_reason::out_of_memory)
+        throw std::bad_alloc{};
+}
+template <typename Status> void require_memory(const refused_status<Status>& answer) {
+    require_memory(answer.reason());
+}
 
 [[nodiscard]] bool geometry_invalid(const space_refusal& error) noexcept;
 [[nodiscard]] bool geometry_missing(const space_refusal& error) noexcept;

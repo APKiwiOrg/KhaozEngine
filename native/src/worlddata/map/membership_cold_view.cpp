@@ -1,5 +1,6 @@
 #include "membership_cold_input.hpp"
 
+#include "filled.hpp"
 #include "map_text.hpp"
 #include "membership_prism.hpp"
 
@@ -26,6 +27,10 @@ membership_cold_view::membership_cold_view(const map_effective_view& view)
         if (surface.indoor)
             indoor_.push_back(&surface);
     std::ranges::sort(indoor_, ordinal_less{}, [](const effective_surface* surface) { return surface->ground.id; });
+    for (std::size_t i = 0; i < indoor_.size(); ++i)
+        if (const auto space = spaces_.find(filled(indoor_[i]->indoor).parent_space.id); space != no_space)
+            indoor_spaces_.push_back({space, i});
+    std::ranges::stable_sort(indoor_spaces_, {}, &indoor_space::space);
     const auto records = records_.witness_order();
     if (std::ranges::any_of(
             records, [](const auto* row) { return row != nullptr && std::holds_alternative<cave_portal>(row->value); }))

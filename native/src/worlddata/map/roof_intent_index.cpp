@@ -1,5 +1,6 @@
 #include "roof_intent_index.hpp"
 
+#include "membership_byte_sizes.hpp"
 #include "membership_demands.hpp"
 
 #include <algorithm>
@@ -70,9 +71,11 @@ membership_prepare_status roof_intent_index::preflight() const noexcept {
     return complete;
 }
 
-bool roof_intent_index::reserve_bytes(std::size_t& bytes, membership_byte_refusal& refusal) const noexcept {
-    return reserve_membership_bytes(roofs_.capacity(), sizeof(std::size_t), bytes, &refusal) &&
-           reserve_membership_bytes(groups_.capacity(), sizeof(group_row), bytes, &refusal);
+bool roof_intent_index::reserve_bytes(roof_intent_view source, std::size_t& bytes,
+                                      membership_byte_refusal& refusal) noexcept {
+    static_assert(sizeof(group_row) <= membership_byte_sizes::roof_group);
+    return reserve_membership_bytes(source.roofs.size(), membership_byte_sizes::rank, bytes, &refusal) &&
+           reserve_membership_bytes(source.groups.size(), membership_byte_sizes::roof_group, bytes, &refusal);
 }
 
 } // namespace khaoz::worlddata::map

@@ -55,8 +55,6 @@ void portal_prism_spaces::build(std::span<const topology_record* const> records)
             if (const auto* prism = std::get_if<prism_domain>(&row->value))
                 ids_.push_back(prism->space.id);
     std::ranges::sort(ids_);
-    const auto duplicates = std::ranges::unique(ids_);
-    ids_.erase(duplicates.begin(), duplicates.end());
 }
 
 bool portal_prism_spaces::contains_endpoint(const cave_portal& portal) const noexcept {

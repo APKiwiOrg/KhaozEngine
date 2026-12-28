@@ -1,15 +1,21 @@
 #include "membership_prism.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include "membership_prism_piece.hpp"
 #include "membership_ring.hpp"
 #include "space_geometry.hpp"
 
 #include <algorithm>
-#include <exception>
 #include <memory_resource>
 #include <utility>
 
 namespace khaoz::worlddata::map {
+
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_ring_storage) <= membership_byte_sizes::ring);
+static_assert(sizeof(exact_xz) <= membership_byte_sizes::exact_xz);
+static_assert(sizeof(membership_polygon_edge) <= membership_byte_sizes::polygon_edge);
 namespace {
 
 using enum membership_prepare_status;
@@ -30,37 +36,14 @@ refusal domain_budget(std::string_view budget, std::size_t actual, std::size_t l
         .limit(static_cast<std::int64_t>(limit));
 }
 
-class scratch_limit final : public std::exception {};
-
-class ring_workspace final : public std::pmr::memory_resource {
-  public:
-    ring_workspace(std::size_t bytes, membership_byte_refusal* refusal) noexcept
-        : remaining_(bytes), refusal_(refusal) {}
-
-  private:
-    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
-        if (!reserve_membership_bytes(bytes, 1, remaining_, refusal_))
-            throw scratch_limit{};
-        return std::pmr::new_delete_resource()->allocate(bytes, alignment);
-    }
-
-    void do_deallocate(void* memory, std::size_t bytes, std::size_t alignment) override {
-        std::pmr::new_delete_resource()->deallocate(memory, bytes, alignment);
-        remaining_ += bytes;
-    }
-
-    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override { return this == &other; }
-
-    std::size_t remaining_;
-    membership_byte_refusal* refusal_;
-};
-
 std::optional<membership_prepare_failure> check_piece(const fp::FpScope& scope, std::span<const exact_xz> ring,
                                                       ring_pair_budget& pairs, std::size_t part,
-                                                      std::pmr::memory_resource& scratch) {
-    const auto fault = check_ring(scope, ring, pairs, scratch);
+                                                      membership_byte_refusal* byte_refusal, std::size_t bytes) {
+    const auto fault = check_ring(scope, ring, pairs, *std::pmr::new_delete_resource(), bytes, byte_refusal);
     if (fault == ring_fault::none)
         return std::nullopt;
+    if (fault == ring_fault::byte_capacity)
+        return capacity;
     if (fault == ring_fault::pair_capacity)
         return domain_failure(capacity_exceeded, domain_budget("WaterDomainPairChecks", pairs.charged, pairs.limit));
     const auto index = static_cast<std::int32_t>(part);
@@ -143,7 +126,7 @@ bool prism_has_storey(const map_effective_view& view, std::span<const space_stor
 
 prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_domain& domain, std::size_t byte_limit,
                                          bool cold_checks, const resource_pose* pose,
-                                         membership_byte_refusal* byte_refusal) try {
+                                         membership_byte_refusal* byte_refusal) {
     const auto count = domain.rects.size() + domain.rings.size();
     const auto vertices = prism_vertex_count(domain);
     if (cold_checks) {
@@ -159,14 +142,13 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
                                   refusal(refusal_reason::water_domain_empty).field_path("Domain").actual_count(0));
     }
     if (count > max_prism_pieces || vertices > max_prism_vertices ||
-        !reserve_membership_bytes(count, sizeof(membership_ring_storage), byte_limit, byte_refusal))
+        !reserve_membership_bytes(count, membership_byte_sizes::ring, byte_limit, byte_refusal))
         return capacity;
-    constexpr auto vertex_size = sizeof(exact_xz) + sizeof(membership_polygon_edge);
+    constexpr auto vertex_size = membership_byte_sizes::exact_xz + membership_byte_sizes::polygon_edge;
     if (!reserve_membership_bytes(vertices, vertex_size, byte_limit, byte_refusal))
         return capacity;
     std::vector<membership_ring_storage> result(count);
-    // The released cold compilation has no byte allowance, and the vertex limit bounds what its sweep takes.
-    ring_workspace scratch(cold_checks ? std::numeric_limits<std::size_t>::max() : byte_limit, byte_refusal);
+    auto* sweep_refusal = cold_checks ? nullptr : byte_refusal;
     ring_pair_budget pairs;
     for (std::size_t i = 0; i < count; ++i) {
         const membership_prism_piece piece{domain, i};
@@ -200,7 +182,8 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
                                                                    .operation("water domain"))
                            : precision;
         if ((cold_checks || pose != nullptr) && piece.rectangle() == nullptr)
-            if (const auto failure = check_piece(scope, row.vertices, pairs, i - domain.rects.size(), scratch))
+            if (const auto failure =
+                    check_piece(scope, row.vertices, pairs, i - domain.rects.size(), sweep_refusal, byte_limit))
                 return *failure;
         if (winding(scope, row.vertices) < 0)
             std::ranges::reverse(row.vertices);
@@ -222,7 +205,7 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
         ring_pair_budget world_pairs;
         for (std::size_t i = 0; i < result.size(); ++i) {
             auto& row = result[i];
-            if (const auto failure = check_piece(scope, row.vertices, world_pairs, i, scratch))
+            if (const auto failure = check_piece(scope, row.vertices, world_pairs, i, sweep_refusal, byte_limit))
                 return *failure;
             if (winding(scope, row.vertices) < 0)
                 std::ranges::reverse(row.vertices);
@@ -243,8 +226,6 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
             return precision;
     }
     return result;
-} catch (const scratch_limit&) {
-    return capacity;
 }
 
 } // namespace khaoz::worlddata::map

@@ -27,7 +27,9 @@ namespace khaoz::worlddata::map {
 [[nodiscard]] lattice_result<exact_point> placed_point(const fp::FpScope& scope, const effective_surface& surface,
                                                        exact_point local) noexcept;
 [[nodiscard]] bool place_triangle(const fp::FpScope& scope, const resource_pose* pose, surface_triangle& triangle);
-template <typename T> [[nodiscard]] const T* prepared_geometry_value(const lattice_result<T>& value) {
+/// The value of an answer, or null where it refuses. A refusal that found no memory ends the question instead.
+template <typename T, typename... Rest>
+[[nodiscard]] const T* prepared_geometry_value(const std::variant<T, refusal, Rest...>& value) {
     if (const auto* error = std::get_if<refusal>(&value);
         error != nullptr && error->reason == refusal_reason::out_of_memory)
         throw std::bad_alloc{};

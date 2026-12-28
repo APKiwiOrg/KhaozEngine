@@ -436,6 +436,7 @@ set_property(SOURCE map/asset_graph.cpp map/asset_manifest.cpp map/authored_iden
     "${PROJECT_SOURCE_DIR}/tests/test_map_plant_allocations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_allocation_sweeps.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_interruptions.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_primitives.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_rings.cpp"
@@ -652,13 +653,13 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapResourcePose 4 --test-suite=map_resource_pose)
-    khaoz_add_doctest(worlddata.MapPaintRegions 2 --test-suite=map_paint_regions)
+    khaoz_add_doctest(worlddata.MapPaintRegions 3 --test-suite=map_paint_regions)
     khaoz_add_doctest(worlddata.MapPosedSurface 3 --test-suite=map_posed_surface)
-    khaoz_add_doctest(worlddata.MapSpaces 12 --test-suite=map_spaces)
-    khaoz_add_doctest(worlddata.MapSpaceGrowth 5 --test-suite=map_space_growth)
+    khaoz_add_doctest(worlddata.MapSpaces 15 --test-suite=map_spaces)
+    khaoz_add_doctest(worlddata.MapSpaceGrowth 7 --test-suite=map_space_growth)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
-    khaoz_add_doctest(worlddata.MapRoofs 6 --test-suite=map_roofs)
-    khaoz_add_doctest(worlddata.MapPlants 8 --test-suite=map_plants)
+    khaoz_add_doctest(worlddata.MapRoofs 7 --test-suite=map_roofs)
+    khaoz_add_doctest(worlddata.MapPlants 9 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 6 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 10 --test-suite=map_pages)
@@ -722,16 +723,16 @@ if(BUILD_TESTING)
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture map-tile-trace.tsv map-tile-wide.tsv map-tile-member-edits.tsv refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
-            paint-regions.tsv payload-cases.tsv
+            paint-regions.tsv paint-prepared-bytes.tsv payload-cases.tsv
             prefab-roots.tsv prefab-directed.tsv prefab-capacity.tsv prefab-production-limits.tsv prefab-copy-size.tsv prefab-answers.tsv prefab-groups.tsv prefab-rows.tsv
             foliage-recipes.tsv foliage-rows.tsv foliage-groups.tsv foliage-rich-rows.tsv foliage-rich-groups.tsv
             open-maps.tsv session-folder.tsv session-questions.tsv session-answers.tsv session-scopes.tsv session-document.json session-incidence.tsv generation-identities.tsv refusal-record.tsv root-public.tsv root-grammar.txt root-groups.tsv root-rows.tsv root-seed-groups.tsv
             root-seeds.tsv root-skips.tsv
             ground-cases.tsv ground-groups.tsv resource-pose-groups.tsv posed-surface-groups.tsv space-primitive-cases.tsv space-primitive-groups.tsv
             space-prepared-cases.tsv space-prepared-groups.tsv space-prepared-refusals.tsv space-cold-refusals.tsv space-ring-charges.tsv
-            space-refusal-fields.tsv
+            space-refusal-fields.tsv space-point-refusals.tsv
             space-observation-scopes.tsv space-observation-cases.tsv space-observation-groups.tsv
-            roof-scenes.tsv roof-cases.tsv roof-groups.tsv
+            roof-scenes.tsv roof-cases.tsv roof-groups.tsv roof-byte-limits.tsv
             plant-scan-cases.tsv plant-scan-groups.tsv
             plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv
             plant-clearance-scopes.tsv plant-clearance-cases.tsv
@@ -934,9 +935,11 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_patch_rich.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_allocation_sweeps.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_interruptions.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_roof_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plant_allocations.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/map_plant_reviewed_case.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_plant_reviewed_case.cpp" "${PROJECT_SOURCE_DIR}/tests/map_plant_ground_case.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_plant_clearance_case.cpp" "${PROJECT_SOURCE_DIR}/tests/map_plant_instance_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_case.cpp" "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_row.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
@@ -979,14 +982,14 @@ if(BUILD_TESTING)
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
-    khaoz_add_doctest(worlddata.MapPlantAllocations 3 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapPlantAllocations 7 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
     khaoz_add_doctest(worlddata.MapPaintRegionAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_paint_region_allocations)
     set_tests_properties(worlddata.MapPaintRegionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    khaoz_add_doctest(worlddata.MapSpaceAllocations 16 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSpaceAllocations 20 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)
-    khaoz_add_doctest(worlddata.MapRoofAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapRoofAllocations 4 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_roof_allocations)
 
     khaoz_add_doctest(worlddata.MapFoliageAllocations 2 TARGET khaoz_native_tiles_allocation_tests
@@ -1246,6 +1249,39 @@ if(BUILD_TESTING)
         worlddata.MapEffectiveChildrenAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/effective-children.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/effective-children.tsv" COPYONLY)
+endif()
+
+target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_annotations.cpp)
+set_property(SOURCE map/effective_annotations.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_roofs.cpp map/effective_markers.cpp)
+set_property(SOURCE map/effective_roofs.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_annotation_digest.cpp)
+set_property(SOURCE map/effective_annotation_digest.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_annotations.cpp")
+    khaoz_add_doctest(worlddata.MapEffectiveAnnotations 3 --test-suite=map_effective_annotations)
+    set_tests_properties(worlddata.MapEffectiveAnnotations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+endif()
+
+target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_seat_support.cpp map/effective_seats.cpp)
+set_property(SOURCE map/effective_seats.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_marker_resolution.cpp
+    map/effective_product.cpp map/effective_product_paint.cpp map/effective_product_views.cpp)
+set_property(SOURCE map/effective_marker_resolution.cpp map/effective_product_paint.cpp
+    APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_product.cpp")
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_effective_product_memory.cpp")
+    khaoz_add_doctest(worlddata.MapEffectiveProduct 4 --test-suite=map_effective_product)
+    khaoz_add_doctest(worlddata.MapEffectiveProductSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_effective_product_seeds)
+    khaoz_add_doctest(worlddata.MapEffectiveProductAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_effective_product_allocations)
+    set_tests_properties(worlddata.MapEffectiveProduct worlddata.MapEffectiveProductSeeds worlddata.MapEffectiveProductAllocations
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/effective-products.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/effective-products.tsv" COPYONLY)
 endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE

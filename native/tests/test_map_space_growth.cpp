@@ -3,6 +3,7 @@
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"
 #include "worlddata/map/membership_cold_query.hpp"
+#include "worlddata/map/support_reach.hpp"
 
 #include <doctest/doctest.h>
 
@@ -10,6 +11,7 @@
 #include <array>
 #include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <list>
 #include <memory>
 #include <memory_resource>
@@ -245,6 +247,88 @@ TEST_SUITE("map_space_growth") {
         CHECK(reason.detail.reason == map::refusal_reason::space_parent_cycle);
         CHECK(reason.space_id == numbered("deep-", 7));
         CHECK(scratch.lineage.seen.comparisons() < indexed(many + 2));
+    }
+
+    TEST_CASE("caves over one point walk the lineage they share once") {
+        const khaoz::fp::FpScope fp;
+        grown_scene scene(2, [](auto& records, grown_scene& at) {
+            for (std::size_t i = 0; i < many; ++i) {
+                add_cave(records, at, i, at.at(at.name(numbered("deep-", 0))));
+                const auto parent =
+                    i + 1 < many ? std::optional{at.at(at.name(numbered("deep-", i + 1)))} : std::nullopt;
+                records.push_back({at.name(numbered("deep-", i)), cave(parent)});
+            }
+            // An ancestor in the middle of the lineage gives way to the caves below it.
+            auto footprint = grown_scene::find(records, "footprint");
+            footprint.id = "over-ancestor";
+            std::get<map::space_footprint>(footprint.value).space = at.at(at.name(numbered("deep-", many / 2)));
+            records.push_back(footprint);
+        });
+        scene.view.has_effective_context = true;
+        // Every ancestor has an indoor surface of its own.
+        std::vector<map::effective_surface> surfaces(scene.view.surfaces.begin(), scene.view.surfaces.end());
+        for (std::size_t i = 0; i < many; ++i) {
+            auto hall = *scene.view.surface("floor");
+            hall.ground.id = scene.name(numbered("hall-", i));
+            hall.indoor = map::space_indoor_span{hall.ground.id, scene.at(scene.name(numbered("deep-", i))), 0, 1, {}};
+            surfaces.push_back(hall);
+        }
+        scene.view.surfaces = surfaces;
+        const map::membership_cold_view cold(scene.view);
+        const auto point = scene.centre();
+        map::membership_cold_scratch scratch;
+        map::membership_cold_result answer;
+        for (int round = 0; round < 2; ++round) {
+            map::query_cold_membership(cold, map::cold_presentation(fp, scene.view.scope, point), point, {}, nullptr,
+                                       false, false, scratch, answer);
+            CHECK(answer.observation.status() == map::membership_status::ambiguous);
+            CHECK(answer.observation.overlap_owners.size() == many + 1);
+            CHECK(std::ranges::none_of(answer.observation.overlap_owners,
+                                       [](std::string_view owner) { return owner.starts_with("deep-"); }));
+            CHECK(scratch.work.parents >= many);
+            CHECK(scratch.work.parents <= 2 * many);
+
+            map::query_cold_membership(cold, map::cold_presentation(fp, scene.view.scope, point), {}, {}, nullptr, true,
+                                       false, scratch, answer);
+            CHECK(answer.observation.status() == map::membership_status::resolved);
+            CHECK(answer.column.size() == many + 2);
+            CHECK(scratch.work.parents >= 2 * many);
+            CHECK(scratch.work.parents <= 3 * many + 3);
+            CHECK(scratch.span_reads == many);
+        }
+    }
+
+    TEST_CASE("links that name one portal and one opening ask the point about each once") {
+        const khaoz::fp::FpScope fp;
+        std::vector<map::lattice_vertex> wall;
+        const grown_scene scene(2, [&](auto& records, grown_scene& at) {
+            auto away = grown_scene::find(records, "portal");
+            auto& portal = std::get<map::cave_portal>(away.value);
+            const auto from = portal.interval.front().address;
+            for (std::size_t i = 0; i <= many; ++i)
+                wall.push_back({"floor", {from.x + 100 + static_cast<std::int64_t>(i), from.z, 1}});
+            away.id = "wall";
+            portal.interval = wall;
+            records.push_back(away);
+            static constexpr std::array<std::int32_t, 1> cells{0};
+            records.push_back(
+                {"hatch", map::horizontal_opening{{"ceiling", at.anchor.slot_x, at.anchor.slot_z}, cells}});
+            auto& portals = at.references.emplace_back();
+            portals.push_back(at.at("wall"));
+            auto& openings = at.references.emplace_back();
+            openings.push_back(at.at("hatch"));
+            for (std::size_t i = 0; i < many; ++i)
+                records.push_back({at.name(numbered("link-", i)),
+                                   map::vertical_link{at.at("a-cave"), at.at("c-outside"), openings, portals, {}}});
+        });
+        const map::membership_cold_view cold(scene.view);
+        const auto at = scene.centre();
+        map::support_reach_work work;
+        const auto reached = map::support_reachable(fp, cold, "a-cave", cold.footprints(), {at.x, at.z}, &work);
+        CHECK(reached.size() == 1);
+        CHECK(work.openings == 1);
+        CHECK(work.segments >= many);
+        CHECK(work.segments <= many + 2);
     }
 
     TEST_CASE("the owners, cuts and spaces over one point are ordered by a sort") {

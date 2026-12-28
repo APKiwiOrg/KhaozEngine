@@ -76,6 +76,36 @@ public sealed class MapPaintRegionTraceTests
             Assert.Equal(File.ReadAllText(Path.Combine(Fixtures, file)).ReplaceLineEndings("\n"), text.ToString());
     }
 
+    [Fact]
+    public void Prepared_paint_bytes_match_native_peaks_and_first_refusals()
+    {
+        var text = new StringBuilder();
+        foreach (var row in new[] { Scene("single", 8), Scene("scaled-quarter-turn", 10), Scene("priority", 6) })
+        {
+            var view = View(row);
+            var admission = new MapSceneAdmission(new());
+            using (admission.Enter())
+            {
+                var result = MapPartialPaintCompiler.Compile(view, row.Target);
+                text.AppendLine(FormattableString.Invariant(
+                    $"P\t{row.Name}\t{admission.PeakBytes}\t{admission.RetainedBytes}"));
+                result.PreparationOwnership?.Dispose();
+            }
+            foreach (long limit in new[] { 0L, admission.PeakBytes - 1 })
+            {
+                using var capped = new MapSceneAdmission(new(MaxPreparedBytes: limit)).Enter();
+                var error = Assert.Throws<MapSceneCapacityException>(() => MapPartialPaintCompiler.Compile(view, row.Target));
+                text.AppendLine(FormattableString.Invariant(
+                    $"E\t{row.Name}\t{error.Capacity.LimitName}\t{error.Capacity.Requested}\t{error.Capacity.Allowance}"));
+            }
+        }
+        const string file = "paint-prepared-bytes.tsv";
+        if (Environment.GetEnvironmentVariable("KE_MAP_PAINT_UPDATE") is { } output)
+            File.WriteAllText(Path.Combine(output, file), text.ToString());
+        else
+            Assert.Equal(File.ReadAllText(Path.Combine(Fixtures, file)).ReplaceLineEndings("\n"), text.ToString());
+    }
+
     static IEnumerable<(string Name, Func<int, MapRefinementLimits> Set)> Limits()
     {
         yield return ("context-patches", n => Default with { MaxContextPatches = n });

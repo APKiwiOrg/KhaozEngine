@@ -1,5 +1,7 @@
 #include "membership_portal.hpp"
 
+#include "membership_byte_sizes.hpp"
+
 #include "filled.hpp"
 #include "membership_chain.hpp"
 #include "membership_patch_geometry.hpp"
@@ -10,6 +12,13 @@
 #include <bit>
 
 namespace khaoz::worlddata::map {
+
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_portal_segment) <= membership_byte_sizes::portal_segment);
+static_assert(sizeof(exact_point) <= membership_byte_sizes::exact_point);
+static_assert(!membership_byte_sizes::release_container_layout ||
+              sizeof(membership_band_segments) <= membership_byte_sizes::band);
+static_assert(sizeof(membership_portal_bands::value_type) <= membership_byte_sizes::band_entry);
 namespace {
 
 using enum membership_prepare_status;
@@ -113,7 +122,7 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
     if (chain == nullptr)
         return membership_prepare_failure{invalid, record_refusal(reference, read, "MapBoundaryChain")};
     const auto length = chain->vertices.size() - 1;
-    if (!reserve_membership_bytes(length, sizeof(membership_portal_segment), bytes, byte_refusal))
+    if (!reserve_membership_bytes(length, membership_byte_sizes::portal_segment, bytes, byte_refusal))
         return capacity;
     segments.resize(length);
     std::optional<membership_patch_geometry> source;
@@ -126,7 +135,7 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
             return bad;
         const auto& ground = *inventory.patches[owner];
         const auto selected = submission_anchor_of(ground);
-        const auto* anchor = std::get_if<submission_anchor>(&selected);
+        const auto* anchor = prepared_geometry_value(selected);
         if (anchor == nullptr)
             return precision;
         source.emplace(scope, ground, *anchor);
@@ -144,7 +153,7 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
     };
     // The whole chain resolves before any segment is built, so a later vertex wins over an earlier segment.
     if (byte_refusal != nullptr &&
-        !reserve_membership_bytes(chain->vertices.size(), sizeof(exact_point), bytes, byte_refusal))
+        !reserve_membership_bytes(chain->vertices.size(), membership_byte_sizes::exact_point, bytes, byte_refusal))
         return capacity;
     std::vector<exact_point> points;
     points.reserve(chain->vertices.size());
@@ -196,7 +205,7 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
         }
     }
     if (byte_refusal != nullptr)
-        bytes += points.size() * sizeof(exact_point);
+        bytes += points.size() * membership_byte_sizes::exact_point;
     return std::nullopt;
 }
 
@@ -228,7 +237,7 @@ membership_portal_result prepare_portal(const fp::FpScope& scope, const map_effe
     const auto& portal = std::get<cave_portal>(record.value);
     membership_prepared_portal result{&record, prisms.contains_endpoint(portal), {}, {}, {}, {}, {}};
     const auto segment_count = portal.interval.size() - 1;
-    if (!reserve_membership_bytes(segment_count, sizeof(membership_portal_segment), bytes, byte_refusal))
+    if (!reserve_membership_bytes(segment_count, membership_byte_sizes::portal_segment, bytes, byte_refusal))
         return capacity;
     result.interval.resize(segment_count);
     const auto endpoint = [&](const lattice_vertex& vertex) -> lattice_result<exact_xz> {
@@ -261,8 +270,8 @@ membership_portal_result prepare_portal(const fp::FpScope& scope, const map_effe
                 }
                 return std::nullopt;
             }
-            constexpr auto storage =
-                sizeof(membership_band_segments) + sizeof(membership_portal_bands::value_type) + 6 * sizeof(void*);
+            constexpr auto storage = membership_byte_sizes::band + membership_byte_sizes::band_entry +
+                                     membership_byte_sizes::tree_links + membership_byte_sizes::shared_control;
             if (!reserve_membership_bytes(1, storage, bytes, byte_refusal))
                 return capacity;
             membership_band_segments made;

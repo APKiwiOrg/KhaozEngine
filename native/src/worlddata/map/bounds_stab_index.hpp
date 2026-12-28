@@ -1,5 +1,8 @@
 #pragma once
 
+#include "membership_byte_sizes.hpp"
+
+#include <bit>
 #include <compare>
 #include <cstddef>
 #include <limits>
@@ -20,24 +23,25 @@ struct edge_span {
 /// the released sweep keeps there, because that order decides whether a crossing or the budget comes first.
 class ring_stab_index {
   public:
-    ring_stab_index(std::size_t points, std::pmr::memory_resource& memory)
-        : nodes_(&memory), places_(&memory), live_(&memory) {
-        while (size_ < points)
-            size_ *= 2;
-        nodes_.resize(2 * size_);
+    ring_stab_index(std::size_t points, std::pmr::memory_resource& memory, std::size_t places = 0)
+        : size_(std::bit_ceil(points)), nodes_(2 * size_, &memory), places_(places, &memory), live_(&memory) {}
+
+    [[nodiscard]] static edge_span layout(std::size_t width, std::size_t low, std::size_t high, std::size_t& places) {
+        const edge_span span{low, high, places};
+        for_each_node(width, span, [&](std::size_t) { ++places; });
+        return span;
     }
 
     [[nodiscard]] edge_span span_of(std::size_t low, std::size_t high) {
-        const auto first = places_.size();
-        std::size_t count = 0;
-        for_each_node(low, high, [&](std::size_t) { ++count; });
-        places_.resize(first + count);
-        return {low, high, first};
+        auto count = places_.size();
+        const auto span = layout(size_, low, high, count);
+        places_.resize(count);
+        return span;
     }
 
     void add(const edge_span& span, std::size_t edge) {
         auto place = span.first_place;
-        for_each_node(span.low, span.high, [&](std::size_t node) {
+        for_each_node(size_, span, [&](std::size_t node) {
             auto& kept = nodes_[node];
             auto& own = places_[place++];
             if (kept.freed == none) {
@@ -53,7 +57,7 @@ class ring_stab_index {
 
     void remove(const edge_span& span, std::size_t edge) {
         auto place = span.first_place;
-        for_each_node(span.low, span.high, [&](std::size_t node) {
+        for_each_node(size_, span, [&](std::size_t node) {
             auto& own = places_[place];
             live_.erase({node, own.slot, edge});
             own.next = std::exchange(nodes_[node].freed, place++);
@@ -87,9 +91,12 @@ class ring_stab_index {
         auto operator<=>(const live_edge&) const noexcept = default;
     };
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the two ends of a range.
-    template <typename Visit> void for_each_node(std::size_t low, std::size_t high, Visit visit) {
-        for (auto l = low + size_, r = high + size_ + 1; l < r; l /= 2, r /= 2) {
+    static_assert(sizeof(node_slots) <= membership_byte_sizes::ring_node);
+    static_assert(sizeof(place) <= membership_byte_sizes::ring_place);
+    static_assert(sizeof(live_edge) <= membership_byte_sizes::ring_live_edge);
+
+    template <typename Visit> static void for_each_node(std::size_t width, const edge_span& span, Visit visit) {
+        for (auto l = span.low + width, r = span.high + width + 1; l < r; l /= 2, r /= 2) {
             if (l % 2 != 0)
                 visit(l++);
             if (r % 2 != 0)
@@ -97,7 +104,7 @@ class ring_stab_index {
         }
     }
 
-    std::size_t size_ = 1;
+    std::size_t size_;
     std::pmr::vector<node_slots> nodes_;
     std::pmr::vector<place> places_;
     std::pmr::set<live_edge> live_;

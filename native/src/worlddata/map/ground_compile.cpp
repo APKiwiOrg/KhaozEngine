@@ -1,5 +1,6 @@
 #include "common/fp_scope.hpp"
 #include "ground_vertices.hpp"
+#include "membership_byte_sizes.hpp"
 
 #include "worlddata/tiles/vector_math.hpp"
 
@@ -141,6 +142,18 @@ struct layout {
         return (used + alignof(exact_point) - 1) / alignof(exact_point) * alignof(exact_point);
     }
 };
+
+std::size_t charged_shape_bytes(const layout& sizes) noexcept {
+    namespace charge = membership_byte_sizes;
+    static_assert(alignof(exact_point) <= charge::rank);
+    static_assert(sizeof(fallback_cell) <= charge::fallback_cell);
+    static_assert(sizeof(std::uint32_t) <= charge::face_offset);
+    const auto used = sizes.exact * charge::exact_point + sizes.addresses * charge::lattice_address +
+                      sizes.faces * charge::ground_face + sizes.offsets * charge::float3 +
+                      sizes.fallback * charge::fallback_cell + sizes.first_face * charge::face_offset +
+                      sizes.paint * charge::paint_coverage + sizes.text;
+    return (used + charge::rank - 1) / charge::rank * charge::rank;
+}
 
 struct arrays {
     std::span<exact_point> exact;
@@ -411,9 +424,11 @@ ground_shape_result ground_shape_builder::compile(const fp::FpScope& scope, cons
                        .text = patch.key.surface_id.size()};
     const auto bytes = sizes.bytes();
     if (request.storage != nullptr) {
-        constexpr auto scratch =
-            (corner_slots + 2 * edge_slots) * sizeof(std::uint32_t) + max_parent_children * sizeof(boundary_point);
-        request.storage->requested = bytes + scratch;
+        static_assert(sizeof(boundary_point) <= membership_byte_sizes::ground_boundary_point);
+        constexpr auto scratch = (corner_slots + 2 * edge_slots) * membership_byte_sizes::face_offset +
+                                 max_parent_children * membership_byte_sizes::ground_boundary_point;
+        request.storage->retained = charged_shape_bytes(sizes);
+        request.storage->requested = request.storage->retained + scratch;
         if (request.storage->requested > request.storage->limit)
             return refusal(work_capacity_exceeded).patch(patch.key).surface_id(id).budget("MaxCompileBytes");
     }

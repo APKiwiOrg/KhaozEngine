@@ -60,6 +60,8 @@ khaoz_tiles_open_world
 khaoz_tiles_file_data
 khaoz_tiles_release_file
 khaoz_tiles_lock_world
+khaoz_tiles_plan_version_save
+khaoz_tiles_commit_save
 khaoz_tiles_finish_save
 khaoz_tiles_load_file_region
 khaoz_tiles_read_region_file

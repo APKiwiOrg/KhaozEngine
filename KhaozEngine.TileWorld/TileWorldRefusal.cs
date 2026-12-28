@@ -370,4 +370,10 @@ public enum TileWorldRefusal
     WorldSaveRegionUnavailable,
     /// <summary>Refuses a save after a file operation failed. Carries the original InnerException.</summary>
     WorldSaveIoFailed,
+    /// <summary>Refuses to overwrite a destination whose manifest changed on disk.</summary>
+    WorldChangedOnDisk,
+    /// <summary>Refuses a save that requires a region the document has not loaded.</summary>
+    WorldSaveRequiresLoadedRegions,
+    /// <summary>Refuses a save whose encoded bytes do not preserve the expected content.</summary>
+    WorldSaveReadBackMismatch,
 }

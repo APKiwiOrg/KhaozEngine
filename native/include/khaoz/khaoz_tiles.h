@@ -208,6 +208,9 @@ enum khaoz_tiles_refusal_reason {
     KHAOZ_TILES_REASON_WORLD_SAVE_LOCK_UNAVAILABLE = 154,
     KHAOZ_TILES_REASON_WORLD_SAVE_REGION_UNAVAILABLE = 155,
     KHAOZ_TILES_REASON_WORLD_SAVE_IO_FAILED = 156,
+    KHAOZ_TILES_REASON_WORLD_CHANGED_ON_DISK = 157,
+    KHAOZ_TILES_REASON_WORLD_SAVE_REQUIRES_LOADED_REGIONS = 158,
+    KHAOZ_TILES_REASON_WORLD_SAVE_READ_BACK_MISMATCH = 159,
 };
 
 /* Detail uses a little-endian u32 count followed by (u16 tag, u8 type, u8 present, u32 byte length, payload). */
@@ -1896,6 +1899,37 @@ typedef struct khaoz_tiles_shared_region {
     khaoz_tiles_shared_block markers;
 } khaoz_tiles_shared_region;
 
+enum khaoz_tiles_save_flags {
+    KHAOZ_TILES_SAVE_FORCE = 1,
+    KHAOZ_TILES_SAVE_REPLACE = 2,
+    KHAOZ_TILES_SAVE_CREATE = 4,
+    KHAOZ_TILES_SAVE_HOME = 8,
+    KHAOZ_TILES_SAVE_BASELINE_KNOWN = 16,
+    KHAOZ_TILES_SAVE_UNCERTAIN_KNOWN = 32
+};
+
+typedef struct khaoz_tiles_save_version_input {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_worldstore_token lease;
+    uint64_t expected_lineage;
+    khaoz_tiles_file_revision baseline;
+    khaoz_tiles_file_revision uncertain;
+    khaoz_worldstore_token baseline_world;
+    khaoz_worldstore_token uncertain_world;
+    const khaoz_tiles_region_coord* changed;
+    uint32_t changed_count;
+    uint32_t flags;
+} khaoz_tiles_save_version_input;
+
+typedef struct khaoz_tiles_save_prepared {
+    khaoz_worldstore_token plan;
+    khaoz_worldstore_token next_world;
+    khaoz_worldstore_token previous_world;
+    khaoz_tiles_file_revision next_revision;
+    khaoz_tiles_file_revision previous_revision;
+} khaoz_tiles_save_prepared;
+
 enum khaoz_tiles_save_outcome {
     KHAOZ_TILES_SAVE_REFUSED = 0,
     KHAOZ_TILES_SAVE_SAVED = 1,
@@ -1935,6 +1969,14 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_lock_world(const khaoz_tiles_file_
                                                          khaoz_worldstore_token* locked_world,
                                                          khaoz_tiles_folder_id* folder, uint32_t* exclusive,
                                                          khaoz_tiles_refusal* refusal);
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_plan_version_save(khaoz_worldstore_token locked_world,
+                                                                const khaoz_tiles_save_version_input* input,
+                                                                khaoz_tiles_save_prepared* prepared,
+                                                                khaoz_tiles_refusal* refusal);
+
+/* One commit per plan. The fixed reply reports the durable outcome. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_commit_save(khaoz_worldstore_token plan, khaoz_tiles_save_reply* reply);
 
 /* Repair completes provable work. Verify also refuses a world with missing or damaged files. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_finish_save(khaoz_worldstore_token locked_world, uint32_t mode,

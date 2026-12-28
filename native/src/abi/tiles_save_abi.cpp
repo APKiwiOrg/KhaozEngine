@@ -69,6 +69,25 @@ khaoz_status KHAOZ_CALL khaoz_tiles_lock_world(const khaoz_tiles_file_path* dire
     });
 }
 
+khaoz_status KHAOZ_CALL khaoz_tiles_plan_version_save(khaoz_worldstore_token,
+                                                      const khaoz_tiles_save_version_input* input,
+                                                      khaoz_tiles_save_prepared* prepared,
+                                                      khaoz_tiles_refusal* refusal) {
+    const std::array inputs{output_range(input), sized_descriptor(input)
+                                                     ? output_range(input->changed, input->changed_count)
+                                                     : output_range{}};
+    if (!clear_product_records(inputs, {}, prepared, refusal))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (const auto status = check_descriptor(input); status != KHAOZ_OK)
+        return status;
+    return KHAOZ_ERROR_INVALID_ARGUMENT;
+}
+
+khaoz_status KHAOZ_CALL khaoz_tiles_commit_save(khaoz_worldstore_token, khaoz_tiles_save_reply* reply) {
+    static_cast<void>(clear_product_records({}, {}, reply));
+    return KHAOZ_ERROR_INVALID_ARGUMENT;
+}
+
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The C ABI places the mode after the lock token.
 khaoz_status KHAOZ_CALL khaoz_tiles_finish_save(khaoz_worldstore_token locked_world, uint32_t mode,
                                                 khaoz_tiles_save_reply* reply) {

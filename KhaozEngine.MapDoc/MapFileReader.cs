@@ -22,6 +22,13 @@ internal static class MapFileReader
         return bytes;
     }
 
+    /// <summary>Whether a text has more bytes in UTF-8 than the limit. A UTF-16 unit has at most three, so most need no count.</summary>
+    internal static bool IsLonger(string? text, long limit, out long bytes)
+    {
+        bytes = text?.Length > limit / 3 ? Encoding.UTF8.GetByteCount(text) : 0;
+        return bytes > limit;
+    }
+
     static FileStream Open(string path, long limit, Func<long, MapDocumentException> refusal)
     {
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);

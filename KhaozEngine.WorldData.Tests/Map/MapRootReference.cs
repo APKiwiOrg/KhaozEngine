@@ -86,8 +86,8 @@ internal static class MapRootReference
     static string Document(byte[] bytes, bool custom, bool library)
     {
         var options = custom ? LoadOptions(custom: true) : DefaultLoad;
-        using JsonDocument read = MapDocumentFile.ParseRoot(Text(bytes), "x", "document");
-        JsonObject root = MapDocumentFile.MigrateRoot(read, options, "x", out JsonElement migrated);
+        using JsonDocument read = MapDocumentFile.ParseRoot(Text(bytes), options.Limits, "x");
+        JsonObject root = MapDocumentFile.MigrateRoot(read, Text(bytes), options, "x", out JsonElement migrated);
         MapDocumentMembers.Validate(migrated, "x");
         var patches = new MapSurfaceSet();
         MapSurfaceEmbedding.Read(root, patches);
@@ -118,8 +118,8 @@ internal static class MapRootReference
     static string ManifestWithoutFiles(byte[] bytes, out bool wholeCheck)
     {
         wholeCheck = false;
-        using JsonDocument read = MapDocumentFile.ParseRoot(Text(bytes), "x", "manifest");
-        JsonObject root = MapDocumentFile.MigrateRoot(read, DefaultLoad, "x", out JsonElement migrated);
+        using JsonDocument read = MapDocumentFile.ParseRoot(Text(bytes), DefaultLoad.Limits, "x", manifest: true);
+        JsonObject root = MapDocumentFile.MigrateRoot(read, Text(bytes), DefaultLoad, "x", out JsonElement migrated);
         MapDocumentMembers.ValidateManifest(migrated, "x");
         if (MapDocumentMembers.TryGetProperty(root, "foliage", out _)) return Manifest(bytes);
         int scheme = root["schemeVersion"] is JsonValue version && version.TryGetValue(out int number)

@@ -63,8 +63,8 @@ internal static partial class MapTiledFile
     {
         string json = DecodeManifest(manifestBytes);
 
-        using JsonDocument read = MapDocumentFile.ParseRoot(json, path, "manifest");
-        JsonObject root = MapDocumentFile.MigrateRoot(read, options, path, out JsonElement migrated);
+        using JsonDocument read = MapDocumentFile.ParseRoot(json, options.Limits, path, manifest: true);
+        JsonObject root = MapDocumentFile.MigrateRoot(read, json, options, path, out JsonElement migrated);
         MapDocumentMembers.ValidateManifest(migrated, path);
 
         int schemeVersion = ReadInt(root, "schemeVersion") ?? MapDocumentHash.SchemeVersion;

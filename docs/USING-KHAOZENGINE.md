@@ -14016,10 +14016,12 @@ retain the surface and both hashes. Missing or corrupt pages report `PatchUnavai
 reason and its identifiers.
 
 **The size of map files and bounded surface embedding.** A one-file map, a `map.json` and a tile file can
-have 128 MiB each, and a tile file 1,048,576 placements, spawns, player spawns and sculpt tiles together
-(`MapDocumentLimits`). A load and a save beyond that throw `WorkCapacityExceeded` with `Budget` `MaxRootBytes`,
-`MaxTileBytes` or `MaxTileRows`, and a refused save writes nothing. Save a large map as a directory of tiles, and use
-a smaller `TileSize` when one tile is too large. Native surface
+have 128 MiB each. A one-file map and a `map.json` can have 4,194,304 objects and lists, and a tile file 1,048,576
+placements, spawns, player spawns and sculpt tiles together (`MapDocumentLimits`). A load and a save beyond that throw
+`WorkCapacityExceeded` with `Budget` `MaxRootBytes`, `MaxRootContainers`, `MaxTileBytes` or `MaxTileRows`, and a
+refused save writes nothing. A one-file map or a `map.json` of an older format version can have 48 MiB, because a load
+copies it to convert it (`MaxConvertedRootBytes`). Save a large map as a directory of tiles, and use a smaller
+`TileSize` when one tile is too large. Native surface
 embedding has separate limits of 256 patches and 8 MiB. Larger native surfaces require tiled storage.
 The embedded payload writer reports byte and container-depth limits as `WorkCapacityExceeded`, with
 `Budget` `MaxEmbeddingBytes` or `MaxEmbeddingDepth`, required bytes or container count, and inclusive `Limit`.

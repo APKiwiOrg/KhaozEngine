@@ -3609,7 +3609,7 @@ no tree of the file, and no exception leaves it. A file above 128 MiB is refused
 read, as in C#. Then it refuses in C#'s order:
 
 1. Text that is no JSON, comments and trailing commas allowed, depth 64.
-2. A root that is no object.
+2. A root that is no object, and then more than 4,194,304 objects and lists in the whole file.
 3. Two member names of one object that differ only in case, outer objects first. The ordinal
    comparison folds names only up to the first differing scalar. An object with a name outside of ASCII
    has each name folded once instead, before the names are sorted.

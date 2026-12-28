@@ -16,10 +16,14 @@ internal sealed class MapJsonBuffer : IBufferWriter<byte>
     readonly List<ArraySegment<byte>> _full = new();
     byte[] _piece = new byte[PieceBytes];
     int _used;
+    MapJsonContainers _containers;
 
     MapJsonBuffer(long limit) => _limit = limit;
 
     internal long Length { get; private set; }
+
+    /// <summary>The objects and lists of the body, beyond the limit too.</summary>
+    internal long Containers => _containers.Count;
 
     internal static MapJsonBuffer Of(Action<Utf8JsonWriter> body, long limit)
     {
@@ -41,6 +45,7 @@ internal sealed class MapJsonBuffer : IBufferWriter<byte>
 
     public void Advance(int count)
     {
+        _containers.Add<byte>(_piece.AsSpan(_used, count));
         Length += count;
         _used += count;
         if (Length <= _limit) return;

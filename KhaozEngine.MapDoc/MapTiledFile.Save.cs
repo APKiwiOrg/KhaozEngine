@@ -129,6 +129,7 @@ internal static partial class MapTiledFile
         MapJsonBuffer manifest = MapJsonBuffer.Of(
             ManifestBody(manifestDoc, entries, surfaces.Index.Directory, foliage.Index, indented), save.Limits.RootBytes);
         if (manifest.Length > save.Limits.RootBytes) throw save.Limits.ManifestWrite(manifest.Length, manifestPath);
+        if (manifest.Containers > save.Limits.RootContainers) throw save.Limits.ManifestContainersWrite(manifest.Containers, manifestPath);
 
         // 4. Write changed tiles, at names nothing points at yet.
         var touchedShards = new HashSet<string>(StringComparer.Ordinal);

@@ -149,10 +149,7 @@ public static class MapDocumentFile
     public static MapDocument LoadText(string json, MapDocumentLoadOptions? options = null, string? sourcePath = null)
     {
         options ??= new MapDocumentLoadOptions();
-        long limit = options.Limits.RootBytes;
-        // A UTF-16 unit has at most three bytes in UTF-8, so most texts need no count.
-        if (json?.Length > limit / 3 && Encoding.UTF8.GetByteCount(json) is var bytes && bytes > limit)
-            throw options.Limits.OneFileRead(bytes, sourcePath ?? "(inline)");
+        if (MapFileReader.IsLonger(json, options.Limits.RootBytes, out long bytes)) throw options.Limits.OneFileRead(bytes, sourcePath ?? "(inline)");
         return LoadNamedText(json!, options, sourcePath ?? "(inline)");
     }
 
@@ -179,8 +176,8 @@ public static class MapDocumentFile
     internal static MapDocument ReadTextContents(string json, MapDocumentLoadOptions options, string where,
         JsonSerializerOptions? serializer = null)
     {
-        using JsonDocument read = ParseRoot(json, where, "document");
-        JsonObject root = MigrateRoot(read, options, where, out JsonElement migrated);
+        using JsonDocument read = ParseRoot(json, options.Limits, where);
+        JsonObject root = MigrateRoot(read, json, options, where, out JsonElement migrated);
         MapDocumentMembers.Validate(migrated, where);
         var patches = new MapSurfaceSet();
         MapSurfaceEmbedding.Read(root, patches);
@@ -202,16 +199,17 @@ public static class MapDocumentFile
         return doc;
     }
 
-    /// <summary>Parses the root of a document or a manifest and refuses a name that an object has twice.</summary>
-    internal static JsonDocument ParseRoot(string json, string where, string what)
+    /// <summary>Parses the root of a document or a manifest, counts its objects and lists and refuses a name that an object has twice.</summary>
+    internal static JsonDocument ParseRoot(string json, MapFileLimits limits, string where, bool manifest = false)
     {
         JsonDocument? document = null;
         try
         {
             document = Jsonc.ParseDocument(json);
             if (document.RootElement.ValueKind != JsonValueKind.Object)
-                throw new MapDocumentException(MapDocumentRefusal.SchemaObjectRequired, $"{where}: {what} root must be a JSON object.")
+                throw new MapDocumentException(MapDocumentRefusal.SchemaObjectRequired, $"{where}: {(manifest ? "manifest" : "document")} root must be a JSON object.")
                 { SourceName = where, FieldPath = "$" };
+            if (MapJsonContainers.Of(json) is var count && count > limits.RootContainers) throw limits.ContainersRead(count, where, manifest);
             MapDocumentMembers.RequireUniqueMembers(document.RootElement, where);
             return document;
         }
@@ -225,12 +223,15 @@ public static class MapDocumentFile
 
     /// <summary>Migrates a parsed root. <paramref name="migrated"/> is the parsed text itself where no step ran, so a map
     /// of the current version is checked without a copy.</summary>
-    internal static JsonObject MigrateRoot(JsonDocument read, MapDocumentLoadOptions options, string where, out JsonElement migrated)
+    internal static JsonObject MigrateRoot(JsonDocument read, string json, MapDocumentLoadOptions options, string where, out JsonElement migrated)
     {
         JsonObject root = JsonObject.Create(read.RootElement, Jsonc.NodeOptions)!;
-        bool current = root["formatVersion"] is JsonValue value && value.TryGetValue(out int version) && version == CurrentFormatVersion;
+        int? version = root["formatVersion"] is JsonValue value && value.TryGetValue(out int number) ? number : null;
+        // The steps copy the whole map, so an older one may be smaller only.
+        if (version is { } older && older < CurrentFormatVersion && options.Migrations.ContainsKey(older) &&
+            MapFileReader.IsLonger(json, options.Limits.ConvertedRootBytes, out long bytes)) throw options.Limits.ConvertedRead(bytes, older, where);
         root = Migrate(root, options, where);
-        if (current)
+        if (version == CurrentFormatVersion)
         {
             migrated = read.RootElement;
             return root;
@@ -269,7 +270,7 @@ public static class MapDocumentFile
         return root;
     }
 
-    /// <summary>Writes the monolithic form. A map above <see cref="MapDocumentLimits.MaxRootBytes"/> is refused
+    /// <summary>Writes the monolithic form. A map above a limit of <see cref="MapDocumentLimits"/> is refused
     /// before the file is opened.</summary>
     public static void Save(MapDocument doc, string path, MapDocRegistry? registry = null) =>
         SaveWithin(MapFileLimits.Shipped, doc, path, registry);
@@ -303,7 +304,8 @@ public static class MapDocumentFile
         MapDocument writable = PrepareWholeWrite(doc, registry);
         MapJsonBuffer text = MapJsonBuffer.Of(
             writer => JsonSerializer.Serialize(writer, writable, CreateOptions(registry, write: true)), limits.RootBytes);
-        return text.Length <= limits.RootBytes ? text : throw limits.OneFileWrite(text.Length, doc.Id);
+        if (text.Length > limits.RootBytes) throw limits.OneFileWrite(text.Length, doc.Id);
+        return text.Containers <= limits.RootContainers ? text : throw limits.OneFileContainersWrite(text.Containers, doc.Id);
     }
 
     /// <summary>The monolithic form as one string. Kept because deep comparison in tests and existing
@@ -313,8 +315,8 @@ public static class MapDocumentFile
     {
         string text = WholeText(doc, registry);
         MapFileLimits limits = MapFileLimits.Shipped;
-        if (text.Length > limits.RootBytes / 3 && Encoding.UTF8.GetByteCount(text) is var bytes && bytes > limits.RootBytes)
-            throw limits.OneFileWrite(bytes, doc.Id);
+        if (MapFileReader.IsLonger(text, limits.RootBytes, out long bytes)) throw limits.OneFileWrite(bytes, doc.Id);
+        if (MapJsonContainers.Of(text) is var count && count > limits.RootContainers) throw limits.OneFileContainersWrite(count, doc.Id);
         return text;
     }
 

@@ -618,7 +618,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapResourcePose 4 --test-suite=map_resource_pose)
     khaoz_add_doctest(worlddata.MapPosedSurface 3 --test-suite=map_posed_surface)
-    khaoz_add_doctest(worlddata.MapSpaces 14 --test-suite=map_spaces)
+    khaoz_add_doctest(worlddata.MapSpaces 15 --test-suite=map_spaces)
     khaoz_add_doctest(worlddata.MapSpaceGrowth 7 --test-suite=map_space_growth)
     khaoz_add_doctest(worlddata.MapSupportReach 2 --test-suite=map_support_reach)
     khaoz_add_doctest(worlddata.MapRoofs 6 --test-suite=map_roofs)
@@ -893,7 +893,7 @@ if(BUILD_TESTING)
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
-    khaoz_add_doctest(worlddata.MapPlantAllocations 6 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapPlantAllocations 7 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
     khaoz_add_doctest(worlddata.MapSpaceAllocations 20 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)

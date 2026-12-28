@@ -6,6 +6,7 @@
 #include "worlddata/map/filled.hpp"
 #include "worlddata/map/membership_cold_geometry.hpp"
 #include "worlddata/map/plant_clearance.hpp"
+#include "worlddata/map/plant_instances.hpp"
 #include "worlddata/map/plant_pose_geometry.hpp"
 #include "worlddata/map/support_reach.hpp"
 #include "worlddata/map/support_selection.hpp"
@@ -188,14 +189,14 @@ TEST_SUITE("map_roof_allocations") {
 
 TEST_SUITE("map_plant_allocations") {
 
-    TEST_CASE("an edge that asks a neighbour names the memory the neighbour did not find") {
+    TEST_CASE("a sample and its clearance name missing memory and the same worker answers next") {
         const khaoz::fp::FpScope scope;
         const map_plant_tests::reviewed_case fixture("edge-of-fade");
         constexpr float x = 4.25F, z = 4.25F;
         struct prepared_edge {
             map::plant_ground ground;
             std::optional<map::plant_clearance> clearance;
-            map::plant_surface_point point;
+            map::plant_worker worker;
         };
         sweep_allocations(
             [&] {
@@ -206,16 +207,49 @@ TEST_SUITE("map_plant_allocations") {
                 auto clearance = map::plant_clearance::prepare(scope, made->ground);
                 REQUIRE(std::holds_alternative<map::plant_clearance>(clearance));
                 made->clearance.emplace(std::get<map::plant_clearance>(std::move(clearance)));
-                map::plant_worker worker;
-                made->point = made->ground.sample(scope, x, z, worker);
-                REQUIRE(made->point.reason == map::plant_reason::accepted);
                 return made;
             },
-            [&](const prepared_edge& of) {
-                map::plant_worker worker;
-                return map::filled(of.clearance).evaluate(scope, of.point, x, z, worker);
+            [&](prepared_edge& of) {
+                const auto point = of.ground.sample(scope, x, z, of.worker);
+                return map::filled(of.clearance).evaluate(scope, point, x, z, of.worker);
             },
-            [](const map::plant_surface_point& answer) { return read_plant(answer.status, answer.refusal); });
+            [](const map::plant_surface_point& answer) {
+                auto read = read_plant(answer.status, answer.refusal);
+                read.text.append(";").append(std::to_string(static_cast<int>(answer.reason)));
+                read.text.append(";").append(std::to_string(answer.density));
+                return read;
+            });
+    }
+
+    TEST_CASE("a chunk that grows plants names missing memory up to its last instance") {
+        const khaoz::fp::FpScope scope;
+        for (const std::string_view name : {"plain", "edge-of-fade"})
+            for (const bool cached : {false, true}) {
+                INFO(name << " " << cached);
+                const map_plant_tests::reviewed_case fixture(name);
+                auto layer = *fixture.view.layer;
+                layer.models = {{"tuft", 1.0F}, {"fern", 1.0F}};
+                layer.scale_min = layer.scale_max = 1.0F;
+                auto chunk = fixture.view;
+                chunk.layer = &layer;
+                map::plant_instance_options options;
+                options.cache_cells = cached;
+                const auto whole = map::plant_instances(scope, chunk, {}, options);
+                REQUIRE(whole.models.size() == 2);
+                REQUIRE(whole.instances.size() > 2);
+                sweep_allocations(
+                    [&] { return &chunk; },
+                    [&](const map::plant_chunk_view& of) { return map::plant_instances(scope, of, {}, options); },
+                    [](const map::plant_batch& batch) {
+                        auto read = read_plant(batch.status, batch.refusal);
+                        for (const auto& instance : batch.instances)
+                            read.text.append(";").append(std::to_string(instance.position.x));
+                        for (const auto& model : batch.models)
+                            read.text.append(";").append(model);
+                        return read;
+                    },
+                    cached ? map_space_tests::sweep_buffers::optional : map_space_tests::sweep_buffers::needed);
+            }
     }
 
     TEST_CASE("a cell centre out of range is no centre, but missing memory is no answer") {

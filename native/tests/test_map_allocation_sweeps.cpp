@@ -130,6 +130,12 @@ TEST_SUITE("map_space_allocations") {
             const map::membership_cold_view kept(scene.fixture.view);
             const auto first = map::query_cold_membership(kept, frame, scene.point);
             CHECK(first.observation.status() == status);
+            if (fault == "frozen") {
+                // The managed reason and operation of the same prism, as the point refusals record them.
+                const auto& reason = map::filled(first.observation.reason()).detail;
+                CHECK(reason.reason == map::refusal_reason::value_outside_range);
+                CHECK(reason.operation().view() == "Freeze");
+            }
             const auto point = [&](const map::membership_cold_view& view) {
                 return map::query_cold_membership(view, frame, scene.point);
             };

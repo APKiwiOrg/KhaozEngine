@@ -29,7 +29,7 @@ public sealed class MapSpacePointRefusalTests
             var fixture = MapPreparedSpaceFixture.Make(2, fault, new() { Refinement = limits });
             rows.Add(name + "\t" + Point(fixture.View, fixture.PortalPoints[4], limits));
         }
-        foreach (string fault in new[] { "missing-storey", "storey-version", "storey-owner", "null-instance", "wrong-parent" })
+        foreach (string fault in new[] { "missing-storey", "storey-version", "storey-owner", "null-instance", "wrong-parent", "pose-prism-frozen" })
         {
             var fixture = MapPreparedSpaceFixture.Make(6, fault);
             rows.Add(fault + "\t" + Point(fixture.View, fixture.Centres[0], new()));

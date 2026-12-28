@@ -337,6 +337,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
             if (fault.StartsWith("pose-prism-", StringComparison.Ordinal))
                 poses.Add("Record:room-prism", fault == "pose-prism-height" ? new(0, 0, 0, 0, 1)
                     : fault == "pose-prism-later-record" ? new(.25, 0, .5, 0, 1)
+                    : fault == "pose-prism-frozen" ? new(1_001_000, 0, 0, 0, 1)
                     : new(1_000_000 - Math.ScaleB(1, -20), 0, 0, 0, Math.ScaleB(1, -22)));
         }
         var view = room || effective || limits is not null || poses.Count != 0

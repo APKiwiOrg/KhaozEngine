@@ -249,14 +249,19 @@ TEST_SUITE("map_spaces") {
         rows.emplace("column-first-span", point_row(halls.view, halls.centres[0], nullptr, true));
 
         const std::array<map::space_storey, 1> newer{{{"storey", {}, 2}}}, owned{{{"storey", "other", 1}}};
-        for (const std::string_view fault :
-             {"missing-storey", "storey-version", "storey-owner", "null-instance", "wrong-parent"}) {
+        for (const std::string_view fault : {"missing-storey", "storey-version", "storey-owner", "null-instance",
+                                             "wrong-parent", "pose-prism-frozen"}) {
             map_space_tests::prepared_fixture fixture(6, fault);
             open_scope(fixture);
             if (fault == "storey-version")
                 fixture.view.building.storeys = newer;
             if (fault == "storey-owner")
                 fixture.view.building.storeys = owned;
+            std::vector<map::space_record_read> records(fixture.view.records.begin(), fixture.view.records.end());
+            for (auto& row : records)
+                if (fault == "pose-prism-frozen" && row.reference.id == "room-prism")
+                    row.pose = map::space_pose{1'001'000, 0, 0, 0, 1};
+            fixture.view.records = records;
             rows.emplace(fault, point_row(fixture.view, fixture.centres[0]));
         }
 

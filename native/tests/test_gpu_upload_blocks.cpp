@@ -61,7 +61,7 @@ TEST_SUITE("GpuUploadBlocks") {
         pool_type pool;
         uint32_t created{};
         const auto allocate = [&](uint64_t) { return ++created; };
-        constexpr uint64_t mebibyte = uint64_t{1} << 20;
+        constexpr uint64_t mebibyte = uint64_t{1} << 20u;
         constexpr uint64_t streamed = 498432;
 
         // A load fills the pool with small blocks, each returned later than the one before.

@@ -130,16 +130,22 @@ public sealed class MapVerifiedAssetTraceTests
                 break;
             case "local-slot-count": top["references"] = new JsonArray(); break;
             case "roof-duplicate": asset["roofs"]!.AsArray().Add(asset["roofs"]![0]!.DeepClone()); break;
-            case "implicit-collision":
             case "implicit-before-duplicate":
+                var surface = children.Single(c => (string?)c!["type"] == "Surface")!.DeepClone();
+                surface["key"]!["key"] = target;
+                surface["surface"]!["id"] = target;
+                surface["patches"] = new JsonArray();
+                surface["references"] = new JsonArray();
+                children.Add(surface);
+                Replace(scene, source.Add("light-z", "assets/light-z", "{}"u8.ToArray()));
+                break;
+            case "implicit-collision":
             case "cache-suppression":
                 var other = children.Single(c => (string?)c!["type"] == "Light")!.DeepClone();
                 string implicitLight = damage == "cache-suppression" ? "top/light-a/glow" : "top/light/glow";
                 other["key"]!["key"] = implicitLight;
                 other["value"]!["id"] = implicitLight;
                 children.Add(other);
-                if (damage == "implicit-before-duplicate")
-                    Replace(scene, source.Add("light-z", "assets/light-z", "{}"u8.ToArray()));
                 break;
             case "undeclared-dependency": prefabRow["dependencies"]!.AsArray().RemoveAt(0); break;
             case "dependency-order":

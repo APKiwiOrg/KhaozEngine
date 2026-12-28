@@ -16,8 +16,8 @@ namespace khaoz::worlddata::map {
 class plant_clearance {
   public:
     /// Or the status every point of the chunk would report.
-    [[nodiscard]] static std::variant<plant_clearance, plant_status>
-    prepare(const fp::FpScope& scope, const plant_chunk_view& chunk, const plant_ground& ground) noexcept;
+    [[nodiscard]] static std::variant<plant_clearance, plant_status> prepare(const fp::FpScope& scope,
+                                                                             const plant_ground& ground) noexcept;
 
     /// MapPreparedFoliageClearance.Evaluate of a sampled point of the chunk.
     [[nodiscard]] plant_surface_point evaluate(const fp::FpScope& scope, const plant_surface_point& point, float x,
@@ -42,8 +42,7 @@ class plant_clearance {
     struct builder;
     using tile = std::variant<plant_reason, plant_status>;
 
-    plant_clearance(const plant_chunk_view& chunk, const plant_ground& ground) noexcept
-        : chunk_(&chunk), ground_(&ground) {}
+    explicit plant_clearance(const plant_ground& ground) noexcept : chunk_(ground.chunk_), ground_(&ground) {}
     [[nodiscard]] tile tile_reason(const fp::FpScope& scope, const plant_surface_point& point, float x, float z) const;
     [[nodiscard]] std::variant<bool, plant_status> applies(const fp::FpScope& scope, const entry& of,
                                                            const plant_surface_point& point, float x, float z) const;

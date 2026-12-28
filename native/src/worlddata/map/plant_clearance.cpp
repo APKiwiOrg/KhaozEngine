@@ -9,6 +9,7 @@
 #include <limits>
 #include <new>
 #include <tuple>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -227,9 +228,12 @@ struct plant_clearance::builder {
             return plant_status::capacity_exceeded;
         std::vector<std::size_t> near;
         for (std::size_t i = 0; i < layer.masks.size(); ++i) {
+            const auto& owner = chunk.mask_owners[i];
+            if (!owner)
+                continue;
             const auto& mask = layer.masks[i];
             const auto found =
-                proxy(chunk.mask_owners[i].pose, mask.footprint,
+                proxy(owner->pose, mask.footprint,
                       mask.kind == clearance_kind::door ? std::optional{layer.door_clearance} : std::nullopt);
             if (!found)
                 return plant_status::not_representable;
@@ -242,7 +246,7 @@ struct plant_clearance::builder {
             const auto& mask = layer.masks[i];
             if (!enabled(layer, mask.kind))
                 continue;
-            if (const auto status = add(chunk.mask_owners[i], mask.kind, mask.footprint, &mask.support);
+            if (const auto status = add(*chunk.mask_owners[i], mask.kind, mask.footprint, &mask.support);
                 status != plant_status::complete)
                 return status;
         }
@@ -251,9 +255,12 @@ struct plant_clearance::builder {
 };
 
 std::variant<plant_clearance, plant_status> plant_clearance::prepare(const fp::FpScope& scope,
-                                                                     const plant_chunk_view& chunk,
                                                                      const plant_ground& ground) noexcept try {
+    const auto& chunk = *ground.chunk_;
     const auto& layer = *chunk.layer;
+    if (chunk.mask_owners.size() != layer.masks.size() ||
+        std::cmp_greater(chunk.blockers.size(), chunk.blocker_candidates) || chunk.masks_inspected < 0)
+        return plant_status::invalid;
     double centre = 0, neighbour = 0;
     for (const auto& grid : ground.grids_) {
         const auto unit = grid.surface->ground.frame.lattice.cell_unit_metres;
@@ -273,7 +280,7 @@ std::variant<plant_clearance, plant_status> plant_clearance::prepare(const fp::F
                       outward(static_cast<double>(static_cast<float>(rectangle->max_x)) + reach, false),
                       outward(static_cast<double>(static_cast<float>(rectangle->max_z)) + reach, false)};
 
-    plant_clearance made(chunk, ground);
+    plant_clearance made(ground);
     builder build{made};
     if (const auto status = build.rules(); status != plant_status::complete)
         return status;

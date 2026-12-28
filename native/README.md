@@ -3477,6 +3477,14 @@ Set `KE_MAP_PATCH_UPDATE` to the fixture directory and run the managed `MapPatch
 Then copy the refreshed fixtures with a managed build, reconfigure the CMake build and run
 `worlddata.MapPatch` and `MapPatchTraceTests` without the update setting.
 
+**Map foliage chunk preparation**
+
+The internal native plant reader borrows a validated foliage layer and the acquired map view. The caller
+supplies one density entry per advertised chunk and one owner entry per exception mask. An unloaded
+density chunk has a null entry, and a mask whose owner is outside the captured window has an empty
+entry. Preparation refuses a mismatched length or fewer placement candidates than supplied blockers.
+World paint targets come from the acquired surface records.
+
 **Ground shapes and answers**
 
 `map/ground_surface.hpp` checks a surface against its decoded patch and `map/ground_shape.hpp` compiles it, as

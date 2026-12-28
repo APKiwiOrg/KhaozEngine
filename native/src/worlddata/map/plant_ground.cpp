@@ -47,14 +47,10 @@ struct plant_ground::builder {
     /// The unposed paint surfaces that target a floor, lowest precedence first.
     [[nodiscard]] std::vector<const effective_surface*> paint_of(std::string_view floor) const {
         std::vector<const effective_surface*> sources;
-        for (const auto& target : chunk.paint_targets) {
-            if (target.target_id != floor)
-                continue;
-            const auto* surface = chunk.effective->surface(target.surface_id);
-            if (surface != nullptr && surface->ground.role == static_cast<std::uint8_t>(surface_role::paint_override) &&
-                !surface->pose)
-                sources.push_back(surface);
-        }
+        for (const auto& surface : chunk.effective->surfaces)
+            if (surface.paint_target == floor &&
+                surface.ground.role == static_cast<std::uint8_t>(surface_role::paint_override) && !surface.pose)
+                sources.push_back(&surface);
         std::ranges::sort(sources, [](const effective_surface* a, const effective_surface* b) {
             if (a->ground.paint_priority != b->ground.paint_priority)
                 return a->ground.paint_priority < b->ground.paint_priority;
@@ -255,6 +251,8 @@ std::variant<plant_ground, plant_status> plant_ground::prepare(const fp::FpScope
                                                                const plant_chunk_view& chunk) noexcept {
     const auto& view = *chunk.effective;
     const auto& layer = *chunk.layer;
+    if (chunk.densities.size() != layer.chunks.size())
+        return plant_status::invalid;
     if (chunk.limits.prepare_scopes < 1)
         return plant_status::capacity_exceeded;
     switch (view.status) {

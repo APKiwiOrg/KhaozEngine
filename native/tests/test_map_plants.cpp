@@ -306,7 +306,7 @@ TEST_SUITE("map_plants") {
                                   : 0;
                 std::optional<std::variant<map::plant_clearance, map::plant_status>> cleared;
                 if (status == 0) {
-                    cleared.emplace(map::plant_clearance::prepare(scope, view, std::get<map::plant_ground>(prepared)));
+                    cleared.emplace(map::plant_clearance::prepare(scope, std::get<map::plant_ground>(prepared)));
                     if (const auto* refused = std::get_if<map::plant_status>(&*cleared))
                         status = static_cast<int>(*refused);
                 }
@@ -414,6 +414,62 @@ TEST_SUITE("map_plants") {
         compare("plant-instance-groups.tsv", groups);
     }
 
+    TEST_CASE("plant preparation refuses a chunk view with inconsistent counts") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case made("plain");
+        auto& view = made.view;
+        SUBCASE("the density table misses an advertised chunk") {
+            view.densities = view.densities.first(view.densities.size() - 1);
+            const auto refused = map::plant_ground::prepare(scope, view);
+            REQUIRE(std::holds_alternative<map::plant_status>(refused));
+            CHECK(std::get<map::plant_status>(refused) == map::plant_status::invalid);
+        }
+        SUBCASE("the placement query reports fewer hits than placements") {
+            view.blocker_candidates = 0;
+            auto prepared = map::plant_ground::prepare(scope, view);
+            REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+            const auto refused = map::plant_clearance::prepare(scope, std::get<map::plant_ground>(prepared));
+            REQUIRE(std::holds_alternative<map::plant_status>(refused));
+            CHECK(std::get<map::plant_status>(refused) == map::plant_status::invalid);
+        }
+        SUBCASE("a mask has no entry in the captured owner table") {
+            auto layer = *view.layer;
+            layer.masks.emplace_back();
+            view.layer = &layer;
+            auto prepared = map::plant_ground::prepare(scope, view);
+            REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+            const auto refused = map::plant_clearance::prepare(scope, std::get<map::plant_ground>(prepared));
+            REQUIRE(std::holds_alternative<map::plant_status>(refused));
+            CHECK(std::get<map::plant_status>(refused) == map::plant_status::invalid);
+        }
+    }
+
+    TEST_CASE("a mask whose owner is outside the captured window is skipped") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::reviewed_case made("plain");
+        auto layer = *made.view.layer;
+        layer.origin_x = layer.origin_z = 0.0F;
+        layer.rules.clear();
+        layer.masks.push_back({"remote",
+                               {},
+                               {map::foliage::support_kind::surface, "floor"},
+                               map::foliage::clearance_kind::solid,
+                               {-1.0F, -1.0F, 1.0F, 1.0F}});
+        const std::array<std::optional<map::plant_owner>, 1> owners{};
+        made.view.layer = &layer;
+        made.view.mask_owners = owners;
+        made.effective.scope.minimum = {-4.0F, -4.0F};
+        auto prepared = map::plant_ground::prepare(scope, made.view);
+        REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
+        auto& ground = std::get<map::plant_ground>(prepared);
+        auto cleared = map::plant_clearance::prepare(scope, ground);
+        REQUIRE(std::holds_alternative<map::plant_clearance>(cleared));
+        map::plant_worker worker;
+        const auto point = ground.sample(scope, 0.25F, 0.25F, worker);
+        CHECK(std::get<map::plant_clearance>(cleared).evaluate(scope, point, 0.25F, 0.25F, worker).reason ==
+              map::plant_reason::accepted);
+    }
+
     TEST_CASE("reviewed scenes clear as the managed chunk") {
         const khaoz::fp::FpScope scope;
         std::vector<std::string> rows{"scene\tstatus\ttally\tsha256"};
@@ -425,7 +481,7 @@ TEST_SUITE("map_plants") {
                               : 0;
             std::optional<std::variant<map::plant_clearance, map::plant_status>> cleared;
             if (status == 0) {
-                cleared.emplace(map::plant_clearance::prepare(scope, made.view, std::get<map::plant_ground>(prepared)));
+                cleared.emplace(map::plant_clearance::prepare(scope, std::get<map::plant_ground>(prepared)));
                 if (const auto* refused = std::get_if<map::plant_status>(&*cleared))
                     status = static_cast<int>(*refused);
             }

@@ -5,6 +5,7 @@
 #include "space_effective_view.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -66,11 +67,6 @@ struct plant_blocker {
     plant_owner owner;
 };
 
-struct plant_paint_target {
-    std::string_view surface_id;
-    std::string_view target_id;
-};
-
 /// MapPaintRegion, the partial coverage of one face.
 struct plant_paint_region {
     std::string_view owner_id;
@@ -85,25 +81,27 @@ struct plant_paint_region {
 
 /// Borrows what one chunk of plants needs beside the effective view. The layer passed its validation.
 struct plant_chunk_view {
-    const map_effective_view* effective;
-    const foliage::layer* layer;
+    plant_chunk_view(std::int64_t blocker_count, std::int64_t mask_count) noexcept
+        : blocker_candidates(blocker_count), masks_inspected(mask_count) {}
+
+    const map_effective_view* effective = nullptr;
+    const foliage::layer* layer = nullptr;
     /// One entry for each of layer->chunks, which stand in row-major key order. Null for a chunk that is not
     /// resident, which is not the same as absent and zero.
     std::span<const foliage::density* const> densities;
-    foliage::coord chunk;
+    foliage::coord chunk{};
     /// The declared support floors, of which the effective view may hold a part.
     std::span<const std::string_view> declared_floors;
-    std::span<const plant_paint_target> paint_targets;
     /// By target in ordinal order, then as published.
     std::span<const plant_paint_region> paint_regions;
     plant_limits limits;
     /// In the order the managed context returns them.
     std::span<const plant_blocker> blockers{};
-    /// One for each of layer->masks.
-    std::span<const plant_owner> mask_owners{};
+    /// One for each of layer->masks, empty when its owner is outside the captured window.
+    std::span<const std::optional<plant_owner>> mask_owners{};
     /// How many entries the managed spatial indexes looked at, which its two candidate limits count.
-    std::int64_t blocker_candidates = 0;
-    std::int64_t masks_inspected = 0;
+    std::int64_t blocker_candidates;
+    std::int64_t masks_inspected;
     /// False for a chunk outside the window a window context captured, which MapWindowFoliageContext refuses.
     bool captured = true;
 };

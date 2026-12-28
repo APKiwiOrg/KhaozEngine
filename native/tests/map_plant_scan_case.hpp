@@ -20,7 +20,7 @@ class scan_case {
     scan_case(scan_theme of, int index);
     scan_case(const scan_case&) = delete;
 
-    map::plant_chunk_view view{};
+    map::plant_chunk_view view{0, 0};
     std::optional<map::plant_rect> area;
 
   private:

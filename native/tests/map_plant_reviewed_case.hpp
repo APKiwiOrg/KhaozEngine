@@ -29,7 +29,7 @@ class reviewed_case {
     reviewed_case(const reviewed_case&) = delete;
 
     khaoz::worlddata::map::map_effective_view effective{};
-    khaoz::worlddata::map::plant_chunk_view view{};
+    khaoz::worlddata::map::plant_chunk_view view{1, 0};
     std::vector<std::pair<float, float>> points;
 
   private:
@@ -42,7 +42,6 @@ class reviewed_case {
     std::vector<khaoz::worlddata::map::surface_patch> patches_;
     std::vector<khaoz::worlddata::map::space_patch_read> reads_;
     std::vector<khaoz::worlddata::map::space_record_read> records_;
-    std::vector<khaoz::worlddata::map::plant_paint_target> targets_;
     std::vector<khaoz::worlddata::map::plant_blocker> blockers_;
     std::vector<std::string_view> declared_{"floor", "z-floor"};
 };

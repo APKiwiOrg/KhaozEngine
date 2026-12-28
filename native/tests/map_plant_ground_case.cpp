@@ -169,8 +169,7 @@ struct ground_case::maker {
             unit = unit.numerator % 2 == 0 ? map::lattice_unit{unit.numerator / 2, unit.denominator}
                                            : map::lattice_unit{unit.numerator, unit.denominator * 2};
         }
-        of.surfaces_.push_back({{id, frame, 2, 0, priority}, {}, {}});
-        of.targets_.push_back({id, target});
+        of.surfaces_.push_back({{id, frame, 2, 0, priority}, {}, {}, target});
         // A limits case also paints beside its own slot, so that a paint refusal can come before a budget.
         const auto dx = theme == ground_theme::limits ? -dice.below(2) : 0;
         const auto dz = theme == ground_theme::limits ? -dice.below(2) : 0;
@@ -401,7 +400,6 @@ ground_case::ground_case(ground_theme of, int index) {
     effective.lists_every_surface = true;
     view.densities = resident_;
     view.declared_floors = declared_;
-    view.paint_targets = targets_;
     view.paint_regions = regions_;
 }
 

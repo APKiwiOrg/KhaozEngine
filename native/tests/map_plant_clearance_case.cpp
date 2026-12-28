@@ -148,7 +148,7 @@ clearance_case::clearance_case(int theme, int index)
     }
     if (dice.chance(12) && !staged)
         view.limits.mask_candidates = 0;
-    view.blocker_candidates = dice.below(3);
+    const auto other_blockers = dice.below(3);
     view.masks_inspected = dice.below(3);
     // A door one metre east of a candidate has that candidate exactly on its radius. Random scenes never meet this.
     if (index % 10 == 3) {
@@ -181,6 +181,7 @@ clearance_case::clearance_case(int theme, int index)
             blockers_.push_back(door);
         }
     }
+    view.blocker_candidates = static_cast<std::int64_t>(blockers_.size()) + other_blockers;
     view.blockers = blockers_;
     view.mask_owners = mask_owners_;
 }

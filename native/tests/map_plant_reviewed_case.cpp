@@ -73,7 +73,6 @@ reviewed_case::reviewed_case(std::string_view scene) {
     if (scene == "paint-over-face-limit") {
         add_patch("paint", 24, 3, scene);
         surfaces_.push_back({{"paint", frame, 2, 0, 0}, {}, {}, "floor"});
-        targets_.push_back({"paint", "floor"});
     }
     if (scene == "opening-after-budget" || scene == "patch-fault-after-budget") {
         add_patch("second-floor", 16, 1, scene);
@@ -127,9 +126,7 @@ reviewed_case::reviewed_case(std::string_view scene) {
     view.layer = &layer_;
     view.densities = resident_;
     view.declared_floors = declared_;
-    view.paint_targets = targets_;
     view.blockers = blockers_;
-    view.blocker_candidates = 1;
     if (budget_scene(scene))
         view.limits.faces = 150;
 

@@ -221,7 +221,7 @@ public sealed class MapPlantClearanceTraceTests
                 }
             }
             Limits = limits;
-            _inspected = _dice.Below(3);
+            _inspected = _placements.Count + _dice.Below(3);
             long maskInspected = _dice.Below(3);
             made.Clearing(indoors, solid, door, fade, ordinals, rules, masks);
             Foliage = new(1, [dress is null ? made.Layer : dress(made.Layer)]);

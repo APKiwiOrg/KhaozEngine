@@ -24,7 +24,7 @@ class clearance_case {
 
   private:
     std::vector<map::plant_blocker> blockers_;
-    std::vector<map::plant_owner> mask_owners_;
+    std::vector<std::optional<map::plant_owner>> mask_owners_;
 };
 
 } // namespace map_plant_tests

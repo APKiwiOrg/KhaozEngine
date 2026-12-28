@@ -437,7 +437,7 @@ void planner::plan_region(region_coord key, bool resident, std::int32_t planes, 
     rows.hashes.push_back({key.rx, key.rz, canonical_hash});
     record(key, canonical, canonical);
     result_.writes.push_back({key, normal, ascii_entry(spelling + '.' + canonical_hash + ".new"),
-                              ascii_entry(spelling + suffix_), std::move(bytes)});
+                              ascii_entry(spelling + suffix_), std::move(bytes), previous_hash == canonical_hash});
 }
 
 void planner::plan_remaining_recovery() {

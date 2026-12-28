@@ -28,6 +28,7 @@ enum class save_file_step : std::uint8_t {
     write,
     flush_file,
     seal_file,
+    abandon_file,
     flush_directory,
     replace_stage,
     replace_manifest,

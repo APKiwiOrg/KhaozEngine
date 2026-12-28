@@ -24,6 +24,7 @@ struct planned_region_file {
     files::entry_name stage;
     files::entry_name scratch;
     std::string bytes;
+    bool already_selected;
 };
 
 struct planned_region_promotion {

@@ -76,6 +76,10 @@ save_step_result locked_save_file_ops::execute(const save_step& step, std::span<
                 sealed_.emplace(std::get<files::sealed_file>(std::move(sealed)));
                 return {};
             }
+            case save_file_step::abandon_file:
+                fresh_.reset();
+                sealed_.reset();
+                return {};
             case save_file_step::flush_directory:
                 return folder_.flush_directory(step.folder, step.guarantee);
             case save_file_step::remove:

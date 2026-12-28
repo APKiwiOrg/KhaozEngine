@@ -21,12 +21,17 @@ struct step_failure {
     std::optional<region_coord> key;
 };
 
+struct stage_artifacts {
+    bool scratch = false;
+    bool named = false;
+};
+
 constexpr files::error manifest_changed{io_reason::read_changed, files::operation::read, 0, {}, {}};
 
 class transaction {
   public:
     transaction(const prepared_commit& plan, save_file_ops& fs, save_failure_reply& detail)
-        : plan_(plan), fs_(fs), detail_(detail) {}
+        : plan_(plan), fs_(fs), detail_(detail), staged_(plan.writes.size()) {}
 
     khaoz_tiles_save_reply run() noexcept;
 
@@ -35,18 +40,24 @@ class transaction {
               const entry_name* destination = nullptr, std::optional<region_coord> key = {});
     bool flush_directory(folder_part folder);
     bool write_file(folder_part folder, const entry_name& scratch, std::span<const std::byte> bytes,
-                    durability guarantee, std::optional<region_coord> key = {});
+                    durability guarantee, bool& created, std::optional<region_coord> key = {});
+    bool stage_region(const planned_region_file& region, stage_artifacts& artifacts);
     bool recover();
     bool stage();
+    files::result<khaoz_tiles_file_revision> read_revision();
     bool revision_matches();
+    bool can_remove_refused_stages() noexcept;
     bool publish();
     void clean();
     bool clean_unselected(folder_part folder);
+    void clean_refusal() noexcept;
     void describe_failure() noexcept;
 
     const prepared_commit& plan_;
     save_file_ops& fs_;
     save_failure_reply& detail_;
+    std::vector<stage_artifacts> staged_;
+    bool manifest_scratch_ = false;
     khaoz_tiles_save_reply reply_{};
     std::optional<step_failure> failure_;
     std::optional<entry_name> cleanup_failure_name_;
@@ -71,9 +82,10 @@ bool transaction::step(save_file_step kind, folder_part folder, const entry_name
 bool transaction::flush_directory(folder_part folder) { return step(save_file_step::flush_directory, folder); }
 
 bool transaction::write_file(folder_part folder, const entry_name& scratch, std::span<const std::byte> bytes,
-                             durability guarantee, std::optional<region_coord> key) {
+                             durability guarantee, bool& created, std::optional<region_coord> key) {
     if (!step(save_file_step::create_file, folder, &scratch, nullptr, key))
         return false;
+    created = true;
     const auto write = fs_.execute({save_file_step::write, folder, &scratch, nullptr, guarantee}, bytes);
     if (write.failure) {
         failure_ = step_failure{*write.failure, folder, &scratch, key};
@@ -101,37 +113,58 @@ bool transaction::recover() {
     return flush_directory(folder_part::regions);
 }
 
+bool transaction::stage_region(const planned_region_file& region, stage_artifacts& artifacts) {
+    const auto bytes = std::as_bytes(std::span(region.bytes));
+    if (!write_file(folder_part::regions, region.scratch, bytes, durability::process_exit, artifacts.scratch,
+                    region.key))
+        return false;
+    const auto result = fs_.execute(
+        {save_file_step::replace_stage, folder_part::regions, &region.scratch, &region.stage, plan_.guarantee}, {});
+    artifacts.named = result.effect != files::rename_effect::unchanged;
+    artifacts.scratch = result.effect != files::rename_effect::replaced;
+    if (!result.failure)
+        return true;
+    failure_ = step_failure{*result.failure, folder_part::regions, &region.scratch, region.key};
+    return false;
+}
+
 bool transaction::stage() {
     if (!plan_.regions_exist && !step(save_file_step::create_directory, folder_part::regions))
         return false;
-    for (const auto& region : plan_.writes) {
-        const auto bytes = std::as_bytes(std::span(region.bytes));
-        if (!write_file(folder_part::regions, region.scratch, bytes, durability::process_exit, region.key) ||
-            !step(save_file_step::replace_stage, folder_part::regions, &region.scratch, &region.stage, region.key))
+    for (std::size_t index = 0; index < plan_.writes.size(); ++index) {
+        if (!stage_region(plan_.writes[index], staged_[index]))
             return false;
     }
     if (!plan_.writes.empty() && !flush_directory(folder_part::regions))
         return false;
-    if (!plan_.regions_exist && !flush_directory(folder_part::root))
+    const bool first_manifest = plan_.previous.revision.state == KHAOZ_TILES_REVISION_ABSENT;
+    if ((first_manifest || !plan_.regions_exist) && !flush_directory(folder_part::root))
         return false;
-    return plan_.previous.revision.state != KHAOZ_TILES_REVISION_ABSENT ||
-           flush_directory(folder_part::created_parents);
+    return !first_manifest || flush_directory(folder_part::created_parents);
 }
 
-bool transaction::revision_matches() {
+files::result<khaoz_tiles_file_revision> transaction::read_revision() {
     const auto result = fs_.read(folder_part::root, plan_.manifest_name, {file_limits::manifest_bytes});
     khaoz_tiles_file_revision actual{};
     if (const auto* error = std::get_if<files::error>(&result)) {
-        if (error->reason != io_reason::file_missing) {
-            failure_ = step_failure{*error, folder_part::root, &plan_.manifest_name, {}};
-            return false;
-        }
+        if (error->reason != io_reason::file_missing)
+            return *error;
     } else {
         const auto hash = sha256(std::get<files::file_bytes>(result).bytes);
         std::ranges::transform(hash, actual.digest.bytes,
                                [](std::byte value) { return std::to_integer<uint8_t>(value); });
         actual.state = KHAOZ_TILES_REVISION_PRESENT;
     }
+    return actual;
+}
+
+bool transaction::revision_matches() {
+    const auto found = read_revision();
+    if (const auto* error = std::get_if<files::error>(&found)) {
+        failure_ = step_failure{*error, folder_part::root, &plan_.manifest_name, {}};
+        return false;
+    }
+    const auto& actual = std::get<khaoz_tiles_file_revision>(found);
     if (same_save_revision(plan_.previous.revision, actual))
         return true;
     conflict_ = actual;
@@ -139,8 +172,21 @@ bool transaction::revision_matches() {
     return false;
 }
 
+bool transaction::can_remove_refused_stages() noexcept {
+    if (conflict_ || std::ranges::none_of(staged_, &stage_artifacts::named))
+        return false;
+    try {
+        const auto found = read_revision();
+        const auto* revision = std::get_if<khaoz_tiles_file_revision>(&found);
+        return revision && same_save_revision(plan_.previous.revision, *revision);
+    } catch (...) {
+        return false;
+    }
+}
+
 bool transaction::publish() {
-    if (!write_file(folder_part::root, plan_.manifest_scratch, plan_.next.capture->bytes, plan_.guarantee) ||
+    if (!write_file(folder_part::root, plan_.manifest_scratch, plan_.next.capture->bytes, plan_.guarantee,
+                    manifest_scratch_) ||
         !revision_matches())
         return false;
     reply_.outcome = KHAOZ_TILES_SAVE_UNCERTAIN;
@@ -226,6 +272,28 @@ bool transaction::clean_unselected(folder_part folder) {
     }
 }
 
+void transaction::clean_refusal() noexcept {
+    if (!manifest_scratch_ &&
+        std::ranges::none_of(staged_, [](const auto& state) { return state.scratch || state.named; }))
+        return;
+    const bool remove_stages = can_remove_refused_stages();
+    const auto remove = [&](folder_part part, const entry_name& file) {
+        static_cast<void>(fs_.execute({save_file_step::remove, part, &file, nullptr, plan_.guarantee}, {}));
+    };
+    static_cast<void>(
+        fs_.execute({save_file_step::abandon_file, folder_part::root, nullptr, nullptr, plan_.guarantee}, {}));
+    if (manifest_scratch_)
+        remove(folder_part::root, plan_.manifest_scratch);
+    for (std::size_t index = 0; index < staged_.size(); ++index) {
+        const auto& state = staged_[index];
+        const auto& region = plan_.writes[index];
+        if (state.scratch)
+            remove(folder_part::regions, region.scratch);
+        if (state.named && remove_stages && !region.already_selected)
+            remove(folder_part::regions, region.stage);
+    }
+}
+
 void transaction::describe_failure() noexcept {
     if (!failure_)
         return;
@@ -252,6 +320,8 @@ khaoz_tiles_save_reply transaction::run() noexcept {
             failure_ = step_failure{
                 {io_reason::io, files::operation::write, 0, {}, {}}, folder_part::root, &plan_.manifest_name, {}};
     }
+    if (reply_.outcome == KHAOZ_TILES_SAVE_REFUSED)
+        clean_refusal();
     describe_failure();
     return reply_;
 }

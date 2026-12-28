@@ -292,6 +292,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_ground_ray.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_inventory.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_trace.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_model.cpp"
     "${PROJECT_SOURCE_DIR}/tests/tiles_format_replay.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_identity.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_contract.cpp"
@@ -378,6 +379,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_detached_file.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_recovery.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_plan.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_model.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/tiles_save_disk_model.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
         "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp"
@@ -506,6 +509,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesSaveRecovery 5 --test-suite=tiles_save_recovery)
     khaoz_add_doctest(worlddata.TilesSavePlan 4 --test-suite=tiles_save_plan)
     khaoz_add_doctest(worlddata.TilesSaveCommit 2 --test-suite=tiles_save_commit)
+    khaoz_add_doctest(worlddata.TilesSaveModel 8 --test-suite=tiles_save_model)
     khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)
     khaoz_add_doctest(worlddata.TilesRegions 2 --test-suite=tiles_regions)
     khaoz_add_doctest(worlddata.TilesSchema 1 --test-suite=tiles_schema)

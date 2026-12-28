@@ -2,6 +2,8 @@
 
 #include "answer_errors.hpp"
 #include "content_digest.hpp"
+#include "map_text.hpp"
+#include "map_tile_storage.hpp"
 
 #include "../tiles/byte_codec.hpp"
 
@@ -23,6 +25,16 @@ surface_storage_failure unreadable(surface_storage_failure failure) {
 std::string_view text_of(const std::vector<std::byte>& bytes) noexcept {
     const void* data = bytes.data();
     return {static_cast<const char*>(data), bytes.size()};
+}
+
+generation_byte_count file_bytes(const std::filesystem::path& path) noexcept {
+    std::error_code error;
+    const auto bytes = std::filesystem::file_size(path, error);
+    if (!error)
+        return static_cast<std::uint64_t>(bytes);
+    return surface_storage_failure{error == std::errc::no_such_file_or_directory ? surface_patch_status::missing
+                                                                                 : surface_patch_status::corrupt,
+                                   {}};
 }
 
 /// Reads a page and hangs it into its cell. `Decoded` is what `decode` gives for the bytes.
@@ -151,6 +163,41 @@ tile_payload generation_files::tile(map_tile_coord coord) const {
         }
         return std::make_shared<const map_tile_content>(std::move(*std::get_if<map_tile_content>(&read)));
     });
+}
+
+generation_byte_count generation_files::tile_bytes(map_tile_coord coord) const noexcept {
+    const auto row = lease_.tile_row(coord);
+    if (!row)
+        return surface_storage_failure{surface_patch_status::missing, {}};
+    const auto& picture = lease_.picture();
+    const auto& hash = picture.root->tiles()[*row].hash;
+    const auto path = map_tile_path(picture.folder, coord, hash);
+    if (const auto* location = std::get_if<std::filesystem::path>(&path)) {
+        auto size = file_bytes(*location);
+        if (auto* unavailable = std::get_if<surface_storage_failure>(&size))
+            unavailable->detail = pinned_tile_unavailable(coord, hash, unavailable->status);
+        return size;
+    }
+    return surface_storage_failure{surface_patch_status::corrupt, *std::get_if<refusal>(&path)};
+}
+
+generation_byte_count generation_files::page_bytes(surface_file_kind kind, std::string_view digest) const noexcept {
+    try {
+        if (auto invalid = validate_surface_digest(digest))
+            return surface_storage_failure{surface_patch_status::corrupt, std::move(invalid)};
+        const auto& name_utf8 = lease_.picture().folder;
+        const std::filesystem::path folder(std::u8string(name_utf8.begin(), name_utf8.end()));
+        const auto directory = folder / "tiles" / "surfaces" / std::string(1, static_cast<char>(kind));
+        const auto name = std::string(digest) + ".json";
+        return file_bytes(kind == surface_file_kind::patch ? directory / clamped_substr(digest, 0, 2) / name
+                                                           : directory / name);
+    } catch (const std::bad_alloc&) {
+        return surface_storage_failure{surface_patch_status::corrupt, refusal(reason::out_of_memory)};
+    } catch (const std::length_error&) {
+        return surface_storage_failure{surface_patch_status::corrupt, refusal(reason::out_of_memory)};
+    } catch (const std::filesystem::filesystem_error&) {
+        return surface_storage_failure{surface_patch_status::corrupt, {}};
+    }
 }
 
 } // namespace khaoz::worlddata::map

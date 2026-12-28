@@ -1,6 +1,5 @@
 #include "effective_attachments.hpp"
 
-#include "building_intent.hpp"
 #include "patch_storage.hpp"
 #include "prefab_digest.hpp"
 #include "prefab_document_values.hpp"
@@ -87,31 +86,32 @@ prefab_surface effective_prefab_surface(const root_surface& row) {
     return surface;
 }
 
-void check_effective_attachments(const map_root& root, std::span<const prefab_attachment_transfer> attachments,
-                                 std::span<const standalone_transform> poses,
-                                 const std::optional<effective_authored_geometry>& geometry) {
+void check_effective_attachments(const map_root& root, const effective_authored_rows& authored) {
+    const auto attachments = *authored.attachments;
     if (std::ranges::none_of(attachments, [](const auto& row) { return !row.retired && !row.children.empty(); }))
         return;
     std::map<std::pair<std::string_view, std::string_view>, const standalone_transform*> frames;
-    for (const auto& pose : poses)
+    for (const auto& pose : *authored.transforms)
         frames.try_emplace({pose.kind, pose.owner_id}, &pose);
     std::map<std::string_view, const root_surface*> surfaces;
-    for (const auto& surface : geometry ? geometry->surfaces : root.surfaces())
+    for (const auto& surface : *authored.geometry.surfaces)
         if (surface.id)
             surfaces.try_emplace(*surface.id, &surface);
     descriptor_patches patches;
-    if (geometry) {
-        for (const auto* patch : geometry->patches)
-            patches.try_emplace(patch->data().key, patch);
+    if (authored.geometry.patches) {
+        for (const auto& row : *authored.geometry.patches) {
+            if (!row.patch)
+                reject(refusal(reason::prefab_state_unreadable));
+            patches.try_emplace(row.patch->data().key, row.patch);
+        }
     } else {
         for (const auto& patch : root.patches())
             patches.try_emplace(patch.data().key, &patch);
     }
     std::map<patch_key_view, std::map<std::string_view, const topology_record*>, patch_before> record_index;
     std::map<std::string_view, const prefab_light*> lights;
-    if (const auto* intent = root.building_intent())
-        for (const auto& light : intent->data().lights)
-            lights.try_emplace(light.id, &light);
+    for (const auto& light : *authored.lights)
+        lights.try_emplace(light.id, &light);
 
     for (const auto& attachment : attachments) {
         if (attachment.retired)

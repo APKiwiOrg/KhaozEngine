@@ -45,6 +45,7 @@ public sealed class MapEffectiveChildrenTraceTests
             Append(trace, "tiled-" + scene, scene, root, "tiled");
         }
         Generated(trace);
+        TiledSelection(trace);
         if (Environment.GetEnvironmentVariable("KE_MAP_EFFECTIVE_UPDATE") is { } folder)
             File.WriteAllText(Path.Combine(folder, "effective-children.tsv"), trace.ToString());
         else
@@ -139,6 +140,38 @@ public sealed class MapEffectiveChildrenTraceTests
         Append(trace, "missing-captured-record", scene, cave.ToJsonString(), "whole");
     }
 
+    static void TiledSelection(StringBuilder trace)
+    {
+        const string scene = "shore";
+        string directory = Path.Combine(Fixture, "maps", scene, "tiled");
+        string root = File.ReadAllText(Path.Combine(directory, "map.json"));
+        var document = MapTiledFile.Load(directory, null, new());
+        var placements = document.Placements.OrderBy(row => row.Id, StringComparer.Ordinal).ToArray();
+        var anchor = new MapPatchKey("floor", 0, 0);
+        var patch = document.Surfaces.Patches[anchor];
+        var record = patch.Records.Single(row => row.Id == "outside");
+        var key = new MapPrefabChildKey(MapPrefabChildKind.Record, record.Id);
+        var pose = new MapEffectiveTransform(1, 2, 3, 0.25, 2);
+        string pin = MapPrefabAttachmentDescriptors.Digest(new MapPrefabRecordChild(key, record, anchor), pose);
+        var child = new MapPrefabAttachedChild(key, key.Key, anchor, new(0, 0, 0, 0, 1), pin);
+        var transfer = new MapPrefabAttachmentTransfer(placements[0].Id, "captured", new string('a', 64),
+            MapPrefabAttachmentKind.Support, [child], false);
+        var intent = new MapBuildingIntent(1, [], [], [], [])
+        {
+            Storeys = [new(1, "selected-floor", "Selected floor", null)],
+        };
+        var surfaces = new MapSurfaceSet();
+        surfaces.Refs.Add(document.Surfaces.Refs.Single(row => row.Id == anchor.SurfaceId));
+        surfaces.Patches.Add(anchor, patch);
+        var other = new MapPatchKey("floor", -1, 0);
+        surfaces.Patches.Add(other, document.Surfaces.Patches[other]);
+        var digests = new MapPatchDigests();
+        digests.Of(patch);
+        var input = new MapEffectiveResolutionInput(placements, new(1, 1, [], []) { Attachments = [transfer] },
+            intent, [new(key.Kind, key.Key, pose, pin)], surfaces, null, "trace-root") { PatchDigests = digests };
+        Append(trace, "tiled-selected-owners", scene, root, "selected-tiled:" + pin, input);
+    }
+
     static void Add(JsonNode instance, JsonNode child, string world)
     {
         var key = child["key"]!;
@@ -149,9 +182,10 @@ public sealed class MapEffectiveChildrenTraceTests
 
     static MapDocument Read(string root) => MapDocumentFile.ReadTextContents(root, new MapDocumentLoadOptions(), "effective trace");
 
-    static void Append(StringBuilder trace, string name, string scene, string root, string form)
+    static void Append(StringBuilder trace, string name, string scene, string root, string form, MapEffectiveResolutionInput? selection = null)
     {
-        var document = form == "tiled" ? MapTiledFile.ReadManifest(Path.Combine(Fixture, "maps", scene, "tiled"), new(), out _) : Read(root);
+        var document = form == "tiled" || selection is not null
+            ? MapTiledFile.ReadManifest(Path.Combine(Fixture, "maps", scene, "tiled"), new(), out _) : Read(root);
         if (form == "selected-empty")
             document.Surfaces.Patches.Clear();
         IMapAssetSource source = new MapDirectoryAssetSource(Path.Combine(Fixture, "maps", scene));
@@ -162,7 +196,7 @@ public sealed class MapEffectiveChildrenTraceTests
                 row => new MapAssetGraphFile("bytes", Convert.FromHexString((string)row.Value!)), StringComparer.Ordinal));
         }
         var closure = MapAssetClosure.Load(document.NativeAssets, source);
-        var authored = MapEffectiveResolutionInput.FromDocument(document, "trace-root");
+        var authored = selection ?? MapEffectiveResolutionInput.FromDocument(document, "trace-root");
         var text = JsonNode.Parse(root)!.ToJsonString();
         trace.Append(name).Append('\t').Append(scene).Append('\t').Append(form).Append('\t').Append(text).Append('\t')
             .Append(Answer(authored, closure, false)).Append('\t').Append(Answer(authored, closure, true)).Append('\n');
@@ -204,7 +238,7 @@ public sealed class MapEffectiveChildrenTraceTests
         surfaces.Refs.AddRange(authored.Surfaces.Refs);
         foreach (var row in authored.Surfaces.Patches)
             surfaces.Patches.Add(row.Key, row.Value);
-        var patches = surfaces.Patches.Select(pair => new { pair.Key, Digest = MapSurfaceSemantics.PatchDigest(pair.Value) }).ToArray();
+        var patches = surfaces.Patches.Select(pair => new { pair.Key, Digest = authored.PatchDigests?.Find(pair.Value) ?? MapSurfaceSemantics.PatchDigest(pair.Value) }).ToArray();
         string digest = MapPrefabJson.Digest("kemap/effective-resources/1", new
         {
             Parts = recorded.DigestParts,

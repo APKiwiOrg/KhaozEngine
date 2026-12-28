@@ -37,7 +37,7 @@ class effective_context {
     std::string digest_;
 };
 
-/// Installs the full enumeration over its retained authored root.
+/// Installs the full enumeration over its retained authored selection.
 [[nodiscard]] effective_context_result
 build_effective_context(std::shared_ptr<const effective_enumeration> enumeration) noexcept;
 

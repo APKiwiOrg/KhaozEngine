@@ -1,5 +1,7 @@
 #include "acquisition_facts.hpp"
 
+#include "acquisition_window.hpp"
+
 #include "answer_errors.hpp"
 #include "normal_form.hpp"
 #include "refusal_error.hpp"
@@ -7,6 +9,7 @@
 #include "surface_ranges.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <tuple>
 
 namespace khaoz::worlddata::map {
@@ -149,7 +152,9 @@ void acquisition_facts::add_surface(const effective_surface& value) {
             tags.push_back(text(tag));
         span.domain_tags = tags;
     }
-    surfaces_.emplace(owned.ground.id, owned);
+    const auto [at, added] = surfaces_.emplace(owned.ground.id, owned);
+    if (added)
+        capture_order_.push_back(&at->second);
 }
 
 void acquisition_facts::read(patch_answer answer, bool digest_vouched) {
@@ -219,23 +224,23 @@ acquisition_keys acquisition_facts::empty_reservations(const acquisition_keys& r
     for (const auto anchor : reservations)
         if (!read_at(anchor))
             queries[anchor.surface_id].push_back(anchor);
-    std::map<std::string_view, std::vector<empty_event>, ordinal_less> ranges;
-    for (const auto& item : empty_) {
-        if (!queries.contains(item.surface_id))
-            continue;
-        const auto rect = item.slots;
-        auto& events = ranges[item.surface_id];
-        events.push_back({rect.min_z, rect.min_x, rect.max_x, true});
-        events.push_back({rect.max_z, rect.min_x, rect.max_x, false});
-    }
     acquisition_keys result;
-    for (const auto& [id, keys] : queries)
-        if (auto found = ranges.find(id); found != ranges.end())
-            cover_keys(keys, found->second, result);
+    constexpr auto low = std::numeric_limits<std::int64_t>::min();
+    for (const auto& [id, keys] : queries) {
+        std::vector<empty_event> events;
+        for (auto range = empty_.lower_bound({id, {low, low, low, low}});
+             range != empty_.end() && range->surface_id == id; ++range) {
+            const auto rect = range->slots;
+            events.push_back({rect.min_z, rect.min_x, rect.max_x, true});
+            events.push_back({rect.max_z, rect.min_x, rect.max_x, false});
+        }
+        if (!events.empty())
+            cover_keys(keys, events, result);
+    }
     return result;
 }
 
-void acquisition_facts::publish(map_effective_view& view) {
+void acquisition_facts::publish(map_effective_view& view, const acquisition_window& window) {
     surface_rows_.reserve(surfaces_.size());
     for (const auto& [id, row] : surfaces_)
         surface_rows_.push_back(row);
@@ -246,7 +251,7 @@ void acquisition_facts::publish(map_effective_view& view) {
     unavailable_rows_.assign(unavailable_.begin(), unavailable_.end());
     record_rows_.reserve(record_ids_.size());
     for (const auto& [id, anchor] : record_ids_)
-        record_rows_.push_back({{id, anchor}, {}});
+        record_rows_.push_back({{id, anchor}, window.record_pose(id)});
     std::ranges::sort(record_rows_, acquisition_record_order{}, &space_record_read::reference);
     view.surfaces = surface_rows_;
     view.reads = read_rows_;

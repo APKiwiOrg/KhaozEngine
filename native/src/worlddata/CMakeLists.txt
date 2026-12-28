@@ -535,6 +535,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_session_folder.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_generation_identity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_session.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_bound_slots.cpp"
+
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_world_hash.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_validation.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp"
@@ -1019,7 +1021,7 @@ target_sources(khaoz_native_worlddata_objects PRIVATE
 set_property(SOURCE map/scoped_acquisition.cpp APPEND PROPERTY
     COMPILE_OPTIONS ${worlddata_fp_environment_options})
 if(BUILD_TESTING)
-    khaoz_add_doctest(worlddata.MapAcquisition 1 --test-suite=map_acquisition)
+    khaoz_add_doctest(worlddata.MapAcquisition 2 --test-suite=map_acquisition)
     khaoz_add_doctest(worlddata.MapAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
         --test-suite=map_acquisition_seeds)
     khaoz_add_doctest(worlddata.MapAcquisitionAllocations 1 TARGET khaoz_native_tiles_allocation_tests
@@ -1127,6 +1129,29 @@ if(BUILD_TESTING)
                    "${PROJECT_BINARY_DIR}/fixtures/map/prefab-remap.tsv" COPYONLY)
 endif()
 
+target_sources(khaoz_native_worlddata_objects PRIVATE
+    map/scene_bounds.cpp map/scene_dependencies.cpp map/scene_metadata.cpp map/scene_metadata_bytes.cpp
+    map/scene_metadata_rows.cpp map/scene_shape_reach.cpp)
+set_property(SOURCE map/scene_bounds.cpp map/scene_shape_reach.cpp APPEND PROPERTY
+    COMPILE_OPTIONS ${worlddata_fp_environment_options})
+
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_scene_discovery.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_scene_tiles.cpp")
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_memory.cpp")
+    khaoz_add_doctest(worlddata.MapSceneDiscovery 3 --test-suite=map_scene)
+    khaoz_add_doctest(worlddata.MapSceneDiscoverySeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_scene_seeds)
+    khaoz_add_doctest(worlddata.MapSceneDiscoveryAllocations 3 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_scene_allocations)
+    set_tests_properties(worlddata.MapSceneDiscovery worlddata.MapSceneDiscoverySeeds worlddata.MapSceneDiscoveryAllocations
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture scene-discovery.tsv scene-metadata.tsv scene-shape-seeds.tsv scene-tile-metadata.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+endif()
+
 target_sources(khaoz_native_worlddata_objects PRIVATE map/prefab_document_rules.cpp map/prefab_overrides.cpp
     map/prefab_bindings.cpp map/prism_storeys.cpp)
 set_property(SOURCE map/prefab_document_rules.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
@@ -1179,7 +1204,34 @@ if(BUILD_TESTING)
                    "${PROJECT_BINARY_DIR}/fixtures/map/verified-assets.tsv" COPYONLY)
 endif()
 
-target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_attachments.cpp map/effective_children.cpp)
+target_sources(khaoz_native_worlddata_objects PRIVATE
+    map/composed_scope.cpp map/composed_source.cpp map/effective_record_index.cpp
+    map/effective_source.cpp map/effective_source_geometry.cpp)
+set_property(SOURCE map/composed_scope.cpp map/composed_source.cpp map/effective_source.cpp APPEND PROPERTY
+    COMPILE_OPTIONS ${worlddata_fp_environment_options})
+
+target_sources(khaoz_native_worlddata_objects PRIVATE
+    map/bound_slot_inventory.cpp map/effective_bound_slots.cpp map/effective_acquire.cpp)
+set_property(SOURCE map/effective_bound_slots.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_acquisition.cpp")
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_effective_memory.cpp")
+    khaoz_add_doctest(worlddata.MapEffectiveAcquisitionAllocations 3 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_effective_allocations)
+    khaoz_add_doctest(worlddata.MapEffectiveAcquisition 2 --test-suite=map_effective)
+    khaoz_add_doctest(worlddata.MapEffectiveAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_effective_seeds)
+    set_tests_properties(worlddata.MapEffectiveAcquisition worlddata.MapEffectiveAcquisitionSeeds
+        worlddata.MapEffectiveAcquisitionAllocations
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture effective-contexts.tsv effective-windows.tsv effective-window-seeds.tsv effective-local-scopes.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+endif()
+
+target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_attachments.cpp map/effective_authored.cpp map/effective_children.cpp)
 set_property(SOURCE map/effective_children.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 target_sources(khaoz_native_worlddata_objects PRIVATE map/effective_context.cpp map/effective_patches.cpp)
 set_property(SOURCE map/effective_context.cpp APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})

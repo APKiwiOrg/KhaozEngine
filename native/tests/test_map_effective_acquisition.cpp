@@ -1,0 +1,358 @@
+#include "map_page_trace.hpp"
+#include "map_root_trace.hpp"
+#include "map_session_folder.hpp"
+#include "worlddata/map/effective_acquire.hpp"
+#include "worlddata/map/membership_cold_query.hpp"
+#include "worlddata/map/root_surfaces.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <charconv>
+#include <cstdint>
+#include <deque>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <ostream>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+using namespace khaoz::worlddata::map;
+using map_session::lines_of;
+using map_session::number_of;
+using map_session::split;
+namespace fs = map_trace::fs;
+
+std::string hex(std::string_view text) {
+    constexpr std::string_view digits = "0123456789abcdef";
+    std::string result;
+    result.reserve(text.size() * 2U);
+    for (const char raw : text) {
+        const auto byte = static_cast<unsigned char>(raw);
+        result.push_back(digits[byte >> 4U]);
+        result.push_back(digits[byte & 15U]);
+    }
+    return result;
+}
+
+std::string from_hex(std::string_view text) {
+    std::string result;
+    result.reserve(text.size() / 2U);
+    for (std::size_t offset = 0; offset < text.size(); offset += 2U) {
+        unsigned byte{};
+        const auto end = std::from_chars(text.data() + offset, text.data() + offset + 2U, byte, 16);
+        REQUIRE(end.ec == std::errc{});
+        result.push_back(static_cast<char>(byte));
+    }
+    return result;
+}
+
+template <typename Rows, typename Format> std::string join_rows(const Rows& rows, char separator, Format format) {
+    std::string text;
+    bool first = true;
+    for (const auto& row : rows) {
+        if (!std::exchange(first, false))
+            text += separator;
+        text += format(row);
+    }
+    return text;
+}
+
+template <typename UInt> std::string hex_value(UInt number) {
+    std::array<char, 2U * sizeof(UInt)> text{};
+    const auto converted = std::to_chars(text.data(), text.data() + text.size(), number, 16);
+    const auto used = static_cast<std::size_t>(converted.ptr - text.data());
+    return std::string(text.size() - used, '0').append(text.data(), used);
+}
+
+std::string bits(double number) { return hex_value(std::bit_cast<std::uint64_t>(number)); }
+std::string float_bits(float number) { return hex_value(std::bit_cast<std::uint32_t>(number)); }
+
+std::string pose_text(const std::optional<space_pose>& pose) {
+    if (!pose)
+        return "-";
+    const std::array fields{pose->x, pose->y, pose->z, pose->yaw_radians, pose->scale};
+    return join_rows(fields, ',', bits);
+}
+
+space_pose read_pose(std::span<const std::string> fields) {
+    std::array<double, 5> numbers{};
+    REQUIRE(fields.size() == numbers.size());
+    for (std::size_t index = 0; index < fields.size(); ++index) {
+        std::uint64_t field_bits{};
+        const auto& text = fields[index];
+        REQUIRE(std::from_chars(text.data(), text.data() + text.size(), field_bits, 16).ec == std::errc{});
+        numbers[index] = std::bit_cast<double>(field_bits);
+    }
+    return {numbers[0], numbers[1], numbers[2], numbers[3], numbers[4]};
+}
+
+std::string key_text(patch_key_view key) {
+    return hex(key.surface_id) + "," + std::to_string(key.slot_x) + "," + std::to_string(key.slot_z);
+}
+
+std::string surface_text(const effective_surface& row) {
+    const auto& surface = row.ground;
+    const auto& frame = surface.frame.lattice;
+    const std::array<std::int32_t, 9> attributes{frame.cell_unit_metres.numerator,
+                                                 frame.cell_unit_metres.denominator,
+                                                 frame.height_unit_metres.numerator,
+                                                 frame.height_unit_metres.denominator,
+                                                 static_cast<int>(frame.rows),
+                                                 surface.frame.datum,
+                                                 surface.role,
+                                                 surface.policy,
+                                                 surface.paint_priority};
+    std::string indoor = "-";
+    if (const auto& span = row.indoor)
+        indoor = hex(span->id) + "," + hex(span->parent_space.id) + "," + key_text(span->parent_space.anchor) + "," +
+                 std::to_string(span->lower_offset_units) + "," + std::to_string(span->upper_offset_units) + "," +
+                 join_rows(span->domain_tags, ',', hex);
+    return hex(surface.id) + ":" + join_rows(attributes, ',', [](auto value) { return std::to_string(value); }) + ":" +
+           (row.paint_target ? hex(*row.paint_target) : "-") + ":" + std::string(row.semantic_digest) + ":" + indoor +
+           ":" + pose_text(row.pose);
+}
+
+std::string grid(const map_effective_view& view) {
+    const membership_cold_view membership(view);
+    const auto& scope = view.scope;
+    const auto min = scope.minimum;
+    const auto max = scope.maximum;
+    const std::array points{min, float_xz{(min.x + max.x) * 0.5F, (min.z + max.z) * 0.5F}, max};
+    return join_rows(points, ' ', [&](const float_xz& point) {
+        const auto answer = query_cold_membership(membership, {scope.frame, point.x, 1.5F, point.z});
+        const auto room = answer.observation.space;
+        return std::to_string(static_cast<int>(answer.observation.status())) + "/" + (room ? hex(*room) : "-");
+    });
+}
+
+std::string answer(const scoped_acquisition_result& acquired) {
+    if (const auto* error = std::get_if<refusal>(&acquired))
+        return map_root_trace::refusal_row(*error);
+    const auto result = *std::get_if<std::shared_ptr<const scoped_acquisition>>(&acquired);
+    const auto& view = result->view();
+    const auto& witness = view.witness;
+    CHECK(view.has_effective_context);
+    CHECK_FALSE(view.lists_every_surface);
+    CHECK(view.witness.complete == (view.status == space_acquire_status::complete));
+    const auto& limit = result->capacity();
+    if (limit)
+        CHECK(limit->has(refusal_field::budget));
+    const std::string budget = limit && limit->has(refusal_field::budget)
+                                   ? std::string(limit->budget().view()) + "," + std::to_string(limit->actual_count()) +
+                                         "," + std::to_string(limit->limit())
+                                   : "-";
+    const auto reads = join_rows(view.reads, ' ', [](const space_patch_read& row) {
+        return key_text(row.key) + "=" + std::to_string(static_cast<int>(row.status)) + "/" + std::string(row.digest);
+    });
+    const auto records = join_rows(view.records, ' ', [](const space_record_read& row) {
+        return hex(row.reference.id) + "@" + key_text(row.reference.anchor) + "/" + pose_text(row.pose);
+    });
+    const auto empty = join_rows(view.known_empty, ' ', [](const space_empty_range& row) {
+        const std::array range{row.slots.min_x, row.slots.min_z, row.slots.max_x, row.slots.max_z};
+        return hex(row.surface_id) + ":" + join_rows(range, ',', [](auto value) { return std::to_string(value); });
+    });
+    const auto unavailable = join_rows(view.unavailable, ' ', [](const space_unavailable& row) {
+        return hex(row.what) + "@" + key_text(row.key) + "=" + std::to_string(static_cast<int>(row.status));
+    });
+    return std::to_string(static_cast<int>(view.status)) + "|" + std::to_string(result->pages_read()) + "|" +
+           std::to_string(result->record_reads()) + "|" + budget + "|" + std::string(witness.snapshot_id) + "|" +
+           std::string(view.scope_digest) + "|" + std::string(witness.scoped_digest) + "|" +
+           std::to_string(witness.query_policy_version) + "|" + join_rows(view.surfaces, ' ', surface_text) + "|" +
+           reads + "|" + records + "|" + empty + "|" + unavailable + "|" +
+           (view.status == space_acquire_status::complete ? grid(view) : "-");
+}
+
+constexpr std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
+constexpr std::array floor_role{surface_role::support_floor};
+
+struct context_rows {
+    std::unique_ptr<open_map> geometry;
+    std::string native;
+    std::string digest;
+    std::vector<effective_surface> surfaces;
+    std::vector<std::string> hashes;
+    std::vector<effective_patch_input> patches;
+    std::vector<std::vector<std::string_view>> tags;
+    std::map<std::string, space_pose, ordinal_less> record_map;
+    std::vector<effective_record_pose> record_poses;
+    std::deque<std::string> storey_text;
+    std::vector<space_storey> storeys;
+
+    explicit context_rows(const std::vector<std::string>& row)
+        : geometry(map_trace::opened(open_map::from_memory(row[3]))), native(row[1]), digest(row[2]) {
+        if (row[5] != "-")
+            for (const auto& encoded : split(row[5], ';')) {
+                const auto fields = split(encoded, ',');
+                REQUIRE(fields.size() == 3);
+                const auto id = std::string_view(storey_text.emplace_back(from_hex(fields[0])));
+                std::optional<std::string_view> instance;
+                if (fields[1] != "-")
+                    instance = storey_text.emplace_back(from_hex(fields[1]));
+                storeys.push_back({id, instance, number_of<std::int32_t>(fields[2])});
+            }
+        auto lease = geometry->lease();
+        const auto& picture = lease.picture();
+        const auto& root = *picture.root;
+        std::map<std::string, space_pose, ordinal_less> surface_poses;
+        if (row[4] != "-")
+            for (const auto& raw : split(row[4], ';')) {
+                const auto fields = split(raw, ',');
+                REQUIRE(fields.size() == 6);
+                const auto name = from_hex(fields.front());
+                const auto separator = name.find(':');
+                REQUIRE(separator != std::string::npos);
+                auto& poses = name.starts_with("Surface:") ? surface_poses : record_map;
+                poses.emplace(name.substr(separator + 1), read_pose(std::span(fields).subspan(1)));
+            }
+        for (const auto& [id, pose] : record_map)
+            record_poses.push_back({id, pose});
+        const auto& native_rows = picture.surfaces;
+        space_scope scope{};
+        scope.roles = roles;
+        scope.limits.page_reads = 32768;
+        auto session_result = surface_session::open(std::move(lease), scope);
+        const auto* session = std::get_if<std::unique_ptr<surface_session>>(&session_result);
+        REQUIRE(session);
+        surfaces.reserve(native_rows.size());
+        tags.reserve(native_rows.size());
+        for (const auto& descriptor : native_rows) {
+            const auto id = descriptor.ground.id;
+            const auto result = native_acquisition_surface(**session, id, tags.emplace_back());
+            const auto* surface = std::get_if<std::optional<effective_surface>>(&result);
+            REQUIRE(surface);
+            REQUIRE(*surface);
+            auto& built = surfaces.emplace_back(surface->value_or(effective_surface{}));
+            if (const auto found = surface_poses.find(id); found != surface_poses.end())
+                built.pose = found->second;
+        }
+        const auto& raw_patches = root.patches();
+        hashes.reserve(raw_patches.size());
+        patches.reserve(raw_patches.size());
+        for (const auto& patch : raw_patches) {
+            const auto computed = surface_patch_digest(patch);
+            const auto* hash = std::get_if<khaoz::worlddata::digest256>(&computed);
+            REQUIRE(hash);
+            const auto& text = hashes.emplace_back(hex_text(*hash));
+            patches.push_back({&patch, text});
+        }
+        std::ranges::sort(patches, surface_detail::key_less{},
+                          [](const effective_patch_input& row) { return row.patch->data().key; });
+    }
+
+    effective_source_input input() const noexcept { return {surfaces, patches, record_poses, digest, storeys}; }
+};
+
+space_scope request_scope(const std::vector<std::string>& row) {
+    const auto corners = split(row[4], ',');
+    const auto limits = split(row[5], ',');
+    REQUIRE(corners.size() == 4);
+    REQUIRE(limits.size() == 4);
+    space_scope scope{};
+    scope.minimum = {static_cast<float>(number_of<int>(corners[0])), static_cast<float>(number_of<int>(corners[1]))};
+    scope.maximum = {static_cast<float>(number_of<int>(corners[2])), static_cast<float>(number_of<int>(corners[3]))};
+    scope.min_y = -12;
+    scope.max_y = 24;
+    scope.roles =
+        row[0] == "incidence" ? std::span<const surface_role>(floor_role) : std::span<const surface_role>(roles);
+    scope.limits.candidate_patches = number_of<std::int32_t>(limits[0]);
+    scope.limits.page_reads = number_of<std::int32_t>(limits[1]);
+    scope.limits.record_reads = number_of<std::int32_t>(limits[2]);
+    scope.limits.record_depth = number_of<std::int32_t>(limits[3]);
+    return scope;
+}
+
+template <typename Source> std::string acquired(lattice_result<Source> built, const acquisition_request& request) {
+    if (const auto* source = std::get_if<Source>(&built))
+        return answer(acquire_effective(*source, request));
+    if (const auto* refusal = std::get_if<khaoz::worlddata::map::refusal>(&built))
+        return map_root_trace::refusal_row(*refusal);
+    return "source geometry is not representable";
+}
+
+void compare(std::string_view fixture, std::size_t expected) {
+    std::map<std::string, std::shared_ptr<const context_rows>, ordinal_less> contexts;
+    for (const auto& line : lines_of("fixtures/map/effective-contexts.tsv")) {
+        const auto row = split(line, '\t');
+        REQUIRE(row.size() == 6);
+        contexts.emplace(row[0], std::make_shared<context_rows>(row));
+    }
+    map_trace::scratch_folder work;
+    const auto tests = lines_of(fs::path("fixtures/map") / fixture);
+    REQUIRE(tests.size() == expected);
+    for (const auto& line : tests) {
+        const auto row = split(line, '\t');
+        REQUIRE(row.size() == 7);
+        CAPTURE(row[0]);
+        CAPTURE(row[1]);
+        CAPTURE(row[3]);
+        CAPTURE(row[4]);
+        CAPTURE(row[5]);
+        const auto& context = contexts.at(row[0]);
+        const acquisition_request request{request_scope(row)};
+        if (row[2] != "1") {
+            CHECK(acquired(effective_source::build(context->input(), context), request) == row[6]);
+            continue;
+        }
+        const auto folder = fs::path("fixtures/map/maps") / context->native;
+        const auto map = [&] {
+            if (row[1] != "1")
+                return map_trace::opened(open_map::from_file(map_trace::text_of(folder / "whole.json")));
+            if (row[3] == "-")
+                return map_trace::opened(open_map::from_folder(map_trace::text_of(folder / "tiled")));
+            const auto path = work.path / context->native;
+            map_session::restore(path, map_session::files_of_map(context->native));
+            map_session::damage(path, row[3]);
+            return map_trace::opened(open_map::from_folder(map_trace::text_of(path)));
+        }();
+        CHECK(acquired(composed_source::build(map->lease(), context->input(), context), request) == row[6]);
+    }
+}
+
+} // namespace
+
+TEST_CASE("effective and composed windows reproduce managed facts and rooms" * doctest::test_suite("map_effective")) {
+    compare("effective-windows.tsv", 59);
+}
+
+TEST_CASE("seeded posed windows share allowances and facts" * doctest::test_suite("map_effective_seeds")) {
+    compare("effective-window-seeds.tsv", 60);
+}
+
+TEST_CASE("composed discovery windows match the managed float halo" * doctest::test_suite("map_effective")) {
+    const auto rows = lines_of("fixtures/map/effective-local-scopes.tsv");
+    REQUIRE(rows.size() == 24);
+    for (const auto& line : rows) {
+        const auto fields = split(line, '\t');
+        REQUIRE(fields.size() == 3);
+        CAPTURE(fields[0]);
+        const auto corners = split(fields[0], ',');
+        const auto pose = read_pose(split(fields[1], ','));
+        REQUIRE(corners.size() == 4);
+        space_scope scope{};
+        scope.minimum = {static_cast<float>(number_of<int>(corners[0])),
+                         static_cast<float>(number_of<int>(corners[1]))};
+        scope.maximum = {static_cast<float>(number_of<int>(corners[2])),
+                         static_cast<float>(number_of<int>(corners[3]))};
+        scope.min_y = -1;
+        scope.max_y = 3;
+        scope.roles = roles;
+        const auto projected = composed_local_scope(scope, pose);
+        const auto* local = std::get_if<space_scope>(&projected);
+        REQUIRE(local);
+        CHECK(local->frame == membership_frame{});
+        const std::array values{float_bits(local->minimum.x),
+                                float_bits(local->minimum.z),
+                                float_bits(local->maximum.x),
+                                float_bits(local->maximum.z),
+                                local->min_y ? float_bits(*local->min_y) : "-",
+                                local->max_y ? float_bits(*local->max_y) : "-"};
+        CHECK(join_rows(values, ',', [](const auto& text) { return text; }) == fields[2]);
+    }
+}

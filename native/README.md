@@ -3838,6 +3838,8 @@ window, then follows record references by depth, anchor and ordinal ID. Only an 
 charges the record depth and read allowances. It captures the surfaces used by geometry and follows
 paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
 read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
+An unposed footprint skips cells outside the exact touching range when every corner of its slot is
+representable. The remaining cells still pass the exact interior overlap test.
 
 The immutable acquisition holds the bytes behind its membership view and shares patch objects with
 the map's cells. An incomplete acquisition keeps its facts and unavailable rows. A capacity or
@@ -3849,6 +3851,69 @@ reservations are sorted and append-only, and native patch digests are verified b
 returns them. The collector checks payload keys and observations at the interface used by both
 native and composed sessions. The managed trace covers 44 directed windows and 160 seeded
 windows across six maps in both forms, including 108 membership queries through the acquired views.
+
+**Effective windows**
+
+An [effective context](src/worlddata/map/effective_source_input.hpp) supplies authored surfaces,
+borrowed local patches, digests, record poses and storey owners. The generated source pins that
+context, indexes transformed patch and incident bounds, and refuses a present cell that collapses
+after freezing its turned corners. A generated payload consumes its authored record count only on
+its first read in a session. Incident lookup charges the same metadata inspections as a full
+traversal before querying the index.
+
+A composed source groups native descriptors by pose in encounter order and visits the generated
+source last. Each posed group uses an inverse-turned discovery rectangle with a freeze-quantum
+halo, rounded one float step outward. The final query still uses its original window and height
+limits. The groups share one allowance for page visits, metadata checks and range operations.
+Newly decoded pages are reported separately. All native groups use the engine's pinned session,
+so the C# refusals for a foreign acquisition source that cannot report its work are unreachable.
+
+Native and effective acquisitions share reservation checks, discovery and breadth-first record
+expansion. Effective bound collection follows the patch and cell order, checks each gross range
+before filtering it, and captures the column of each acquired posed support floor. It then reads
+fresh bound keys in key order. The published view owns its poses and storey owners and shares
+the patches it reads. The effective witness uses policy version 2 and includes the context digest by default. Generated discovery reports
+generic capacity at the same boundary as the managed source. Direct checks and composed native
+reads retain their named allowances where the managed source supplies them.
+
+The managed traces compare 49 directed and 60 seeded effective windows, including composed
+resident and tiled inputs, and 24 observed local windows against the native halo. Complete
+windows also compare cold membership at three points.
+
+**Scene discovery**
+
+Discovery projects resource corners in binary64, expands each XZ side by the freeze quantum and
+one outward representable step, and leaves Y unbounded. Placement discovery unions render, LOD
+and light extents, shape reach and the placement origin. A KECL v1 shape is scanned once per
+verified collision or selection resource. The traversal checks counts against remaining bytes,
+uses a fixed 16-level compound stack and retains no vertices. Opaque resources give zero reach.
+Dependency visitation preserves declared order and repetitions.
+
+The scene scan accounts for rows, total and per-resource memberships, scanned bytes and metadata
+bytes in the managed order. Surface metadata reads only directory and index pages. Stored pages
+charge their file bytes and four times their size for transient decoding. Resident and stored rows
+then charge the same index metadata. Tile metadata charges the file size before the pinned tile
+reader opens it, then the non-sculpt row count. The pinned decoder records the authored byte length
+of each sculpt delta array, which the metadata scan charges in tile Z then X order.
+
+| Tile input | Managed reader | Native pinned reader |
+|---|---|---|
+| Missing file | Missing, file exception | Missing, `PinnedContentUnavailable` |
+| Truncated JSON | Corrupt, JSON exception | Corrupt, `SchemaMalformed` |
+| Non-object placement | Corrupt, `SchemaObjectRequired` | Corrupt, `SchemaMalformed` |
+| Wrong sculpt delta count | Corrupt, `SchemaArrayLengthMismatch` | Corrupt, `SchemaMalformed` |
+| Canonical digest mismatch | Corrupt, `DigestMismatch` | Corrupt, `DigestMismatch` |
+| Wrong sculpt delta count with the placement row limit already exhausted | Capacity exceeded, `MaxMetadataRows` | Corrupt, `SchemaMalformed` |
+
+The pinned reader can return damage before the scene account reaches the row and second-scan
+limits. A pinned digest failure retains the file-size charge, since the typed rows are unavailable
+to the scene account. The managed metadata reader charges its second sculpt scan before comparing
+the digest.
+
+The trace checks all five KECL shape tags over 20 directed inputs and 80 seeded shapes, 36 made
+point, light and rectangle poses, five public asset closures, and 11 public prefab and synthetic
+water children. It compares surface metadata for five maps in both forms and covers the tile
+damage and allowance boundaries separately.
 
 **Water**
 
@@ -3921,6 +3986,12 @@ record adds at most 256 bytes to its written envelope. Water children use the se
 on their wrapped text. A set that takes the digest copy can also hold its written bytes and a
 second admitted set. The allocation tests exercise the early bad row, path growth and the full
 set with nested overrides, attachments, transfers and both patch routes.
+
+Effective resolution can borrow one authored selection for a tiled window. Each absent list takes
+its root value, and an explicit empty list selects no rows. Enumeration retains the selection
+owner so its tile rows and acquired patches remain valid during context installation. A supplied
+patch digest belongs to the borrowed patch object. The context calculates the digest when the
+selection supplies only the patch.
 
 **Verified asset graph**
 

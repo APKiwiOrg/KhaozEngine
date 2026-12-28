@@ -144,6 +144,9 @@ worlddata.MapPrefabChildRuleAllocations
 worlddata.MapPrefabRemap
 worlddata.MapPrefabRemapSeeds
 worlddata.MapPrefabRemapAllocations
+worlddata.MapSceneDiscovery
+worlddata.MapSceneDiscoverySeeds
+worlddata.MapSceneDiscoveryAllocations
 worlddata.MapPrefabDocument
 worlddata.MapPrefabDocumentSeeds
 worlddata.MapPrefabDocumentAllocations
@@ -157,6 +160,9 @@ worlddata.MapPosedSurfaceSeeds
 worlddata.MapSpacesSeeds
 worlddata.MapSupportSeeds
 worlddata.MapRoofSeeds
+worlddata.MapEffectiveAcquisition
+worlddata.MapEffectiveAcquisitionSeeds
+worlddata.MapEffectiveAcquisitionAllocations
 worlddata.MapPaintRegions
 worlddata.MapPaintRegionSeeds
 worlddata.MapPaintRegionAllocations

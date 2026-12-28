@@ -10,6 +10,7 @@
 namespace khaoz::worlddata::map {
 
 struct effective_child;
+struct effective_authored_patch;
 
 struct effective_patch_before {
     bool operator()(patch_key_view a, patch_key_view b) const noexcept { return key_compare(a, b) < 0; }
@@ -19,7 +20,7 @@ struct effective_patch_storage {
     void add_surface(const prefab_surface_child& child);
     void add_record(const effective_child& child);
     void add_authored(const map_root& root);
-    void add_authored(std::span<const surface_patch* const> selected);
+    void add_authored(std::span<const effective_authored_patch> selected);
     void seal_generated();
     [[nodiscard]] std::vector<effective_patch_input> input() const;
     [[nodiscard]] std::vector<patch_digest> surface(std::string_view id) const;

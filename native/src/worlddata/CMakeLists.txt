@@ -285,8 +285,8 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_write_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp
-    tiles/save_transaction.cpp
     tiles/ground_height.cpp
+    tiles/save_transaction.cpp
     tiles/ground_lattice.cpp
     tiles/lowest_corner.cpp
     tiles/collision_boxes.cpp

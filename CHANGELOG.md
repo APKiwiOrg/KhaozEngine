@@ -43,9 +43,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
     dynamic offset, which looks the same on [every backend](docs/USING-KHAOZENGINE.md#two-writes-to-one-uniform-range).
     A uniform write inside a render pass keeps the pass open unless a draw, dispatch or copy before it in the
     recording used those bytes.
-  - Staged buffer writes of one recording share memory blocks that the device uses again, instead of one buffer for each
-    write. A device keeps at most 8 MiB of free blocks, and `StagingCapacityBytes` counts the used and the free ones.
-    A single write above 8 MiB still gets a buffer of its own.
+  - Staged buffer writes of one recording share memory blocks that the device uses again. A device keeps at most 8 MiB
+    of free blocks, and `StagingCapacityBytes` counts the used and the free ones. A single write above 8 MiB gets a
+    buffer of its own.
   - Changed on Windows: with vsync on, a late frame can tear where the driver offers `FIFO_RELAXED`, and vsync off
     takes mailbox, then immediate. `KE_D3D11_*` variables have no effect. The closest are `KE_VULKAN_DEVICE`,
     `KE_VULKAN_VALIDATION` and `KE_VULKAN_FRAMES_IN_FLIGHT`. The driver threading warning is gone with its cause.

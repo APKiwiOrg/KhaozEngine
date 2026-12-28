@@ -71,6 +71,7 @@ internal sealed class WaterOpticsFailureEvidence(Scene3D scene, IGpuDevice devic
             Device = device.GetType().Name,
             Driver = Driver(),
             HostOs = RuntimeInformation.OSDescription,
+            Processor = ProcessorFacts.Read(),
             ProcessId = Environment.ProcessId,
             TestsStartedInThisFixture = testOrder,
             WaterQueueOrder = waterDrawOrder,

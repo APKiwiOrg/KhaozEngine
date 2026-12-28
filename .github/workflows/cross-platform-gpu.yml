@@ -1230,6 +1230,9 @@ jobs:
       # Build the shard's test roots and their references, never another shard's test projects (#1472).
       - name: Build the shard in Release
         run: |
+          if [ "$GPU_BACKEND" = vulkan-native ]; then
+            dotnet run --file scripts/processor-facts.cs --verbosity quiet || echo 'Vulkan processor unavailable'
+          fi
           if [ -n "$SHARD" ] && [ "$NATIVE_RENDERER" != true ]; then
             sh scripts/gpu-shard-build.sh "$BUILD_TARGET"
           else
@@ -1237,6 +1240,7 @@ jobs:
           fi
         shell: bash
         env:
+          GPU_BACKEND: ${{ matrix.backend }}
           BUILD_TARGET: ${{ steps.build-inputs.outputs.target }}
           SHARD: ${{ matrix.shard }}
           NATIVE_RENDERER: ${{ matrix.nativeRenderer }}

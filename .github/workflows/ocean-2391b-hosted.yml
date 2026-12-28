@@ -1,0 +1,90 @@
+name: Ocean repeat diagnostic
+
+on:
+  push:
+    branches: [feature/native-core-m2-hosted-ocean]
+
+permissions:
+  contents: read
+
+jobs:
+  metal:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      MSBUILDDISABLENODEREUSE: '1'
+      KE_GPU_TESTS: '1'
+      KE_GRAPHICS_BACKEND: metal-native
+      KE_OCEAN_REPEATS: '50'
+      KE_OCEAN_UNTAPPED: '1'
+      KE_OCEAN_FIXTURE_ORDER: '1'
+      KhaozNativeLibraryOnly: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 7
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: ./.github/actions/slangc-cache
+        with:
+          save: 'false'
+      - uses: ./.github/actions/shader-stage-cache
+      - name: Check source
+        run: |
+          sh scripts/check-dashes.sh --tree
+          sh scripts/check-prose.sh --tree
+          sh scripts/check-home-paths.sh --tree
+          sh scripts/check-file-size.sh --tree
+          git diff --check a4f143432 HEAD
+      - name: Build the instrumented Metal library
+        working-directory: native
+        run: |
+          test "$(uname -m)" = arm64
+          sysctl -n hw.model
+          sw_vers
+          cmake --preset macos-arm64-dev -DBUILD_TESTING=OFF '-DKHAOZ_NATIVE_DOMAINS=gpu;render;image;worlddata'
+          cmake --build --preset macos-arm64-dev --parallel 4 --target khaoz_native
+          echo "KhaozNativeLibPath=$PWD/out/build/macos-arm64-dev" >> "$GITHUB_ENV"
+      - name: Build the focused test project
+        run: |
+          mkdir -p local-feed
+          sh scripts/build-release-tests.sh KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+      - name: Compare all four shots in fixture order
+        id: quiet
+        shell: bash
+        run: |
+          set -euo pipefail
+          suite=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+          out="$RUNNER_TEMP/ocean-evidence"
+          mkdir -p "$out"
+          run() {
+            local name=$1
+            shift
+            mkdir -p "$out/$name"
+            local status=0
+            env KE_OCEAN_CAPTURE="$out/$name" "$@" dotnet test "$suite" -c Release --no-build \
+              --filter 'FullyQualifiedName~OceanRepeatDiagnosticTests.CompareOceanShots&Category=Diagnostic' \
+              --logger 'console;verbosity=normal' > "$out/$name/test.log" 2>&1 || status=$?
+            cat "$out/$name/test.log"
+            return "$status"
+          }
+          run quiet
+          run cross-process KE_OCEAN_REPEATS=1 KE_OCEAN_UNTAPPED=0 KE_OCEAN_REFERENCE="$out/quiet"
+          for arm in quiet cross-process; do
+            for renderer in managed native; do
+              grep -q '^completed' "$out/$arm/shot-3/$renderer/stages.tsv"
+            done
+          done
+          for renderer in managed native; do
+            test -s "$out/quiet/shot-3/$renderer/baseline/sea-only-final.bin"
+            test -s "$out/cross-process/shot-3/$renderer/baseline/sea-only-final.bin"
+          done
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ocean-evidence-fixture-order
+          path: ${{ runner.temp }}/ocean-evidence
+          if-no-files-found: ignore
+          retention-days: 3

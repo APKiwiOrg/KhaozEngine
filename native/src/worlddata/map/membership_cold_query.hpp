@@ -36,7 +36,12 @@ class membership_cold_column {
     membership_occupied_part& append() {
         if (used_ == rows_.size())
             rows_.emplace_back();
-        return rows_[used_++];
+        auto& row = rows_[used_++];
+        auto path = std::move(row.path);
+        path.clear();
+        row = {};
+        row.path = std::move(path);
+        return row;
     }
 
   private:

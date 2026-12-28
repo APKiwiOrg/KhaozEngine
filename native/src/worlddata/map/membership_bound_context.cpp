@@ -271,7 +271,7 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
     }
     return result;
 } catch (const std::bad_alloc&) {
-    return capacity;
+    return membership_allocation_failure();
 }
 
 const validated_ground* membership_bound_context::validated(std::size_t read) const noexcept {

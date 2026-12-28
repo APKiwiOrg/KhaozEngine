@@ -235,8 +235,8 @@ struct plant_clearance::builder {
     }
 };
 
-std::variant<plant_clearance, plant_status> plant_clearance::prepare(const fp::FpScope& scope,
-                                                                     const plant_ground& ground) noexcept try {
+std::variant<plant_clearance, plant_failure> plant_clearance::prepare(const fp::FpScope& scope,
+                                                                      const plant_ground& ground) noexcept try {
     const auto& chunk = *ground.chunk_;
     const auto& layer = *chunk.layer;
     if (chunk.mask_owners.size() != layer.masks.size() ||
@@ -270,7 +270,7 @@ std::variant<plant_clearance, plant_status> plant_clearance::prepare(const fp::F
     }
     return made;
 } catch (const std::bad_alloc&) {
-    return plant_status::capacity_exceeded;
+    return plant_allocation_failure();
 } catch (const std::length_error&) {
     return plant_status::capacity_exceeded;
 }
@@ -419,7 +419,7 @@ std::variant<float, plant_status> plant_clearance::edge(const fp::FpScope& scope
 plant_surface_point plant_clearance::evaluate(const fp::FpScope& scope, const plant_surface_point& point, float x,
                                               float z, plant_worker& worker) const noexcept try {
     if (point.status != plant_status::complete)
-        return plant_refused(point.status);
+        return plant_refused({point.status, point.refusal});
     if (point.reason != plant_reason::accepted)
         return point;
     auto result = point;
@@ -452,7 +452,7 @@ plant_surface_point plant_clearance::evaluate(const fp::FpScope& scope, const pl
     result.density = std::clamp(point.density * faded, 0.0F, 1.0F);
     return result;
 } catch (const std::bad_alloc&) {
-    return plant_refused(plant_status::capacity_exceeded);
+    return plant_refused(plant_allocation_failure());
 } catch (const std::length_error&) {
     return plant_refused(plant_status::capacity_exceeded);
 }

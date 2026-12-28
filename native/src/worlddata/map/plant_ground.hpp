@@ -24,15 +24,16 @@ struct plant_surface_point {
     float3 normal{0.0F, 1.0F, 0.0F};
     float density = 0;
     std::uint16_t material = 0;
+    std::optional<refusal_reason> refusal{};
 };
 
-[[nodiscard]] plant_surface_point plant_refused(plant_status status) noexcept;
+[[nodiscard]] plant_surface_point plant_refused(plant_failure failure) noexcept;
 
 /// The support grids of one chunk, MapPreparedFoliageSupport. Unchangeable once prepared.
 class plant_ground {
   public:
     /// Or the status every point of the chunk would report.
-    [[nodiscard]] static std::variant<plant_ground, plant_status>
+    [[nodiscard]] static std::variant<plant_ground, plant_failure>
     prepare(const fp::FpScope& scope, const plant_chunk_view& chunk, bool cache_cells = true) noexcept;
 
     /// MapPreparedFoliageSupport.Sample for a point of the chunk. Views in the answer end with this object.

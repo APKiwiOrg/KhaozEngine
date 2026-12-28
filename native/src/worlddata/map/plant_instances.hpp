@@ -28,6 +28,7 @@ struct plant_batch {
     /// Both tables in the order the instances first name them.
     std::vector<std::string> models;
     std::vector<std::string> supports;
+    std::optional<refusal_reason> refusal{};
 };
 
 /// One candidate, MapFoliageDecision. Its pointers and views end with the call that reports it.

@@ -56,6 +56,9 @@ plant_status status_of(support_status status) noexcept {
 
 /// MapFoliageSupport.Classify for a refusal of the preparation, which is not what a point's query would report.
 plant_status preparation_status(const membership_cold_failure& failure) noexcept {
+    if (failure.reason && failure.reason->detail.operation().view() == "Freeze" &&
+        failure.reason->detail.reason == refusal_reason::value_outside_range)
+        return plant_status::invalid;
     if (!failure.reason || failure.status == membership_status::capacity_exceeded ||
         failure.status == membership_status::not_representable)
         return status_of(failure.status);
@@ -187,9 +190,9 @@ struct plant_space::state {
     float search_above = 0;
 };
 
-std::variant<plant_space, plant_status> plant_space::prepare(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                                             exact_xz minimum, exact_xz maximum,
-                                                             std::size_t faces) try {
+std::variant<plant_space, plant_failure> plant_space::prepare(const fp::FpScope& scope, const plant_chunk_view& chunk,
+                                                              exact_xz minimum, exact_xz maximum,
+                                                              std::size_t faces) try {
     const auto& effective = *chunk.effective;
     const auto& support = chunk.layer->support;
     auto made = std::make_shared<state>(effective);
@@ -215,6 +218,8 @@ std::variant<plant_space, plant_status> plant_space::prepare(const fp::FpScope& 
         try {
             made->rooms.push_back({support_owner(input, reference), plant_status::complete});
         } catch (const membership_cold_failure& failure) {
+            if (allocation_failed(failure.reason))
+                return plant_allocation_failure();
             made->rooms.push_back({{}, preparation_status(failure)});
         }
     }
@@ -254,6 +259,8 @@ std::variant<plant_space, plant_status> plant_space::prepare(const fp::FpScope& 
     const auto patches = static_cast<std::size_t>(effective.scope.limits.candidate_patches);
     auto prepared = membership_bound_context::prepare(effective, demands.rows, {patches, faces});
     if (const auto* failure = std::get_if<membership_cold_failure>(&prepared)) {
+        if (allocation_failed(failure->reason))
+            return plant_allocation_failure();
         const auto status = preparation_status(*failure);
         if (status != plant_status::capacity_exceeded)
             return status;
@@ -274,9 +281,11 @@ std::variant<plant_space, plant_status> plant_space::prepare(const fp::FpScope& 
         made->owner = support_owner(input, *anchor);
     return plant_space(std::move(made));
 } catch (const membership_cold_failure& failure) {
+    if (allocation_failed(failure.reason))
+        return plant_allocation_failure();
     return preparation_status(failure);
 } catch (const std::bad_alloc&) {
-    return plant_status::capacity_exceeded;
+    return plant_allocation_failure();
 }
 
 std::optional<plant_cell_proof> plant_space::cell_proof(const fp::FpScope& scope, const effective_surface& surface,
@@ -308,6 +317,8 @@ plant_space_choice plant_space::bound(const fp::FpScope& scope, exact_xz point, 
     }
     const auto selected = select_support(input, request, false, world, &state_->context);
     const auto& result = selected.result;
+    if (allocation_failed(result.refusal))
+        throw std::bad_alloc{};
     probe.remember(result, worker.cell_metrics);
     if (result.status == support_status::supported && result.face) {
         choice.patch = result.face->patch;
@@ -330,6 +341,8 @@ plant_space_choice plant_space::bound(const fp::FpScope& scope, exact_xz point, 
     // Inside the bound space's column there is no support, outside it there is no sample.
     query_cold_membership(input, request.point, world, {}, &state_->context, true, false, worker.scratch,
                           worker.result);
+    if (allocation_failed(worker.result.observation.refusal))
+        throw std::bad_alloc{};
     const auto found = worker.result.observation.status;
     if (found != membership_status::resolved && found != membership_status::outside) {
         choice.status = status_of(found);
@@ -355,6 +368,8 @@ plant_occupied_space plant_space::occupied(const fp::FpScope& scope, exact_xz po
     request.point = cold_presentation(scope, input.source().scope, world);
     request.surface = state_->binding;
     const auto selected = select_support(input, request, true, world, &state_->context);
+    if (allocation_failed(selected.result.refusal))
+        throw std::bad_alloc{};
     probe.remember(selected.result, worker.cell_metrics);
     if (selected.result.status == support_status::supported)
         return {plant_status::complete, selected.result.space};
@@ -365,6 +380,8 @@ plant_occupied_space plant_space::occupied(const fp::FpScope& scope, exact_xz po
     query_cold_membership(input, cold_presentation(scope, input.source().scope, world), world, {}, &state_->context,
                           false, false, worker.scratch, worker.result);
     const auto& seen = worker.result.observation;
+    if (allocation_failed(seen.refusal))
+        throw std::bad_alloc{};
     if (seen.status == membership_status::resolved)
         return {plant_status::complete, seen.space};
     if (seen.status == membership_status::outside)
@@ -390,6 +407,8 @@ plant_target plant_space::target(const fp::FpScope& scope, const foliage::bindin
     }
     const auto selected = select_support(input, request, named, world, &state_->context);
     const auto& result = selected.result;
+    if (allocation_failed(result.refusal))
+        throw std::bad_alloc{};
     if (result.status == support_status::supported && result.face)
         return {plant_status::complete, result.face->owner};
     if (result.status == support_status::legacy_fallback && result.legacy)

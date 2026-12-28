@@ -1,5 +1,6 @@
 #include "plant_normals.hpp"
 
+#include "plant_paint.hpp"
 #include "space_geometry.hpp"
 
 #include "worlddata/tiles/vector_math.hpp"
@@ -149,9 +150,13 @@ std::optional<const surface_patch*> plant_lattice::patch(const fp::FpScope& scop
     return payload;
 }
 
-bool plant_lattice::in_scope(const fp::FpScope& scope, const lattice_address& corner) noexcept {
+bool plant_lattice::in_scope(const fp::FpScope& scope, const lattice_address& corner) {
     const auto acquired = plant_acquired(view_->scope);
     const auto found = surface_vertex(scope, surface_->ground.frame, pose_ptr(pose_), corner);
+    if (const auto* error = std::get_if<refusal>(&found)) {
+        error_ = plant_status_of(*error);
+        return false;
+    }
     const auto* world = std::get_if<exact_xz>(&found);
     if (!acquired || world == nullptr) {
         error_ = plant_status::not_representable;

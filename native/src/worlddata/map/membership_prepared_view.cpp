@@ -73,7 +73,7 @@ membership_prepared_view::build(const map_effective_view& view, membership_prepa
         return *failure;
     return std::move(preparation).finish(scope);
 } catch (const std::bad_alloc&) {
-    return capacity;
+    return membership_prepare_failure{capacity_exceeded, space_refusal{refusal_reason::out_of_memory}};
 } catch (const std::length_error&) {
     return capacity;
 }

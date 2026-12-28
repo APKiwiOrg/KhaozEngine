@@ -649,11 +649,12 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         out.legacy = selected.part->compatibility;
     } catch (const membership_cold_failure& failure) {
         unselected();
-        out.status = failure.status;
         out.refusal = failure.reason;
+        out.status = allocation_failed(out.refusal) ? capacity_exceeded : failure.status;
     } catch (const std::bad_alloc&) {
         unselected();
         out.status = capacity_exceeded;
+        out.refusal.emplace(refusal_reason::out_of_memory);
     }
 }
 

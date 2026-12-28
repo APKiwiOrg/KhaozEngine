@@ -202,8 +202,8 @@ struct ready_chunk {
         : view(scene.chunk(address)), warm(map::plant_ground::prepare(fp, view)),
           cold(map::plant_ground::prepare(fp, view, false)) {}
     map::plant_chunk_view view;
-    std::variant<map::plant_ground, map::plant_status> warm;
-    std::variant<map::plant_ground, map::plant_status> cold;
+    std::variant<map::plant_ground, map::plant_failure> warm;
+    std::variant<map::plant_ground, map::plant_failure> cold;
 };
 
 void write_point(map_ground_tests::words& words, const map::plant_surface_point& value) {
@@ -241,7 +241,7 @@ map::plant_surface_point sample(const khaoz::fp::FpScope& fp, const ready_chunk&
     const auto& value = warmed ? chunk.warm : chunk.cold;
     if (const auto* ground = std::get_if<map::plant_ground>(&value))
         return ground->sample(fp, point.x, point.z, worker);
-    return map::plant_refused(std::get<map::plant_status>(value));
+    return map::plant_refused(std::get<map::plant_failure>(value));
 }
 
 float step(float value, int direction) {

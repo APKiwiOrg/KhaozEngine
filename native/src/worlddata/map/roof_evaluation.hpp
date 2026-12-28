@@ -48,7 +48,6 @@ enum class roof_prepare_status : std::uint8_t {
     capacity_exceeded,
     not_representable,
     not_built,
-    native_out_of_memory,
 };
 
 enum class roof_capacity_limit : std::uint8_t { prepared_bytes, prepared_faces };

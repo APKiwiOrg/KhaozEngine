@@ -9,16 +9,16 @@ namespace {
 /// The one preparation of a chunk, made for the first candidate that asks.
 class preparation {
   public:
-    [[nodiscard]] plant_status ensure(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                      bool cache_cells) noexcept {
+    [[nodiscard]] plant_failure ensure(const fp::FpScope& scope, const plant_chunk_view& chunk,
+                                       bool cache_cells) noexcept {
         if (clearance_)
             return plant_status::complete;
         auto ground = plant_ground::prepare(scope, chunk, cache_cells);
-        if (const auto* refused = std::get_if<plant_status>(&ground))
+        if (const auto* refused = std::get_if<plant_failure>(&ground))
             return *refused;
         ground_.emplace(std::move(*std::get_if<plant_ground>(&ground)));
         auto clearance = plant_clearance::prepare(scope, *ground_);
-        if (const auto* refused = std::get_if<plant_status>(&clearance))
+        if (const auto* refused = std::get_if<plant_failure>(&clearance))
             return *refused;
         clearance_.emplace(std::move(*std::get_if<plant_clearance>(&clearance)));
         return plant_status::complete;
@@ -88,13 +88,14 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
             if (layer.support.kind == foliage::support_kind::surface)
                 point->owner = layer.support.id;
         } else if (candidate.place == plant_candidate_place::on_raster) {
-            if (const auto status = made.ensure(scope, chunk, options.cache_cells); status != plant_status::complete)
-                return {status, {}, {}, {}};
+            if (const auto status = made.ensure(scope, chunk, options.cache_cells);
+                status.status != plant_status::complete)
+                return {status.status, {}, {}, {}, status.refusal};
             if (options.cell_metrics != nullptr)
                 ++options.cell_metrics->roots;
             point = made.evaluate(scope, x, z, worker);
             if (point->status != plant_status::complete)
-                return {point->status, {}, {}, {}};
+                return {point->status, {}, {}, {}, point->refusal};
         }
         if (point && point->reason != plant_reason::outside_domain)
             surface = {1, {}, point->height, point->density, {point->normal.x, point->normal.y, point->normal.z}};
@@ -133,8 +134,8 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
     }
     // The managed digest of a chunk prepares it when no candidate did, and may refuse the whole batch.
     if (!plant_known_off_raster(scope, layer, *rectangle)) {
-        if (const auto status = made.ensure(scope, chunk, options.cache_cells); status != plant_status::complete)
-            return {status, {}, {}, {}};
+        if (const auto status = made.ensure(scope, chunk, options.cache_cells); status.status != plant_status::complete)
+            return {status.status, {}, {}, {}, status.refusal};
     }
     return batch;
 }
@@ -146,7 +147,7 @@ plant_batch plant_instances(const fp::FpScope& scope, const plant_chunk_view& ch
     try {
         return generate(scope, chunk, observe, options);
     } catch (const std::bad_alloc&) {
-        return {plant_status::capacity_exceeded, {}, {}, {}};
+        return {plant_status::capacity_exceeded, {}, {}, {}, refusal_reason::out_of_memory};
     }
 }
 

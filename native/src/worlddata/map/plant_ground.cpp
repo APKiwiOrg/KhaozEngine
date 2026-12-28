@@ -123,15 +123,13 @@ struct plant_ground::builder {
         if (const auto* error = std::get_if<refusal>(&compiled))
             return plant_status_of(*error);
         const auto number = static_cast<std::uint32_t>(into.patches.size());
-        auto& compiled_patch = into.patches.emplace_back(patch{std::move(*std::get_if<ground_shape>(&compiled)), {}, {}});
+        auto& compiled_patch =
+            into.patches.emplace_back(patch{std::move(*std::get_if<ground_shape>(&compiled)), {}, {}});
         if (const auto status = paint(surface, compiled_patch); status != plant_status::complete)
             return status;
         auto placed = transform_patch(scope, compiled_patch.shape.data(), into.coordinates.pose());
-        if (const auto* error = std::get_if<refusal>(&placed)) {
-            if (error->operation().view() == "Freeze")
-                return plant_status::not_representable;
+        if (const auto* error = std::get_if<refusal>(&placed))
             return plant_status_of(*error);
-        }
         auto* world = std::get_if<std::optional<posed_patch>>(&placed);
         if (world == nullptr)
             return plant_status::not_representable;
@@ -252,15 +250,16 @@ plant_cell_probe plant_ground::grid::probe(exact_xz point) const noexcept {
     return proved->read(item, {*address, key, row.slot_cell, row.fallback});
 }
 
-plant_surface_point plant_refused(plant_status status) noexcept {
+plant_surface_point plant_refused(plant_failure failure) noexcept {
     plant_surface_point point;
-    point.status = status;
+    point.status = failure.status;
+    point.refusal = failure.refusal;
     point.reason = plant_reason::refused;
     return point;
 }
 
-std::variant<plant_ground, plant_status> plant_ground::prepare(const fp::FpScope& scope, const plant_chunk_view& chunk,
-                                                               bool cache_cells) noexcept {
+std::variant<plant_ground, plant_failure> plant_ground::prepare(const fp::FpScope& scope, const plant_chunk_view& chunk,
+                                                                bool cache_cells) noexcept {
     const auto& view = *chunk.effective;
     const auto& layer = *chunk.layer;
     if (chunk.densities.size() != layer.chunks.size())
@@ -325,7 +324,7 @@ std::variant<plant_ground, plant_status> plant_ground::prepare(const fp::FpScope
         // Only fallback faces can pass the allowance here, and the grids never pass it themselves.
         auto space = plant_space::prepare(scope, chunk, wanted.minimum, wanted.maximum,
                                           static_cast<std::size_t>(chunk.limits.faces - build.fallback_faces));
-        if (const auto* status = std::get_if<plant_status>(&space))
+        if (const auto* status = std::get_if<plant_failure>(&space))
             return *status;
         auto ready = std::move(*std::get_if<plant_space>(&space));
         if (cache_cells && grids.size() == 1 && !grids.front().rows.empty()) {
@@ -341,7 +340,7 @@ std::variant<plant_ground, plant_status> plant_ground::prepare(const fp::FpScope
         }
         return plant_ground(chunk, std::move(grids), std::move(ready));
     } catch (const std::bad_alloc&) {
-        return plant_status::capacity_exceeded;
+        return plant_allocation_failure();
     } catch (const std::length_error&) {
         return plant_status::capacity_exceeded;
     }
@@ -354,7 +353,7 @@ plant_surface_point plant_ground::sample(const fp::FpScope& scope, float x, floa
         return plant_refused(plant_status::unavailable);
     return decide(scope, {x, z}, *density, worker);
 } catch (const std::bad_alloc&) {
-    return plant_refused(plant_status::capacity_exceeded);
+    return plant_refused(plant_allocation_failure());
 } catch (const std::length_error&) {
     return plant_refused(plant_status::capacity_exceeded);
 }
@@ -438,6 +437,9 @@ plant_surface_point plant_ground::decide(const fp::FpScope& scope, float_xz worl
         const auto placed_normal = pose->normal(scope, normal);
         const auto* raised = std::get_if<exact_value>(&placed_height);
         const auto* turned = std::get_if<float3>(&placed_normal);
+        for (const auto* failure : {std::get_if<refusal>(&placed_height), std::get_if<refusal>(&placed_normal)})
+            if (failure != nullptr)
+                return plant_refused(plant_status_of(*failure));
         if (raised == nullptr || turned == nullptr)
             return plant_refused(plant_status::not_representable);
         height = raised->to_single();

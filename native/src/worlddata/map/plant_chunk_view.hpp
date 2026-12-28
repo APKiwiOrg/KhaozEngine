@@ -23,6 +23,18 @@ enum class plant_status : std::uint8_t {
     invalid
 };
 
+struct plant_failure {
+    plant_failure(plant_status value, std::optional<refusal_reason> detail = {}) noexcept
+        : status(value), refusal(detail) {}
+
+    plant_status status;
+    std::optional<refusal_reason> refusal;
+};
+
+[[nodiscard]] inline plant_failure plant_allocation_failure() noexcept {
+    return {plant_status::capacity_exceeded, refusal_reason::out_of_memory};
+}
+
 /// MapFoliageReason with its numbers.
 enum class plant_reason : std::uint8_t {
     accepted,

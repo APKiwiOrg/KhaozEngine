@@ -180,10 +180,11 @@ bool same(const paint_coverage& a, const paint_coverage& b) noexcept {
 
 } // namespace
 
-plant_status plant_status_of(const refusal& error) noexcept {
+plant_status plant_status_of(const refusal& error) {
     // Of the released work capacities only the faces of one patch are a capacity here, MapGeometryRefusals.
-    if (error.reason == refusal_reason::out_of_memory ||
-        (error.reason == refusal_reason::work_capacity_exceeded && error.budget().view() == "MaxFacesPerPatch"))
+    if (error.reason == refusal_reason::out_of_memory)
+        throw std::bad_alloc{};
+    if (error.reason == refusal_reason::work_capacity_exceeded && error.budget().view() == "MaxFacesPerPatch")
         return plant_status::capacity_exceeded;
     return error.reason == refusal_reason::geometry_not_representable ? plant_status::not_representable
                                                                       : plant_status::invalid;

@@ -105,7 +105,11 @@ membership_boundary_result membership_view_cache::boundary(std::string_view owne
     if (!found->made.load(std::memory_order_acquire)) {
         const std::scoped_lock lock(guard_);
         if (!found->made.load(std::memory_order_relaxed)) {
-            found->value = occupied_boundary(view_, found->key.first, found->key.second);
+            auto value = occupied_boundary(view_, found->key.first, found->key.second);
+            if (const auto* failure = std::get_if<membership_cold_failure>(&value);
+                failure && allocation_failed(failure->reason))
+                return membership_allocation_failure();
+            found->value = std::move(value);
             found->made.store(true, std::memory_order_release);
         }
     }
@@ -132,8 +136,12 @@ const prism_polygon_result& membership_view_cache::prism_rings(const fp::FpScope
     if (!slot.made.load(std::memory_order_acquire)) {
         const std::scoped_lock lock(guard_);
         if (!slot.made.load(std::memory_order_relaxed)) {
-            slot.rings = prepare_prism_rings(scope, std::get<prism_domain>(record.value).footprint,
+            auto rings = prepare_prism_rings(scope, std::get<prism_domain>(record.value).footprint,
                                              std::size_t{64} * 1024 * 1024, true, pose_ptr(slot.pose));
+            if (const auto* failure = std::get_if<membership_prepare_failure>(&rings);
+                failure && allocation_failed(failure->reason))
+                throw membership_allocation_failure();
+            slot.rings = std::move(rings);
             slot.made.store(true, std::memory_order_release);
         }
     }

@@ -154,11 +154,11 @@ void batch(map_ground_tests::words& into, const map::plant_batch& of) {
     }
 }
 
-std::variant<map::plant_clearance, map::plant_status>
-prepare_clearing(const khaoz::fp::FpScope& scope, const std::variant<map::plant_ground, map::plant_status>& prepared) {
+std::variant<map::plant_clearance, map::plant_failure>
+prepare_clearing(const khaoz::fp::FpScope& scope, const std::variant<map::plant_ground, map::plant_failure>& prepared) {
     if (const auto* ground = std::get_if<map::plant_ground>(&prepared))
         return map::plant_clearance::prepare(scope, *ground);
-    return std::get<map::plant_status>(prepared);
+    return std::get<map::plant_failure>(prepared);
 }
 
 /// Every differing row can be found by comparing this file with the one of the managed driver.
@@ -259,8 +259,8 @@ TEST_SUITE("map_plants") {
                 const auto prepared = map::plant_ground::prepare(scope, made.view, use_cache);
                 map::plant_worker worker;
                 worker.cell_metrics = &metrics;
-                const auto* refused = std::get_if<map::plant_status>(&prepared);
-                const auto status = refused ? static_cast<int>(*refused) : 0;
+                const auto* refused = std::get_if<map::plant_failure>(&prepared);
+                const auto status = refused ? static_cast<int>(refused->status) : 0;
                 map_ground_tests::words words;
                 words.add(status);
                 long long asked = 0;
@@ -337,8 +337,8 @@ TEST_SUITE("map_plants") {
                 INFO(name, " case ", index);
                 const auto prepared = map::plant_ground::prepare(scope, view, use_cache);
                 const auto cleared = prepare_clearing(scope, prepared);
-                const auto* refusal = std::get_if<map::plant_status>(&cleared);
-                const auto status = refusal ? static_cast<int>(*refusal) : 0;
+                const auto* refusal = std::get_if<map::plant_failure>(&cleared);
+                const auto status = refusal ? static_cast<int>(refusal->status) : 0;
                 map_ground_tests::words words;
                 words.add(status);
                 long long asked = 0;
@@ -469,16 +469,16 @@ TEST_SUITE("map_plants") {
         SUBCASE("the density table misses an advertised chunk") {
             view.densities = view.densities.first(view.densities.size() - 1);
             const auto refused = map::plant_ground::prepare(scope, view);
-            REQUIRE(std::holds_alternative<map::plant_status>(refused));
-            CHECK(std::get<map::plant_status>(refused) == map::plant_status::invalid);
+            REQUIRE(std::holds_alternative<map::plant_failure>(refused));
+            CHECK(std::get<map::plant_failure>(refused).status == map::plant_status::invalid);
         }
         SUBCASE("the placement query reports fewer hits than placements") {
             view.blocker_candidates = 0;
             auto prepared = map::plant_ground::prepare(scope, view);
             REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
             const auto refused = map::plant_clearance::prepare(scope, std::get<map::plant_ground>(prepared));
-            REQUIRE(std::holds_alternative<map::plant_status>(refused));
-            CHECK(std::get<map::plant_status>(refused) == map::plant_status::invalid);
+            REQUIRE(std::holds_alternative<map::plant_failure>(refused));
+            CHECK(std::get<map::plant_failure>(refused).status == map::plant_status::invalid);
         }
         SUBCASE("a mask has no entry in the captured owner table") {
             auto layer = *view.layer;
@@ -487,8 +487,8 @@ TEST_SUITE("map_plants") {
             auto prepared = map::plant_ground::prepare(scope, view);
             REQUIRE(std::holds_alternative<map::plant_ground>(prepared));
             const auto refused = map::plant_clearance::prepare(scope, std::get<map::plant_ground>(prepared));
-            REQUIRE(std::holds_alternative<map::plant_status>(refused));
-            CHECK(std::get<map::plant_status>(refused) == map::plant_status::invalid);
+            REQUIRE(std::holds_alternative<map::plant_failure>(refused));
+            CHECK(std::get<map::plant_failure>(refused).status == map::plant_status::invalid);
         }
     }
 
@@ -525,8 +525,8 @@ TEST_SUITE("map_plants") {
             const map_plant_tests::reviewed_case made(name);
             const auto prepared = map::plant_ground::prepare(scope, made.view);
             const auto cleared = prepare_clearing(scope, prepared);
-            const auto* refusal = std::get_if<map::plant_status>(&cleared);
-            const auto status = refusal ? static_cast<int>(*refusal) : 0;
+            const auto* refusal = std::get_if<map::plant_failure>(&cleared);
+            const auto status = refusal ? static_cast<int>(refusal->status) : 0;
             map_ground_tests::words words;
             words.add(status);
             std::map<std::tuple<int, int, int>, int> tally;

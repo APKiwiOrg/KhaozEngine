@@ -876,7 +876,7 @@ if(BUILD_TESTING)
         --test-suite=map_memory)
     khaoz_add_doctest(worlddata.MapPlantAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
-    khaoz_add_doctest(worlddata.MapSpaceAllocations 10 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSpaceAllocations 11 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)
     khaoz_add_doctest(worlddata.MapRoofAllocations 1 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_roof_allocations)

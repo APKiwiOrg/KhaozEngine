@@ -54,8 +54,6 @@ std::string_view name(map::roof_prepare_status status) {
         return "NotRepresentable";
     case not_built:
         return "NotBuilt";
-    case native_out_of_memory:
-        return "NativeOutOfMemory";
     }
     throw std::invalid_argument("unknown roof status");
 }

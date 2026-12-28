@@ -105,7 +105,7 @@ membership_status project(roof_prepare_status status) noexcept {
 
 roof_prepare_result refuse(roof_prepare_status status, std::optional<roof_preparation_counts> counts = {},
                            std::optional<space_refusal> reason = {}) noexcept {
-    return {status, {}, counts, {}, std::move(reason), {}};
+    return {allocation_failed(reason) ? capacity_exceeded : status, {}, counts, {}, std::move(reason), {}};
 }
 
 roof_prepare_result refuse_capacity(const roof_preparation_counts& counts, roof_capacity detail) noexcept {
@@ -130,10 +130,7 @@ roof_prepare_result refuse_compilation(const roof_preparation_counts& counts, co
         return face_refusal(counts, *failure.faces);
     if (bytes)
         return byte_refusal(counts, *bytes, limit);
-    const auto status = failure.reason && failure.reason->detail.reason == refusal_reason::out_of_memory
-                            ? native_out_of_memory
-                            : project(failure.status);
-    return refuse(status, counts, failure.reason);
+    return refuse(project(failure.status), counts, failure.reason);
 }
 
 } // namespace
@@ -204,9 +201,9 @@ roof_prepare_result roof_evaluation_buffer::prepare(const roof_scene& scene, boo
             {},
             {}};
 } catch (const std::bad_alloc&) {
-    return refuse(native_out_of_memory);
+    return refuse(capacity_exceeded, {}, space_refusal{refusal_reason::out_of_memory});
 } catch (const std::length_error&) {
-    return refuse(native_out_of_memory);
+    return refuse(capacity_exceeded);
 }
 
 roof_evaluation_scratch::roof_evaluation_scratch(const roof_evaluation_buffer& buffer)

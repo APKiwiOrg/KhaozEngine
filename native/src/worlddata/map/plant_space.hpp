@@ -41,10 +41,10 @@ struct plant_occupied_space {
 class plant_space {
   public:
     /// The rectangle is the chunk with its read reach, `faces` what the grids left of the face allowance.
-    [[nodiscard]] static std::variant<plant_space, plant_status> prepare(const fp::FpScope& scope,
-                                                                         const plant_chunk_view& chunk,
-                                                                         exact_xz minimum, exact_xz maximum,
-                                                                         std::size_t faces);
+    [[nodiscard]] static std::variant<plant_space, plant_failure> prepare(const fp::FpScope& scope,
+                                                                          const plant_chunk_view& chunk,
+                                                                          exact_xz minimum, exact_xz maximum,
+                                                                          std::size_t faces);
 
     [[nodiscard]] std::optional<plant_cell_proof> cell_proof(const fp::FpScope& scope, const effective_surface& surface,
                                                              const foliage::binding& binding,

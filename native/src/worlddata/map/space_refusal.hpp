@@ -39,6 +39,10 @@ struct space_refusal {
     bool arithmetic_cause = false;
 };
 
+[[nodiscard]] inline bool allocation_failed(const std::optional<space_refusal>& failure) noexcept {
+    return failure && failure->detail.reason == refusal_reason::out_of_memory;
+}
+
 [[nodiscard]] bool geometry_invalid(const space_refusal& error) noexcept;
 [[nodiscard]] bool geometry_missing(const space_refusal& error) noexcept;
 [[nodiscard]] membership_status project_membership_refusal(const space_refusal& error) noexcept;

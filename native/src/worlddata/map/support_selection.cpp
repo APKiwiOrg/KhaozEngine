@@ -137,7 +137,8 @@ support_outcome select_support(const membership_cold_view& input, const support_
     const auto& view = input.source();
     const fp::FpScope fp;
     const auto fail = [&](support_status status, std::optional<space_refusal> failure = {}) {
-        return support_outcome{{status, view.witness, {}, 0, {}, {}, {}, {}, failure}, {}};
+        const auto mapped = allocation_failed(failure) ? capacity_exceeded : status;
+        return support_outcome{{mapped, view.witness, {}, 0, {}, {}, {}, {}, std::move(failure)}, {}};
     };
     const auto fail_membership = [&](membership_cold_observation& observation) {
         auto answer = fail(project(observation.status), observation.refusal);
@@ -315,7 +316,7 @@ support_outcome select_support(const membership_cold_view& input, const support_
     } catch (const membership_cold_failure& failure) {
         return fail(project(failure.status), failure.reason);
     } catch (const std::bad_alloc&) {
-        return fail(capacity_exceeded);
+        return fail(capacity_exceeded, space_refusal{refusal_reason::out_of_memory});
     }
 }
 

@@ -77,7 +77,7 @@ bool geometry_missing(const space_refusal& error) noexcept {
 }
 
 membership_status project_membership_refusal(const space_refusal& error) noexcept {
-    if (geometry_capacity(error))
+    if (error.detail.reason == out_of_memory || geometry_capacity(error))
         return membership_status::capacity_exceeded;
     if (geometry_precision_failure(error))
         return membership_status::not_representable;

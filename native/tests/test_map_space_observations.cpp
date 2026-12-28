@@ -382,7 +382,7 @@ class warm_worker {
 
 } // namespace
 
-TEST_SUITE("map_support") {
+TEST_SUITE("map_support_seeds") {
 
     TEST_CASE("cold membership columns and support match C#") {
         constexpr int cold_seeds = 32;

@@ -193,7 +193,8 @@ constexpr std::array<surface_theme, 5> themes{{
 } // namespace
 
 TEST_SUITE("map_posed_surface") {
-    TEST_CASE("seeded transformed patches, cell queries, span and legacy heights agree with managed bytes") {
+    TEST_CASE("seeded transformed patches, cell queries, span and legacy heights agree with managed bytes" *
+              doctest::test_suite("map_posed_surface_seeds")) {
         std::ifstream fixture("fixtures/map/posed-surface-groups.tsv");
         REQUIRE(fixture.is_open());
         std::string row;

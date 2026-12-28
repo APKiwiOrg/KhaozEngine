@@ -7,7 +7,6 @@ worlddata.MapResourcePose
 worlddata.MapPosedSurface
 worlddata.MapSpaces
 worlddata.MapPlants
-worlddata.MapSupport
 worlddata.MapPatch
 worlddata.MapMemory
 worlddata.MapPlantAllocations
@@ -26,6 +25,15 @@ worlddata.MapTiles
 worlddata.MapTileAllocations
 worlddata.MapNumbers
 worlddata.MapWideNumbers
+worlddata.MapPatchSeeds
+worlddata.MapPageSeeds
+worlddata.MapRootSeeds
+worlddata.MapPrefabSeeds
+worlddata.MapWaterSeeds
+worlddata.MapFoliageSeeds
+worlddata.MapTileSeeds
+worlddata.MapGroundSeeds
+worlddata.MapPlantSeeds
 worlddata.Json
 worlddata.JsonAllocations
 worlddata.TerrainField
@@ -100,3 +108,7 @@ worlddata.TilesPlan
 worlddata.TilesClearanceRules
 worlddata.TilesClearance
 worlddata.TilesTrace
+worlddata.MapResourcePoseSeeds
+worlddata.MapPosedSurfaceSeeds
+worlddata.MapSpacesSeeds
+worlddata.MapSupportSeeds

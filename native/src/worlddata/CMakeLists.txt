@@ -597,27 +597,55 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 28 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
-    khaoz_add_doctest(worlddata.MapGround 7 --test-suite=map_ground)
-    khaoz_add_doctest(worlddata.MapResourcePose 5 --test-suite=map_resource_pose)
-    khaoz_add_doctest(worlddata.MapPosedSurface 4 --test-suite=map_posed_surface)
-    khaoz_add_doctest(worlddata.MapSpaces 6 --test-suite=map_spaces)
-    khaoz_add_doctest(worlddata.MapPlants 12 --test-suite=map_plants)
-    khaoz_add_doctest(worlddata.MapSupport 1 --test-suite=map_support)
-    khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)
+    khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
+    khaoz_add_doctest(worlddata.MapResourcePose 4 --test-suite=map_resource_pose)
+    khaoz_add_doctest(worlddata.MapPosedSurface 3 --test-suite=map_posed_surface)
+    khaoz_add_doctest(worlddata.MapSpaces 5 --test-suite=map_spaces)
+    khaoz_add_doctest(worlddata.MapPlants 8 --test-suite=map_plants)
+    khaoz_add_doctest(worlddata.MapPatch 11 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 5 --test-suite=map_refusals)
-    khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
+    khaoz_add_doctest(worlddata.MapPages 10 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapJsonSpans 5 --test-suite=map_json_spans)
-    khaoz_add_doctest(worlddata.MapRoot 9 --test-suite=map_root)
-    khaoz_add_doctest(worlddata.MapPrefabBlocks 10 --test-suite=map_prefab_blocks)
-    khaoz_add_doctest(worlddata.MapWater 3 --test-suite=map_water)
-    khaoz_add_doctest(worlddata.MapFoliage 4 --test-suite=map_foliage)
-    khaoz_add_doctest(worlddata.MapTiles 21 --test-suite=map_tiles)
+    khaoz_add_doctest(worlddata.MapRoot 6 --test-suite=map_root)
+    khaoz_add_doctest(worlddata.MapPrefabBlocks 9 --test-suite=map_prefab_blocks)
+    khaoz_add_doctest(worlddata.MapWater 2 --test-suite=map_water)
+    khaoz_add_doctest(worlddata.MapFoliage 2 --test-suite=map_foliage)
+    khaoz_add_doctest(worlddata.MapTiles 20 --test-suite=map_tiles)
     khaoz_add_doctest(worlddata.MapNumbers 7 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
+
+    # The comparisons over the generated map files take seconds, and minutes under the page heap that Windows gives
+    # khaoz_native_tests by its name.
+    add_executable(khaoz_native_map_seed_tests
+        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
+    target_include_directories(khaoz_native_map_seed_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_map_seed_tests PRIVATE
+        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads)
+    target_compile_options(khaoz_native_map_seed_tests PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_map_seed_tests PRIVATE /EHsc)
+    endif()
+    khaoz_add_doctest(worlddata.MapPatchSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_patch_seeds)
+    khaoz_add_doctest(worlddata.MapPageSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_page_seeds)
+    khaoz_add_doctest(worlddata.MapRootSeeds 3 TARGET khaoz_native_map_seed_tests --test-suite=map_root_seeds)
+    khaoz_add_doctest(worlddata.MapPrefabSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_prefab_seeds)
+    khaoz_add_doctest(worlddata.MapWaterSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_water_seeds)
+    khaoz_add_doctest(worlddata.MapFoliageSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_foliage_seeds)
+    khaoz_add_doctest(worlddata.MapTileSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_tile_seeds)
+    khaoz_add_doctest(worlddata.MapGroundSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_ground_seeds)
+    khaoz_add_doctest(worlddata.MapPlantSeeds 4 TARGET khaoz_native_map_seed_tests --test-suite=map_plant_seeds)
+    khaoz_add_doctest(worlddata.MapResourcePoseSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_resource_pose_seeds)
+    khaoz_add_doctest(worlddata.MapPosedSurfaceSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_posed_surface_seeds)
+    khaoz_add_doctest(worlddata.MapSpacesSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_spaces_seeds)
+    khaoz_add_doctest(worlddata.MapSupportSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_support_seeds)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapPrefabBlocks
-        worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces worlddata.MapPlants worlddata.MapSupport
+        worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces worlddata.MapPlants
         worlddata.MapResourcePose worlddata.MapPosedSurface
+        worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds
+        worlddata.MapPrefabSeeds worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds
+        worlddata.MapGroundSeeds worlddata.MapPlantSeeds
+        worlddata.MapResourcePoseSeeds worlddata.MapPosedSurfaceSeeds worlddata.MapSpacesSeeds worlddata.MapSupportSeeds
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture map-tile-trace.tsv map-tile-wide.tsv map-tile-member-edits.tsv refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv

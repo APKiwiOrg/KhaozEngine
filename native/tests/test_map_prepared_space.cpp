@@ -257,7 +257,7 @@ TEST_SUITE("map_spaces") {
         }
     }
 
-    TEST_CASE("prepared cell ranks bounds spans and portal joints match C#") {
+    TEST_CASE("prepared cell ranks bounds spans and portal joints match C#" * doctest::test_suite("map_spaces_seeds")) {
         std::vector<std::string> rows{"case\tanswer"};
         std::vector<std::string> summary{"group\tcount\titems\tkinds\tsha256"};
         map_ground_tests::group group;

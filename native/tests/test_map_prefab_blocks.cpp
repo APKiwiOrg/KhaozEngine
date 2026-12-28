@@ -237,7 +237,7 @@ TEST_CASE("prefab blocks and both root digests match the managed answers") {
     CHECK(answers.peek() == std::char_traits<char>::eof());
 }
 
-TEST_CASE("seeded prefab blocks match managed root reads") {
+TEST_CASE("seeded prefab blocks match managed root reads" * doctest::test_suite("map_prefab_seeds")) {
     const auto roots = map_prefab_cases::bases();
     REQUIRE(roots.size() > 4);
     std::ifstream groups("fixtures/map/prefab-groups.tsv");

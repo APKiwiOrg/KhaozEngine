@@ -137,7 +137,8 @@ void evaluate(const fp::FpScope& scope, words& into, pose_group group, int index
 } // namespace
 
 TEST_SUITE("map_resource_pose") {
-    TEST_CASE("seeded pose operations agree bit for bit with the managed fixture") {
+    TEST_CASE("seeded pose operations agree bit for bit with the managed fixture" *
+              doctest::test_suite("map_resource_pose_seeds")) {
         constexpr int cases = 25'000;
         constexpr std::array<std::string_view, 8> groups{"identity", "quarter-turns", "small-yaw", "angles",
                                                          "tiny",     "near-limit",    "huge",      "invalid"};

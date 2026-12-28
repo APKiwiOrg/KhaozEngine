@@ -37,6 +37,7 @@ DOMAINS = {
             "khaoz_native_worlddata_tests.dir",
             TERRAIN_CHUNK_TESTS,
             TILES_ALLOCATION_TESTS,
+            "khaoz_native_map_seed_tests.dir",
             "khaoz_native_tiles_catalog_failure_tests.dir",
         }),
     ),

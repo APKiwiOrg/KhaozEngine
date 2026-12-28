@@ -1,4 +1,14 @@
 # Differences that a change is meant to make: key, control answer, candidate answer, separated by tabs.
+*/.tileworld-save.lock	no answer	empty file
+# The previous prefab scratch path is foreign to the writer now.
+prefabs/stopped/a folder where the file has to go/prefab.json.tmp	new 132 12284200512056a5f2e4b6ffb9fd61231d29a3f2fad12853bd1d2891d1a419fb	no answer
+prefabs/stopped/a folder where the first copy has to go	refused by the system	saved
+prefabs/stopped/a folder where the first copy has to go/prefab.json	left 132 12284200512056a5f2e4b6ffb9fd61231d29a3f2fad12853bd1d2891d1a419fb	written 131 797a2b8429f30a7835dd5498fa84ba2975282652b614735c727330e55d91935f
+prefabs/stopped/after it is gone/prefab.json.tmp	deleted	no answer
+prefabs/stopped/loaded, saved again/again-prefab.json	new 132 12284200512056a5f2e4b6ffb9fd61231d29a3f2fad12853bd1d2891d1a419fb	new 131 797a2b8429f30a7835dd5498fa84ba2975282652b614735c727330e55d91935f
+prefabs/stopped/loaded, saved again/prefab.json	left 132 12284200512056a5f2e4b6ffb9fd61231d29a3f2fad12853bd1d2891d1a419fb	left 131 797a2b8429f30a7835dd5498fa84ba2975282652b614735c727330e55d91935f
+# An existing non-directory prevents acquiring the writer lock.
+refused/arguments/a file where the folder has to go	refused by the system	refused TileWorldException Reason=WorldSaveLockUnavailable SourceName=/world/.tileworld-save.lock caused by the system
 # Malformed tile files keep legacy argument, decoding and null-row errors inside a typed file refusal.
 base/format1/2005/opened	refused ArgumentException	refused ManifestJsonMalformed
 base/format1/2006/opened	refused ArgumentException	refused ManifestJsonMalformed

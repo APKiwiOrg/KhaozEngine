@@ -1,0 +1,52 @@
+#pragma once
+
+#include "khaoz/khaoz_tiles.h"
+#include "worlddata/files/folder_write.hpp"
+
+namespace khaoz::worlddata::tiles {
+
+struct prepared_recovery {
+    std::u16string_view directory;
+    files::durability guarantee;
+    khaoz_status& status;
+};
+
+enum class save_file_step : std::uint8_t {
+    create_directory,
+    create_file,
+    write,
+    flush_file,
+    seal_file,
+    flush_directory,
+    replace_manifest,
+    promote_region,
+    remove
+};
+
+struct save_step {
+    save_file_step kind;
+    files::folder_part folder;
+    const files::entry_name* source;
+    const files::entry_name* destination;
+    files::durability guarantee;
+};
+
+struct save_step_result {
+    files::rename_effect effect;
+    std::optional<files::error> failure;
+};
+
+class save_file_ops {
+  public:
+    virtual ~save_file_ops() = default;
+    virtual save_step_result execute(const save_step& step, std::span<const std::byte> bytes) noexcept = 0;
+    virtual files::result<files::file_bytes> read(files::folder_part folder, const files::entry_name& name,
+                                                  files::read_limit limit) noexcept = 0;
+    virtual files::outcome visit(files::folder_part folder,
+                                 const std::function<bool(std::u16string_view, files::entry_kind)>& entry) noexcept = 0;
+};
+
+[[nodiscard]] khaoz_tiles_save_reply finish_recovery(const prepared_recovery& plan, khaoz_tiles_finish_mode mode,
+                                                     save_file_ops& files) noexcept;
+
+} // namespace khaoz::worlddata::tiles

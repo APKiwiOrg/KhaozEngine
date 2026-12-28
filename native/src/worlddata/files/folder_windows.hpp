@@ -25,6 +25,7 @@ result<opened_file> open_relative(const opened_file& directory, const std::files
                                   ULONG options = 0);
 result<node_kind> handle_kind(const opened_file& file);
 result<opened_file> open_listing(const opened_file& directory);
+outcome require_writable_directory(const opened_file& directory);
 result<opened_file> open_data_file(const opened_file& directory, const std::filesystem::path& name, ACCESS_MASK access,
                                    operation step, ULONG sharing);
 

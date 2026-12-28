@@ -387,9 +387,8 @@ doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
   Live document queries still require the document to stay unchanged while they run.
 - `foreach` over a layer reads each value as its turn comes and allocates nothing. LINQ, and a walk through `IEnumerable<T>`
   or another interface, allocates a small enumerator.
-- **A missing library shows at the first layer.** An empty document works without it, also to save and load one. The
-  first layer throws the load refusal of `KhaozEngine.Native`, an `InvalidOperationException`, whether it comes from a
-  constructor, a setter or a file.
+- **A missing library shows at the first layer or file operation.** You can construct a layer-free document in memory.
+  Creating a layer, loading a world or saving a world requires the native worlddata library.
 - **A write that fails changes nothing.** Making a layer, or moving one that something else shares, takes native memory
   and throws `OutOfMemoryException` when there is none. The layer then has its old values, the region has no new mark, and
   the same call can be tried again.
@@ -417,6 +416,12 @@ One on-disk form, a directory: `world.json` plus `regions/r_<rx>_<rz>.json`, den
 little-endian arrays. `TileWorldFile.Save(doc, directory, force = false)` writes dirty regions (all of them
 under `force`), deletes the files of regions the document no longer has, then the manifest LAST, each file
 through a tmp plus rename, and clears `Dirty` only once the manifest naming those exact bytes has landed.
+The writer takes the nonwaiting native lock in `.tileworld-save.lock`, completes recoverable work from a previous
+save, then checks the plane, byte and JSON token limits on the files it will write. Prefab saves check their limits
+and use a unique temporary file created exclusively. A world save refuses links at the manifest, the regions
+directory or a region file. Copy the world to a separate folder using regular files before saving it there.
+Saving works on drives without locks, where simultaneous writers can still leave an unreadable world.
+Close older writers before a save and leave the empty lock file out of version control.
 `Load(directory, options)` reads the manifest and every region, each hash-checked, and `RegionFileName`,
 `RegionPath`, `ManifestPath`, `Exists`, `CurrentFormatVersion`, `SchemaUri` and
 `TileWorldLoadOptions.RegisterMigration` complete the surface. Region file names are invariant-culture and
@@ -439,6 +444,9 @@ full loads and streams attach native layer and row blocks to the document for it
 The native reader tries the region's normal name, its hash-qualified staging name and the normal name again.
 It only returns bytes matching the requested hash. Reads leave staging files and the world directory untouched.
 `UsedStagedRegion` on a source or raw view becomes true when that instance reads a staging file and stays true.
+`TileWorldFiles.FinishSave(directory)` takes the writer lock, promotes recoverable staged files and verifies every
+region against the manifest under its normal file name. Its result reports the promotion and removal counts.
+Finish a staged save before copying or committing the world.
 A server can log that signal. A false value means the instance has yet to see a staging file.
 
 Manifest loading distinguishes read, JSON, format-version, migration and field admission failures through
@@ -567,6 +575,10 @@ region file and is null for these in-memory attachment, restoration and save che
 | `ManifestIdMissing` | A manifest with a missing or blank world id | `SourceName`, `Field` = `id` |
 | `WorldFileLimitExceeded` | A tile file exceeds an admission limit | `SourceName`, `Field`, `Actual`, `Limit`, plus `Region` for a region file |
 | `WorldFilePathUnsafe` | A tile file path cannot be traversed safely under the world directory | `SourceName`, plus `Region` for a region file |
+| `WorldSaveLockBusy` | Another writer is holding the world's save lock | `SourceName` |
+| `WorldSaveLockUnavailable` | The save lock could not be opened, for example on a read-only drive | `SourceName`, original I/O cause |
+| `WorldSaveRegionUnavailable` | FinishSave could not verify the region named by the manifest | `SourceName`, `Region`, hashes when available |
+| `WorldSaveIoFailed` | I/O prevented recovery from completing | `SourceName`, `Region` for a region operation, original I/O cause |
 | `RegionReadFailed` | A region file that cannot be read | `SourceName`, `Region`, original `InnerException` |
 | `RegionPlaneCountMismatch` | A region whose plane count differs from the document | `Region`, `ActualPlaneCount`, `ExpectedPlaneCount`, plus `SourceName` on parse |
 | `RegionObjectOutsideBounds` | An object anchored outside its containing region | `Region`, `ObjectId`, `ArchetypeId`, `Tile`, plus `SourceName` on parse |

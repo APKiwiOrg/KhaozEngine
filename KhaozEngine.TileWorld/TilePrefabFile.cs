@@ -36,6 +36,17 @@ public static class TilePrefabFile
     public static void Save(TilePrefab prefab, string path)
     {
         ArgumentNullException.ThrowIfNull(prefab);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (prefab.PlaneCount > TileWriteBudget.Planes)
+            throw TileWriteBudget.Limit(path, "planeCount", prefab.PlaneCount, TileWriteBudget.Planes);
+        long corners = (prefab.Width + 1L) * (prefab.Height + 1L);
+        if (prefab.Width > 0 && prefab.Height > 0 && corners > TileWriteBudget.PrefabSamples)
+            throw new TileWorldException(TileWorldRefusal.PrefabFootprintTooLarge, $"{path}: prefab footprint exceeds the sample limit.")
+            {
+                SourceName = path, PrefabName = prefab.Name, Width = prefab.Width, Height = prefab.Height,
+                Actual = corners, Limit = TileWriteBudget.PrefabSamples,
+            };
+        bool check = TileWriteBudget.Prefab(prefab).NeedsExact(TileWriteBudget.PrefabBytes);
         var dto = new PrefabDto
         {
             Name = prefab.Name,
@@ -54,10 +65,10 @@ public static class TilePrefabFile
                 Settings = p.Settings is null ? null : TileLayerCodec.Encode(p.Settings),
             }).ToList(),
         };
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(dto, TileWorldJson.Manifest);
+        if (check) TileWriteBudget.Check(bytes, TileWriteBudget.PrefabBytes, path);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        string tmp = path + ".tmp";
-        File.WriteAllBytes(tmp, JsonSerializer.SerializeToUtf8Bytes(dto, TileWorldJson.Manifest));
-        File.Move(tmp, path, overwrite: true);
+        TileWorldFile.WriteAtomic(path, bytes);
     }
 
     /// <summary>Reads a prefab back, throwing a <see cref="TileWorldException"/> with its

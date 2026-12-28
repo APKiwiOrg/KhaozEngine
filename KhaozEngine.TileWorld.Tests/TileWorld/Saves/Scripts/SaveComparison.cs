@@ -46,8 +46,10 @@ internal static class SaveComparison
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (ObservedWorldSave save in saves)
             {
-                if (candidate[save.Key] != "saved" && !save.AllowsLateRefusal) continue;
                 string file = $"{save.Key}/{name}";
+                if (candidate[save.Key] != "saved" && !save.AllowsLateRefusal &&
+                    !save.Before.Contains(name, StringComparer.Ordinal) && !candidate.ContainsKey(file))
+                    continue;
                 bool first = seen.Add(save.Folder);
                 string expected = $"{(first ? "new" : "left")} {Empty}";
                 rows.Remove(file, out string? found);

@@ -520,7 +520,10 @@ public sealed class TileLayerTests
         var document = new TileWorldDocument { Id = "empty", PlaneCount = 2 };
         document.AddObject("tree", document.GetOrCreateRegion(default).Coord.OriginX + 1, 2, 0, 1);
         document.SetMarker("spawn", 3, 3, 0);
-        TileWorldFile.Save(document, empty);
+        bool dirty = document.GetRegion(default)!.Dirty;
+        Assert.Equal(NativeProbeStatus.LoadFailed,
+            Assert.Throws<NativeLibraryUnavailableException>(() => TileWorldFile.Save(document, empty)).Reason);
+        Assert.False(Directory.Exists(empty));
         Assert.Equal((0, 300, 0), (document.CornerHeightCm(5, 5, 0), document.CornerHeightCm(5, 5, 1), document.GetUnderlay(5, 5, 0)));
         Assert.Equal("tree", Assert.Single(document.AllObjects()).ArchetypeId);
 
@@ -540,12 +543,12 @@ public sealed class TileLayerTests
         {
             var refusal = Assert.Throws<NativeLibraryUnavailableException>(make);
             Assert.Equal(NativeProbeStatus.LoadFailed, refusal.Reason);
-            Assert.False(region.Dirty);
+            Assert.Equal(dirty, region.Dirty);
             Assert.All(region.Planes, plane => Assert.True(plane.IsEmpty));
         }
         CheckEditsWithoutLibrary();
         CheckQuestionsWithoutLibrary();
-        CheckRowsWithoutLibrary(empty);
+        CheckRowsWithoutLibrary();
 
         // A creation that failed has nothing to end, and its finalizer must not end the process either.
         GC.Collect();
@@ -577,7 +580,7 @@ public sealed class TileLayerTests
         }
     }
 
-    private static void CheckRowsWithoutLibrary(string output)
+    private static void CheckRowsWithoutLibrary()
     {
         var doc = new TileWorldDocument { Id = "rows" };
         var region = doc.GetOrCreateRegion(default);
@@ -592,10 +595,6 @@ public sealed class TileLayerTests
         Assert.Equal(at, doc.Now);
         Assert.False(region.ObjectRows.IsMarked);
         Assert.False(region.MarkerRows.IsMarked);
-        TileWorldFile.Save(doc, output);
-        Assert.True(TileWorldFile.Exists(output));
-        Assert.Equal(NativeProbeStatus.LoadFailed,
-            Assert.Throws<NativeLibraryUnavailableException>(() => TileWorldFile.Load(output)).Reason);
         Assert.Equal("shrub", Assert.Single(doc.AllObjects()).ArchetypeId);
         Assert.Equal(new[] { "entry" }, Assert.Single(doc.AllMarkers()).Tags);
     }

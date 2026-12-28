@@ -1929,6 +1929,17 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_file_data(khaoz_worldstore_token o
 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_release_file(khaoz_worldstore_token token);
 
+/* Acquires a nonwaiting save lease. Exclusive is zero on a drive without locks. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_lock_world(const khaoz_tiles_file_path* directory,
+                                                         uint32_t create_directory,
+                                                         khaoz_worldstore_token* locked_world,
+                                                         khaoz_tiles_folder_id* folder, uint32_t* exclusive,
+                                                         khaoz_tiles_refusal* refusal);
+
+/* Repair completes provable work. Verify also refuses a world with missing or damaged files. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_finish_save(khaoz_worldstore_token locked_world, uint32_t mode,
+                                                          khaoz_tiles_save_reply* reply);
+
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_load_file_region(const khaoz_tiles_file_path* directory,
                                                                khaoz_tiles_region_coord key,
                                                                const khaoz_tiles_text_view* expected_hash,

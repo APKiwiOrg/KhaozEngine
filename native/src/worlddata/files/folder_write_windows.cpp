@@ -130,6 +130,9 @@ result<bool> visit_batch(std::span<const std::byte> batch,
 durability platform_durability() noexcept { return durability::process_exit; }
 
 result<lease_file> acquire_lease(const opened_file& directory, const std::filesystem::path& name) {
+    const auto writable = require_writable_directory(directory);
+    if (const auto* failure = std::get_if<error>(&writable))
+        return *failure;
     auto opened =
         open_regular(directory, name, FILE_GENERIC_READ | FILE_GENERIC_WRITE, operation::lock, disposition_open_if, 0);
     if (const auto* failure = std::get_if<error>(&opened)) {

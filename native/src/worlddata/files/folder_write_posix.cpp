@@ -112,6 +112,8 @@ result<lease_file> make_flock_lease(opened_file file, int code) noexcept {
 }
 
 result<lease_file> acquire_lease(const opened_file& directory, const std::filesystem::path& name) {
+    if (retry_interrupted([&] { return faccessat(descriptor_of(directory), ".", W_OK, AT_EACCESS); }) == -1)
+        return last_failure(operation::lock);
     const int descriptor = retry_interrupted([&] {
         return openat(descriptor_of(directory), name.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK,
                       0666);

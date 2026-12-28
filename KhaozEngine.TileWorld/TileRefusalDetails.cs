@@ -319,7 +319,16 @@ internal sealed class TileRefusalDetails
                 $"tileSize {Float(KHAOZ_TILES_FIELD_TILE_SIZE)} must be positive.",
             TileWorldRefusal.WorldFileLimitExceeded =>
                 $"{field} {Long(KHAOZ_TILES_FIELD_ACTUAL)} exceeds the limit of {Long(KHAOZ_TILES_FIELD_LIMIT)}.",
-            TileWorldRefusal.WorldFilePathUnsafe => "the file path cannot be traversed safely within the world directory.",
+            TileWorldRefusal.WorldFilePathUnsafe when field == "contentRoot" =>
+                "use a relative path within the supplied contentRoot. Pass a wider contentRoot to include sibling assets.",
+            TileWorldRefusal.WorldFilePathUnsafe =>
+                "the file path cannot be traversed safely within the world directory. Save to a separate folder with regular files.",
+            TileWorldRefusal.WorldSaveLockBusy => "another writer holds the save lock. Close it or retry after it finishes.",
+            TileWorldRefusal.WorldSaveLockUnavailable =>
+                "cannot open the save lock. Check write permissions or save to a writable folder.",
+            TileWorldRefusal.WorldSaveRegionUnavailable =>
+                "the manifest's region bytes are missing or damaged. Restore them from a backup or force-save a loaded copy.",
+            TileWorldRefusal.WorldSaveIoFailed => "cannot finish the interrupted save. Check the folder and retry.",
             TileWorldRefusal.ManifestReadFailed => "cannot read world manifest.",
             TileWorldRefusal.RegionReadFailed => "cannot read region file.",
             _ when field is not null => $"tile operation refused ({reason}) at {field}.",

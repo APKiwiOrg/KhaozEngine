@@ -34,10 +34,11 @@ internal static class TileNativeRefusal
     internal static void ThrowIfFileFailed(int status, in khaoz_tiles_refusal value) => Check(status, value, fileOperation: true);
 
     internal static void ThrowIfFileFailed(int status, in khaoz_tiles_refusal value, string sourceName,
-        RegionCoord? requestedRegion = null) => Check(status, value, fileOperation: true, sourceName, requestedRegion);
+        RegionCoord? requestedRegion = null, bool preferNativeSource = false) =>
+        Check(status, value, fileOperation: true, sourceName, requestedRegion, preferNativeSource);
 
     private static void Check(int status, in khaoz_tiles_refusal value, bool fileOperation,
-        string? sourceName = null, RegionCoord? requestedRegion = null)
+        string? sourceName = null, RegionCoord? requestedRegion = null, bool preferNativeSource = false)
     {
         using TileStoreHandle? detail = value.detail == 0
             ? null
@@ -95,7 +96,8 @@ internal static class TileNativeRefusal
         // A version refuses with details for the plane counts only, a file with many more.
         if (!fileOperation && counts != (detail is not null))
             throw new InvalidOperationException("Native tiles returned an unsupported world refusal detail.");
-        var refusal = (detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty).World(value, sourceName);
+        var refusal = (detail?.Borrow(TileRefusalDetails.Read) ?? TileRefusalDetails.Empty)
+            .World(value, preferNativeSource ? null : sourceName);
         if (counts && (refusal.ActualPlaneCount is null || refusal.ExpectedPlaneCount is null))
             throw new InvalidOperationException("Native tiles returned a plane count refusal without its counts.");
         throw refusal;

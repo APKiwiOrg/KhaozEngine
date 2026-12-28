@@ -120,6 +120,8 @@ result<locked_folder> locked_folder::acquire(const std::filesystem::path& caller
 
 bool locked_folder::exclusive() const noexcept { return state_ && state_->lease.exclusive; }
 
+folder_identity locked_folder::identity() const noexcept { return state_ ? *state_->identity : folder_identity{}; }
+
 durability locked_folder::guarantee() const noexcept { return platform_durability(); }
 
 outcome locked_folder::ensure_regions() {

@@ -56,6 +56,7 @@ class locked_folder {
     ~locked_folder();
 
     [[nodiscard]] bool exclusive() const noexcept;
+    [[nodiscard]] folder_identity identity() const noexcept;
     durability guarantee() const noexcept;
     outcome ensure_regions();
     result<fresh_file> create_fresh(folder_part parent, const entry_name& name);

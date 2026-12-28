@@ -237,9 +237,11 @@ result<opened_file> open_relative(const opened_file& directory, const std::files
     return open_component(directory, name.native(), access, step, disposition, sharing, options | open_reparse);
 }
 
-result<opened_file> open_listing(const opened_file& directory) {
-    auto reopened = open_component(directory, {}, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, operation::list,
-                                   disposition_open, share_all, directory_only);
+namespace {
+
+result<opened_file> reopen_directory(const opened_file& directory, ACCESS_MASK access, operation step) {
+    auto reopened =
+        open_component(directory, {}, access | FILE_READ_ATTRIBUTES, step, disposition_open, share_all, directory_only);
     if (const auto* failure = std::get_if<error>(&reopened))
         return *failure;
     const auto original = identify_directory(directory);
@@ -249,8 +251,21 @@ result<opened_file> open_listing(const opened_file& directory) {
     if (const auto* failure = std::get_if<error>(&observed))
         return *failure;
     if (std::get<folder_identity>(original) != std::get<folder_identity>(observed))
-        return path_error(operation::list);
+        return path_error(step);
     return reopened;
+}
+
+} // namespace
+
+result<opened_file> open_listing(const opened_file& directory) {
+    return reopen_directory(directory, FILE_LIST_DIRECTORY, operation::list);
+}
+
+outcome require_writable_directory(const opened_file& directory) {
+    const auto opened = reopen_directory(directory, FILE_ADD_FILE, operation::lock);
+    if (const auto* failure = std::get_if<error>(&opened))
+        return *failure;
+    return {};
 }
 
 result<node_kind> handle_kind(const opened_file& file) {

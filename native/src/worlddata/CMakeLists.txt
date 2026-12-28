@@ -23,6 +23,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_placement_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_plan_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_region_shares.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_save_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_clearance_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_walk_rows_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_walk_abi.cpp"
@@ -75,6 +76,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/file_admission.cpp
     tiles/file_text.cpp
     tiles/region_file.cpp
+    tiles/save_transaction.cpp
     tiles/world_file.cpp
     tiles/admission.cpp
     tiles/ground_height.cpp
@@ -215,6 +217,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_write_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp
+    tiles/save_transaction.cpp
     tiles/ground_height.cpp
     tiles/ground_lattice.cpp
     tiles/lowest_corner.cpp

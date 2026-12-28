@@ -3,6 +3,7 @@
 #include "tiles_file_io.hpp"
 #include "tiles_product_io.hpp"
 #include "tiles_region_shares.hpp"
+#include "tiles_save_lock.hpp"
 #include "worlddata/tiles/file_limits.hpp"
 #include "worlddata/tiles/region_file.hpp"
 #include "worlddata/tiles/region_read.hpp"
@@ -178,7 +179,10 @@ khaoz_status KHAOZ_CALL khaoz_tiles_file_data(khaoz_worldstore_token owner, uint
 }
 
 khaoz_status KHAOZ_CALL khaoz_tiles_release_file(khaoz_worldstore_token token) {
-    return khaoz::abi::guard([&] { return owners.erase(token); });
+    return khaoz::abi::guard([&] {
+        const auto saved = release_save_lock(token);
+        return saved == KHAOZ_ERROR_WRONG_KIND ? owners.erase(token) : saved;
+    });
 }
 
 khaoz_status KHAOZ_CALL khaoz_tiles_read_region_file(const khaoz_tiles_file_path* directory,

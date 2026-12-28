@@ -7,9 +7,22 @@ namespace KhaozEngine.TileWorld;
 /// <summary>A region coordinate and its hash as listed in a saved world.</summary>
 public readonly record struct TileWorldFileRegion(RegionCoord Region, string Hash);
 
+/// <summary>The number of staged regions promoted and obsolete files removed during recovery.</summary>
+public readonly record struct TileWorldFinishSaveResult(int PromotedRegions, int RemovedFiles);
+
 /// <summary>A read-only view of a saved world manifest and the matching region files.</summary>
 public sealed partial class TileWorldFiles
 {
+    /// <summary>Completes an interrupted save under the writer lock and verifies the resulting world files.</summary>
+    public static TileWorldFinishSaveResult FinishSave(string directory) => FinishSaveWithLock(directory).Result;
+
+    internal static (TileWorldFinishSaveResult Result, bool Exclusive) FinishSaveWithLock(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        using var save = TileSaveLock.Acquire(directory, create: false);
+        return (save.Finish(verify: true), save.Exclusive);
+    }
+
     private readonly string _directory;
     private readonly string _absoluteDirectory;
     private readonly Dictionary<RegionCoord, string> _hashes;

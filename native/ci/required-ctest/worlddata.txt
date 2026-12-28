@@ -141,3 +141,6 @@ worlddata.MapPrefabChildRuleAllocations
 worlddata.MapPrefabRemap
 worlddata.MapPrefabRemapSeeds
 worlddata.MapPrefabRemapAllocations
+worlddata.MapSceneDiscovery
+worlddata.MapSceneDiscoverySeeds
+worlddata.MapSceneDiscoveryAllocations

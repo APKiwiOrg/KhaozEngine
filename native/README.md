@@ -3852,6 +3852,41 @@ returns them. The collector checks payload keys and observations at the interfac
 native and composed sessions. The managed trace covers 44 directed windows and 160 seeded
 windows across six maps in both forms, including 108 membership queries through the acquired views.
 
+**Scene discovery**
+
+Discovery projects resource corners in binary64, expands each XZ side by the freeze quantum and
+one outward representable step, and leaves Y unbounded. Placement discovery unions render, LOD
+and light extents, shape reach and the placement origin. A KECL v1 shape is scanned once per
+verified collision or selection resource. The traversal checks counts against remaining bytes,
+uses a fixed 16-level compound stack and retains no vertices. Opaque resources give zero reach.
+Dependency visitation preserves declared order and repetitions.
+
+The scene scan accounts for rows, total and per-resource memberships, scanned bytes and metadata
+bytes in the managed order. Surface metadata reads only directory and index pages. Stored pages
+charge their file bytes and four times their size for transient decoding. Resident and stored rows
+then charge the same index metadata. Tile metadata charges the file size before the pinned tile
+reader opens it, then the non-sculpt row count. The pinned decoder records the authored byte length
+of each sculpt delta array, which the metadata scan charges in tile Z then X order.
+
+| Tile input | Managed reader | Native pinned reader |
+|---|---|---|
+| Missing file | Missing, file exception | Missing, `PinnedContentUnavailable` |
+| Truncated JSON | Corrupt, JSON exception | Corrupt, `SchemaMalformed` |
+| Non-object placement | Corrupt, `SchemaObjectRequired` | Corrupt, `SchemaMalformed` |
+| Wrong sculpt delta count | Corrupt, `SchemaArrayLengthMismatch` | Corrupt, `SchemaMalformed` |
+| Canonical digest mismatch | Corrupt, `DigestMismatch` | Corrupt, `DigestMismatch` |
+| Wrong sculpt delta count with the placement row limit already exhausted | Capacity exceeded, `MaxMetadataRows` | Corrupt, `SchemaMalformed` |
+
+The pinned reader can return damage before the scene account reaches the row and second-scan
+limits. A pinned digest failure retains the file-size charge, since the typed rows are unavailable
+to the scene account. The managed metadata reader charges its second sculpt scan before comparing
+the digest.
+
+The trace checks all five KECL shape tags over 20 directed inputs and 80 seeded shapes, 36 made
+point, light and rectangle poses, five public asset closures, and 11 public prefab and synthetic
+water children. It compares surface metadata for five maps in both forms and covers the tile
+damage and allowance boundaries separately.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.

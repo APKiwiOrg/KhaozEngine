@@ -1084,3 +1084,26 @@ if(BUILD_TESTING)
 endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE map/resource_pose.cpp)
+
+target_sources(khaoz_native_worlddata_objects PRIVATE
+    map/scene_bounds.cpp map/scene_dependencies.cpp map/scene_metadata.cpp map/scene_metadata_bytes.cpp
+    map/scene_metadata_rows.cpp map/scene_shape_reach.cpp)
+set_property(SOURCE map/scene_bounds.cpp map/scene_shape_reach.cpp APPEND PROPERTY
+    COMPILE_OPTIONS ${worlddata_fp_environment_options})
+
+if(BUILD_TESTING)
+    target_sources(khaoz_native_worlddata_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_map_scene_discovery.cpp" "${PROJECT_SOURCE_DIR}/tests/test_map_scene_tiles.cpp")
+    target_sources(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_map_scene_memory.cpp")
+    khaoz_add_doctest(worlddata.MapSceneDiscovery 3 --test-suite=map_scene)
+    khaoz_add_doctest(worlddata.MapSceneDiscoverySeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_scene_seeds)
+    khaoz_add_doctest(worlddata.MapSceneDiscoveryAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_scene_allocations)
+    set_tests_properties(worlddata.MapSceneDiscovery worlddata.MapSceneDiscoverySeeds worlddata.MapSceneDiscoveryAllocations
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture scene-discovery.tsv scene-metadata.tsv scene-shape-seeds.tsv scene-tile-metadata.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+endif()

@@ -308,7 +308,7 @@ if(BUILD_TESTING)
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
     khaoz_add_doctest(render.Cpu.GltfMemory 1 TARGET khaoz_render_gltf_memory_tests --test-suite=RenderGltfMemory)
 
-    foreach(fixture README.md built.txt repository-models.txt arm-fused.txt sse-fused.txt sse-plain.txt
+    foreach(fixture built.txt repository-models.txt arm-fused.txt sse-fused.txt sse-plain.txt
                     textures/white-pixel.png models/cubic.glb
                     models/external-image.glb models/indices-u32.glb models/normalised.glb models/numbers.glb
                     models/sparse.glb models/geometry-colors.glb models/geometry-modes.glb

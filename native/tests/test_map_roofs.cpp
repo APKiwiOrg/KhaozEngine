@@ -109,7 +109,7 @@ std::string counts_row(const map::roof_preparation_counts& counts) {
 
 std::string preparation_row(int index, const map::roof_prepare_result& result, bool native_bytes = false) {
     std::ostringstream row;
-    row << index << "\tprepare\t" << name(result.status) << '\t';
+    row << index << "\tprepare\t" << name(result.status()) << '\t';
     if (result.capacity) {
         const auto& capacity = *result.capacity;
         row << (capacity.limit == map::roof_capacity_limit::prepared_bytes ? "MaxPreparedBytes" : "MaxPreparedFaces");
@@ -142,7 +142,7 @@ std::string observation_row(int index, int place, const map::roof_observation& r
 }
 
 map::roof_observation borrow(const map::roof_policy_result& answer) {
-    return {answer.status, answer.space, answer.witness, answer.rows};
+    return {answer.status(), answer.space, answer.witness, answer.rows};
 }
 
 std::vector<std::string> read_rows(const char* file) {
@@ -237,7 +237,7 @@ TEST_SUITE("map_roofs") {
                 scene.limits.prepared_bytes = bytes.requested - 1;
             const auto result = map::roof_evaluation_buffer::prepare(scene, fault.starts_with("complete-policy"));
             if (transform_limit) {
-                CHECK(result.status == map::roof_prepare_status::capacity_exceeded);
+                CHECK(result.status() == map::roof_prepare_status::capacity_exceeded);
                 REQUIRE(result.capacity);
                 const auto& refused = map::filled(result.capacity);
                 CHECK(refused.used == bytes.used);
@@ -373,7 +373,7 @@ TEST_SUITE("map_roofs") {
         view.reads = {};
         view.records = {};
         const auto built = map::roof_evaluation_buffer::prepare({view, {}, {}, true, false});
-        CHECK(built.status == map::roof_prepare_status::complete_for_scope);
+        CHECK(built.status() == map::roof_prepare_status::complete_for_scope);
         REQUIRE(built.buffer);
         REQUIRE(built.counts);
         CHECK(map::filled(built.counts).header.records == 0);
@@ -395,7 +395,7 @@ TEST_SUITE("map_roofs") {
         for (const auto limits : {map::roof_scene_limits{header, faces}, map::roof_scene_limits{header, 0},
                                   map::roof_scene_limits{header + plan_patches - 1, faces}}) {
             const auto limited = map::roof_evaluation_buffer::prepare({view, scene.intent, limits, true, false});
-            REQUIRE(limited.status == map::roof_prepare_status::capacity_exceeded);
+            REQUIRE(limited.status() == map::roof_prepare_status::capacity_exceeded);
             REQUIRE(limited.capacity);
             const auto& capacity = map::filled(limited.capacity);
             CHECK(capacity.limit == map::roof_capacity_limit::prepared_bytes);
@@ -412,7 +412,7 @@ TEST_SUITE("map_roofs") {
                                 plan.bound_associations * sizeof(map::membership_cell_demand);
         const map::roof_scene limited_scene{view, scene.intent, {header + plan_bytes, faces}, true, false};
         const auto limited = map::roof_evaluation_buffer::prepare(limited_scene);
-        REQUIRE(limited.status == map::roof_prepare_status::capacity_exceeded);
+        REQUIRE(limited.status() == map::roof_prepare_status::capacity_exceeded);
         REQUIRE(limited.counts);
         REQUIRE(limited.capacity);
         const auto& capacity = map::filled(limited.capacity);
@@ -423,7 +423,7 @@ TEST_SUITE("map_roofs") {
         CHECK(map::filled(limited.counts).plan.unique_target_slots == plan.unique_target_slots);
         const auto policy =
             map::evaluate_roof_policy(limited_scene, fixture.points().front(), map::roof_mode::always_hidden);
-        CHECK(policy.status == map::membership_status::capacity_exceeded);
+        CHECK(policy.status() == map::membership_status::capacity_exceeded);
         CHECK(policy.preparation_failure == map::roof_prepare_status::capacity_exceeded);
         CHECK(policy.rows.empty());
     }
@@ -433,7 +433,7 @@ TEST_SUITE("map_roofs") {
         const std::array<std::string_view, 2> duplicated{"roof", "roof"};
         fixture.spaces.view.building.roof_ids = duplicated;
         const auto room = map::membership_prepared_view::build(fixture.spaces.view);
-        CHECK(std::get<map::membership_prepare_failure>(room).status == map::membership_prepare_status::invalid);
+        CHECK(std::get<map::membership_prepare_failure>(room).status() == map::membership_prepare_status::invalid);
         const auto roof =
             map::roof_evaluation_buffer::prepare({fixture.spaces.view, fixture.intent(), {}, true, false});
         CHECK(roof.buffer.has_value());

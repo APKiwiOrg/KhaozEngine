@@ -184,8 +184,7 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
             }
             space_refusal reason{error->reason};
             reason.detail = *error;
-            const auto status = error->reason == refusal_reason::out_of_memory ? capacity_exceeded : not_representable;
-            return membership_prepare_failure{status, reason};
+            return membership_prepare_failure{not_representable, std::move(reason)};
         }
         auto& patch = result.patches_[read];
         auto& compiled = std::get<ground_shape>(shape);
@@ -205,8 +204,7 @@ membership_cells::build(const fp::FpScope& scope, const map_effective_view& view
         if (const auto* error = std::get_if<refusal>(&world)) {
             space_refusal reason{error->reason};
             reason.detail = *error;
-            const auto status = error->reason == refusal_reason::out_of_memory ? capacity_exceeded : not_representable;
-            return membership_prepare_failure{status, reason};
+            return membership_prepare_failure{not_representable, std::move(reason)};
         }
         auto* placed = std::get_if<std::optional<posed_patch>>(&world);
         if (placed == nullptr)

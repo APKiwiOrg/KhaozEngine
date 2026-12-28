@@ -25,7 +25,7 @@ enum class plant_status : std::uint8_t {
 
 struct plant_failure {
     plant_failure(plant_status value, std::optional<refusal_reason> detail = {}) noexcept
-        : status(value), refusal(detail) {}
+        : status(detail == refusal_reason::out_of_memory ? plant_status::capacity_exceeded : value), refusal(detail) {}
 
     plant_status status;
     std::optional<refusal_reason> refusal;

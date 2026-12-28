@@ -26,10 +26,12 @@ struct membership_face_capacity {
     std::uint64_t limit;
 };
 
-struct membership_prepare_failure {
-    membership_prepare_status status;
-    std::optional<space_refusal> reason;
-    std::optional<membership_face_capacity> faces{};
+struct membership_prepare_failure : refused_status<membership_prepare_status> {
+    membership_prepare_failure(membership_prepare_status status, std::optional<space_refusal> reason = {},
+                               std::optional<membership_face_capacity> face_capacity = {}) noexcept
+        : refused_status(status, std::move(reason)), faces(face_capacity) {}
+
+    std::optional<membership_face_capacity> faces;
 };
 
 class membership_face_allowance {

@@ -100,12 +100,10 @@ class roof_evaluation_scratch {
     std::vector<roof_intent_row> rows_;
 };
 
-struct roof_prepare_result {
-    roof_prepare_status status;
+struct roof_prepare_result : refused_status<roof_prepare_status> {
     std::optional<roof_evaluation_buffer> buffer;
     std::optional<roof_preparation_counts> counts;
     std::optional<roof_capacity> capacity;
-    std::optional<space_refusal> reason;
     std::optional<roof_unbuilt_stage> unbuilt;
 };
 
@@ -119,8 +117,7 @@ struct roof_acquisition {
     std::optional<std::string_view> effective_digest;
 };
 
-struct roof_policy_result {
-    membership_status status;
+struct roof_policy_result : refused_status<membership_status> {
     std::optional<std::string_view> space;
     space_read_witness witness;
     std::vector<roof_intent_row> rows;

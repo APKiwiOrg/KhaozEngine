@@ -40,7 +40,7 @@ membership_prepare_failure unresolved_chain(record_ref reference) noexcept {
 }
 
 portal_point authored_point(const fp::FpScope& scope, const map_effective_view& view, const lattice_vertex& vertex,
-                            std::int32_t units) noexcept {
+                            std::int32_t units) {
     const auto* surface = view.surface(vertex.surface_id);
     if (surface == nullptr)
         return bad;

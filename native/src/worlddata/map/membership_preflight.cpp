@@ -275,14 +275,11 @@ std::optional<membership_prepare_failure> preflight_membership_geometry(const fp
                 return bad;
             const auto pose = pose_for(view.records[i].pose);
             const auto heights = placed_prism_heights(scope, *prism, pose_ptr(pose));
-            if (const auto* error = std::get_if<refusal>(&heights)) {
-                if (error->reason == refusal_reason::space_prism_separation_invalid)
-                    return bad;
-                if (error->reason == refusal_reason::out_of_memory)
-                    return membership_prepare_failure{capacity_exceeded, space_refusal{refusal_reason::out_of_memory}};
+            if (prepared_geometry_value(heights) == nullptr) {
+                const auto* error = std::get_if<refusal>(&heights);
+                return error != nullptr && error->reason == refusal_reason::space_prism_separation_invalid ? bad
+                                                                                                           : precision;
             }
-            if (!std::holds_alternative<prism_height_pair>(heights))
-                return precision;
             if (auto failure = check_prism_domain(scope, prism->footprint, pose_ptr(pose)))
                 return failure;
         }

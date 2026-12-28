@@ -243,13 +243,14 @@ class cold_kernel_input {
         const auto id = input_.prisms()[index]->id;
         if (!std::isfinite(source.lower_y) || !std::isfinite(source.upper_y) || source.lower_y >= source.upper_y)
             throw membership_cold_failure{invalid, {}};
-        auto heights = cold_geometry(placed_prism_heights(fp_, source, input_.prism_pose(id)));
-        if (auto* failure = std::get_if<membership_cold_failure>(&heights)) {
-            if (failure->reason && failure->reason->detail.reason == refusal_reason::space_prism_separation_invalid) {
-                failure->reason->detail.record_id(id);
-                failure->reason->space_id = source.space.id;
+        const auto heights = cold_geometry(placed_prism_heights(fp_, source, input_.prism_pose(id)));
+        if (const auto* failure = std::get_if<membership_cold_failure>(&heights)) {
+            auto reason = failure->reason();
+            if (reason && reason->detail.reason == refusal_reason::space_prism_separation_invalid) {
+                reason->detail.record_id(id);
+                reason->space_id = source.space.id;
             }
-            throw *failure;
+            throw membership_cold_failure{failure->status(), std::move(reason)};
         }
         return std::get<prism_height_pair>(heights);
     }
@@ -347,16 +348,16 @@ class cold_kernel_input {
                 cold_value(input_.boundary(part.ceiling.owner, part.upper ? "canonical-ceiling" : "open-top"));
     }
 
-    static membership_cold_failure prism_failure(membership_prepare_failure failure) {
-        if (failure.reason)
-            return {project_membership_refusal(*failure.reason), failure.reason};
-        switch (failure.status) {
+    static membership_cold_failure prism_failure(const membership_prepare_failure& failure) {
+        if (const auto& reason = failure.reason())
+            return {project_membership_refusal(*reason), reason};
+        switch (failure.status()) {
         case membership_prepare_status::not_representable:
             return precision;
         case membership_prepare_status::capacity_exceeded:
             return capacity;
         default:
-            return membership_cold_failure{missing_geometry, failure.reason};
+            return missing;
         }
     }
 
@@ -382,7 +383,7 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
     into.parents.clear();
     into.domain_keys.clear();
     const auto chain = adapter.get_chain(space, space_link::parent);
-    into.status = resolved;
+    into.settle(resolved);
     into.space = chain.front()->id;
     for (std::size_t i = 0; i < chain.size(); ++i) {
         if (i != 0)
@@ -513,7 +514,7 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
         throw membership_cold_failure{missing_geometry, incomplete_acquisition(view.source())};
     for (const auto s : targets)
         resolve(fp, view, context, adapter, s, world, scratch.discarded);
-    out.observation.status = out.column.empty() ? outside : resolved;
+    out.observation.settle(out.column.empty() ? outside : resolved);
 }
 
 bool in_scope(const fp::FpScope&, const space_scope& scope, membership_frame_point presentation,
@@ -550,7 +551,7 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
     into.column.clear();
     // Fields are reset in place: the arrays of the last answer keep their room.
     auto& out = into.observation;
-    out.status = outside;
+    out.settle(outside);
     out.presentation = presentation;
     out.witness = view.witness;
     out.point = {};
@@ -558,7 +559,6 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
     out.parents.clear();
     out.domain_keys.clear();
     out.legacy.reset();
-    out.refusal.reset();
     out.overlap_owners.clear();
     const auto unselected = [&] {
         into.column.clear();
@@ -630,17 +630,19 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         membership_point_kernel kernel(adapter, scratch.work);
         const auto selected = kernel.query(query_point.y);
         if (!selected.part) {
-            out.status = selected.status == outside && incomplete ? missing_geometry : selected.status;
-            if (const auto& stopped = kernel.stopped(); stopped)
-                out.refusal = adapter.prism_stop(*stopped, selected.status);
-            else if (selected.status == ambiguous) {
+            if (const auto& stopped = kernel.stopped(); stopped) {
+                out.settle(selected.status, adapter.prism_stop(*stopped, selected.status));
+            } else if (selected.status == ambiguous) {
                 kernel.for_each_surviving([&](const membership_part& part) {
                     out.overlap_owners.push_back(input.spaces()[part.owner].record->id);
                 });
                 std::ranges::sort(out.overlap_owners, ordinal_less{});
-                out.refusal.emplace(refusal_reason::space_occupied_overlap);
-            } else if (selected.status == outside && incomplete)
-                out.refusal = incomplete_acquisition(view);
+                out.settle(ambiguous, space_refusal{refusal_reason::space_occupied_overlap});
+            } else if (selected.status == outside && incomplete) {
+                out.settle(missing_geometry, incomplete_acquisition(view));
+            } else {
+                out.settle(selected.status);
+            }
             into.clear_selection();
             return;
         }
@@ -649,12 +651,10 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         out.legacy = selected.part->compatibility;
     } catch (const membership_cold_failure& failure) {
         unselected();
-        out.refusal = failure.reason;
-        out.status = allocation_failed(out.refusal) ? capacity_exceeded : failure.status;
+        out.settle(failure.status(), failure.reason());
     } catch (const std::bad_alloc&) {
         unselected();
-        out.status = capacity_exceeded;
-        out.refusal.emplace(refusal_reason::out_of_memory);
+        out.settle(capacity_exceeded, space_refusal{refusal_reason::out_of_memory});
     }
 }
 

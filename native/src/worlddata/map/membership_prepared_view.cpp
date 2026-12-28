@@ -199,7 +199,7 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
         const auto* witness = indexed_view.record_witness(row->id);
         const auto pose = witness == nullptr ? std::nullopt : pose_for(witness->pose);
         const auto heights = placed_prism_heights(scope, *prism, pose_ptr(pose));
-        const auto* interval = std::get_if<prism_height_pair>(&heights);
+        const auto* interval = prepared_geometry_value(heights);
         if (interval == nullptr)
             return precision;
         built.lower = interval->first;

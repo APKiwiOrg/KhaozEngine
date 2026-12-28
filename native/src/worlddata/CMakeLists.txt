@@ -410,6 +410,7 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     "${PROJECT_SOURCE_DIR}/tests/test_map_foliage.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_plant_allocations.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_allocation_sweeps.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_space_primitives.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_prepared_space.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_rings.cpp"
@@ -841,6 +842,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_foliage_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_foliage_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_patch_rich.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_space_allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_allocation_sweeps.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_roof_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_plant_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_plant_reviewed_case.cpp"
@@ -878,11 +880,11 @@ if(BUILD_TESTING)
         --test-suite=map_water_allocations)
     khaoz_add_doctest(worlddata.MapMemory 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_memory)
-    khaoz_add_doctest(worlddata.MapPlantAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapPlantAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_plant_allocations)
-    khaoz_add_doctest(worlddata.MapSpaceAllocations 12 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSpaceAllocations 15 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_space_allocations)
-    khaoz_add_doctest(worlddata.MapRoofAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapRoofAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_roof_allocations)
 
     khaoz_add_doctest(worlddata.MapFoliageAllocations 2 TARGET khaoz_native_tiles_allocation_tests

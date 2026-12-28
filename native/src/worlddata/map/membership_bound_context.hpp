@@ -13,26 +13,8 @@
 
 namespace khaoz::worlddata::map {
 
-struct membership_cold_failure final : std::exception {
-    membership_cold_failure(membership_status status_value, std::optional<space_refusal> refusal_reason_value) noexcept
-        : status(status_value), reason(std::move(refusal_reason_value)) {
-        if (allocation_failed(reason))
-            status = membership_status::capacity_exceeded;
-    }
-    // A refusal that finds no memory for its copy says so, it never throws.
-    membership_cold_failure(const membership_cold_failure& other) noexcept
-        : membership_cold_failure(other.status, other.reason) {}
-    membership_cold_failure(membership_cold_failure&&) noexcept = default;
-    membership_cold_failure& operator=(const membership_cold_failure& other) noexcept {
-        if (this != &other)
-            *this = membership_cold_failure(other);
-        return *this;
-    }
-    membership_cold_failure& operator=(membership_cold_failure&&) noexcept = default;
-    ~membership_cold_failure() override = default;
-
-    membership_status status;
-    std::optional<space_refusal> reason;
+struct membership_cold_failure final : std::exception, refused_status<membership_status> {
+    using refused_status::refused_status;
 };
 
 inline membership_cold_failure membership_allocation_failure() noexcept {

@@ -35,6 +35,13 @@ class preparation {
     std::optional<plant_clearance> clearance_;
 };
 
+plant_batch refused_batch(plant_failure failure) noexcept {
+    plant_batch batch;
+    batch.status = failure.status;
+    batch.refusal = failure.refusal;
+    return batch;
+}
+
 std::int32_t place_of(std::vector<std::string>& table, std::string_view value) {
     const auto found = std::ranges::find(table, value);
     if (found != table.end())
@@ -90,7 +97,7 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
         } else if (candidate.place == plant_candidate_place::on_raster) {
             if (const auto status = made.ensure(scope, chunk, options.cache_cells);
                 status.status != plant_status::complete)
-                return {status.status, {}, {}, {}, status.refusal};
+                return refused_batch(status);
             if (options.cell_metrics != nullptr)
                 ++options.cell_metrics->roots;
             point = made.evaluate(scope, x, z, worker);
@@ -135,7 +142,7 @@ plant_batch generate(const fp::FpScope& scope, const plant_chunk_view& chunk,
     // The managed digest of a chunk prepares it when no candidate did, and may refuse the whole batch.
     if (!plant_known_off_raster(scope, layer, *rectangle)) {
         if (const auto status = made.ensure(scope, chunk, options.cache_cells); status.status != plant_status::complete)
-            return {status.status, {}, {}, {}, status.refusal};
+            return refused_batch(status);
     }
     return batch;
 }
@@ -147,7 +154,7 @@ plant_batch plant_instances(const fp::FpScope& scope, const plant_chunk_view& ch
     try {
         return generate(scope, chunk, observe, options);
     } catch (const std::bad_alloc&) {
-        return {plant_status::capacity_exceeded, {}, {}, {}, refusal_reason::out_of_memory};
+        return refused_batch(plant_allocation_failure());
     }
 }
 

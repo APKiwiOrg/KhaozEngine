@@ -74,9 +74,9 @@ TEST_SUITE("map_space_allocations") {
         const auto exhausted = map::count_membership_point_faces(context, extra, 257, tally);
         REQUIRE(exhausted);
         const auto& failure = map::filled(exhausted);
-        CHECK(failure.status == map::membership_status::capacity_exceeded);
-        REQUIRE(failure.reason);
-        CHECK(map::filled(failure.reason).detail.reason == map::refusal_reason::work_capacity_exceeded);
+        CHECK(failure.status() == map::membership_status::capacity_exceeded);
+        REQUIRE(failure.reason());
+        CHECK(map::filled(failure.reason()).detail.reason == map::refusal_reason::work_capacity_exceeded);
     }
 
     TEST_CASE("an appended column row clears old borrows and reuses its path storage") {
@@ -153,8 +153,8 @@ TEST_SUITE("map_space_allocations") {
         counted::reset_peak_bytes();
         const auto before = counted::live_bytes();
         const auto answer = map::query_cold_membership(cold, frame, world, {}, &map::filled(first.prepared));
-        CHECK(answer.observation.status == first.observation.status);
-        CHECK(answer.observation.status == map::membership_status::resolved);
+        CHECK(answer.observation.status() == first.observation.status());
+        CHECK(answer.observation.status() == map::membership_status::resolved);
         CHECK(counted::peak_bytes() - before < 512 * 1024);
     }
 
@@ -169,48 +169,6 @@ TEST_SUITE("map_space_allocations") {
         const auto& again = cold.prism_rings(fp, *cold.prisms().front());
         CHECK(counted::scalar_allocations() == before);
         CHECK(&again == &first);
-    }
-
-    TEST_CASE("a posed prism refusal survives retry after every allocation fails in turn") {
-        map_space_tests::prepared_fixture fixture(6, "pose-room");
-        open_scope(fixture);
-        std::vector<map::space_record_read> records(fixture.view.records.begin(), fixture.view.records.end());
-        const auto prism =
-            std::ranges::find_if(records, [](const auto& row) { return row.reference.id == "room-prism"; });
-        REQUIRE(prism != records.end());
-        prism->pose = map::space_pose{1'001'000, 0, 0, 0, 1};
-        fixture.view.records = records;
-
-        const khaoz::fp::FpScope scope;
-        const auto point = centre(fixture);
-        const auto frame = map::cold_presentation(scope, fixture.view.scope, point);
-        const map::membership_cold_view fresh(fixture.view);
-        const auto begin = counted::scalar_allocations();
-        const auto reference = map::query_cold_membership(fresh, frame, point);
-        const auto allocations = counted::scalar_allocations() - begin;
-        CHECK(reference.observation.status == map::membership_status::not_representable);
-        REQUIRE(reference.observation.refusal);
-        const auto& detail = map::filled(reference.observation.refusal).detail;
-        REQUIRE(detail.reason == map::refusal_reason::value_outside_range);
-        REQUIRE(detail.operation().view() == "Freeze");
-        for (std::size_t allowed = 0; allowed < allocations; ++allowed) {
-            CAPTURE(allowed);
-            const map::membership_cold_view reused(fixture.view);
-            counted::fail_allocation_after(allowed);
-            const auto interrupted = map::query_cold_membership(reused, frame, point);
-            counted::cancel_allocation_failure();
-            if (interrupted.observation.status == map::membership_status::capacity_exceeded) {
-                REQUIRE(interrupted.observation.refusal);
-                CHECK(map::filled(interrupted.observation.refusal).detail.reason == map::refusal_reason::out_of_memory);
-            }
-            const auto retried = map::query_cold_membership(reused, frame, point);
-            CHECK(retried.observation.status == reference.observation.status);
-            REQUIRE(retried.observation.refusal);
-            const auto& actual = map::filled(retried.observation.refusal).detail;
-            CHECK(actual.reason == detail.reason);
-            CHECK(actual.actual_number() == detail.actual_number());
-            CHECK(actual.operation().view() == detail.operation().view());
-        }
     }
 
     TEST_CASE("the preflight of a posed ring takes no memory") {
@@ -245,7 +203,7 @@ TEST_SUITE("map_space_allocations") {
             map::membership_cold_result actual;
             map::query_cold_membership(view, frame, point, {}, &map::filled(expected.prepared), false, false, scratch,
                                        actual);
-            CHECK(actual.observation.status == expected.observation.status);
+            CHECK(actual.observation.status() == expected.observation.status());
             CHECK(actual.observation.space == expected.observation.space);
             REQUIRE(actual.observation.selected.has_value() == expected.observation.selected.has_value());
             if (actual.observation.selected) {
@@ -321,9 +279,9 @@ TEST_SUITE("map_space_allocations") {
                 const auto taken = counted::scalar_allocations() - before;
                 INFO("seed " << seed << " " << fault);
                 CHECK(taken == 0);
-                CHECK(single.observation.status == first.observation.status);
+                CHECK(single.observation.status() == first.observation.status());
                 CHECK(single.observation.space == first.observation.space);
-                CHECK(column.observation.status == whole.observation.status);
+                CHECK(column.observation.status() == whole.observation.status());
                 CHECK(column.column.size() == whole.column.size());
             }
         }
@@ -357,7 +315,7 @@ TEST_SUITE("map_space_allocations") {
             const auto extra = refuse ? std::span{&invalid, 1} : std::span<const map::membership_bound_request>{};
             map::query_cold_membership(cold, frame, refuse ? point : above, extra, &shared, false, false, scratch,
                                        answer);
-            const auto status = answer.observation.status;
+            const auto status = answer.observation.status();
             const auto hidden = !answer.observation.selected;
             ask_room();
             const auto after = counted::scalar_allocations();

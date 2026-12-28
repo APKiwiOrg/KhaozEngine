@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 
@@ -39,9 +40,38 @@ struct space_refusal {
     bool arithmetic_cause = false;
 };
 
-[[nodiscard]] inline bool allocation_failed(const std::optional<space_refusal>& failure) noexcept {
-    return failure && failure->detail.reason == refusal_reason::out_of_memory;
-}
+/// The status of an answer and the refusal behind it, which change only together. A refusal that found no memory, also
+/// for its own copy, makes every status a full capacity.
+template <typename Status> class refused_status {
+  public:
+    refused_status(Status status, std::optional<space_refusal> reason = {}) noexcept
+        : status_(status), reason_(std::move(reason)) {
+        if (out_of_memory())
+            status_ = Status::capacity_exceeded;
+    }
+    refused_status(const refused_status& other) noexcept : refused_status(other.status_, other.reason_) {}
+    refused_status(refused_status&&) noexcept = default;
+    refused_status& operator=(const refused_status& other) noexcept {
+        if (this != &other)
+            *this = refused_status(other);
+        return *this;
+    }
+    refused_status& operator=(refused_status&&) noexcept = default;
+    ~refused_status() = default;
+
+    [[nodiscard]] Status status() const noexcept { return status_; }
+    [[nodiscard]] const std::optional<space_refusal>& reason() const noexcept { return reason_; }
+    [[nodiscard]] bool out_of_memory() const noexcept {
+        return reason_ && reason_->detail.reason == refusal_reason::out_of_memory;
+    }
+    void settle(Status status, std::optional<space_refusal> reason = {}) noexcept {
+        *this = refused_status(status, std::move(reason));
+    }
+
+  private:
+    Status status_;
+    std::optional<space_refusal> reason_;
+};
 
 [[nodiscard]] bool geometry_invalid(const space_refusal& error) noexcept;
 [[nodiscard]] bool geometry_missing(const space_refusal& error) noexcept;

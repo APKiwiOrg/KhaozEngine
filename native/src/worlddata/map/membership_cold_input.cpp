@@ -177,7 +177,7 @@ chain_result demand_chain(const fp::FpScope& fp, const map_effective_view& view,
         membership_cold_chain prepared{ref, row, segment, out.chain_cells.size(), 0};
         const auto demand_result = membership_chain_cells(view, chain, segment);
         if (const auto* error = std::get_if<membership_prepare_failure>(&demand_result)) {
-            if (error->status == membership_prepare_status::not_representable)
+            if (error->status() == membership_prepare_status::not_representable)
                 return precision;
             space_refusal detail{patch_unavailable};
             const auto& source = filled(chain.source_patch);

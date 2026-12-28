@@ -137,24 +137,16 @@ support_outcome select_support(const membership_cold_view& input, const support_
     const auto& view = input.source();
     const fp::FpScope fp;
     const auto fail = [&](support_status status, std::optional<space_refusal> failure = {}) {
-        const auto mapped = allocation_failed(failure) ? capacity_exceeded : status;
-        return support_outcome{{mapped, view.witness, {}, 0, {}, {}, {}, {}, std::move(failure)}, {}};
+        return support_outcome{{{status, std::move(failure)}, view.witness, {}, 0, {}, {}, {}, {}}, {}};
     };
     const auto fail_membership = [&](membership_cold_observation& observation) {
-        auto answer = fail(project(observation.status), observation.refusal);
+        auto answer = fail(project(observation.status()), observation.reason());
         answer.result.overlap_owners = std::move(observation.overlap_owners);
         return answer;
     };
     const auto supported_result = [&](const support_candidate& candidate) {
-        return support_result{supported,
-                              view.witness,
-                              candidate.face,
-                              candidate.height.to_single(),
-                              candidate.normal,
-                              {},
-                              candidate.space,
-                              candidate.via,
-                              {}};
+        return support_result{{supported},      view.witness, candidate.face,  candidate.height.to_single(),
+                              candidate.normal, {},           candidate.space, candidate.via};
     };
 
     if (request.point.frame != view.scope.frame)
@@ -203,8 +195,8 @@ support_outcome select_support(const membership_cold_view& input, const support_
                 intersections.push_back(*hit);
             }
         }
-        if (membership.observation.status != membership_status::resolved &&
-            membership.observation.status != membership_status::outside)
+        if (membership.observation.status() != membership_status::resolved &&
+            membership.observation.status() != membership_status::outside)
             return fail_membership(membership.observation);
 
         const auto footprints = covering_footprints(fp, input, xz);
@@ -222,8 +214,8 @@ support_outcome select_support(const membership_cold_view& input, const support_
             if (!input.prisms().empty()) {
                 auto at =
                     query_cold_membership(input, request.point, exact_point{xz.x, selected.height, xz.z}, {}, context);
-                if (at.observation.status != membership_status::resolved &&
-                    at.observation.status != membership_status::outside)
+                if (at.observation.status() != membership_status::resolved &&
+                    at.observation.status() != membership_status::outside)
                     return fail_membership(at.observation);
                 selected.space = at.observation.space;
             }
@@ -249,8 +241,8 @@ support_outcome select_support(const membership_cold_view& input, const support_
         membership_cold_column column;
         if (room) {
             auto occupied = query_cold_membership(input, request.point, exact, {}, context, true);
-            if (occupied.observation.status != membership_status::resolved &&
-                occupied.observation.status != membership_status::outside)
+            if (occupied.observation.status() != membership_status::resolved &&
+                occupied.observation.status() != membership_status::outside)
                 return fail_membership(occupied.observation);
             column = std::move(occupied.column);
         }
@@ -263,7 +255,7 @@ support_outcome select_support(const membership_cold_view& input, const support_
                     return part.owner == owner && hit.height >= part.lower && (!part.upper || hit.height < *part.upper);
                 })) {
                 auto at = query_cold_membership(input, request.point, exact_point{xz.x, hit.height, xz.z}, {}, context);
-                if (at.observation.status != membership_status::resolved)
+                if (at.observation.status() != membership_status::resolved)
                     return fail_membership(at.observation);
                 if (at.observation.space == owner && slope_allows(hit, low, high, request.slope)) {
                     hit.space = owner;
@@ -310,11 +302,11 @@ support_outcome select_support(const membership_cold_view& input, const support_
             const membership_context_bound bound{membership_bound_request{{read, legacy->slot}, {}}, legacy};
             const auto y = cold_bound_height(fp, *context, bound, xz);
             if (y && *y >= low && *y <= high)
-                return {{legacy_fallback, view.witness, {}, y->to_single(), {}, legacy, owner, {}, {}}, {}};
+                return {{{legacy_fallback}, view.witness, {}, y->to_single(), {}, legacy, owner, {}}, {}};
         }
         return fail(no_support);
     } catch (const membership_cold_failure& failure) {
-        return fail(project(failure.status), failure.reason);
+        return fail(project(failure.status()), failure.reason());
     } catch (const std::bad_alloc&) {
         return fail(capacity_exceeded, space_refusal{refusal_reason::out_of_memory});
     }
@@ -324,7 +316,7 @@ support_candidate_buffer copy_support_candidates(const support_outcome& result,
                                                  std::span<support_candidate> into) noexcept {
     const auto written = std::min(into.size(), result.candidates.size());
     std::copy_n(result.candidates.begin(), written, into.begin());
-    return {written == result.candidates.size() ? result.result.status : capacity_exceeded, written,
+    return {written == result.candidates.size() ? result.result.status() : capacity_exceeded, written,
             result.candidates.size(), result.result.witness};
 }
 

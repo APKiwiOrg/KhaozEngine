@@ -86,7 +86,7 @@ void record_trace(int seed, std::string_view fault, const auto& emit) {
     auto built = map::membership_prepared_view::build(view);
     const auto* failure = std::get_if<map::membership_prepare_failure>(&built);
     INFO("seed " << seed << " " << fault << ", setup status "
-                 << (failure == nullptr ? 0 : static_cast<int>(failure->status)));
+                 << (failure == nullptr ? 0 : static_cast<int>(failure->status())));
     REQUIRE(failure == nullptr);
     const auto& scene = std::get<map::membership_prepared_view>(built);
     const auto indexed = scene.indexed_view();
@@ -263,7 +263,7 @@ TEST_SUITE("map_spaces") {
         records.resize(2 * side - 1, &prism);
         const map::membership_space_index spaces(view, records);
         const auto result = map::measure_membership(view, records, spaces, {});
-        CHECK(std::get<map::membership_prepare_failure>(result).status == map::membership_prepare_status::invalid);
+        CHECK(std::get<map::membership_prepare_failure>(result).status() == map::membership_prepare_status::invalid);
     }
 
     TEST_CASE("extra point demands refuse an invalid read or slot") {
@@ -288,12 +288,12 @@ TEST_SUITE("map_spaces") {
             const std::array extra{map::membership_bound_request{cell, {}}};
             for (const auto* shared : {&context, static_cast<const map::membership_bound_context*>(nullptr)}) {
                 const auto result = map::query_cold_membership(cold, frame, world, extra, shared, false, true);
-                REQUIRE(result.observation.status == map::membership_status::invalid);
+                REQUIRE(result.observation.status() == map::membership_status::invalid);
             }
             map::membership_face_tally tally;
             const auto failure = map::count_membership_point_faces(context, extra, 4096, tally);
             REQUIRE(failure);
-            CHECK(map::filled(failure).status == map::membership_status::invalid);
+            CHECK(map::filled(failure).status() == map::membership_status::invalid);
         }
     }
 
@@ -422,7 +422,7 @@ TEST_SUITE("map_spaces") {
         map::membership_byte_refusal bytes;
         const auto failed = map::prepare_prism_rings(scope, prism.footprint, retained, false, &pose, &bytes);
         REQUIRE(std::holds_alternative<map::membership_prepare_failure>(failed));
-        CHECK(std::get<map::membership_prepare_failure>(failed).status ==
+        CHECK(std::get<map::membership_prepare_failure>(failed).status() ==
               map::membership_prepare_status::capacity_exceeded);
         REQUIRE(bytes);
         CHECK(map::filled(bytes).remaining == 0);
@@ -513,7 +513,7 @@ TEST_SUITE("map_spaces") {
                 continue;
             }
             std::string_view status;
-            switch (refusal->status) {
+            switch (refusal->status()) {
             case map::membership_prepare_status::invalid:
                 status = "Invalid";
                 break;
@@ -526,8 +526,8 @@ TEST_SUITE("map_spaces") {
             default:
                 FAIL("unexpected preparation status");
             }
-            const auto managed_status = refusal->reason ? "Thrown" : status;
-            const auto detail = refusal->reason ? map_space_tests::refusal_row(*refusal->reason) : "-";
+            const auto managed_status = refusal->reason() ? "Thrown" : status;
+            const auto detail = refusal->reason() ? map_space_tests::refusal_row(*refusal->reason()) : "-";
             rows.push_back(std::string(fault) + "\t" + std::to_string(seed) + "\t" + std::string(managed_status) +
                            "\t" + std::string(status) + "\t" + detail);
         }

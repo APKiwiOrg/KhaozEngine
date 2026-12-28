@@ -67,12 +67,10 @@ std::optional<membership_prepare_failure> check_piece(const fp::FpScope& scope, 
     if (fault == ring_fault::pair_capacity)
         return domain_budget("WaterDomainPairChecks", pairs.charged, pairs.limit);
     const auto index = static_cast<std::int32_t>(part);
-    auto answer = domain_failure(invalid,
-                                 fault == ring_fault::zero_area ? refusal_reason::water_domain_zero_area
-                                                                : refusal_reason::water_domain_self_intersects,
-                                 indexed_path("Rings", index).view());
-    answer.reason->detail.index(index).subject_kind("ring");
-    return answer;
+    space_refusal reason{fault == ring_fault::zero_area ? refusal_reason::water_domain_zero_area
+                                                        : refusal_reason::water_domain_self_intersects};
+    reason.detail.field_path(indexed_path("Rings", index).view()).index(index).subject_kind("ring");
+    return membership_prepare_failure{invalid, std::move(reason)};
 }
 
 int winding(const fp::FpScope& scope, std::span<const exact_xz> ring) noexcept {
@@ -187,10 +185,7 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
                 if (auto* failure = std::get_if<refusal>(&world)) {
                     space_refusal reason{failure->reason};
                     reason.detail = std::move(*failure);
-                    const auto status = project_membership_refusal(reason) == membership_status::capacity_exceeded
-                                            ? capacity_exceeded
-                                            : not_representable;
-                    return membership_prepare_failure{status, std::move(reason)};
+                    return membership_prepare_failure{not_representable, std::move(reason)};
                 }
                 const auto* point = std::get_if<exact_xz>(&world);
                 if (point == nullptr)

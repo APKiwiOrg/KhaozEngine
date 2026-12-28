@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <array>
+#include <new>
 #include <span>
 #include <string>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -146,7 +148,10 @@ occupied_boundary(const map_effective_view& view, std::string_view owner, std::s
 } catch (const refusal_error& error) {
     space_refusal failure{error.detail.reason};
     failure.detail = error.detail;
-    return membership_cold_failure{project_membership_refusal(failure), failure};
+    const auto status = project_membership_refusal(failure);
+    return membership_cold_failure{status, std::move(failure)};
+} catch (const std::bad_alloc&) {
+    return membership_allocation_failure();
 }
 
 std::string occupied_fragment(const membership_occupied_part& part) {

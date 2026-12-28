@@ -3,6 +3,8 @@
 #include "building_codec.hpp"
 #include "map_root.hpp"
 
+#include "common/fp_scope.hpp"
+
 namespace khaoz::worlddata::map {
 namespace prefab_wire {
 

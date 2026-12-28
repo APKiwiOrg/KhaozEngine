@@ -1,6 +1,7 @@
 #pragma once
 
 #include "int128.hpp"
+#include "lattice_address.hpp"
 
 #include "common/fp_scope.hpp"
 
@@ -36,6 +37,7 @@ class exact_value {
     constexpr bool operator==(const exact_value&) const noexcept = default;
 
   private:
+    friend class bounded_exact;
     static exact_status normalize(int128 numerator, int128 denominator, exact_value& out) noexcept;
     static exact_status bounded(uint128 numerator, uint128 denominator, bool negative, exact_value& out) noexcept;
 
@@ -59,12 +61,7 @@ struct exact_xz {
     bool operator==(const exact_xz&) const noexcept = default;
 };
 
-struct lattice_address {
-    std::int64_t x;
-    std::int64_t z;
-    std::int32_t denominator;
-};
-
+// MapMembershipCoordinates.World negates inside the product, which only MapMembershipPreflight needs.
 exact_status world(exact_value cell_unit, bool negative_z, lattice_address address, exact_xz& out) noexcept;
 
 } // namespace khaoz::worlddata::map

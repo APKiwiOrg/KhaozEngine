@@ -1,0 +1,72 @@
+#include "space_effective_view.hpp"
+
+#include "map_text.hpp"
+
+#include <algorithm>
+#include <array>
+
+namespace khaoz::worlddata::map {
+
+std::string_view record_type_name(const record_payload& payload) noexcept {
+    constexpr std::array names{"MapSurfaceSeam", "MapBoundaryChain",     "MapWallStrip",
+                               "MapCavePortal",  "MapHorizontalOpening", "MapVerticalLink",
+                               "MapSpaceDoc",    "MapPrismDomain",       "MapSpaceFootprint"};
+    static_assert(names.size() == std::variant_size_v<record_payload>);
+    return names[payload.index()];
+}
+
+const effective_surface* map_effective_view::surface(std::string_view id) const noexcept {
+    const auto found = std::ranges::find(surfaces, id, [](const auto& row) { return row.ground.id; });
+    return found == surfaces.end() ? nullptr : &*found;
+}
+
+const space_patch_read* map_effective_view::read(patch_key_view key) const noexcept {
+    const auto found = std::ranges::lower_bound(
+        reads, key, [](patch_key_view a, patch_key_view b) { return key_compare(a, b) < 0; }, &space_patch_read::key);
+    return found == reads.end() || found->key != key ? nullptr : &*found;
+}
+
+space_lookup_patch map_effective_view::patch(patch_key_view key) const noexcept {
+    space_lookup_patch result;
+    if (const auto* found = read(key))
+        result = {found->status, found->payload};
+    if (!has_effective_context || result.payload != nullptr)
+        return result;
+    const bool covered = result.status == surface_patch_status::unloaded &&
+                         std::ranges::any_of(known_empty, [&](const space_empty_range& range) {
+                             return range.surface_id == key.surface_id && range.slots.contains(key.slot_x, key.slot_z);
+                         });
+    if (covered || (lists_every_surface && surface(key.surface_id) != nullptr))
+        result.status = surface_patch_status::known_empty;
+    return result;
+}
+
+int compare_record_ref(record_ref a, record_ref b) noexcept {
+    const auto anchors = key_compare(a.anchor, b.anchor);
+    return anchors == 0 ? ordinal_compare(a.id, b.id) : anchors;
+}
+
+space_lookup_record map_effective_view::record(record_ref reference) const noexcept {
+    if (record_index) {
+        const auto found = std::ranges::lower_bound(
+            *record_index, reference, [](record_ref a, record_ref b) { return compare_record_ref(a, b) < 0; },
+            [](const space_indexed_record& row) { return record_ref{row.record->id, row.anchor}; });
+        if (found != record_index->end() && found->anchor == reference.anchor && found->record->id == reference.id)
+            return {surface_patch_status::present, found->record};
+    }
+    const auto* found = read(reference.anchor);
+    if (found == nullptr)
+        return {surface_patch_status::unloaded, nullptr};
+    if (found->payload == nullptr)
+        return {found->status == surface_patch_status::present ? surface_patch_status::missing : found->status,
+                nullptr};
+    if (record_index)
+        return {surface_patch_status::missing, nullptr};
+    const auto records_in_patch = found->payload->data().records;
+    const auto record = std::ranges::find(records_in_patch, reference.id, &topology_record::id);
+    if (record != records_in_patch.end())
+        return {found->status, &*record};
+    return {surface_patch_status::missing, nullptr};
+}
+
+} // namespace khaoz::worlddata::map

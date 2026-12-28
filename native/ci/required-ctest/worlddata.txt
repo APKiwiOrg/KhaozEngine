@@ -2,8 +2,12 @@ worlddata.Store
 worlddata.Layout
 worlddata.Math
 worlddata.MapRefusals
+worlddata.MapGround
+worlddata.MapSpaces
+worlddata.MapSupport
 worlddata.MapPatch
 worlddata.MapMemory
+worlddata.MapSpaceAllocations
 worlddata.MapPages
 worlddata.MapRoot
 worlddata.MapFoliage

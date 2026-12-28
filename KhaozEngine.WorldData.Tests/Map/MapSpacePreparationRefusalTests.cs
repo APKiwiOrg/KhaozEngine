@@ -1,0 +1,98 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Assets;
+using KhaozEngine.MapDoc.Interiors;
+using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Spaces;
+using KhaozEngine.MapDoc.Storage;
+using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.Primitives;
+using Xunit;
+
+namespace KhaozEngine.Tests.WorldData.MapReading;
+
+public sealed class MapSpacePreparationRefusalTests
+{
+    [Fact]
+    public void PreparationPublishesTheSameRefusalAsNative()
+    {
+        (int Seed, string Fault)[] cases = [
+            (0, "incomplete"), (1, "present-opening"), (2, "missing-space"), (3, "missing-storey"),
+            (6, "wrong-parent"), (9, "prism-precision"), (12, "pair-capacity"), (6, "null-instance"),
+            (1, "ceiling-unnamed-opening"), (1, "chain-vertical"), (2, "chain-twice"), (2, "crowded-then-bad"), (2, "bad-then-crowded"),
+            (1, "opening-wrong-kind"), (1, "opening-missing"), (1, "opening-unreferenced"),
+            (2, "chain-mid"), (2, "chain-other-surface"), (2, "chain-twice-mid"), (2, "far-unloaded"),
+            (1, "ceiling-unknown-surface"), (1, "ceiling-other-surface"), (1, "ceiling-other-empty"),
+            (2, "face-limit"), (2, "face-limit-plus-one"), (2, "face-limit-then-bad"), (2, "face-limit-plus-one-then-bad"),
+        ];
+        var rows = new List<string> { "case\tseed\tstatus\tnative-status\tdetail" };
+        // The real preparation names its source in the identity of each footprint. No asset is read.
+        using var documents = MapDocumentSource.FromDocument(new MapDocument());
+        var captured = MapSceneSource.Capture(documents,
+            MapAssetClosure.Load([], new MapDirectoryAssetSource(AppContext.BaseDirectory))).Source!;
+        foreach (var (seed, fault) in cases)
+        {
+            var fixture = MapPreparedSpaceFixture.Make(seed, fault);
+            var view = fixture.View;
+            if (fault == "far-unloaded")
+                view = MapScopedSurfaces.Acquire(new MapSpacePatchStateSource(view, MapPatchStatus.Unloaded, far: true), view.Scope, []);
+            var empty = new MapSurfaceSet();
+            var source = MapDocumentSurfaceSource.Capture(new MapDocument());
+            var context = view.EffectiveContext ?? new MapEffectiveContext(empty, new Dictionary<string, MapEffectiveTransform>(), new string('0', 64));
+            var product = new MapEffectiveResolutionProduct(context, source, [], [], null, new MapBuildingIntent(1, [], [], [], []),
+                new Dictionary<string, MapExactPoint>(), new Dictionary<string, IReadOnlyList<MapExactPoint>>(),
+                [], [], [], view.Scope.Limits);
+            var scope = new MapSceneScope(view.Scope, new(0, 0, 0, 0, 0, 0), MapSceneChannels.All);
+            var witness = new MapSceneWitness("", "", "", [], [], [], [], fault != "incomplete", false);
+            var scene = new MapScopedScene(captured, scope, witness, product, view, null);
+            string status, nativeStatus, refusal = "-";
+            try
+            {
+                var result = MapRoofEvaluationBuffer.Prepare(scene, new MapSceneAdmission(new MapSceneLimits()));
+                nativeStatus = status = result.Status.ToString();
+                if (fault is "ceiling-other-surface" or "ceiling-other-empty")
+                {
+                    var buffer = Assert.IsType<MapRoofEvaluationBuffer>(result.Buffer);
+                    var edge = fixture.PortalPoints[1];
+                    float x = edge.X.ToSingle(), z = edge.Z.ToSingle() - .5f;
+                    var frame = WorldFrame.Nearest(x, z);
+                    buffer.Evaluate(new(frame, new(x - frame.X * WorldFrame.Grid, 1.5f, z - frame.Z * WorldFrame.Grid)), MapRoofMode.Auto);
+                    refusal = FormattableString.Invariant($"observed|{(int)buffer.Status}|{buffer.SpaceId ?? "-"}");
+                }
+                else if (fault == "face-limit") Assert.NotNull(result.Buffer);
+                else Assert.Null(result.Buffer);
+            }
+            catch (MapDocumentException error)
+            {
+                status = "Thrown";
+                nativeStatus = error.Reason == MapDocumentRefusal.GeometryNotRepresentable ? "NotRepresentable" : "Invalid";
+                refusal = Refusal(error);
+            }
+            rows.Add(FormattableString.Invariant($"{fault}\t{seed}\t{status}\t{nativeStatus}\t{refusal}"));
+        }
+        const string name = "space-prepared-refusals.tsv";
+        string? update = Environment.GetEnvironmentVariable("KE_MAP_SPACES_UPDATE");
+        if (update is not null)
+            File.WriteAllText(Path.Combine(update, name), string.Join('\n', rows) + "\n");
+        else
+            Assert.Equal(File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "map", name)), rows);
+    }
+
+    internal static string Refusal(MapDocumentException error)
+    {
+        var row = new StringBuilder(MapGroundTraceRow.Refused(error, placed: true));
+        void Text(string field, string? value)
+        {
+            if (value is not null) row.Append('|').Append(field).Append('=').Append(Convert.ToHexStringLower(Encoding.UTF8.GetBytes(value)));
+        }
+        Text("space_id", error.SpaceId);
+        Text("related_record_id", error.RelatedRecordId);
+        Text("expected_record_type", error.ExpectedRecordType?.Name);
+        if (error.PatchStatus is { } status) row.Append("|patch_status=").Append((int)status);
+        return row.ToString();
+    }
+}

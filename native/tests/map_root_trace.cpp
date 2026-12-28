@@ -1,5 +1,6 @@
 #include "map_root_trace.hpp"
 
+#include "worlddata/map/lattice_address.hpp"
 #include "worlddata/map/map_text.hpp"
 #include "worlddata/map/surface_pages.hpp"
 
@@ -42,6 +43,10 @@ std::string shown(const refusal_key& value) {
 }
 
 std::string shown(const refusal_versions& value) { return std::to_string(value.front()); }
+
+std::string shown(const lattice_address& value) {
+    return std::to_string(value.x) + ',' + std::to_string(value.z) + ',' + std::to_string(value.denominator);
+}
 
 std::string shown(double value) { return std::to_string(std::bit_cast<std::int64_t>(value)); }
 

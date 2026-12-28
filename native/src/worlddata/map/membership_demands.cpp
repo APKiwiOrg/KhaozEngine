@@ -1,0 +1,205 @@
+#include "membership_demands.hpp"
+
+#include "filled.hpp"
+#include "map_text.hpp"
+#include "membership_chain.hpp"
+#include "space_geometry.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <limits>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+using enum membership_prepare_status;
+constexpr membership_prepare_failure precision{not_representable, {}};
+constexpr membership_prepare_failure posed{pose_not_built, {}};
+constexpr membership_prepare_failure capacity{capacity_exceeded, {}};
+
+bool is_geometry(surface_role role) noexcept {
+    return role == surface_role::support_floor || role == surface_role::ceiling;
+}
+
+std::optional<lattice_rect> patch_cells(const surface_patch_view& patch) noexcept {
+    const auto origin_x = signed_product(patch.key.slot_x, slot_cells_per_side);
+    const auto origin_z = signed_product(patch.key.slot_z, slot_cells_per_side);
+    const auto& rect = patch.rectangle;
+    const auto x0 = origin_x + int128{rect.min_x}, z0 = origin_z + int128{rect.min_z};
+    const auto x1 = x0 + int128{rect.width}, z1 = z0 + int128{rect.depth};
+    if (!fits_int64(origin_x) || !fits_int64(origin_z) || !fits_int64(x1) || !fits_int64(z1))
+        return std::nullopt;
+    return lattice_rect{low_int64(x0), low_int64(z0), low_int64(x1), low_int64(z1)};
+}
+
+membership_rect cell_extent(const std::array<exact_xz, 4>& corners) noexcept {
+    const auto a = corners[0], c = corners[2];
+    return {{a.x, std::min(a.z, c.z)}, {c.x, std::max(a.z, c.z)}};
+}
+
+std::optional<membership_prepare_failure> select_cells(const map_effective_view& view, const space_footprint& footprint,
+                                                       const bound_ref& bound, membership_demands& plan,
+                                                       std::vector<membership_cell_demand>& out, std::size_t max_rows) {
+    if (bound.kind == bound_kind::open_top)
+        return std::nullopt;
+    auto id = bound.surface_id;
+    if (bound.opening) {
+        const auto source = view.record(*bound.opening);
+        if (source.record != nullptr)
+            if (const auto* opening = std::get_if<horizontal_opening>(&source.record->value))
+                id = opening->patch.surface_id;
+    }
+    const auto* surface = id ? view.surface(*id) : nullptr;
+    if (surface == nullptr || !is_geometry(static_cast<surface_role>(surface->ground.role)))
+        return std::nullopt;
+    const auto* lattice = view.surface(footprint.lattice.surface_id);
+    if (lattice == nullptr)
+        return membership_prepare_failure{invalid, {}};
+    if (surface->pose || lattice->pose)
+        return posed;
+
+    std::vector<cell_mask> selected(view.reads.size());
+    std::size_t count = 0;
+    for (const auto slot : footprint.slot_cells) {
+        const auto authored = authored_cell(*lattice, footprint.lattice, slot);
+        const auto* vertices = std::get_if<std::array<exact_xz, 4>>(&authored);
+        if (vertices == nullptr)
+            return precision;
+        const auto extent = cell_extent(*vertices);
+        const auto covered = cell_range(surface->ground.frame, extent.minimum, extent.maximum);
+        const auto* range = std::get_if<lattice_rect>(&covered);
+        if (range == nullptr || range->min_x == std::numeric_limits<std::int64_t>::min() ||
+            range->min_z == std::numeric_limits<std::int64_t>::min() ||
+            range->max_x == std::numeric_limits<std::int64_t>::max() ||
+            range->max_z == std::numeric_limits<std::int64_t>::max())
+            return precision;
+        const lattice_rect closed{range->min_x - 1, range->min_z - 1, range->max_x + 1, range->max_z + 1};
+        const auto first = std::ranges::lower_bound(
+            view.reads, patch_key_view{filled(id), std::numeric_limits<std::int64_t>::min(), floor_slot(closed.min_z)},
+            [](patch_key_view a, patch_key_view b) { return key_compare(a, b) < 0; }, &space_patch_read::key);
+        for (auto read = first; read != view.reads.end() && read->key.surface_id == filled(id) &&
+                                read->key.slot_z <= floor_slot(closed.max_z - 1);
+             ++read) {
+            if (read->status != surface_patch_status::present || read->payload == nullptr ||
+                read->key.slot_x < floor_slot(closed.min_x) || read->key.slot_x > floor_slot(closed.max_x - 1))
+                continue;
+            const auto cells = patch_cells(read->payload->data());
+            if (!cells)
+                return precision;
+            const auto index = static_cast<std::size_t>(read - view.reads.begin());
+            for (auto z = std::max(closed.min_z, cells->min_z); z < std::min(closed.max_z, cells->max_z); ++z)
+                for (auto x = std::max(closed.min_x, cells->min_x); x < std::min(closed.max_x, cells->max_x); ++x) {
+                    const auto cell = slot_cell(x, z);
+                    if (selected[index].contains(cell))
+                        continue;
+                    const auto target = authored_cell(*surface, read->key, cell);
+                    const auto* quad = std::get_if<std::array<exact_xz, 4>>(&target);
+                    if (quad == nullptr)
+                        return precision;
+                    if (!extent.touches(cell_extent(*quad)))
+                        continue;
+                    if (count == max_rows - plan.associations)
+                        return capacity;
+                    static_cast<void>(selected[index].add(cell));
+                    ++count;
+                }
+        }
+    }
+    out.reserve(count);
+    plan.associations += count;
+    for (std::size_t read = 0; read < selected.size(); ++read)
+        for (std::size_t row = 0; row < selected[read].rows.size(); ++row) {
+            auto bits = selected[read].rows[row];
+            while (bits != 0) {
+                const auto column = static_cast<std::size_t>(std::countr_zero(bits));
+                const auto slot = static_cast<std::int32_t>(row * 64 + column);
+                static_cast<void>(plan.patches[read].cells.add(slot));
+                plan.patches[read].used = true;
+                out.push_back({read, slot});
+                bits &= bits - 1;
+            }
+        }
+    return std::nullopt;
+}
+
+std::optional<membership_prepare_failure> add_chain(const map_effective_view& view, record_ref reference,
+                                                    membership_demands& plan) noexcept {
+    const auto lookup = view.record(reference);
+    const auto* chain = lookup.record == nullptr ? nullptr : std::get_if<boundary_chain>(&lookup.record->value);
+    if (chain == nullptr)
+        return membership_prepare_failure{invalid, {}};
+    const auto result = membership_chain_cells(view, *chain, chain->vertices);
+    if (const auto* failure = std::get_if<membership_prepare_failure>(&result))
+        return *failure;
+    const auto& demand = *std::get_if<membership_chain_demand>(&result);
+    if (demand.read) {
+        auto& patch = plan.patches[*demand.read];
+        patch.used = true;
+        for (std::size_t row = 0; row < patch.cells.rows.size(); ++row)
+            patch.cells.rows[row] |= demand.cells.rows[row];
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+membership_demand_result plan_membership_demands(const map_effective_view& view,
+                                                 std::span<const topology_record* const> records,
+                                                 std::size_t byte_limit) {
+    constexpr auto patch_size = sizeof(membership_patch_demand) + sizeof(cell_mask);
+    if (view.reads.size() > byte_limit / patch_size)
+        return capacity;
+    byte_limit -= view.reads.size() * patch_size;
+    const auto count = static_cast<std::size_t>(std::ranges::count_if(
+        records, [](const topology_record* record) { return std::holds_alternative<space_footprint>(record->value); }));
+    if (count > byte_limit / sizeof(membership_bound_demand))
+        return capacity;
+    const auto rows = (byte_limit - count * sizeof(membership_bound_demand)) / sizeof(membership_cell_demand);
+    membership_demands plan;
+    plan.patches.resize(view.reads.size());
+    plan.bounds.reserve(count);
+    for (const auto* record : records) {
+        const auto* footprint = std::get_if<space_footprint>(&record->value);
+        if (footprint == nullptr)
+            continue;
+        auto& bounds = plan.bounds.emplace_back(membership_bound_demand{record, {}});
+        if (auto failure = select_cells(view, *footprint, footprint->lower, plan, bounds.cells[0], rows))
+            return *failure;
+        if (auto failure = select_cells(view, *footprint, footprint->upper, plan, bounds.cells[1], rows))
+            return *failure;
+    }
+    for (std::size_t read = 0; read < view.reads.size(); ++read) {
+        const auto& row = view.reads[read];
+        const auto* surface = view.surface(row.key.surface_id);
+        if (row.status != surface_patch_status::present || row.payload == nullptr || surface == nullptr ||
+            !surface->indoor)
+            continue;
+        const auto& patch = row.payload->data();
+        const auto& rect = patch.rectangle;
+        for (std::int32_t z = 0; z < rect.depth; ++z)
+            for (std::int32_t x = 0; x < rect.width; ++x) {
+                const auto& cell = patch.cells[static_cast<std::size_t>(z) * static_cast<std::size_t>(rect.width) +
+                                               static_cast<std::size_t>(x)];
+                if ((cell.flags & 2U) == 0)
+                    continue;
+                static_cast<void>(plan.patches[read].cells.add(slot_cell(rect.min_x + x, rect.min_z + z)));
+                plan.patches[read].used = true;
+            }
+    }
+    for (const auto* record : records) {
+        const auto* portal = std::get_if<cave_portal>(&record->value);
+        if (portal == nullptr || portal_uses_prism(*portal, records))
+            continue;
+        if (auto failure = add_chain(view, portal->band_bottom, plan))
+            return *failure;
+        if (portal->band_top)
+            if (auto failure = add_chain(view, *portal->band_top, plan))
+                return *failure;
+    }
+    for (const auto& patch : plan.patches)
+        for (const auto bits : patch.cells.rows)
+            plan.cells += static_cast<std::size_t>(std::popcount(bits));
+    return plan;
+}
+
+} // namespace khaoz::worlddata::map

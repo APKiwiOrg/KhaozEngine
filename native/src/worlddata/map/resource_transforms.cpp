@@ -3,6 +3,8 @@
 #include "map_root.hpp"
 #include "prefab_input.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include <array>
 
 namespace khaoz::worlddata::map {

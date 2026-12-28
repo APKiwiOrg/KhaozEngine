@@ -5,6 +5,8 @@
 #include "prefab_child_codec.hpp"
 #include "root_digest.hpp"
 
+#include "common/fp_scope.hpp"
+
 namespace khaoz::worlddata::map {
 namespace prefab_wire {
 namespace {

@@ -41,6 +41,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Two writes to one uniform range in one recording now apply in order on Vulkan and Metal, so a draw between them
     shows the first value where it showed the last one before. Give each draw its own range and pick it with a
     dynamic offset, which looks the same on [every backend](docs/USING-KHAOZENGINE.md#two-writes-to-one-uniform-range).
+    A uniform write inside a render pass keeps the pass open unless a draw, dispatch or copy before it in the
+    recording used those bytes.
   - Changed on Windows: with vsync on, a late frame can tear where the driver offers `FIFO_RELAXED`, and vsync off
     takes mailbox, then immediate. `KE_D3D11_*` variables have no effect. The closest are `KE_VULKAN_DEVICE`,
     `KE_VULKAN_VALIDATION` and `KE_VULKAN_FRAMES_IN_FLIGHT`. The driver threading warning is gone with its cause.
@@ -453,7 +455,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The C++ Vulkan and Metal candidates serialize graphics pipeline witnesses in headless NativeAOT publishes
   using the same JSON format as JIT.
 - The C++ Vulkan candidate returns pipeline compiler reports in NativeAOT publishes instead of throwing `InvalidOperationException`.
-- The opt-in C++ Metal candidate warns and opens the system default device when `KE_METAL_DEVICE` names another one.
+- The C++ Metal backend opens only the system default device. `KE_METAL_DEVICE` no longer picks one, and setting it logs one warning.
   Its creation refusals are all typed, with `MetalBackendCreationRefusal.NativeLibraryUnavailable` for a native library that cannot load.
   Outside CI, the opt-in C++ Vulkan candidate warns and opens without validation when the Khronos layer is not installed.
   Both log the stock backends' warnings and status lines for their environment variables, and the reason when the support
@@ -523,6 +525,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Both Vulkan backends save the pipeline cache of a driver that writes fewer bytes than the size it named, and warn
   once with the step and the reason when a cache cannot be saved.
   [Pipeline cache](KhaozEngine.Gpu.Vulkan/README.md#pipelines-no-render-pass-two-dynamic-states-and-a-disk-cache-that-validates-its-own-header)
+- The Vulkan pipeline cache works on an account whose local data folder does not exist yet: `~/.local/share` or
+  `XDG_DATA_HOME` on Linux and `~/Library/Application Support` on macOS. The cache now creates it. Before, every start
+  there compiled its pipelines again and nothing said so. An account without a usable home folder still runs without
+  its cache, and one warning per cache and process now names it and the variables that give it a folder. A relative
+  `HOME` no longer puts the cache into the current directory.
+  [Pipeline cache](docs/USING-KHAOZENGINE.md#diagnostics-and-levers-on-the-native-vulkan-backend-17320)
 - `AppWindow` lends its SDL window to the C++ Vulkan or Metal device, and Direct3D 11 gets the native handles. The
   device leases the window until its close succeeds, and
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.
@@ -551,6 +559,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   the windowed bounds, whatever their values. The screen's bounds in a snapshot saved by an earlier version are
   recognised only while that screen is connected and unchanged, which on the GLFW host includes the taskbar or Dock.
   [Windowing](KhaozEngine.Windowing/README.md)
+- A game closed in fullscreen on a second display starts in fullscreen there, on the GLFW and the SDL host, in
+  borderless and exclusive fullscreen. `ApplyDisplay` takes a windowed window to the connected display of the
+  snapshot's place as it changes to a fullscreen mode. Before, the fullscreen covered the display the window had
+  opened on. `InitialMonitor` and `KE_WINDOW_MONITOR` still outrank the saved place, now also in exclusive fullscreen.
+  Wayland places windows itself. [Windowing](KhaozEngine.Windowing/README.md) (Closes #2265)
+- On the SDL host, borderless fullscreen covers the monitor asked for also when leaving exclusive fullscreen outlasts
+  SDL's wait and lands later. Before, it covered the monitor the window was on.
+  [Windowing](KhaozEngine.Windowing/README.md) (Closes #2245)
 - A `CurrentDisplay` read from a minimized window on Windows no longer moves the window to the corner of the screen
   when `ApplyDisplay` gets it back, in the session or at the next launch. This was only on the GLFW host.
   [Windowing](KhaozEngine.Windowing/README.md)

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
+using KhaozEngine.Diagnostics;
 
 namespace KhaozEngine.Gpu.Internal
 {
@@ -44,24 +46,42 @@ namespace KhaozEngine.Gpu.Internal
     /// </summary>
     internal static class GpuDiskCache
     {
-        /// <summary>
-        /// The default location for a cache: <c>&lt;local-app-data&gt;/KhaozEngine/&lt;subfolder&gt;/&lt;engine
-        /// version&gt;</c>. Empty when the platform reports no local application data at all, which is the signal
-        /// to run without a cache rather than to invent a path in the current directory.
-        /// </summary>
-        /// <param name="subfolder">The cache's own folder name, one per backend and payload
-        /// (<c>d3d11-dxbc</c>, <c>vulkan-pipeline-cache</c>, <c>vulkan-spirv</c>, <c>metal-msl</c>).</param>
-        /// <param name="engineVersion">The engine version, read off the calling backend's own assembly so
-        /// nothing is kept in sync by hand.</param>
+        static readonly ILogger log = Log.Get(nameof(GpuDiskCache));
+        static readonly ConcurrentDictionary<string, bool> withoutHome = new();
+
+        /// <summary>The default folder of a cache, which may still have to be created, or empty for an account without a usable home.</summary>
         internal static string DefaultDirectory(string subfolder, string engineVersion)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(subfolder);
             ArgumentException.ThrowIfNullOrWhiteSpace(engineVersion);
 
-            string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string root = LocalDataFolder();
             return string.IsNullOrWhiteSpace(root)
                 ? string.Empty
                 : Path.Combine(root, "KhaozEngine", subfolder, engineVersion);
+        }
+
+        /// <summary>The user's local data folder, also when it does not exist yet, or empty for an account without a usable home.</summary>
+        static string LocalDataFolder()
+        {
+            string folder = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (folder.Length == 0)
+            {
+                folder = Environment.GetFolderPath(
+                    Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+                if (folder != Environment.GetEnvironmentVariable("XDG_DATA_HOME") && !HasHome()) return string.Empty;
+            }
+
+            // .NET keeps a relative HOME as it is, which would put the cache into the current directory.
+            return Path.IsPathFullyQualified(folder) ? folder : string.Empty;
+        }
+
+        static bool HasHome()
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+            // On Linux .NET names "/" as the home of an account without one, and no cache belongs there.
+            return Path.IsPathFullyQualified(home) && Path.GetDirectoryName(Path.GetFullPath(home)) is not null;
         }
 
         /// <summary>
@@ -91,33 +111,21 @@ namespace KhaozEngine.Gpu.Internal
             };
         }
 
-        /// <summary>
-        /// THE ONE MEMBER A CACHE CALLS AT OPEN: <see cref="ResolveDirectory"/>'s answer, with the stale sibling
-        /// version folders swept when that answer is the DEFAULT location.
-        /// <para>
-        /// THE SWEEP IS GATED ON BEING THE DEFAULT DIRECTORY, never on an explicitly configured one. The cache
-        /// environment variables take a directory path VERBATIM with no engine-version segment appended, so a
-        /// caller-named directory has no sibling version folders to reason about and deleting anything beside it
-        /// would be deleting whatever else the caller keeps there. The gate is a comparison against
-        /// <see cref="DefaultDirectory"/> rather than a test for a blank environment value, so pointing the
-        /// variable AT the default location still prunes, and any difference at all (a trailing separator, a
-        /// different spelling of the same path) fails safe by not pruning.
-        /// </para>
-        /// <para>
-        /// SEPARATE FROM <see cref="ResolveDirectory"/> SO THAT ONE STAYS PURE. Resolution is a decision about a
-        /// string and is called freely by tests and by callers who name their own directory. Deleting folders is
-        /// not something either should do as a side effect, and a cache is OPENED once per process, which is
-        /// exactly the frequency this sweep wants.
-        /// </para>
-        /// </summary>
-        /// <param name="envValue">The raw environment value, as <see cref="ResolveDirectory"/> reads it.</param>
-        /// <param name="subfolder">The cache's own folder name.</param>
-        /// <param name="engineVersion">The running engine version, which is the folder that survives.</param>
-        internal static string? OpenDirectory(string? envValue, string subfolder, string engineVersion)
+        /// <summary>Opens a cache at <see cref="ResolveDirectory"/>'s answer and removes the default folders of other engine versions.</summary>
+        internal static string? OpenDirectory(
+            string? envValue, string subfolder, string engineVersion, string cacheName, string variable)
         {
             string? directory = ResolveDirectory(envValue, subfolder, engineVersion);
-            if (directory is null) return null;
+            if (directory is null)
+            {
+                if (string.IsNullOrWhiteSpace(envValue) && withoutHome.TryAdd(subfolder, true))
+                    log.Warn($"The {cacheName} is off because this account has no usable local data folder, so every "
+                        + $"start compiles from scratch. Name a folder for it in {variable}, or on Linux an absolute "
+                        + "path in XDG_DATA_HOME.");
+                return null;
+            }
 
+            // A folder the caller named has no version segment, so its neighbours are the caller's own files.
             if (string.Equals(directory, DefaultDirectory(subfolder, engineVersion), StringComparison.Ordinal))
             {
                 PruneOtherVersions(directory);

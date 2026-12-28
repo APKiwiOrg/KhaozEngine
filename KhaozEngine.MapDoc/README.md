@@ -1020,6 +1020,9 @@ portals and parents never widen a link. Any eligible link may conceal its roof. 
 keeps Auto roofs visible. Always modes enumerate the inventory. Roof preparation refusals expose the
 failed byte or face reservation in `Capacity`, including the active plan window and its declared allowance. `MapRoofEvaluationBuffer.Prepare(scene)` returns a
 typed result. Its admitted `Buffer.Evaluate(observer, mode)` reuses exact membership scratch and a live `Roofs` list.
+Membership decides a footprint on a surface without a pose from the point's lattice cell and one search of its ordered
+slot list, so the footprint's size does not set the cost. Cells stay half-open in lattice axes. A footprint under a pose,
+and a point whose cell division leaves the exact range, tests the cell polygons one by one.
 Preparation selects the union of cells touched by footprint bounds, flagged indoor spans and portal sources.
 Two axis-aligned cell rectangles use exact edge comparisons, including shared edges and corners.
 Turned or degenerate cells use the exact polygon test.

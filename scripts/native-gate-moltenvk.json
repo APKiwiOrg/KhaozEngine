@@ -1,35 +1,5 @@
 [
   {
-    "suite": "Vulkan candidate",
-    "reason": "the managed Vulkan backend does not enable VK_KHR_portability_enumeration, so the loader hides MoltenVK from it. Test: native-gpu-linux-x64 runs them",
-    "absent": [
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.BudgetedDiagnosticAdmissionMatchesTheControl",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.ComputeCapabilityMatchesTheManagedVulkanDevice",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.ControlTimestampHostWaitSurfacesLatchedStrictValidation",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.CubeArrayShaderSamplesTheSecondCube",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.CubeAttachmentWritesTheFirstFaceOnly",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.DepthTransfersUseTheMappedRowPitch",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.FrozenCompilerCaptureMatchesTheControlOnThePinnedAdapter",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.ImplementedCapabilitiesMatchTheControlOnThePinnedAdapter",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.MappedBufferReadbackRefusesWithBothModes",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.MemoryTotalsFollowEachResourceLikeTheControl",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.PinnedAdapterResolvesCompletedFrameTimestamps",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.PinnedStartupReportsLibraryAndDriverRefusals",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.StorageAndSampledUsageCanShareATexture"
-    ]
-  },
-  {
-    "suite": "Vulkan candidate waits",
-    "reason": "the managed Vulkan backend does not enable VK_KHR_portability_enumeration, so the loader hides MoltenVK from it. Test: native-gpu-linux-x64 runs them",
-    "absent": [
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.ASubmitLossIsQuietAndEveryLaterReadReportsItLikeTheControl",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.CompilerOwnerPrecedesCallerChecks",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.ControlResetPendingFenceTracksOnlyReplacementSubmission",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.InstanceVersionRefusalsMatchControl",
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.TextureAdmissionRefusalsMatchControl"
-    ]
-  },
-  {
     "suite": "Vulkan candidate waits",
     "reason": "the managed row opens the managed Vulkan backend, and the loader hides MoltenVK from it",
     "failures": {

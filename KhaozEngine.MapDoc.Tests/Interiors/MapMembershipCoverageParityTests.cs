@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.MapDoc;
@@ -41,7 +42,11 @@ public sealed class MapMembershipCoverageParityTests
         Vector3[] positions = [new(.5f, 1, -.5f), new(1.5f, 5, 1.5f), new(2.5f, 5.5f, 4.5f),
             new(4, 8.5f, 3), new(3.5f, 4, 5.5f), new(3.5f, 3.99f, 5.5f),
             new(3.5f, -15, 5.5f), new(3.5f, -15.01f, 5.5f), new(1.5f, 3, -.5f),
-            new(3.5f, 5, -.5f), new(0, 1, 0), new(float.Epsilon, 1, -1)];
+            new(3.5f, 5, -.5f), new(0, 1, 0), new(float.Epsilon, 1, -1),
+            // Cell edges and corners, and one step to each side of them.
+            new(1, 1, -.5f), new(MathF.BitDecrement(1), 1, -.5f), new(MathF.BitIncrement(1), 1, -.5f),
+            new(.5f, 1, -1), new(.5f, 1, MathF.BitDecrement(-1)), new(.5f, 1, MathF.BitIncrement(-1)),
+            new(1, 1, -1), new(2, 1, 0), new(.5f, 1, 0)];
         var points = positions.Select(p => new MapFramePoint(WorldFrame.Origin, p)).ToArray();
         var expected = points.Select(membership.Query).ToArray();
         foreach (var point in points) _ = membership.Query(point, scratch);

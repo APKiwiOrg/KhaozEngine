@@ -97,17 +97,6 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
-    public void ComputeCapabilityMatchesTheManagedVulkanDevice()
-    {
-        using var candidate = Open();
-        using var control = new VulkanBackendProvider().CreateHeadless().Device;
-
-        Assert.True(control.Capabilities.SupportsCompute);
-        Assert.Equal(control.Capabilities.SupportsCompute, candidate.Capabilities.SupportsCompute);
-        AssertValidated(candidate);
-    }
-
-    [NativeFact]
     public void ComputeDispatchRequiresRecordingAndABoundPipeline()
     {
         using var device = Open();

@@ -15,6 +15,8 @@ struct graphics_set_binding {
     uint32_t offset{};
     bool dirty{};
     uint32_t frame{};
+    // The frame segment whose uniform ranges the recording has noted for this set.
+    uint32_t noted_frame{UINT32_MAX};
 };
 
 struct graphics_draw_state {

@@ -141,15 +141,7 @@ namespace KhaozEngine.Showcase
             ?? typeof(ShowcaseTelemetry).Assembly.GetName().Version?.ToString()
             ?? "unknown";
 
-        /// <summary>
-        /// Meter this frame and append a sample row when the throttle is due. Call once per frame with the RAW
-        /// frame delta (not the time-scaled one), so a capture measures the machine rather than the simulation.
-        /// No-op when nothing is armed.
-        /// </summary>
-        /// <param name="rawDt">The unscaled frame delta in seconds.</param>
-        /// <param name="elapsedRealSeconds">Unscaled seconds since the run started, written as the row's <c>t</c>.</param>
-        /// <param name="window">The live window, read for this frame's GPU counters.</param>
-        /// <exception cref="ArgumentNullException"><paramref name="window"/> is null.</exception>
+        /// <summary>Meters this frame and appends a row when due. <paramref name="rawDt"/> is unscaled and clamped to 100 ms by the frame loop.</summary>
         public void Sample(float rawDt, float elapsedRealSeconds, AppWindow window)
         {
             ArgumentNullException.ThrowIfNull(window);

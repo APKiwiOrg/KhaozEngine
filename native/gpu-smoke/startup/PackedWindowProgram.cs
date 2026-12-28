@@ -24,9 +24,16 @@ internal static class PackedWindowProgram
     {
         var startup = CandidateStartup.RegisterPinned();
         startup.RequireRegisteredProvider();
-        var result = startup.OpenWindow(() => new AppWindow("Packed GPU qualification",
-            PackedWindowFrames.InitialWidth, PackedWindowFrames.InitialHeight, PresentMode.Vsync, FrameCap.Hz(60),
-            focusOnLaunch: false));
+        string? requested = WindowRoute.RequestedHost(Environment.GetEnvironmentVariable("KE_WINDOW_PROVIDER"));
+        return Exercise(startup.OpenWindow(Create), _ => requested, version, path);
+    }
+
+    internal static AppWindow Create() => new("Packed GPU qualification", PackedWindowFrames.InitialWidth,
+        PackedWindowFrames.InitialHeight, PresentMode.Vsync, FrameCap.Hz(60), focusOnLaunch: false);
+
+    /// <summary>Draws, resizes and closes the opened window and writes its receipt. The caller names the host it has to be on.</summary>
+    internal static int Exercise(StartupResult<AppWindow> result, Func<WindowRoute, string?> requested, string version, string path)
+    {
         var report = result.Report;
         if (result.Host is not { } window || report.Started is not { } started)
         {
@@ -42,8 +49,7 @@ internal static class PackedWindowProgram
         {
             var opened = new WindowRoute(PlatformWindow.Host(window), PlatformWindow.Route(window));
             (evidence.WindowHost, evidence.WindowRoute) = opened;
-            var requested = WindowRoute.RequestedHost(Environment.GetEnvironmentVariable("KE_WINDOW_PROVIDER"));
-            if (!opened.Serves(requested, candidate: true))
+            if (!opened.Serves(requested(opened), candidate: true))
                 throw new InvalidOperationException($"The window opened on the {opened.Host} host by {opened.Route}.");
             evidence.Session = PackedWindowSession.Read(window);
             if (OperatingSystem.IsWindows())
@@ -99,6 +105,7 @@ internal sealed class PackedWindowEvidence(bool cocoa)
     public string Mode => "framework-dependent-jit";
     public string DisplayedPresentation => cocoa ? "pending-physical-witness"
         : Frames.Count == 2 ? "queue-accepted" : "unverified";
+    public SortedDictionary<string, string> Environment { get; } = PlayerStart.Variables(System.Environment.GetEnvironmentVariables());
     public string? WindowHost { get; set; }
     public string? WindowRoute { get; set; }
     public PackedWindowSession? Session { get; set; }

@@ -584,9 +584,9 @@ the focus.
 
 `InitialMonitor` is applied by `Run`, after `OnLoad`, as the `MoveToMonitor` of a settings screen is, except that
 the SDL host leaves room for the title bar and for the taskbar or Dock. That ordering is the point: a game
-restores its saved position in `OnLoad`, so an explicit `InitialMonitor` wins over it, while the default `Saved`
-takes no engine action at all and leaves the restored placement alone. `Rightmost` and `Leftmost` read the
-greatest and least monitor x origin (`WindowPlacement.RightmostIndex` / `LeftmostIndex`, pure and
+restores its saved position in `OnLoad`, so an explicit `InitialMonitor` wins over it, also over the display a
+restored fullscreen snapshot names, while the default `Saved` takes no engine action at all and leaves the
+restored placement alone. `Rightmost` and `Leftmost` read the greatest and least monitor x origin (`WindowPlacement.RightmostIndex` / `LeftmostIndex`, pure and
 headless-tested), `Primary` is index 0, and `At(i)` names a monitor directly. A request naming a monitor that is
 not connected moves nothing.
 
@@ -602,15 +602,17 @@ A value that matches nothing is ignored with one WARN line naming what was typed
 mistaken for an unset one. `WindowLaunch` holds all of that parsing (`TryParseMonitor`, `TryParseFocus`,
 `Resolve`, the warning bodies), pure and headless-tested, with `AppWindow` still the only class that touches a window.
 
-**How a game remembers its window, and the one flag it must honour.** The engine does no settings IO: a game
-serialises `Display.CurrentDisplay` (mode, size, position) into its own settings file on exit and hands it back
-through `ApplyDisplay` in `OnLoad`, which clamps a stale position on-screen for it. The reference consumer's `MenuController`
-is the reference shape, with `BuildDisplaySnapshot` mapping its persisted settings to a `DisplaySettings` and
-`PositionUnspecified` standing in for "no saved position yet". Do not rebuild any of that. A snapshot saved in
-fullscreen has the windowed bounds, so after the next launch windowed mode returns to them. One saved before 25.0.0 can
-have the screen's bounds instead. `ApplyDisplay` does not take those as the windowed ones while that screen is
-connected and unchanged, and windowed mode then has the size and position the window was created with. On the GLFW host
-a moved taskbar or Dock already changes the screen.
+**How a game remembers its window, and the one flag it must honour.** The engine does no settings IO: a game serialises
+`Display.CurrentDisplay` (mode, size, position) into its own settings file on exit and hands it back through
+`ApplyDisplay` in `OnLoad`, which clamps a stale position on-screen for it and starts a saved fullscreen on the
+connected display it was saved on (Wayland chooses the display itself). Do not hand the saved mode to
+`GameAppOptions.WindowMode` as well, because the window is then in fullscreen before the snapshot is applied and stays
+on that display. The reference consumer's `MenuController` is the reference shape, with `BuildDisplaySnapshot` mapping
+its persisted settings to a `DisplaySettings` and `PositionUnspecified` standing in for "no saved position yet". Do not
+rebuild any of that. A snapshot saved in fullscreen has the windowed bounds, so after the next launch windowed mode
+returns to them. One saved before 25.0.0 can have the screen's bounds instead. `ApplyDisplay` does not take those as the
+windowed ones while that screen is connected and unchanged, and windowed mode then has the size and position the window
+was created with. On the GLFW host a moved taskbar or Dock already changes the screen.
 
 The one thing to add is the override flag:
 
@@ -22250,13 +22252,16 @@ depth above 4 can destroy a resource the GPU has not finished reading.
 **`KE_VULKAN_PIPELINE_CACHE` controls the persisted pipeline cache.** Compiled pipelines are cached on disk under
 `<local-app-data>/KhaozEngine/vulkan-pipeline-cache/<engine version>/`, in one blob per device keyed on the
 driver's own `pipelineCacheUUID`, its version and the engine version, so only the first start on a given engine
-version and driver pays for the compiles. Point the variable at a directory to relocate it (a CI workspace, or a
-machine whose local app data is not writable), or set it to any of `off`, `0`, `false`, `no` or `none` to compile
-every pipeline fresh, which is what to do when you are chasing a pipeline miscompile and want to be sure of what
-ran. Any other value is a directory path, which is why the disable words are a set rather than `off` alone. Every
-failure on the path is a colder start and nothing else: a missing file, an unreadable one, a truncated one, one
-whose header names another device and a disk that cannot be written all fall back to compiling, and none of them
-propagate. The blob's header is validated before the driver is ever handed it, so a corrupt file is discarded
+version and driver pays for the compiles. `<local-app-data>` is `~/Library/Application Support` on macOS. On Linux it
+is `XDG_DATA_HOME`, or `~/.local/share` without it. The cache creates that folder on both when it is missing. An
+account without a usable home folder, such as a missing one or a relative `HOME`, runs without the cache, and one
+warning per process names the variables that give it a folder. Point the variable at a directory to relocate it (a
+CI workspace, or a machine whose local app data is not writable), or set it to any of `off`, `0`, `false`, `no` or
+`none` to compile every pipeline fresh, which is what to do when you are chasing a pipeline miscompile and want to be
+sure of what ran. Any other value is a directory path, which is why the disable words are a set rather than `off`
+alone. Every failure on the path is a colder start and nothing else: a missing file, an unreadable one, a truncated
+one, one whose header names another device and a disk that cannot be written all fall back to compiling, and none of
+them propagate. The blob's header is validated before the driver is ever handed it, so a corrupt file is discarded
 here rather than parsed there. Opening the cache also sweeps the OTHER engine versions' folders beside it, so
 the tree holds the running version's folder rather than one per version the machine has ever run. Only the
 default location is swept, never a directory you named yourself.
@@ -22491,16 +22496,8 @@ implementation the engine has. The umbrellas carry the package and `AppWindow` r
 boots on it without naming anything. `KE_GRAPHICS_BACKEND=metal` names the retired incumbent and resolves here
 with a WARN.
 
-**Four environment variables steer it, and none is on by default.** `KE_METAL_DEVICE` picks which GPU: a
-zero-based index into `MTLCopyAllDevices()`, a case-insensitive substring of a device name, or `discrete`,
-`integrated` or `low-power`. Unset, it takes `MTLCreateSystemDefaultDevice()`, which was the same device the
-incumbent Metal backend took, so the capability comparison between the two was meaningful by construction and an
-ordinary run never enumerates at all. Metal has exactly one classification flag (`-isLowPower`) and no discrete
-flag, so `discrete` means "not low-power" and `integrated` and `low-power` are the same predicate under two
-names. A request nothing matches WARNS with the full enumeration and falls back rather than failing, and the
-session log says SELECTION or SUBSTITUTED so a measurement taken under a pin is not mistaken for one taken on
-the default. The C++ backend opens only the system default device. It accepts a request that lands on
-that device, and warns and uses the default for any other.
+**The backend opens only the system default device,** `MTLCreateSystemDefaultDevice()`. `KE_METAL_DEVICE` does
+not pick another one. When it is set, whatever it names, the backend logs one warning and opens the default.
 
 `KE_METAL_VALIDATION` takes `0`, `1` or `shaders`, and it REPORTS rather than arms. Metal reads
 `MTL_DEBUG_LAYER` and `MTL_SHADER_VALIDATION` from the environment before the first device exists and offers no
@@ -22626,14 +22623,16 @@ Construction and `Present` do not pre-acquire the next frame. The recorded durat
 not isolated blocking time. A headless device with no swapchain reports zero for `FramesBegun` and both
 acquire fields.
 
-The C++ Metal device fills the same nine channels. Six readings can differ from the managed device. It
-defers a device-level write only for a segment where unfinished GPU work or an earlier deferred write touches the
-same bytes, and that can be the current segment too. A deferred write that a later one covers stays in
-`OffTimelineOutstanding` until its segment opens again. It takes the drawable at the first GPU write to the
-swapchain, so a frame that only presents raises `FramesBegun` and no acquire. It applies a resize or a vsync change
-without waiting for the GPU, so neither raises `DrainCount`. A minimised window asks for no drawable, so
-`AcquireWaitCount` stands still where the managed device counts one attempt per frame. Each return from minimised
-presents once more and raises `FramesBegun` by one.
+The C++ Metal device fills the same nine channels. Seven readings can differ from the managed device. Without a
+window, a submit waits and raises `BackpressureStallCount` when more lists are open than the ring has segments
+and submitted work still uses the uniform bytes the list writes. With a window every open list has a segment of
+its own, so no submit waits there. The device defers a device-level write only for a segment where unfinished GPU
+work or an earlier deferred write touches the same bytes, and that can be the current segment too. A deferred
+write that a later one covers stays in `OffTimelineOutstanding` until its segment opens again. It takes the
+drawable at the first GPU write to the swapchain, so a frame that only presents raises `FramesBegun` and no
+acquire. It applies a resize or a vsync change without waiting for the GPU, so neither raises `DrainCount`. A
+minimised window asks for no drawable, so `AcquireWaitCount` stands still where the managed device counts one
+attempt per frame. Each return from minimised presents once more and raises `FramesBegun` by one.
 `GpuDeviceDiagnostics.SoftwareAdapter` is `false` with confidence rather than null, because Apple ships no
 software Metal rasterizer, where the deleted Veldrid Metal path correctly reported null because it could not
 answer.
@@ -22902,8 +22901,13 @@ a part of that recording that reads the bytes.
 **Give each draw or pass its own range**, and the picture is the same on every backend. Pack one slot per draw,
 upload the slots before the first draw and select one with a dynamic offset (`GpuBufferRange` plus the offset
 overload of `SetGraphicsResourceSet`). The engine's renderers do this. A whole CPU mirror can go up again as long
-as the slots of earlier draws keep their bytes. On Vulkan and Metal a recorded write also ends the open render
-pass, so one upload ahead of the draws costs less than one per draw.
+as the slots of earlier draws keep their bytes.
+
+On Vulkan and Metal a uniform write inside a render pass leaves the pass open while nothing in the recording has
+used its bytes yet. A draw, a dispatch or a buffer copy uses them, counted in whole slots of 256 bytes. A write to
+used bytes ends the pass, and the next draw opens another one. So a slot of its own for every draw is also the
+cheap way, and uploading a whole CPU mirror again after its first draw is not. The order of the bytes is the same
+in both cases.
 
 ### Textures, staging and readback on the native Vulkan backend (17.32.0)
 

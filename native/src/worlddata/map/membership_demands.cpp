@@ -3,6 +3,7 @@
 #include "filled.hpp"
 #include "map_text.hpp"
 #include "membership_chain.hpp"
+#include "membership_patch_geometry.hpp"
 #include "space_geometry.hpp"
 
 #include <algorithm>
@@ -123,7 +124,8 @@ std::optional<membership_prepare_failure> select_cells(const map_effective_view&
 }
 
 std::optional<membership_prepare_failure> add_chain(const map_effective_view& view, record_ref reference,
-                                                    membership_demands& plan) noexcept {
+                                                    membership_demands& plan,
+                                                    std::span<cell_mask> portal_slots) noexcept {
     const auto lookup = view.record(reference);
     const auto* chain = lookup.record == nullptr ? nullptr : std::get_if<boundary_chain>(&lookup.record->value);
     if (chain == nullptr)
@@ -135,8 +137,61 @@ std::optional<membership_prepare_failure> add_chain(const map_effective_view& vi
     if (demand.read) {
         auto& patch = plan.patches[*demand.read];
         patch.used = true;
-        for (std::size_t row = 0; row < patch.cells.rows.size(); ++row)
+        for (std::size_t row = 0; row < patch.cells.rows.size(); ++row) {
             patch.cells.rows[row] |= demand.cells.rows[row];
+            if (!portal_slots.empty())
+                portal_slots[*demand.read].rows[row] |= demand.cells.rows[row];
+        }
+    }
+    return std::nullopt;
+}
+
+std::size_t count_slots(const cell_mask& mask) noexcept {
+    std::size_t count = 0;
+    for (const auto row : mask.rows)
+        count += static_cast<std::size_t>(std::popcount(row));
+    return count;
+}
+
+std::optional<membership_prepare_failure> count_planned_faces(const map_effective_view& view,
+                                                              const membership_demands& plan,
+                                                              membership_demand_counts& counts) noexcept {
+    for (std::size_t read = 0; read < plan.patches.size(); ++read) {
+        if (!plan.patches[read].used)
+            continue;
+        const auto& acquired = view.reads[read];
+        const auto* surface = view.surface(acquired.key.surface_id);
+        if (surface == nullptr || acquired.payload == nullptr)
+            return membership_prepare_failure{invalid, {}};
+        const auto& patch = acquired.payload->data();
+        const auto& mask = plan.patches[read].cells;
+        for (std::size_t row = 0; row < mask.rows.size(); ++row) {
+            auto bits = mask.rows[row];
+            while (bits != 0) {
+                const auto column = static_cast<std::size_t>(std::countr_zero(bits));
+                const auto slot = static_cast<std::int32_t>(row * 64 + column);
+                bits &= bits - 1;
+                const auto counted = count_acquired_cell_faces(surface->ground, patch, slot);
+                const auto* faces = std::get_if<std::int64_t>(&counted);
+                if (faces == nullptr)
+                    return membership_prepare_failure{invalid, {}};
+                const auto physical = static_cast<std::size_t>(*faces);
+                counts.physical_faces += physical;
+                if (surface->indoor)
+                    counts.span_faces += 2 * physical;
+                counts.face_free_target_slots += physical == 0;
+                if (surface->pose &&
+                    surface->ground.policy == static_cast<std::uint8_t>(presence_policy::legacy_tile_world)) {
+                    const auto local = patch_coordinates(patch, slot);
+                    if (patch_has_cell(patch, local)) {
+                        const auto offset = static_cast<std::size_t>(local.z * patch.rectangle.width + local.x);
+                        const auto& cell = patch.cells[offset];
+                        if (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0)
+                            counts.chart_faces += 4;
+                    }
+                }
+            }
+        }
     }
     return std::nullopt;
 }
@@ -145,7 +200,7 @@ std::optional<membership_prepare_failure> add_chain(const map_effective_view& vi
 
 membership_demand_result plan_membership_demands(const map_effective_view& view,
                                                  std::span<const topology_record* const> records,
-                                                 std::size_t byte_limit) {
+                                                 std::size_t byte_limit, membership_demand_counts* counts) {
     constexpr auto patch_size = sizeof(membership_patch_demand) + sizeof(cell_mask);
     if (view.reads.size() > byte_limit / patch_size)
         return capacity;
@@ -156,6 +211,7 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
         return capacity;
     const auto rows = (byte_limit - count * sizeof(membership_bound_demand)) / sizeof(membership_cell_demand);
     membership_demands plan;
+    membership_demand_counts measured;
     plan.patches.resize(view.reads.size());
     plan.bounds.reserve(count);
     for (const auto* record : records) {
@@ -168,6 +224,9 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
         if (auto failure = select_cells(view, *footprint, footprint->upper, plan, bounds.cells[1], rows))
             return *failure;
     }
+    if (counts != nullptr)
+        for (const auto& patch : plan.patches)
+            measured.footprint_target_slots += count_slots(patch.cells);
     for (std::size_t read = 0; read < view.reads.size(); ++read) {
         const auto& row = view.reads[read];
         const auto* surface = view.surface(row.key.surface_id);
@@ -184,21 +243,32 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
                     continue;
                 static_cast<void>(plan.patches[read].cells.add(slot_cell(rect.min_x + x, rect.min_z + z)));
                 plan.patches[read].used = true;
+                if (counts != nullptr)
+                    ++measured.indoor_target_slots;
             }
     }
+    std::vector<cell_mask> portal_slots(counts != nullptr ? view.reads.size() : 0);
     for (const auto* record : records) {
         const auto* portal = std::get_if<cave_portal>(&record->value);
         if (portal == nullptr || portal_uses_prism(*portal, records))
             continue;
-        if (auto failure = add_chain(view, portal->band_bottom, plan))
+        if (auto failure = add_chain(view, portal->band_bottom, plan, portal_slots))
             return *failure;
         if (portal->band_top)
-            if (auto failure = add_chain(view, *portal->band_top, plan))
+            if (auto failure = add_chain(view, *portal->band_top, plan, portal_slots))
                 return *failure;
     }
     for (const auto& patch : plan.patches)
-        for (const auto bits : patch.cells.rows)
-            plan.cells += static_cast<std::size_t>(std::popcount(bits));
+        plan.cells += count_slots(patch.cells);
+    if (counts != nullptr) {
+        for (const auto& slots : portal_slots)
+            measured.portal_target_slots += count_slots(slots);
+        measured.unique_target_slots = plan.cells;
+        measured.bound_associations = plan.associations;
+        if (const auto failure = count_planned_faces(view, plan, measured))
+            return *failure;
+        *counts = measured;
+    }
     return plan;
 }
 

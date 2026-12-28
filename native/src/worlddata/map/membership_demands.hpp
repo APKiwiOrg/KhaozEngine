@@ -55,8 +55,21 @@ struct membership_demands {
 
 using membership_demand_result = std::variant<membership_demands, membership_prepare_failure>;
 
+struct membership_demand_counts {
+    std::size_t unique_target_slots = 0;
+    std::size_t footprint_target_slots = 0;
+    std::size_t indoor_target_slots = 0;
+    std::size_t portal_target_slots = 0;
+    std::size_t face_free_target_slots = 0;
+    std::size_t physical_faces = 0;
+    std::size_t span_faces = 0;
+    std::size_t chart_faces = 0;
+    std::size_t bound_associations = 0;
+};
+
 [[nodiscard]] membership_demand_result plan_membership_demands(const map_effective_view& view,
                                                                std::span<const topology_record* const> records,
-                                                               std::size_t byte_limit);
+                                                               std::size_t byte_limit,
+                                                               membership_demand_counts* counts = nullptr);
 
 } // namespace khaoz::worlddata::map

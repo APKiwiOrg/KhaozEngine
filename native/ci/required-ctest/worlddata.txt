@@ -30,6 +30,11 @@ worlddata.MapAssetAllocations
 worlddata.MapWaterAllocations
 worlddata.MapTiles
 worlddata.MapTileAllocations
+worlddata.MapOpen
+worlddata.MapAbi
+worlddata.MapLayout
+worlddata.MapOpenAllocations
+worlddata.MapSessionAllocations
 worlddata.MapNumbers
 worlddata.MapWideNumbers
 worlddata.MapPatchSeeds
@@ -39,6 +44,9 @@ worlddata.MapPrefabSeeds
 worlddata.MapWaterSeeds
 worlddata.MapFoliageSeeds
 worlddata.MapTileSeeds
+worlddata.MapSessionSeeds
+worlddata.MapIncidenceSeeds
+worlddata.MapIdentitySeeds
 worlddata.MapGroundSeeds
 worlddata.MapPlantSeeds
 worlddata.Json
@@ -115,6 +123,9 @@ worlddata.TilesPlan
 worlddata.TilesClearanceRules
 worlddata.TilesClearance
 worlddata.TilesTrace
+worlddata.MapAcquisition
+worlddata.MapAcquisitionSeeds
+worlddata.MapAcquisitionAllocations
 worlddata.MapPrefabWalk
 worlddata.MapPrefabWalkSeeds
 worlddata.MapPrefabWalkAllocations

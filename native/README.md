@@ -2697,7 +2697,7 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 ## World data domain
 
-Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain` and `tiles` ABIs.
+Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain`, `tiles` and `map` ABIs.
 
 The [tiles ABI](include/khaoz/khaoz_tiles.h) hashes counted bytes and exposes checked, owned refusal
 details. A semantic refusal uses `KHAOZ_OK` with its presence flag set. Transport errors use the core
@@ -3734,6 +3734,121 @@ with one to 12 occupied tiles, a cross-tile duplicate, and 50 member-edit kinds 
 record snapshot, tile and world hash, content digest and identity. The 12-tile map
 runs through whole, fully loaded and pinned storage at the same grid size. The
 directed tests cover signed shard names, binary32 ownership and wrong hashes.
+
+**Open map**
+
+`open_map` in [open_map.hpp](src/worlddata/map/open_map.hpp) opens a tiled folder, a one-file map or the bytes of
+one, and shows it as generations. A generation is one picture of the map that never changes. `lease` gives the
+current one to any thread, and a lease answers the same for as long as it is held.
+
+- The [store](#the-block-store) holds names, no contents: one block for the root, one for each tile and each
+  directory page that `map.json` names, one for each embedded patch. A version copies its list of blocks, so a
+  window that reads a thousand files must not make a thousand versions.
+- The content of a file hangs in the block's [content_cell](src/worlddata/map/content_cell.hpp). The name of the
+  file holds its hash, so the content cannot change. A cell reads once at a time, and the second thread takes what
+  the first one read. A directory page stays in memory, a tile only as long as somebody uses it. A refusal is not
+  kept, the next question reads the file again.
+- `reload` reads the file again. The same bytes keep the generation. Other bytes build the next one beside it,
+  with the cells of every tile and page whose hash is the same, and show it at the end. A refusal or a lack of
+  memory leaves the old one.
+- A number from `name_numbers` stands for each tile, page and patch in the store, whose keys are smaller than the
+  names of a map. No number is given twice while the map is open.
+
+The snapshot ID is C#'s: `manifest:` and the SHA-256 of `map.json` as it was read, or `doc:` and the SHA-256 over
+the root digest and the digests of the patches in the order of their keys. `open-maps.tsv` holds both and the root
+digest for the public maps, written by `MapRootTests` with `KE_MAP_ROOT_OUTPUT`.
+
+An open map was read, not checked: the checks of the whole document are still C#'s, and `map_lease::checked` says
+so. A number of the root that is not finite cannot be hashed and is refused as `ValueNonfinite` at `$`.
+
+A save can replace the files of a generation that is still held. A file that is missing or damaged can therefore
+mean an old generation. `changed` hashes the file of the map again and says whether that is so.
+
+[generation_files.hpp](src/worlddata/map/generation_files.hpp) reads the pages, patches and tiles of a generation
+into their cells, each held against the hash that names it. A tile passes every check of a tile as well, so nobody
+gets one with a number that is not finite. `hash_generation_identity` is C#'s `MapAuthoredIdentityV2` over a
+generation. It reads the whole map, one file after the other, and names the first file that is missing or damaged as
+C# does. The checks of the whole document are missing here too, and with them the look at the plant files.
+`worlddata.MapIdentitySeeds` holds 101 answers against `generation-identities.tsv`, written by
+`MapGenerationIdentityTraceTests` with `KE_MAP_SESSION_OUTPUT`.
+
+**The boundary of an open map**
+
+[khaoz_map.h](include/khaoz/khaoz_map.h) opens a map from a folder, a file or bytes, leases its generations, reloads
+it, and reads the facts, digests and tiles of a lease. `MapReader` in
+[KhaozEngine.MapDoc/Interop](../KhaozEngine.MapDoc/Interop/MapReader.cs) is the managed side. It is internal, and
+only tests use it so far.
+
+- A document, a lease and the detail of a refusal have tokens as the block store has them. A lease reads on after its
+  document is closed. Reloads of one document take turns.
+- A map that is refused is no failed call: the status is `KHAOZ_OK` and the refusal record is present. A lack of
+  memory is a status, never a refusal. The caller sets no limit.
+- A refusal is a reason, which is the number of `MapDocumentRefusal`, and a detail that is read record by record.
+  Each field of a record carries its own name, so a new field changes no layout. A check that collects can find a
+  fault in every row of a tile, so its findings are written only when they are read.
+- A text above 192 bytes was cut by the native refusal. The managed side ends it with an ellipsis, so that it reads
+  like no other whole name.
+
+`worlddata.MapAbi` checks the tokens, the arguments and the short buffers, `worlddata.MapLayout` the layout.
+`refusal-record.tsv` holds one refusal with every field, as bytes and as the row that `MapReaderTests` must read
+from them. The same tests hold every public map against the managed reader, by facts, tiles and digests, and the
+refusals of damaged files by everything that they name.
+
+**Questions to an open map**
+
+`surface_session` in [surface_session.hpp](src/worlddata/map/surface_session.hpp) is one acquisition over one
+lease, for one thread. `find` gives the patches of a scope, `read` one patch by its key, both with the patches,
+empty ranges, unreadable patches and first limit of C#'s `OpenAcquisition`. `incidents` names the records whose
+shape touches a patch that the session gave.
+
+- A window grows by one cell on each side before the search, as in C#. Heights are compared as exact rationals, so
+  a patch whose highest corner lies on the lower bound is found.
+- A page that cannot be read makes its whole range unavailable. The search goes on, and its answer is incomplete.
+  An answer above a limit holds the limit and no patch.
+- The directory and index pages stay in the cells of the map, so a second session reads them from memory. A patch
+  stays only while somebody holds it. `pages_read` counts what this session took from files.
+- `reserved` lists every patch that was asked for, also those that are empty or could not be read.
+- A lack of memory ends the session. The map and its cells stay whole, and the next session asks again.
+
+`check_scope` and `scope_digest` in [surface_scope.hpp](src/worlddata/map/surface_scope.hpp) are the checks of
+C#'s `MapSurfaceScope` and its `Digest`, which is the name of a request.
+
+A one-file map carries no pages. [resident_pages.hpp](src/worlddata/map/resident_pages.hpp) makes them for the
+first question to a generation, as C#'s `BuildResidentIndex` does, with the patches of the root in their cells.
+[surface_incidence.hpp](src/worlddata/map/surface_incidence.hpp) finds the records whose shape touches another
+patch, in exact numbers. It follows a link to each record once, where C# follows every path, and finds the same
+patches. Native code also stops at 2^26 units of work, about a second, and at 2^20 rows, with `MaxIncidenceWork`
+and `MaxIncidentRows`. C# has no such limit. A coordinate that leaves the exact numbers is
+`GeometryNotRepresentable` here and an overflow exception in C#.
+
+One difference from C# is wanted. When two rows of a damaged directory name the same page file, the page fits at
+most one of them and is corrupt for the other. C# keeps a page by its hash and checks it for the row that asks
+first, so its answer for the second depends on what was read before.
+
+`worlddata.MapSessionSeeds` asks 130 questions of six tiled maps, two in three with damaged files, and 66 of the
+same maps as one file. It holds every answer, limit, page count and reserved key against `session-answers.tsv`, and
+the index of each one-file map against the pages that C# wrote for the same map. `worlddata.MapIncidenceSeeds` holds
+the records beside each patch of 48 made maps against `session-incidence.tsv`. `MapSurfaceSessionTraceTests` writes
+the files with `KE_MAP_SESSION_OUTPUT`.
+
+**Windows of an open map**
+
+[Scoped acquisition](src/worlddata/map/scoped_acquisition.hpp) asks a pinned session to discover a
+window, then follows record references by depth, anchor and ordinal ID. Only an unread anchor
+charges the record depth and read allowances. It captures the surfaces used by geometry and follows
+paint targets iteratively. Footprint bounds preflight every fresh slot before any of their patches are
+read. Bound slots are visited by footprint ID, cell, lower then upper bound, and slot Z then X.
+
+The immutable acquisition holds the bytes behind its membership view and shares patch objects with
+the map's cells. An incomplete acquisition keeps its facts and unavailable rows. A capacity or
+exact-coordinate refusal publishes read counts and an empty set of facts. Its scoped digest covers
+the request, present patch digests, record witnesses, known empty ranges and policy versions.
+
+The session interface exposes observations of pages read, reservations and identity. Native
+reservations are sorted and append-only, and native patch digests are verified before the session
+returns them. The collector checks payload keys and observations at the interface used by both
+native and composed sessions. The managed trace covers 44 directed windows and 160 seeded
+windows across six maps in both forms, including 108 membership queries through the acquired views.
 
 **Water**
 

@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Storage;
 using Xunit;
 using static KhaozEngine.Tests.WorldData.MapReading.MapPageTrace;
 
@@ -43,6 +45,21 @@ public sealed class MapRootTests
         }
 
         Compare("root-public.tsv", answers.ToString());
+    }
+
+    [Fact]
+    public void OpenMapNamesMatchNativeFixture()
+    {
+        var names = new StringBuilder();
+        foreach (string map in new[] { "cave", "river", "rooms", "shore", "stacked" })
+        {
+            var whole = MapDocumentSurfaceSource.Capture(MapDocumentFile.Load(Fixture("maps/" + map + "/whole.json")));
+            var tiled = MapStoredSurfaceSource.Open(Fixture("maps/" + map + "/tiled"));
+            names.Append(map).Append("\tdocument\t").Append(whole.SnapshotId).Append('\t').Append(whole.RootSha256).Append('\n');
+            names.Append(map).Append("\tmanifest\t").Append(tiled.SnapshotId).Append('\t').Append(tiled.RootSha256).Append('\n');
+        }
+
+        Compare("open-maps.tsv", names.ToString());
     }
 
     const int Documents = 18_000;

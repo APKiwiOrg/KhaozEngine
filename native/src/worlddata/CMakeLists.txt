@@ -1,4 +1,5 @@
 add_library(khaoz_native_worlddata_objects OBJECT
+    "${PROJECT_SOURCE_DIR}/src/abi/map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"
@@ -158,10 +159,20 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/support_selection.cpp
     map/water_block.cpp
     map/water_block_write.cpp
+    map/resident_pages.cpp
+    map/resident_records.cpp
+    map/surface_incidence.cpp
     map/surface_manifest_overlap.cpp
     map/surface_page_json.cpp
     map/surface_page_lookup.cpp
     map/surface_pages.cpp
+    map/generation_files.cpp
+    map/generation_identity.cpp
+    map/open_map.cpp
+    map/refusal_record.cpp
+    map/surface_ranges.cpp
+    map/surface_scope.cpp
+    map/surface_session.cpp
     map/surface_storage.cpp
     map/surface_storage_index.cpp
     map/terrain_overrides_value.cpp
@@ -280,13 +291,14 @@ else()
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 set_property(SOURCE map/asset_graph.cpp map/asset_manifest.cpp map/authored_identity.cpp map/building_intent.cpp map/content_digest.cpp map/exact_affine.cpp
-    map/exact_geometry.cpp map/exact_interval.cpp map/exact_value.cpp map/foliage_read.cpp map/ground_compile.cpp
+    map/exact_geometry.cpp map/exact_interval.cpp map/exact_value.cpp map/foliage_read.cpp map/generation_identity.cpp map/ground_compile.cpp
     map/ground_lattice.cpp map/ground_legacy.cpp map/ground_query.cpp map/ground_vertices.cpp map/map_root.cpp
     map/map_tile_document.cpp map/map_tile_file.cpp map/map_tile_hash.cpp map/map_tile_validation.cpp
     map/membership_bound_context.cpp map/membership_cold_query.cpp map/membership_observer.cpp
     map/prefab_asset.cpp map/support_payload.cpp map/typed_payload.cpp
     map/membership_prepared_view.cpp map/prefab_set.cpp map/resource_transforms.cpp map/roof_evaluation.cpp map/support_selection.cpp
-    map/water_block.cpp map/wide_integer.cpp map/wide_rational_float.cpp
+    map/surface_scope.cpp map/water_block.cpp map/wide_integer.cpp map/wide_rational_float.cpp
+    "${PROJECT_SOURCE_DIR}/src/abi/map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"
@@ -498,6 +510,11 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_tile_wide_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_wide_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_storage.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_abi.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_open.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_session_folder.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_generation_identity.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_session.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_world_hash.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_validation.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp"
@@ -621,6 +638,8 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWater 2 --test-suite=map_water)
     khaoz_add_doctest(worlddata.MapFoliage 2 --test-suite=map_foliage)
     khaoz_add_doctest(worlddata.MapTiles 20 --test-suite=map_tiles)
+    khaoz_add_doctest(worlddata.MapOpen 12 --test-suite=map_open)
+    khaoz_add_doctest(worlddata.MapAbi 7 --test-suite=map_abi)
     khaoz_add_doctest(worlddata.MapNumbers 7 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
 
@@ -644,14 +663,19 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWaterSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_water_seeds)
     khaoz_add_doctest(worlddata.MapFoliageSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_foliage_seeds)
     khaoz_add_doctest(worlddata.MapTileSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_tile_seeds)
+    khaoz_add_doctest(worlddata.MapSessionSeeds 3 TARGET khaoz_native_map_seed_tests --test-suite=map_session_seeds)
+    khaoz_add_doctest(worlddata.MapIdentitySeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_identity_seeds)
+    khaoz_add_doctest(worlddata.MapIncidenceSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_incidence_seeds)
     khaoz_add_doctest(worlddata.MapGroundSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_ground_seeds)
     khaoz_add_doctest(worlddata.MapPlantSeeds 4 TARGET khaoz_native_map_seed_tests --test-suite=map_plant_seeds)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
-        worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapPrefabBlocks
+        worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapOpen worlddata.MapAbi worlddata.MapPrefabBlocks
         worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces worlddata.MapRoofs worlddata.MapPlants worlddata.MapSupport
         worlddata.MapPayloads worlddata.MapPayloadSeeds
         worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds
-        worlddata.MapPrefabSeeds worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds
+        worlddata.MapPrefabSeeds worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds worlddata.MapSessionSeeds worlddata.MapIncidenceSeeds worlddata.MapIdentitySeeds
         worlddata.MapGroundSeeds worlddata.MapPlantSeeds worlddata.MapAssetGraph worlddata.MapAssetGraphSeeds
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture map-tile-trace.tsv map-tile-wide.tsv map-tile-member-edits.tsv refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
@@ -659,7 +683,7 @@ if(BUILD_TESTING)
             payload-cases.tsv
             prefab-roots.tsv prefab-directed.tsv prefab-capacity.tsv prefab-production-limits.tsv prefab-copy-size.tsv prefab-answers.tsv prefab-groups.tsv prefab-rows.tsv
             foliage-recipes.tsv foliage-rows.tsv foliage-groups.tsv foliage-rich-rows.tsv foliage-rich-groups.tsv
-            root-public.tsv root-grammar.txt root-groups.tsv root-rows.tsv root-seed-groups.tsv
+            open-maps.tsv session-folder.tsv session-questions.tsv session-answers.tsv session-scopes.tsv session-document.json session-incidence.tsv generation-identities.tsv refusal-record.tsv root-public.tsv root-grammar.txt root-groups.tsv root-rows.tsv root-seed-groups.tsv
             root-seeds.tsv root-skips.tsv
             ground-cases.tsv ground-groups.tsv space-primitive-cases.tsv space-primitive-groups.tsv
             space-prepared-cases.tsv space-prepared-groups.tsv space-prepared-refusals.tsv space-cold-refusals.tsv
@@ -679,7 +703,9 @@ if(BUILD_TESTING)
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
     foreach(map cave river rooms shore stacked)
-        foreach(file whole.json tiled/map.json)
+        file(GLOB_RECURSE map_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}"
+            "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/tiled/tiles/*.json")
+        foreach(file whole.json tiled/map.json ${map_files})
             configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/${file}"
                            "${PROJECT_BINARY_DIR}/fixtures/map/maps/${map}/${file}" COPYONLY)
         endforeach()
@@ -803,6 +829,15 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Json 18 --test-suite=worlddata_json)
     set_tests_properties(worlddata.Json PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
+    add_executable(khaoz_native_map_layout_fixture "${PROJECT_SOURCE_DIR}/tests/map_layout_fixture.c")
+    target_link_libraries(khaoz_native_map_layout_fixture PRIVATE khaoz_native khaoz_native_warnings)
+    if(CMAKE_CXX_FLAGS MATCHES "(^| )-fsanitize=([^ ]*,)?undefined(,| |$)")
+        set_property(TARGET khaoz_native_map_layout_fixture PROPERTY LINKER_LANGUAGE CXX)
+    endif()
+    set_target_properties(khaoz_native_map_layout_fixture PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:khaoz_native>")
+    add_test(NAME worlddata.MapLayout COMMAND khaoz_native_map_layout_fixture)
+
     add_executable(khaoz_native_worldstore_layout_fixture "${PROJECT_SOURCE_DIR}/tests/worldstore_layout_fixture.c")
     target_link_libraries(khaoz_native_worldstore_layout_fixture PRIVATE khaoz_native khaoz_native_warnings)
     if(CMAKE_CXX_FLAGS MATCHES "(^| )-fsanitize=([^ ]*,)?undefined(,| |$)")
@@ -844,6 +879,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_reader_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_root_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_memory.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_open_memory.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_session_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_asset_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_payload_allocations.cpp"
@@ -882,6 +919,10 @@ if(BUILD_TESTING)
         --test-suite=map_root_allocations)
     khaoz_add_doctest(worlddata.MapTileAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_tile_allocations)
+    khaoz_add_doctest(worlddata.MapSessionAllocations 2 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_session_allocations)
+    khaoz_add_doctest(worlddata.MapOpenAllocations 3 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_open_allocations)
     khaoz_add_doctest(worlddata.MapPayloadAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_payload_allocations)
     khaoz_add_doctest(worlddata.MapPrefabAllocations 5 TARGET khaoz_native_tiles_allocation_tests
@@ -901,7 +942,7 @@ if(BUILD_TESTING)
 
     khaoz_add_doctest(worlddata.MapFoliageAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_foliage_allocations)
-    set_tests_properties(worlddata.MapFoliageAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    set_tests_properties(worlddata.MapFoliageAllocations worlddata.MapOpenAllocations worlddata.MapSessionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")
@@ -926,6 +967,24 @@ if(BUILD_TESTING)
 endif()
 
 add_subdirectory(math)
+
+target_sources(khaoz_native_worlddata_objects PRIVATE
+    map/acquisition_facts.cpp map/native_bound_slots.cpp map/scoped_acquisition.cpp)
+set_property(SOURCE map/scoped_acquisition.cpp APPEND PROPERTY
+    COMPILE_OPTIONS ${worlddata_fp_environment_options})
+if(BUILD_TESTING)
+    khaoz_add_doctest(worlddata.MapAcquisition 1 --test-suite=map_acquisition)
+    khaoz_add_doctest(worlddata.MapAcquisitionSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_acquisition_seeds)
+    khaoz_add_doctest(worlddata.MapAcquisitionAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_acquisition_allocations)
+    set_tests_properties(worlddata.MapAcquisition worlddata.MapAcquisitionSeeds worlddata.MapAcquisitionAllocations
+        PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(fixture acquisition-directed.tsv acquisition-seeds.tsv)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
+    endforeach()
+endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE map/prefab_walk.cpp map/prefab_walk_record.cpp)
 if(BUILD_TESTING)

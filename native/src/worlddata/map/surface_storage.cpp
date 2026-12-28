@@ -34,24 +34,26 @@ surface_storage_failure corrupt(std::optional<refusal> detail = {}) {
 
 surface_storage_failure missing() { return {surface_patch_status::missing, {}}; }
 
+constexpr std::string_view root_budget = "MaxRootBytes";
+
 struct snapshot_rules {
     std::string_view digest;
     std::size_t max_bytes = max_surface_page_bytes;
     bool page = true;
+    std::string_view budget = "MaxPageBytes";
 };
 
 template <typename Read> surface_file_read read_snapshot(std::int64_t count, snapshot_rules rules, Read read) {
     const std::int64_t minimum = rules.page ? 1 : 0;
     const auto maximum = static_cast<std::int64_t>(rules.max_bytes);
-    if (count < minimum || count > maximum)
-        return corrupt(refusal(count < minimum ? reason::value_outside_range : reason::work_capacity_exceeded)
-                           .field_path("ByteCount")
-                           .actual_byte_count(count)
-                           .actual_integer(count)
-                           .minimum_integer(minimum)
-                           .maximum_integer(maximum)
-                           .budget(rules.page ? "MaxPageBytes" : "MaxTileBytes")
-                           .limit(maximum));
+    if (count < minimum || count > maximum) {
+        auto refused = refusal(count < minimum ? reason::value_outside_range : reason::work_capacity_exceeded);
+        refused.actual_byte_count(count).budget(rules.budget).limit(maximum);
+        // C# names the budget of a map.json and no field.
+        if (rules.budget != root_budget)
+            refused.field_path("ByteCount").actual_integer(count).minimum_integer(minimum).maximum_integer(maximum);
+        return corrupt(refused);
+    }
 
     std::vector<std::byte> bytes(static_cast<std::size_t>(count));
     std::span<std::byte> remaining(bytes);
@@ -255,22 +257,34 @@ surface_file_read surface_memory_source::read_verified_name(surface_file_kind ki
     });
 }
 
-surface_file_read read_tile_snapshot(const std::filesystem::path& path, std::string_view digest,
-                                     std::size_t max_bytes) noexcept {
+namespace {
+
+surface_file_read read_whole_file(const std::filesystem::path& path, snapshot_rules rules) noexcept {
     try {
 #ifdef _WIN32
         if (!extended_syntax(path.native()))
-            return read_file(std::filesystem::absolute(path), {digest, max_bytes, false});
-        return read_file(path, {digest, max_bytes, false});
+            return read_file(std::filesystem::absolute(path), rules);
+        return read_file(path, rules);
 #else
         // .NET resolves dot segments by text before it opens a file.
-        return read_file(std::filesystem::absolute(path).lexically_normal(), {digest, max_bytes, false});
+        return read_file(std::filesystem::absolute(path).lexically_normal(), rules);
 #endif
     } catch (const std::bad_alloc&) {
         return corrupt(refusal(reason::out_of_memory));
     } catch (...) {
         return corrupt();
     }
+}
+
+} // namespace
+
+surface_file_read read_tile_snapshot(const std::filesystem::path& path, std::string_view digest,
+                                     std::size_t max_bytes) noexcept {
+    return read_whole_file(path, {digest, max_bytes, false, "MaxTileBytes"});
+}
+
+surface_file_read read_root_snapshot(const std::filesystem::path& path, std::size_t max_bytes) noexcept {
+    return read_whole_file(path, {{}, max_bytes, false, root_budget});
 }
 
 } // namespace khaoz::worlddata::map

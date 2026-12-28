@@ -135,7 +135,7 @@ std::optional<refusal> surface_storage_index::covering(std::string_view surface,
                                                        surface_page_budget* budget,
                                                        const covering_surface_page& visit) const noexcept {
     try {
-        return lookup_.covering(directory_, surface, range, budget, visit);
+        return visit_covering(surface, range, budget, visit);
     } catch (const std::bad_alloc&) {
         return refusal(reason::out_of_memory);
     } catch (...) {

@@ -15469,6 +15469,25 @@ region.Dirty = true;
 Keep the null outside of the constructor. A null array makes a layer of length zero, and that is not the same as a layer
 that is not authored. The [TileWorld README](../KhaozEngine.TileWorld/README.md#layers) has the rules of a layer.
 
+### Migrate tile world files
+
+`TileWorldFile`, `TileWorldSource`, `TilePrefabFile` and `TileWorldCatalogs` read their files in C++. Files that loaded
+before load with the same values, and code that opens its own worlds with its own catalog paths needs no change.
+
+| Change | What to do |
+| --- | --- |
+| The native library | A tool or server that only reads worlds needs `khaoz_native` for its system now. A publish for a supported RID brings it. A save needs it too, also for a world without layers |
+| A `catch` of `ArgumentException`, `NullReferenceException` or `InvalidOperationException` around a load | Catch `TileWorldException` and look at `Reason`. The old exception is in `InnerException`. A missing library is still an `InvalidOperationException`, and so is a region too far out for 32-bit coordinates |
+| Catalog names in a world from somebody else | Call `TileWorldFiles.ResolveCatalogs(worldDirectory, contentRoot)` and give its result to `TileWorldCatalogs.Load`. The content folder has to hold the world and the shared catalogs. `Load` itself opens whatever path it gets |
+| `ke-tileedit` with catalogs or models beside the world folder | Start it with `--content-root <directory>`, the folder that holds both, or give `contentRoot` to `world_open` and `world_create` |
+| An absolute catalog path in `world.json` | `ke-tileedit` refuses it. Write a path relative to the world folder |
+| Very large files | Use more regions or fewer planes. The refusal carries the number and the limit |
+| Links in a world folder that is saved to | Save the loaded world into a new folder, or put the real files in place |
+| Two programs that save one world | The second gets `WorldSaveLockBusy` and can try again. If it had not loaded a region that the first one changed, it gets `RegionHashMismatch`. Open the world again and repeat the edit |
+| `.tileworld-save.lock` | Leave it in place, keep it out of version control and out of a shipped world |
+| A server that loads or streams | Log once when `UsedStagedRegion` turns true. The world is whole, but its last save was stopped. Run `world_finish_save` or `TileWorldFiles.FinishSave` before the folder is copied |
+| Migration callbacks | A load that meets a save in progress starts again once and can run them twice. Keep them free of side effects |
+
 ---
 
 ## Physics for a tile world (`KhaozEngine.TileWorld.Physics`)

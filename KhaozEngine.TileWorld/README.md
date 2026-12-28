@@ -11,7 +11,7 @@ A NuGet publish for a supported RID picks it up from `KhaozEngine.Native`.
 TileWorld is a sibling of `KhaozEngine.MapDoc`. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
 
-Only comparison tests read catalogs through the native tiles ABI. The comparison
+Comparison tests also read published worlds and catalogs back through the native tiles ABI. The comparison
 reader adopts each region or catalog request after the full readback succeeds, and a failure keeps the previously
 loaded objects and catalog selection. Catalogs load one at a time in caller order. A failed native append needs a
 fresh catalog request, even when an allocation failed. The reader can rebuild a streaming source and its catalog from

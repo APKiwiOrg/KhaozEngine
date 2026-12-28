@@ -515,6 +515,7 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
     auto& targets = scratch.targets;
     targets.clear();
     const auto append = [&](const membership_part& part) {
+        check_membership_part(targets.size());
         auto& facts = out.column.append();
         adapter.materialize(part, adapter.prism_count() != 0, facts);
         targets.push_back(adapter.prism_count() != 0 && !facts.portal ? part.occupied : part.space);
@@ -671,7 +672,8 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         }
         const auto& context = shared == nullptr ? filled(into.prepared) : *shared;
         into.context_available = true;
-        scratch.work.reserve(std::max<std::size_t>(1, plan.candidates.size() + input.prisms().size()),
+        scratch.work.reserve(std::clamp(plan.candidates.size() + input.prisms().size(), std::size_t{1},
+                                        max_membership_parts),
                              input.prisms().size(),
                              column || view.has_effective_context ? input.spaces().spaces().size() : 0);
         cold_kernel_input adapter(fp, input, plan, context, horizontal(query_point),
@@ -705,6 +707,9 @@ void query_cold_membership(const membership_cold_view& input, membership_frame_p
         resolve(fp, input, context, adapter, selected.part->space, query_point, scratch, out);
         adapter.materialize(*selected.part, true, into.select_part());
         out.legacy = selected.part->compatibility;
+    } catch (const membership_count_refusal& failure) {
+        unselected();
+        out.settle(capacity_exceeded, failure.finding());
     } catch (const membership_cold_failure& failure) {
         unselected();
         out.settle(failure.status(), failure.reason());

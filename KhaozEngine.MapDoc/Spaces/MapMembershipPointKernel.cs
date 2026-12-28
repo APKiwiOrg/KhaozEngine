@@ -60,9 +60,10 @@ internal sealed class MapMembershipPointScratch
         capacity * (2L * System.Runtime.CompilerServices.Unsafe.SizeOf<MapMembershipPart>() + sizeof(int) + sizeof(bool)) + prisms);
     internal void EnsureRawCapacity()
     {
+        MapMembershipWorkLimit.CheckPart(RawCount);
         if (RawCount < Raw.Length) return;
         if (!_canGrow) throw new InvalidOperationException("Admitted membership scratch exceeded.");
-        int capacity = checked(Raw.Length * 2);
+        int capacity = Math.Min(MapMembershipWorkLimit.Parts, Math.Max(1, Raw.Length * 2));
         Array.Resize(ref Raw, capacity); Array.Resize(ref Included, capacity);
         Array.Resize(ref Cuts, capacity); Array.Resize(ref Removed, capacity);
     }
@@ -190,7 +191,8 @@ internal static class MapMembershipPointKernel
                 if (lower.CompareTo(upper) >= 0) continue;
                 bool parentLow = part.Lower.CompareTo(low) > 0 || part.Lower == low && input.Direction(part, false) >= 0;
                 bool parentHigh = part.Upper is { } ceiling && (ceiling.CompareTo(high) < 0 || ceiling == high && input.Direction(part, true) <= 0);
-                AddRaw(input.Child(index, i, part, lower, upper, parentLow, parentHigh), scratch);
+                scratch.EnsureRawCapacity();
+                scratch.Raw[scratch.RawCount++] = input.Child(index, i, part, lower, upper, parentLow, parentHigh);
             }
             if (!anyParent)
             { scratch.Status = MapMembershipStatus.MissingGeometry; scratch.Detail = "missing geometry: prism parent footprint"; return false; }

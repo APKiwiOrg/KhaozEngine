@@ -115,6 +115,28 @@ map::membership_bound_context context_of(const wide_floor& floor, std::span<cons
 
 TEST_SUITE("map_space_growth") {
 
+    TEST_CASE("point work cannot grow past the part limit") {
+        map::membership_point_work below(4095, 0, 0, true);
+        CHECK(below.grow());
+        CHECK(below.raw.size() == 4096);
+        CHECK_NOTHROW(map::check_membership_part(4095));
+        for (const auto existing : {4096U, 4100U}) {
+            CAPTURE(existing);
+            map::membership_point_work full(existing, 0, 0, true);
+            CHECK_FALSE(full.grow());
+            try {
+                map::check_membership_part(existing);
+                FAIL("expected a part limit refusal");
+            } catch (const map::membership_count_refusal& error) {
+                const auto finding = error.finding();
+                CHECK(finding.detail.reason == map::refusal_reason::work_capacity_exceeded);
+                CHECK(finding.detail.budget().view() == "MaxMembershipParts");
+                CHECK(finding.detail.actual_count() == static_cast<std::int64_t>(existing + 1));
+                CHECK(finding.detail.limit() == 4096);
+            }
+        }
+    }
+
     TEST_CASE("opposite ceiling rows take linear writes even when every new read comes first") {
         const khaoz::fp::FpScope scope;
         map_space_tests::prepared_fixture fixture(1, "ceiling-other-context-limit");

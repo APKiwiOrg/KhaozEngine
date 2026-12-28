@@ -38,7 +38,7 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
                         polygonVertices = checked(polygonVertices + prism.Footprint.Rings[r].Vertices.Count);
                 }
             }
-            long partCount = Math.Max(1, (long)footprints * ((long)prisms + 1));
+            long partCount = Math.Clamp((long)footprints * ((long)prisms + 1), 1, MapMembershipWorkLimit.Parts);
             // Distinct prisms can alias the same owner. Each such group multiplies the possible parent paths.
             // With unique owners, every prism contributes at most one interval per root footprint.
             for (int i = 0; i < view.Witness.Records.Count; i++)
@@ -51,10 +51,8 @@ internal readonly record struct MapMembershipPreparation(long Bytes, long Faces,
                     if (view.TryRecord(view.Witness.Records[j], out var peer, out _, borrow: true) && peer is MapPrismDomain other && Owner(view, other.Space) == owner)
                     { aliases++; earlier |= j < i; }
                 if (earlier || aliases < 2) continue;
-                if (partCount > int.MaxValue / aliases) return Capacity(out detail);
-                partCount *= aliases;
+                partCount = Math.Min(partCount * aliases, MapMembershipWorkLimit.Parts);
             }
-            if (partCount > int.MaxValue) return Capacity(out detail);
             int parts = (int)partCount;
             Int128 faces = openingFaces; int cells = 0;
             if (footprints != 0 || prisms != 0 || HasIndoor(view) || HasPortal(view))

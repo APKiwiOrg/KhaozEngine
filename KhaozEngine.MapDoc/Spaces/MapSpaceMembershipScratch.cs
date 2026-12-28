@@ -11,7 +11,7 @@ using KhaozEngine.MapDoc.Surfaces;
 namespace KhaozEngine.MapDoc.Spaces;
 
 internal readonly record struct MapMembershipObservation(MapMembershipStatus Status, string? SpaceId,
-    MapExactPoint ExactPoint, MapReadWitness Witness);
+    MapExactPoint ExactPoint, MapReadWitness Witness, MapDocumentFinding? Finding = null);
 
 /// <summary>Scoped prepared inputs and bounded mutable work for the shared ordered point kernel.</summary>
 internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
@@ -178,13 +178,14 @@ internal sealed class MapSpaceMembershipScratch : IMapMembershipPointInput
                 MapGeometryRefusals.Representability(error) ? MapMembershipStatus.NotRepresentable :
                 MapGeometryRefusals.Invalid(error) || error is
                 { Reason: MapDocumentRefusal.SurfaceLegacyRecipeRequired, FieldPath: not "Frame" }
-                    ? MapMembershipStatus.Invalid : MapMembershipStatus.MissingGeometry);
+                    ? MapMembershipStatus.Invalid : MapMembershipStatus.MissingGeometry,
+                error.Budget == MapMembershipWorkLimit.PartsBudget ? MapDocumentFinding.FromException(error) : null);
         }
     }
-    MapMembershipObservation Result(MapMembershipStatus status)
+    MapMembershipObservation Result(MapMembershipStatus status, MapDocumentFinding? finding = null)
     {
         _status = status;
-        return new(status, status == MapMembershipStatus.Resolved ? _space : null, _world, _view.ReadWitness);
+        return new(status, status == MapMembershipStatus.Resolved ? _space : null, _world, _view.ReadWitness, finding);
     }
     bool ValidatePatch(int index)
     {

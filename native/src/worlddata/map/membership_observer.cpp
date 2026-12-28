@@ -86,13 +86,19 @@ membership_observation membership_observer::observe(const fp::FpScope& fp, membe
         return result(capacity_exceeded);
     membership_observer_input input(fp, *this, world);
     membership_point_kernel kernel(input, work_);
-    const auto selection = kernel.query(world.y);
-    if (!selection.part)
-        return result(selection.status == outside && incomplete ? missing_geometry : selection.status);
-    const auto space = input.target(selection.part->space);
-    if (const auto status = check_spans(fp, space, xz); status != resolved)
-        return result(status);
-    return result(resolved, scene_.spaces()[space].record->id);
+    try {
+        const auto selection = kernel.query(world.y);
+        if (!selection.part)
+            return result(selection.status == outside && incomplete ? missing_geometry : selection.status);
+        const auto space = input.target(selection.part->space);
+        if (const auto status = check_spans(fp, space, xz); status != resolved)
+            return result(status);
+        return result(resolved, scene_.spaces()[space].record->id);
+    } catch (const membership_count_refusal& failure) {
+        auto answer = result(capacity_exceeded);
+        answer.work_refusal = failure;
+        return answer;
+    }
 }
 
 void membership_observer::reset() {

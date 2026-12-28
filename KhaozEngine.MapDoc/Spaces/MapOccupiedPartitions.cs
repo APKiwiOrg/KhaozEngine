@@ -78,7 +78,7 @@ internal static class MapOccupiedPartitions
         text.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF') < 0;
 
     internal static IReadOnlyList<MapSpaceBoundsPart> At(MapScopedSurfaces view, MapExactXz xz,
-        IReadOnlyList<MapSpaceBoundsPart> canonical, MapPrismDomain[] prisms, MapPreparedPointMembership? prepared = null)
+        IReadOnlyList<MapSpaceBoundsPart> canonical, MapPrismDomain[] prisms, MapPreparedPointMembership? prepared = null, int existingColumnParts = 0)
     {
         int prismCount = prisms.Length, maxRecordReads = view.Scope.Limits.MaxRecordReads;
         if (DemandDiagnostics.Check(view, "MapOccupiedPartitions.MaxRecordReads.1", "MaxRecordReads", 0, prismCount, maxRecordReads, prismCount > maxRecordReads, CapacityDemandLifetime.Cumulative, allowanceSource: view.Scope.Limits)) throw new MapDocumentException(MapDocumentRefusal.WorkCapacityExceeded, "capacity exceeded: prism records")
@@ -91,7 +91,11 @@ internal static class MapOccupiedPartitions
         foreach (var part in raw)
         {
             var cuts = raw.Where(child => child.Owner != part.Owner && Ancestor(view, part.SpaceId, child.SpaceId)).ToArray();
-            result.AddRange(Carve(part, cuts).Select(p => Identify(view, p, prepared, requireFragment: true)));
+            foreach (var piece in Carve(part, cuts))
+            {
+                MapMembershipWorkLimit.CheckPart(existingColumnParts + result.Count);
+                result.Add(Identify(view, piece, prepared, requireFragment: true));
+            }
         }
         return result.AsReadOnly();
 
@@ -131,6 +135,7 @@ internal static class MapOccupiedPartitions
                     if (lower.CompareTo(upper) >= 0) continue;
                     bool parentLow = parent.Lower.CompareTo(low) > 0 || parent.Lower == low && MapSpaceGeometry.Direction(parent.LowerFaces, xz) >= 0;
                     bool parentHigh = parent.Upper is { } ceiling && (ceiling.CompareTo(high) < 0 || ceiling == high && MapSpaceGeometry.Direction(parent.UpperFaces, xz) <= 0);
+                    MapMembershipWorkLimit.CheckPart(raw.Count);
                     var lo = parentLow ? parent.LowerBoundary! : ReadBoundary(prism.Id, "prism-lower");
                     var hi = parentHigh ? parent.UpperBoundary! : ReadBoundary(prism.Id, "prism-upper");
                     var part = new MapSpaceBoundsPart(MapSpaceGeometry.Owner(view, space), MapSpaceGeometry.Owner(view, space), lower, upper,

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "membership_space_index.hpp"
+#include "membership_work_limit.hpp"
 #include "space_lower_cell.hpp"
 
 #include <algorithm>
@@ -65,9 +66,9 @@ class membership_point_work {
     }
 
     [[nodiscard]] bool grow() {
-        if (!grows_)
+        if (!grows_ || part_capacity() >= max_membership_parts)
             return false;
-        resize(std::max<std::size_t>(1, part_capacity() * 2));
+        resize(std::clamp(part_capacity() * 2, std::size_t{1}, max_membership_parts));
         return true;
     }
 
@@ -222,11 +223,18 @@ template <typename Input> class membership_point_kernel {
         return a.lower < b.lower || (a.lower == b.lower && input_.before_space(occupied_space(a), occupied_space(b)));
     }
 
-    [[nodiscard]] bool add(const membership_part& part) {
+    [[nodiscard]] bool ensure_raw_capacity() {
+        check_membership_part(raw_);
         if (raw_ == work_.raw.size() && !work_.grow()) {
             status_ = membership_status::capacity_exceeded;
             return false;
         }
+        return true;
+    }
+
+    [[nodiscard]] bool add(const membership_part& part) {
+        if (!ensure_raw_capacity())
+            return false;
         work_.raw[raw_++] = part;
         return true;
     }
@@ -335,8 +343,9 @@ template <typename Input> class membership_point_kernel {
             const bool parent_low = part.lower > low || (part.lower == low && input_.direction(part, false) >= 0);
             const bool parent_high =
                 part.upper && (*part.upper < high || (*part.upper == high && input_.direction(part, true) <= 0));
-            if (!add(input_.child(prism, i, part, lower, upper, parent_low, parent_high)))
+            if (!ensure_raw_capacity())
                 return false;
+            work_.raw[raw_++] = input_.child(prism, i, work_.raw[i], lower, upper, parent_low, parent_high);
         }
         if (!parent_found)
             status_ = membership_status::missing_geometry;

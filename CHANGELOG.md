@@ -8,6 +8,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- **Breaking.** A room point or column that needs more than 4,096 interval parts reports
+  `CapacityExceeded` with the `MaxMembershipParts` refusal. Use fewer rooms or overlapping
+  footprints at the same spot.
+
 - **Breaking.** Native renderer prepare no longer hashes the frame packet. Call `khaoz_render_packet_digest` to
   compute the same digest on demand.
 

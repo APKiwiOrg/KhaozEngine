@@ -5,6 +5,7 @@
 #include "membership_coordinates.hpp"
 #include "membership_patch_geometry.hpp"
 #include "membership_prism.hpp"
+#include "membership_work_limit.hpp"
 #include "space_geometry.hpp"
 
 #include <algorithm>
@@ -161,9 +162,9 @@ membership_inventory_result measure_membership(const map_effective_view& view,
             result.prism_vertices += prism_vertex_count(prism->footprint);
         }
     }
-    constexpr auto max_parts = static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max());
+    const auto max_parts = max_membership_parts;
     auto parts = result.footprints > max_parts / (result.prisms + 1)
-                     ? max_parts + 1
+                     ? max_parts
                      : std::max(std::size_t{1}, result.footprints * (result.prisms + 1));
     std::vector<std::size_t> owner_counts(spaces.spaces().size());
     std::vector<std::size_t> prism_owners;
@@ -182,12 +183,9 @@ membership_inventory_result measure_membership(const map_effective_view& view,
             return bad;
         const auto ways = owner_counts[owner];
         owner_counts[owner] = 1;
-        if (ways > 1 && parts > max_parts / ways)
-            return capacity;
-        parts *= ways;
+        if (ways > 1)
+            parts = parts > max_parts / ways ? max_parts : parts * ways;
     }
-    if (parts > max_parts)
-        return capacity;
     result.parts = parts;
     if (view.reads.size() > limits.bytes / membership_byte_sizes::patch_descriptor)
         return capacity;

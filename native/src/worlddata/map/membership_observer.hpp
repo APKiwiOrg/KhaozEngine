@@ -17,6 +17,7 @@ struct membership_observation {
     std::optional<std::string_view> space;
     exact_point point;
     space_read_witness witness;
+    std::optional<membership_count_refusal> work_refusal = {};
 };
 
 /// Mutable work belongs to one caller and one prepared view.

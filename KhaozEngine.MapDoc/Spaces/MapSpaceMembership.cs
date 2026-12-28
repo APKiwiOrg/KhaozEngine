@@ -39,6 +39,7 @@ public sealed class MapMembershipResult
     public IReadOnlyList<string> DomainKeys { get; }
     public MapLegacyCellTag? LowerCompatibility { get; }
     public string? Detail { get; }
+    public MapDocumentFinding? Finding { get; internal init; }
     public MapReadWitness Witness { get; }
 
     internal MapMembershipResult(MapMembershipStatus status, MapFramePoint point, string? spaceId,
@@ -256,7 +257,7 @@ public sealed class MapSpaceMembership
                 string? pointDetail = null;
                 var input = new MapMembershipColdInput(_view, xz, prisms, candidates.Count, incident.Length,
                     PointCandidate, PointPortal, () => pointFailure, invariant);
-                var scratch = new MapMembershipPointScratch(Math.Max(1, candidates.Count + prisms.Length), prisms.Length, canGrow: true);
+                var scratch = new MapMembershipPointScratch(Math.Clamp(candidates.Count + prisms.Length, 1, MapMembershipWorkLimit.Parts), prisms.Length, canGrow: true);
                 MapMembershipPointKernel.Query(input, y, scratch);
                 if (pointFailure != MapMembershipStatus.Resolved) return Failure(pointFailure, pointDetail);
                 if (scratch.Status is not (MapMembershipStatus.Resolved or MapMembershipStatus.Outside or MapMembershipStatus.Ambiguous))
@@ -327,12 +328,16 @@ public sealed class MapSpaceMembership
                 var part = new MapSpaceBoundsPart(Target(Target(space)).Id, MapSpaceGeometry.Owner(_view, space), lower.Value, upper,
                     BoundaryId(candidate.Footprint.Lower), BoundaryId(candidate.Footprint.Upper), false)
                 { LowerFaces = Faces(candidate.Lower), UpperFaces = Faces(candidate.Upper) };
-                if (nested) canonical.Add(part);
+                if (nested)
+                {
+                    MapMembershipWorkLimit.CheckPart(canonical.Count);
+                    canonical.Add(part);
+                }
                 else Collect(Target(space), part);
             }
             if (nested)
             {
-                foreach (var occupied in MapOccupiedPartitions.At(_view, xz, canonical, prisms, invariant))
+                foreach (var occupied in MapOccupiedPartitions.At(_view, xz, canonical, prisms, invariant, parts!.Count))
                 {
                     var space = records.Spaces.First(s => s.Id == occupied.SpaceId);
                     Collect(space, occupied);
@@ -353,8 +358,9 @@ public sealed class MapSpaceMembership
             // Records the space exactly as point membership would pass it to Resolve, so the column meets its failures.
             void Collect(MapSpaceDoc resolved, MapSpaceBoundsPart part)
             {
+                MapMembershipWorkLimit.CheckPart(parts!.Count);
                 targets.TryAdd(resolved.Id, resolved);
-                parts!.Add(part);
+                parts.Add(part);
             }
 
             IReadOnlyList<MapBoundFace> Faces(MapSpacePointBounds.Bound bound) => bound.Cell is not { } cell || bound.Compatibility is not null
@@ -423,14 +429,16 @@ public sealed class MapSpaceMembership
                 MapGeometryRefusals.Representability(error) ? MapMembershipStatus.NotRepresentable :
                 MapGeometryRefusals.Invalid(error) || error is
                 { Reason: MapDocumentRefusal.SurfaceLegacyRecipeRequired, FieldPath: not "Frame" }
-                    ? MapMembershipStatus.Invalid : MapMembershipStatus.MissingGeometry, error.Message);
+                    ? MapMembershipStatus.Invalid : MapMembershipStatus.MissingGeometry, error.Message,
+                error.Budget == MapMembershipWorkLimit.PartsBudget ? MapDocumentFinding.FromException(error) : null);
         }
 
         string Unavailable() => "missing geometry: " + string.Join(", ", _view.Witness.Unavailable.Select(u => $"{u.What} {u.Key} ({u.Status})"));
-        MapMembershipResult Failure(MapMembershipStatus status, string? detail)
+        MapMembershipResult Failure(MapMembershipStatus status, string? detail, MapDocumentFinding? finding = null)
         {
             parts?.Clear();
-            return new(status, point, null, Array.Empty<string>(), null, detail, _view.ReadWitness, exactWorld);
+            return new(status, point, null, Array.Empty<string>(), null, detail, _view.ReadWitness, exactWorld)
+            { Finding = finding };
         }
     }
 

@@ -7,7 +7,10 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+from vulkan_suite_attribution import compiler_skip_approvals, skip_approvals
+
 ROSTER = "scripts/vulkan-suite-roster.json"
+DRIVER = "scripts/windows-vulkan-leg-driver.json"
 SOLUTION = "KhaozEngine.slnx"
 # These run on the legs. Any other attribute can skip there, a new one included.
 RUNS = {"Fact", "Theory", "GpuFact", "GpuTheory", "CrossBackendGoldenFact",
@@ -18,12 +21,23 @@ NOT_SELECTED = {("Category", "Diagnostic"), ("Category", "LiveSocket"), ("Native
 
 # Any other data attribute can skip its own row.
 DATA = {"InlineData", "MemberData", "ClassData", "JournalTestData", "TemporalHistoryModeData", "TilePlaneData", "TileRenderTestData"}
+# These skip under one provider or one compiler, for a reason that stands in the file of the attribute.
+# Any other attribute needs a row without a condition.
+PROVIDER_SKIPS = {"UploadBlocksData": "control"}
+COMPILER_SKIPS = {"LavapipeEntryRuleData"}
 
 PROJECT = re.compile(r'<Project Path="(?:[^"]*/)?([^"/]+)/[^"/]+\.csproj"')
 # A file without any of these has only tests that run.
-NAMES = re.compile(r"\b(\w*(?:Fact|Theory|Data))(?:Attribute)?\b|\b(Trait)\b|\b(Skip)\s*=")
-OPAQUE = re.compile(r"""//[^\n]*|/\*.*?\*/|^[ \t]*\#[^\n]*|\$*"{3,}.*?"{3,}|(?:\$@|@\$|@)"(?:[^"]|"")*"|\$?"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])+'""",
-                    re.DOTALL | re.MULTILINE)
+NAMES = re.compile(r"\b(\w*(?:Fact|Theory|Data))(?:Attribute)?\b|\b(Trait)\b|\b(Skip)\b(?!\s*\()")
+# The check finds test attributes by their names, so a name that hides one is refused.
+ALIAS = re.compile(r"\busing\s+\w+\s*=\s*[\w.:]*(?:Fact|Theory|Data)Attribute\s*;")
+DERIVED = re.compile(r"\bclass\s+(\w+?)(?:Attribute)?\b[^{};]*?:\s*[\w.:]*(Fact|Theory|Data)Attribute\b")
+STRING = r'"(?:\\.|[^"\\\n])*"'
+HOLE = r'\{(?:[^{}"]|' + STRING + r")*\}"
+OPAQUE = re.compile(r"//[^\n]*|/\*.*?\*/|^[ \t]*\#[^\n]*" + r"""|\$*(?P<raw>"{3,}).*?(?P=raw)"""
+                    + r'|(?:\$@|@\$)"(?:""|\{\{|' + HOLE + r'|[^"{])*"|(?:\$@|@\$|@)"(?:[^"]|"")*"'
+                    + r'|\$"(?:\\.|\{\{|' + HOLE + r'|[^"\\\n{])*"|\$?' + STRING + r"|'(?:\\.|[^'\\\n])+'", re.DOTALL | re.MULTILINE)
+CONDITIONAL = re.compile(r"^[ \t]*\#[ \t]*(?:if|elif|else|endif)\b", re.MULTILINE)
 MODIFIERS = r"\s*(?:(?:public|internal|private|protected|static|sealed|abstract|partial|unsafe|file|readonly|ref|new)\s+)*"
 TYPE = re.compile(MODIFIERS + r"(?:class|struct|interface|record(?:\s+(?:class|struct))?)\s+(\w+)\s*(?:<([^<>]*)>)?")
 NAMESPACE = re.compile(r"\s*namespace\s+([\w.]+)")
@@ -62,7 +76,7 @@ def closing(code, start):
         depth += 1 if match.group() in "([{" else -1
         if depth == 0:
             return match.end()
-    return len(code)
+    raise ValueError("a bracket has no partner")
 
 
 def split(code, start, end):
@@ -89,9 +103,8 @@ def attributes(code, start, end):
             yield match.group(1).removesuffix("Attribute"), spans
 
 
-def declarations(text):
-    """Each type and each test of a file as (kind, full name, its attributes, its parameters)."""
-    code = OPAQUE.sub(hide, text)
+def declarations(code):
+    """Each type and each test of a file as (kind, full name, its attributes, its parameters, its position)."""
     namespace, scopes, pending, start, position = "", [], [], 0, 0
     find = re.compile(r"[{};\[]").search
     while match := find(code, position):
@@ -105,25 +118,28 @@ def declarations(text):
             continue
         name = None
         if token == "}":
-            if scopes:
-                scopes.pop()
+            if not scopes:
+                raise ValueError("a bracket has no partner")
+            scopes.pop()
         elif declared := NAMESPACE.match(header):
             namespace = declared.group(1)
         elif declared := TYPE.match(header):
             name = declared.group(1) + (f"`{declared.group(2).count(',') + 1}" if declared.group(2) else "")
-            yield "type", f"{namespace}.{'+'.join([*filter(None, scopes), name])}", pending, ()
+            yield "type", f"{namespace}.{'+'.join([*filter(None, scopes), name])}", pending, (), match.start()
         elif any(attribute.endswith(("Fact", "Theory")) for attribute, _ in pending):
             owner, declared = f"{namespace}.{'+'.join(filter(None, scopes))}", METHOD.search(header)
             if declared:
                 opening = start + declared.end() - 1
                 parameters = [re.findall(r"\w+", code[first:last].split("=")[0])[-1]
                               for first, last in split(code, opening + 1, closing(code, opening) - 1)]
-                yield "test", f"{owner}.{declared.group(1)}", pending, parameters
+                yield "test", f"{owner}.{declared.group(1)}", pending, parameters, match.start()
             else:
-                yield "unread", " ".join(header.split()), pending, ()
+                yield "unread", " ".join(header.split()), pending, (), match.start()
         if token == "{":
             scopes.append(name)
         pending, start = [], position
+    if scopes:
+        raise ValueError("a bracket has no partner")
 
 
 def shown(value):
@@ -132,53 +148,88 @@ def shown(value):
     return value.rsplit(".", 1)[-1] if re.fullmatch(r"[A-Za-z_][\w.]*", value) else value
 
 
+def tests(path, text):
+    """The types and tests of one file as (its name, its traits, the names in it that can skip)."""
+    code = OPAQUE.sub(hide, text)
+    for kind, name, attached, parameters, position in declarations(code):
+        # A trait behind another branch of the preprocessor may not reach the build that runs on the legs.
+        traits = {pair.groups() for attribute, spans in attached if attribute == "Trait" and spans
+                  if not CONDITIONAL.search(text, spans[0][0], position)
+                  if (pair := TRAIT.fullmatch(text, spans[0][0], spans[-1][1]))}
+        if kind == "type":
+            yield name, traits, None
+            continue
+        method = name if kind == "test" else f"{path}: {name}"
+        skips = any(re.match(r"\s*Skip\s*=", code[first:last]) for _, spans in attached for first, last in spans)
+        facts = [attribute for attribute, _ in attached if attribute.endswith(("Fact", "Theory"))]
+        names = [(method, fact) for fact in facts if fact not in RUNS or skips][:1]
+        for attribute, spans in attached:
+            if attribute.endswith("Data") and attribute not in DATA:
+                values = ", ".join(f"{parameter}: {shown(text[first:last])}" for parameter, (first, last) in zip(parameters, spans))
+                names.append((f"{method}({values})", attribute))
+        yield method, traits, names
+
+
 def skipping(sources, projects):
     """The names that need an approval, as (project, name of the method or of one case, method, attribute)."""
     found, traits = [], defaultdict(set)
     for path, text in sources:
-        project = next((folder for folder in path.split("/")[:-1] if folder.endswith(".Tests")), None)
+        folder, project = path.split("/")[0], next((name for name in path.split("/")[:-1] if name.endswith(".Tests")), None)
+        if "Attribute" in text:
+            hidden = [match.group() for match in ALIAS.finditer(text)]
+            hidden += [match.group() for match in DERIVED.finditer(text) if not match.group(1).endswith(match.group(2))]
+            for name in hidden:
+                yield project or folder, f"{path}: {name}", None, None
         if project not in projects or {name for names in NAMES.findall(text) for name in names if name} <= RUNS | DATA:
             continue
-        for kind, name, attached, parameters in declarations(text):
-            own = {pair.groups() for attribute, spans in attached if attribute == "Trait" and spans
-                   if (pair := TRAIT.fullmatch(text, spans[0][0], spans[-1][1]))}
-            if kind == "type":
-                traits[project, name] |= own
-                continue
-            fact = next(attribute for attribute, _ in attached if attribute.endswith(("Fact", "Theory")))
-            method = name if kind == "test" else f"{path}: {name}"
-            skips = any(re.match(r"\s*Skip\s*=", text[first:last]) for _, spans in attached for first, last in spans)
-            names = [(method, fact)] if fact not in RUNS or skips else []
-            for attribute, spans in attached:
-                if attribute.endswith("Data") and attribute not in DATA:
-                    values = ", ".join(f"{parameter}: {shown(text[first:last])}" for parameter, (first, last) in zip(parameters, spans))
-                    names.append((f"{method}({values})", attribute))
-            found += [(project, each, method, attribute, own) for each, attribute in names]
+        try:
+            for name, own, names in tests(path, text):
+                if names is None:
+                    traits[project, name] |= own
+                else:
+                    found += [(project, each, name, attribute, own) for each, attribute in names]
+        except ValueError as error:
+            yield project, f"{path}: {error}", None, None
     for project, name, method, attribute, own in found:
         if not (own | traits[project, method.rsplit(".", 1)[0]]) & NOT_SELECTED:
             yield project, name, method, attribute
 
 
-def check(roster, solution, sources):
+def approvals(rows, compiler, sources):
+    """What the receipt accepts for a skip by one attribute, as a lookup that gives (assembly, method or case) pairs."""
+    assemblies = {row["assembly"] for row in rows}
+    pinned = [{"assembly": name, "device": {"Adapter": f"llvmpipe ({compiler}, 256 bits)"}} for name in assemblies]
+    conditional = {attribute: skip_approvals(rows, {provider}) for attribute, provider in PROVIDER_SKIPS.items()}
+    conditional |= {attribute: compiler_skip_approvals(rows, pinned) for attribute in COMPILER_SKIPS}
+    reasons = {attribute: "".join(re.sub(r'"\s*\+\s*"', "", text) for text in sources.values() if f"class {attribute}Attribute" in text)
+               for attribute in conditional}
+    accepted = {attribute: {(assembly, name) for assembly, name, reason in approved if f'"{reason}"' in reasons[attribute]}
+                for attribute, approved in conditional.items()}
+    always = {(assembly, name) for assembly, name, _ in skip_approvals(rows, {None})}
+    return lambda attribute: accepted.get(attribute, always)
+
+
+def check(roster, solution, compiler, sources):
     """The legs run the test projects of the solution. Returns how many skips are approved and the ones that are not."""
-    methods = {(row["assembly"], name) for row in roster["skips"] for name in row.get("methods", [])}
-    cases = {(row["assembly"], name) for row in roster["skips"] for name in row.get("cases", [])}
+    sources = dict(sources)
+    accepted = approvals(roster["skips"], compiler, sources)
     approved, missing = 0, []
-    for project, name, method, attribute in skipping(sources, set(PROJECT.findall(solution))):
-        if (project, method) in methods or (name != method and (project, name) in cases):
+    for project, name, method, attribute in skipping(sources.items(), set(PROJECT.findall(solution))):
+        if attribute and accepted(attribute) & {(project, name), (project, method)}:
             approved += 1
         else:
             missing.append((project, name, attribute))
-    return approved, sorted(missing)
+    return approved, sorted(missing, key=str)
 
 
 def main(argv):
     root = Path(argv[0] if argv else Path(__file__).resolve().parents[1])
-    files = dict(tracked(root, ROSTER, SOLUTION))
-    approved, missing = check(json.loads(files[ROSTER]), files[SOLUTION], tracked(root, "*.cs"))
+    files = dict(tracked(root, ROSTER, SOLUTION, DRIVER))
+    compiler = json.loads(files[DRIVER])["compiler"]
+    approved, missing = check(json.loads(files[ROSTER]), files[SOLUTION], compiler, tracked(root, "*.cs"))
     for project, name, attribute in missing:
-        print(f"check-vulkan-skips: {project}: {name} [{attribute}] has no row with its skip reason in {ROSTER}",
-              file=sys.stderr)
+        problem = f"[{attribute}] has no matching row in {ROSTER}" if attribute else "hides tests from this check"
+        print(f"check-vulkan-skips: {project}: {name} {problem}", file=sys.stderr)
     print(f"approved: {approved}, missing: {len(missing)}")
     return 1 if missing or not approved else 0
 

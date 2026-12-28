@@ -156,7 +156,10 @@ can absorb another contributor's staged files. Never use the shared stash for wo
 - A test that can skip on the hosted Vulkan legs needs a row with its skip reason in `scripts/vulkan-suite-roster.json`,
   or the receipt of the leg fails after an hour. `scripts/check-vulkan-skips.py` finds a missing row in seconds. It
   counts every fact attribute as one that can skip, unless its `RUNS` set names it, and every data attribute that is
-  not in `DATA`. A renamed test takes its row along.
+  not in `DATA`. A renamed test takes its row along. An attribute that skips under one provider or one compiler is
+  listed in `PROVIDER_SKIPS` or `COMPILER_SKIPS`, and its row must carry that condition and the reason from its file.
+  The check finds test attributes by name, so it refuses an alias for one and a class whose name lacks the ending
+  `Fact`, `Theory` or `Data` of its base.
 - A test that needs private state uses an internal `<Thing>ForTests` seam beside the type, never reflection.
   A seam returns the narrowest thing the test reads: a value, a count, an identity predicate or token, a
   snapshot copy or a genuine read-only view. It never returns a live mutable collection behind an

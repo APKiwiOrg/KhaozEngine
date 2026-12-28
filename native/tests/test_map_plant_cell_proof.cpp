@@ -300,6 +300,41 @@ std::string sample_case(std::string_view name) {
            std::to_string(static_cast<int>(second.status)) + "\t" + std::to_string(metrics.hits);
 }
 
+void acquired_edge() {
+    const khaoz::fp::FpScope fp;
+    const proof_scene made("acquired-edge");
+    foliage::layer layer{};
+    layer.support = binding("acquired-edge");
+    map::plant_chunk_view chunk{{.blockers = 0, .masks = 0}};
+    chunk.effective = &made.view;
+    chunk.layer = &layer;
+    const map::plant_exact_rect window{{exact(4), exact(4)}, {exact(8), exact(8)}};
+    const auto prepared = map::plant_space::prepare(chunk, window.minimum, window.maximum, 1024);
+    REQUIRE(std::holds_alternative<map::plant_space>(prepared));
+    const auto& space = std::get<map::plant_space>(prepared);
+    auto proof = space.cell_proof(made.surfaces.front(), layer.support, window);
+    if (!proof) {
+        FAIL("the fixture's cell proof was not constructed");
+        return;
+    }
+    const map::plant_cell_cache cache(std::move(*proof), 1);
+    const map::plant_proof_cell cell{{5, 5}, floor_key, static_cast<std::uint16_t>(map::slot_cell(5, 5)), false};
+    map::plant_cell_metrics metrics;
+    map::plant_worker worker;
+    worker.cell_metrics = &metrics;
+    const auto at = [&](float x) {
+        map::exact_xz point{{}, {}};
+        REQUIRE(map::exact_value::from_single(x, point.x) == map::exact_status::ok);
+        REQUIRE(map::exact_value::make(21, 4, point.z) == map::exact_status::ok);
+        return space.occupied(fp, point, 1.0F, worker, cache.read(0, cell)).status;
+    };
+    const auto infinity = std::numeric_limits<float>::infinity();
+    CHECK(at(std::nextafter(5.5F, -infinity)) == map::plant_status::complete);
+    CHECK(at(5.5F) == map::plant_status::complete);
+    CHECK(at(std::nextafter(5.5F, infinity)) == map::plant_status::unavailable);
+    CHECK(metrics.hits == 0);
+}
+
 struct ownership_case {
     float x;
     float z;
@@ -350,13 +385,14 @@ TEST_SUITE("map_plants") {
         REQUIRE(std::getline(fixture, row));
         for (const auto name :
              {"constant", "constant-space", "search-band", "window-edge", "near-zero", "other-floor"}) {
-            INFO(name);
+            INFO(std::string_view{name});
             REQUIRE(std::getline(fixture, row));
             if (row.ends_with('\r'))
                 row.pop_back();
             CHECK(row == sample_case(name));
         }
         CHECK(!std::getline(fixture, row));
+        acquired_edge();
     }
 
     TEST_CASE("the cache uses the cell that owns each edge and adjacent float") {

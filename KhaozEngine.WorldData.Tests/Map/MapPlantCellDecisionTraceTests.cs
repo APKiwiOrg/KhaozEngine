@@ -71,6 +71,7 @@ public sealed class MapPlantCellDecisionTraceTests
             rows.Add(FormattableString.Invariant($"{scene}\t{(int)first.Status}\t{(int)second.Status}\t{work.CellHits}"));
         }
         MapPlantGroundTraceTests.Fixture("plant-cell-points.tsv", rows);
+        AcquiredEdge();
 
         static string Bits(MapFoliageSurfacePoint point)
         {
@@ -78,6 +79,26 @@ public sealed class MapPlantCellDecisionTraceTests
             MapPlantGroundTraceTests.Write(words, point);
             return words.Digest();
         }
+    }
+
+    private static void AcquiredEdge()
+    {
+        var (view, layer) = Make("acquired-edge");
+        var floor = view.Surfaces.Single(s => s.Id == FloorKey.SurfaceId);
+        var builder = new MapFoliageSupportBuilder(view, new Dictionary<string, MapPaintRegionSet>(), view.Surfaces,
+            layer, new(0, 0), new(), null);
+        MapExactXz min = new(new(4, 1), new(4, 1)), max = new(new(8, 1), new(8, 1));
+        var grid = builder.GridForTests(floor, min, max);
+        var candidates = MapFoliageCandidateSupport.Create(view, MapSupportPreparation.Prepare(view), [grid],
+            layer.Support, min, max, int.MaxValue, out _, reuseCells: true);
+        var work = new MapFoliageEvaluationWork();
+        using var monitor = work.ObserveForTests();
+        Assert.Equal(MapFoliageStatus.Complete, At(MathF.BitDecrement(5.5f)));
+        Assert.Equal(MapFoliageStatus.Complete, At(5.5f));
+        Assert.Equal(MapFoliageStatus.Unavailable, At(MathF.BitIncrement(5.5f)));
+        Assert.Equal(0, work.CellHits);
+
+        MapFoliageStatus At(float x) => candidates.Occupied(new(MapExactValue.FromSingle(x), new(21, 4)), 1f).Status;
     }
 
     private static (MapScopedSurfaces View, MapFoliageLayer Layer) Make(string scene)

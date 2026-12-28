@@ -134,7 +134,7 @@ std::optional<membership_prepare_failure> membership_preparation::plan(membershi
     if (limits_.byte_refusal != nullptr)
         limits_.bytes -= demands_.patches.size() * sizeof(membership_patch_demand) +
                          demands_.bounds.size() * sizeof(membership_bound_demand) +
-                         demands_.associations * sizeof(membership_cell_demand);
+                         demands_.associations * sizeof(membership_cell_demand) + demands_.prisms.bytes();
     return std::nullopt;
 }
 
@@ -180,10 +180,11 @@ membership_preparation::finish(const fp::FpScope& scope, membership_face_allowan
             return *failure;
         result.footprints_.push_back(std::get<membership_footprint>(std::move(built)));
     }
+    membership_portal_bands bands;
     for (const auto* row : ordered)
         if (std::holds_alternative<cave_portal>(row->value)) {
-            auto built = prepare_portal(scope, indexed_view, *row, ordered, inventory_, result.cells_, available.bytes,
-                                        available.byte_refusal, counts);
+            auto built = prepare_portal(scope, indexed_view, *row, demands_.prisms, bands, inventory_, result.cells_,
+                                        available.bytes, available.byte_refusal, counts);
             if (const auto* failure = std::get_if<membership_prepare_failure>(&built))
                 return *failure;
             result.portals_.push_back(std::get<membership_prepared_portal>(std::move(built)));

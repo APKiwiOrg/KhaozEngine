@@ -309,7 +309,7 @@ std::optional<membership_cold_failure> plan_cold_membership(const fp::FpScope& f
     }
     for (const auto* row : result.incident) {
         const auto& portal = std::get<cave_portal>(row->value);
-        if (portal_uses_prism(portal, input.prisms()))
+        if (input.portal_uses_prism(portal))
             continue;
         auto lower = demand_chain(fp, view, portal.band_bottom, point, result, shared);
         if (const auto* failure = std::get_if<membership_cold_failure>(&lower))

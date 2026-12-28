@@ -9,9 +9,11 @@
 #include "support_selection.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <map>
 #include <new>
 #include <set>
 #include <string>
@@ -77,6 +79,8 @@ struct demand_list {
     exact_xz maximum;
     std::vector<membership_bound_request> rows;
     std::optional<plant_status> stopped;
+    std::set<record_ref, record_reference_less> bands{};
+    std::map<std::size_t, cell_mask> band_slots{};
 
     [[nodiscard]] std::optional<lattice_rect> range(const effective_surface& surface) {
         const auto pose = pose_for(surface.pose);
@@ -149,6 +153,8 @@ struct demand_list {
 
     /// The source cells of each segment of a band. A segment without its patch is left to the point's own refusal.
     void band(record_ref reference) {
+        if (!bands.insert(reference).second)
+            return;
         const auto found = view.record(reference);
         const auto* chain = found.record == nullptr ? nullptr : std::get_if<boundary_chain>(&found.record->value);
         if (chain == nullptr)
@@ -164,9 +170,17 @@ struct demand_list {
             const auto& demand = std::get<membership_chain_demand>(cells);
             if (!demand.read)
                 continue;
-            for (std::int32_t slot = 0; slot < slot_cells_per_side * slot_cells_per_side; ++slot)
-                if (demand.cells.contains(slot))
+            auto& kept = band_slots[*demand.read];
+            for (std::size_t row = 0; row < demand.cells.rows.size(); ++row) {
+                auto fresh = demand.cells.rows[row] & ~kept.rows[row];
+                kept.rows[row] |= fresh;
+                while (fresh != 0) {
+                    const auto column = static_cast<std::size_t>(std::countr_zero(fresh));
+                    const auto slot = static_cast<std::int32_t>(row * 64 + column);
                     rows.push_back({{*demand.read, slot}, {}});
+                    fresh &= fresh - 1;
+                }
+            }
         }
     }
 };

@@ -143,6 +143,8 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                 fault == "vertical-opening" ? [CeilingRef("opening")] : [],
                 fault == "vertical-portal" ? [FloorRef("portal")] : [], []));
         }
+        if (fault == "reused-bands")
+            floor.Records.Add(((MapCavePortal)floor.Records.Single(r => r.Id == "portal")) with { Id = "second-portal" });
         if (fault == "competing")
             floor.Records.Add(((MapSpaceFootprint)floor.Records.Single(r => r.Id == "footprint")) with { Id = "peer", Space = outside });
         if (fault == "alias-chain")

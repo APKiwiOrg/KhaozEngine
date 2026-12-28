@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <set>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -242,6 +243,12 @@ std::optional<membership_prepare_failure>
 preflight_membership_geometry(const fp::FpScope& scope, const map_effective_view& view,
                               std::span<const topology_record* const> records, const membership_space_index& spaces,
                               const membership_inventory& inventory, membership_prepare_limits limits) {
+    std::set<record_ref, record_reference_less> checked_chains;
+    const auto once = [&](record_ref ref) -> std::optional<membership_prepare_failure> {
+        if (checked_chains.insert(ref).second)
+            return check_chain(scope, view, ref);
+        return std::nullopt;
+    };
     for (std::size_t i = 0; i < records.size(); ++i) {
         const auto* row = records[i];
         if (row == nullptr)
@@ -284,10 +291,10 @@ preflight_membership_geometry(const fp::FpScope& scope, const map_effective_view
             if (portal->interval.size() < 2 || spaces.anchored(view, portal->from_space) == no_space ||
                 spaces.anchored(view, portal->to_space) == no_space)
                 return bad;
-            if (const auto failure = check_chain(scope, view, portal->band_bottom))
+            if (const auto failure = once(portal->band_bottom))
                 return failure;
             if (portal->band_top)
-                if (const auto failure = check_chain(scope, view, *portal->band_top))
+                if (const auto failure = once(*portal->band_top))
                     return failure;
         }
     }

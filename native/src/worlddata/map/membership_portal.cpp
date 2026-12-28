@@ -221,12 +221,12 @@ const membership_portal_segment* membership_prepared_portal::select(const fp::Fp
 }
 
 membership_portal_result prepare_portal(const fp::FpScope& scope, const map_effective_view& view,
-                                        const topology_record& record, std::span<const topology_record* const> records,
-                                        const membership_inventory& inventory, const membership_cells& cells,
-                                        std::size_t& bytes, membership_byte_refusal* byte_refusal,
-                                        membership_geometry_counts* counts) {
+                                        const topology_record& record, const portal_prism_spaces& prisms,
+                                        membership_portal_bands& bands, const membership_inventory& inventory,
+                                        const membership_cells& cells, std::size_t& bytes,
+                                        membership_byte_refusal* byte_refusal, membership_geometry_counts* counts) {
     const auto& portal = std::get<cave_portal>(record.value);
-    membership_prepared_portal result{&record, portal_uses_prism(portal, records), {}, {}, {}};
+    membership_prepared_portal result{&record, prisms.contains_endpoint(portal), {}, {}, {}, {}, {}};
     const auto segment_count = portal.interval.size() - 1;
     if (!reserve_membership_bytes(segment_count, sizeof(membership_portal_segment), bytes, byte_refusal))
         return capacity;
@@ -250,13 +250,37 @@ membership_portal_result prepare_portal(const fp::FpScope& scope, const map_effe
         first = std::move(last);
     }
     if (!result.ignored) {
-        if (const auto failure = chain_segments(scope, view, portal.band_bottom, inventory, cells, bytes, result.bottom,
-                                                byte_refusal, counts))
+        const auto bind = [&](record_ref reference, std::shared_ptr<const membership_band_segments>& destination)
+            -> std::optional<membership_prepare_failure> {
+            const auto held = bands.find(reference);
+            if (held != bands.end()) {
+                destination = held->second;
+                if (counts != nullptr) {
+                    counts->portal_triangles += destination->size();
+                    counts->triangles += destination->size();
+                }
+                return std::nullopt;
+            }
+            constexpr auto storage =
+                sizeof(membership_band_segments) + sizeof(membership_portal_bands::value_type) + 6 * sizeof(void*);
+            if (!reserve_membership_bytes(1, storage, bytes, byte_refusal))
+                return capacity;
+            membership_band_segments made;
+            if (const auto failure =
+                    chain_segments(scope, view, reference, inventory, cells, bytes, made, byte_refusal, counts))
+                return failure;
+            destination = std::make_shared<const membership_band_segments>(std::move(made));
+            bands.emplace(reference, destination);
+            return std::nullopt;
+        };
+        if (const auto failure = bind(portal.band_bottom, result.lower_band))
             return *failure;
-        if (portal.band_top)
-            if (const auto failure = chain_segments(scope, view, *portal.band_top, inventory, cells, bytes, result.top,
-                                                    byte_refusal, counts))
+        result.bottom = *result.lower_band;
+        if (portal.band_top) {
+            if (const auto failure = bind(*portal.band_top, result.upper_band))
                 return *failure;
+            result.top = *result.upper_band;
+        }
     }
     return result;
 }

@@ -41,7 +41,7 @@ public sealed class MapPreparedRoofTraceTests
             (6, "", "cold-overflow"), (6, "", "cold-reference-first"),
             (6, "pose-room", "turned-room-roof"), (4, "pose-legacy", "turned-chart"),
             (4, "pose-legacy", "faces-below"), (4, "pose-legacy", "faces-at"),
-            (6, "pose-byte-grid", "transformed-bytes-below"),
+            (6, "pose-byte-grid", "transformed-bytes-below"), (2, "reused-bands", "reused-bands"),
         ];
         using var documents = MapDocumentSource.FromDocument(new MapDocument());
         var captured = MapPreparedRoofFixture.Capture(documents);

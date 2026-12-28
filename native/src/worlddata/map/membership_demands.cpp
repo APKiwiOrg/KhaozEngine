@@ -12,6 +12,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <set>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -283,15 +284,30 @@ membership_demand_result plan_membership_demands(const map_effective_view& view,
             }
     }
     std::vector<cell_mask> portal_slots(counts != nullptr ? view.reads.size() : 0);
-    for (const auto* record : records) {
-        const auto* portal = std::get_if<cave_portal>(&record->value);
-        if (portal == nullptr || portal_uses_prism(*portal, records))
-            continue;
-        if (auto failure = add_chain(view, portal->band_bottom, plan, portal_slots))
-            return *failure;
-        if (portal->band_top)
-            if (auto failure = add_chain(view, *portal->band_top, plan, portal_slots))
+    const bool has_portals = std::ranges::any_of(
+        records, [](const auto* record) { return std::holds_alternative<cave_portal>(record->value); });
+    if (has_portals) {
+        auto remaining = byte_limit - plan.associations * sizeof(membership_cell_demand);
+        if (!reserve_membership_bytes(portal_prism_spaces::count(records), sizeof(std::string_view), remaining,
+                                      byte_refusal))
+            return capacity;
+        plan.prisms.build(records);
+        std::set<record_ref, record_reference_less> planned_bands;
+        const auto once = [&](record_ref band) -> std::optional<membership_prepare_failure> {
+            if (planned_bands.insert(band).second)
+                return add_chain(view, band, plan, portal_slots);
+            return std::nullopt;
+        };
+        for (const auto* record : records) {
+            const auto* portal = std::get_if<cave_portal>(&record->value);
+            if (portal == nullptr || plan.prisms.contains_endpoint(*portal))
+                continue;
+            if (auto failure = once(portal->band_bottom))
                 return *failure;
+            if (portal->band_top)
+                if (auto failure = once(*portal->band_top))
+                    return *failure;
+        }
     }
     for (const auto& patch : plan.patches)
         plan.cells += count_slots(patch.cells);

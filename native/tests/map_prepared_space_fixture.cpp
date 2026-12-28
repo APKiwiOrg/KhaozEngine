@@ -309,6 +309,11 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                         std::span{link_portals_}.first(fault == "vertical-portal" ? 1 : 0),
                                         {}}});
     }
+    if (fault == "reused-bands") {
+        auto duplicate = *std::ranges::find(floor->records, std::string_view{"portal"}, &map::topology_record::id);
+        duplicate.id = "second-portal";
+        floor->records.push_back(duplicate);
+    }
     if (fault == "competing") {
         auto peer = floor->records.back();
         peer.id = "peer";

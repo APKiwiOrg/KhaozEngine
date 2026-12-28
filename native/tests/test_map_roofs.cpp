@@ -187,7 +187,7 @@ transformed_budget bytes_before_transform(const map::roof_scene& scene) {
     REQUIRE(lookup);
     const auto used = counts.header.bytes + map::filled(lookup).lookup_bytes +
                       plan.patches.size() * sizeof(map::membership_patch_demand) +
-                      plan.bounds.size() * sizeof(map::membership_bound_demand) +
+                      plan.bounds.size() * sizeof(map::membership_bound_demand) + plan.prisms.bytes() +
                       plan.associations * sizeof(map::membership_cell_demand) +
                       plan.cells * sizeof(map::membership_cell_product) +
                       plan.patches.size() * sizeof(map::membership_patch_product) + shape.storage_bytes();
@@ -408,6 +408,7 @@ TEST_SUITE("map_roofs") {
         REQUIRE(lookup);
         const auto plan_bytes = plan_patches + map::filled(lookup).lookup_bytes +
                                 baseline_counts.header.footprints * sizeof(map::membership_bound_demand) +
+                                baseline_counts.header.prisms * sizeof(std::string_view) +
                                 plan.bound_associations * sizeof(map::membership_cell_demand);
         const map::roof_scene limited_scene{view, scene.intent, {header + plan_bytes, faces}, true, false};
         const auto limited = map::roof_evaluation_buffer::prepare(limited_scene);

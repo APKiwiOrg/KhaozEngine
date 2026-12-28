@@ -374,6 +374,41 @@ TEST_SUITE("map_spaces") {
         CHECK(map::filled(cumulative.faces).asked == 10);
     }
 
+    TEST_CASE("portals with the same anchored band share its prepared segments") {
+        const map_space_tests::prepared_fixture fixture(2, "reused-bands");
+        const auto result = map::membership_prepared_view::build(fixture.view);
+        REQUIRE(std::holds_alternative<map::membership_prepared_view>(result));
+        const auto portals = std::get<map::membership_prepared_view>(result).portals();
+        REQUIRE(portals.size() == 2);
+        REQUIRE_FALSE(portals[0].bottom.empty());
+        REQUIRE(portals[0].bottom.size() == portals[1].bottom.size());
+        CHECK(portals[0].bottom.data() == portals[1].bottom.data());
+        CHECK(portals[0].top.data() == portals[1].top.data());
+    }
+
+    TEST_CASE("a repeated cold opening cell consumes its face allowance once") {
+        const map_space_tests::prepared_fixture fixture(1);
+        const auto& view = fixture.view;
+        const auto found =
+            std::ranges::find_if(view.records, [](const auto& record) { return record.reference.id == "opening"; });
+        REQUIRE(found != view.records.end());
+        const auto* row = view.record(found->reference).record;
+        REQUIRE(row != nullptr);
+        const auto& opening = std::get<map::horizontal_opening>(row->value);
+        const auto* read = view.read(opening.patch);
+        REQUIRE(read != nullptr);
+        const map::membership_cell_demand demand{static_cast<std::size_t>(read - view.reads.data()),
+                                                 opening.slot_cells.front()};
+        const map::membership_bound_request request{demand, found->reference};
+        const std::array demands{request, request};
+        const auto prepared = map::membership_bound_context::prepare(view, demands, {1, 2});
+        REQUIRE(std::holds_alternative<map::membership_bound_context>(prepared));
+        const auto& context = std::get<map::membership_bound_context>(prepared);
+        const auto* faces = context.opening(found->reference, demand);
+        REQUIRE(faces != nullptr);
+        CHECK(faces->faces.size() == 2);
+    }
+
     TEST_CASE("a posed ring reserves sweep scratch after its vertices fit") {
         const khaoz::fp::FpScope scope;
         const map_space_tests::prepared_fixture fixture(6, "concave-room");

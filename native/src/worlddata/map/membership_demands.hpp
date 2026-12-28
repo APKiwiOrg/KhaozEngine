@@ -71,9 +71,25 @@ struct membership_patch_demand {
     std::size_t chart_faces = 0;
 };
 
+struct record_reference_less {
+    bool operator()(record_ref a, record_ref b) const noexcept { return compare_record_ref(a, b) < 0; }
+};
+
+class portal_prism_spaces {
+  public:
+    [[nodiscard]] static std::size_t count(std::span<const topology_record* const> records) noexcept;
+    void build(std::span<const topology_record* const> records);
+    [[nodiscard]] bool contains_endpoint(const cave_portal& portal) const noexcept;
+    [[nodiscard]] std::size_t bytes() const noexcept { return ids_.capacity() * sizeof(std::string_view); }
+
+  private:
+    std::vector<std::string_view> ids_;
+};
+
 struct membership_demands {
     std::vector<membership_patch_demand> patches;
     std::vector<membership_bound_demand> bounds;
+    portal_prism_spaces prisms;
     std::size_t cells = 0;
     std::size_t associations = 0;
     std::size_t extra_faces = 0;

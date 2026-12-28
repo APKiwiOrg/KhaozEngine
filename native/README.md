@@ -3950,7 +3950,7 @@ rejects cells touching the certified bounds of other posed lattices. Allocation 
 are retryable.
 Both binding kinds and the cardinal fade neighbours use this path.
 
-The plant trace fixtures compare eight ground themes and six clearance and instance themes against
+The plant trace fixtures compare nine ground themes and six clearance and instance themes against
 managed output. The posed themes reuse 32 seeds each. A turned legacy floor exercises the logical
 fallback path. The plant-cell fixtures count each proof result per theme. Directed proof rows cover
 28 cell shapes and exclusions, six two-point sequences, 13 warmed edge samples and eight line scenes
@@ -4042,7 +4042,7 @@ refresh the files. Run `worlddata.MapSpaces` and the managed primitive test with
 `space-prepared-groups.tsv` compares 3,034 preparation rows across 75 scenes, with 64 seeded scenes
 and 11 directed variations. It includes cell ranks, bound associations, height planes, portal junctions
 and prism containment. Six posed scenes cover distinct surface and record transforms, both indoor span
-windings and a turned legacy floor. The 30 directed preparation rows include the patch face limit and
+windings and a turned legacy floor. The 33 directed preparation rows include the patch face limit and
 the four-quantum range certificate.
 `MapPreparedSpaceTraceTests` and `MapSpacePreparationRefusalTests` write these fixtures with the same
 update setting. The C++ prepared comparison runs as `worlddata.MapSpacesSeeds`.
@@ -4062,7 +4062,9 @@ allowance using native storage sizes, so borderline byte allowances can produce 
 across runtimes. It reserves raised span and chart faces before compiling physical patches and openings against
 the remaining face allowance. A posed patch charges the transformed vertices, faces and offsets before it
 allocates them. The roof scene prepares all four affine triangles of each posed legacy chart. A refusal retains
-the completed geometry counts. Complete-policy prism coverage reports a dedicated unavailable stage.
+the completed geometry counts. Posed prism sweeps admit their temporary storage through the scene byte
+allowance. Portals that name the same anchored band share its prepared segments. Complete-policy prism
+coverage reports a dedicated unavailable stage.
 
 A shared roof buffer keeps its geometry and concealment rules immutable. Each worker's scratch retains the
 prepared state and exposes live rows until its next query. The acquisition and authored IDs outlive the state
@@ -4072,14 +4074,16 @@ Concealment switches off colour and camera boom blocking. Shadow casting and sky
 The two explicit modes select the same visible or concealed channels independently of membership.
 
 `MapPreparedRoofTraceTests` writes `roof-scenes.tsv`, `roof-cases.tsv` and `roof-groups.tsv` with the
-same update setting. `worlddata.MapRoofSeeds` compares 709 admission and observation rows over 62 scenes,
+same update setting. `worlddata.MapRoofSeeds` compares 728 admission and observation rows over 63 scenes,
 including preparation counts and the four channels in every mode. The posed cases cover a roof link over a
 turned room, the chart face boundary and a byte refusal before a transformed patch copy. The byte case
 uses the storage accounting of each runtime and compares the refusal kind.
 `worlddata.MapRoofAllocations` checks the first query and scratch reuse across a change of membership.
 
 The cold point adapter plans exact demands for each query. Its bound context compiles each demanded
-physical cell and opening once and can serve repeated queries against the same acquisition. A point budget
+physical cell and opening once and can serve repeated queries against the same acquisition. Opening masks
+deduplicate those cells before compilation. A failed allocation refuses with capacity exceeded and leaves the
+boundary or prism cache available for a later attempt. A point budget
 counts only the demanded cells of acquired patches outside the shared context. The raw
 column preserves portal order and carved room intervals. Reused results keep room paths across outside
 answers, refusals and shorter columns. Support inspects all captured floors, groups

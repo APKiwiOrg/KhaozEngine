@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <limits>
+#include <map>
 #include <new>
 #include <utility>
 
@@ -135,6 +137,35 @@ struct captured_demand {
     membership_cell_demand cell;
 };
 
+struct opening_selection {
+    std::size_t read;
+    cell_mask allowed;
+    cell_mask selected;
+};
+
+class opening_sources {
+  public:
+    const horizontal_opening* find(const map_effective_view& view, record_ref reference) {
+        if (view.record_index) {
+            const auto found = view.record(reference);
+            return found.record == nullptr ? nullptr : std::get_if<horizontal_opening>(&found.record->value);
+        }
+        const auto* acquired = view.read(reference.anchor);
+        if (acquired == nullptr || acquired->payload == nullptr)
+            return nullptr;
+        const auto index = static_cast<std::size_t>(acquired - view.reads.data());
+        const auto [patch, inserted] = records_.try_emplace(index);
+        if (inserted)
+            for (const auto& row : acquired->payload->data().records)
+                patch->second.try_emplace(row.id, std::get_if<horizontal_opening>(&row.value));
+        const auto found = patch->second.find(reference.id);
+        return found == patch->second.end() ? nullptr : found->second;
+    }
+
+  private:
+    std::map<std::size_t, std::map<std::string_view, const horizontal_opening*>> records_;
+};
+
 membership_cold_failure opening_owner_failure(record_ref ref, patch_key_view key, std::int32_t slot,
                                               const horizontal_opening* opening) noexcept {
     const auto reason = opening == nullptr      ? reference_missing
@@ -193,7 +224,9 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
     result.validated_.resize(view.reads.size());
     result.patches_.resize(view.reads.size());
     std::vector<std::size_t> per_patch(view.reads.size());
-    std::vector<captured_demand> opening_requests;
+    std::map<record_ref, opening_selection, record_reference_less> opening_requests;
+    opening_sources sources;
+    std::size_t opening_sets = 0;
     std::size_t count = 0;
     for (const auto& demand : requests) {
         const auto cell = demand.cell;
@@ -209,22 +242,30 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
         const auto physical_faces =
             mask.contains(cell.slot) ? 0U : static_cast<std::size_t>(count_cell_faces(patch, cell.slot));
         auto opening_faces = std::size_t{0};
-        bool new_opening = false;
         if (demand.opening) {
-            const auto found = view.record(*demand.opening);
-            const auto* opening =
-                found.record == nullptr ? nullptr : std::get_if<horizontal_opening>(&found.record->value);
-            if (opening == nullptr || opening->patch != key ||
-                std::ranges::find(opening->slot_cells, cell.slot) == opening->slot_cells.end())
-                return opening_owner_failure(*demand.opening, key, cell.slot, opening);
-            new_opening = std::ranges::none_of(opening_requests, [&](const auto& row) {
-                return same_ref(row.ref, *demand.opening) && row.cell.slot == cell.slot;
-            });
-            if (new_opening) {
+            const auto reference = *demand.opening;
+            auto selected = opening_requests.find(reference);
+            if (selected == opening_requests.end()) {
+                const auto* opening = sources.find(view, reference);
+                if (opening == nullptr || opening->patch != key)
+                    return opening_owner_failure(reference, key, cell.slot, opening);
+                cell_mask allowed;
+                for (const auto slot : opening->slot_cells)
+                    static_cast<void>(allowed.add(slot));
+                selected = opening_requests.emplace(reference, opening_selection{cell.read, allowed, {}}).first;
+            }
+            auto& slots = selected->second;
+            if (slots.read != cell.read || !slots.allowed.contains(cell.slot)) {
+                const auto* opening = sources.find(view, reference);
+                return opening_owner_failure(reference, key, cell.slot, opening);
+            }
+            if (!slots.selected.contains(cell.slot)) {
                 const auto measured = opening_count(patch.patch(), cell.slot);
                 if (const auto* failure = std::get_if<membership_cold_failure>(&measured))
                     return *failure;
                 opening_faces = std::get<std::size_t>(measured);
+                static_cast<void>(slots.selected.add(cell.slot));
+                ++opening_sets;
             }
         }
         count += physical_faces + opening_faces;
@@ -234,8 +275,6 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
         if (per_patch[cell.read] > max_faces_per_patch)
             return count_failure(view, cell, "MaxFacesPerPatch", per_patch[cell.read], max_faces_per_patch);
         static_cast<void>(mask.add(cell.slot));
-        if (new_opening)
-            opening_requests.push_back({*demand.opening, cell});
     }
     for (std::size_t i = 0; i < result.patches_.size(); ++i) {
         auto& patch = result.patches_[i];
@@ -256,18 +295,22 @@ membership_bound_context::prepare(const map_effective_view& view, std::span<cons
             return precision;
         }
     }
-    std::ranges::sort(opening_requests, [](const auto& a, const auto& b) {
-        const auto order = compare_record_ref(a.ref, b.ref);
-        return order == 0 ? a.cell.slot < b.cell.slot : order < 0;
-    });
-    result.openings_.reserve(opening_requests.size());
-    for (const auto& request : opening_requests) {
-        const auto pose = pose_for(view.surface(view.reads[request.cell.read].key.surface_id)->pose);
-        auto plane = build_plane(fp, filled(result.validated_[request.cell.read]), request.cell.slot, pose_ptr(pose));
-        if (const auto* failure = std::get_if<membership_cold_failure>(&plane))
-            return *failure;
-        result.openings_.push_back(
-            {request.ref, request.cell, std::get<membership_prepared_triangles>(std::move(plane))});
+    result.openings_.reserve(opening_sets);
+    for (const auto& [reference, request] : opening_requests) {
+        const auto pose = pose_for(view.surface(view.reads[request.read].key.surface_id)->pose);
+        for (std::size_t row = 0; row < request.selected.rows.size(); ++row) {
+            auto bits = request.selected.rows[row];
+            while (bits != 0) {
+                const auto column = static_cast<std::size_t>(std::countr_zero(bits));
+                const auto slot = static_cast<std::int32_t>(row * 64 + column);
+                bits &= bits - 1;
+                auto plane = build_plane(fp, filled(result.validated_[request.read]), slot, pose_ptr(pose));
+                if (const auto* failure = std::get_if<membership_cold_failure>(&plane))
+                    return *failure;
+                result.openings_.push_back(
+                    {reference, {request.read, slot}, std::get<membership_prepared_triangles>(std::move(plane))});
+            }
+        }
     }
     return result;
 } catch (const std::bad_alloc&) {

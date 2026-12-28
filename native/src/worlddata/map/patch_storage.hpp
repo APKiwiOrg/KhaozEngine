@@ -46,6 +46,12 @@ class patch_storage {
         return surface_patch(std::move(storage));
     }
 
+    [[nodiscard]] static surface_patch retain_view(surface_patch_view view) {
+        auto storage = std::make_unique<patch_storage>(*std::pmr::get_default_resource(), 0);
+        storage->view = view;
+        return surface_patch(std::move(storage));
+    }
+
     [[nodiscard]] std::string_view intern(std::string_view text) {
         const auto at = strings.lower_bound(text);
         if (at != strings.end() && *at == text)

@@ -127,3 +127,6 @@ worlddata.MapPrefabInventoryAllocations
 worlddata.MapPrefabChildRules
 worlddata.MapPrefabChildRuleSeeds
 worlddata.MapPrefabChildRuleAllocations
+worlddata.MapPrefabRemap
+worlddata.MapPrefabRemapSeeds
+worlddata.MapPrefabRemapAllocations

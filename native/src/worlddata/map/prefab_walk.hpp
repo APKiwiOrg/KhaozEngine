@@ -28,6 +28,11 @@ class prefab_path {
     explicit prefab_path(std::string_view root = {}) noexcept : root_(root) {}
     [[nodiscard]] prefab_path at(std::string_view list, std::size_t index) const noexcept;
     [[nodiscard]] prefab_path field(std::string_view name, std::string_view member = {}) const noexcept;
+    [[nodiscard]] prefab_path with_member(std::string_view name) const noexcept {
+        auto result = *this;
+        result.member_ = name;
+        return result;
+    }
     [[nodiscard]] prefab_path_text text() const noexcept;
 
   private:
@@ -43,7 +48,13 @@ class prefab_path {
 };
 
 enum class prefab_occurrence_role : std::uint8_t {
-    record_id, record_anchor, surface_text, patch_key, vertex, space_text, medium,
+    record_id,
+    record_anchor,
+    surface_text,
+    patch_key,
+    vertex,
+    space_text,
+    medium,
 };
 
 struct prefab_occurrence {
@@ -64,7 +75,7 @@ struct prefab_occurrence_visitor {
 
 /// These positions have no scope until slot binding. Any explicit scopes are visited separately as annotations.
 [[nodiscard]] std::optional<refusal> walk_prefab_child(const prefab_child& child,
-                                                        prefab_occurrence_visitor visitor) noexcept;
+                                                       prefab_occurrence_visitor visitor) noexcept;
 [[nodiscard]] std::optional<refusal> walk_prefab_support(std::span<const prefab_surface> surfaces,
                                                          std::span<const surface_patch> patches,
                                                          const std::optional<record_ref>& space,

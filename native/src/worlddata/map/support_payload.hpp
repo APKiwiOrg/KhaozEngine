@@ -13,7 +13,7 @@ struct support_payload {
     std::vector<prefab_reference_slot> references;
 };
 
-/// Reads the support envelope and validates its ground without resolving scoped reference slots.
+/// Reads the support envelope and validates its ground and scoped references.
 [[nodiscard]] payload_result<support_payload> read_support_payload(payload_source source,
                                                                    payload_claim claim = payload_claim::require,
                                                                    const prefab_wire::limits& limits = {}) noexcept;

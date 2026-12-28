@@ -51,7 +51,7 @@ std::string patch_text(const refusal_key& key) {
 }
 
 void fields_match(const refusal& error, const std::vector<std::string_view>& expected) {
-    REQUIRE(expected.size() == 31);
+    REQUIRE(expected.size() == 36);
     CHECK(std::to_string(static_cast<std::uint16_t>(error.reason)) == expected[1]);
 
     const auto text = [&](std::size_t at, refusal_field field, refusal_text actual) {
@@ -110,6 +110,11 @@ void fields_match(const refusal& error, const std::vector<std::string_view>& exp
         versions.append(std::to_string(error.supported_versions()[i]));
     }
     CHECK((error.has(refusal_field::supported_versions) ? versions : "-") == expected[30]);
+    text(31, refusal_field::reference_path, error.reference_path());
+    integer(32, refusal_field::reference_scope, error.reference_scope());
+    text(33, refusal_field::expected_child_kind, error.expected_child_kind());
+    integer(34, refusal_field::expected_count, error.expected_count());
+    CHECK((error.has(refusal_field::actual_anchor) ? patch_text(error.actual_anchor()) : "-") == expected[35]);
 }
 
 template <typename Record>

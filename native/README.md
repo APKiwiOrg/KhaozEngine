@@ -3532,7 +3532,7 @@ names. It checks the opened file's length, end of stream and raw byte digest bef
 The folder source resolves its UTF-8 root at construction, using the current working directory and
 normalizing relative segments before it follows links. A folder, pipe or device at the payload path
 is a corrupt store. The reader refuses pipes without waiting for a writer. On Windows ordinary roots
-are normalized before joining the digest path, which is given the `\\?\`
+are normalized before joining the digest path, which is given the `\\?`
 prefix for deep roots. An already extended root is kept verbatim. A file where an ancestor folder is
 expected reports a missing payload. An unresolvable root reports `Corrupt` on read. C# expands
 existing Windows 8.3 names when it opens the map, while the native source retains the alias.
@@ -3839,11 +3839,12 @@ for its role, even if its remaining bytes are malformed.
 
 These readers use the managed 256 MiB payload ceiling and JSON depth 64. They preserve the
 managed member and collection checks, canonical ordering, and the difference between support and
-prefab byte refusals. Support patches are checked against their declared native floors. Prefab
-child semantics, reference-slot binding and verified leaf attachment checks run downstream
-of the envelope boundary.
+prefab byte refusals. Support patches are checked against their declared native floors in
+patch-key order. Duplicate patch keys are refused in file order. Support then checks its
+scoped references against the declared surfaces, patches and records. Building child semantics,
+slot checks and verified leaf attachment checks run downstream of the prefab envelope.
 
-The managed trace compares prefab addresses, canonical text and structured refusals across 68
+The managed trace compares prefab addresses, canonical text and structured refusals across 86
 directed cases and 144 seeded files. The directed cases include light and support leaves from
 five public maps. The native allocation suite sweeps failure through the three owning readers.
 
@@ -3859,6 +3860,24 @@ formats into fixed storage. Lists already in order use no scratch. Other lists u
 entry. Callers discard partial observations if a callback stops the walk or the walk returns a refusal.
 The managed trace covers 50 directed inputs across all nine topology kinds and 36 seeded surface
 inputs with shuffled, member-edited and byte-edited lists.
+
+**Prefab slots and world remapping**
+
+The slot validator checks unique paths and occurrence counts before comparing individual targets.
+Local targets resolve within the supplied scope. Record references require one scope for the ID
+and anchor. A supplied record pose must match its Local surface and record targets. The Local form of
+`$parent` takes the complete supplied parent reference, including its patch coordinates.
+
+World remapping preserves the authored child key and replaces the payload ID and Local references
+with their bindings. Roof and materialization annotations use the same bindings. The output slots
+follow codec order after remapping. Support splits use sorted surface and patch keys to translate
+child pointers into the source file. They emit surfaces without embedded records, followed by
+each record with its mapped anchor. Local IDs use `placement/resource/local` and World IDs stay
+exact. The returned product owns its text and patch data.
+
+The managed trace compares slot targets, refusal fields and remapped child bytes across 60 directed
+cases and 32 seeded cases. The seeded cases vary all nine topology kinds, ordering and input damages.
+Allocation sweeps cover child remapping, asset annotations and support splits.
 
 **Prefab ownership and numeric IDs**
 

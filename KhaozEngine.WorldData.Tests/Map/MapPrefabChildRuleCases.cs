@@ -18,8 +18,7 @@ internal static class MapPrefabChildRuleCases
             ("roof", "roof"), ("group", "group"), ("plus", "storey"), ("medium", "water-medium"), ("water", "water-body"),
             ("floor", "surface"), ("i", "record") })
         {
-            string mode = name is "floor" or "i" or "marker" or "water" ? "slots" : "child";
-            yield return Make("valid-" + kind, basis[name], mode);
+            yield return Make("valid-" + kind, basis[name]);
             if (name != "plus")
                 yield return Make("payload-id-" + kind, basis[name], change: child => child["key"]!["key"] = "other");
         }
@@ -196,7 +195,7 @@ internal static class MapPrefabChildRuleCases
             c["value"]!["id"] = " ";
         });
         yield return Make("target-syntax-before-slots", basis["storey"], change: c => c["references"]![0]!["target"]!["id"] = " ");
-        yield return Make("slot-count", basis["storey"], "slots");
+        yield return Make("slot-count", basis["storey"]);
         foreach (var row in PublicScenes(fixture))
             yield return row;
     }
@@ -293,8 +292,7 @@ internal static class MapPrefabChildRuleCases
             var child = JsonNode.Parse(publicSurface[2])!.AsObject();
             foreach (var patch in child["patches"]!.AsArray())
                 patch!["records"]!.AsArray().Clear();
-            var hasPatch = child["patches"]!.AsArray().Count > 0;
-            yield return Make("scene/" + publicSurface[0], child, hasPatch ? "slots" : "child");
+            yield return Make("scene/" + publicSurface[0], child);
         }
         var house = JsonNode.Parse(File.ReadAllText(Path.Combine(fixture, "maps", "rooms", "assets", "house")))!;
         foreach (var node in house["children"]!.AsArray())

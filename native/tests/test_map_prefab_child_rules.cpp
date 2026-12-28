@@ -3,6 +3,7 @@
 #include "worlddata/map/annotation_rules.hpp"
 #include "worlddata/map/prefab_child_codec.hpp"
 #include "worlddata/map/prefab_child_rules.hpp"
+#include "worlddata/map/prefab_slots.hpp"
 #include "worlddata/map/refusal_error.hpp"
 
 #include <doctest/doctest.h>
@@ -132,7 +133,9 @@ std::string answer(rule_case row) {
                 return render(*findings);
             return map_root_trace::refusal_row(std::get<refusal>(*error));
         }
-        return render(validate_prefab_slot_targets(child));
+        if (auto error = validate_prefab_slot_targets(child))
+            return render(error);
+        return render(validate_prefab_slots(child, {}));
     } catch (const refusal_error& error) {
         return map_root_trace::refusal_row(error.detail);
     }
@@ -156,11 +159,7 @@ void compare(const char* path) {
         }
         cells.back() = line.substr(start);
         CAPTURE(cells[0]);
-        const auto native = answer({cells[1], cells[2], cells[3]});
-        if (cells[1] == "slots")
-            CHECK(native == "ok");
-        else
-            CHECK(native == cells[4]);
+        CHECK(answer({cells[1], cells[2], cells[3]}) == cells[4]);
     }
     CHECK(cases > 0);
 }

@@ -140,9 +140,7 @@ class capacity_walk {
 
   private:
     struct insensitive {
-        bool operator()(std::string_view left, std::string_view right) const {
-            return member_name_before(left, right);
-        }
+        bool operator()(std::string_view left, std::string_view right) const { return member_name_before(left, right); }
     };
 
     struct frame {

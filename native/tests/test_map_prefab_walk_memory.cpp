@@ -36,19 +36,20 @@ void count_annotation(void* context, const prefab_reference&) noexcept { ++*stat
 template <typename Run> void sweep(Run run) {
     bool completed = false;
     bool clean = true;
-    counted::fail_each_allocation([] {}, [&] {
-        const auto baseline = counted::live_bytes();
-        const auto code = [&]() -> std::optional<refusal_reason> {
-            std::size_t visits = 0;
-            const auto result = run(prefab_occurrence_visitor{&visits, count});
-            if (result)
-                return result->reason;
-            completed = visits == 2;
-            return std::nullopt;
-        }();
-        clean &= counted::live_bytes() == baseline;
-        return code == refusal_reason::out_of_memory;
-    });
+    counted::fail_each_allocation([] {},
+                                  [&] {
+                                      const auto baseline = counted::live_bytes();
+                                      const auto code = [&]() -> std::optional<refusal_reason> {
+                                          std::size_t visits = 0;
+                                          const auto result = run(prefab_occurrence_visitor{&visits, count});
+                                          if (result)
+                                              return result->reason;
+                                          completed = visits == 2;
+                                          return std::nullopt;
+                                      }();
+                                      clean &= counted::live_bytes() == baseline;
+                                      return code == refusal_reason::out_of_memory;
+                                  });
     CHECK(completed);
     CHECK(clean);
 }

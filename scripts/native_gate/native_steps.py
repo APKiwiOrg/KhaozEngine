@@ -112,8 +112,10 @@ class NativeTests(Step):
         gate = self.gate
         results = log.with_suffix(".xml")
         without = [] if gate.vulkan else ["-LE", "gpu-driver"]
+        # On a Mac the cases share the shader cache of this step.
         self.call(log, "ctest", "--test-dir", gate.build.folder, "--timeout", "300", "--output-on-failure", "--no-tests=error",
-                  "-j", "4", *without, "--output-junit", results, environment=self.environment(), folder=gate.root / "native")
+                  "-j", 1 if gate.is_mac else 4, *without, "--output-junit", results, environment=self.environment(),
+                  folder=gate.root / "native", draws=True)
         for suite in (["ctest", "--rid", gate.rid], *([["ctest-gpu"]] if gate.vulkan else [])):
             self.call(log, *python("native/scripts/check-required-tests.py", results, f"--domains={';'.join(gate.domains)}", "--suite", *suite))
         return {"tests": len(re.findall(r"<testcase\b", results.read_text(encoding="utf-8", errors="replace")))}

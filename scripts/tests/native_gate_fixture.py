@@ -37,6 +37,7 @@ case "$*" in
 *--version) echo "{name} ${{{version}:-1}}" ;;
 *--show-only=json-v1) echo render.Cpu ;;
 --show-sdk-version) echo 26.0 ;;
+DARWIN_USER_CACHE_DIR) echo "$HOME/" ;;
 "-t deps") exec cat deps.txt ;;
 "-t targets all") exec sed -n 's/^build \\([^ ]* [^ ]*\\).*/\\1/p' build.ninja ;;
 *) exec {python} -B -E -S {toolchain} {name} "$@" ;;
@@ -50,7 +51,7 @@ done
 """
 LINTERS = {"clang-tidy": "TIDY_FAULT", "clang-format": "FORMAT_FAULT"}
 VERSIONS = {"clang-tidy": "FIXTURE_TIDY", "c++": "FIXTURE_COMPILER"}
-TOOLS = ("cmake", "ninja", "ctest", "c++", "clang-tidy", "clang-format", "dotnet", "xcrun")
+TOOLS = ("cmake", "ninja", "ctest", "c++", "clang-tidy", "clang-format", "dotnet", "xcrun", "getconf")
 GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests", "doc-versions")
 
 # A check fails when a native file names it, or it and its first argument, after the word FAULT.
@@ -330,9 +331,9 @@ class Repository:
             gate.trust_build()
             return Planner(gate).make()
 
-    def called(self, tool):
+    def called(self, tool, detail="arguments"):
         calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
-        return [call["arguments"] for call in calls if call["tool"] == tool]
+        return [call[detail] for call in calls if call["tool"] == tool]
 
 
 class Inside(InOrder):

@@ -424,6 +424,12 @@ other parts leave out. Worktrees share the split. The gate renews it when it mis
 several classes takes more than 150 seconds, so a busy machine does not change the filters and drop their receipts.
 A complete test result supplies class times even when a test failed.
 
+On macOS every step that draws uses a Metal shader cache folder that no other running step has, of any worktree. Metal
+can truncate a file that another process has mapped, and that process then can die in `MTLCompilerFSCache`. CTest runs
+its cases there one after the other. The folders are `khaozengine-gate-<number>` below `getconf DARWIN_USER_CACHE_DIR`.
+A step takes the lowest free one, so they stay filled, since an empty one can double the time of a step. One that a
+stopped run left is free again after a day.
+
 The renderer faults start with the filters of Product CI from
 [`native_gpu_fault_parts.py`](../native/scripts/native_gpu_fault_parts.py). The gate can split each filter further
 and checks all results against the whole fault roster. Only the dev presets read `native/cmake/precompiled`, so

@@ -13,26 +13,6 @@
 #include <string_view>
 
 namespace khaoz::worlddata::map::foliage {
-namespace {
-
-std::size_t scalar_width(std::string_view text) {
-    if (text.front() == '\\') {
-        if (text[1] != 'u')
-            return 2;
-        const bool high_surrogate =
-            (text[2] == 'D' || text[2] == 'd') && std::string_view("89abAB").find(text[3]) != std::string_view::npos;
-        return high_surrogate ? 12 : 6;
-    }
-    const auto lead = static_cast<unsigned char>(text.front());
-    return lead < 0x80U ? 1 : lead < 0xE0U ? 2 : lead < 0xF0U ? 3 : 4;
-}
-
-bool writes_plain(char ch) {
-    return static_cast<unsigned char>(ch) >= 0x20U && static_cast<unsigned char>(ch) < 0x7FU &&
-           std::string_view("\"&'+<>`\\").find(ch) == std::string_view::npos;
-}
-
-} // namespace
 
 location location::property(std::string_view name) const {
     auto result = *this;
@@ -89,76 +69,6 @@ std::size_t count_array(const json_value& value, std::string_view name, std::siz
                                           .actual_count(static_cast<std::int64_t>(count))
                                           .limit(static_cast<std::int64_t>(max)));
     return count;
-}
-
-std::size_t encoded_text_size(const raw_text& token) {
-    if (token.fault != json::text_fault::none)
-        refuse_unreadable();
-    if (!token.escaped && std::ranges::all_of(token.raw, writes_plain))
-        return token.raw.size() + 2;
-    // JsonElement writes decoded strings with the default encoder. Bound scratch even for a single huge token.
-    constexpr std::size_t slice_size = 1024;
-    auto raw = token.raw;
-    std::string escaped;
-    std::string decoded;
-    std::size_t bytes = 2;
-    while (!raw.empty()) {
-        std::size_t width = 0;
-        while (width < std::min(raw.size(), slice_size))
-            width += scalar_width(raw.substr(width));
-        const auto slice = raw.substr(0, width);
-        escaped.clear();
-        json::append_escaped(escaped, text_view({slice, token.escaped, json::text_fault::none}, decoded));
-        bytes += escaped.size();
-        raw.remove_prefix(width);
-    }
-    return bytes;
-}
-
-std::size_t compact_byte_count(const json_value& value) {
-    using json::token;
-    auto reader = value.tokens();
-    const auto initial_depth = reader.depth();
-    struct container {
-        bool object = false;
-        bool seen = false;
-    };
-    std::array<container, json::default_json_depth> containers{};
-    std::size_t bytes = 0;
-    do {
-        const auto depth = reader.depth() - initial_depth;
-        const auto kind = reader.read();
-        const bool closes = kind == token::end_array || kind == token::end_object;
-        if (depth != 0 && !closes) {
-            auto& enclosing = containers[depth - 1];
-            if (kind == token::name || !enclosing.object)
-                bytes += std::exchange(enclosing.seen, true);
-        }
-        switch (kind) {
-        case token::start_array:
-        case token::start_object:
-            containers[depth] = {kind == token::start_object, false};
-            [[fallthrough]];
-        case token::end_array:
-        case token::end_object:
-            ++bytes;
-            break;
-        case token::name:
-            ++bytes;
-            [[fallthrough]];
-        case token::string:
-            bytes += encoded_text_size({reader.text(), reader.escaped(), reader.fault()});
-            break;
-        case token::number:
-        case token::boolean:
-        case token::null:
-            bytes += reader.text().size();
-            break;
-        default:
-            throw json::read_error{};
-        }
-    } while (reader.depth() > initial_depth);
-    return bytes;
 }
 
 digest256 parse_digest(std::string_view text) {

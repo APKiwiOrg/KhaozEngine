@@ -254,3 +254,9 @@ digestDatumUnknown	document	{@HEAD@,"surfaces":[{"id":"a","frame":{"cellUnitMetr
 digestFirstByIdOrder	document	{@HEAD@,"surfaces":[{"id":"b","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":99,"presencePolicy":"Native","semanticSha256":"@H@"},{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},"heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},"role":"SupportFloor","presencePolicy":"Native","semanticSha256":"@H@","paintPriority":3}]}
 foliageValueBeforeRestText	manifest	{@HEAD@,"displayName":"\ud800","foliage":{"payloadVersion":2,"layers":[],"packs":[]}}
 foliageValueWithRestText	document	{@HEAD@,"displayName":"\ud800","foliage":{"payloadVersion":2,"layers":[]}}
+foliageWrongAfterWrongValue	document	{@HEAD@,"tileSize":"x","foliage":{"payloadVersion":2,"layers":[]}}
+foliageWrongBeforeWrongValue	document	{@HEAD@,"foliage":{"payloadVersion":2,"layers":[]},"tileSize":"x"}
+foliageRightBeforeWrongValue	document	{@HEAD@,"foliage":{"payloadVersion":1,"layers":[]},"tileSize":"x"}
+foliageStoredWrongAfterWrongTile	manifest	{@HEAD@,"tiles":[{"x":"1","z":0,"hash":"a"}],"foliage":{"payloadVersion":2,"layers":[],"packs":[]}}
+foliageStoredWrongBeforeWrongTile	manifest	{@HEAD@,"foliage":{"payloadVersion":2,"layers":[],"packs":[]},"tiles":[{"x":"1","z":0,"hash":"a"}]}
+foliageStoredRightBeforeWrongTile	manifest	{@HEAD@,"foliage":{"payloadVersion":1,"layers":[],"packs":[]},"tiles":[{"x":"1","z":0,"hash":"a"}]}

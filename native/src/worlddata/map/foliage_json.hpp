@@ -35,8 +35,6 @@ struct location {
 void require_object(const json_value& value, const location& at);
 [[nodiscard]] std::size_t count_array(const json_value& value, std::string_view name, std::size_t max,
                                       const location& at);
-[[nodiscard]] std::size_t compact_byte_count(const json_value& value);
-[[nodiscard]] std::size_t encoded_text_size(const raw_text& token);
 [[nodiscard]] digest256 parse_digest(std::string_view text);
 
 /// Records the places of a small closed object's members in the codec's declared order.

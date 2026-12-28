@@ -10,7 +10,6 @@
 #include <doctest/doctest.h>
 
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -64,24 +63,16 @@ std::string root_answer(std::string_view text, bool stored) {
            map_root_trace::digest_text(root.native_digest());
 }
 
-std::string direct_answer(std::string_view text, bool stored, std::size_t section_ceiling) {
+std::string limited_answer(std::string_view text, std::size_t section_ceiling) {
     try {
         check_syntax(text);
-        const auto mode = section_ceiling == foliage::max_section_bytes ? foliage::section_text::original
-                                                                        : foliage::section_text::compact;
-        const auto block = foliage::read(json_value::document(text), stored, section_ceiling, mode);
+        const auto block = foliage::read(json_value::document(text), false, section_ceiling);
         return "D|" + block_hashes(block.get());
     } catch (const refusal_error& error) {
         return map_root_trace::refusal_row(error.detail);
     } catch (const khaoz::worlddata::json::read_error&) {
         return map_root_trace::refusal_row(refusal(refusal_reason::schema_malformed));
     }
-}
-
-std::string load_text(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::binary);
-    REQUIRE(file.is_open());
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
 
 void compare(std::string_view fixture, const std::string& result) {
@@ -108,38 +99,11 @@ void compare(std::string_view fixture, const std::string& result) {
     CHECK_FALSE(static_cast<bool>(std::getline(file, expected)));
 }
 
-void private_proof(const char* input) {
-    const bool stored = map_trace::environment("KE_FOLIAGE_PRIVATE_STORED").has_value();
-    const auto started = std::chrono::steady_clock::now();
-    const auto text = load_text(input);
-    const auto root = json_value::document(text);
-    std::optional<json_value> foliage;
-    root.for_each_member([&](const raw_text& name, const json_value& child) {
-        if (name.raw == "foliage")
-            foliage = child;
-    });
-    if (!foliage) {
-        FAIL("private fixture is missing foliage");
-        return;
-    }
-    const auto block = foliage::read(*foliage, stored);
-    const auto result = hash_text(encode(*block, true)) + "\n" + hash_text(encode(*block, false)) + "\n";
-    const auto output = map_trace::environment("KE_FOLIAGE_PRIVATE_OUTPUT");
-    REQUIRE(output.has_value());
-    std::ofstream file(output.value_or(""), std::ios::binary);
-    file << result << std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() << '\n';
-    REQUIRE(file.good());
-}
-
 } // namespace
 
 TEST_SUITE_BEGIN("map_foliage");
 
 TEST_CASE("foliage storage and authored digest agree with the managed codec") {
-    if (const auto path = map_trace::environment("KE_FOLIAGE_PRIVATE")) {
-        private_proof(path->c_str());
-        return;
-    }
     const auto input = map_foliage_cases::load();
     std::string groups = "group\tplaces\taccepted\tsha256\n";
     std::string rows = "case\tplace\tanswer\n";
@@ -148,29 +112,22 @@ TEST_CASE("foliage storage and authored digest agree with the managed codec") {
             const std::string_view form = stored ? "stored" : "inline";
             if (recipe.form != "both" && recipe.form != form)
                 continue;
-            for (bool through_root : {false, true}) {
-                if (through_root && recipe.name.starts_with("section-limit"))
-                    continue;
-                const auto name = recipe.name + "/" + std::string(form) + (through_root ? "/root" : "/direct");
-                std::string all;
-                std::size_t accepted = 0;
-                for (std::uint32_t seed = 0; seed < recipe.places; ++seed) {
-                    const auto text = map_foliage_cases::make(input, recipe, seed, stored);
-                    const auto section_ceiling = recipe.name == "section-limit"         ? 31
-                                                 : recipe.name == "section-limit-exact" ? 32
-                                                                                        : foliage::max_section_bytes;
-                    const auto actual = through_root
-                                            ? root_answer(map_foliage_cases::whole_root(text, stored), stored)
-                                            : direct_answer(text, stored, static_cast<std::size_t>(section_ceiling));
-                    accepted += actual.starts_with('D');
-                    const auto line = std::to_string(seed) + "\t" + actual + "\n";
-                    all += line;
-                    if (seed == 0 || (recipe.name == "valid" && seed % 8 == 0))
-                        rows.append(name).append("\t").append(line);
-                }
-                groups += name + "\t" + std::to_string(recipe.places) + "\t" + std::to_string(accepted) + "\t" +
-                          hash_text(all) + "\n";
+            const bool limited = recipe.name.starts_with("section-limit");
+            const auto name = recipe.name + "/" + std::string(form) + (limited ? "/limited" : "/root");
+            std::string all;
+            std::size_t accepted = 0;
+            for (std::uint32_t seed = 0; seed < recipe.places; ++seed) {
+                const auto text = map_foliage_cases::make(input, recipe, seed, stored);
+                const auto actual = limited ? limited_answer(text, recipe.name == "section-limit" ? 31 : 32)
+                                            : root_answer(map_foliage_cases::whole_root(text, stored), stored);
+                accepted += actual.starts_with('D');
+                const auto line = std::to_string(seed) + "\t" + actual + "\n";
+                all += line;
+                if (seed == 0 || (recipe.name == "valid" && seed % 8 == 0))
+                    rows.append(name).append("\t").append(line);
             }
+            groups += name + "\t" + std::to_string(recipe.places) + "\t" + std::to_string(accepted) + "\t" +
+                      hash_text(all) + "\n";
         }
     }
     compare("foliage-rows.tsv", rows);
@@ -178,8 +135,6 @@ TEST_CASE("foliage storage and authored digest agree with the managed codec") {
 }
 
 TEST_CASE("seeded foliage roots and shared damages agree with the managed loader") {
-    if (map_trace::environment("KE_FOLIAGE_PRIVATE"))
-        return;
     std::string groups = "group\tplaces\taccepted\tsha256\n";
     std::string rows = "case\tplace\tanswer\n";
     std::ofstream full;
@@ -253,11 +208,11 @@ TEST_CASE("seeded foliage roots and shared damages agree with the managed loader
     compare("foliage-rich-groups.tsv", groups);
 }
 
-TEST_CASE("5 * 2^-150 reads as the even binary32 neighbour, not as Utf8JsonReader reads it (#2373)") {
+TEST_CASE("an exact half reads as the even binary32 neighbour, not as Utf8JsonReader reads it (#2373)") {
     const auto input = map_foliage_cases::load();
     const auto origin = [&](const std::string& value) {
         const map_foliage_cases::recipe row{"origin", "inline", 1, {R"("originX":0)", R"("originX":)" + value}};
-        return direct_answer(map_foliage_cases::make(input, row, 0, false), false, foliage::max_section_bytes);
+        return root_answer(map_foliage_cases::whole_root(map_foliage_cases::make(input, row, 0, false), false), false);
     };
     // -3.503246160812042677e-45 written out, which .NET rounds to -4.2e-45.
     const auto half = origin(
@@ -267,11 +222,15 @@ TEST_CASE("5 * 2^-150 reads as the even binary32 neighbour, not as Utf8JsonReade
     REQUIRE(half.starts_with('D'));
     CHECK(half == origin("-2.8025969e-45"));
     CHECK(half != origin("-4.2038954e-45"));
+
+    // A whole number, which .NET rounds to 16777218 from 20 digits on.
+    const auto whole = origin("16777217.000000000000");
+    REQUIRE(whole.starts_with('D'));
+    CHECK(whole == origin("16777216"));
+    CHECK(whole != origin("16777218"));
 }
 
 TEST_CASE("the production foliage byte ceiling admits its exact size") {
-    if (map_trace::environment("KE_FOLIAGE_PRIVATE"))
-        return;
     std::string text(R"({"payloadVersion":1,"layers":[],"padding":")");
     text.resize(foliage::max_section_bytes + 1, 'a');
     for (const auto extra : {0U, 1U}) {

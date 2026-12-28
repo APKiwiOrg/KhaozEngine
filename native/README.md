@@ -3547,7 +3547,9 @@ tiles ordered by (z, x). The refusal of a tile that a manifest lists twice names
 the place of any other root member.
 
 Two digests come with it, C#'s `OfManifest` and the native root digest `kemap/native-root/2`, both
-byte for byte. A value C# cannot write leaves a reason in place of the digest. If preparing the
+byte for byte. The one exception is a hand-written number that C# itself rounds wrongly
+([#2373](https://github.com/APKiwiOrg/KhaozEngine/issues/2373), described with the JSON reader below).
+A value C# cannot write leaves a reason in place of the digest. If preparing the
 canonical input refuses, the digest carries that typed refusal, as C# refuses a surface that it
 cannot hash, such as a paint priority on a support floor.
 
@@ -3957,10 +3959,13 @@ of its own.
 Nodes and their text views borrow the document during the read callback.
 Number nodes preserve their original tokens. Within that callback, fast_float rounds complete
 JSON numbers directly to the requested IEEE width on every RID, including signed zero,
-subnormals and signed infinity. `Utf8JsonReader` rounds some exact halves near zero away from the
-even neighbour when they are written with more than a hundred digits. The core keeps the correct
+subnormals and signed infinity. `Utf8JsonReader` rounds some exact halves away from the even
+neighbour: a whole number written with 20 digits or more, trailing zeros included, such as
+`16777217.000000000000` for a single, and a number near zero written with at least 113 digits for a
+single or 768 for a double, where the zeros after the point count. The core keeps the correct
 rounding everywhere, so such a hand-written number can differ from C# in its last bit
-([#2373](https://github.com/APKiwiOrg/KhaozEngine/issues/2373)). Malformed tokens and valid numeric
+([#2373](https://github.com/APKiwiOrg/KhaozEngine/issues/2373)). No writer of the engine makes one.
+Malformed tokens and valid numeric
 prefixes followed by extra input have distinct statuses and leave the destination unchanged. Object and array traversal
 visit each member or element in source order.
 Use the array visitor for a full pass because indexed access can walk from the first element.

@@ -3761,6 +3761,36 @@ digest for the public maps, written by `MapRootTests` with `KE_MAP_ROOT_OUTPUT`.
 An open map was read, not checked: the checks of the whole document are still C#'s, and `map_lease::checked` says
 so. A number of the root that is not finite cannot be hashed and is refused as `ValueNonfinite` at `$`.
 
+A save can replace the files of a generation that is still held. A file that is missing or damaged can therefore
+mean an old generation. `changed` hashes the file of the map again and says whether that is so.
+
+**Questions to an open map**
+
+`surface_session` in [surface_session.hpp](src/worlddata/map/surface_session.hpp) is one acquisition over one
+lease, for one thread. `find` gives the patches of a scope, `read` one patch by its key, both with the patches,
+empty ranges, unreadable patches and first limit of C#'s `OpenAcquisition`. `incidents` names the records whose
+shape touches a patch that the session gave.
+
+- A window grows by one cell on each side before the search, as in C#. Heights are compared as exact rationals, so
+  a patch whose highest corner lies on the lower bound is found.
+- A page that cannot be read makes its whole range unavailable. The search goes on, and its answer is incomplete.
+  An answer above a limit holds the limit and no patch.
+- The directory and index pages stay in the cells of the map, so a second session reads them from memory. A patch
+  stays only while somebody holds it. `pages_read` counts what this session took from files.
+- `reserved` lists every patch that was asked for, also those that are empty or could not be read.
+- A lack of memory ends the session. The map and its cells stay whole, and the next session asks again.
+
+`check_scope` and `scope_digest` in [surface_scope.hpp](src/worlddata/map/surface_scope.hpp) are the checks of
+C#'s `MapSurfaceScope` and its `Digest`, which is the name of a request.
+
+One difference from C# is wanted. When two rows of a damaged directory name the same page file, the page fits at
+most one of them and is corrupt for the other. C# keeps a page by its hash and checks it for the row that asks
+first, so its answer for the second depends on what was read before.
+
+`worlddata.MapSessionSeeds` asks 130 questions of six maps, two in three with damaged files, and holds every
+answer, limit, page count and reserved key against `session-answers.tsv`. `MapSurfaceSessionTraceTests` writes the
+files with `KE_MAP_SESSION_OUTPUT`.
+
 **Water**
 
 The root retains the water media, bodies, domains and cover anchors in authored order.

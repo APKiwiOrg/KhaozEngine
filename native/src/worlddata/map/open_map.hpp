@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content_cell.hpp"
+#include "ground_surface.hpp"
 #include "map_root.hpp"
 #include "map_tile_content.hpp"
 #include "surface_storage_index.hpp"
@@ -15,13 +16,42 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
 namespace khaoz::worlddata::map {
 
 using tile_cell = content_cell<map_tile_content>;
-using directory_cell = content_cell<decoded_directory_page>;
+using patch_cell = content_cell<surface_patch>;
+
+/// An index page with one cell for the patch of each entry.
+struct index_content {
+    explicit index_content(decoded_index_page page)
+        : entries(std::move(page)), patches(std::make_unique<patch_cell[]>(entries.size())) {}
+
+    decoded_index_page entries;
+    std::unique_ptr<patch_cell[]> patches;
+};
+using index_cell = content_cell<index_content>;
+
+/// A directory page with one cell for each index page it names.
+struct directory_content {
+    explicit directory_content(decoded_directory_page page) : pages(std::move(page)), indexes(pages.size()) {
+        for (auto& index : indexes)
+            index = std::make_unique<index_cell>(cell_memory::always);
+    }
+
+    decoded_directory_page pages;
+    std::vector<std::unique_ptr<index_cell>> indexes;
+};
+using directory_cell = content_cell<directory_content>;
+
+/// One surface of the root as every question takes it.
+struct map_surface {
+    ground_surface ground;
+    const root_surface* row;
+};
 
 /// What a generation is, apart from the files it names. The numbers stand in the order of the root's lists.
 struct map_picture {
@@ -31,6 +61,10 @@ struct map_picture {
     std::string file_sha256;
     /// C#'s SnapshotId.
     std::string snapshot_id;
+    /// The folder of the files, empty for a one-file map.
+    std::string folder;
+    /// In the ordinal order of their names.
+    std::vector<map_surface> surfaces;
     surface_storage_index pages;
     std::vector<std::uint32_t> tiles;
     std::vector<std::uint32_t> directory;
@@ -47,6 +81,7 @@ class map_lease {
     [[nodiscard]] const tile_cell* tile(map_tile_coord coord) const;
     [[nodiscard]] const directory_cell* directory(std::size_t row) const;
     [[nodiscard]] const surface_patch* embedded_patch(std::size_t row) const;
+    [[nodiscard]] const map_surface* surface(std::string_view id) const noexcept;
     /// The checks of a whole document are C#'s until the map's own come. No game may open what was only read.
     [[nodiscard]] static constexpr bool checked() noexcept { return false; }
 
@@ -86,6 +121,9 @@ class open_map {
     [[nodiscard]] map_lease lease() const { return map_lease(store_.lease_current()); }
     /// Reads the file again. The same bytes keep the generation, and a refusal keeps it too.
     [[nodiscard]] map_lease_result reload() noexcept;
+    /// Whether the file holds other bytes than the lease was read from. A question for the moment when a file that
+    /// the map names is missing or damaged, because a save may just have replaced it.
+    [[nodiscard]] std::variant<bool, refusal> changed(const map_lease& since) const noexcept;
 
   private:
     enum class origin : std::uint8_t { folder, file, memory };
@@ -101,6 +139,10 @@ class open_map {
     open_map(origin from, std::string_view path) : origin_(from), path_(path) {}
 
     [[nodiscard]] static open_map_result open(origin from, std::string_view location) noexcept;
+    [[nodiscard]] static std::unique_ptr<open_map> first_shown(origin from, std::string_view location);
+    template <typename Result, typename Ask> [[nodiscard]] static Result guarded(origin from, Ask ask) noexcept;
+    /// Hands over the bytes of the file, and names the file in every refusal.
+    template <typename Use> [[nodiscard]] auto with_file(Use use) const;
     /// Without a root when the bytes still have the known hash.
     [[nodiscard]] file_facts read_file(std::string_view known) const;
     [[nodiscard]] static file_facts read_bytes(std::string_view bytes, root_form form, std::string_view directory);

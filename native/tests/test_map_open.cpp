@@ -49,6 +49,12 @@ refusal refused(const open_map_result& result) {
     return *std::get_if<refusal>(&result);
 }
 
+bool changed(const open_map& map, const map_lease& since) {
+    const auto result = map.changed(since);
+    REQUIRE(std::holds_alternative<bool>(result));
+    return *std::get_if<bool>(&result);
+}
+
 refusal refused(const map_lease_result& result) {
     REQUIRE(std::holds_alternative<refusal>(result));
     return *std::get_if<refusal>(&result);
@@ -144,10 +150,17 @@ TEST_CASE("a reload shares what did not change and leaves the old generation as 
     const auto place = map_tile_coord{0, 0};
     REQUIRE(first.tile(place) != nullptr);
 
-    SUBCASE("equal bytes keep the generation") { CHECK(reloaded(*map).generation() == first.generation()); }
+    SUBCASE("equal bytes keep the generation") {
+        CHECK_FALSE(changed(*map, first));
+        CHECK(reloaded(*map).generation() == first.generation());
+    }
     SUBCASE("other bytes with the same content share every cell") {
         write_bytes(file, first_bytes + "\n");
+        CHECK(changed(*map, first));
+        CHECK(map->lease().generation() == first.generation());
         const auto next = reloaded(*map);
+        CHECK(changed(*map, first));
+        CHECK_FALSE(changed(*map, next));
         CHECK(next.generation() > first.generation());
         CHECK(next.picture().snapshot_id != first.picture().snapshot_id);
         CHECK(next.tile(place) == first.tile(place));
@@ -196,6 +209,9 @@ TEST_CASE("a refused reload keeps the generation, and the next one works") {
     CHECK(refused(map->reload()).reason == refusal_reason::identity_duplicate);
     fs::remove(file);
     CHECK(refused(map->reload()).reason == refusal_reason::document_manifest_missing);
+    const auto gone = map->changed(first);
+    REQUIRE(std::holds_alternative<refusal>(gone));
+    CHECK(std::get_if<refusal>(&gone)->reason == refusal_reason::document_manifest_missing);
     CHECK(map->lease().generation() == first.generation());
     CHECK(map->lease().tile({0, 0}) == first.tile({0, 0}));
 

@@ -1,5 +1,6 @@
 #include "open_map.hpp"
 
+#include "map_text.hpp"
 #include "refusal_error.hpp"
 
 #include "../common/sha256.hpp"
@@ -87,6 +88,32 @@ std::string document_snapshot(const map_root& root) {
     return "doc:" + hex_of(text);
 }
 
+lattice_unit unit_of(root_rational value) { return {value.numerator, value.denominator}; }
+
+/// The surfaces of a root that has a digest, so each one has a name, a frame and known enums.
+std::vector<map_surface> surfaces_of(const map_root& root) {
+    std::vector<map_surface> rows;
+    rows.reserve(root.surfaces().size());
+    for (const auto& row : root.surfaces()) {
+        if (!row.id || !row.frame)
+            throw std::logic_error("a root with a digest names every surface and its frame");
+        const auto& frame = *row.frame;
+        const lattice_frame lattice{unit_of(frame.cell_unit), unit_of(frame.height_unit),
+                                    static_cast<row_direction>(frame.row_direction)};
+        rows.push_back({{*row.id,
+                         {lattice, static_cast<std::uint8_t>(frame.datum)},
+                         static_cast<std::uint8_t>(row.role),
+                         static_cast<std::uint8_t>(row.presence_policy),
+                         row.paint_priority},
+                        &row});
+    }
+    const auto name = [](const map_surface& row) { return row.ground.id; };
+    std::ranges::sort(rows, ordinal_less{}, name);
+    if (const auto twice = std::ranges::adjacent_find(rows, {}, name); twice != rows.end())
+        reject(refusal(reason::identity_duplicate).surface_id(name(*twice)).subject_kind("surface"));
+    return rows;
+}
+
 [[noreturn]] void reject_unread(const surface_storage_failure& failure, reason otherwise) {
     const bool named = failure.detail && failure.detail->reason != reason::storage_read_changed;
     reject(named ? *failure.detail : refusal(otherwise));
@@ -115,6 +142,13 @@ const surface_patch* map_lease::embedded_patch(std::size_t row) const {
     return find_entry<patch_entry>(*blocks_, key_of(patch_kind, picture_->patches.at(row)))->patch.get();
 }
 
+const map_surface* map_lease::surface(std::string_view id) const noexcept {
+    const auto& rows = picture_->surfaces;
+    const auto name = [](const map_surface& row) { return row.ground.id; };
+    const auto found = std::ranges::lower_bound(rows, id, ordinal_less{}, name);
+    return found == rows.end() || found->ground.id != id ? nullptr : &*found;
+}
+
 bool open_map::page_less::operator()(const directory_page_ref& a, const directory_page_ref& b) const noexcept {
     const auto place = [](const directory_page_ref& page) {
         const auto& [min_x, min_z, max_x, max_z] = page.covers;
@@ -133,7 +167,7 @@ open_map::file_facts open_map::read_bytes(std::string_view bytes, root_form form
     return {*std::get_if<std::shared_ptr<const map_root>>(&read), form, hex_of(bytes)};
 }
 
-open_map::file_facts open_map::read_file(std::string_view known) const {
+template <typename Use> auto open_map::with_file(Use use) const {
     const bool folder = origin_ == origin::folder;
     const auto file = folder ? path_of(path_) / "map.json" : path_of(path_);
     const auto name = text_of(file);
@@ -146,12 +180,7 @@ open_map::file_facts open_map::read_file(std::string_view known) const {
         }
         const auto& content = *std::get_if<std::vector<std::byte>>(&read);
         const void* data = content.data();
-        const std::string_view bytes(static_cast<const char*>(data), content.size());
-        const auto form = folder ? root_form::manifest : root_form::document;
-        if (!known.empty())
-            if (auto now = hex_of(bytes); now == known)
-                return {nullptr, form, std::move(now)};
-        return read_bytes(bytes, form, folder ? normalized(path_) : "");
+        return use(std::string_view(static_cast<const char*>(data), content.size()));
     } catch (refusal_error& error) {
         if (!error.detail.has(refusal_field::source_name))
             error.detail.source_name(std::string_view(name));
@@ -159,6 +188,17 @@ open_map::file_facts open_map::read_file(std::string_view known) const {
             error.detail.path(std::string_view(name));
         throw;
     }
+}
+
+open_map::file_facts open_map::read_file(std::string_view known) const {
+    return with_file([&](std::string_view bytes) -> file_facts {
+        const bool folder = origin_ == origin::folder;
+        const auto form = folder ? root_form::manifest : root_form::document;
+        if (!known.empty())
+            if (auto now = hex_of(bytes); now == known)
+                return {nullptr, form, std::move(now)};
+        return read_bytes(bytes, form, folder ? normalized(path_) : "");
+    });
 }
 
 void open_map::remove_others(const version& last, block_key any, std::vector<std::uint32_t> kept) {
@@ -210,24 +250,27 @@ void open_map::draft_patches(map_picture& next) {
 }
 
 map_lease open_map::show(const file_facts& file) {
-    std::vector<std::string_view> surfaces;
-    for (const auto& surface : file.root->surfaces())
-        if (surface.id)
-            surfaces.emplace_back(*surface.id);
+    (void)finite_digest(*file.root);
+    auto snapshot = file.form == root_form::manifest ? "manifest:" + file.sha256 : document_snapshot(*file.root);
+    auto surfaces = surfaces_of(*file.root);
+    std::vector<std::string_view> names;
+    names.reserve(surfaces.size());
+    for (const auto& surface : surfaces)
+        names.push_back(surface.ground.id);
     const auto directory = file.root->directory();
-    auto pages = surface_storage_index::make({directory.begin(), directory.end()}, surfaces);
+    auto pages = surface_storage_index::make({directory.begin(), directory.end()}, names);
     if (const auto* refused = std::get_if<refusal>(&pages))
         reject(*refused);
-    (void)finite_digest(*file.root);
-    auto next = std::make_shared<map_picture>(
-        map_picture{file.root,
-                    file.form,
-                    file.sha256,
-                    file.form == root_form::manifest ? "manifest:" + file.sha256 : document_snapshot(*file.root),
-                    std::move(*std::get_if<surface_storage_index>(&pages)),
-                    {},
-                    {},
-                    {}});
+    auto next = std::make_shared<map_picture>(map_picture{file.root,
+                                                          file.form,
+                                                          file.sha256,
+                                                          std::move(snapshot),
+                                                          origin_ == origin::folder ? path_ : std::string(),
+                                                          std::move(surfaces),
+                                                          std::move(*std::get_if<surface_storage_index>(&pages)),
+                                                          {},
+                                                          {},
+                                                          {}});
     const auto last = store_.lease_current();
     draft_tiles(*last, *next);
     draft_directory(*last, *next);
@@ -240,12 +283,9 @@ map_lease open_map::show(const file_facts& file) {
     return shown;
 }
 
-open_map_result open_map::open(origin from, std::string_view location) noexcept {
+template <typename Result, typename Ask> Result open_map::guarded(origin from, Ask ask) noexcept {
     try {
-        std::unique_ptr<open_map> opened(new open_map(from, from == origin::memory ? std::string_view() : location));
-        (void)opened->show(from == origin::memory ? read_bytes(location, root_form::document, {})
-                                                  : opened->read_file({}));
-        return opened;
+        return ask();
     } catch (const refusal_error& error) {
         return error.detail;
     } catch (const std::bad_alloc&) {
@@ -255,30 +295,41 @@ open_map_result open_map::open(origin from, std::string_view location) noexcept 
     }
 }
 
+std::unique_ptr<open_map> open_map::first_shown(origin from, std::string_view location) {
+    std::unique_ptr<open_map> opened(new open_map(from, from == origin::memory ? std::string_view() : location));
+    (void)opened->show(from == origin::memory ? read_bytes(location, root_form::document, {}) : opened->read_file({}));
+    return opened;
+}
+
+open_map_result open_map::open(origin from, std::string_view location) noexcept {
+    return guarded<open_map_result>(from, [&]() -> open_map_result { return first_shown(from, location); });
+}
+
 open_map_result open_map::from_folder(std::string_view directory) noexcept { return open(origin::folder, directory); }
 open_map_result open_map::from_file(std::string_view path) noexcept { return open(origin::file, path); }
 open_map_result open_map::from_memory(std::string_view bytes) noexcept { return open(origin::memory, bytes); }
 
 map_lease_result open_map::reload() noexcept {
-    try {
-        if (origin_ == origin::memory)
-            return lease();
+    auto result = guarded<map_lease_result>(origin_, [&]() -> map_lease_result {
         auto last = lease();
+        if (origin_ == origin::memory)
+            return last;
         const auto file = read_file(last.picture().file_sha256);
         if (file.root == nullptr)
             return last;
         return show(file);
-    } catch (const refusal_error& error) {
+    });
+    if (std::holds_alternative<refusal>(result))
         store_.abandon();
-        return error.detail;
-    } catch (const std::bad_alloc&) {
-        store_.abandon();
-        return refusal(reason::out_of_memory);
-    } catch (const std::exception&) {
-        store_.abandon();
-        return refusal(origin_ == origin::folder ? reason::document_manifest_read_failed
-                                                 : reason::document_read_failed);
-    }
+    return result;
+}
+
+std::variant<bool, refusal> open_map::changed(const map_lease& since) const noexcept {
+    return guarded<std::variant<bool, refusal>>(origin_, [&]() -> std::variant<bool, refusal> {
+        if (origin_ == origin::memory)
+            return false;
+        return with_file([&](std::string_view bytes) { return hex_of(bytes) != since.picture().file_sha256; });
+    });
 }
 
 } // namespace khaoz::worlddata::map

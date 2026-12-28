@@ -81,6 +81,7 @@ TEST_CASE("a reload that runs out of memory leaves the old generation whole and 
         },
         reading_allocations(changed, root_form::manifest));
     const auto next = map->lease();
+    khaoz::test::fail_each_allocation([] {}, [&] { return ran_out(map->changed(next)); });
     CHECK(next.generation() > first.generation());
     CHECK(next.tile({0, 0}) == first.tile({0, 0}));
     CHECK(next.tile({1, 0}) != first.tile({1, 0}));

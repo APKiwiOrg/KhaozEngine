@@ -154,6 +154,9 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/surface_page_lookup.cpp
     map/surface_pages.cpp
     map/open_map.cpp
+    map/surface_ranges.cpp
+    map/surface_scope.cpp
+    map/surface_session.cpp
     map/surface_storage.cpp
     map/surface_storage_index.cpp
     map/terrain_overrides_value.cpp
@@ -487,6 +490,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_wide_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_storage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_open.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_session.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_world_hash.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_validation.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp"
@@ -630,20 +634,21 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWaterSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_water_seeds)
     khaoz_add_doctest(worlddata.MapFoliageSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_foliage_seeds)
     khaoz_add_doctest(worlddata.MapTileSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_tile_seeds)
+    khaoz_add_doctest(worlddata.MapSessionSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_session_seeds)
     khaoz_add_doctest(worlddata.MapGroundSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_ground_seeds)
     khaoz_add_doctest(worlddata.MapPlantSeeds 4 TARGET khaoz_native_map_seed_tests --test-suite=map_plant_seeds)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapOpen worlddata.MapPrefabBlocks
         worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces worlddata.MapRoofs worlddata.MapPlants worlddata.MapSupport
         worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds
-        worlddata.MapPrefabSeeds worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds
+        worlddata.MapPrefabSeeds worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds worlddata.MapSessionSeeds
         worlddata.MapGroundSeeds worlddata.MapPlantSeeds
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture map-tile-trace.tsv map-tile-wide.tsv map-tile-member-edits.tsv refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
             prefab-roots.tsv prefab-directed.tsv prefab-capacity.tsv prefab-production-limits.tsv prefab-copy-size.tsv prefab-answers.tsv prefab-groups.tsv prefab-rows.tsv
             foliage-recipes.tsv foliage-rows.tsv foliage-groups.tsv foliage-rich-rows.tsv foliage-rich-groups.tsv
-            open-maps.tsv root-public.tsv root-grammar.txt root-groups.tsv root-rows.tsv root-seed-groups.tsv
+            open-maps.tsv session-folder.tsv session-questions.tsv session-answers.tsv session-scopes.tsv root-public.tsv root-grammar.txt root-groups.tsv root-rows.tsv root-seed-groups.tsv
             root-seeds.tsv root-skips.tsv
             ground-cases.tsv ground-groups.tsv space-primitive-cases.tsv space-primitive-groups.tsv
             space-prepared-cases.tsv space-prepared-groups.tsv space-prepared-refusals.tsv space-cold-refusals.tsv
@@ -659,7 +664,9 @@ if(BUILD_TESTING)
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
     foreach(map cave river rooms shore stacked)
-        foreach(file whole.json tiled/map.json)
+        file(GLOB_RECURSE surface_files CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}"
+            "${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/tiled/tiles/surfaces/*.json")
+        foreach(file whole.json tiled/map.json ${surface_files})
             configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/maps/${map}/${file}"
                            "${PROJECT_BINARY_DIR}/fixtures/map/maps/${map}/${file}" COPYONLY)
         endforeach()
@@ -817,6 +824,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_root_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_tile_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_open_memory.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_session_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_prefab_memory.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_water_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_water_cases.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_foliage_memory.cpp" "${PROJECT_SOURCE_DIR}/tests/map_foliage_cases.cpp"
@@ -853,6 +861,8 @@ if(BUILD_TESTING)
         --test-suite=map_root_allocations)
     khaoz_add_doctest(worlddata.MapTileAllocations 3 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_tile_allocations)
+    khaoz_add_doctest(worlddata.MapSessionAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=map_session_allocations)
     khaoz_add_doctest(worlddata.MapOpenAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_open_allocations)
     khaoz_add_doctest(worlddata.MapPrefabAllocations 5 TARGET khaoz_native_tiles_allocation_tests
@@ -870,7 +880,7 @@ if(BUILD_TESTING)
 
     khaoz_add_doctest(worlddata.MapFoliageAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_foliage_allocations)
-    set_tests_properties(worlddata.MapFoliageAllocations worlddata.MapOpenAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    set_tests_properties(worlddata.MapFoliageAllocations worlddata.MapOpenAllocations worlddata.MapSessionAllocations PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")

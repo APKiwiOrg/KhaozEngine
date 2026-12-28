@@ -1,0 +1,399 @@
+#include "map_open_folder.hpp"
+#include "map_page_trace.hpp"
+#include "worlddata/common/sha256.hpp"
+#include "worlddata/map/surface_scope.hpp"
+#include "worlddata/map/surface_session.hpp"
+#include "worlddata/tiles/byte_codec.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <bit>
+#include <charconv>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <ostream>
+#include <set>
+#include <span>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace {
+
+using namespace khaoz::worlddata::map;
+using namespace map_trace;
+
+std::vector<std::string> split(std::string_view text, char separator) {
+    std::vector<std::string> parts;
+    for (std::size_t start = 0;;) {
+        const auto end = text.find(separator, start);
+        parts.emplace_back(text.substr(start, end - start));
+        if (end == std::string_view::npos)
+            return parts;
+        start = end + 1;
+    }
+}
+
+template <typename Number> Number number_of(std::string_view text) {
+    Number value{};
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    REQUIRE(error == std::errc());
+    REQUIRE(end == text.data() + text.size());
+    return value;
+}
+
+template <typename Number> std::vector<Number> numbers_of(std::string_view text) {
+    std::vector<Number> values;
+    if (!text.empty())
+        for (const auto& part : split(text, ','))
+            values.push_back(number_of<Number>(part));
+    return values;
+}
+
+std::string from_hex(std::string_view text) {
+    std::string bytes;
+    for (std::size_t i = 0; i < text.size(); i += 2) {
+        unsigned value = 0;
+        std::from_chars(text.data() + i, text.data() + i + 2, value, 16);
+        bytes.push_back(static_cast<char>(value));
+    }
+    return bytes;
+}
+
+std::string to_hex(std::string_view bytes) {
+    constexpr std::string_view digits = "0123456789abcdef";
+    std::string text;
+    for (const auto byte : bytes) {
+        const auto value = static_cast<unsigned char>(byte);
+        text.push_back(digits[value >> 4U]);
+        text.push_back(digits[value & 15U]);
+    }
+    return text;
+}
+
+/// A scope of the trace with what it refers to.
+struct scope_text {
+    explicit scope_text(std::span<const std::string> fields) {
+        const auto frame = numbers_of<std::int32_t>(fields[0]);
+        const auto corners = numbers_of<std::int32_t>(fields[1]);
+        const auto single = [](std::int32_t bits) { return std::bit_cast<float>(bits); };
+        const auto height = [&](const std::string& text) -> std::optional<float> {
+            return text == "-" ? std::nullopt : std::optional(single(number_of<std::int32_t>(text)));
+        };
+        for (const auto role : numbers_of<std::int32_t>(fields[4]))
+            roles.push_back(static_cast<surface_role>(role));
+        if (fields[5] != "-") {
+            if (!fields[5].empty())
+                for (const auto& id : split(fields[5], ','))
+                    ids.push_back(from_hex(std::string_view(id).substr(1)));
+            views.assign(ids.begin(), ids.end());
+            value.space_ids = views;
+        }
+        const auto limits = numbers_of<std::int32_t>(fields[6]);
+        value.frame = {static_cast<std::int16_t>(frame[0]), static_cast<std::int16_t>(frame[1])};
+        value.minimum = {single(corners[0]), single(corners[1])};
+        value.maximum = {single(corners[2]), single(corners[3])};
+        value.min_y = height(fields[2]);
+        value.max_y = height(fields[3]);
+        value.roles = roles;
+        value.limits = {limits[0], limits[1], limits[2], limits[3], limits[4], limits[5], {}};
+        if (fields[7] != "-") {
+            const auto reads = numbers_of<std::int32_t>(fields[7]);
+            value.limits.refinement = {reads[0], reads[1], reads[2], reads[3], reads[4], reads[5]};
+        }
+    }
+    scope_text(const scope_text&) = delete;
+    scope_text& operator=(const scope_text&) = delete;
+
+    std::vector<surface_role> roles;
+    std::vector<std::string> ids;
+    std::vector<std::string_view> views;
+    space_scope value;
+};
+
+std::vector<fs::path> files_of(const fs::path& folder, char kind) {
+    std::vector<fs::path> files;
+    for (const auto& entry : fs::recursive_directory_iterator(folder / "tiles/surfaces" / std::string(1, kind)))
+        if (entry.is_regular_file())
+            files.push_back(entry.path());
+    std::ranges::sort(files, {}, [](const fs::path& path) { return path.filename().string(); });
+    return files;
+}
+
+std::string replaced(std::string text, std::string_view before, std::string_view after, bool all) {
+    auto at = text.find(before);
+    REQUIRE(at != std::string::npos);
+    for (; at != std::string::npos; at = all ? text.find(before, at + after.size()) : std::string::npos)
+        text.replace(at, before.size(), after);
+    return text;
+}
+
+std::string save_beside(const fs::path& file, std::string_view text) {
+    auto name = khaoz::worlddata::tiles::digest_hex(
+        khaoz::worlddata::sha256(std::as_bytes(std::span(text.data(), text.size()))));
+    write_bytes(file.parent_path() / (name + ".json"), text);
+    return name;
+}
+
+// A changed index page gets a new name, and so do its directory page and the entry in the manifest.
+void rewrite(const fs::path& folder, std::string_view before, std::string_view after, const fs::path& index) {
+    const auto old = index.stem().string();
+    const auto name = save_beside(index, replaced(bytes_of(index), before, after, false));
+    const auto directories = files_of(folder, 'd');
+    const auto directory = std::ranges::find_if(
+        directories, [&](const fs::path& file) { return bytes_of(file).find(old) != std::string::npos; });
+    REQUIRE(directory != directories.end());
+    const auto new_directory = save_beside(*directory, replaced(bytes_of(*directory), old, name, true));
+    const auto manifest = folder / "map.json";
+    write_bytes(manifest, replaced(bytes_of(manifest), directory->stem().string(), new_directory, true));
+    fs::remove(index);
+    fs::remove(*directory);
+}
+
+void damage(const fs::path& folder, std::string_view damages) {
+    for (const auto& text : split(damages, ' ')) {
+        const auto parts = split(text, '~');
+        const auto kind = parts[0][1];
+        // An earlier damage can have taken a file away.
+        const auto file_at = [&](std::string_view place) {
+            const auto files = files_of(folder, kind);
+            return files[number_of<std::size_t>(place) % files.size()];
+        };
+        const auto file = file_at(std::string_view(parts[0]).substr(2));
+        auto bytes = bytes_of(file);
+        switch (parts[0][0]) {
+        case 'm':
+            fs::remove(file);
+            break;
+        case 'b': {
+            auto& byte = bytes[number_of<std::size_t>(parts[1]) % bytes.size()];
+            byte = static_cast<char>(static_cast<unsigned char>(byte) ^ 1U);
+            write_bytes(file, bytes);
+            break;
+        }
+        case 't':
+            write_bytes(file, std::string_view(bytes).substr(0, number_of<std::size_t>(parts[1])));
+            break;
+        case 's':
+            write_bytes(file, bytes_of(file_at(parts[1])));
+            break;
+        case 'e':
+            rewrite(folder, parts[1], parts[2], file);
+            break;
+        default:
+            FAIL("unknown damage " << text);
+        }
+    }
+}
+
+std::string shown(patch_key_view key) {
+    return std::string(key.surface_id)
+        .append(",")
+        .append(std::to_string(key.slot_x))
+        .append(",")
+        .append(std::to_string(key.slot_z));
+}
+
+std::string shown(const patch_answer& read) {
+    auto text = shown(read.key.view()).append("=").append(std::to_string(static_cast<int>(read.status)));
+    if (!read.semantic_sha256.empty())
+        text.append("/").append(read.semantic_sha256, 0, 12);
+    if (read.patch) {
+        const auto digest = surface_patch_digest(*read.patch);
+        text.append("/").append(khaoz::worlddata::tiles::digest_hex(*std::get_if<khaoz::worlddata::digest256>(&digest)),
+                                0, 12);
+    } else if (read.finding) {
+        text.append("/").append(map_page_trace::failure(*read.finding));
+    } else if (!read.semantic_sha256.empty()) {
+        text.append("/E");
+    }
+    return text;
+}
+
+std::string shown(const refusal& limit, char separator) {
+    std::string text(limit.budget().view());
+    text.append(1, separator).append(std::to_string(limit.actual_count()));
+    return text.append(1, separator).append(std::to_string(limit.limit()));
+}
+
+template <typename Row, typename Show> std::string joined(const Row& rows, Show show) {
+    std::string text;
+    for (const auto& row : rows)
+        text.append(text.empty() ? "" : " ").append(show(row));
+    return text;
+}
+
+template <typename Result, typename Show> std::string exact(const lattice_result<Result>& answer, Show show) {
+    if (std::holds_alternative<exact_status>(answer))
+        return "overflow";
+    if (const auto* limit = std::get_if<refusal>(&answer))
+        return "limit|" + shown(*limit, '|');
+    return show(*std::get_if<Result>(&answer));
+}
+
+std::string shown(const found_patches& found, std::int32_t pages) {
+    const auto patch = [](const patch_answer& read) { return shown(read); };
+    const auto range = [](const covered_slots& free) {
+        const auto& [min_x, min_z, max_x, max_z] = free.slots;
+        return free.surface_id + ":" + std::to_string(min_x) + "," + std::to_string(min_z) + "," +
+               std::to_string(max_x) + "," + std::to_string(max_z);
+    };
+    return std::to_string(static_cast<int>(found.status)) + "|" + std::to_string(pages) + "|" +
+           (found.capacity ? shown(*found.capacity, ',') : "-") + "|" + joined(found.patches, patch) + "|" +
+           joined(found.known_empty, range) + "|" + joined(found.unavailable, patch);
+}
+
+std::string read_row(surface_session& session, const surface_page_key& key) {
+    const auto before = session.pages_read();
+    const auto answer = session.read(key.view());
+    return exact(answer, [&](const patch_answer& read) {
+        const auto records = session.incidents(key.view());
+        const auto record = [](const surface_incident_record& row) { return row.id + "@" + shown(row.anchor.view()); };
+        return shown(read) + "|" + std::to_string(session.pages_read() - before) + "|" +
+               (records ? joined(*records, record) : "-");
+    });
+}
+
+std::vector<std::string> answer(const open_map& map, const scope_text& scope, std::string_view reads) {
+    std::vector<std::string> rows;
+    for (int pass = 0; pass < 2; ++pass) {
+        auto opened = surface_session::open(map.lease(), scope.value);
+        REQUIRE(std::holds_alternative<std::unique_ptr<surface_session>>(opened));
+        auto& session = **std::get_if<std::unique_ptr<surface_session>>(&opened);
+        const auto found = session.find();
+        rows.push_back("find" + std::to_string(pass) + "|" +
+                       exact(found, [&](const found_patches& result) { return shown(result, session.pages_read()); }));
+        if (pass == 0 && reads != "-")
+            for (const auto& text : split(reads, ' ')) {
+                const auto parts = split(text, ',');
+                rows.push_back("read|" + read_row(session, {parts[0], number_of<std::int64_t>(parts[1]),
+                                                            number_of<std::int64_t>(parts[2])}));
+            }
+        rows.push_back("end|" + std::to_string(session.pages_read()) + "|" +
+                       joined(session.reserved(), [](const surface_page_key& key) { return shown(key.view()); }));
+    }
+    return rows;
+}
+
+std::string refused_scope(const refusal& error) {
+    const auto text = [](const refusal_text& value) { return std::string(value.view()); };
+    const auto number = [](double value) { return std::to_string(std::bit_cast<std::int64_t>(value)); };
+    const auto given = [&](refusal_field field, const std::string& value) {
+        return error.has(field) ? value : std::string("-");
+    };
+    return "E|" + std::to_string(static_cast<int>(error.reason)) + "|" + text(error.field_path()) + "|" +
+           given(refusal_field::actual_number, number(error.actual_number())) + "|" +
+           given(refusal_field::minimum_number, number(error.minimum_number())) + "|" +
+           given(refusal_field::actual_integer, std::to_string(error.actual_integer())) + "|" +
+           given(refusal_field::minimum_integer, std::to_string(error.minimum_integer())) + "|" +
+           given(refusal_field::enum_type, text(error.enum_type())) + "|" +
+           given(refusal_field::actual_text, to_hex(error.actual_text().view()));
+}
+
+std::vector<std::string> lines_of(const fs::path& path) {
+    auto lines = split(bytes_of(path), '\n');
+    if (!lines.empty() && lines.back().empty())
+        lines.pop_back();
+    return lines;
+}
+
+using folder_files = std::map<fs::path, std::string>;
+
+/// The files of one of the maps by their place in its folder.
+folder_files files_of_map(std::string_view name) {
+    folder_files files;
+    if (name == "dense") {
+        for (const auto& line : lines_of("fixtures/map/session-folder.tsv")) {
+            const auto tab = line.find('\t');
+            files.emplace(line.substr(0, tab), line.substr(tab + 1));
+        }
+        return files;
+    }
+    const auto folder = fs::path("fixtures/map/maps") / name / "tiled";
+    for (const auto& entry : fs::recursive_directory_iterator(folder))
+        if (entry.is_regular_file())
+            files.emplace(fs::relative(entry.path(), folder), bytes_of(entry.path()));
+    return files;
+}
+
+/// Brings the folder to these files, writing only what differs.
+void restore(const fs::path& folder, folder_files wanted) {
+    fs::create_directories(folder);
+    std::vector<fs::path> present;
+    for (const auto& entry : fs::recursive_directory_iterator(folder))
+        if (entry.is_regular_file())
+            present.push_back(entry.path());
+    for (const auto& file : present) {
+        const auto found = wanted.find(fs::relative(file, folder));
+        if (found == wanted.end())
+            fs::remove(file);
+        else if (bytes_of(file) == found->second)
+            wanted.erase(found);
+    }
+    for (const auto& [name, bytes] : wanted) {
+        fs::create_directories((folder / name).parent_path());
+        write_bytes(folder / name, bytes);
+    }
+}
+
+} // namespace
+
+TEST_SUITE_BEGIN("map_session_seeds");
+
+TEST_CASE("a session finds and reads what C# finds and reads") {
+    const auto answers = lines_of("fixtures/map/session-answers.tsv");
+    scratch_folder work;
+    std::size_t row = 0;
+    std::string current;
+    folder_files files;
+    int map_index = -1;
+    int index = 0;
+    for (const auto& line : lines_of("fixtures/map/session-questions.tsv")) {
+        const auto fields = split(line, '\t');
+        REQUIRE(fields.size() == 11);
+        if (fields[0] != current) {
+            current = fields[0];
+            files = files_of_map(current);
+            ++map_index;
+            index = 0;
+            restore(work.path / current, files);
+        }
+        const auto name = std::to_string(map_index) + "-" + std::to_string(index++);
+        CAPTURE(name);
+        const auto folder = work.path / current;
+        const bool damaged = fields[10] != "-";
+        if (damaged)
+            damage(folder, fields[10]);
+        const scope_text scope{std::span(fields).subspan(1, 8)};
+        const auto map = opened(open_map::from_folder(text_of(folder)));
+        for (const auto& text : answer(*map, scope, fields[9])) {
+            REQUIRE(row < answers.size());
+            CHECK(std::string(name).append("\t").append(text) == answers[row++]);
+        }
+        if (damaged)
+            restore(folder, files);
+    }
+    CHECK(row == answers.size());
+}
+
+TEST_CASE("a scope has C#'s digest or its first refusal") {
+    for (const auto& line : lines_of("fixtures/map/session-scopes.tsv")) {
+        const auto fields = split(line, '\t');
+        REQUIRE(fields.size() == 9);
+        const scope_text scope{std::span(fields).first(8)};
+        if (const auto refused = check_scope(scope.value)) {
+            CHECK(refused_scope(*refused) == fields[8]);
+            continue;
+        }
+        const auto digest = scope_digest(scope.value);
+        REQUIRE(std::holds_alternative<std::string>(digest));
+        CHECK(*std::get_if<std::string>(&digest) == fields[8]);
+    }
+}
+
+TEST_SUITE_END();

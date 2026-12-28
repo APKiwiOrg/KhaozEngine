@@ -4,6 +4,7 @@
 #include <memory>
 #include <mutex>
 #include <type_traits>
+#include <utility>
 #include <variant>
 
 namespace khaoz::worlddata::map {
@@ -20,7 +21,7 @@ template <typename Value> class content_cell {
   public:
     using content = std::shared_ptr<const Value>;
 
-    explicit content_cell(cell_memory memory) noexcept : memory_(memory) {}
+    explicit content_cell(cell_memory memory = cell_memory::while_used) noexcept : memory_(memory) {}
 
     /// Gives the content that is there, or the answer of `read`, a variant of content and a refusal that is not kept.
     // A second thread waits here for the first one, so a file is read once.
@@ -37,8 +38,14 @@ template <typename Value> class content_cell {
         return answer;
     }
 
+    /// Gives a cell the content that needs no reading. Nobody else may know the cell yet.
+    void put(content value) {
+        used_ = value;
+        kept_ = std::move(value);
+    }
+
   private:
-    const cell_memory memory_;
+    cell_memory memory_;
     mutable std::mutex mutex_;
     mutable std::weak_ptr<const Value> used_;
     mutable content kept_;

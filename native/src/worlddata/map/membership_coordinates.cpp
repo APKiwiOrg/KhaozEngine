@@ -23,6 +23,8 @@ exact_status optional_height(std::optional<float> local, std::optional<exact_val
     return exact_value::from_single(*local, result.emplace());
 }
 
+} // namespace
+
 exact_status scope_rectangle(const space_scope& scope, membership_rect& result) noexcept {
     auto status = axis_world(scope.minimum.x, scope.frame.x, result.minimum.x);
     if (status == exact_status::ok)
@@ -33,8 +35,6 @@ exact_status scope_rectangle(const space_scope& scope, membership_rect& result) 
         status = axis_world(scope.maximum.z, scope.frame.z, result.maximum.z);
     return status;
 }
-
-} // namespace
 
 bool membership_rect::contains(exact_xz point) const noexcept {
     return minimum.x <= point.x && point.x <= maximum.x && minimum.z <= point.z && point.z <= maximum.z;

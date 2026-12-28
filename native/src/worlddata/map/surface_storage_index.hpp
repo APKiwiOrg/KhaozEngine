@@ -31,6 +31,12 @@ class surface_storage_index {
     [[nodiscard]] const decoded_directory_page* read_directory(std::string_view sha256) const noexcept;
     [[nodiscard]] surface_patch_status status_of(patch_key_view key) const noexcept;
 
+    /// covering for a visitor whose exceptions go through to the caller.
+    [[nodiscard]] std::optional<refusal> visit_covering(std::string_view surface, surface_slot_rect range,
+                                                        surface_page_budget* budget,
+                                                        const covering_surface_page& visit) const {
+        return lookup_.covering(directory_, surface, range, budget, visit);
+    }
     [[nodiscard]] std::optional<refusal> covering(std::string_view surface, surface_slot_rect range,
                                                   surface_page_budget* budget,
                                                   const covering_surface_page& visit) const noexcept;

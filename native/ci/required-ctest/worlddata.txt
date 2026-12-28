@@ -26,6 +26,7 @@ worlddata.MapTiles
 worlddata.MapTileAllocations
 worlddata.MapOpen
 worlddata.MapOpenAllocations
+worlddata.MapSessionAllocations
 worlddata.MapNumbers
 worlddata.MapWideNumbers
 worlddata.MapPatchSeeds
@@ -35,6 +36,7 @@ worlddata.MapPrefabSeeds
 worlddata.MapWaterSeeds
 worlddata.MapFoliageSeeds
 worlddata.MapTileSeeds
+worlddata.MapSessionSeeds
 worlddata.MapGroundSeeds
 worlddata.MapPlantSeeds
 worlddata.Json

@@ -29,7 +29,7 @@ internal sealed class GpuCloseRetry
                 start ??= Clock();
                 // Core Animation can keep the drawables of a visible window for seconds. It never gives back one that a
                 // hidden window presents, so an unfinished frame comes first.
-                if (!hidden && failure is IGpuCloseOutcome { HidingReturnsFrames: true })
+                if (!hidden && failure is IGpuCloseOutcome { MayHideWindow: true })
                 {
                     hidden = true;
                     hide();

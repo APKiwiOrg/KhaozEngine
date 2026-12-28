@@ -500,9 +500,10 @@ The GPU can be a moment late when a window closes. macOS can keep the last pictu
 seconds, and gives them back a few hundredths of a second after the window is hidden. If a close is inconclusive,
 disposal hides the window, processes the system's events and repeats the close for up to two seconds. On the C++ Metal
 backend the window stays visible until every submitted frame is done, because macOS does not give back a picture that
-a hidden window presents. No input filter, frame or resize of the game runs in that time. A GPU that is ready at the
-first attempt costs no wait. Each attempt can take the backend's own budget on top, a second for the C++ Metal
-backend, so a GPU that never finishes can block `Dispose` for about four seconds.
+a hidden window presents. A lost device waits for no picture, so its window is hidden at once. No input filter, frame
+or resize of the game runs in that time. A GPU that is ready at the first attempt costs no wait. Each attempt can
+take the backend's own budget on top, a second for the C++ Metal backend, so a GPU that never finishes can block
+`Dispose` for about four seconds.
 
 A window whose constructor fails closes the same way, and the error of the constructor surfaces. Nobody holds that
 window, so if its GPU never finishes, it stays hidden with its device until the process ends.

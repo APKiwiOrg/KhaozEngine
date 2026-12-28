@@ -4,6 +4,6 @@ internal interface IGpuCloseOutcome
 {
     bool CloseInconclusive { get; }
 
-    /// <summary>Whether the close waits only for frames that come back once the window is hidden.</summary>
-    bool HidingReturnsFrames => true;
+    /// <summary>Whether the window can be hidden without losing a frame that the close still waits for.</summary>
+    bool MayHideWindow => true;
 }

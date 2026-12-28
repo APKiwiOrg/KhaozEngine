@@ -44,18 +44,24 @@ public sealed class MetalCandidateRefusalTests
     }
 
     [Theory]
-    [InlineData(null, false)]
-    [InlineData("submission_admission", false)]
-    [InlineData("device_activity", false)]
-    [InlineData("MTLCommandBuffer.presentCompletion", false)]
-    [InlineData("CAMetalDrawable.retirement", true)]
-    public void OnlyADrawableThatComesBackLateAsksForAHiddenWindow(string? operation, bool hides)
+    [InlineData(null, null, false)]
+    [InlineData("submission_admission", null, false)]
+    [InlineData("device_activity", null, false)]
+    [InlineData("device_activity", 7, true)]
+    [InlineData("MTLCommandBuffer.presentCompletion", null, false)]
+    [InlineData("CAMetalDrawable.retirement", null, true)]
+    [InlineData("setLayer:", null, true)]
+    [InlineData("setLayerContentsRedrawPolicy:", null, true)]
+    [InlineData("setWantsLayer:", null, true)]
+    [InlineData("detach_device", null, true)]
+    [InlineData("detach_device", 7, true)]
+    public void AClosingWindowMayHideOnceNoFrameIsAwaited(string? operation, int? deviceLoss, bool hides)
     {
         var reason = operation is null ? MetalPresentationRefusal.QueueBusy : MetalPresentationRefusal.CloseInconclusive;
         IGpuCloseOutcome refusal = new MetalPresentationException(reason, nameof(IDisposable.Dispose), "")
-        { NativeOperation = operation };
+        { NativeOperation = operation, DeviceLossCode = deviceLoss };
         Assert.True(refusal.CloseInconclusive);
-        Assert.Equal(hides, refusal.HidingReturnsFrames);
+        Assert.Equal(hides, refusal.MayHideWindow);
     }
 
     [MetalCandidateFact]

@@ -396,8 +396,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - With the C++ backends `AppWindow` holds a rendered frame that the device did not present to the display's refresh rate.
   On macOS a focused window that another one covered completely drew thousands of frames per second. (Closes #2399)
 - Silk and SDL retain windows when GPU close is inconclusive. `AppWindow.Dispose` hides the window, with the C++
-  Metal backend once the GPU has finished the last frame, processes the system's events and repeats the close for
-  up to two seconds. `GameApp` and a failed window start get the same through it. Quitting a game on macOS
+  Metal backend once the GPU has finished the last frame or is lost, processes the system's events and repeats the
+  close for up to two seconds. `GameApp` and a failed window start get the same through it. Quitting a game on macOS
   therefore no longer throws because the last picture comes back late. When the time runs out, the close exception
   is thrown and the next `Dispose` tries again.
   (Closes #2357, #2231, #2397)

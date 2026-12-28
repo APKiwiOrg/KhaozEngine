@@ -61,6 +61,15 @@ result<opened_file> open_directory(const std::filesystem::path& path) {
     return file_handle_access::take(descriptor);
 }
 
+result<opened_file> open_parent_directory(const opened_file& directory, const std::filesystem::path&) {
+    return open_child_directory(directory, "..");
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Path component equality is symmetric.
+bool same_path_component(const std::filesystem::path& left, const std::filesystem::path& right) noexcept {
+    return left == right;
+}
+
 result<folder_identity> identify_directory(const opened_file& directory) noexcept {
     struct stat facts{};
     if (retry_interrupted([&] { return fstat(descriptor_of(directory), &facts); }) == -1)

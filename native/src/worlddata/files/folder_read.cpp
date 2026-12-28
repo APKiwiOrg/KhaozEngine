@@ -1,6 +1,5 @@
 #include "folder_walk.hpp"
 
-#include <iterator>
 #include <utility>
 
 namespace khaoz::worlddata::files {
@@ -78,14 +77,10 @@ result<std::filesystem::path> resolve_content(const std::filesystem::path& root,
     if (const auto* failure = std::get_if<error>(&opened))
         return *failure;
     auto& walk = std::get<folder_walk>(opened);
-    auto base = walk.beneath_root(std::filesystem::absolute(directory).make_preferred());
+    const auto base = walk.enter_caller_directory(directory);
     if (const auto* failure = std::get_if<error>(&base))
         return *failure;
-    auto& pending = std::get<path_components>(base);
-    auto& suffix = std::get<path_components>(relative);
-    pending.emplace_back(".");
-    pending.insert(pending.end(), std::make_move_iterator(suffix.begin()), std::make_move_iterator(suffix.end()));
-    auto found = walk.follow(std::move(pending));
+    auto found = walk.follow(std::get<path_components>(std::move(relative)));
     if (const auto* failure = std::get_if<error>(&found))
         return *failure;
     return walk.resolved_path(std::get<walked_entry>(found));

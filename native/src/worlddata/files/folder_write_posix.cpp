@@ -58,6 +58,15 @@ std::optional<std::u16string> visitor_name(const std::filesystem::path& path) {
 
 durability platform_durability() noexcept { return durability::local_power_loss; }
 
+result<std::optional<entry_kind>> visit_kind(const result<node_kind>& inspected) noexcept {
+    if (const auto* failure = std::get_if<error>(&inspected)) {
+        if (failure->reason == io_reason::file_missing)
+            return std::optional<entry_kind>{};
+        return *failure;
+    }
+    return std::optional{kind_for(*std::get_if<node_kind>(&inspected))};
+}
+
 result<bool> flock_exclusivity(int code) noexcept {
     if (code == 0)
         return true;
@@ -136,8 +145,8 @@ outcome write_payload(const opened_file& file, std::span<const std::byte> bytes)
     return {};
 }
 
-outcome flush_payload(const opened_file& file, durability) noexcept {
-    if (retry_interrupted([&] { return fsync(descriptor_of(file)); }) == -1)
+outcome flush_payload(const opened_file& file, durability guarantee) noexcept {
+    if (flush_file_barrier(descriptor_of(file), guarantee) == -1)
         return last_failure(operation::flush_file);
     return {};
 }
@@ -218,10 +227,11 @@ outcome visit_children(const opened_file& parent, const std::function<bool(std::
         const auto text = visitor_name(component);
         if (!text)
             continue;
-        const auto inspected = inspect_child(parent, component);
-        if (const auto* failure = std::get_if<error>(&inspected))
+        const auto listed = visit_kind(inspect_child(parent, component));
+        if (const auto* failure = std::get_if<error>(&listed))
             return *failure;
-        if (!visitor(*text, kind_for(std::get<node_kind>(inspected))))
+        const auto kind = std::get<std::optional<entry_kind>>(listed);
+        if (kind && !visitor(*text, *kind))
             return {};
     }
 }

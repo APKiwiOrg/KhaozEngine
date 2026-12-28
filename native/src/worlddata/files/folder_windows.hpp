@@ -22,7 +22,9 @@ opened_file own_handle(HANDLE handle) noexcept;
 DWORD dos_error(NTSTATUS status) noexcept;
 result<opened_file> open_relative(const opened_file& directory, const std::filesystem::path& name, ACCESS_MASK access,
                                   operation step, ULONG disposition = disposition_open, ULONG sharing = share_all,
-                                  ULONG options = 0, bool follow_registered_mount = false);
+                                  ULONG options = 0);
 result<node_kind> handle_kind(const opened_file& file);
+result<opened_file> open_data_file(const opened_file& directory, const std::filesystem::path& name, ACCESS_MASK access,
+                                   operation step, ULONG sharing);
 
 } // namespace khaoz::worlddata::files

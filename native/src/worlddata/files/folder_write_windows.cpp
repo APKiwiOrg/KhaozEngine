@@ -1,5 +1,6 @@
 #include "folder_windows.hpp"
 #include "folder_write_os.hpp"
+#include "windows_reparse.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,7 +16,9 @@ using nt_set_information_file = NTSTATUS(NTAPI*)(HANDLE, PIO_STATUS_BLOCK, PVOID
 constexpr auto rename_classic = static_cast<FILE_INFORMATION_CLASS>(10);
 constexpr auto rename_extended = static_cast<FILE_INFORMATION_CLASS>(65);
 constexpr auto disposition_classic = static_cast<FILE_INFORMATION_CLASS>(13);
+constexpr auto disposition_extended = static_cast<FILE_INFORMATION_CLASS>(64);
 constexpr ULONG replace_existing = 1;
+constexpr ULONG delete_entry = 1;
 constexpr ULONG posix_semantics = 2;
 
 struct rename_information {
@@ -77,8 +80,8 @@ rename_effect rename_failure_effect(DWORD code) noexcept {
     }
 }
 
-entry_kind listed_kind(DWORD attributes) noexcept {
-    if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+entry_kind listed_kind(DWORD attributes, DWORD reparse_tag) noexcept {
+    if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 && (reparse_tag == 0 || windows_name_surrogate(reparse_tag)))
         return entry_kind::link;
     if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
         return entry_kind::folder;
@@ -98,7 +101,8 @@ result<bool> visit_batch(std::span<const std::byte> batch,
             return path_error(operation::list, io_reason::io);
         std::u16string text(length / sizeof(char16_t), u'\0');
         std::memcpy(text.data(), batch.data() + header_size, length);
-        if (text != u"." && text != u".." && !visitor(text, listed_kind(record.FileAttributes)))
+        // FileFullDirectoryInfo stores the reparse tag in EaSize for tagged entries.
+        if (text != u"." && text != u".." && !visitor(text, listed_kind(record.FileAttributes, record.EaSize)))
             return false;
         if (record.NextEntryOffset == 0)
             return true;
@@ -138,7 +142,7 @@ result<opened_file> create_exclusive(const opened_file& parent, const std::files
 }
 
 result<opened_file> open_flushable(const opened_file& parent, const std::filesystem::path& name) {
-    return open_regular(parent, name, FILE_GENERIC_WRITE, operation::flush_file);
+    return open_data_file(parent, name, FILE_GENERIC_WRITE, operation::flush_file, share_all);
 }
 
 result<folder_identity> child_identity(const opened_file& parent, const std::filesystem::path& name) {
@@ -215,11 +219,16 @@ outcome remove_child(const opened_file& parent, const std::filesystem::path& nam
     auto opened = open_regular(parent, name, DELETE, operation::remove);
     if (const auto* failure = std::get_if<error>(&opened))
         return *failure;
-    BOOLEAN remove = TRUE;
-    const auto code = set_information(std::get<opened_file>(opened), disposition_classic, &remove, sizeof(remove));
+    auto& file = std::get<opened_file>(opened);
+    ULONG flags = delete_entry | posix_semantics;
+    auto code = set_information(file, disposition_extended, &flags, sizeof(flags));
+    if (supports_classic_retry(code)) {
+        BOOLEAN remove = TRUE;
+        code = set_information(file, disposition_classic, &remove, sizeof(remove));
+    }
     if (code != ERROR_SUCCESS)
         return system_failure(operation::remove, code);
-    return finish_payload(std::get<opened_file>(opened));
+    return finish_payload(file);
 }
 
 outcome visit_children(const opened_file& parent, const std::function<bool(std::u16string_view, entry_kind)>& visitor) {

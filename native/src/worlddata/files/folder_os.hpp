@@ -13,8 +13,10 @@ bool valid_name(std::u16string_view name) noexcept;
 result<file_bytes> read_payload(const opened_file& file, read_limit limit) noexcept;
 
 result<opened_file> open_directory(const std::filesystem::path& path);
+result<opened_file> open_parent_directory(const opened_file& directory, const std::filesystem::path& spelling);
 result<folder_identity> identify_directory(const opened_file& directory) noexcept;
 result<std::filesystem::path> real_directory(const opened_file& directory, const std::filesystem::path& spelling);
+bool same_path_component(const std::filesystem::path& left, const std::filesystem::path& right) noexcept;
 result<node_kind> inspect_child(const opened_file& directory, const std::filesystem::path& name);
 result<opened_file> open_child_directory(const opened_file& directory, const std::filesystem::path& name);
 result<opened_file> open_child_payload(const opened_file& directory, const std::filesystem::path& name);

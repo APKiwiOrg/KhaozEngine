@@ -18,7 +18,7 @@ std::filesystem::path trim_separator(std::filesystem::path path) {
 std::optional<path_components> suffix_under(const std::filesystem::path& prefix, const std::filesystem::path& path) {
     auto component = path.begin();
     for (const auto& expected : prefix) {
-        if (component == path.end() || *component != expected)
+        if (component == path.end() || !same_path_component(*component, expected))
             return {};
         ++component;
     }
@@ -30,7 +30,7 @@ std::filesystem::path shared_ancestor(const std::filesystem::path& trusted, cons
     auto component = target.begin();
     std::filesystem::path common;
     for (const auto& part : trusted) {
-        if (component == target.end() || *component != part)
+        if (component == target.end() || !same_path_component(*component, part))
             break;
         common /= part;
         ++component;
@@ -63,6 +63,39 @@ result<folder_walk> folder_walk::open(const std::filesystem::path& path) {
     if (const auto* failure = std::get_if<error>(&identity))
         return *failure;
     return folder_walk(std::move(spelling), std::get<folder_identity>(identity), std::move(handle));
+}
+
+outcome folder_walk::enter_caller_directory(const std::filesystem::path& directory) {
+    if (directory.empty())
+        return path_error(operation::open_folder);
+    const auto spelling = std::filesystem::absolute(directory);
+    auto opened = open_directory(spelling);
+    if (const auto* failure = std::get_if<error>(&opened))
+        return *failure;
+    auto handle = std::get<opened_file>(std::move(opened));
+    auto physical = real_directory(handle, spelling);
+    if (const auto* failure = std::get_if<error>(&physical))
+        return *failure;
+    auto path = trim_separator(std::get<std::filesystem::path>(std::move(physical)));
+    std::vector<held_directory> below_root;
+    for (;;) {
+        const auto observed = identify_directory(handle);
+        if (const auto* failure = std::get_if<error>(&observed))
+            return *failure;
+        if (std::get<folder_identity>(observed) == identity_)
+            break;
+        if (!path.has_relative_path())
+            return path_error(operation::open_folder);
+        auto ancestor = open_parent_directory(handle, path);
+        if (const auto* failure = std::get_if<error>(&ancestor))
+            return *failure;
+        below_root.push_back({std::move(handle), path.filename()});
+        handle = std::get<opened_file>(std::move(ancestor));
+        path = path.parent_path();
+    }
+    parents_.insert(parents_.end(), std::make_move_iterator(below_root.rbegin()),
+                    std::make_move_iterator(below_root.rend()));
+    return {};
 }
 
 outcome folder_walk::find_real_root() {

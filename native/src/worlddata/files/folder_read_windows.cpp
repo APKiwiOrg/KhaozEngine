@@ -1,5 +1,6 @@
 #include "file_windows.hpp"
 #include "folder_windows.hpp"
+#include "windows_reparse.hpp"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,9 @@ using nt_create_file = NTSTATUS(NTAPI*)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES
 using nt_status_to_error = ULONG(NTAPI*)(NTSTATUS);
 constexpr ULONG open_reparse = 0x00200000;
 constexpr ULONG synchronous = 0x00000020;
+
+static_assert(windows_name_surrogate(IO_REPARSE_TAG_SYMLINK) ==
+              static_cast<bool>(IsReparseTagNameSurrogate(IO_REPARSE_TAG_SYMLINK)));
 
 template <typename Procedure> Procedure ntdll_function(const char* name) noexcept {
     return std::bit_cast<Procedure>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), name));
@@ -119,6 +123,30 @@ bool registered_volume_mount(const opened_file& file) {
     return false;
 }
 
+struct handle_facts {
+    node_kind kind;
+    bool data_filter = false;
+};
+
+result<handle_facts> inspect_handle(const opened_file& file) {
+    const auto handle = handle_of(file);
+    if (GetFileType(handle) != FILE_TYPE_DISK)
+        return handle_facts{node_kind::other};
+    FILE_ATTRIBUTE_TAG_INFO tagged{};
+    if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &tagged, sizeof(tagged))) {
+        BY_HANDLE_FILE_INFORMATION classic{};
+        if (!GetFileInformationByHandle(handle, &classic))
+            return system_failure(operation::open_file, GetLastError());
+        tagged.FileAttributes = classic.dwFileAttributes;
+    }
+    const bool reparse = (tagged.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+    if (reparse && (tagged.ReparseTag == 0 || windows_name_surrogate(tagged.ReparseTag)))
+        return handle_facts{node_kind::link};
+    if ((tagged.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+        return handle_facts{node_kind::directory, reparse};
+    return handle_facts{node_kind::regular, reparse};
+}
+
 } // namespace
 
 HANDLE handle_of(const opened_file& file) noexcept {
@@ -172,14 +200,14 @@ error system_failure(operation step, std::uint32_t code, io_reason missing) noex
     return {reason, step, code, {}, {}};
 }
 
-result<opened_file> open_relative(const opened_file& directory, const std::filesystem::path& name, ACCESS_MASK access,
-                                  operation step, ULONG disposition, ULONG sharing, ULONG options,
-                                  bool follow_registered_mount) {
+namespace {
+
+result<opened_file> open_component(const opened_file& directory, std::wstring text, ACCESS_MASK access, operation step,
+                                   ULONG disposition, ULONG sharing, ULONG options) {
     static const auto create = ntdll_function<nt_create_file>("NtCreateFile");
     if (create == nullptr)
         return system_failure(step, ERROR_PROC_NOT_FOUND);
-    auto text = name.native();
-    if (!valid_name(name.u16string()) || text.size() > std::numeric_limits<USHORT>::max() / sizeof(wchar_t))
+    if (text.size() > std::numeric_limits<USHORT>::max() / sizeof(wchar_t))
         return path_error(step);
     const auto length = static_cast<USHORT>(text.size() * sizeof(wchar_t));
     UNICODE_STRING component{length, length, text.data()};
@@ -190,7 +218,7 @@ result<opened_file> open_relative(const opened_file& directory, const std::files
     attributes.Attributes = OBJ_CASE_INSENSITIVE;
     IO_STATUS_BLOCK status_block{};
     HANDLE opened = INVALID_HANDLE_VALUE;
-    const auto flags = options | synchronous | (follow_registered_mount ? 0UL : open_reparse);
+    const auto flags = options | synchronous;
     const auto status = create(&opened, access | SYNCHRONIZE, &attributes, &status_block, nullptr,
                                FILE_ATTRIBUTE_NORMAL, sharing, disposition, flags, nullptr, 0);
     if (status < 0)
@@ -198,24 +226,20 @@ result<opened_file> open_relative(const opened_file& directory, const std::files
     return own_handle(opened);
 }
 
+} // namespace
+
+result<opened_file> open_relative(const opened_file& directory, const std::filesystem::path& name, ACCESS_MASK access,
+                                  operation step, ULONG disposition, ULONG sharing, ULONG options) {
+    if (!valid_name(name.u16string()))
+        return path_error(step);
+    return open_component(directory, name.native(), access, step, disposition, sharing, options | open_reparse);
+}
+
 result<node_kind> handle_kind(const opened_file& file) {
-    if (GetFileType(handle_of(file)) != FILE_TYPE_DISK)
-        return node_kind::other;
-    FILE_ATTRIBUTE_TAG_INFO tagged{};
-    DWORD attributes = 0;
-    if (GetFileInformationByHandleEx(handle_of(file), FileAttributeTagInfo, &tagged, sizeof(tagged))) {
-        attributes = tagged.FileAttributes;
-    } else {
-        BY_HANDLE_FILE_INFORMATION classic{};
-        if (!GetFileInformationByHandle(handle_of(file), &classic))
-            return system_failure(operation::open_file, GetLastError());
-        attributes = classic.dwFileAttributes;
-    }
-    if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
-        return node_kind::link;
-    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
-        return node_kind::directory;
-    return node_kind::regular;
+    const auto facts = inspect_handle(file);
+    if (const auto* failure = std::get_if<error>(&facts))
+        return *failure;
+    return std::get<handle_facts>(facts).kind;
 }
 
 result<opened_file> open_directory(const std::filesystem::path& path) {
@@ -234,6 +258,37 @@ result<opened_file> open_directory(const std::filesystem::path& path) {
     return file;
 }
 
+result<opened_file> open_parent_directory(const opened_file& directory, const std::filesystem::path& spelling) {
+    auto parent = open_component(directory, L"..", FILE_READ_ATTRIBUTES | FILE_TRAVERSE, operation::open_folder,
+                                 disposition_open, share_all, directory_only);
+    if (const auto* failure = std::get_if<error>(&parent)) {
+        switch (failure->system_error) {
+        case ERROR_INVALID_NAME:
+        case ERROR_INVALID_PARAMETER:
+        case ERROR_INVALID_FUNCTION:
+        case ERROR_NOT_SUPPORTED:
+        case ERROR_DIRECTORY:
+        case ERROR_FILE_NOT_FOUND:
+        case ERROR_PATH_NOT_FOUND:
+            return open_directory(spelling.parent_path());
+        default:
+            break;
+        }
+    }
+    return parent;
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Path component equality is symmetric.
+bool same_path_component(const std::filesystem::path& left, const std::filesystem::path& right) noexcept {
+    if (left == right)
+        return true;
+    const auto& first = left.native();
+    const auto& second = right.native();
+    if (first.size() != 2 || second.size() != 2 || first[1] != L':' || second[1] != L':')
+        return false;
+    return CompareStringOrdinal(first.data(), 1, second.data(), 1, TRUE) == CSTR_EQUAL;
+}
+
 result<folder_identity> identify_directory(const opened_file& directory) noexcept {
     FILE_ID_INFO identity{};
     if (GetFileInformationByHandleEx(handle_of(directory), FileIdInfo, &identity, sizeof(identity))) {
@@ -249,18 +304,12 @@ result<folder_identity> identify_directory(const opened_file& directory) noexcep
 
 result<std::filesystem::path> real_directory(const opened_file& directory, const std::filesystem::path&) {
     std::wstring path(512, L'\0');
-    auto flags = static_cast<DWORD>(FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    constexpr auto flags = static_cast<DWORD>(FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
     for (;;) {
         const auto length =
             GetFinalPathNameByHandleW(handle_of(directory), path.data(), static_cast<DWORD>(path.size()), flags);
-        if (length == 0) {
-            const auto code = GetLastError();
-            if (flags == FILE_NAME_NORMALIZED && code == ERROR_ACCESS_DENIED) {
-                flags = FILE_NAME_OPENED | VOLUME_NAME_DOS;
-                continue;
-            }
-            return system_failure(operation::open_folder, code);
-        }
+        if (length == 0)
+            return system_failure(operation::open_folder, GetLastError());
         if (length < path.size())
             return dos_path(std::wstring_view(path.data(), length));
         path.resize(length + 1U);
@@ -283,28 +332,40 @@ result<opened_file> open_child_directory(const opened_file& directory, const std
     auto opened = open_relative(directory, name, FILE_READ_ATTRIBUTES | FILE_TRAVERSE, operation::open_folder);
     if (const auto* failure = std::get_if<error>(&opened))
         return *failure;
-    const auto kind = handle_kind(std::get<opened_file>(opened));
-    if (const auto* failure = std::get_if<error>(&kind))
+    const auto& file = std::get<opened_file>(opened);
+    const auto facts = inspect_handle(file);
+    if (const auto* failure = std::get_if<error>(&facts))
         return *failure;
-    const auto observed = std::get<node_kind>(kind);
-    if (observed == node_kind::link && registered_volume_mount(std::get<opened_file>(opened)))
-        return open_relative(directory, name, FILE_READ_ATTRIBUTES | FILE_TRAVERSE, operation::open_folder,
-                             disposition_open, share_all, directory_only, true);
-    if (observed != node_kind::directory)
+    const auto observed = std::get<handle_facts>(facts);
+    if ((observed.kind == node_kind::directory && observed.data_filter) ||
+        (observed.kind == node_kind::link && registered_volume_mount(file)))
+        return open_component(directory, name.native(), FILE_READ_ATTRIBUTES | FILE_TRAVERSE, operation::open_folder,
+                              disposition_open, share_all, directory_only);
+    if (observed.kind != node_kind::directory)
         return path_error(operation::open_folder, io_reason::directory_missing);
     return opened;
 }
 
 result<opened_file> open_child_payload(const opened_file& directory, const std::filesystem::path& name) {
-    auto opened = open_relative(directory, name, FILE_GENERIC_READ, operation::open_file, disposition_open,
-                                FILE_SHARE_READ | FILE_SHARE_DELETE);
+    return open_data_file(directory, name, FILE_GENERIC_READ, operation::open_file,
+                          FILE_SHARE_READ | FILE_SHARE_DELETE);
+}
+
+result<opened_file> open_data_file(const opened_file& directory, const std::filesystem::path& name, ACCESS_MASK access,
+                                   operation step, ULONG sharing) {
+    auto opened = open_relative(directory, name, access, step, disposition_open, sharing);
     if (const auto* failure = std::get_if<error>(&opened))
         return *failure;
-    const auto kind = handle_kind(std::get<opened_file>(opened));
-    if (const auto* failure = std::get_if<error>(&kind))
+    const auto facts = inspect_handle(std::get<opened_file>(opened));
+    if (const auto* failure = std::get_if<error>(&facts))
         return *failure;
-    if (std::get<node_kind>(kind) == node_kind::link)
-        return path_error(operation::open_file);
+    const auto observed = std::get<handle_facts>(facts);
+    if (observed.kind == node_kind::link)
+        return path_error(step);
+    if (observed.kind != node_kind::regular)
+        return path_error(step, io_reason::not_regular);
+    if (observed.data_filter)
+        return open_component(directory, name.native(), access, step, disposition_open, sharing, regular_only);
     return opened;
 }
 

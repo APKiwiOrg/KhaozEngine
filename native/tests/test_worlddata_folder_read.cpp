@@ -1,4 +1,5 @@
 #include "worlddata/files/folder_read.hpp"
+#include "worlddata/files/windows_reparse.hpp"
 #include "worlddata_file_fixture.hpp"
 
 #include <algorithm>
@@ -9,8 +10,9 @@
 
 #ifdef _WIN32
 #define NOMINMAX
-#include <sddl.h>
 #include <windows.h>
+
+#include <sddl.h>
 #else
 #include <sys/stat.h>
 #endif
@@ -66,6 +68,16 @@ TEST_CASE("folder lookup accepts root aliases, internal links, mount-style links
     check_payload(linked_root.read(std::array{name_of(u"absolute")}, {16}), "contents");
     check_payload(linked_root.read(std::array{name_of(u"hard")}, {16}), "contents");
     check_payload(linked_root.read(std::array{name_of(u"nested"), name_of(u"up")}, {16}), "contents");
+#ifdef _WIN32
+    auto alternate = (actual / "..timestamp" / "payload").native();
+    if (alternate.size() >= 2 && alternate[1] == L':') {
+        const auto drive = alternate.front();
+        alternate.front() =
+            static_cast<wchar_t>(drive >= L'a' && drive <= L'z' ? drive - L'a' + L'A' : drive - L'A' + L'a');
+        std::filesystem::create_symlink(alternate, actual / "alternate-drive");
+        check_payload(linked_root.read(std::array{name_of(u"alternate-drive")}, {16}), "contents");
+    }
+#endif
 }
 
 TEST_CASE("the confined walk refuses an escape before a nonregular outside target is opened" *
@@ -142,10 +154,24 @@ TEST_CASE("content resolution returns the real path and keeps parent steps under
     const auto content = resolve_content_path(root, world, u"../alias");
     REQUIRE(std::holds_alternative<std::filesystem::path>(content));
     CHECK(std::get<std::filesystem::path>(content) == std::filesystem::canonical(root / "catalog"));
+    const auto world_alias = fixture.path / "world-alias";
+    std::filesystem::create_directory_symlink(world, world_alias);
+    const auto aliased = resolve_content_path(root, world_alias, u"../alias");
+    REQUIRE(std::holds_alternative<std::filesystem::path>(aliased));
+    CHECK(std::get<std::filesystem::path>(aliased) == std::get<std::filesystem::path>(content));
     check_reason(resolve_content_path(world, world, u"../alias"), io_reason::unsafe_path);
     check_reason(resolve_content_path(root, world, u"/catalog"), io_reason::unsafe_path);
     check_reason(resolve_content_path(root, fixture.path, u"root/catalog"), io_reason::unsafe_path);
     check_reason(resolve_content_path(root, world, u"../catalog/"), io_reason::unsafe_path);
+}
+
+TEST_CASE("only name-surrogate reparse tags redirect the Windows folder walk" * doctest::test_suite("folder_read")) {
+    CHECK(windows_name_surrogate(0xA000000CU));
+    CHECK(windows_name_surrogate(0xA0000003U));
+    CHECK(windows_name_surrogate(0xE0200078U));
+    CHECK_FALSE(windows_name_surrogate(0x9000001AU));
+    CHECK_FALSE(windows_name_surrogate(0x80000013U));
+    CHECK_FALSE(windows_name_surrogate(0x80000017U));
 }
 
 TEST_CASE("entry names cannot address devices, streams or another path component" *

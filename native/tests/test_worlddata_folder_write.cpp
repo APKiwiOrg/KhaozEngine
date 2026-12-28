@@ -10,8 +10,9 @@
 
 #ifdef _WIN32
 #define NOMINMAX
-#include <sddl.h>
 #include <windows.h>
+
+#include <sddl.h>
 #else
 #include "worlddata/files/file_posix.hpp"
 #include "worlddata/files/folder_write_posix.hpp"
@@ -171,6 +172,16 @@ TEST_CASE("an unsupported POSIX lock is admitted without exclusivity" * doctest:
     expect_error(flock_exclusivity(EWOULDBLOCK), io_reason::lock_busy);
     expect_error(flock_exclusivity(EACCES), io_reason::access_denied);
 }
+
+TEST_CASE("unsupported barriers use platform fallbacks and device errors still fail" *
+          doctest::test_suite("folder_write")) {
+    CHECK(mac_full_sync_unsupported(ENOTSUP));
+    CHECK(mac_full_sync_unsupported(EINVAL));
+    CHECK_FALSE(mac_full_sync_unsupported(EIO));
+    CHECK(linux_directory_sync_unsupported(EINVAL));
+    CHECK_FALSE(linux_directory_sync_unsupported(ENOTSUP));
+    CHECK_FALSE(linux_directory_sync_unsupported(EIO));
+}
 #endif
 
 TEST_CASE("lock acquisition refuses a folder where creating a file is denied" * doctest::test_suite("folder_write")) {
@@ -237,8 +248,11 @@ TEST_CASE("regions can be flushed, promoted and removed through exact regular na
     REQUIRE_FALSE(same_file.failure.has_value());
     CHECK(same_file.effect == rename_effect::unchanged);
     CHECK(std::filesystem::exists(world / "regions" / "stage"));
+    const auto reader = open_read(world / "regions" / "normal");
+    REQUIRE(std::holds_alternative<opened_file>(reader));
     expect_success(lock.remove_regular(folder_part::regions, normal));
     CHECK_FALSE(std::filesystem::exists(world / "regions" / "normal"));
+    expect_snapshot(read_file(std::get<opened_file>(reader), bytes.size()), bytes);
 }
 
 TEST_CASE("visits classify links without following them and honor early stop" * doctest::test_suite("folder_write")) {
@@ -270,6 +284,12 @@ TEST_CASE("visits classify links without following them and honor early stop" * 
     expect_error(lock.remove_regular(folder_part::regions, link), io_reason::unsafe_path);
     expect_error(lock.read(folder_part::regions, link, {16}), io_reason::unsafe_path);
     expect_snapshot(read_file(directory / "payload", 16), "kept");
+#ifndef _WIN32
+    const error disappeared{io_reason::file_missing, operation::open_file, ENOENT, {}, {}};
+    const error denied{io_reason::access_denied, operation::open_file, EACCES, {}, {}};
+    CHECK_FALSE(take(visit_kind(disappeared)).has_value());
+    expect_error(visit_kind(denied), io_reason::access_denied);
+#endif
 }
 
 } // namespace

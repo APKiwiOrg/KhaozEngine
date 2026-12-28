@@ -37,14 +37,17 @@ public sealed class TileWorldException : Exception
     internal TileWorldException WithSourceName(string sourceName) => new(this, sourceName);
 
     // The collection identifiers are already owned read-only snapshots, so the copy shares them.
-    TileWorldException(TileWorldException inner, string sourceName) : base($"{sourceName}: {inner.Message}", inner)
+    TileWorldException(TileWorldException inner, string? sourceName, string? message = null,
+        string? worldDirectory = null, TileWorldSaveOutcome? saveOutcome = null)
+        : base(message ?? $"{sourceName}: {inner.Message}", saveOutcome is null ? inner : inner.InnerException ?? inner)
     {
         Reason = inner.Reason;
         SourceName = sourceName;
         _issues = inner._issues; _overlaps = inner._overlaps; _schemaFields = inner._schemaFields;
         _schemaFindings = inner._schemaFindings; _actualMagic = inner._actualMagic;
         _requiredTools = inner._requiredTools; _archetypeIds = inner._archetypeIds;
-        Region = inner.Region; TileX = inner.TileX; TileZ = inner.TileZ; WorldDirectory = inner.WorldDirectory;
+        Region = inner.Region; TileX = inner.TileX; TileZ = inner.TileZ; WorldDirectory = worldDirectory ?? inner.WorldDirectory;
+        SaveOutcome = saveOutcome ?? inner.SaveOutcome; DiskChange = inner.DiskChange;
         ExpectedHash = inner.ExpectedHash; ActualHash = inner.ActualHash; ActualPlaneCount = inner.ActualPlaneCount;
         ExpectedPlaneCount = inner.ExpectedPlaneCount; ObjectId = inner.ObjectId; ArchetypeId = inner.ArchetypeId;
         CollisionKind = inner.CollisionKind;
@@ -78,6 +81,15 @@ public sealed class TileWorldException : Exception
         ArchetypeIndex = inner.ArchetypeIndex; Weight = inner.Weight; TotalWeight = inner.TotalWeight;
         Limit = inner.Limit; Actual = inner.Actual;
     }
+
+    internal TileWorldException WithSaveResult(string message, string directory, TileWorldSaveOutcome outcome) =>
+        new(this, SourceName ?? TileWorldFile.ManifestPath(directory), message, directory, outcome);
+
+    /// <summary>The durable outcome when a save operation reports a failure.</summary>
+    public TileWorldSaveOutcome? SaveOutcome { get; init; }
+
+    /// <summary>The observed changes when a destination conflicts with the saved revision.</summary>
+    public TileWorldDiskChange? DiskChange { get; init; }
 
     /// <summary>The stable reason for the refusal. Null only for an instance built through a message-only
     /// constructor by code outside the engine.</summary>

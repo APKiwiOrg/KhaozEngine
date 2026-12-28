@@ -461,7 +461,8 @@ world_save()
 
 Read an area with `tiles_get_rect` or `walkable_rect` for a few hundred tokens rather than thousands of
 `tile_get` calls, then drill into the specific tile a map raised a question about. `world_summary` after a
-batch of edits shows where the history and the dirty flag stand.
+batch of edits shows where the history and the dirty flag stand. The flag clears at the saved history point
+when the authored content also matches. Direct edits and a redo that changes content keep it set.
 
 ## Composition
 

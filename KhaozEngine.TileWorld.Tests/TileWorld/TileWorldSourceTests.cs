@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
@@ -33,6 +34,28 @@ public class TileWorldSourceTests
         Assert.Single(r.Objects);
         Assert.NotNull(s.Document.FindObject(1));
         Assert.Same(r, s.EnsureLoaded(new RegionCoord(1, 0)));
+    }
+
+    [Fact]
+    public void Known_region_key_view_is_a_read_only_collection_over_the_installed_index()
+    {
+        using var tmp = new TempDir();
+        var before = new RegionCoord(0, 0);
+        var after = new RegionCoord(1, 0);
+        var source = TileWorldSource.FromRows(tmp.Path, TileManifestRows.Stage(
+            new() { Regions = [new() { Rx = before.Rx, Rz = before.Rz, Hash = "before" }] }, ""), []);
+        var keys = Assert.IsAssignableFrom<ICollection<RegionCoord>>(source.KnownRegions);
+        Assert.True(keys.IsReadOnly);
+        Assert.True(keys.Contains(before));
+        Assert.False(keys.Contains(after));
+
+        source.Install(source.PrepareIndex(new() { Regions = [new() { Rx = after.Rx, Rz = after.Rz, Hash = "after" }] }));
+
+        Assert.False(keys.Contains(before));
+        Assert.True(keys.Contains(after));
+        var copied = new RegionCoord[keys.Count];
+        keys.CopyTo(copied, 0);
+        Assert.Equal(after, Assert.Single(copied));
     }
 
     [Fact]

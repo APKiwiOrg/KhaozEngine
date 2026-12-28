@@ -22,6 +22,7 @@ public sealed partial class TileWorldDocument
 
     internal TileNativeWorld? Native { get; set; }
     internal TileSaveState SaveState { get; set; } = TileSaveState.Empty;
+    internal TileSavedContent? SavedContent { get; set; }
 
     /// <summary>Counts a change and gives its time.</summary>
     internal ulong Tick() => ++Now;

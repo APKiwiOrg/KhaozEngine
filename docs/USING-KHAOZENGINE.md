@@ -16232,8 +16232,9 @@ the `TileEditHistory`, the saved marker and the derived `TileCollisionMap`. `Exe
 rebake collision over the command's dirty rects before returning, so a query right after an edit sees
 consistent collision without a full world rebake, and each raises `CommandApplied` / `CommandUndone` /
 `CommandRedone` once the map is up to date. A command reporting a rect on a plane the map does not have is
-rejected in one pass BEFORE anything applies. `IsDirty` is tracked by history POSITION against `MarkSaved`, so
-undoing back to the saved point clears it.
+rejected in one pass BEFORE anything applies. `IsDirty` clears when both the history and authored content
+match `MarkSaved`. An exact undo can clear it. A direct edit or a redo that produces different content keeps
+it set even at the saved history depth.
 
 **Dirty rects are the contract.** A command reports every tile whose layers, corners or collision moved,
 including the FULL footprint of anything it removed (measured before the removal, because a rebake cannot
@@ -16332,7 +16333,8 @@ A source run needs a native library, and renders need its gpu domain. The comman
 
 **Session model.** One world open at a time (`TileEditSession`, all members lock internally): the
 `TileEditingDocument`, the directory it came from, and the catalog paths it resolved. `world_open` replaces
-the open world and `world_summary` reports the dirty flag. Each edit call seals its undo step. Collision is
+the open world and `world_summary` reports the same dirty flag as undo, redo and mutation results. Each edit
+call seals its undo step. Collision is
 rebaked over each edit's dirty rects before the next query reads it.
 
 **Content paths.** Catalogs and clearance meshes must resolve within the selected content root. Use

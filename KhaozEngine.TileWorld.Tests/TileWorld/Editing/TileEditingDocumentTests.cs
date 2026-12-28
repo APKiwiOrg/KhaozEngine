@@ -173,13 +173,13 @@ public class TileEditingDocumentTests
         TileEditingDocument ed = Editing(out _);
         Assert.False(ed.IsDirty);
 
-        ed.Execute(new PlaceTreeCommand(10, 10, 0));
+        ed.Execute(new SetUnderlayCommand(10, 10, 0, 3));
         Assert.True(ed.IsDirty);
 
         ed.MarkSaved();
         Assert.False(ed.IsDirty);
 
-        ed.Execute(new PlaceTreeCommand(12, 12, 0));
+        ed.Execute(new SetUnderlayCommand(12, 12, 0, 3));
         Assert.True(ed.IsDirty);
 
         Assert.True(ed.Undo());                            // back to the saved point

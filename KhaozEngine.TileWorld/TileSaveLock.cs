@@ -47,6 +47,8 @@ internal sealed unsafe class TileSaveLock : IDisposable
 
     internal static TileSaveLock Acquire(string directory, bool create) => new(directory, create);
 
+    internal TResult Borrow<TResult>(Func<ulong, TResult> use) => _handle.Borrow(use);
+
     internal TileWorldFinishSaveResult Finish(bool verify) => _handle.Borrow(token =>
     {
         var mode = verify ? KHAOZ_TILES_FINISH_VERIFY : KHAOZ_TILES_FINISH_REPAIR;

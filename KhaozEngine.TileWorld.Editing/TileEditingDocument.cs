@@ -28,6 +28,7 @@ public sealed class TileEditingDocument
         Document = doc ?? throw new ArgumentNullException(nameof(doc));
         Catalogs = catalogs ?? throw new ArgumentNullException(nameof(catalogs));
         Collision = TileCollisionBaker.Bake(doc, catalogs);
+        doc.SavedContent = new(doc);
     }
 
     /// <summary>The world being edited.</summary>
@@ -43,11 +44,9 @@ public sealed class TileEditingDocument
     /// it applies, reverts or reapplies. Never authored and never saved.</summary>
     public TileCollisionMap Collision { get; }
 
-    /// <summary>True after any un-undone command since the last <see cref="MarkSaved"/>. Tracked by history
-    /// position, so undoing back to the saved point clears it. If a fresh edit discards the history branch that
-    /// held the saved point, the saved state becomes unreachable and this stays true until the next save. An undo or
-    /// redo that throws counts as a change, and after one every later change stays dirty until the next save.</summary>
-    public bool IsDirty => History.UndoDepth != _savedMarker;
+    /// <summary>True when history, authored content or an unsettled home save differs from the saved point.</summary>
+    public bool IsDirty => History.UndoDepth != _savedMarker ||
+        Document.SaveState.HomeBaseline?.Attempted is not null || !Document.SavedContent!.Matches(Document);
 
     /// <summary>The tile rects, per plane, that changed since the last <see cref="AcknowledgeRebuilds"/>, in the
     /// order the edits touched them. A renderer rebuilds the chunks they cover (its own seam margin is its
@@ -140,8 +139,11 @@ public sealed class TileEditingDocument
     /// <summary>Marks the current history position as the on-disk saved state, clearing <see cref="IsDirty"/>.
     /// A save is always a gesture boundary, so it also seals the current gesture: a later same-gesture edit can
     /// never merge into the saved command and hide itself from <see cref="IsDirty"/>.</summary>
-    public void MarkSaved()
+    public void MarkSaved() => AcknowledgeSave(new(Document));
+
+    internal void AcknowledgeSave(TileSavedContent saved)
     {
+        Document.SavedContent = saved;
         History.SealGesture();
         _savedMarker = History.UndoDepth;
     }

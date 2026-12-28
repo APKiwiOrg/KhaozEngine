@@ -29,9 +29,19 @@ public sealed class WorldTools(TileEditSession session, QueryService query, Muta
         => ToolGuard.Guard(() => session.Create(path, id, displayName, planeCount, tileSize, catalogPaths, contentRoot));
 
     /// <summary>Validates and checks clearance, then writes the open world back to its own directory.</summary>
+    public SaveResult WorldSave() => WorldSave(replace: false);
+
+    /// <summary>Writes the open world to its directory and accepts an explicit replacement request.</summary>
     [McpServerTool(Name = "world_save"), Description("Validates the open world and checks its clearance rules against the meshes on disk and, when both pass, writes it back to its own directory and clears the dirty flag. An invalid world, or one with any clearance issue, throws listing the issues and nothing is written. Each clearance glb is re-read when its last write time or length changes, so a glb exported or re-exported while the world is open is seen at the next save. Returns the directory and the world hash of what landed there.")]
-    public SaveResult WorldSave()
-        => ToolGuard.Guard(session.Save);
+    public SaveResult WorldSave(
+        [Description("Explicitly replace a changed destination when the whole world is loaded.")] bool replace = false)
+        => ToolGuard.Guard(() => session.Save(replace));
+
+    /// <summary>Saves a copy without moving the home save point.</summary>
+    [McpServerTool(Name = "world_save_copy"), Description("Saves the open world to another directory and reports catalog references that do not resolve there.")]
+    public SaveResult WorldSaveCopy(
+        [Description("Directory to save the copy into.")] string path)
+        => ToolGuard.Guard(() => session.SaveCopy(path));
 
     /// <summary>Completes and verifies an interrupted save.</summary>
     [McpServerTool(Name = "world_finish_save"), Description("Finishes an interrupted world save and verifies the normal region files under the writer lock. Works without an open world.")]

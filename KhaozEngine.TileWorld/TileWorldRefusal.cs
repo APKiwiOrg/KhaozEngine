@@ -376,4 +376,6 @@ public enum TileWorldRefusal
     WorldSaveRequiresLoadedRegions,
     /// <summary>Refuses a save whose encoded bytes do not preserve the expected content.</summary>
     WorldSaveReadBackMismatch,
+    /// <summary>Refuses a copy whose destination is the document's home folder.</summary>
+    WorldSaveCopyIsHome = 10000,
 }

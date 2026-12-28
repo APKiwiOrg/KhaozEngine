@@ -130,7 +130,7 @@ public sealed partial class TileWorldDocument
 
     /// <summary>Permanently deletes a loaded or unloaded region. Unlike <see cref="RemoveRegion"/>, this does
     /// not preserve source state for a later reload and does not refuse dirty regions. A source-backed delete
-    /// drops the known hash and marker-index rows too, so the next <see cref="TileWorldFile.Save"/> removes the
+    /// drops the known hash and marker-index rows too, so the next <see cref="TileWorldFile.Save(TileWorldDocument, string, bool)"/> removes the
     /// region file and manifest row.</summary>
     public bool DeleteRegion(RegionCoord c)
     {

@@ -40,6 +40,14 @@ public static class TileWorldHash
         ArgumentNullException.ThrowIfNull(doc);
         IEnumerable<(RegionCoord, string)> regions = doc.Regions.Values.Select(r => (r.Coord, OfRegion(r)))
             .Concat(doc.UnloadedRegionHashes.Select(k => (k.Key, k.Value)));
+        return OfWorldRegions(doc, regions);
+    }
+
+    internal static string OfSavedWorld(TileWorldDocument doc, IReadOnlyDictionary<RegionCoord, string> hashes) =>
+        OfWorldRegions(doc, hashes.Select(pair => (pair.Key, pair.Value)));
+
+    private static string OfWorldRegions(TileWorldDocument doc, IEnumerable<(RegionCoord, string)> regions)
+    {
         string terrain = OfManifestRegions(doc.TileSize, doc.PlaneCount, doc.PlaneHeight, regions);
         if (doc.FoliageLayers.Count == 0) return terrain;
 

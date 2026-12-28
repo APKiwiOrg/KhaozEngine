@@ -9,10 +9,11 @@ using KhaozEngine.TileWorld.Render3D;
 namespace KhaozEngine.TileEdit;
 
 /// <summary>Owns the open tile world, its editing history and its resolved content paths.</summary>
-public sealed class TileEditSession
+public sealed partial class TileEditSession
 {
     readonly object _lock = new();
     readonly string? _defaultContentRoot;
+    readonly ITileSaveBackend? _saveBackend;
 
     TileEditingDocument? _editing;
     string? _path;
@@ -24,8 +25,13 @@ public sealed class TileEditSession
     string? _clearanceMeshRoot;
 
     /// <summary>Creates a session with an optional default root for world content.</summary>
-    public TileEditSession(string? contentRoot = null) =>
+    public TileEditSession(string? contentRoot = null)
+    {
         _defaultContentRoot = contentRoot is null ? null : Path.GetFullPath(contentRoot);
+        _saveBackend = TilePendingSave.Backend;
+    }
+
+    internal TileEditSession(string? contentRoot, ITileSaveBackend backend) : this(contentRoot) => _saveBackend = backend;
 
     /// <summary>Opens a world and resolves its catalogs within the selected content root.</summary>
     public OpenResult Open(string path, string? contentRoot = null)
@@ -38,7 +44,8 @@ public sealed class TileEditSession
             try
             {
                 absolutePath = Path.GetFullPath(path);
-                doc = TileWorldFile.LoadWithRegionReader(path, null, TileRegionDiskReader.Load, absolutePath);
+                doc = TileWorldFile.LoadWithRegionReader(path, null, TileRegionDiskReader.Load, absolutePath,
+                    trackSaveState: _saveBackend is not null);
             }
             catch (Exception ex) when (ex is not TileWorldException)
             {
@@ -93,9 +100,15 @@ public sealed class TileEditSession
             // Validated before the first byte lands, so a bad header (a plane count a region cannot carry, a
             // tile size no load would accept) fails with the validator's message rather than half a world.
             TileWorldValidator.ValidateOrThrow(doc, catalogs);
-            TileWorldFile.SaveLocked(doc, lease, force: true);
+            var editing = new TileEditingDocument(doc, catalogs);
+            if (_saveBackend is { } backend)
+                return CreateVersionLocked(editing, lease, root, resolved, backend);
 
-            return OpenLocked(doc, catalogs, lease.AbsoluteDirectory, root, resolved);
+            string absolutePath = lease.AbsoluteDirectory;
+            var opened = new OpenResult(absolutePath, doc.Id, doc.DisplayName, BuildSummary(editing, absolutePath));
+            TileWorldFile.SaveLocked(doc, lease, force: true);
+            InstallOpen(editing, absolutePath, root, resolved);
+            return opened;
         }
     }
 
@@ -104,33 +117,54 @@ public sealed class TileEditSession
     /// written, so the directory never holds a world this engine would refuse to load. A clearance failure throws
     /// with <see cref="TileWorldRefusal.SessionClearanceFailed"/>, the world id, total issue count, all issues,
     /// both mesh-root forms and an owned read-only overlap snapshot. The message lists every issue, one per line.</summary>
-    public SaveResult Save() =>
-        Save(static (doc, path) => TileWorldFile.SaveWithLock(doc, path, force: false));
+    public SaveResult Save() => Save(replace: false);
+
+    /// <summary>Saves the home world and optionally replaces a conflicting revision when fully loaded.</summary>
+    public SaveResult Save(bool replace)
+    {
+        if (_saveBackend is { } backend)
+        {
+            lock (_lock)
+            {
+                var editing = RequireOpenLocked();
+                return SaveVersionLocked(editing, _path!, backend, replace, copy: false);
+            }
+        }
+        if (replace) throw new NotSupportedException("Replacing a changed world requires the new save writer.");
+        return Save(static (doc, path) =>
+            TileWorldFile.SaveWithLock(doc, path, force: false, authored: doc.SavedContent));
+    }
 
     internal SaveResult Save(Func<TileWorldDocument, string, bool> write)
     {
         lock (_lock)
         {
             TileEditingDocument e = RequireOpenLocked();
-            TileWorldValidator.ValidateOrThrow(e.Document, e.Catalogs);
-            IReadOnlyList<TileWorldIssue> clearance = ClearanceIssuesLocked(e);
-            if (clearance.Count > 0)
-                throw new TileWorldException(TileWorldRefusal.SessionClearanceFailed,
-                    $"world '{e.Document.Id}' has {clearance.Count} clearance {(clearance.Count == 1 ? "issue" : "issues")}:\n" +
-                    string.Join('\n', clearance.Select(i => $"[{i.Code}] {i.Message}")))
-                {
-                    WorldId = e.Document.Id,
-                    IssueCount = clearance.Count,
-                    Issues = clearance,
-                    MeshRoot = e.Document.Clearance!.MeshRoot,
-                    ResolvedMeshRoot = TileWorldClearance.ResolveMeshRoot(_path!, e.Document.Clearance),
-                    Overlaps = clearance.Where(i => i.Overlap.HasValue).Select(i => i.Overlap!.Value).ToArray(),
-                };
+            ValidateSaveLocked(e);
+            var saved = new TileSavedContent(e.Document);
             bool exclusive = write(e.Document, _path!);
-            e.MarkSaved();
+            e.AcknowledgeSave(saved);
             WarnIfUnlocked(_path!, exclusive);
             return new SaveResult(_path!, TileWorldHash.OfWorld(e.Document));
         }
+    }
+
+    void ValidateSaveLocked(TileEditingDocument editing)
+    {
+        TileWorldValidator.ValidateOrThrow(editing.Document, editing.Catalogs);
+        IReadOnlyList<TileWorldIssue> clearance = ClearanceIssuesLocked(editing);
+        if (clearance.Count == 0) return;
+        throw new TileWorldException(TileWorldRefusal.SessionClearanceFailed,
+            $"world '{editing.Document.Id}' has {clearance.Count} clearance {(clearance.Count == 1 ? "issue" : "issues")}:\n" +
+            string.Join('\n', clearance.Select(i => $"[{i.Code}] {i.Message}")))
+        {
+            WorldId = editing.Document.Id,
+            IssueCount = clearance.Count,
+            Issues = clearance,
+            MeshRoot = editing.Document.Clearance!.MeshRoot,
+            ResolvedMeshRoot = TileWorldClearance.ResolveMeshRoot(_path!, editing.Document.Clearance),
+            Overlaps = clearance.Where(i => i.Overlap.HasValue).Select(i => i.Overlap!.Value).ToArray(),
+        };
     }
 
     /// <summary>Verifies and finishes a save without opening an editing session.</summary>
@@ -442,13 +476,18 @@ public sealed class TileEditSession
     {
         var editing = new TileEditingDocument(doc, catalogs);
         var opened = new OpenResult(absolutePath, doc.Id, doc.DisplayName, BuildSummary(editing, absolutePath));
+        InstallOpen(editing, absolutePath, contentRoot, resolved);
+        return opened;
+    }
+
+    void InstallOpen(TileEditingDocument editing, string absolutePath, string contentRoot, IReadOnlyList<string> resolved)
+    {
         _editing = editing;
         _path = absolutePath;
         _contentRoot = contentRoot;
         _catalogPaths = resolved;
         _clearanceMeshes = null;
         _clearanceMeshRoot = null;
-        return opened;
     }
 
     // The rects accumulated since the last acknowledgement, handed to the caller and cleared. Every mutation
@@ -468,12 +507,12 @@ public sealed class TileEditSession
             e.History.UndoLabel, e.History.RedoLabel, TileWorldHash.OfWorld(e.Document));
     }
 
-    static WorldSummary BuildSummary(TileEditingDocument e, string path)
+    static WorldSummary BuildSummary(TileEditingDocument e, string path, string? worldHash = null)
     {
         TileWorldDocument d = e.Document;
         return new WorldSummary(d.Id, d.DisplayName, path,
             d.PlaneCount, d.TileSize, d.Regions.Count, d.AllObjects().Count(), d.AllMarkers().Count(),
-            TileWorldHash.OfWorld(d), e.IsDirty, e.History.UndoDepth, e.History.RedoDepth,
+            worldHash ?? TileWorldHash.OfWorld(d), e.IsDirty, e.History.UndoDepth, e.History.RedoDepth,
             e.History.UndoLabel, e.History.RedoLabel, d.CatalogPaths.ToArray());
     }
 

@@ -46,9 +46,26 @@ public static partial class TileWorldFile
     /// with the file's <see cref="TileWorldException.SourceName"/>, <see cref="TileWorldException.Region"/>
     /// and original <see cref="Exception.InnerException"/>.</summary>
     public static void Save(TileWorldDocument doc, string directory, bool force = false)
-        => SaveWithLock(doc, directory, force);
+        => Save(doc, directory, force, replace: false);
 
-    internal static bool SaveWithLock(TileWorldDocument doc, string directory, bool force, TileSaveFault fault = default)
+    /// <summary>Saves a tile world, with explicit replacement available for a fully loaded world.</summary>
+    public static void Save(TileWorldDocument doc, string directory, bool force, bool replace)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        if (TilePendingSave.Backend is { } backend)
+        {
+            using var lease = TileSaveLock.Acquire(directory, create: true);
+            using var pending = TilePendingSave.Prepare(doc, lease, backend, force, replace);
+            pending.ThrowIfFailed(pending.Commit());
+            return;
+        }
+        if (replace) throw new NotSupportedException("Replacing a changed world requires the new save writer.");
+        SaveWithLock(doc, directory, force);
+    }
+
+    internal static bool SaveWithLock(TileWorldDocument doc, string directory, bool force, TileSaveFault fault = default,
+        TileSavedContent? authored = null)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
@@ -56,7 +73,7 @@ public static partial class TileWorldFile
         ValidateRegions(doc);
         fault.ThrowAt(TileSaveStep.Lock);
         using var lease = TileSaveLock.Acquire(directory, create: true);
-        SaveLocked(doc, lease, force, fault);
+        SaveMarkedRegions(doc, lease, force, fault, authored);
         return lease.Exclusive;
     }
 
@@ -242,7 +259,7 @@ public static partial class TileWorldFile
 
     /// <summary>Loads the manifest and every hash-checked region through native worlddata, with file refusals reported by <see cref="TileWorldException"/>.</summary>
     public static TileWorldDocument Load(string directory, TileWorldLoadOptions? options = null) =>
-        LoadWithRegionReader(directory, options, TileRegionDiskReader.Load);
+        LoadWithRegionReader(directory, options, TileRegionDiskReader.Load, trackSaveState: TilePendingSave.Backend is not null);
 
     internal static TileWorldDocument LoadWithRegionReader(string directory, TileWorldLoadOptions? options,
         TileRegionReader readRegion, string? absoluteDirectory = null, bool trackSaveState = false)

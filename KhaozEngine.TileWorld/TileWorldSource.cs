@@ -43,10 +43,17 @@ public sealed class TileWorldSource
 
     internal Dictionary<string, TileMarker>.ValueCollection MarkerEntries => _markers.Values;
 
-    private sealed class KeyView<TKey, TValue>(Func<Dictionary<TKey, TValue>> entries) : IReadOnlyCollection<TKey>
+    private sealed class KeyView<TKey, TValue>(Func<Dictionary<TKey, TValue>> entries) :
+        IReadOnlyCollection<TKey>, ICollection<TKey>
         where TKey : notnull
     {
         public int Count => entries().Count;
+        public bool IsReadOnly => true;
+        public bool Contains(TKey item) => entries().ContainsKey(item);
+        public void CopyTo(TKey[] array, int arrayIndex) => entries().Keys.CopyTo(array, arrayIndex);
+        void ICollection<TKey>.Add(TKey item) => throw new NotSupportedException();
+        bool ICollection<TKey>.Remove(TKey item) => throw new NotSupportedException();
+        void ICollection<TKey>.Clear() => throw new NotSupportedException();
         public IEnumerator<TKey> GetEnumerator() => entries().Keys.GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
@@ -86,7 +93,7 @@ public sealed class TileWorldSource
 
     /// <summary>Reads the manifest (migrating it when needed) and returns a source with no region loaded yet.</summary>
     public static TileWorldSource Open(string directory, TileWorldLoadOptions? options = null) =>
-        OpenCore(directory, options, trackSaveState: false);
+        OpenCore(directory, options, trackSaveState: TilePendingSave.Backend is not null);
 
     internal static TileWorldSource OpenCore(string directory, TileWorldLoadOptions? options, bool trackSaveState)
     {
@@ -165,6 +172,7 @@ public sealed class TileWorldSource
         if (Document.GetRegion(c) is TileRegion loaded) return loaded;
         if (!_known.TryGetValue(c, out string? expectedHash)) return null;
         var (region, usedStaged) = read(Directory, _absoluteDirectory, c, expectedHash, Document.PlaneCount);
+        Document.SavedContent?.RememberLoaded(region);
         Document.AttachRegion(region);
         UsedStagedRegion |= usedStaged;
         return region;
@@ -194,12 +202,14 @@ public sealed class TileWorldSource
     {
         TileRegion? r = Document.GetRegion(c);
         if (r is null) return false;
-        if (r.Dirty)
+        bool tracked = Document.SaveState.Home is not null;
+        if (r.Dirty || (tracked && (!_known.ContainsKey(c) || r.EditedAt > Document.SaveState.SavedAt ||
+            Document.SaveState.HomeBaseline?.Attempted is not null)))
             throw new TileWorldException(TileWorldRefusal.RegionDirty,
                 $"region {c} has unsaved changes and cannot be unloaded")
             { Region = c };
         // A clean region can reflect a save made since Open, so refresh its hash and marker rows from the live region.
-        string hash = TileWorldHash.OfRegionBytes(TileRegionFile.PreviewCanonical(r));
+        string hash = tracked ? _known[c] : TileWorldHash.OfRegionBytes(TileRegionFile.PreviewCanonical(r));
         var stale = IndexedMarkerNames(c);
         var refreshed = new Dictionary<string, TileMarker>(r.Markers.Count, StringComparer.Ordinal);
         foreach (TileMarker marker in r.Markers) refreshed[marker.Name] = marker.Copy();

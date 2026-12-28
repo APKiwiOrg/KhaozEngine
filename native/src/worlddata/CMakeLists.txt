@@ -1285,10 +1285,10 @@ endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/scene_capture_checks.cpp map/scene_demand.cpp map/scene_foliage_capture.cpp map/scene_generation.cpp
-    map/scene_foliage_index.cpp map/scene_foliage_metadata.cpp
+    map/scene_foliage_index.cpp map/scene_foliage_metadata.cpp map/scene_foliage_window.cpp
     map/scene_merge.cpp map/scene_owner_capture.cpp map/scene_owners.cpp map/scene_spatial_index.cpp)
 foreach(source map/scene_demand.cpp map/scene_foliage_capture.cpp map/scene_generation.cpp
-               map/scene_owner_capture.cpp map/scene_spatial_index.cpp)
+               map/scene_owner_capture.cpp map/scene_spatial_index.cpp map/scene_foliage_window.cpp)
     set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 endforeach()
 if(BUILD_TESTING)
@@ -1317,4 +1317,15 @@ if(BUILD_TESTING)
     set_tests_properties(worlddata.MapSceneFoliageMetadataSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-foliage-metadata.tsv"
                    "${PROJECT_BINARY_DIR}/fixtures/map/scene-foliage-metadata.tsv" COPYONLY)
+endif()
+
+if(BUILD_TESTING)
+    set(foliage_window_test "${PROJECT_SOURCE_DIR}/tests/test_map_scene_foliage_window.cpp")
+    target_sources(khaoz_native_map_seed_tests PRIVATE "${foliage_window_test}")
+    set_property(SOURCE "${foliage_window_test}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    khaoz_add_doctest(worlddata.MapSceneFoliageWindowSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_scene_foliage_window_seeds)
+    set_tests_properties(worlddata.MapSceneFoliageWindowSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-foliage-demand.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/scene-foliage-demand.tsv" COPYONLY)
 endif()

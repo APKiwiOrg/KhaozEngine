@@ -69,6 +69,7 @@ class scene_foliage_metadata {
 [[nodiscard]] foliage_bounds foliage_chunk_bounds(const fp::FpScope& scope, const foliage::layer& layer,
                                                   foliage::coord chunk);
 [[nodiscard]] membership_frame foliage_frame(float x, float z) noexcept;
+[[nodiscard]] float foliage_outward(double value, bool lower);
 [[nodiscard]] space_scope foliage_scope(foliage_bounds bounds, space_query_limits limits);
 
 } // namespace khaoz::worlddata::map

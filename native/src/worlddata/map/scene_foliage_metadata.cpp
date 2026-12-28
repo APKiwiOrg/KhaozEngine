@@ -22,7 +22,9 @@ std::int16_t frame_axis(float point) noexcept {
                                                 static_cast<float>(std::numeric_limits<std::int16_t>::max())));
 }
 
-float outward(double value, bool lower) {
+} // namespace
+
+float foliage_outward(double value, bool lower) {
     auto rounded = static_cast<float>(value);
     if (lower ? rounded > value : rounded < value)
         rounded = std::nextafter(rounded, lower ? -std::numeric_limits<float>::infinity()
@@ -31,8 +33,6 @@ float outward(double value, bool lower) {
         throw not_exact(exact_status::overflow);
     return rounded;
 }
-
-} // namespace
 
 foliage_bounds foliage_proxy(const fp::FpScope& scope, const effective_transform& pose, foliage::rect footprint,
                              std::optional<float> door) {
@@ -74,8 +74,8 @@ space_scope foliage_scope(foliage_bounds bounds, space_query_limits limits) {
     const auto anchor_x = static_cast<double>(frame.x) * frame_grid;
     const auto anchor_z = static_cast<double>(frame.z) * frame_grid;
     return {frame,
-            {outward(bounds.min_x - anchor_x, true), outward(bounds.min_z - anchor_z, true)},
-            {outward(bounds.max_x - anchor_x, false), outward(bounds.max_z - anchor_z, false)},
+            {foliage_outward(bounds.min_x - anchor_x, true), foliage_outward(bounds.min_z - anchor_z, true)},
+            {foliage_outward(bounds.max_x - anchor_x, false), foliage_outward(bounds.max_z - anchor_z, false)},
             {},
             {},
             foliage_roles,

@@ -4270,6 +4270,10 @@ and owner order. Floor searches grow their read rectangle until it reaches no ne
 visit newly reached buckets as it grows.
 
 The metadata trace compares 72 window queries over whole, tiled and loaded tiled public map inputs.
+A window counts every generation chunk whose model reach intersects its draw bounds. Candidates
+outside the raster count without opening a support scope. The selected read rectangles, seat
+scopes and named bindings feed scene discovery under the same prepared-byte allowance. The
+window trace compares 90 scopes and six capacity refusals.
 
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk
 references and checks their counts, lengths, digests and offsets. Both root digests cover the same

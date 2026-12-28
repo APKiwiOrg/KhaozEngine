@@ -27,6 +27,7 @@ struct scene_scope {
 struct scene_foliage_demand {
     std::span<const scene_dependency_key> owners;
     std::span<const space_scope> seats;
+    std::uint64_t prepared_bytes = 0;
 };
 
 struct scene_foliage_limits {
@@ -34,6 +35,14 @@ struct scene_foliage_limits {
     std::int32_t chunks = 65'536;
     std::int32_t placements = 65'536;
     std::int32_t patches = 65'536;
+    std::int32_t paint_targets = 4096;
+};
+
+struct scene_foliage_work {
+    std::uint64_t source_bytes{};
+    std::uint64_t chunks{};
+    std::uint64_t placements{};
+    std::uint64_t patches{};
 };
 
 struct scene_demand_limits {
@@ -48,6 +57,8 @@ struct scene_demand_result {
     std::string scope_digest;
     std::uint64_t nodes_visited = 0;
     std::uint64_t memberships = 0;
+    std::uint64_t prepared_bytes = 0;
+    scene_foliage_work foliage_work;
     std::vector<scene_dependency_key> required;
     std::vector<scene_dependency_key> unavailable;
     std::vector<std::string_view> owners;
@@ -57,6 +68,10 @@ struct scene_demand_result {
     std::shared_ptr<const scene_generation> backing;
     std::shared_ptr<const std::set<std::string, ordinal_less>> retained_names;
 };
+
+[[nodiscard]] scene_box scene_discovery_bounds(const scene_scope& scope);
+[[nodiscard]] std::string scene_scope_identity(const fp::FpScope& fp, const scene_scope& scope,
+                                               std::string_view surfaces);
 
 /// Discovers rows and their producers, then merges the owners before native payload acquisition.
 [[nodiscard]] scene_demand_result discover_scene(const open_map& map, std::shared_ptr<const scene_generation> source,

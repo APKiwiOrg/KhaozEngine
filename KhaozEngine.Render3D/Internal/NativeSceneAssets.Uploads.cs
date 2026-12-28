@@ -110,7 +110,7 @@ internal sealed partial class NativeSceneAssets
         try
         {
             var target = new NativeStreamTarget(renderer, token, KHAOZ_ASSETS_STREAM_TEXELS);
-            _textures.Add(slot, new TextureAsset(token));
+            _textures.Add(slot, new TextureAsset(token, levels));
             return target;
         }
         catch { renderer.ReleaseAsset(token); throw; }

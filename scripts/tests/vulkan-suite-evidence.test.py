@@ -65,7 +65,7 @@ class ReceiptTests(unittest.TestCase):
         self.proof = {
             "Provider": "CppVulkanProvider", "Device": "CppGpuDevice", "Adapter": "llvmpipe",
             "Armed": True, "Software": True, "Errors": 0, "NativeSha256": "digest",
-            "CompletionFences": True, "MsaaFour": True, "SampleMask": 5,
+            "CompletionFences": True, "MsaaFour": True, "SampleMask": 5, "Renderer": "managed",
         }
         self.trace = lifetime(1)
         self.suite_instances = []
@@ -76,6 +76,19 @@ class ReceiptTests(unittest.TestCase):
         self.row(self.CASE, "Passed")
         self.roster = {"gpu_hosts": [self.ASSEMBLY], "required": {"render-1": [[self.ASSEMBLY, self.CASE]]},
                        "positive": [[self.ASSEMBLY, self.CASE]], "skips": []}
+
+    def test_comparison_receipts_require_the_process_to_select_managed(self):
+        for provider, class_name, device, digest in (
+                ("control", "VulkanBackendProvider", "VulkanGpuDevice", None),
+                ("candidate", "CppVulkanProvider", "CppGpuDevice", "digest")):
+            self.proof.update(Provider=class_name, Device=device, NativeSha256=digest)
+            for renderer in (None, "native", "managed"):
+                with self.subTest(provider=provider, renderer=renderer):
+                    self.proof.pop("Renderer", None)
+                    if renderer is not None:
+                        self.proof["Renderer"] = renderer
+                    problems = self.receipt(provider=provider)["problems"]
+                    self.assertEqual(renderer != "managed", "COMPARISON_RENDERER_MISMATCH" in problems)
 
     def row(self, test, outcome, reason="", boundary="", method=None, process=1, assembly=None):
         assembly = assembly or self.ASSEMBLY

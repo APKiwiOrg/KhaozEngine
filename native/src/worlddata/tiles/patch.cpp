@@ -105,6 +105,13 @@ class transaction {
             writes.emplace_back([=](document& doc) { doc.remove(key, cause); });
     }
 
+    /// The canonical row of a body that this commit writes, so its revision is the generation of that version.
+    void stamp_canonical(block_key key, digest256 digest, change_cause cause) {
+        writes.emplace_back([=](document& doc) {
+            doc.draft<tile_block<canonical_content>>(key, cause).value = {doc.next_generation(), digest};
+        });
+    }
+
     template <class T> void replace(block_key key, T value, change_cause cause) {
         writes.emplace_back([key, cause, data = std::move(value)](document& doc) mutable {
             doc.draft<T>(key, cause) = std::move(data);
@@ -200,13 +207,15 @@ void stage_body(transaction& tx, const version& previous, region_block& body, st
     const auto key = tile_key(canonical_kind, coord);
     if (changed)
         tx.replace(tile_key(region_kind, coord), std::move(body), cause);
-    if (canonical)
-        tx.set(key,
-               canonical_content{changed ? previous.generation() + 1 : old->generation(),
-                                 sha256(std::as_bytes(std::span(*canonical)))},
-               cause);
-    else
+    if (!canonical) {
         tx.remove(key, cause);
+        return;
+    }
+    const auto digest = sha256(std::as_bytes(std::span(*canonical)));
+    if (changed)
+        tx.stamp_canonical(key, digest, cause);
+    else
+        tx.set(key, canonical_content{old->generation(), digest}, cause);
 }
 
 /// Keeps the block of the stray objects in step with the bodies that the patch leaves in the world.

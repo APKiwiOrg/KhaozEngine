@@ -14,7 +14,7 @@ public readonly record struct MapEffectiveTransform(double X, double Y, double Z
     {
         Valid(parent);
         Valid(local);
-        var (s, c) = Math.SinCos(parent.YawRadians);
+        var (s, c) = MapYawMath.SinCos(parent.YawRadians);
         double x = local.X * parent.Scale, z = local.Z * parent.Scale;
         return Valid(new(parent.X + c * x + s * z, parent.Y + local.Y * parent.Scale,
             parent.Z - s * x + c * z, parent.YawRadians + local.YawRadians, parent.Scale * local.Scale));

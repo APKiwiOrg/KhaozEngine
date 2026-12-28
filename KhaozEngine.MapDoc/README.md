@@ -224,6 +224,12 @@ return the requested declared surface. Violations refuse instead of publishing i
 Engine-owned sessions reconcile their append-only reservations by count and the newly requested key
 after the initial snapshot. Custom producers retain full snapshot validation.
 
+An engine session hands the semantic digest along with the copy it makes, so the intake does not hash it
+again. Reads from a resident or effective source reuse the patch digest after capture, and a stored source
+hashes each payload it reads from disk. The owner keeps the digest beside the patch object, so a changed
+copy is hashed for itself. Intake hashes payloads from other sessions, including wrappers around engine
+sessions.
+
 Acquired fact admission uses `SchemaValueRequired` for missing surface metadata, frame, patch, key
 identity or empty range, and `SchemaEnumUnsupported` for undefined role, presence or patch status.
 `FieldPath` names the first failed branch. Negative `PagesRead` uses `ValueOutsideRange` with
@@ -366,7 +372,9 @@ another limit.
 
 `MapFrameLocal.ToFrame` converts a compiled patch or strip into a `MapFrameMesh` in one `WorldFrame` with
 world-datum heights, and `MapFrameLocal.CompileInFrame` places an exact local patch by a `MapTransform`,
-composing in double before the one frame-local float rounding. Neither takes an absolute world-float round
+composing in double before the one frame-local float rounding. Yaw uses the native correctly rounded world math at
+the precision of the pose, and support selection uses its binary32 slope angle. A yaw of zero needs no native library,
+every other yaw throws when the library is missing or outdated. Neither takes an absolute world-float round
 trip. They are new in 20.30.0, and R5 consumes them.
 `ToFrame` reports `FrameRadiusExceeded` with `Limit`, the patch when available and the checked local
 `PositionX`/`PositionZ` when anchor subtraction succeeded. Nonfinite positions instead report
@@ -1012,6 +1020,9 @@ portals and parents never widen a link. Any eligible link may conceal its roof. 
 keeps Auto roofs visible. Always modes enumerate the inventory. Roof preparation refusals expose the
 failed byte or face reservation in `Capacity`, including the active plan window and its declared allowance. `MapRoofEvaluationBuffer.Prepare(scene)` returns a
 typed result. Its admitted `Buffer.Evaluate(observer, mode)` reuses exact membership scratch and a live `Roofs` list.
+Membership decides a footprint on a surface without a pose from the point's lattice cell and one search of its ordered
+slot list, so the footprint's size does not set the cost. Cells stay half-open in lattice axes. A footprint under a pose,
+and a point whose cell division leaves the exact range, tests the cell polygons one by one.
 Preparation selects the union of cells touched by footprint bounds, flagged indoor spans and portal sources.
 Two axis-aligned cell rectangles use exact edge comparisons, including shared edges and corners.
 Turned or degenerate cells use the exact polygon test.

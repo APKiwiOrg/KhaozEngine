@@ -421,11 +421,6 @@ public sealed class PointShadowGpuTests(PointShadowScene fixture) : IClassFixtur
             $"the wall must still cast after the reshape: {shots[2].Red(Shadowed)} against {shots[2].Red(Open)}");
     }
 
-    /// <summary>
-    /// THE LOW PROFILE GIVES THE MEMORY BACK AND THE PICTURE GOES BACK TO WHAT IT WAS. Turning point shadows off
-    /// is not a darker or a softer picture, it is the SAME BYTES as a scene that never asked, because the
-    /// receiver's slot table reads -1 and the sample, the texture read and the multiply are all skipped.
-    /// </summary>
     [GpuFact]
     public void TheLowProfileReleasesTheAtlasAndRendersLikeNoRequestAtAll()
     {
@@ -438,14 +433,14 @@ public sealed class PointShadowGpuTests(PointShadowScene fixture) : IClassFixtur
 
         PointShadowScene.Shot shadowed = fixture.One(s => Scene(s, LightShadow.Static(111)));
         Assert.Equal(1, shadowed.ShadowedLights);
+        Assert.True(fixture.HasAtlas);
 
         PointShadowScene.Shot off = fixture.One(s => Scene(s, LightShadow.Static(111)),
             ShadowSettings.ForDetail(ShadowMapDetail.Low).PointShadows);
-        bool released = !fixture.HasAtlas;
+        Assert.False(fixture.HasAtlas, "the disabled profile must give the atlas back rather than keep it resident");
         PointShadowResolution resolved = fixture.Resolved;
         byte[] never = fixture.One(s => Scene(s, LightShadow.None)).Rgba;
 
-        Assert.True(released, "the disabled profile must give the atlas back rather than keep it resident");
         Assert.False(resolved.Enabled);
         Assert.Equal(0, off.ShadowedLights);
         Assert.Equal(never, off.Rgba);

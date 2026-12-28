@@ -53,6 +53,8 @@ class version {
     std::vector<block_state> states_;
     std::vector<version_entry> entries_;
     mutable std::atomic_uint32_t facts_{0};
+    // Set before lease_current can give the version out, and never cleared. Relaxed, like facts_.
+    mutable std::atomic_bool shown_{false};
 };
 
 class version_lease {

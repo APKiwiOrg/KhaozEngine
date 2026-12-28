@@ -15,7 +15,7 @@ public sealed partial class Scene3D
     readonly CoverageFrameArena _coverageArena = new();
     readonly Dictionary<(int, int), CoverageUploadEvidence> _coverageUploads = [];
     internal bool CoverageUploadRetainedForTests(MeshHandle mesh) =>
-        _coverageUploads.ContainsKey((mesh.Index, mesh.Generation));
+        ManagedOnly()._coverageUploads.ContainsKey((mesh.Index, mesh.Generation));
 
     static int AllocateCoverageSceneStamp()
     {
@@ -180,7 +180,7 @@ public sealed partial class Scene3D
                 && meshes[i].SceneStamp == handle.SceneStamp) return i;
         return -1;
     }
-    internal int CoverageEntryForTests(SkinnedCoverageFrame frame) => RequireCoverage(frame).EntryIndex;
+    internal int CoverageEntryForTests(SkinnedCoverageFrame frame) => ManagedOnly().RequireCoverage(frame).EntryIndex;
     internal bool CoverageActorRegisteredForTests(MotionKey actor, IReadOnlyList<SkinnedMeshHandle> handles) =>
-        _coverageHosts.Any(h => h.Actor == actor && h.Meshes.SequenceEqual(handles));
+        ManagedOnly()._coverageHosts.Any(h => h.Actor == actor && h.Meshes.SequenceEqual(handles));
 }

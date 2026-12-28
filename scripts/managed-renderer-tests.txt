@@ -1,0 +1,194 @@
+# Tests that name the managed renderer, one line a file: mentions, group, path, reason.
+# scripts/check-managed-renderer-tests.py fails on a mention that is not listed and on a number that is too high.
+# Groups: reads-managed-objects, paired, tests-the-choice. A test that is red on the native renderer is not one.
+2 paired KhaozEngine.Render.Tests/Gpu/MetalCandidateWindowFrameGpuTests.NativeScene.cs window frames of both renderers
+1 paired KhaozEngine.Render.Tests/Gpu/MetalCandidateWindowFrameGpuTests.VisibleScene.cs a game played on both renderers
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererAtmosphereTests.cs the managed arm of a pair
+2 paired KhaozEngine.Render.Tests/Gpu/NativeRendererCostDiagnosticTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererDebugEffectsTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererFirstFrameTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererFoliageShadowTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererFoliageTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererGroundTests.SplatLevels.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererGroundTests.cs the managed arm of a pair
+2 paired KhaozEngine.Render.Tests/Gpu/NativeRendererLaterViewTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererMaterialTests.cs the managed arm of a pair
+2 paired KhaozEngine.Render.Tests/Gpu/NativeRendererOceanTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererPackedImageTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererParityTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererSettingsTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererUploadTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererVertexEffectsTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererWaterFieldTests.cs the managed arm of a pair
+4 paired KhaozEngine.Render.Tests/Gpu/NativeRendererWaterRefusalTests.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeRendererWave5Tests.cs the managed arm of a pair
+3 paired KhaozEngine.Render.Tests/Gpu/NativeResidencyFaultTests.cs the managed arm of a pair
+3 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.AmbientOcclusion.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.BoundedWater.cs the managed arm of a pair
+2 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.FineHistory.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.Foliage.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.FoliageShadows.cs the managed arm of a pair
+2 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.Ground.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.Highlights.cs the managed arm of a pair
+2 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.InteriorCut.cs the managed arm of a pair
+3 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.Ocean.cs the managed arm of a pair
+2 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.SkinMotion.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.SkinnedOutlines.cs the managed arm of a pair
+2 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.SkinnedShadows.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.Skins.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.WaterColumn.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.WaterFields.cs the managed arm of a pair
+6 paired KhaozEngine.Render.Tests/Gpu/NativeScreenEffectsFaultTests.cs the managed arm of a pair
+2 paired KhaozEngine.Render.Tests/Gpu/NativeShadowAtlasFaultTests.Dissolve.cs the managed arm of a pair
+4 paired KhaozEngine.Render.Tests/Gpu/NativeShadowAtlasFaultTests.cs the managed arm of a pair
+3 paired KhaozEngine.Render.Tests/Gpu/NativeSkinnedFrameTests.cs the managed arm of a pair
+3 paired KhaozEngine.Render.Tests/Gpu/PairedRendererParity.cs the managed arm
+1 paired KhaozEngine.Render.Tests/Gpu/RigidPointShadowScene.cs the untraced scene stays the managed control
+8 paired KhaozEngine.Render.Tests/Gpu/SkinnedFixturePreview.cs traces both renderers
+1 paired KhaozEngine.Render.Tests/Gpu/WindowSceneGame.cs captures the managed frames of a window pair
+1 paired KhaozEngine.Render.Tests/Gpu/WindowSceneRun.cs captures the managed frames of a window pair
+1 paired KhaozEngine.Render.Tests/Render3D/NativeSceneRendererTests.Assets.cs the managed arm of a pair
+1 paired KhaozEngine.Render.Tests/Render3D/Scene3DMipmapTests.cs the mip chain is held on both renderers
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/CascadeStoreIntentGpuTests.cs managed cascade store intent
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/AtmosphereFogGoldenTests.Particle.cs particle pass targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/AtmosphereFogHorizonGpuTests.cs atmosphere renderer LUTs
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/AtmosphereHorizonGpuTests.cs atmosphere renderer LUTs
+2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/AtmosphereLutGoldenTests.cs atmosphere LUT textures
+2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/BloomGpuTests.cs bloom targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/CoverageRecessionPublicationGpuTests.cs equipment coverage is managed only
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/CoverageRecessionWarmAllocationTests.cs outline queue allocations of the managed scene
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/FoliageAndGroundMotionGpuTests.cs motion target
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/FoliageCutPixelIdentityGpuTests.cs lit visibility targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/FoliageShadowGpuTests.cs point shadow proxy stream retirement
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/FrameCommandCountShapeTests.cs managed command counts
+7 reads-managed-objects KhaozEngine.Render.Tests/Gpu/FrameUniformUploadShapeGpuTests.cs managed uniform uploads
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/GoldenSnapshotShaderTraceTests.cs shader requests to the device
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/GroundDecalBatchGpuTests.cs the decal renderer switch
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/LitVisibilityGpuScene.cs lit visibility is managed only
+2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/MaterialMipBiasSceneGpuTests.cs the bias lane of the frame block
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/MetalRecordCostGpuTests.cs command counts on the managed Metal provider
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/MotionFrameAllocationGpuTests.cs managed motion allocations
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/MotionTargetLifecycleGpuTests.cs motion resources
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/MsaaResolveTargetGoldenTests.cs multisample targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/OceanFftGoldenTests.cs ocean bindings seen by a wrapped device
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/OceanFocusScene.cs ocean bindings seen by a wrapped device
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/PointShadowPassGpuTests.cs drives the point shadow pass by hand
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/PointShadowZeroNdlGpuTests.cs lit visibility targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/RendererInitializationGpuTests.cs the recorded framebuffer binds and clears
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/RetireFenceGpuTests.cs retire fences seen by a wrapped device
+2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/Scene3DConstructionCostGpuTests.cs programs and pipelines of a managed scene
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/ShaderCutPixelIdentityGpuTests.cs lit visibility targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/ShadowReconfigureGpuTests.cs shadow atlases seen by a wrapped device
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/OceanFftPingPongPerfGpuTests.cs managed ocean stall counters
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalDetailCostPerfGpuTests.cs managed temporal pass timings and resolve entry
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalResolveCostPerfGpuTests.cs managed temporal resolve entry timings
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalShadowedFrameCostPerfGpuTests.cs managed shadowed temporal resolve entry timings
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalBilinearShadowControl.cs invalidates managed visibility history and reads its uniforms
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalCountProbeAllocationGpuTests.cs count probe counters
+2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalCountProbeGpuTests.cs count probe counters
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalDebugViewAllocationGpuTests.cs debug view and post targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalDetailExactCostFixture.cs managed shader programs
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalDetailSceneFixture.cs history targets and programs
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalDiagnosticsSizesGpuTests.cs managed target sizes
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalEntryFlipMemoryGpuTests.cs the managed resolve ran
+4 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalEntryIdentityGpuTests.cs managed resolve entries and programs
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalFollowStopRuns.cs history targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalHeldBackgroundGpuTests.cs diagnostic reads the managed confidence texture
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalMaterialLodGpuTests.cs the bias lane of the frame block
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalMipBiasGoldenTests.cs the bias lane of the frame block
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalMotionClarityScene.cs resolve resource sets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalOffByteIdentityGoldenTests.cs history state after temporal is off
+2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalOutlineGpuTests.cs outline pass state
+3 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalPerspectiveFollowRuns.cs history targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalResolveCaptureAllocationGpuTests.cs post targets of a capture
+2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalResolveCostPathShareGpuTests.cs managed resolve programs
+6 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalResolveSceneGpuTests.cs history and post targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalShadowLagScene.cs history colour and resolve uniforms
+2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalShadowedFramePathShareGpuTests.cs managed resolve programs
+3 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalSharpenChainGpuTests.cs the sharpen pass and its sets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalStabilityRuns.Converged.cs history targets
+4 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalStarfieldGpuTests.cs history and post targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalStaticOrbitRuns.cs history targets
+3 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalSteadyFrameAllocationTests.cs managed recording allocations
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalVisibilityCostDecompositionCostPerfGpuTests.cs managed resolve programs
+3 reads-managed-objects KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFullyLitGpuTests.cs managed resolve programs
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/UnderwaterSunlightScenes.cs lit visibility and post targets
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/UniformRewriteGuardGpuTests.cs uniform writes seen by a wrapped device
+2 reads-managed-objects KhaozEngine.Render.Tests/Gpu/VulkanShippedVertexLayoutTests.cs managed pipeline layouts
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/WaterCausticsScenes.cs caustic maps and lit visibility
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/WaterColumnRiverScene.cs LDR colour copied water and temporal history targets
+1 reads-managed-objects KhaozEngine.Render.Tests/MapDoc/NativeMapWaterTests.cs water renderer state
+1 reads-managed-objects KhaozEngine.Render.Tests/MapDoc/NativeUploadTestScene.cs a fake device counts managed uploads
+1 reads-managed-objects KhaozEngine.Render.Tests/MapDoc/NativeWaterOpticsMergeTests.cs water optics resources
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/AtmosphereRendererTests.cs atmosphere renderer resources
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/CascadeWorkingDepthIntentTests.cs cascade depth intents on a fake
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/CharacterAvatarHandleOwnershipTests.cs managed mesh slots
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/CompiledShaderFactoryConstructionTests.cs managed shader construction
+3 reads-managed-objects KhaozEngine.Render.Tests/Render3D/CoverageMeshEvidenceTests.cs equipment coverage is managed only
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/FoliageShadowSelectionTests.cs managed foliage shadow draws
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/GpuSkinningDefaultTests.cs managed skinning state
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/HeadlessSceneRig.cs managed scene on a fake
+2 reads-managed-objects KhaozEngine.Render.Tests/Render3D/InteriorCutContractTests.cs managed interior cut uploads
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/InteriorCutShadowTests.cs managed cascade uploads
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/LightShadowTests.cs managed light queue
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/MotionTargetCapabilityTests.cs motion resources
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/MotionTestScene.cs motion resources
+2 reads-managed-objects KhaozEngine.Render.Tests/Render3D/NativeFrameCensusTests.cs the managed frame census
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/OutlineMeshUploadTests.cs managed outline uploads
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/PointShadowAllocationTests.cs managed resources seen through a fake device
+3 reads-managed-objects KhaozEngine.Render.Tests/Render3D/PointShadowAtlasFailureTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/PointShadowReconfigureTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/PointShadowResidencyTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/RenderScaleGpuTests.cs managed target sizes
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/RigidAttachmentAssetTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/RigidPointShadowRig.cs managed resources seen through a fake device
+3 reads-managed-objects KhaozEngine.Render.Tests/Render3D/Scene3DPassTimingsGpuTests.cs the managed ocean sync stall
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/TileGroundReliefCostDiagnosticTests.cs managed tile ground pass observer
+12 reads-managed-objects KhaozEngine.Render.Tests/Render3D/Scene3DSharedAssetTests.cs managed shared assets
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/Scene3DUnloadDrainTests.cs managed retire queue
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/Scene3DUnloadRetireTests.cs managed retire queue
+3 reads-managed-objects KhaozEngine.Render.Tests/Render3D/ShadowDepthSelectionTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/ShadowLayoutReplacementTests.cs managed resources seen through a fake device
+2 reads-managed-objects KhaozEngine.Render.Tests/Render3D/ShadowMapDetailTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/ShadowReconfigureRequestTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/ShadowSettingsTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/SkinnedColorCutoutContractTests.cs managed resources seen through a fake device
+2 reads-managed-objects KhaozEngine.Render.Tests/Render3D/SkinnedLimbTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/SkinnedMeshMaterialLifetimeTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/SkinnedPointShadowReconfigureTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/SkinnedPointShadowSchedulingTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/SkinnedTargetOutlineApiTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/TargetOutlineAllocationTests.cs managed resources seen through a fake device
+5 reads-managed-objects KhaozEngine.Render.Tests/Render3D/TargetOutlineApiTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/TemporalVisibilityFullyLitTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/TileGroundReliefLoadTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/TileGroundSteepLoadOrderTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/TransitionResizeRefusalTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/WaterCausticLifecycleTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/WaterColumnCopyTests.cs managed resources seen through a fake device
+2 reads-managed-objects KhaozEngine.Render.Tests/Render3D/WaterColumnResourceLifecycleTests.cs managed resources seen through a fake device
+4 reads-managed-objects KhaozEngine.Render.Tests/Render3D/WaterColumnSettingsTests.cs managed resources seen through a fake device
+2 reads-managed-objects KhaozEngine.Render.Tests/Render3D/WaterColumnShaderTests.cs managed resources seen through a fake device
+2 reads-managed-objects KhaozEngine.Render.Tests/Render3D/WaterColumnShadowBindingTests.cs managed resources seen through a fake device
+3 reads-managed-objects KhaozEngine.Render.Tests/Render3D/WaterOpticsFramePrepareTests.cs managed resources seen through a fake device
+3 reads-managed-objects KhaozEngine.Render.Tests/Render3D/WaterOpticsResourceTests.cs managed resources seen through a fake device
+4 reads-managed-objects KhaozEngine.Render.Tests/Render3D/WaterOpticsTriangleResourceTests.cs managed resources seen through a fake device
+3 reads-managed-objects KhaozEngine.Render.Tests/Render3D/WaterPipelineIsolationTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/WaterVolumeLayoutTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/Render3D/WaterVolumeUploadTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/TileWorld/TileWorldMaterialResidencyTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/TileWorld/TileWorldSceneDissolveTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/TileWorld/TileWorldSceneOverlayTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/TileWorld/TileWorldSceneSkinnedTests.cs managed resources seen through a fake device
+1 reads-managed-objects KhaozEngine.Render.Tests/TileWorld/TileWorldViewWaterOpticsRefusalTests.cs managed resources seen through a fake device
+1 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/PostTraceRig.cs managed command trace
+2 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfColdLifecycleTests.Boundaries.cs managed construction cost
+1 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfEffectsRecipeTests.cs managed command trace
+1 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfGeometryTraceTests.cs managed command trace
+1 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfOutlineTraceTests.cs managed command trace
+2 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfSceneWorkload.cs the workload measures managed recording
+1 reads-managed-objects tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfWaterUploadTraceTests.cs managed upload trace
+1 tests-the-choice KhaozEngine.Render.Tests/Gpu/GoldenBakeRendererScopeTests.cs a bake is allowed on managed
+4 tests-the-choice KhaozEngine.Render.Tests/Gpu/Render3DSnapshotBackendGpuTests.cs captures name the renderer that drew
+8 tests-the-choice KhaozEngine.Render.Tests/Render3D/GameRendererDiagnosticsTests.cs the app option reaches previews and reports
+11 tests-the-choice KhaozEngine.Render.Tests/Render3D/SceneRendererSelectionTests.cs the option, the variable and the device rule

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using KhaozEngine.MapDoc.Scene;
 
 namespace KhaozEngine.MapDoc.Water;
@@ -27,7 +28,7 @@ internal sealed class MapBoundsIndex
     internal List<int> Overlapping(MapWaterPolygons.Bounds query, MapWaterWorkBudget? budget = null, MapSceneAdmission? admission = null)
     {
         using var preparation = admission?.BeginPreparation();
-        admission?.ReserveBytes(checked(128L + 64L * (1 + (int)Math.Log2(Math.Max(1, _boxes.Count)))));
+        admission?.ReserveBytes(checked(128L + 64L * (1 + BitOperations.Log2((uint)Math.Max(1, _boxes.Count)))));
         var result = new List<int>();
         if (_nodes.Count == 0) return result;
         var pending = new Stack<int>();

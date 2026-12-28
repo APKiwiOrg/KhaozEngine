@@ -33,8 +33,8 @@ public sealed class WaterColumnGpuTests(WaterColumnRiverScene scene, ITestOutput
     public void Golden_ColumnShadowTouchesFloaterWaterline(float clarity, float red, float green, float blue)
     {
         var settings = new WaterColumnCase { Clarity = clarity, WaterColor = new Color(red, green, blue) };
-        WaterColumnImage shadow = scene.Capture(settings);
-        WaterColumnImage open = scene.Capture(settings with { Caster = false });
+        WaterColumnImage shadow = scene.CaptureSceneColor(settings);
+        WaterColumnImage open = scene.CaptureSceneColor(settings with { Caster = false });
         Vector3 shadowColumn = shadow.Sample(ShadowColumn), litColumn = shadow.Sample(LitColumn);
         float positiveControl = L(open.Sample(ShadowColumn)) - L(shadowColumn);
         float distance = AttachedBoundaryDistance(shadow, open);
@@ -45,7 +45,7 @@ public sealed class WaterColumnGpuTests(WaterColumnRiverScene scene, ITestOutput
 
         // A black source and fixed optical depth remove the opaque box and its shallower scene depth as causes.
         var columnOnly = settings with { BlackBed = true, Bound = true };
-        WaterColumnImage pure = scene.Capture(columnOnly), pureOpen = scene.Capture(columnOnly with { Caster = false });
+        WaterColumnImage pure = scene.CaptureSceneColor(columnOnly), pureOpen = scene.CaptureSceneColor(columnOnly with { Caster = false });
         float pureMargin = L(pure.Sample(LitColumn) - pure.Sample(ShadowColumn));
         output.WriteLine($"isolated column margin={pureMargin:F6}");
         Assert.True(pureMargin >= 0.025f);
@@ -61,9 +61,9 @@ public sealed class WaterColumnGpuTests(WaterColumnRiverScene scene, ITestOutput
         foreach (float depth in new[] { 0.05f, 0.30f, 1.0f, 2.0f })
         {
             var settings = new WaterColumnCase { Depth = depth, TopDown = true, Orthographic = true, Ripples = false };
-            WaterColumnImage sand = scene.Capture(settings);
-            WaterColumnImage black = scene.Capture(settings with { BlackBed = true });
-            WaterColumnImage bed = scene.Capture(settings with { BedOnly = true, Enabled = false, DryReference = true });
+            WaterColumnImage sand = scene.CaptureSceneColor(settings);
+            WaterColumnImage black = scene.CaptureSceneColor(settings with { BlackBed = true });
+            WaterColumnImage bed = scene.CaptureSceneColor(settings with { BedOnly = true, Enabled = false, DryReference = true });
             Vector3 shadow = new(0f, 0f, 0.75f + depth * 0.778952f);
             Vector3 lit = shadow + new Vector3(1.5f, 0f, 0f);
             float dryContrast = L(bed.Sample(lit)) - L(bed.Sample(shadow));
@@ -82,8 +82,8 @@ public sealed class WaterColumnGpuTests(WaterColumnRiverScene scene, ITestOutput
     public void Golden_FiveCentimetresPreservesTheBed()
     {
         var settings = new WaterColumnCase { Depth = 0.05f, Caster = false, Ripples = false, TopDown = true, Orthographic = true };
-        WaterColumnImage wet = scene.Capture(settings);
-        WaterColumnImage bed = scene.Capture(settings with { BedOnly = true });
+        WaterColumnImage wet = scene.CaptureSceneColor(settings);
+        WaterColumnImage bed = scene.CaptureSceneColor(settings with { BedOnly = true });
         AssertM2Lambert(bed, LitColumn);
         float error = MaxChannelAbs(wet.Sample(LitColumn) - bed.Sample(LitColumn));
         output.WriteLine($"5 cm bed RGB={bed.Sample(LitColumn)}, wet={wet.Sample(LitColumn)}, error={error:F6}");
@@ -95,8 +95,8 @@ public sealed class WaterColumnGpuTests(WaterColumnRiverScene scene, ITestOutput
     public void Golden_ThirtyCentimetresMatchesCpuTransport()
     {
         var settings = new WaterColumnCase { Caster = false, Ripples = false };
-        WaterColumnImage wet = scene.Capture(settings);
-        WaterColumnImage bed = scene.Capture(settings with { BedOnly = true });
+        WaterColumnImage wet = scene.CaptureSceneColor(settings);
+        WaterColumnImage bed = scene.CaptureSceneColor(settings with { BedOnly = true });
         AssertM2Lambert(bed, LitColumn);
         Vector3 expected = CpuExpected(wet, bed, LitColumn, settings.Depth);
         float error = MaxChannelAbs(wet.Sample(LitColumn) - expected);
@@ -121,7 +121,7 @@ public sealed class WaterColumnGpuTests(WaterColumnRiverScene scene, ITestOutput
             TopDown = true,
             Orthographic = true
         };
-        Vector3 reference = scene.Capture(settings).Sample(LitColumn);
+        Vector3 reference = scene.CaptureSceneColor(settings).Sample(LitColumn);
         output.WriteLine($"clarity={clarity}, reference deep RGB={reference}, target=({red},{green},{blue})");
         Assert.InRange(MaxChannelAbs(reference - new Vector3(red, green, blue)), 0f, 0.02f);
     }
@@ -131,14 +131,14 @@ public sealed class WaterColumnGpuTests(WaterColumnRiverScene scene, ITestOutput
     public void Golden_GlintAndSunFoamAreShadowed()
     {
         var glint = new WaterColumnCase { Eye = new Vector3(0f, 3f, 4.284444f), Ripples = false, GlintStrength = 1f };
-        WaterColumnImage on = scene.Capture(glint), off = scene.Capture(glint with { GlintStrength = 0f });
-        WaterColumnImage openOn = scene.Capture(glint with { Caster = false });
-        WaterColumnImage openOff = scene.Capture(glint with { Caster = false, GlintStrength = 0f });
+        WaterColumnImage on = scene.CaptureSceneColor(glint), off = scene.CaptureSceneColor(glint with { GlintStrength = 0f });
+        WaterColumnImage openOn = scene.CaptureSceneColor(glint with { Caster = false });
+        WaterColumnImage openOff = scene.CaptureSceneColor(glint with { Caster = false, GlintStrength = 0f });
         float shadowGlintDelta = L(on.Sample(ShadowColumn) - off.Sample(ShadowColumn));
         // The same ray without the caster is the lit control, keeping the narrow specular lobe aligned.
         float litGlintDelta = L(openOn.Sample(ShadowColumn) - openOff.Sample(ShadowColumn));
         var foam = new WaterColumnCase { FoamStrength = 1f, BlackBed = true, WaterColor = Color.Black, Ripples = false };
-        WaterColumnImage sun = scene.Capture(foam), ambient = scene.Capture(foam with { AmbientOnly = true });
+        WaterColumnImage sun = scene.CaptureSceneColor(foam), ambient = scene.CaptureSceneColor(foam with { AmbientOnly = true });
         float shadowSunFoamDelta = L(sun.Sample(ShadowColumn) - ambient.Sample(ShadowColumn));
         float litSunFoamDelta = L(sun.Sample(LitColumn) - ambient.Sample(LitColumn));
         output.WriteLine($"glint shadow={shadowGlintDelta:F6}, lit={litGlintDelta:F6}, sun foam shadow={shadowSunFoamDelta:F6}, lit={litSunFoamDelta:F6}");
@@ -153,8 +153,8 @@ public sealed class WaterColumnGpuTests(WaterColumnRiverScene scene, ITestOutput
     public void Golden_NoOptInIsByteIdenticalAndSkipsCopy()
     {
         var settings = new WaterColumnCase { Enabled = false, NullColumnFields = true };
-        WaterColumnImage allNullFields = scene.Capture(settings);
-        WaterColumnImage explicitFalseWithNewValues = scene.Capture(settings with
+        WaterColumnImage allNullFields = scene.CaptureSceneColor(settings);
+        WaterColumnImage explicitFalseWithNewValues = scene.CaptureSceneColor(settings with
         { NullColumnFields = false, WaterColor = new Color(0.7f, 0.2f, 0.4f), Clarity = 0.1f });
         Assert.Equal(allNullFields.Rgba, explicitFalseWithNewValues.Rgba);
         Assert.Equal(new WaterColumnDiagnostics(0, false, WaterColumnCopyPath.None), explicitFalseWithNewValues.Diagnostics);
@@ -186,8 +186,8 @@ public sealed class WaterColumnGpuTests(WaterColumnRiverScene scene, ITestOutput
         foreach (bool orthographic in new[] { false, true })
         {
             var settings = new WaterColumnCase { Orthographic = orthographic, Ripples = false, Bound = true };
-            WaterColumnImage origin = scene.Capture(settings);
-            WaterColumnImage translated = scene.Capture(settings with { Origin = new Vector3(4194304f, 128f, -4194304f) });
+            WaterColumnImage origin = scene.CaptureSceneColor(settings);
+            WaterColumnImage translated = scene.CaptureSceneColor(settings with { Origin = new Vector3(4194304f, 128f, -4194304f) });
             float error = MaximumError(origin, translated);
             output.WriteLine($"orthographic={orthographic}, origin max RGB error={error:F6}");
             Assert.InRange(error, 0f, 0.02f);

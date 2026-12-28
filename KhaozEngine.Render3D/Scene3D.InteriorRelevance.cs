@@ -20,7 +20,7 @@ public sealed partial class Scene3D
 
     /// <summary>InteriorCutRelevanceTests and InteriorCutCounterTests observe the uploaded cut flags as immutable values.</summary>
     internal IReadOnlyList<ModelRenderer.InstanceData> InstanceDataForTests =>
-        _instanceData.AsReadOnly();
+        ManagedOnly()._instanceData.AsReadOnly();
 
     internal int InteriorMeshReads { get; private set; }
     internal int InteriorMarginEvaluations => _silhouetteRelevance.Evaluations;

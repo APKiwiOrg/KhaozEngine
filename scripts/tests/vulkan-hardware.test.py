@@ -1117,11 +1117,15 @@ class MachineTests(unittest.TestCase):
             env = environment(self.bundle, self.bundle.runs[0], HARDWARE)
         self.assertFalse({"KE_UPDATE_GOLDENS", "KE_VULKAN_GOLDEN_RECORD"} & set(env))
 
-    def test_golden_runs_record_and_compare_with_the_managed_renderer(self):
-        for golden in ("record", "compare"):
-            with self.subTest(golden=golden), patch.dict("os.environ", {"KE_RENDERER": "native"}):
-                env = environment(self.bundle, replace(self.bundle.runs[0], golden=golden), HARDWARE)
-            self.assertEqual("managed", env["KE_RENDERER"])
+    def test_paired_runs_use_the_managed_renderer_even_outside_the_golden_suite(self):
+        for provider, kind, golden in (("candidate", "tests", ""), ("control", "recheck", ""),
+                                       ("control", "tests", "record"), ("candidate", "tests", "compare"),
+                                       ("stock", "tests", "")):
+            with self.subTest(provider=provider, kind=kind, golden=golden), patch.dict(
+                    "os.environ", {"KE_RENDERER": "native"}):
+                run = replace(self.bundle.runs[0], provider=provider, kind=kind, golden=golden)
+                env = environment(self.bundle, run, HARDWARE)
+                self.assertEqual(None if provider == "stock" else "managed", env.get("KE_RENDERER"))
 
 
 class MemoryTests(unittest.TestCase):

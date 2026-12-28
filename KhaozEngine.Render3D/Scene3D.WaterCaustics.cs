@@ -18,14 +18,14 @@ public sealed partial class Scene3D
 
     /// <summary>Caustic lifecycle tests observe the map atlas, null until a body participates.
     /// Borrowed for observation. Never dispose or mutate it.</summary>
-    internal IGpuTexture? WaterCausticMapForTests => _waterCaustics?.MapTexture;
+    internal IGpuTexture? WaterCausticMapForTests => ManagedOnly()._waterCaustics?.MapTexture;
 
     /// <summary>Caustic lifecycle tests observe the surface field atlas, null until a body participates.
     /// Borrowed for observation. Never dispose or mutate it.</summary>
-    internal IGpuTexture? WaterSurfaceFieldForTests => _waterCaustics?.FieldTexture;
+    internal IGpuTexture? WaterSurfaceFieldForTests => ManagedOnly()._waterCaustics?.FieldTexture;
 
     /// <summary>The window of the latest built plan, default when Begin cleared it or nothing participated.</summary>
-    internal WaterSurfaceWindow WaterSurfaceWindowForTests => _waterCausticPlan.Window;
+    internal WaterSurfaceWindow WaterSurfaceWindowForTests => ManagedOnly()._waterCausticPlan.Window;
 
     /// <summary>
     /// Size the atlases for every queued participant, ignoring the window, which can only over-allocate. Preparation

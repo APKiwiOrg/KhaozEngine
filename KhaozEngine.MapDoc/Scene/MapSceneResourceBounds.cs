@@ -39,7 +39,7 @@ internal static class MapSceneResourceBounds
     static MapBox3 Box(MapLocalBounds bounds, double unit, MapEffectiveTransform pose)
     {
         MapEffectiveTransform.Valid(pose);
-        var (sin, cos) = Math.SinCos(pose.YawRadians);
+        var (sin, cos) = MapYawMath.SinCos(pose.YawRadians);
         double minX = double.PositiveInfinity, minZ = double.PositiveInfinity, maxX = double.NegativeInfinity, maxZ = double.NegativeInfinity;
         foreach (double x in new[] { (double)bounds.Min.X, bounds.Max.X })
             foreach (double z in new[] { (double)bounds.Min.Z, bounds.Max.Z })
@@ -60,7 +60,7 @@ internal static class MapSceneResourceBounds
     internal static MapBox3 Point(Vector3 point, MapEffectiveTransform pose) => Point(point.X, point.Z, pose);
     static MapBox3 Point(double x, double z, MapEffectiveTransform pose)
     {
-        var (sin, cos) = Math.SinCos(pose.YawRadians);
+        var (sin, cos) = MapYawMath.SinCos(pose.YawRadians);
         double wx = pose.X + (cos * x + sin * z) * pose.Scale, wz = pose.Z + (-sin * x + cos * z) * pose.Scale;
         return Outward(wx, wz, wx, wz);
     }

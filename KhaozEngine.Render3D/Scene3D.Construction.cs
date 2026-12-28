@@ -27,7 +27,7 @@ namespace KhaozEngine.Render3D
             _retired = construction.OwnPrivateQueue(selected == RendererKind.Native
                 ? GpuRetireQueue.CreateDeferred(gd, retireCap)
                 : GpuRetireQueue.Create(gd, maxSealedBatches: retireCap));
-            _uploads = _nativeRenderer is { } native ? new NativeSceneUploads(this, gd, native.Assets, _retired) : new ManagedSceneUploads(this, gd);
+            _uploads = _nativeRenderer is { } native ? new NativeSceneUploads(this, gd, native.Assets, _retired) : new ManagedSceneUploads(this, gd, FindMaterialTexture);
             _targetOutput = targetOutput;
             if (initialShadows != null) Post.Quality.Shadows = initialShadows;
             ShadowSettings shadow0 = Post.Quality.Shadows;

@@ -71,7 +71,8 @@ across the shipping RIDs.
   root offset and weighted `GroundCoverModel` ids. Each `GroundCoverInstance` contains its model id, sampled
   position, surface-aligned transform with positive handedness and stable thinning rank. Coordinate hash channels
   keep jitter, model, scale, yaw and rank independent, and partitioned queries produce the same instances as one
-  whole query.
+  whole query. The turn takes portable sine and cosine and its products are summed with fused steps, so a transform has
+  the same bits on every system.
   Density zero produces no placement. The candidate budget rejects an accidental unbounded request before it
   samples the surface. The callback keeps this package independent of analytic terrain and tile worlds.
 - **`GroundCoverCandidateEvaluator`** - `GroundCoverDistribution.Prepare(settings)` copies and validates settings once.

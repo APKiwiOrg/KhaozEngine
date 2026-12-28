@@ -3,6 +3,7 @@
 #include "ascii_run.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 namespace khaoz::worlddata::json {
@@ -87,6 +88,34 @@ void append_scalar(std::string& output, unsigned value) {
     }
 }
 
+void append_utf8(std::string& text, std::uint32_t scalar) {
+    const auto unit = [&](std::uint32_t bits) { text.push_back(static_cast<char>(bits)); };
+    if (scalar < 0x80U) {
+        unit(scalar);
+    } else if (scalar < 0x800U) {
+        unit(0xC0U | (scalar >> 6U));
+        unit(0x80U | (scalar & 0x3FU));
+    } else if (scalar < 0x10000U) {
+        unit(0xE0U | (scalar >> 12U));
+        unit(0x80U | ((scalar >> 6U) & 0x3FU));
+        unit(0x80U | (scalar & 0x3FU));
+    } else {
+        unit(0xF0U | (scalar >> 18U));
+        unit(0x80U | ((scalar >> 12U) & 0x3FU));
+        unit(0x80U | ((scalar >> 6U) & 0x3FU));
+        unit(0x80U | (scalar & 0x3FU));
+    }
+}
+
+std::uint32_t hex_unit(std::string_view digits) {
+    std::uint32_t unit = 0;
+    for (const char digit : digits) {
+        const auto code = static_cast<std::uint32_t>(static_cast<unsigned char>(digit));
+        unit = unit * 16U + (digit <= '9' ? code - std::uint32_t{'0'} : (code | 0x20U) - std::uint32_t{'a'} + 10U);
+    }
+    return unit;
+}
+
 } // namespace
 
 void append_escaped(std::string& output, std::string_view utf8) {
@@ -102,6 +131,33 @@ void append_escaped(std::string& output, std::string_view utf8) {
         append_scalar(output, decoded.value);
         utf8.remove_prefix(decoded.bytes);
     }
+}
+
+std::string unescaped(std::string_view raw) {
+    std::string text;
+    text.reserve(raw.size());
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        if (raw[i] != '\\') {
+            text.push_back(raw[i]);
+            continue;
+        }
+        const char kind = raw[++i];
+        if (kind != 'u') {
+            constexpr std::string_view names = "bfnrt";
+            const auto control = names.find(kind);
+            text.push_back(control == std::string_view::npos ? kind : "\b\f\n\r\t"[control]);
+            continue;
+        }
+        auto scalar = hex_unit(raw.substr(i + 1, 4));
+        i += 4;
+        if (scalar >= 0xD800U && scalar <= 0xDFFFU) {
+            const auto low = hex_unit(raw.substr(i + 3, 4));
+            scalar = 0x10000U + ((scalar - 0xD800U) << 10U) + (low - 0xDC00U);
+            i += 6;
+        }
+        append_utf8(text, scalar);
+    }
+    return text;
 }
 
 } // namespace khaoz::worlddata::json

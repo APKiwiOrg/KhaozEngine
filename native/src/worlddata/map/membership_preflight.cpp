@@ -72,7 +72,7 @@ std::optional<membership_prepare_failure> check_patch(const fp::FpScope& scope, 
                                                       const validated_ground& validated) {
     const auto pose = pose_for(surface.pose);
     const auto anchor_value = submission_anchor_of(validated);
-    const auto* anchor = std::get_if<submission_anchor>(&anchor_value);
+    const auto* anchor = prepared_geometry_value(anchor_value);
     if (anchor == nullptr)
         return precision;
     const membership_patch_geometry geometry(scope, validated, *anchor);
@@ -201,11 +201,13 @@ membership_inventory_result measure_membership(const map_effective_view& view,
         if (surface->ground.role == static_cast<std::uint8_t>(surface_role::paint_override))
             continue;
         const auto checked = validate_ground(surface->ground, *read.payload);
-        const auto* validated = std::get_if<validated_ground>(&checked);
+        const auto* validated = prepared_geometry_value(checked);
         if (validated == nullptr) {
             // The released walk checks a cell and adds its faces in turn, so a full patch wins over a later bad cell.
             const auto leading = leading_valid_cells(surface->ground, *read.payload);
-            if (count_leading_faces(surface->ground, *read.payload, leading) > max_faces_per_patch)
+            if (!leading)
+                throw std::bad_alloc{};
+            if (count_leading_faces(surface->ground, *read.payload, *leading) > max_faces_per_patch)
                 return capacity;
             return bad;
         }

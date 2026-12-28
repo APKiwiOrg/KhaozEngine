@@ -84,7 +84,7 @@ exact_point surface_chain_point(const fp::FpScope& fp, const membership_bound_co
     if (validated == nullptr)
         throw unprepared_patch(context.view(), index, "ValidatedPatch");
     const auto anchored = submission_anchor_of(*validated);
-    const auto* anchor = std::get_if<submission_anchor>(&anchored);
+    const auto* anchor = prepared_geometry_value(anchored);
     if (anchor == nullptr)
         throw precision;
     const membership_patch_geometry geometry(fp, *validated, *anchor);

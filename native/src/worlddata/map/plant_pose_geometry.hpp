@@ -31,7 +31,7 @@ class plant_grid_coordinates {
     plant_grid_coordinates(const fp::FpScope& scope, const effective_surface& surface, float unit) noexcept;
 
     [[nodiscard]] plant_tile_location locate(float_xz world) const noexcept;
-    [[nodiscard]] std::optional<float_xz> centre(const fp::FpScope& scope, lattice_cell cell) const noexcept;
+    [[nodiscard]] std::optional<float_xz> centre(const fp::FpScope& scope, lattice_cell cell) const;
     [[nodiscard]] const resource_pose* pose() const noexcept { return pose_ptr(pose_); }
     [[nodiscard]] float world_cell_size() const noexcept;
 

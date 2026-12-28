@@ -68,13 +68,16 @@ std::variant<validated_ground, refusal> validate_ground(const ground_surface& su
     return validated_ground{surface, data};
 }
 
-std::size_t leading_valid_cells(const ground_surface& surface, const surface_patch& patch) noexcept {
+std::optional<std::size_t> leading_valid_cells(const ground_surface& surface, const surface_patch& patch) noexcept {
     const auto& data = patch.data();
-    if (check_surface(surface, data.key))
-        return 0;
+    auto fault = check_surface(surface, data.key);
     std::size_t index = 0;
-    while (index < cell_total(data) && !check_cell(surface, data, index))
-        ++index;
+    while (!fault && index < cell_total(data)) {
+        fault = check_cell(surface, data, index);
+        index += fault ? 0U : 1U;
+    }
+    if (fault && fault->reason == refusal_reason::out_of_memory)
+        return std::nullopt;
     return index;
 }
 

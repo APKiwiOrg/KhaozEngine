@@ -69,15 +69,16 @@ std::variant<std::size_t, membership_cold_failure> opening_count(const surface_p
 }
 
 std::variant<std::size_t, membership_cold_failure>
-make_opening_parents(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot, parents& into) noexcept {
+make_opening_parents(const fp::FpScope& fp, const validated_ground& input, std::int32_t slot, parents& into) {
     const auto location = find_opening_cell(input.patch(), slot);
     if (const auto* failure = std::get_if<membership_cold_failure>(&location))
         return *failure;
     const auto local = *std::get_if<patch_cell>(&location);
-    const auto anchor = submission_anchor_of(input);
-    if (!std::holds_alternative<submission_anchor>(anchor))
+    const auto anchored = submission_anchor_of(input);
+    const auto* anchor = prepared_geometry_value(anchored);
+    if (anchor == nullptr)
         return precision;
-    const membership_patch_geometry geometry(fp, input, *std::get_if<submission_anchor>(&anchor));
+    const membership_patch_geometry geometry(fp, input, *anchor);
     std::size_t count = 0;
     if (!geometry.parents(local, into, count))
         return precision;

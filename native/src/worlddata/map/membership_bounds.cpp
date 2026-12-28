@@ -87,7 +87,7 @@ std::variant<membership_status, membership_prepare_failure> ceiling_cell(const f
 membership_bound_plan classify_bound(const map_effective_view& view, const topology_record& row, const bound_ref& bound,
                                      const topology_record* opening, const cell_mask& opening_cells, std::size_t rank,
                                      const membership_cell_product& cell,
-                                     std::span<const membership_opening> openings) noexcept {
+                                     std::span<const membership_opening> openings) {
     const auto& footprint = *std::get_if<space_footprint>(&row.value);
     const bool lower = same_bound(footprint.lower, bound);
     membership_bound_plan plan;
@@ -107,6 +107,7 @@ membership_bound_plan classify_bound(const map_effective_view& view, const topol
             return plan;
         }
         const auto classified = classify_lower_cell(view, row.id, footprint, *coord);
+        require_memory(classified.failure);
         plan.status = classification_status(classified.kind);
         plan.legacy = classified.tag;
         plan.validates_patch = plan.status == membership_status::resolved;
@@ -154,6 +155,7 @@ build_bound(const fp::FpScope& scope, const map_effective_view& view, const topo
     if (into.surface == nullptr) {
         if (same_bound(footprint.lower, bound) && floor_kind(bound.kind)) {
             const auto classified = classify_lower_cell(view, row.id, footprint, {});
+            require_memory(classified.failure);
             into.absent.status = classification_status(classified.kind);
         } else if (bound.kind == bound_kind::legacy_exterior_v1) {
             into.absent.status = membership_status::invalid;

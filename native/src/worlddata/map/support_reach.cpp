@@ -104,6 +104,7 @@ class reach_walk {
                 owner = support_owner(input_, footprint.space);
             } catch (const membership_cold_failure& failure) {
                 refused_ = failure;
+                require_memory(*refused_);
                 return;
             }
             for (const auto* bound : {&footprint.lower, &footprint.upper})

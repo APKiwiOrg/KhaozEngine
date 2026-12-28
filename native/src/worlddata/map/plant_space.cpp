@@ -73,12 +73,6 @@ plant_failure preparation_failure(const membership_cold_failure& failure) noexce
     return detail.operation().view() == "PrepareBounds" || unread ? plant_status::unavailable : plant_status::invalid;
 }
 
-/// Ends a sample whose question ran out of memory, so that nothing keeps the answer.
-template <typename Status> void require_memory(const refused_status<Status>& answer) {
-    if (answer.out_of_memory())
-        throw std::bad_alloc{};
-}
-
 /// The demands of one chunk in MapFoliageCandidateSupport.Context's order. It stops at the first one it cannot name,
 /// which wins over a full budget.
 struct demand_list {
@@ -95,7 +89,7 @@ struct demand_list {
     [[nodiscard]] std::optional<lattice_rect> range(const effective_surface& surface) {
         const auto pose = pose_for(surface.pose);
         const auto found = surface_cell_range(scope, surface.ground.frame, pose_ptr(pose), minimum, maximum);
-        if (const auto* cells = std::get_if<lattice_rect>(&found);
+        if (const auto* cells = prepared_geometry_value(found);
             cells && cells->min_x != std::numeric_limits<std::int64_t>::min() &&
             cells->min_z != std::numeric_limits<std::int64_t>::min())
             return *cells;
@@ -463,7 +457,7 @@ plant_target plant_space::target(const fp::FpScope& scope, const foliage::bindin
     if ((data.presence[index / 64] >> (index % 64) & 1U) == 0)
         return {};
     const auto checked = validate_ground(surface->ground, *found.payload);
-    if (const auto* valid = std::get_if<validated_ground>(&checked); valid && valid->fallback(data.cells[index]))
+    if (const auto* valid = prepared_geometry_value(checked); valid && valid->fallback(data.cells[index]))
         return {plant_status::complete, surface->ground.id};
     return {};
 }

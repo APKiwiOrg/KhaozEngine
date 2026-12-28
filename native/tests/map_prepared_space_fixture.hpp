@@ -51,4 +51,11 @@ class prepared_fixture {
     std::array<std::string_view, 1> cave_tags_{"cave-tag"}, outside_tags_{"outside-tag"}, span_tags_{"span-tag"};
 };
 
+/// A record of the view to change, which the scene behind the view owns.
+template <typename Record> [[nodiscard]] Record& edit_record(const map::map_effective_view& view, std::string_view id) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): the reads of a view are constant, their scene is not.
+    auto& record = const_cast<map::topology_record&>(*view.record(view.record_witness(id)->reference).record);
+    return std::get<Record>(record.value);
+}
+
 } // namespace map_space_tests

@@ -126,7 +126,7 @@ std::optional<membership_prepare_failure> chain_segments(const fp::FpScope& scop
             return bad;
         const auto& ground = *inventory.patches[owner];
         const auto selected = submission_anchor_of(ground);
-        const auto* anchor = std::get_if<submission_anchor>(&selected);
+        const auto* anchor = prepared_geometry_value(selected);
         if (anchor == nullptr)
             return precision;
         source.emplace(scope, ground, *anchor);

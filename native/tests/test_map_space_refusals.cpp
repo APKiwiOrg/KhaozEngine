@@ -75,12 +75,6 @@ void open_scope(map_space_tests::prepared_fixture& fixture) {
     fixture.view.scope.maximum = {1e6F, 1e6F};
 }
 
-template <typename Record> Record& edit(const map::map_effective_view& view, std::string_view id) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): the fixture owns the record.
-    auto& record = const_cast<map::topology_record&>(*view.record(view.record_witness(id)->reference).record);
-    return std::get<Record>(record.value);
-}
-
 std::string point_row(const map::map_effective_view& view, map::exact_xz at,
                       const map::membership_bound_context* shared = nullptr) {
     const khaoz::fp::FpScope fp;
@@ -157,7 +151,7 @@ TEST_SUITE("map_spaces") {
              {std::tuple{"prism-lower", -endless, 1.0F}, {"prism-upper", 1.0F, endless}, {"prism-flat", 2.0F, 2.0F}}) {
             map_space_tests::prepared_fixture room(6);
             open_scope(room);
-            auto& prism = edit<map::prism_domain>(room.view, "room-prism");
+            auto& prism = map_space_tests::edit_record<map::prism_domain>(room.view, "room-prism");
             prism.lower_y = lower;
             prism.upper_y = upper;
             const map::exact_point point{room.centres[0].x, {}, room.centres[0].z};
@@ -231,8 +225,8 @@ TEST_SUITE("map_spaces") {
             limits.refinement.emplace().context_patches = patches;
             map_space_tests::prepared_fixture fixture(2, {}, limits);
             open_scope(fixture);
-            const auto& bottom = edit<map::boundary_chain>(fixture.view, "bottom");
-            auto& chain = edit<map::boundary_chain>(fixture.view, "top");
+            const auto& bottom = map_space_tests::edit_record<map::boundary_chain>(fixture.view, "bottom");
+            auto& chain = map_space_tests::edit_record<map::boundary_chain>(fixture.view, "top");
             const std::array ends{chain.vertices[0], map::chain_vertex{bottom.vertices[1].vertex, 215}};
             if (top == top_chain::brief)
                 chain.vertices = ends;

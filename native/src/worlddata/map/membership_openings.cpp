@@ -107,7 +107,7 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
         const auto& validated = filled(inventory.patches[plane.read]);
         const auto pose = pose_for(view.surface(validated.surface().id)->pose);
         const auto anchored = submission_anchor_of(validated);
-        const auto* anchor = std::get_if<submission_anchor>(&anchored);
+        const auto* anchor = prepared_geometry_value(anchored);
         if (anchor == nullptr)
             return precision;
         const membership_patch_geometry geometry(scope, validated, *anchor);

@@ -532,7 +532,7 @@ TEST_SUITE("map_spaces") {
                 REQUIRE(patch.payload != nullptr);
                 const auto cells = map::leading_valid_cells(surface->ground, *patch.payload);
                 const auto faces = fault.find("plus-one") == std::string_view::npos ? 65'536 : 65'537;
-                CHECK(map::count_leading_faces(surface->ground, *patch.payload, cells) == faces);
+                CHECK(map::count_leading_faces(surface->ground, *patch.payload, map::filled(cells)) == faces);
                 if (fault == "face-limit") {
                     CHECK(refusal == nullptr);
                     if (refusal == nullptr) {

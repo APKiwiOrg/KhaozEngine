@@ -175,7 +175,7 @@ std::optional<membership_cold_failure> admit_source(const map_effective_view& vi
         return *failure;
     if (!out.pending)
         out.pending = *failure;
-    return std::nullopt;
+    return out.pending->out_of_memory() ? out.pending : std::nullopt;
 }
 
 using chain_result = std::variant<std::size_t, membership_cold_failure>;

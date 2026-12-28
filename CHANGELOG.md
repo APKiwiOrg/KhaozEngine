@@ -393,8 +393,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The hosted Vulkan window probe compares the managed and C++ providers through the same `AppWindow`
   path. The native presentation observation reports the selected queues and the most recent present call
   separately from any acquire or recreation that follows it.
-- Silk and SDL retain windows when GPU close is inconclusive. `AppWindow.Dispose` hides the window once the GPU has
-  finished its last frame, processes the system's events and repeats the close for up to two seconds. `GameApp` and a
+- Silk and SDL retain windows when GPU close is inconclusive. `AppWindow.Dispose` hides the window, on Metal once the
+  GPU has finished the last frame, processes the system's events and repeats the close for up to two seconds. `GameApp` and a
   failed window start get the same through it. Quitting a game on macOS therefore no longer throws because the last
   picture comes back late. When the time runs out, the close exception is thrown and the next `Dispose` tries again.
   (Closes #2357, #2231, #2397)

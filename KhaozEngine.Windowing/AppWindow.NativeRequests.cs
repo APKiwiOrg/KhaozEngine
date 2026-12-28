@@ -85,7 +85,8 @@ public sealed partial class AppWindow
     /// <summary>Asks the window for the bounds it is owed.</summary>
     void SendNativeBounds()
     {
-        try { AskNativeBounds(); }
+        KeepOwedBoundsVisible();
+        try { SetOwedBounds(); }
         finally
         {
             // Interrupted by fullscreen, the bounds stay owed for its exit.
@@ -94,9 +95,13 @@ public sealed partial class AppWindow
         }
     }
 
-    void AskNativeBounds()
+    void KeepOwedBoundsVisible()
     {
         if (_bounds.OwesReturn && NativeWindowCanMove) _bounds.KeepVisible(EnumerateNativeMonitors());
+    }
+
+    void SetOwedBounds()
+    {
         var (size, position) = (_bounds.OwedSize, _bounds.OwedPosition);
         if (size is { } s && _windowMode == WindowMode.Windowed) SetNativeWindowSize(s.X, s.Y);
         if (position is { } p && _windowMode == WindowMode.Windowed) SetNativeWindowPosition(p.X, p.Y);
@@ -211,7 +216,11 @@ public sealed partial class AppWindow
             ulong interval = _nativeFullscreenInterval;
             // AppKit counts a window as zoomed when it gets its frame back while it fills the display, and SDL drops the
             // bounds of a zoomed window.
-            if (windowed && WindowHandleKind == GpuWindowKind.Cocoa) AskNativeBounds();
+            if (windowed && WindowHandleKind == GpuWindowKind.Cocoa)
+            {
+                KeepOwedBoundsVisible();
+                SetOwedBounds();
+            }
             if (interval != _nativeFullscreenInterval) return;
             SetNativeWindowBorder(windowed);
             if (interval != _nativeFullscreenInterval) return;

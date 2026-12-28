@@ -42,7 +42,7 @@ public sealed partial class SilkWindowLifecycleTests
         var host = new Host { CloseRetry = TimedRetry(out _) };
         var window = host.Open();
         window.Show();
-        MakeLate(host, drain, gpuWorks: true);
+        MakeLate(host, drain, hidingReturnsFrames: false);
         int turns = 0;
         host.OnEvents = () =>
         {
@@ -122,9 +122,9 @@ public sealed partial class SilkWindowLifecycleTests
         return new() { Clock = () => now, Pause = pause => now += pause };
     }
 
-    static PendingCloseException MakeLate(Host host, bool drain, bool gpuWorks = false)
+    static PendingCloseException MakeLate(Host host, bool drain, bool hidingReturnsFrames = true)
     {
-        var pending = new PendingCloseException(gpuWorks);
+        var pending = new PendingCloseException(hidingReturnsFrames);
         if (drain) host.DrainFailure = pending;
         else host.GpuCloseFailure = pending;
         return pending;

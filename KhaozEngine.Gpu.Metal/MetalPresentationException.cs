@@ -27,5 +27,6 @@ internal sealed class MetalPresentationException(MetalPresentationRefusal reason
     bool IGpuCloseOutcome.CloseInconclusive => Command is nameof(IDisposable.Dispose) or nameof(IGpuCloseDrain.DrainForClose)
         && Reason is MetalPresentationRefusal.CloseInconclusive or MetalPresentationRefusal.QueueBusy;
 
-    bool IGpuCloseOutcome.GpuWorkPending => NativeOperation?.StartsWith("MTLCommandBuffer.", StringComparison.Ordinal) == true;
+    // The device names the retirement only after every submitted frame is done. Before that a present can still follow.
+    bool IGpuCloseOutcome.HidingReturnsFrames => NativeOperation == "CAMetalDrawable.retirement";
 }

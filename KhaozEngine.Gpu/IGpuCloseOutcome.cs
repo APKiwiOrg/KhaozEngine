@@ -4,6 +4,6 @@ internal interface IGpuCloseOutcome
 {
     bool CloseInconclusive { get; }
 
-    /// <summary>Whether the GPU still works on a frame.</summary>
-    bool GpuWorkPending => false;
+    /// <summary>Whether the close waits only for frames that come back once the window is hidden.</summary>
+    bool HidingReturnsFrames => true;
 }

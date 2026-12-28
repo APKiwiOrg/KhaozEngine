@@ -43,6 +43,21 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal(nameof(IGpuResourceFactory.CreateTimestampPool), failure.Command);
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("submission_admission", false)]
+    [InlineData("device_activity", false)]
+    [InlineData("MTLCommandBuffer.presentCompletion", false)]
+    [InlineData("CAMetalDrawable.retirement", true)]
+    public void OnlyADrawableThatComesBackLateAsksForAHiddenWindow(string? operation, bool hides)
+    {
+        var reason = operation is null ? MetalPresentationRefusal.QueueBusy : MetalPresentationRefusal.CloseInconclusive;
+        IGpuCloseOutcome refusal = new MetalPresentationException(reason, nameof(IDisposable.Dispose), "")
+        { NativeOperation = operation };
+        Assert.True(refusal.CloseInconclusive);
+        Assert.Equal(hides, refusal.HidingReturnsFrames);
+    }
+
     [MetalCandidateFact]
     public void ScissorIndexRefusalCarriesTheIndex()
     {

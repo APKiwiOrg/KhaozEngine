@@ -449,10 +449,10 @@ public sealed partial class SilkWindowLifecycleTests
         void IGpuDevice.Unmap(IGpuBuffer staging) => throw new NotSupportedException();
     }
 
-    sealed class PendingCloseException(bool gpuWorks = false) : Exception, IGpuCloseOutcome
+    sealed class PendingCloseException(bool hidingReturnsFrames = true) : Exception, IGpuCloseOutcome
     {
         bool IGpuCloseOutcome.CloseInconclusive => true;
-        bool IGpuCloseOutcome.GpuWorkPending => gpuWorks;
+        bool IGpuCloseOutcome.HidingReturnsFrames => hidingReturnsFrames;
     }
 
     public class CallbackProxy : DispatchProxy

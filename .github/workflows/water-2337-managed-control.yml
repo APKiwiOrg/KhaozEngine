@@ -1,0 +1,116 @@
+name: Windows water optics managed control
+
+on:
+  push:
+    branches: [feature/native-core-m2-hosted-water]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  water:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      MSBUILDDISABLENODEREUSE: '1'
+      KE_GPU_TESTS: '1'
+      KE_GRAPHICS_BACKEND: vulkan-native
+      KE_VULKAN_DEVICE: llvmpipe
+      KE_VULKAN_REQUIRED: '1'
+      KhaozNativeLibraryOnly: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: ./.github/actions/slangc-cache
+        with:
+          save: 'false'
+      - uses: ./.github/actions/shader-stage-cache
+      - name: Restore NuGet packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.nuget/packages
+            !~/.nuget/packages/khaozengine.*
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'nuget.config', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - name: Check source
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/check-dashes.sh --tree
+          sh scripts/check-prose.sh --tree
+          sh scripts/check-home-paths.sh --tree
+          sh scripts/check-file-size.sh --tree
+          git diff --check a4f143432 HEAD
+      - name: Resolve the retained Product CI stage
+        uses: ./.github/actions/physics-test-stage
+        with:
+          rid: win-x64
+          world-data: 'true'
+      - name: Build the render shard project
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p local-feed
+          dotnet build KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release -m:1 -p:KhaozNativeLibPath="$KhaozNativeLibPath"
+      - name: Install the pinned Windows lavapipe
+        shell: pwsh
+        run: |
+          scripts/tests/windows-vulkan-drivers.test.ps1
+          scripts/setup-windows-vulkan-leg.ps1 "$env:RUNNER_TEMP/windows-vulkan" -Evidence
+      - name: Capture the isolated class and then render-8
+        timeout-minutes: 46
+        shell: bash
+        run: |
+          set -euo pipefail
+          project=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+          target='FullyQualifiedName~WaterOpticsTriangleFullRenderGpuTests.'
+          evidence="$GITHUB_WORKSPACE/TestResults/water-2337"
+          shard=$(python3 scripts/gpu-test-shards.py filter windows-vulkan-native render-8)
+          shard=$(python3 scripts/gpu-test-shards.py comparison-filter "$shard")
+          round() {
+            local name=$1 filter=$2
+            shift 2
+            local out="$evidence/$name"
+            mkdir -p "$out/pool" "$out/provider" "$out/captures"
+            local launcher=()
+            if [ "$name" = render-8 ]; then
+              env "$@" sh scripts/vulkan-suite-discover.sh "$(cygpath -m "$out/discovery.jsonl")" "$filter" \
+                "$project" -p:TestTfmsInParallel=false
+              launcher=(python -B hosted-tool/through-water-class.py "$(cygpath -m "$out/water-class-outcomes.json")")
+            fi
+            env KE_WATER_OPTICS_OUTPUT="$(cygpath -m "$out/captures")" \
+              KE_VULKAN_SUITE_EVIDENCE="$(cygpath -m "$out/provider")" \
+              KE_POOL_WATCH=1 KE_POOL_WATCH_DIR="$(cygpath -m "$out/pool")" "$@" \
+              "${launcher[@]}" dotnet test "$project" -c Release --no-build -m:1 -p:TestTfmsInParallel=false \
+              --filter "$filter" --blame --results-directory "$(cygpath -m "$out")" \
+              --logger 'trx;LogFileName=results.trx' --logger 'console;verbosity=normal' \
+              -- RunConfiguration.MaxCpuCount=1 xUnit.ParallelizeTestCollections=false 2>&1 | tee "$out/test.log"
+            if [ "$name" = render-8 ]; then
+              test -s "$out/water-class-outcomes.json"
+            else
+              test -s "$out/results.trx"
+            fi
+            find "$out/captures" -name matched-controls.json | grep -q .
+            find "$out/captures" -name mixed-capabilities.json | grep -q .
+          }
+          round class-managed-control "$target" KE_RENDERER=managed KE_VULKAN_TEST_PROVIDER=control
+          round class-native-cpu "$target" DOTNET_PROCESSOR_COUNT=1 DOTNET_GCConserveMemory=9
+          round render-8 "$shard" KE_RENDERER=managed KE_VULKAN_TEST_PROVIDER=control
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: windows-water-optics
+          path: |
+            TestResults/water-2337
+            TestResults/profile.json
+            TestResults/windows-vulkan-provider.json
+          if-no-files-found: ignore
+          retention-days: 7

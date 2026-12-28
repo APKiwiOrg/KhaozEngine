@@ -1,6 +1,7 @@
 #include "plant_space.hpp"
 
 #include "ground_lattice.hpp"
+#include "map_text.hpp"
 #include "membership_chain.hpp"
 #include "membership_cold_geometry.hpp"
 #include "support_reach.hpp"
@@ -66,7 +67,7 @@ plant_status preparation_status(const membership_cold_failure& failure) noexcept
 }
 
 /// The demands of one chunk in MapFoliageCandidateSupport.Context's order. It stops at the first one it cannot name,
-/// so that a budget reached before it still refuses first.
+/// which wins over a full budget.
 struct demand_list {
     const map_effective_view& view;
     exact_xz minimum;
@@ -117,7 +118,7 @@ struct demand_list {
     void opening(record_ref reference, const horizontal_opening& of) {
         const auto* target = view.surface(of.patch.surface_id);
         if (target == nullptr) {
-            stopped = plant_status::unavailable;
+            stopped = plant_status::invalid;
             return;
         }
         const auto cells = range(*target);
@@ -174,7 +175,12 @@ struct plant_space::state {
     std::optional<membership_bound_context> context;
     std::string binding;
     std::string_view owner;
-    std::set<std::string_view> rooms;
+    struct room {
+        std::string_view owner;
+        plant_status refused;
+    };
+    /// In the order of their ids, as the released product holds its records.
+    std::vector<room> rooms;
     float reference_y = 0;
     float search_below = 0;
     float search_above = 0;
@@ -191,21 +197,29 @@ std::variant<plant_space, plant_status> plant_space::prepare(const plant_chunk_v
     made->search_below = support.search_below;
     made->search_above = support.search_above;
 
-    for (const auto& entry : effective.records) {
-        const auto found = effective.record(entry.reference);
+    std::vector<record_ref> records;
+    records.reserve(effective.records.size());
+    for (const auto& entry : effective.records)
+        records.push_back(entry.reference);
+    std::ranges::stable_sort(records, ordinal_less{}, [](record_ref reference) { return reference.id; });
+    for (const auto reference : records) {
+        const auto found = effective.record(reference);
         if (found.record == nullptr)
             continue;
         const auto* space = std::get_if<space_record>(&found.record->value);
-        if (space != nullptr && space->kind == space_kind::room)
-            made->rooms.insert(support_owner(input, entry.reference));
+        if (space == nullptr || space->kind != space_kind::room)
+            continue;
+        // Only the indoor rule asks for a room's owner, so a fault waits until a point does.
+        try {
+            made->rooms.push_back({support_owner(input, reference), plant_status::complete});
+        } catch (const membership_cold_failure& failure) {
+            made->rooms.push_back({{}, preparation_status(failure)});
+        }
     }
-    if (support.kind == foliage::support_kind::space) {
-        const auto anchor = std::ranges::find_if(effective.records,
-                                                 [&](const auto& entry) { return entry.reference.id == support.id; });
-        if (input.spaces().find(support.id) == no_space || anchor == effective.records.end())
-            return plant_status::unavailable;
-        made->owner = support_owner(input, anchor->reference);
-    }
+    const bool bound_space = support.kind == foliage::support_kind::space;
+    const auto anchor = std::ranges::find_if(records, [&](record_ref reference) { return reference.id == support.id; });
+    if (bound_space && (input.spaces().find(support.id) == no_space || anchor == records.end()))
+        return plant_status::unavailable;
 
     std::set<std::string_view> bounding;
     for (const auto* row : input.footprints()) {
@@ -221,11 +235,11 @@ std::variant<plant_space, plant_status> plant_space::prepare(const plant_chunk_v
         if (!demands.stopped && (floor || surface.indoor || bounding.contains(surface.ground.id)))
             demands.surface(surface);
     }
-    for (const auto& entry : effective.records) {
-        const auto found = effective.record(entry.reference);
+    for (const auto reference : records) {
+        const auto found = effective.record(reference);
         const auto* opening = found.record == nullptr ? nullptr : std::get_if<horizontal_opening>(&found.record->value);
         if (!demands.stopped && opening != nullptr)
-            demands.opening(entry.reference, *opening);
+            demands.opening(reference, *opening);
     }
     for (const auto* row : input.portals()) {
         const auto& portal = std::get<cave_portal>(row->value);
@@ -235,13 +249,27 @@ std::variant<plant_space, plant_status> plant_space::prepare(const plant_chunk_v
             demands.band(*portal.band_top);
     }
 
-    auto prepared = membership_bound_context::prepare(
-        effective, demands.rows, {static_cast<std::size_t>(effective.scope.limits.candidate_patches), faces});
-    if (const auto* failure = std::get_if<membership_cold_failure>(&prepared))
-        return preparation_status(*failure);
+    const auto patches = static_cast<std::size_t>(effective.scope.limits.candidate_patches);
+    auto prepared = membership_bound_context::prepare(effective, demands.rows, {patches, faces});
+    if (const auto* failure = std::get_if<membership_cold_failure>(&prepared)) {
+        const auto status = preparation_status(*failure);
+        if (status != plant_status::capacity_exceeded)
+            return status;
+        // The released stream goes on after a full budget, so a fault of a later patch or demand still wins.
+        membership_patch_validation validated(effective.reads.size());
+        for (const auto& demand : demands.rows) {
+            const auto later = validate_membership_patch(effective, effective.reads[demand.cell.read].key, validated,
+                                                         patches, "PrepareBounds");
+            if (const auto* fault = std::get_if<membership_cold_failure>(&later))
+                return preparation_status(*fault);
+        }
+        return demands.stopped.value_or(status);
+    }
     if (demands.stopped)
         return *demands.stopped;
     made->context.emplace(std::get<membership_bound_context>(std::move(prepared)));
+    if (bound_space)
+        made->owner = support_owner(input, *anchor);
     return plant_space(std::move(made));
 } catch (const membership_cold_failure& failure) {
     return preparation_status(failure);
@@ -375,6 +403,14 @@ plant_target plant_space::target(const fp::FpScope& scope, const foliage::bindin
     return {};
 }
 
-bool plant_space::indoor(std::string_view space) const { return state_->rooms.contains(space); }
+std::variant<bool, plant_status> plant_space::indoor(std::string_view space) const {
+    for (const auto& room : state_->rooms) {
+        if (room.refused != plant_status::complete)
+            return room.refused;
+        if (room.owner == space)
+            return true;
+    }
+    return false;
+}
 
 } // namespace khaoz::worlddata::map

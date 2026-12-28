@@ -1,6 +1,7 @@
 #include "map_plant_clearance_case.hpp"
 #include "map_plant_ground_case.hpp"
 #include "map_plant_instance_case.hpp"
+#include "map_plant_reviewed_case.hpp"
 #include "map_plant_scan_case.hpp"
 #include "map_trace_environment.hpp"
 #include "worlddata/map/plant_instances.hpp"
@@ -15,12 +16,14 @@
 #include <charconv>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <ostream>
 #include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -253,7 +256,7 @@ TEST_SUITE("map_plants") {
                         one.add(x);
                         one.add(z);
                         point(one, answer);
-                        one.add(answer.space && ground.indoor(*answer.space) ? 1 : 0);
+                        one.add(answer.space && std::get<bool>(ground.indoor(*answer.space)) ? 1 : 0);
                         const auto digest = one.digest();
                         words.text(digest);
                         ++asked;
@@ -409,6 +412,49 @@ TEST_SUITE("map_plants") {
         }
         compare("plant-instance-cases.tsv", rows);
         compare("plant-instance-groups.tsv", groups);
+    }
+
+    TEST_CASE("reviewed scenes clear as the managed chunk") {
+        const khaoz::fp::FpScope scope;
+        std::vector<std::string> rows{"scene\tstatus\ttally\tsha256"};
+        for (const auto name : map_plant_tests::reviewed_scenes) {
+            const map_plant_tests::reviewed_case made(name);
+            const auto prepared = map::plant_ground::prepare(scope, made.view);
+            auto status = std::holds_alternative<map::plant_status>(prepared)
+                              ? static_cast<int>(std::get<map::plant_status>(prepared))
+                              : 0;
+            std::optional<std::variant<map::plant_clearance, map::plant_status>> cleared;
+            if (status == 0) {
+                cleared.emplace(map::plant_clearance::prepare(scope, made.view, std::get<map::plant_ground>(prepared)));
+                if (const auto* refused = std::get_if<map::plant_status>(&*cleared))
+                    status = static_cast<int>(*refused);
+            }
+            map_ground_tests::words words;
+            words.add(status);
+            std::map<std::tuple<int, int, int>, int> tally;
+            if (status == 0) {
+                const auto& ground = std::get<map::plant_ground>(prepared);
+                const auto& clearing = std::get<map::plant_clearance>(*cleared);
+                map::plant_worker worker;
+                for (const auto& [x, z] : made.points) {
+                    const auto answer = clearing.evaluate(scope, ground.sample(scope, x, z, worker), x, z, worker);
+                    map_ground_tests::words one;
+                    point(one, answer);
+                    const auto digest = one.digest();
+                    words.text(digest);
+                    ++tally[{static_cast<int>(answer.status), static_cast<int>(answer.reason), answer.material}];
+                }
+            }
+            std::string counts;
+            for (const auto& [key, count] : tally) {
+                const auto [of, reason, material] = key;
+                counts += (counts.empty() ? "" : " ") + std::to_string(of) + "/" + std::to_string(reason) + "/" +
+                          std::to_string(material) + "=" + std::to_string(count);
+            }
+            rows.push_back(std::string(name) + "\t" + std::to_string(status) + "\t" + (counts.empty() ? "-" : counts) +
+                           "\t" + words.digest());
+        }
+        compare("plant-reviewed-cases.tsv", rows);
     }
 
     TEST_CASE("a posed floor has no support yet") {

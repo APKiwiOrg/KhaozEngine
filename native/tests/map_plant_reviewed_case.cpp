@@ -1,0 +1,135 @@
+#include "map_plant_reviewed_case.hpp"
+
+#include "worlddata/map/patch_storage.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <memory>
+#include <optional>
+
+namespace map_plant_tests {
+namespace {
+
+namespace map = khaoz::worlddata::map;
+namespace foliage = map::foliage;
+
+const map::ground_frame frame{{{1, 1}, {1, 100}, map::row_direction::positive_z}, 0};
+constexpr std::int32_t opening_slot = 5 * 64 + 5;
+
+bool budget_scene(std::string_view scene) { return scene.ends_with("-after-budget"); }
+
+} // namespace
+
+/// A square patch of level cells at one metre, every one present unless the scene says otherwise.
+void reviewed_case::add_patch(std::string_view id, int across, std::uint16_t underlay, std::string_view scene) {
+    auto storage = std::make_unique<map::patch_storage>(*std::pmr::get_default_resource(), 1 << 20);
+    const auto count = static_cast<std::size_t>(across * across);
+    const auto corners = static_cast<std::size_t>((across + 1) * (across + 1));
+    const auto words = (count + 63) / 64;
+    auto* heights = storage->allocate<std::int32_t>(corners);
+    std::fill_n(heights, corners, 100);
+    auto* cells = storage->allocate<map::surface_cell>(count);
+    std::fill_n(cells, count, map::surface_cell{underlay, 0, 0, 0, 0, 0});
+    auto* presence = storage->allocate<std::uint64_t>(words);
+    std::fill_n(presence, words, 0U);
+    for (std::size_t i = 0; i < count; ++i)
+        presence[i / 64] |= std::uint64_t{1} << (i % 64);
+    if (scene == "patch-fault-after-budget" && id == "z-floor")
+        cells[0].flags = 8;
+    std::span<const map::edge_subdivision> edges;
+    if (scene == "paint-over-face-limit" && id == "paint") {
+        auto* split = storage->allocate<map::edge_subdivision>(count * 4);
+        std::size_t used = 0;
+        for (int z = 0; z < across; ++z)
+            for (int x = 0; x < across; ++x) {
+                const auto cell = static_cast<std::size_t>(z * across + x);
+                if ((x + z) % 2 != 0) {
+                    presence[cell / 64] &= ~(std::uint64_t{1} << (cell % 64));
+                    continue;
+                }
+                for (int edge = 0; edge < 4; ++edge)
+                    split[used++] = {x, z, static_cast<std::uint8_t>(edge), 64};
+            }
+        edges = {split, used};
+    }
+    storage->view = {
+        {id, 0, 0}, {0, 0, across, across}, {heights, corners}, {cells, count}, {presence, words}, {}, edges, {}};
+    if (id == "floor" &&
+        (scene == "room-without-alias" || scene == "bound-after-budget" || scene == "bound-alias-after-budget")) {
+        std::optional<map::record_ref> alias;
+        if (scene != "bound-after-budget")
+            alias = map::record_ref{"gone", {id, 0, 0}};
+        storage->records.push_back({"room", map::space_record{map::space_kind::room, {}, alias, {}, {}, {}, {}}});
+    }
+    if (id == "floor" && (scene == "opening-elsewhere" || scene == "opening-after-budget"))
+        storage->records.push_back({"opening", map::horizontal_opening{{"gone", 0, 0}, {&opening_slot, 1}}});
+    patches_.push_back(map::patch_storage::finish(std::move(storage)));
+}
+
+reviewed_case::reviewed_case(std::string_view scene) {
+    patches_.reserve(3);
+    add_patch("floor", 16, 1, scene);
+    surfaces_.push_back({{"floor", frame, 0, 0, 0}, {}, {}});
+    if (scene == "paint-over-face-limit") {
+        add_patch("paint", 24, 3, scene);
+        surfaces_.push_back({{"paint", frame, 2, 0, 0}, {}, {}, "floor"});
+        targets_.push_back({"paint", "floor"});
+    }
+    if (scene == "opening-after-budget" || scene == "patch-fault-after-budget") {
+        add_patch("z-floor", 16, 1, scene);
+        surfaces_.push_back({{"z-floor", frame, 0, 0, 0}, {}, {}});
+    }
+    for (const auto& patch : patches_) {
+        reads_.push_back({patch.data().key, map::surface_patch_status::present, &patch, {}});
+        for (const auto& record : patch.data().records)
+            records_.push_back({{record.id, patch.data().key}, {}});
+    }
+    effective.surfaces = surfaces_;
+    effective.reads = reads_;
+    effective.records = records_;
+    effective.lists_every_surface = true;
+    effective.scope.minimum = {0.0F, 0.0F};
+    effective.scope.maximum = {64.0F, 64.0F};
+
+    const float origin = 4.0F;
+    full_.fill(std::byte{255});
+    layer_.support = {foliage::support_kind::surface, "floor"};
+    if (scene == "bound-after-budget" || scene == "bound-alias-after-budget")
+        layer_.support = {foliage::support_kind::space, "room", 1.0F, 2.0F, 1.0F};
+    layer_.origin_x = layer_.origin_z = origin;
+    layer_.cell_size = 0.125F;
+    layer_.width = layer_.depth = 33;
+    layer_.spacing = 1.0F;
+    layer_.seed = 7;
+    layer_.materials = {{1, "g", foliage::material_kind::ordinary}, {3, "g", foliage::material_kind::water}};
+    layer_.sampling = {"legacy-tile", 1, 0.0F};
+    layer_.exclude_solid_objects = true;
+    layer_.edge_fade = scene == "edge-of-fade" ? 0.5F : 0.0F;
+    for (std::int32_t z = 0; z < 2; ++z)
+        for (std::int32_t x = 0; x < 2; ++x)
+            layer_.chunks.push_back({{x, z}, {}, layer_.chunks.size()});
+    resident_.assign(layer_.chunks.size(), &full_);
+    const foliage::rect footprint = scene == "tiny-footprint" ? foliage::rect{1.2246468e-16F, -1.0F, 2.0F, 1.0F}
+                                                              : foliage::rect{-1.0F, -1.0F, 1.0F, 1.0F};
+    layer_.rules.push_back({"r", "house", {}, foliage::clearance_kind::solid, footprint});
+
+    blockers_.push_back({"house", {}, {{origin + 2.0, scene == "high-pose" ? 2e6 : 0.0, origin + 2.0, 0, 1}, "floor"}});
+    view.effective = &effective;
+    view.layer = &layer_;
+    view.densities = resident_;
+    view.declared_floors = declared_;
+    view.paint_targets = targets_;
+    view.blockers = blockers_;
+    view.blocker_candidates = 1;
+    if (budget_scene(scene))
+        view.limits.faces = 100;
+
+    for (int j = 0; j < 8; ++j)
+        for (int i = 0; i < 8; ++i)
+            points.emplace_back(origin + 0.3F + static_cast<float>(i) * 0.45F,
+                                origin + 0.3F + static_cast<float>(j) * 0.45F);
+    if (scene == "edge-of-fade")
+        points.emplace_back(7.0F, 6.3F);
+}
+
+} // namespace map_plant_tests

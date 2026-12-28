@@ -51,7 +51,8 @@ class plant_space {
     /// MapFoliageSupportIdentity.ForClearance over the selection of a mask's binding.
     [[nodiscard]] plant_target target(const fp::FpScope& scope, const foliage::binding& of, exact_xz point) const;
     /// Whether the space is one a room belongs to.
-    [[nodiscard]] bool indoor(std::string_view space) const;
+    /// Or the status of a room that has no owner, met before one that matches.
+    [[nodiscard]] std::variant<bool, plant_status> indoor(std::string_view space) const;
 
   private:
     struct state;

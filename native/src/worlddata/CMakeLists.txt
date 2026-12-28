@@ -368,6 +368,7 @@ set_property(SOURCE map/exact_affine.cpp map/exact_geometry.cpp map/exact_interv
     "${PROJECT_SOURCE_DIR}/tests/map_plant_ground_case.cpp"
     "${PROJECT_SOURCE_DIR}/tests/map_plant_clearance_case.cpp"
     "${PROJECT_SOURCE_DIR}/tests/map_plant_instance_case.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/map_plant_reviewed_case.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")
@@ -430,6 +431,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/map_plant_ground_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_plant_clearance_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_plant_instance_case.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_plant_reviewed_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_prepared_space_fixture.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_case.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_row.cpp"
@@ -522,7 +524,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapGround 7 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapSpaces 4 --test-suite=map_spaces)
-    khaoz_add_doctest(worlddata.MapPlants 5 --test-suite=map_plants)
+    khaoz_add_doctest(worlddata.MapPlants 6 --test-suite=map_plants)
     khaoz_add_doctest(worlddata.MapSupport 1 --test-suite=map_support)
     khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
@@ -542,7 +544,7 @@ if(BUILD_TESTING)
             plant-scan-cases.tsv plant-scan-groups.tsv
             plant-ground-scopes.tsv plant-ground-cases.tsv plant-ground-groups.tsv
             plant-clearance-scopes.tsv plant-clearance-cases.tsv
-            plant-clearance-groups.tsv plant-instance-cases.tsv plant-instance-groups.tsv
+            plant-clearance-groups.tsv plant-instance-cases.tsv plant-instance-groups.tsv plant-reviewed-cases.tsv
             space-cold-cases.tsv space-cold-groups.tsv space-cold-scopes.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)

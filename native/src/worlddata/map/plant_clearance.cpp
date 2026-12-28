@@ -68,10 +68,15 @@ std::optional<bounds> proxy(const space_pose& pose, const foliage::rect& footpri
 
 /// MapResourceTransform.Xz of a binary32 local point: binary64 composition, then one freeze to the quantum.
 plant_status transform(const space_pose& pose, float local_x, float local_z, exact_xz& out) noexcept {
+    if (!std::isfinite(local_x) || !std::isfinite(local_z))
+        return plant_status::unavailable;
+    // The managed point takes its local coordinates exactly before anything else, which a tiny one overflows.
+    exact_value taken;
+    if (exact_value::from_single(local_x, taken) != exact_status::ok ||
+        exact_value::from_single(local_z, taken) != exact_status::ok)
+        return plant_status::not_representable;
     if (!std::isfinite(pose.x) || !std::isfinite(pose.y) || !std::isfinite(pose.z) ||
         !std::isfinite(pose.yaw_radians) || !std::isfinite(pose.scale) || pose.scale <= 0)
-        return plant_status::unavailable;
-    if (!std::isfinite(local_x) || !std::isfinite(local_z))
         return plant_status::unavailable;
     const auto [s, c] = sin_cos(pose.yaw_radians);
     const double x = static_cast<double>(local_x) * pose.scale, z = static_cast<double>(local_z) * pose.scale;
@@ -81,7 +86,8 @@ plant_status transform(const space_pose& pose, float local_x, float local_z, exa
         return exact_value::make(static_cast<std::int64_t>(std::nearbyint(value * quantum)), quantum, frozen) ==
                exact_status::ok;
     };
-    if (!freeze(pose.x + c * x + s * z, out.x) || !freeze(pose.z - s * x + c * z, out.z))
+    exact_value height;
+    if (!freeze(pose.x + c * x + s * z, out.x) || !freeze(pose.z - s * x + c * z, out.z) || !freeze(pose.y, height))
         return plant_status::unavailable;
     return plant_status::complete;
 }
@@ -313,8 +319,13 @@ plant_clearance::tile plant_clearance::tile_reason(const fp::FpScope& scope, con
         return point.status;
     if (point.reason != plant_reason::accepted)
         return point.reason;
-    if (chunk_->layer->exclude_indoors && point.space && ground_->indoor(*point.space))
-        return plant_reason::indoor;
+    if (chunk_->layer->exclude_indoors && point.space) {
+        const auto room = ground_->indoor(*point.space);
+        if (const auto* status = std::get_if<plant_status>(&room))
+            return *status;
+        if (std::get<bool>(room))
+            return plant_reason::indoor;
+    }
     const auto grid = point.face
                           ? std::ranges::find_if(
                                 ground_->grids_,

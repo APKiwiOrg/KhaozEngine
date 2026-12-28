@@ -35,7 +35,9 @@ class plant_ground {
     /// MapPreparedFoliageSupport.Sample for a point of the chunk. Views in the answer end with this object.
     [[nodiscard]] plant_surface_point sample(const fp::FpScope& scope, float x, float z,
                                              plant_worker& worker) const noexcept;
-    [[nodiscard]] bool indoor(std::string_view space) const { return space_->indoor(space); }
+    [[nodiscard]] std::variant<bool, plant_status> indoor(std::string_view space) const {
+        return space_->indoor(space);
+    }
 
   private:
     friend class plant_clearance;

@@ -1,0 +1,162 @@
+#include "worlddata/files/folder_read.hpp"
+#include "worlddata_file_fixture.hpp"
+
+#include <algorithm>
+#include <array>
+#include <doctest/doctest.h>
+#include <ostream>
+#include <utility>
+
+#ifdef _WIN32
+#define NOMINMAX
+#include <sddl.h>
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
+
+namespace khaoz::worlddata::files::test {
+namespace {
+
+entry_name name_of(std::u16string_view spelling) {
+    auto name = entry_name::parse(spelling);
+    REQUIRE(std::holds_alternative<entry_name>(name));
+    return std::get<entry_name>(std::move(name));
+}
+
+read_folder open(const std::filesystem::path& path) {
+    auto folder = read_folder::open(path);
+    REQUIRE(std::holds_alternative<read_folder>(folder));
+    return std::get<read_folder>(std::move(folder));
+}
+
+void check_payload(const result<file_bytes>& answer, std::string_view expected) {
+    const auto* payload = std::get_if<file_bytes>(&answer);
+    REQUIRE(payload != nullptr);
+    CHECK(std::ranges::equal(payload->bytes, std::as_bytes(std::span(expected))));
+}
+
+template <typename T> error check_reason(const result<T>& answer, io_reason reason) {
+    const auto* failure = std::get_if<error>(&answer);
+    REQUIRE(failure != nullptr);
+    CHECK(failure->reason == reason);
+    return *failure;
+}
+
+TEST_CASE("folder lookup accepts root aliases, internal links, mount-style links and hard links" *
+          doctest::test_suite("folder_read")) {
+    const temporary_folder fixture;
+    const auto actual = fixture.path / "actual";
+    const auto alias = fixture.path / "alias";
+    std::filesystem::create_directories(actual / "..timestamp");
+    std::filesystem::create_directory_symlink(actual, alias);
+    put_file(actual / "..timestamp" / "payload", "contents");
+    std::filesystem::create_directory_symlink("..timestamp", actual / "..data");
+    std::filesystem::create_symlink(std::filesystem::path("..data") / "payload", actual / "mounted");
+    std::filesystem::create_symlink(actual / "..timestamp" / "payload", actual / "absolute");
+    std::filesystem::create_hard_link(actual / "..timestamp" / "payload", actual / "hard");
+    std::filesystem::create_directory(actual / "nested");
+    std::filesystem::create_symlink(std::filesystem::path("..") / "..data" / "payload", actual / "nested" / "up");
+
+    const auto root = open(actual);
+    const auto linked_root = open(alias);
+    CHECK(root.identity() == linked_root.identity());
+    CHECK(root.identity() != open(fixture.path).identity());
+    check_payload(linked_root.read(std::array{name_of(u"mounted")}, {16}), "contents");
+    check_payload(linked_root.read(std::array{name_of(u"absolute")}, {16}), "contents");
+    check_payload(linked_root.read(std::array{name_of(u"hard")}, {16}), "contents");
+    check_payload(linked_root.read(std::array{name_of(u"nested"), name_of(u"up")}, {16}), "contents");
+}
+
+TEST_CASE("the confined walk refuses an escape before a nonregular outside target is opened" *
+          doctest::test_suite("folder_read")) {
+    const temporary_folder fixture;
+    const auto world = fixture.path / "inside";
+    const auto outside = fixture.path / "outside";
+    std::filesystem::create_directory(world);
+#ifdef _WIN32
+    put_file(outside, "denied");
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    REQUIRE(ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(D;;FR;;;WD)(A;;FA;;;WD)", SDDL_REVISION_1,
+                                                                 &descriptor, nullptr));
+    const auto protected_file =
+        SetFileSecurityW(outside.c_str(), DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, descriptor);
+    LocalFree(descriptor);
+    REQUIRE(protected_file != 0);
+    std::filesystem::create_symlink(outside, world / "external");
+#else
+    REQUIRE(mkfifo(outside.c_str(), 0600) == 0);
+    std::filesystem::create_symlink(outside, world / "external");
+#endif
+    std::filesystem::create_symlink(std::filesystem::path("..") / "outside", world / "escape");
+
+    const auto folder = open(world);
+    const auto direct = read_file(outside, 16);
+    const auto* direct_failure = std::get_if<read_failure>(&direct);
+    REQUIRE(direct_failure != nullptr);
+#ifdef _WIN32
+    CHECK(direct_failure->reason == read_reason::access_denied);
+#else
+    CHECK(direct_failure->reason == read_reason::not_regular);
+#endif
+    CHECK(check_reason(folder.read(std::array{name_of(u"external")}, {16}), io_reason::unsafe_path).system_error == 0);
+    CHECK(check_reason(folder.read(std::array{name_of(u"escape")}, {16}), io_reason::unsafe_path).system_error == 0);
+}
+
+TEST_CASE("a forty-link chain is admitted and a forty-first link or cycle is refused" *
+          doctest::test_suite("folder_read")) {
+    const temporary_folder fixture;
+    put_file(fixture.path / "payload", "ok");
+    std::filesystem::path preceding = "payload";
+    for (int index = 1; index <= 41; ++index) {
+        const auto spelling = std::filesystem::path("link" + std::to_string(index));
+        std::filesystem::create_symlink(preceding, fixture.path / spelling);
+        preceding = spelling;
+    }
+    std::filesystem::create_symlink("cycle", fixture.path / "cycle");
+    const auto folder = open(fixture.path);
+    check_payload(folder.read(std::array{name_of(u"link40")}, {2}), "ok");
+    check_reason(folder.read(std::array{name_of(u"link41")}, {2}), io_reason::unsafe_path);
+    check_reason(folder.read(std::array{name_of(u"cycle")}, {2}), io_reason::unsafe_path);
+}
+
+TEST_CASE("a dangling leaf link preserves the original requested parent diagnosis" *
+          doctest::test_suite("folder_read")) {
+    const temporary_folder fixture;
+    std::filesystem::create_symlink(std::filesystem::path("missing-parent") / "missing-file",
+                                    fixture.path / "dangling");
+    const auto folder = open(fixture.path);
+    check_reason(folder.read(std::array{name_of(u"dangling")}, {16}), io_reason::file_missing);
+    check_reason(folder.read(std::array{name_of(u"missing-parent"), name_of(u"missing-file")}, {16}),
+                 io_reason::directory_missing);
+}
+
+TEST_CASE("content resolution returns the real path and keeps parent steps under the selected root" *
+          doctest::test_suite("folder_read")) {
+    const temporary_folder fixture;
+    const auto root = fixture.path / "root";
+    const auto world = root / "world";
+    std::filesystem::create_directories(world);
+    put_file(root / "catalog", "ok");
+    std::filesystem::create_symlink("catalog", root / "alias");
+    const auto content = resolve_content_path(root, world, u"../alias");
+    REQUIRE(std::holds_alternative<std::filesystem::path>(content));
+    CHECK(std::get<std::filesystem::path>(content) == std::filesystem::canonical(root / "catalog"));
+    check_reason(resolve_content_path(world, world, u"../alias"), io_reason::unsafe_path);
+    check_reason(resolve_content_path(root, world, u"/catalog"), io_reason::unsafe_path);
+    check_reason(resolve_content_path(root, fixture.path, u"root/catalog"), io_reason::unsafe_path);
+    check_reason(resolve_content_path(root, world, u"../catalog/"), io_reason::unsafe_path);
+}
+
+TEST_CASE("entry names cannot address devices, streams or another path component" *
+          doctest::test_suite("folder_read")) {
+    REQUIRE(std::holds_alternative<entry_name>(entry_name::parse(u"console.json")));
+    check_reason(entry_name::parse(u"nul.txt"), io_reason::unsafe_path);
+    check_reason(entry_name::parse(u"COM\u00B9 .json"), io_reason::unsafe_path);
+    check_reason(entry_name::parse(u"valid:stream"), io_reason::unsafe_path);
+    check_reason(entry_name::parse(u".."), io_reason::unsafe_path);
+    check_reason(entry_name::parse(u"folder/file"), io_reason::unsafe_path);
+}
+
+} // namespace
+} // namespace khaoz::worlddata::files::test

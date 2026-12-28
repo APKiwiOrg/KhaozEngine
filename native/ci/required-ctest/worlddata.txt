@@ -1,4 +1,6 @@
 worlddata.Store
+worlddata.FileRead
+worlddata.FolderRead
 worlddata.Layout
 worlddata.Math
 worlddata.MapNumbers

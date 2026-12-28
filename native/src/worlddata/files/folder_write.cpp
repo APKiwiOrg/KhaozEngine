@@ -154,7 +154,7 @@ outcome locked_folder::ensure_regions() {
     return created;
 }
 
-result<fresh_file> locked_folder::create_fresh(folder_part part, const entry_name& name) {
+result<fresh_file> locked_folder::create_fresh(folder_part part, const entry_name& name, identity_reader identify) {
     try {
         if (!state_)
             return path_error(operation::create_file, io_reason::invalid_state);
@@ -166,13 +166,21 @@ result<fresh_file> locked_folder::create_fresh(folder_part part, const entry_nam
         auto storage = std::make_unique<fresh_file::state>();
         storage->sealed = std::make_unique<sealed_file::state>(
             sealed_file::state{state_->identity, part, std::filesystem::path(name.text()), {}});
-        auto file = create_exclusive(std::get<opened_file>(opened), storage->sealed->name);
+        const auto& parent = std::get<opened_file>(opened);
+        auto file = create_exclusive(parent, storage->sealed->name);
         if (const auto* failure = std::get_if<error>(&file))
             return *failure;
         storage->handle = std::get<opened_file>(std::move(file));
-        const auto identity = identify_directory(storage->handle);
-        if (const auto* failure = std::get_if<error>(&identity))
+        const auto identity = (identify ? identify : identify_directory)(storage->handle);
+        if (const auto* failure = std::get_if<error>(&identity)) {
+            static_cast<void>(finish_payload(storage->handle));
+            try {
+                static_cast<void>(remove_child(parent, storage->sealed->name));
+            } catch (...) {
+                return *failure;
+            }
             return *failure;
+        }
         storage->sealed->identity = std::get<folder_identity>(identity);
         return fresh_file(std::move(storage));
     } catch (const std::bad_alloc&) {

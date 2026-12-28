@@ -113,6 +113,8 @@ save_step_result save_disk_model::operate(const save_tiles::save_step& step, std
         return failed(io_reason::disk_full);
     if (fault == effect::sharing_violation)
         return failed(io_reason::sharing_violation);
+    if (fault == effect::unknown_unapplied)
+        return {rename_effect::unknown, fault_error(io_reason::io)};
     if (fault == effect::no_flush || fault == effect::reuse_stage)
         return {};
     auto& names = visible_names(disk, step.folder);
@@ -178,6 +180,8 @@ save_step_result save_disk_model::operate(const save_tiles::save_step& step, std
         names.insert_or_assign(std::u16string(step.destination->text()), selected);
         if (fault == effect::after_rename)
             return {rename_effect::replaced, fault_error(io_reason::io)};
+        if (fault == effect::unknown_applied)
+            return {rename_effect::unknown, fault_error(io_reason::io)};
         return {rename_effect::replaced, {}};
     }
     case save_file_step::remove:

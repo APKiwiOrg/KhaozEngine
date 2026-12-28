@@ -308,15 +308,26 @@ TEST_CASE("A null marker list invalidates the destination metadata without losin
 TEST_CASE("A retry completes known deletions and preserves an unlisted normal file" *
           doctest::test_suite("tiles_save_commit")) {
     destination target;
-    target.files.write_manifest(destination_manifest(raw_region));
-    target.write_region(raw_region);
+    bool won = true;
+    bool old_bytes = true;
+    SUBCASE("The attempt lost and never authorized deletion of its addition") { won = false; }
+    SUBCASE("The attempt won and left a verified normal file") {}
+    SUBCASE("The attempt won but a different file occupies the former normal name") { old_bytes = false; }
+    const auto populated = destination_manifest(raw_region);
+    const std::string empty_text(minimal_manifest);
+    const auto& prior = won ? populated : empty_text;
+    const auto& attempted = won ? empty_text : populated;
+    target.files.write_manifest(prior);
+    target.write_region(won && old_bytes ? raw_region : "a person's unrelated file");
     const auto regions = target.files.folder.path / "regions";
     files::test::put_file(regions / "r_9_0.json", raw_region);
     test::file_token_owner baseline;
     const auto baseline_revision = target.capture(baseline);
-    target.files.write_manifest(minimal_manifest);
+    target.files.write_manifest(attempted);
     test::file_token_owner uncertain;
     const auto uncertain_revision = target.capture(uncertain);
+    if (!won)
+        target.files.write_manifest(prior);
 
     test::product_document document;
     auto empty = test::empty_world();
@@ -338,8 +349,33 @@ TEST_CASE("A retry completes known deletions and preserves an unlisted normal fi
     REQUIRE(khaoz_tiles_commit_save(plan.value.plan, &reply) == KHAOZ_OK);
     plan.refusal = reply.refusal;
     REQUIRE(reply.outcome == static_cast<uint32_t>(KHAOZ_TILES_SAVE_SAVED));
-    CHECK_FALSE(std::filesystem::exists(regions / "r_0_0.json"));
+    CHECK(std::filesystem::exists(regions / "r_0_0.json") == !(won && old_bytes));
     CHECK(std::filesystem::exists(regions / "r_9_0.json"));
+}
+
+TEST_CASE("World cleanup leaves a prefab's closed scratch file available to publish" *
+          doctest::test_suite("tiles_save_commit")) {
+    destination target;
+    target.files.write_manifest(minimal_manifest);
+    const auto root = target.files.folder.path;
+    const auto pending = root / ".tilewrite-01234567890123456789012345678901.tmp";
+    const auto retired = root / "world.json.01234567890123456789012345678901.tmp";
+    files::test::put_file(pending, "closed prefab payload");
+    files::test::put_file(retired, "an obsolete world scratch file");
+    test::product_document document;
+    const auto world = document.publish(save_document(true));
+    test::file_token_owner lock;
+    target.acquire(lock);
+    prepared_output plan;
+    require_plan(lock.token, request(world), plan);
+    khaoz_tiles_save_reply reply{};
+    REQUIRE(khaoz_tiles_commit_save(plan.value.plan, &reply) == KHAOZ_OK);
+    plan.refusal = reply.refusal;
+    REQUIRE(reply.outcome == static_cast<std::uint32_t>(KHAOZ_TILES_SAVE_SAVED));
+    CHECK_FALSE(std::filesystem::exists(retired));
+    REQUIRE(std::filesystem::exists(pending));
+    std::filesystem::rename(pending, root / "prefab.json");
+    CHECK(std::filesystem::file_size(root / "prefab.json") == std::string_view("closed prefab payload").size());
 }
 
 TEST_CASE("A manifest changed after planning refuses with both exact revision hashes" *

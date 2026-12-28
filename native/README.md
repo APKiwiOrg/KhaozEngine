@@ -2816,6 +2816,7 @@ promoting any new region or deleting a departed region. Windows uses the handle-
 as the process-exit boundary. Cleanup flushes the directories it changed. A normal region file
 can be removed only when a manifest known to this save named it. Exact obsolete stage and scratch
 names can be cleaned once the new manifest barrier has completed.
+A blocked deletion can leave an unlisted normal file until an editor removes it or a later addition replaces it.
 
 `Refused` leaves the prior revision selected and removes this attempt's scratch files and
 unselected stages where the filesystem permits. When the revision changed, it removes only

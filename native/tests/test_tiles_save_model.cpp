@@ -386,6 +386,57 @@ TEST_CASE("The publication recheck catches a manifest replaced while payloads we
     CHECK(khaoz_tiles_release_refusal(reply.refusal.detail) == KHAOZ_OK);
 }
 
+TEST_CASE("An uncertain replacement can retain a home region only when both candidates agree" *
+          doctest::test_suite("tiles_save_model")) {
+    const khaoz::fp::FpScope scope;
+    test::product_document document;
+    const auto authored = document.publish(version_input());
+    const auto initial = old_disk();
+    test::save_disk_model control(initial);
+    constexpr auto replace_flags = std::uint32_t{KHAOZ_TILES_SAVE_HOME} | std::uint32_t{KHAOZ_TILES_SAVE_REPLACE} |
+                                   std::uint32_t{KHAOZ_TILES_SAVE_BASELINE_KNOWN};
+    const auto first = prepare(scope, *authored.snapshot, control, replace_flags);
+    REQUIRE(commit(first, control) == KHAOZ_TILES_SAVE_SAVED);
+    const auto publication = std::ranges::find_if(
+        control.events, [](const auto& event) { return event.kind == save_file_step::replace_manifest; });
+    REQUIRE(publication != control.events.end());
+    const auto position = static_cast<std::size_t>(publication - control.events.begin()) + 1;
+
+    auto fault = test::save_disk_fault::effect::unknown_unapplied;
+    auto selected = disk_world::previous;
+    SUBCASE("The attempt never became visible") {}
+    SUBCASE("The attempted manifest already selects the new regions") {
+        fault = test::save_disk_fault::effect::unknown_applied;
+        selected = disk_world::next;
+    }
+    test::save_disk_model interrupted(initial, {position, fault});
+    REQUIRE(commit(first, interrupted) == KHAOZ_TILES_SAVE_UNCERTAIN);
+    REQUIRE(load_disk(scope, interrupted.disk) == selected);
+
+    khaoz_tiles_save_version_input retry{};
+    retry.flags = std::uint32_t{KHAOZ_TILES_SAVE_HOME} | std::uint32_t{KHAOZ_TILES_SAVE_BASELINE_KNOWN} |
+                  std::uint32_t{KHAOZ_TILES_SAVE_UNCERTAIN_KNOWN};
+    retry.baseline = first.previous.revision;
+    retry.uncertain = first.next.revision;
+    const save_plan_request input{*authored.snapshot,
+                                  test_directory,
+                                  {},
+                                  files::durability::local_power_loss,
+                                  retry,
+                                  &required_row(first.previous.content),
+                                  &required_row(first.next.content)};
+    test::save_disk_model resumed(std::move(interrupted.disk));
+    std::optional<prepared_commit> plan;
+    refusal_detail refusal;
+    REQUIRE(prepare_version_save(scope, input, resumed, plan, refusal) == KHAOZ_OK);
+    const auto& prepared = required_row(plan);
+    REQUIRE(commit(prepared, resumed) == KHAOZ_TILES_SAVE_SAVED);
+    CHECK(load_disk(scope, resumed.disk.power_cut(0)) == disk_world::next);
+    CHECK(std::ranges::any_of(resumed.events, [](const auto& event) {
+        return event.kind == save_file_step::write && event.source.starts_with(u"r_0_0.json.");
+    }));
+}
+
 TEST_CASE("A home save writes only the edited region and reads the retained raw payload once" *
           doctest::test_suite("tiles_save_model")) {
     const khaoz::fp::FpScope scope;

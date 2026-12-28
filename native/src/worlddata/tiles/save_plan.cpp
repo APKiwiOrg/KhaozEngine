@@ -47,6 +47,11 @@ std::string valid_hash(const nullable_manifest_text& text) {
     return value;
 }
 
+std::string region_hash_of(const manifest* world, region_coord key) {
+    const auto* row = world ? world->find_region(key.rx, key.rz) : nullptr;
+    return row ? valid_hash(row->hash) : std::string{};
+}
+
 std::string revision_text(const khaoz_tiles_file_revision& value) {
     digest256 digest;
     std::memcpy(digest.data(), value.digest.bytes, digest.size());
@@ -119,6 +124,7 @@ class planner {
     void load_destination();
     void inspect_paths();
     void check_revision(bool partially_loaded);
+    bool owns_departure(const manifest* selected, region_coord key, const entry_name& normal);
     void plan_region(region_coord key, bool resident, std::int32_t planes, bool changed, save_rows& rows);
     void plan_remaining_recovery();
     void plan_manifest(save_rows& rows);
@@ -253,6 +259,21 @@ void planner::discard_redundant_stage(region_coord key) {
         result_.deletes.push_back({key, std::move(staged.mapped())});
 }
 
+bool planner::owns_departure(const manifest* selected, region_coord key, const entry_name& normal) {
+    if (selected && selected->find_region(key.rx, key.rz))
+        return true;
+    const bool attempt_won = flag(KHAOZ_TILES_SAVE_UNCERTAIN_KNOWN) &&
+                             same_save_revision(result_.previous.revision, request_.input.uncertain);
+    if (!attempt_won || !selected)
+        return false;
+    const auto expected = region_hash_of(request_.baseline, key);
+    if (expected.empty())
+        return false;
+    const auto read = fs_.read(folder_part::regions, normal, {file_limits::region_bytes});
+    const auto* bytes = std::get_if<files::file_bytes>(&read);
+    return bytes && digest_hex(sha256(bytes->bytes)) == expected;
+}
+
 void planner::inspect_paths() {
     const auto region_directory = engine_file_name(regions_spelling);
     std::optional<entry_name> unsafe;
@@ -269,9 +290,6 @@ void planner::inspect_paths() {
         fail(unsafe_path, folder_part::root, *unsafe, KHAOZ_TILES_REASON_WORLD_FILE_PATH_UNSAFE);
 
     std::optional<region_coord> unsafe_key;
-    const auto names_region = [](const manifest* world, region_coord key) {
-        return world && world->find_region(key.rx, key.rz);
-    };
     const auto list = fs_.visit(folder_part::regions, [&](std::u16string_view name, files::entry_kind kind) {
         const auto region = save_region_entry(name);
         if (!region)
@@ -286,11 +304,11 @@ void planner::inspect_paths() {
         const auto key = region->key;
         const auto* previous = result_.previous.content ? &*result_.previous.content : nullptr;
         if (region->staged_hash.empty()) {
-            const bool known = names_region(previous, key) ||
-                               (flag(KHAOZ_TILES_SAVE_BASELINE_KNOWN) && names_region(request_.baseline, key)) ||
-                               (flag(KHAOZ_TILES_SAVE_UNCERTAIN_KNOWN) && names_region(request_.uncertain, key));
-            if (known && state_of(request_.snapshot, key) == KHAOZ_TILES_ABSENT)
-                result_.deletes.push_back({key, engine_file_name(name)});
+            if (state_of(request_.snapshot, key) == KHAOZ_TILES_ABSENT) {
+                auto normal = engine_file_name(name);
+                if (owns_departure(previous, key, normal))
+                    result_.deletes.push_back({key, std::move(normal)});
+            }
         } else if (previous) {
             const auto* row = previous->find_region(key.rx, key.rz);
             if (row && std::ranges::equal(valid_hash(row->hash), region->staged_hash))
@@ -404,9 +422,12 @@ void planner::plan_region(region_coord key, bool resident, std::int32_t planes, 
         flag(KHAOZ_TILES_SAVE_BASELINE_KNOWN) && same_save_revision(result_.previous.revision, request_.input.baseline);
     const bool matches_uncertain = flag(KHAOZ_TILES_SAVE_UNCERTAIN_KNOWN) &&
                                    same_save_revision(result_.previous.revision, request_.input.uncertain);
-    const bool retain =
-        !flag(KHAOZ_TILES_SAVE_FORCE) && !changed && previous &&
-        (flag(KHAOZ_TILES_SAVE_HOME) ? matches_baseline || matches_uncertain : previous_hash == canonical_hash);
+    const bool candidates_agree = !flag(KHAOZ_TILES_SAVE_UNCERTAIN_KNOWN) ||
+                                  (!previous_hash.empty() && previous_hash == region_hash_of(request_.baseline, key) &&
+                                   previous_hash == region_hash_of(request_.uncertain, key));
+    const bool retain = !flag(KHAOZ_TILES_SAVE_FORCE) && !changed && previous &&
+                        (flag(KHAOZ_TILES_SAVE_HOME) ? (matches_baseline || matches_uncertain) && candidates_agree
+                                                     : previous_hash == canonical_hash);
     if (retain || stages_.contains(ordered_key(key))) {
         const auto retained = target_region(key, normal, previous_hash);
         if (retain && retained && required_row(result_.previous.content).plane_count == planes) {

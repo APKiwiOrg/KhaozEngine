@@ -218,8 +218,9 @@ in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test 
 FP environment access when compiling a translation unit that uses the guard. Windows boundaries
 force-include the [shared pragma header](src/common/fp_environment.hpp). Such a unit can't include
 `<numeric>`, because the MSVC header turns precise semantics off, so the check refuses it on every
-platform. Product CI audits each
-shipping RID's compile database against its source snapshot and also audits the Linux sanitizer build.
+platform. It follows quoted includes through first-party headers and identifies the file that includes
+`<numeric>`. Product CI audits each shipping RID's compile database against its source snapshot and
+also audits the Linux sanitizer build.
 Both checks use the [same exception list](scripts/native_fp_exceptions.py) for the JPEG thumbnail
 decoder in the shared native object target. The decoder uses `/fp:strict` with MSVC and
 `-ffp-contract=off` on other compilers.

@@ -262,12 +262,12 @@ TEST_SUITE("map_plants") {
             map::plant_cell_metrics metrics;
             long long points = 0;
             for (int index = freeze ? 1 : 0; index < (freeze ? 2 : posed ? 32 : ground_cases); ++index) {
-                const auto ground = frozen == map_plant_tests::plant_freeze::shared
-                                        ? map_plant_tests::ground_theme::spaces
-                                    : freeze ? map_plant_tests::ground_theme::plain
-                                    : posed  ? map_plant_tests::ground_theme::legacy
-                                             : static_cast<map_plant_tests::ground_theme>(theme);
-                map_plant_tests::ground_case made(ground, index, posed, frozen);
+                const auto theme_kind = frozen == map_plant_tests::plant_freeze::shared
+                                            ? map_plant_tests::ground_theme::spaces
+                                        : freeze ? map_plant_tests::ground_theme::plain
+                                        : posed  ? map_plant_tests::ground_theme::legacy
+                                                 : static_cast<map_plant_tests::ground_theme>(theme);
+                map_plant_tests::ground_case made(theme_kind, index, posed, frozen);
                 load_scope(scopes, made.effective.scope);
                 INFO(name, " case ", index);
                 const auto prepared = map::plant_ground::prepare(scope, made.view, use_cache);

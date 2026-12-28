@@ -75,5 +75,3 @@ exempt KETEST002 tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerf
 exempt KETEST002 tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfExecutable.cs
 # A private-method IL fence verifies the orphan route without constructing a native Metal device headlessly (owner approved)
 exempt KETEST002 tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfMetalDiagnosticsTests.Orphan.cs
-# Cold native D3D11 adapter identity inspection deliberately avoids backend API changes (owner approved)
-exempt KETEST002 tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/RendererPerfNativeIdentity.cs

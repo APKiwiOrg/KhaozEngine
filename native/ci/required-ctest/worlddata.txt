@@ -22,6 +22,7 @@ worlddata.MapFoliage
 worlddata.MapFoliageAllocations
 worlddata.MapRootAllocations
 worlddata.MapWater
+worlddata.MapWaterWork
 worlddata.MapPayloads
 worlddata.MapPayloadSeeds
 worlddata.MapPayloadAllocations

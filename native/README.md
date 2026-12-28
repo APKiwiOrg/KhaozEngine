@@ -3930,6 +3930,12 @@ one to three byte edits. The directed fixture covers 50 kinds in each form. The 
 checks the retained block's live heap against a linear input bound and injects failure at every
 allocation of a whole-root read with water.
 
+The private water work meter checks pieces before vertices and counts traversal slots and cells
+together before a read. It preserves attempted domain, pair and traversal counts on a refusal.
+Footprint and triangle counts retain the last accepted charge. A wide traversal keeps its exact
+requested capacity through decimal range and its finding count through Int64 range.
+`worlddata.MapWaterWork` compares 17 directed charge and validation sequences against C#.
+
 **Standalone resource transforms**
 
 The root retains authored pose order and binary64 components, including signed zero. The codec

@@ -65,16 +65,23 @@ class membership_prepared_view {
 /// The borrowed acquisition outlives every stage and the finished view.
 class membership_preparation {
   public:
+    enum class measurement : std::uint8_t { membership, scene_header };
+
     [[nodiscard]] static std::variant<membership_preparation, membership_prepare_failure>
-    measure(const map_effective_view& view, membership_prepare_limits limits, bool scene_complete);
-    static void measure(const map_effective_view&&, membership_prepare_limits, bool) = delete;
+    measure(const map_effective_view& view, membership_prepare_limits limits, bool scene_complete,
+            measurement mode = measurement::membership);
+    static void measure(const map_effective_view&&, membership_prepare_limits, bool,
+                        measurement = measurement::membership) = delete;
 
     [[nodiscard]] const membership_inventory& inventory() const noexcept { return inventory_; }
     [[nodiscard]] std::span<const topology_record* const> records() const noexcept { return records_.witness_order(); }
     [[nodiscard]] std::optional<membership_prepare_failure> preflight(const fp::FpScope& scope) const;
+    [[nodiscard]] std::optional<membership_prepare_failure> preflight_geometry(const fp::FpScope& scope) const;
+    void admit_scene_bytes(std::size_t bytes, membership_byte_refusal& refusal) noexcept;
     [[nodiscard]] std::optional<membership_prepare_failure> plan(membership_demand_counts* counts = nullptr);
     [[nodiscard]] std::variant<membership_prepared_view, membership_prepare_failure>
-    finish(const fp::FpScope& scope, membership_face_allowance* faces = nullptr) &&;
+    finish(const fp::FpScope& scope, membership_face_allowance* faces = nullptr,
+           membership_geometry_counts* counts = nullptr, std::size_t* remaining_bytes = nullptr) &&;
 
   private:
     membership_preparation(const map_effective_view& view, membership_record_index records,

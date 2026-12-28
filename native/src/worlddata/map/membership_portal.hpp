@@ -36,10 +36,10 @@ struct membership_prepared_portal {
 
 using membership_portal_result = std::variant<membership_prepared_portal, membership_prepare_failure>;
 
-[[nodiscard]] membership_portal_result prepare_portal(const fp::FpScope& scope, const map_effective_view& view,
-                                                      const topology_record& record,
-                                                      std::span<const topology_record* const> records,
-                                                      const membership_inventory& inventory,
-                                                      const membership_cells& cells, std::size_t& bytes);
+[[nodiscard]] membership_portal_result
+prepare_portal(const fp::FpScope& scope, const map_effective_view& view, const topology_record& record,
+               std::span<const topology_record* const> records, const membership_inventory& inventory,
+               const membership_cells& cells, std::size_t& bytes, membership_byte_refusal* byte_refusal = nullptr,
+               membership_geometry_counts* counts = nullptr);
 
 } // namespace khaoz::worlddata::map

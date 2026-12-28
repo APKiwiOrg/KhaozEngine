@@ -18,11 +18,10 @@ const membership_prepare_failure capacity{capacity_exceeded, {}};
 const membership_prepare_failure precision{not_representable, {}};
 const membership_prepare_failure posed{pose_not_built, {}};
 
-bool duplicate_ids(std::span<const std::string_view> ids) noexcept {
-    for (std::size_t i = 0; i < ids.size(); ++i)
-        if (std::ranges::find(ids.first(i), ids[i]) != ids.first(i).end())
-            return true;
-    return false;
+std::vector<std::string_view> sorted_ids(std::span<const std::string_view> ids) {
+    std::vector<std::string_view> sorted(ids.begin(), ids.end());
+    std::ranges::sort(sorted);
+    return sorted;
 }
 
 bool same_record(record_ref a, record_ref b) noexcept { return a.anchor == b.anchor && a.id == b.id; }
@@ -154,9 +153,9 @@ membership_inventory_result measure_membership(const map_effective_view& view,
         }
     }
     constexpr auto max_parts = static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max());
-    if (result.footprints > max_parts / (result.prisms + 1))
-        return capacity;
-    result.parts = std::max(std::size_t{1}, result.footprints * (result.prisms + 1));
+    auto parts = result.footprints > max_parts / (result.prisms + 1)
+                     ? max_parts + 1
+                     : std::max(std::size_t{1}, result.footprints * (result.prisms + 1));
     std::vector<std::size_t> owner_counts(spaces.spaces().size());
     std::vector<std::size_t> prism_owners;
     prism_owners.reserve(result.prisms);
@@ -174,10 +173,13 @@ membership_inventory_result measure_membership(const map_effective_view& view,
             return bad;
         const auto ways = owner_counts[owner];
         owner_counts[owner] = 1;
-        if (result.parts > max_parts / ways)
+        if (ways > 1 && parts > max_parts / ways)
             return capacity;
-        result.parts *= ways;
+        parts *= ways;
     }
+    if (parts > max_parts)
+        return capacity;
+    result.parts = parts;
     if (view.reads.size() > limits.bytes / sizeof(std::optional<validated_ground>))
         return capacity;
     result.patches.resize(view.reads.size());
@@ -214,18 +216,28 @@ std::optional<membership_prepare_failure> preflight_membership(const fp::FpScope
                                                                const membership_space_index& spaces,
                                                                const membership_inventory& inventory) {
     const auto& intent = view.building;
-    if (duplicate_ids(intent.roof_ids) || duplicate_ids(intent.roof_group_ids))
+    const auto roof_ids = sorted_ids(intent.roof_ids);
+    const auto group_ids = sorted_ids(intent.roof_group_ids);
+    if (std::ranges::adjacent_find(roof_ids) != roof_ids.end() ||
+        std::ranges::adjacent_find(group_ids) != group_ids.end())
         return bad;
     for (const auto& link : intent.roof_links) {
         exact_value threshold;
         if (exact_value::from_single(link.above_y, threshold) != exact_status::ok)
             return precision;
-        if (std::ranges::find(intent.roof_ids, link.roof) == intent.roof_ids.end() ||
-            std::ranges::any_of(link.groups, [&](std::string_view group) {
-                return std::ranges::find(intent.roof_group_ids, group) == intent.roof_group_ids.end();
-            }))
+        if (!std::ranges::binary_search(roof_ids, link.roof) ||
+            std::ranges::any_of(link.groups,
+                                [&](std::string_view group) { return !std::ranges::binary_search(group_ids, group); }))
             return bad;
     }
+    return preflight_membership_geometry(scope, view, records, spaces, inventory);
+}
+
+std::optional<membership_prepare_failure> preflight_membership_geometry(const fp::FpScope& scope,
+                                                                        const map_effective_view& view,
+                                                                        std::span<const topology_record* const> records,
+                                                                        const membership_space_index& spaces,
+                                                                        const membership_inventory& inventory) {
     for (std::size_t i = 0; i < records.size(); ++i) {
         const auto* row = records[i];
         if (row == nullptr)

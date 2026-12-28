@@ -25,6 +25,7 @@ struct membership_ring_storage {
 using prism_polygon_result = std::variant<std::vector<membership_ring_storage>, membership_prepare_failure>;
 
 [[nodiscard]] prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_domain& domain,
-                                                       std::size_t byte_limit, bool cold_checks = false);
+                                                       std::size_t byte_limit, bool cold_checks = false,
+                                                       membership_byte_refusal* byte_refusal = nullptr);
 
 } // namespace khaoz::worlddata::map

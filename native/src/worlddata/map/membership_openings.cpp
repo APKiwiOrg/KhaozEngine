@@ -40,8 +40,14 @@ struct opening_demand {
     const topology_record* record;
     std::size_t read;
     cell_mask slots;
-    std::size_t count;
 };
+
+std::size_t slot_count(const cell_mask& mask) noexcept {
+    std::size_t count = 0;
+    for (const auto bits : mask.rows)
+        count += static_cast<std::size_t>(std::popcount(bits));
+    return count;
+}
 
 } // namespace
 
@@ -49,10 +55,11 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
                                            std::span<const topology_record* const> records,
                                            const membership_inventory& inventory, const membership_demands& demands,
                                            const membership_cells& cells, membership_prepare_limits& limits,
-                                           membership_face_allowance* faces) {
+                                           membership_face_allowance* faces, membership_geometry_counts* counts) {
     const auto total = static_cast<std::size_t>(std::ranges::count_if(
         records, [](const topology_record* row) { return std::holds_alternative<horizontal_opening>(row->value); }));
-    if (total > limits.bytes / sizeof(opening_demand))
+    auto available = limits.bytes;
+    if (!reserve_membership_bytes(total, sizeof(opening_demand), available, limits.byte_refusal))
         return capacity;
     std::vector<opening_demand> selected;
     selected.reserve(total);
@@ -72,22 +79,25 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
             if (!allowed.add(slot))
                 return bad;
         const auto mask = opening_demands(view, demands, *row, read, allowed);
-        std::size_t count = 0;
-        for (const auto bits : mask.rows)
-            count += static_cast<std::size_t>(std::popcount(bits));
-        sets += count;
-        selected.push_back({row, read, mask, count});
+        sets += slot_count(mask);
+        selected.push_back({row, read, mask});
     }
-    if (sets > (limits.bytes - total * sizeof(opening_demand)) / sizeof(membership_opening) || sets > limits.faces / 4)
+    if (!reserve_membership_bytes(sets, sizeof(membership_opening), available, limits.byte_refusal) ||
+        (faces == nullptr && sets > limits.faces / 4))
         return capacity;
-    limits.bytes -= sets * sizeof(membership_opening);
-    limits.faces -= 4 * sets;
+    if (faces == nullptr) {
+        limits.faces -= 4 * sets;
+        available += total * sizeof(opening_demand);
+    }
     std::vector<membership_opening> result;
     result.reserve(sets);
     for (const auto& plane : selected) {
-        if (faces != nullptr && plane.count != 0)
-            if (const auto failure = faces->reserve(4 * plane.count))
-                return *failure;
+        if (faces != nullptr) {
+            const auto count = slot_count(plane.slots);
+            if (count != 0)
+                if (const auto failure = faces->reserve(4 * count))
+                    return *failure;
+        }
         const auto& validated = filled(inventory.patches[plane.read]);
         const auto anchored = submission_anchor_of(validated);
         const auto* anchor = std::get_if<submission_anchor>(&anchored);
@@ -118,13 +128,20 @@ membership_opening_result prepare_openings(const fp::FpScope& scope, const map_e
                     triangles[i] = {p[0].exact, b.exact, c.exact};
                 }
                 auto& prepared = result.emplace_back(membership_opening{plane.record, cell, {}});
-                const auto status =
-                    prepare_triangles(scope, std::span{triangles}.first(count), limits.bytes, prepared.triangles);
+                const auto status = prepare_triangles(scope, std::span{triangles}.first(count), available,
+                                                      prepared.triangles, limits.byte_refusal);
                 if (status != complete)
                     return membership_prepare_failure{status, {}};
+                if (counts != nullptr) {
+                    counts->opening_faces += count;
+                    counts->opening_triangles += count;
+                    counts->face_key_rows += count;
+                    counts->triangles += count;
+                }
             }
         }
     }
+    limits.bytes = faces == nullptr ? available : available + total * sizeof(opening_demand);
     return result;
 }
 

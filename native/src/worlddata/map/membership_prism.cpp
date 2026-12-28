@@ -284,7 +284,7 @@ bool prism_has_storey(const map_effective_view& view, const prism_domain& prism)
 }
 
 prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_domain& domain, std::size_t byte_limit,
-                                         bool cold_checks) {
+                                         bool cold_checks, membership_byte_refusal* byte_refusal) {
     const auto count = domain.rects.size() + domain.rings.size();
     const auto vertices = prism_vertex_count(domain);
     if (cold_checks) {
@@ -295,13 +295,12 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
         if (count == 0)
             return domain_failure(invalid, refusal_reason::water_domain_empty, "Domain");
     }
-    if (count > max_pieces || vertices > max_vertices || count > byte_limit / sizeof(membership_ring_storage))
+    if (count > max_pieces || vertices > max_vertices ||
+        !reserve_membership_bytes(count, sizeof(membership_ring_storage), byte_limit, byte_refusal))
         return capacity;
-    byte_limit -= count * sizeof(membership_ring_storage);
     constexpr auto vertex_size = sizeof(exact_xz) + sizeof(membership_polygon_edge);
-    if (vertices > byte_limit / vertex_size)
+    if (!reserve_membership_bytes(vertices, vertex_size, byte_limit, byte_refusal))
         return capacity;
-    byte_limit -= vertices * vertex_size;
     std::vector<membership_ring_storage> result(count);
     std::size_t pairs = 0;
     for (std::size_t i = 0; i < count; ++i) {
@@ -330,11 +329,10 @@ prism_polygon_result prepare_prism_rings(const fp::FpScope& scope, const water_d
         auto status =
             membership_polygon::prepare(scope, membership_polygon_kind::ring, row.vertices, row.edges, {}, row.polygon);
         if (status == exact_status::capacity) {
-            if (piece.size() > byte_limit / exact_affine::storage_bytes)
+            if (!reserve_membership_bytes(piece.size(), exact_affine::storage_bytes, byte_limit, byte_refusal))
                 return capacity;
             const auto bytes = piece.size() * exact_affine::storage_bytes;
             row.coefficients.resize(bytes);
-            byte_limit -= bytes;
             status = membership_polygon::prepare(scope, membership_polygon_kind::ring, row.vertices, row.edges,
                                                  row.coefficients, row.polygon);
         }

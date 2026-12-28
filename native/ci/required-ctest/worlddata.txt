@@ -4,10 +4,12 @@ worlddata.Math
 worlddata.MapRefusals
 worlddata.MapGround
 worlddata.MapSpaces
+worlddata.MapRoofs
 worlddata.MapPlants
 worlddata.MapSupport
 worlddata.MapPatch
 worlddata.MapMemory
+worlddata.MapRoofAllocations
 worlddata.MapPlantAllocations
 worlddata.MapSpaceAllocations
 worlddata.MapPages

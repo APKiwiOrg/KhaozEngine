@@ -76,8 +76,17 @@ reviewed_case::reviewed_case(std::string_view scene) {
         targets_.push_back({"paint", "floor"});
     }
     if (scene == "opening-after-budget" || scene == "patch-fault-after-budget") {
+        add_patch("second-floor", 16, 1, scene);
+        surfaces_.push_back({{"second-floor", frame, 0, 0, 0}, {}, {}});
+    }
+    if (scene == "patch-fault-after-budget") {
         add_patch("z-floor", 16, 1, scene);
         surfaces_.push_back({{"z-floor", frame, 0, 0, 0}, {}, {}});
+    }
+    if (scene == "bound-after-budget" || scene == "bound-alias-after-budget") {
+        add_patch("roof", 16, 1, scene);
+        const map::space_indoor_span span{"inside", {"room", {"floor", 0, 0}}, 1, 2, {}};
+        surfaces_.push_back({{"roof", frame, 1, 0, 0}, span, {}});
     }
     for (const auto& patch : patches_) {
         reads_.push_back({patch.data().key, map::surface_patch_status::present, &patch, {}});
@@ -122,7 +131,7 @@ reviewed_case::reviewed_case(std::string_view scene) {
     view.blockers = blockers_;
     view.blocker_candidates = 1;
     if (budget_scene(scene))
-        view.limits.faces = 100;
+        view.limits.faces = 150;
 
     for (int j = 0; j < 8; ++j)
         for (int i = 0; i < 8; ++i)

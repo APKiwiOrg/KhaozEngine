@@ -43,11 +43,23 @@ public sealed class MapPlantReviewedSceneTests
         set.Patches.Add(floor.Key, floor);
         if (scene is "opening-after-budget" or "patch-fault-after-budget")
         {
-            set.Refs.Add(new("z-floor", Frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, ""));
-            var second = Patch("z-floor", 16, 1);
-            if (scene == "patch-fault-after-budget")
-                second.Cells[0] = second.Cells[0] with { Flags = MapCellFlags.NoDraw };
+            set.Refs.Add(new("second-floor", Frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, ""));
+            var second = Patch("second-floor", 16, 1);
             set.Patches.Add(second.Key, second);
+        }
+        if (scene == "patch-fault-after-budget")
+        {
+            set.Refs.Add(new("z-floor", Frame, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, ""));
+            var faulty = Patch("z-floor", 16, 1);
+            faulty.Cells[0] = faulty.Cells[0] with { Flags = MapCellFlags.NoDraw };
+            set.Patches.Add(faulty.Key, faulty);
+        }
+        if (scene is "bound-after-budget" or "bound-alias-after-budget")
+        {
+            var span = new MapIndoorSpan("inside", new("room", floor.Key), 1, 2, []);
+            set.Refs.Add(new("roof", Frame, MapSurfaceRole.Ceiling, MapPresencePolicy.Native, null, span, ""));
+            var roof = Patch("roof", 16, 1);
+            set.Patches.Add(roof.Key, roof);
         }
         if (scene is "room-without-alias" or "bound-after-budget" or "bound-alias-after-budget")
             floor.Records.Add(new MapSpaceDoc("room", MapSpaceKind.Room, null,
@@ -73,9 +85,9 @@ public sealed class MapPlantReviewedSceneTests
             new("legacy-tile", 1, 0f), false, true, 0f, scene == "edge-of-fade" ? 0.5f : 0f, [],
             [new("r", "house", null, MapFoliageClearanceKind.Solid, footprint)], [], [], chunks);
         var limits = new MapFoliageLimits();
-        // One floor's cells of the shared context already pass this, its support grid does not.
+        // The floor grid takes 128 faces. The shared context also counts the second surface.
         if (scene.EndsWith("-after-budget", StringComparison.Ordinal))
-            limits = limits with { MaxFaces = 100 };
+            limits = limits with { MaxFaces = 150 };
         var inputs = new Inputs(set, layer, new(origin + 2, scene == "high-pose" ? 2e6 : 0, origin + 2, 0, 1));
         var made = MapFoliageClearance.Prepare(inputs, layer, new(0, 0), limits);
 

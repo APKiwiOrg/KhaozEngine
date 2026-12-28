@@ -126,6 +126,10 @@ reviewed_case::reviewed_case(std::string_view scene) {
         footprint = {-300.0F, -300.0F, 300.0F, 300.0F};
     const auto tag = scene == "tag-ignore-case" ? std::optional<std::string_view>{"caf\xc3\xa9"} : std::nullopt;
     layer_.rules.push_back({"r", "house", tag, foliage::clearance_kind::solid, footprint});
+    if (scene == "rule-limit") {
+        layer_.rules.push_back({"second", "house", {}, foliage::clearance_kind::solid, footprint});
+        view.limits.rule_candidates = 1;
+    }
 
     blockers_.push_back({"house", {}, {{origin + 2.0, scene == "high-pose" ? 2e6 : 0.0, origin + 2.0, 0, 1}, "floor"}});
     static constexpr std::array<std::string_view, 1> blocker_tags{"CAF\xc3\x89"};

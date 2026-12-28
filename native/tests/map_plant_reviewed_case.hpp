@@ -11,7 +11,7 @@
 
 namespace map_plant_tests {
 
-inline constexpr std::array<std::string_view, 16> reviewed_scenes{"plain",
+inline constexpr std::array<std::string_view, 17> reviewed_scenes{"plain",
                                                                   "tiny-footprint",
                                                                   "high-pose",
                                                                   "room-without-alias",
@@ -26,7 +26,8 @@ inline constexpr std::array<std::string_view, 16> reviewed_scenes{"plain",
                                                                   "posed-paint",
                                                                   "index-level",
                                                                   "far-mask",
-                                                                  "tag-ignore-case"};
+                                                                  "tag-ignore-case",
+                                                                  "rule-limit"};
 
 /// One small chunk built by hand, as MapPlantReviewedSceneTests builds it.
 class reviewed_case {

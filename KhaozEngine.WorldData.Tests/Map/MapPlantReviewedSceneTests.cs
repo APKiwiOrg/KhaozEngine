@@ -25,7 +25,7 @@ public sealed class MapPlantReviewedSceneTests
         "plain", "tiny-footprint", "high-pose", "room-without-alias", "bound-after-budget", "bound-alias-after-budget",
         "opening-elsewhere",
         "opening-after-budget", "patch-fault-after-budget", "paint-over-face-limit", "edge-of-fade",
-        "world-paint", "posed-paint", "index-level", "far-mask", "tag-ignore-case",
+        "world-paint", "posed-paint", "index-level", "far-mask", "tag-ignore-case", "rule-limit",
     ];
 
     [Fact]
@@ -94,13 +94,15 @@ public sealed class MapPlantReviewedSceneTests
         var binding = scene is "bound-after-budget" or "bound-alias-after-budget"
             ? new MapSupportBinding(MapSupportBindingKind.Space, null, "room", 1f, 2f, 1f)
             : new MapSupportBinding(MapSupportBindingKind.Surface, "floor", null, null, null, null);
+        var rule = new MapFoliageClearanceRule("r", "house", scene == "tag-ignore-case" ? "café" : null,
+            MapFoliageClearanceKind.Solid, footprint);
+        MapFoliageClearanceRule[] rules = scene == "rule-limit" ? [rule, rule with { Id = "second" }] : [rule];
         var layer = new MapFoliageLayer(1, "grass", binding, origin, origin, 0.125f, 33, 33, MapRowDirection.PositiveZ, 7, 1f,
             1f, 1f, 0f, [new("tuft", 1f)], [],
             [new(1, "g", MapFoliageMaterialKind.Ordinary), new(3, "g", MapFoliageMaterialKind.Water)],
             new("legacy-tile", 1, 0f), false, true, 0f, scene == "edge-of-fade" ? 0.5f : 0f, [],
-            [new("r", "house", scene == "tag-ignore-case" ? "café" : null, MapFoliageClearanceKind.Solid, footprint)],
-            masks, [], chunks);
-        var limits = new MapFoliageLimits();
+            rules, masks, [], chunks);
+        var limits = scene == "rule-limit" ? new MapFoliageLimits(MaxRuleCandidates: 1) : new MapFoliageLimits();
         // The floor grid takes 128 faces. The shared context also counts the second surface.
         if (scene.EndsWith("-after-budget", StringComparison.Ordinal))
             limits = limits with { MaxFaces = 150 };

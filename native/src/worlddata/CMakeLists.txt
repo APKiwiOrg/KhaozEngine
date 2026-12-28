@@ -149,6 +149,9 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/support_selection.cpp
     map/water_block.cpp
     map/water_block_write.cpp
+    map/resident_pages.cpp
+    map/resident_records.cpp
+    map/surface_incidence.cpp
     map/surface_manifest_overlap.cpp
     map/surface_page_json.cpp
     map/surface_page_lookup.cpp
@@ -280,7 +283,7 @@ set_property(SOURCE map/authored_identity.cpp map/building_intent.cpp map/conten
     map/map_tile_document.cpp map/map_tile_file.cpp map/map_tile_hash.cpp map/map_tile_validation.cpp
     map/membership_bound_context.cpp map/membership_cold_query.cpp map/membership_observer.cpp
     map/membership_prepared_view.cpp map/prefab_set.cpp map/resource_transforms.cpp map/roof_evaluation.cpp map/support_selection.cpp
-    map/water_block.cpp map/wide_integer.cpp map/wide_rational_float.cpp
+    map/surface_scope.cpp map/water_block.cpp map/wide_integer.cpp map/wide_rational_float.cpp
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_bake_abi.cpp"
@@ -612,7 +615,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWater 2 --test-suite=map_water)
     khaoz_add_doctest(worlddata.MapFoliage 2 --test-suite=map_foliage)
     khaoz_add_doctest(worlddata.MapTiles 20 --test-suite=map_tiles)
-    khaoz_add_doctest(worlddata.MapOpen 9 --test-suite=map_open)
+    khaoz_add_doctest(worlddata.MapOpen 11 --test-suite=map_open)
     khaoz_add_doctest(worlddata.MapNumbers 7 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
 
@@ -634,21 +637,23 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.MapWaterSeeds 1 TARGET khaoz_native_map_seed_tests --test-suite=map_water_seeds)
     khaoz_add_doctest(worlddata.MapFoliageSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_foliage_seeds)
     khaoz_add_doctest(worlddata.MapTileSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_tile_seeds)
-    khaoz_add_doctest(worlddata.MapSessionSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_session_seeds)
+    khaoz_add_doctest(worlddata.MapSessionSeeds 3 TARGET khaoz_native_map_seed_tests --test-suite=map_session_seeds)
+    khaoz_add_doctest(worlddata.MapIncidenceSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_incidence_seeds)
     khaoz_add_doctest(worlddata.MapGroundSeeds 2 TARGET khaoz_native_map_seed_tests --test-suite=map_ground_seeds)
     khaoz_add_doctest(worlddata.MapPlantSeeds 4 TARGET khaoz_native_map_seed_tests --test-suite=map_plant_seeds)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapTiles worlddata.MapOpen worlddata.MapPrefabBlocks
         worlddata.MapFoliage worlddata.MapGround worlddata.MapSpaces worlddata.MapRoofs worlddata.MapPlants worlddata.MapSupport
         worlddata.MapPatchSeeds worlddata.MapPageSeeds worlddata.MapRootSeeds
-        worlddata.MapPrefabSeeds worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds worlddata.MapSessionSeeds
+        worlddata.MapPrefabSeeds worlddata.MapWaterSeeds worlddata.MapFoliageSeeds worlddata.MapTileSeeds worlddata.MapSessionSeeds worlddata.MapIncidenceSeeds
         worlddata.MapGroundSeeds worlddata.MapPlantSeeds
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(fixture map-tile-trace.tsv map-tile-wide.tsv map-tile-member-edits.tsv refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv storage-roots.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv
             root-cases.tsv root-answers.tsv water-base.tsv water-directed.tsv water-directed-answers.tsv water-groups.tsv water-rows.tsv
             prefab-roots.tsv prefab-directed.tsv prefab-capacity.tsv prefab-production-limits.tsv prefab-copy-size.tsv prefab-answers.tsv prefab-groups.tsv prefab-rows.tsv
             foliage-recipes.tsv foliage-rows.tsv foliage-groups.tsv foliage-rich-rows.tsv foliage-rich-groups.tsv
-            open-maps.tsv session-folder.tsv session-questions.tsv session-answers.tsv session-scopes.tsv root-public.tsv root-grammar.txt root-groups.tsv root-rows.tsv root-seed-groups.tsv
+            open-maps.tsv session-folder.tsv session-questions.tsv session-answers.tsv session-scopes.tsv session-document.json session-incidence.tsv root-public.tsv root-grammar.txt root-groups.tsv root-rows.tsv root-seed-groups.tsv
             root-seeds.tsv root-skips.tsv
             ground-cases.tsv ground-groups.tsv space-primitive-cases.tsv space-primitive-groups.tsv
             space-prepared-cases.tsv space-prepared-groups.tsv space-prepared-refusals.tsv space-cold-refusals.tsv

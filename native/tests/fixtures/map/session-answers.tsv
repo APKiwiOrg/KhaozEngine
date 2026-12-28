@@ -710,3 +710,367 @@
 5-7	end|2|seabed,0,0
 5-7	find1|0|0|-|||
 5-7	end|0|
+6-0	find0|0|0|-|roof,2,2=0/973c541a540a/973c541a540a|band:4,-10,10,-6 floor:2,-5,5,-3 roof:1,2,2,4 roof:3,2,4,4|
+6-0	end|0|roof,2,2
+6-0	find1|0|0|-|roof,2,2=0/973c541a540a/973c541a540a|band:4,-10,10,-6 floor:2,-5,5,-3 roof:1,2,2,4 roof:3,2,4,4|
+6-0	end|0|roof,2,2
+6-1	find0|2|0|MaxPageReads,2,1|||
+6-1	read|limit|MaxPageReads|2|1
+6-1	read|unknown,0,0=1|0|
+6-1	read|limit|MaxPageReads|2|1
+6-1	end|0|roof,0,0 unknown,0,0
+6-1	find1|2|0|MaxPageReads,2,1|||
+6-1	end|0|
+6-2	find0|0|0|-||band:5,-8,7,-6 floor:2,-4,4,-3 roof:1,2,2,3|
+6-2	read|limit|MaxCandidatePatches|1|0
+6-2	read|limit|MaxCandidatePatches|1|0
+6-2	read|limit|MaxCandidatePatches|1|0
+6-2	end|0|
+6-2	find1|0|0|-||band:5,-8,7,-6 floor:2,-4,4,-3 roof:1,2,2,3|
+6-2	end|0|
+6-3	find0|overflow
+6-3	read|floor,-3,-2=1|0|
+6-3	read|overflow
+6-3	read|floor,4,3=0/694760881688/694760881688|0|cellar-line@floor,1,2
+6-3	end|0|band,-1,9223372036854775807 floor,-3,-2 floor,4,3
+6-3	find1|overflow
+6-3	end|0|
+6-4	find0|0|0|-|floor,3,4=0/29b1e1264f61/29b1e1264f61 floor,4,4=0/cce6b052e9da/cce6b052e9da|band:4,7,11,3124999950958593 floor:5,3,6,1562499975479297 floor:2,3,3,4 floor:2,5,3,1562499975479297 floor:3,3,4,4 floor:3,5,4,1562499975479297 floor:4,5,5,1562499975479297 roof:1,-1041666650319531,3,-2 roof:3,-1041666650319531,4,-3|
+6-4	read|limit|MaxCandidatePatches|3|2
+6-4	read|limit|MaxCandidatePatches|3|2
+6-4	end|0|floor,3,4 floor,4,4
+6-4	find1|0|0|-|floor,3,4=0/29b1e1264f61/29b1e1264f61 floor,4,4=0/cce6b052e9da/cce6b052e9da|band:4,7,11,3124999950958593 floor:5,3,6,1562499975479297 floor:2,3,3,4 floor:2,5,3,1562499975479297 floor:3,3,4,4 floor:3,5,4,1562499975479297 floor:4,5,5,1562499975479297 roof:1,-1041666650319531,3,-2 roof:3,-1041666650319531,4,-3|
+6-4	end|0|floor,3,4 floor,4,4
+6-5	find0|0|0|-|||
+6-5	read|roof,0,0=0/91e1437dd2c3/91e1437dd2c3|0|
+6-5	end|0|roof,0,0
+6-5	find1|0|0|-|||
+6-5	end|0|
+6-6	find0|0|0|-|||
+6-6	read|overflow
+6-6	end|0|floor,2,9223372036854775807
+6-6	find1|0|0|-|||
+6-6	end|0|
+6-7	find0|0|0|-||band:6,-8,7,-7 floor:3,-4,4,-3|
+6-7	read|floor,-3,3=0/bb6d3ab41260/bb6d3ab41260|0|
+6-7	read|roof,-2,2=0/95219c921852/95219c921852|0|
+6-7	read|floor,1,2=0/24eba0d01fa0/24eba0d01fa0|0|
+6-7	end|0|floor,1,2 floor,-3,3 roof,-2,2
+6-7	find1|0|0|-||band:6,-8,7,-7 floor:3,-4,4,-3|
+6-7	end|0|
+6-8	find0|0|0|-|floor,-2,-2=0/04780344c5b8/04780344c5b8|band:-5,-5,1,-1 floor:-3,-2,-2,0 floor:-2,-3,-1,-2 floor:-2,-1,-1,0 floor:-1,-3,0,0 floor:0,-3,1,-1 roof:-2,0,0,2 roof:0,1,1,2|
+6-8	read|floor,-4,-2=0/99258ed6697b/99258ed6697b|0|
+6-8	read|unknown,2,2=1|0|
+6-8	read|roof,3,-3=0/c637808830cd/c637808830cd|0|
+6-8	end|0|floor,-4,-2 floor,-2,-2 roof,3,-3 unknown,2,2
+6-8	find1|0|0|-|floor,-2,-2=0/04780344c5b8/04780344c5b8|band:-5,-5,1,-1 floor:-3,-2,-2,0 floor:-2,-3,-1,-2 floor:-2,-1,-1,0 floor:-1,-3,0,0 floor:0,-3,1,-1 roof:-2,0,0,2 roof:0,1,1,2|
+6-8	end|0|floor,-2,-2
+6-9	find0|0|0|-|floor,3,0=0/1e08b182094e/1e08b182094e|band:6,0,7,2 roof:2,-1,3,0|
+6-9	read|floor,-2,-2=0/04780344c5b8/04780344c5b8|0|
+6-9	read|floor,0,-1=0/d90423cb3302/d90423cb3302|0|
+6-9	end|0|floor,-2,-2 floor,0,-1 floor,3,0
+6-9	find1|0|0|-|floor,3,0=0/1e08b182094e/1e08b182094e|band:6,0,7,2 roof:2,-1,3,0|
+6-9	end|0|floor,3,0
+6-10	find0|0|0|-|||
+6-10	end|0|
+6-10	find1|0|0|-|||
+6-10	end|0|
+6-11	find0|0|0|-|||
+6-11	read|unknown,0,-1=1|0|
+6-11	end|0|unknown,0,-1
+6-11	find1|0|0|-|||
+6-11	end|0|
+6-12	find0|0|0|-|||
+6-12	read|floor,3,4=0/29b1e1264f61/29b1e1264f61|0|
+6-12	end|0|floor,3,4
+6-12	find1|0|0|-|||
+6-12	end|0|
+6-13	find0|0|0|-|||
+6-13	read|limit|MaxPageReads|3|2
+6-13	read|limit|MaxPageReads|3|2
+6-13	end|0|floor,1,-2 floor,4,3
+6-13	find1|0|0|-|||
+6-13	end|0|
+6-14	find0|0|0|-|band,1,0=0/99f8ec7bbbba/99f8ec7bbbba|roof:0,-1,1,0|
+6-14	read|floor,3,-2=1|0|
+6-14	read|roof,-2,2=0/95219c921852/95219c921852|0|
+6-14	read|roof,2,3=0/1823f7b50255/1823f7b50255|0|
+6-14	end|0|band,1,0 floor,3,-2 roof,-2,2 roof,2,3
+6-14	find1|0|0|-|band,1,0=0/99f8ec7bbbba/99f8ec7bbbba|roof:0,-1,1,0|
+6-14	end|0|band,1,0
+6-15	find0|overflow
+6-15	end|0|
+6-15	find1|overflow
+6-15	end|0|
+6-16	find0|0|0|-|||
+6-16	read|overflow
+6-16	read|band,-2,-1=0/4b297ebc6487/4b297ebc6487|0|
+6-16	end|0|band,-2,-1 band,1,9223372036854775807
+6-16	find1|0|0|-|||
+6-16	end|0|
+6-17	find0|0|0|-||band:1,3,3,5 floor:0,1,1,3 floor:1,1,2,2|
+6-17	read|roof,3,0=0/da2ae02846ff/da2ae02846ff|0|
+6-17	read|floor,-2,-2=0/04780344c5b8/04780344c5b8|0|
+6-17	read|roof,0,-1=1|0|
+6-17	end|0|floor,-2,-2 roof,0,-1 roof,3,0
+6-17	find1|0|0|-||band:1,3,3,5 floor:0,1,1,3 floor:1,1,2,2|
+6-17	end|0|
+6-18	find0|0|0|-||band:-11,-5,-2,10 band:-2,-5,-1,-1 band:-2,0,-1,10 band:-1,-5,0,1 band:-1,2,0,10 band:2,-5,6,10 band:1,-5,2,-1 band:0,-5,1,0 band:1,1,2,10 band:0,2,1,10 floor:-6,-3,-4,5 floor:-4,-3,-3,-2 floor:-4,-1,-3,5 floor:-2,-3,-1,-2 floor:-2,-1,-1,5 floor:-3,-2,-2,2 floor:-3,4,-2,5 floor:1,-3,2,-2 floor:-1,-3,0,5 floor:0,-3,1,-1 floor:0,1,1,5 floor:1,-1,2,2 floor:1,4,2,5 floor:2,-3,3,4|
+6-18	end|0|
+6-18	find1|0|0|-||band:-11,-5,-2,10 band:-2,-5,-1,-1 band:-2,0,-1,10 band:-1,-5,0,1 band:-1,2,0,10 band:2,-5,6,10 band:1,-5,2,-1 band:0,-5,1,0 band:1,1,2,10 band:0,2,1,10 floor:-6,-3,-4,5 floor:-4,-3,-3,-2 floor:-4,-1,-3,5 floor:-2,-3,-1,-2 floor:-2,-1,-1,5 floor:-3,-2,-2,2 floor:-3,4,-2,5 floor:1,-3,2,-2 floor:-1,-3,0,5 floor:0,-3,1,-1 floor:0,1,1,5 floor:1,-1,2,2 floor:1,4,2,5 floor:2,-3,3,4|
+6-18	end|0|
+6-19	find0|0|0|-|floor,2,4=0/9f43a115823d/9f43a115823d|band:4,8,5,10 roof:1,-4,2,-2|
+6-19	read|unknown,4,4=1|0|
+6-19	end|0|floor,2,4 unknown,4,4
+6-19	find1|0|0|-|floor,2,4=0/9f43a115823d/9f43a115823d|band:4,8,5,10 roof:1,-4,2,-2|
+6-19	end|0|floor,2,4
+6-20	find0|0|0|-|floor,1,2=0/24eba0d01fa0/24eba0d01fa0 floor,1,3=0/fb4db5efcdfc/fb4db5efcdfc roof,0,-2=0/555e7af62ac7/555e7af62ac7|band:-1,3,6,8 floor:-1,1,1,4 floor:2,1,3,4 floor:1,1,2,2 roof:-1,-3,0,-1 roof:1,-3,2,-1 roof:0,-3,1,-2|
+6-20	read|band,-1,1=0/1a496abe6678/1a496abe6678|0|
+6-20	read|floor,3,1=0/13700f32164b/13700f32164b|0|
+6-20	end|0|band,-1,1 floor,3,1 floor,1,2 floor,1,3 roof,0,-2
+6-20	find1|0|0|-|floor,1,2=0/24eba0d01fa0/24eba0d01fa0 floor,1,3=0/fb4db5efcdfc/fb4db5efcdfc roof,0,-2=0/555e7af62ac7/555e7af62ac7|band:-1,3,6,8 floor:-1,1,1,4 floor:2,1,3,4 floor:1,1,2,2 roof:-1,-3,0,-1 roof:1,-3,2,-1 roof:0,-3,1,-2|
+6-20	end|0|floor,1,2 floor,1,3 roof,0,-2
+6-21	find0|2|0|MaxCandidatePatches,1,0|||
+6-21	read|limit|MaxCandidatePatches|1|0
+6-21	read|limit|MaxCandidatePatches|1|0
+6-21	end|0|
+6-21	find1|2|0|MaxCandidatePatches,1,0|||
+6-21	end|0|
+6-22	find0|0|0|-|band,-2,-1=0/4b297ebc6487/4b297ebc6487|floor:-1,-1,0,0 roof:-1,0,0,1|
+6-22	read|floor,2,4=0/9f43a115823d/9f43a115823d|0|
+6-22	read|floor,-2,-2=0/04780344c5b8/04780344c5b8|0|
+6-22	read|limit|MaxPageReads|12|11
+6-22	end|0|band,-2,-1 floor,-2,-2 floor,2,4 roof,-2,2
+6-22	find1|0|0|-|band,-2,-1=0/4b297ebc6487/4b297ebc6487|floor:-1,-1,0,0 roof:-1,0,0,1|
+6-22	end|0|band,-2,-1
+6-23	find0|0|0|-||band:3,4,4,9375000297465 floor:1,4,2,4687500148733 roof:1,-3125000099155,2,-1|
+6-23	read|floor,0,0=0/b95e90361891/b95e90361891|0|attic-line@floor,-2,-2
+6-23	end|0|floor,0,0
+6-23	find1|0|0|-||band:3,4,4,9375000297465 floor:1,4,2,4687500148733 roof:1,-3125000099155,2,-1|
+6-23	end|0|
+6-24	find0|0|0|-|||
+6-24	end|0|
+6-24	find1|0|0|-|||
+6-24	end|0|
+6-25	find0|overflow
+6-25	read|floor,-3,3=0/bb6d3ab41260/bb6d3ab41260|0|
+6-25	read|roof,0,0=0/91e1437dd2c3/91e1437dd2c3|0|
+6-25	end|0|floor,-3,3 roof,0,0
+6-25	find1|overflow
+6-25	end|0|
+6-26	find0|0|0|-||roof:2,-3,3,-2|
+6-26	read|floor,2,4=0/9f43a115823d/9f43a115823d|0|
+6-26	end|0|floor,2,4
+6-26	find1|0|0|-||roof:2,-3,3,-2|
+6-26	end|0|
+6-27	find0|0|0|-|roof,2,2=0/973c541a540a/973c541a540a|band:2,-11,7,-6 floor:1,-6,4,-3 roof:0,1,2,4 roof:2,1,3,2|
+6-27	read|unknown,-2,-1=1|0|
+6-27	end|0|roof,2,2 unknown,-2,-1
+6-27	find1|0|0|-|roof,2,2=0/973c541a540a/973c541a540a|band:2,-11,7,-6 floor:1,-6,4,-3 roof:0,1,2,4 roof:2,1,3,2|
+6-27	end|0|roof,2,2
+6-28	find0|0|0|-|floor,3,1=0/13700f32164b/13700f32164b|band:6,3,7,4 roof:2,-2,3,-1|
+6-28	read|unknown,3,-3=1|0|
+6-28	read|floor,2,4=0/9f43a115823d/9f43a115823d|0|
+6-28	end|0|floor,3,1 floor,2,4 unknown,3,-3
+6-28	find1|0|0|-|floor,3,1=0/13700f32164b/13700f32164b|band:6,3,7,4 roof:2,-2,3,-1|
+6-28	end|0|floor,3,1
+6-29	find0|0|0|-||band:-7,2,-3,9 floor:-4,1,-3,5 floor:-2,1,-1,5 floor:-3,1,-2,2 floor:-3,4,-2,5 roof:-3,-3,-1,0|
+6-29	read|unknown,1,-1=1|0|
+6-29	read|roof,0,-2=0/555e7af62ac7/555e7af62ac7|0|
+6-29	read|unknown,1,3=1|0|
+6-29	end|0|roof,0,-2 unknown,1,-1 unknown,1,3
+6-29	find1|0|0|-||band:-7,2,-3,9 floor:-4,1,-3,5 floor:-2,1,-1,5 floor:-3,1,-2,2 floor:-3,4,-2,5 roof:-3,-3,-1,0|
+6-29	end|0|
+6-30	find0|0|0|-||band:10,7,11,8 floor:5,3,6,4|
+6-30	end|0|
+6-30	find1|0|0|-||band:10,7,11,8 floor:5,3,6,4|
+6-30	end|0|
+6-31	find0|0|0|-|floor,4,3=0/694760881688/694760881688|band:9,6,11,8 floor:5,3,6,4|
+6-31	read|floor,1,-2=0/6fae1fa6210b/6fae1fa6210b|0|
+6-31	read|floor,1,3=0/fb4db5efcdfc/fb4db5efcdfc|0|
+6-31	end|0|floor,1,-2 floor,1,3 floor,4,3
+6-31	find1|0|0|-|floor,4,3=0/694760881688/694760881688|band:9,6,11,8 floor:5,3,6,4|
+6-31	end|0|floor,4,3
+6-32	find0|2|0|MaxPageReads,4,3|||
+6-32	end|0|
+6-32	find1|2|0|MaxPageReads,4,3|||
+6-32	end|0|
+6-33	find0|overflow
+6-33	read|floor,-3,3=0/bb6d3ab41260/bb6d3ab41260|0|
+6-33	read|unknown,0,0=1|0|
+6-33	read|floor,-2,-2=0/04780344c5b8/04780344c5b8|0|
+6-33	end|0|floor,-2,-2 floor,-3,3 unknown,0,0
+6-33	find1|overflow
+6-33	end|0|
+6-34	find0|0|0|-|roof,0,0=0/91e1437dd2c3/91e1437dd2c3 roof,3,0=0/da2ae02846ff/da2ae02846ff|band:-1,-4,0,1 band:2,-4,9375000297469,2 band:1,-4,2,-1 band:0,-4,1,0 band:1,1,2,2 floor:1,-1,2,1 floor:-1,-2,0,1 floor:0,-2,1,-1 floor:2,-2,3,1 floor:4,-2,4687500148735,1 floor:3,-2,4,0 roof:-1,0,0,2 roof:0,-1,1,0 roof:0,1,1,2 roof:1,-1,3,2 roof:4,-1,3125000099157,2 roof:3,-1,4,0 roof:3,1,4,2|
+6-34	read|band,1,0=0/99f8ec7bbbba/99f8ec7bbbba|0|
+6-34	end|0|band,1,0 roof,0,0 roof,3,0
+6-34	find1|0|0|-|roof,0,0=0/91e1437dd2c3/91e1437dd2c3 roof,3,0=0/da2ae02846ff/da2ae02846ff|band:-1,-4,0,1 band:2,-4,9375000297469,2 band:1,-4,2,-1 band:0,-4,1,0 band:1,1,2,2 floor:1,-1,2,1 floor:-1,-2,0,1 floor:0,-2,1,-1 floor:2,-2,3,1 floor:4,-2,4687500148735,1 floor:3,-2,4,0 roof:-1,0,0,2 roof:0,-1,1,0 roof:0,1,1,2 roof:1,-1,3,2 roof:4,-1,3125000099157,2 roof:3,-1,4,0 roof:3,1,4,2|
+6-34	end|0|roof,0,0 roof,3,0
+6-35	find0|0|0|-|floor,-2,-2=0/04780344c5b8/04780344c5b8|band:-3,-3,-2,-2|
+6-35	read|roof,0,0=0/91e1437dd2c3/91e1437dd2c3|0|
+6-35	read|floor,-4,-2=0/99258ed6697b/99258ed6697b|0|
+6-35	end|0|floor,-4,-2 floor,-2,-2 roof,0,0
+6-35	find1|0|0|-|floor,-2,-2=0/04780344c5b8/04780344c5b8|band:-3,-3,-2,-2|
+6-35	end|0|floor,-2,-2
+7-0	find0|2|0|MaxPageReads,4,3|||
+7-0	read|limit|MaxPageReads|4|3
+7-0	end|0|cave-floor,0,0
+7-0	find1|2|0|MaxPageReads,4,3|||
+7-0	end|0|
+7-1	find0|0|0|-|cave-floor,0,0=0/6bef9f24d23f/6bef9f24d23f deep-ceiling,0,0=0/4dc050290c74/4dc050290c74 deep-floor,0,0=0/afe5dcf19c23/afe5dcf19c23|cave-ceiling:-1,-1,0,1 cave-ceiling:0,-1,1,0 cave-floor:-1,-1,0,1 cave-floor:0,-1,1,0 deep-ceiling:-1,-1,0,1 deep-ceiling:0,-1,1,0 deep-floor:-1,-1,0,1 deep-floor:0,-1,1,0 outer:-1,-1,0,1 outer:0,-1,1,0|
+7-1	read|limit|MaxPageReads|11|10
+7-1	read|deep-floor,-2,0=1|0|
+7-1	read|cave-ceiling,-2,0=1|0|
+7-1	end|0|cave-ceiling,-2,0 cave-floor,0,0 deep-ceiling,0,0 deep-floor,-2,0 deep-floor,0,0
+7-1	find1|0|0|-|cave-floor,0,0=0/6bef9f24d23f/6bef9f24d23f deep-ceiling,0,0=0/4dc050290c74/4dc050290c74 deep-floor,0,0=0/afe5dcf19c23/afe5dcf19c23|cave-ceiling:-1,-1,0,1 cave-ceiling:0,-1,1,0 cave-floor:-1,-1,0,1 cave-floor:0,-1,1,0 deep-ceiling:-1,-1,0,1 deep-ceiling:0,-1,1,0 deep-floor:-1,-1,0,1 deep-floor:0,-1,1,0 outer:-1,-1,0,1 outer:0,-1,1,0|
+7-1	end|0|cave-floor,0,0 deep-ceiling,0,0 deep-floor,0,0
+7-2	find0|0|0|-|cave-ceiling,0,0=0/4eb1ab2c7d90/4eb1ab2c7d90 deep-ceiling,0,0=0/4dc050290c74/4dc050290c74|cave-ceiling:-1,0,0,1 deep-ceiling:-1,0,0,1|
+7-2	read|outer,0,0=0/b2a6852d2f96/b2a6852d2f96|0|back-wall@cave-floor,0,0 back-wall-lower@cave-floor,0,0 back-wall-upper@cave-floor,0,0 chamber-cells@cave-floor,0,0 chamber-shaft-cells@cave-floor,0,0 deep-east-lower@cave-floor,0,0 deep-east-upper@cave-floor,0,0 deep-north-lower@cave-floor,0,0 deep-north-upper@cave-floor,0,0 deep-south-lower@cave-floor,0,0 deep-south-upper@cave-floor,0,0 deep-west-lower@cave-floor,0,0 deep-west-upper@cave-floor,0,0 east-wall@cave-floor,0,0 east-wall-lower@cave-floor,0,0 east-wall-upper@cave-floor,0,0 mouth@cave-floor,0,0 mouth-bottom@cave-floor,0,0 mouth-return@cave-floor,0,0 mouth-return-lower@cave-floor,0,0 mouth-return-upper@cave-floor,0,0 mouth-top@cave-floor,0,0 outside-ramp@cave-floor,0,0 ramp-east@cave-floor,0,0 ramp-east-lower@cave-floor,0,0 ramp-east-upper@cave-floor,0,0 ramp-west@cave-floor,0,0 ramp-west-lower@cave-floor,0,0 ramp-west-upper@cave-floor,0,0 rim-seam@cave-floor,0,0 shaft-cells@cave-floor,0,0 shaft-east@cave-floor,0,0 shaft-east-lower@cave-floor,0,0 shaft-east-upper@cave-floor,0,0 shaft-link@cave-floor,0,0 shaft-north@cave-floor,0,0 shaft-north-lower@cave-floor,0,0 shaft-north-upper@cave-floor,0,0 shaft-south@cave-floor,0,0 shaft-south-lower@cave-floor,0,0 shaft-south-upper@cave-floor,0,0 shaft-top@cave-floor,0,0 shaft-west@cave-floor,0,0 shaft-west-lower@cave-floor,0,0 shaft-west-upper@cave-floor,0,0 west-wall@cave-floor,0,0 west-wall-lower@cave-floor,0,0 west-wall-upper@cave-floor,0,0 shaft-bottom@deep-ceiling,0,0 deep-cells@deep-floor,0,0 deep-east@deep-floor,0,0 deep-north@deep-floor,0,0 deep-shaft-cells@deep-floor,0,0 deep-south@deep-floor,0,0 deep-west@deep-floor,0,0
+7-2	read|unknown,0,0=1|0|
+7-2	end|0|cave-ceiling,0,0 deep-ceiling,0,0 outer,0,0 unknown,0,0
+7-2	find1|0|0|-|cave-ceiling,0,0=0/4eb1ab2c7d90/4eb1ab2c7d90 deep-ceiling,0,0=0/4dc050290c74/4dc050290c74|cave-ceiling:-1,0,0,1 deep-ceiling:-1,0,0,1|
+7-2	end|0|cave-ceiling,0,0 deep-ceiling,0,0
+7-3	find0|2|0|MaxPageReads,2,1|||
+7-3	end|0|
+7-3	find1|2|0|MaxPageReads,2,1|||
+7-3	end|0|
+7-4	find0|0|0|-|||
+7-4	read|cave-ceiling,0,0=0/4eb1ab2c7d90/4eb1ab2c7d90|0|back-wall@cave-floor,0,0 back-wall-lower@cave-floor,0,0 back-wall-upper@cave-floor,0,0 chamber-cells@cave-floor,0,0 chamber-shaft-cells@cave-floor,0,0 deep-east-lower@cave-floor,0,0 deep-east-upper@cave-floor,0,0 deep-north-lower@cave-floor,0,0 deep-north-upper@cave-floor,0,0 deep-south-lower@cave-floor,0,0 deep-south-upper@cave-floor,0,0 deep-west-lower@cave-floor,0,0 deep-west-upper@cave-floor,0,0 east-wall@cave-floor,0,0 east-wall-lower@cave-floor,0,0 east-wall-upper@cave-floor,0,0 mouth@cave-floor,0,0 mouth-bottom@cave-floor,0,0 mouth-return@cave-floor,0,0 mouth-return-lower@cave-floor,0,0 mouth-return-upper@cave-floor,0,0 mouth-top@cave-floor,0,0 outside-ramp@cave-floor,0,0 ramp-east@cave-floor,0,0 ramp-east-lower@cave-floor,0,0 ramp-east-upper@cave-floor,0,0 ramp-west@cave-floor,0,0 ramp-west-lower@cave-floor,0,0 ramp-west-upper@cave-floor,0,0 shaft-cells@cave-floor,0,0 shaft-east@cave-floor,0,0 shaft-east-lower@cave-floor,0,0 shaft-east-upper@cave-floor,0,0 shaft-link@cave-floor,0,0 shaft-north@cave-floor,0,0 shaft-north-lower@cave-floor,0,0 shaft-north-upper@cave-floor,0,0 shaft-south@cave-floor,0,0 shaft-south-lower@cave-floor,0,0 shaft-south-upper@cave-floor,0,0 shaft-top@cave-floor,0,0 shaft-west@cave-floor,0,0 shaft-west-lower@cave-floor,0,0 shaft-west-upper@cave-floor,0,0 west-wall@cave-floor,0,0 west-wall-lower@cave-floor,0,0 west-wall-upper@cave-floor,0,0 shaft-bottom@deep-ceiling,0,0 deep-cells@deep-floor,0,0 deep-east@deep-floor,0,0 deep-north@deep-floor,0,0 deep-shaft-cells@deep-floor,0,0 deep-south@deep-floor,0,0 deep-west@deep-floor,0,0 outside-outer@outer,0,0
+7-4	read|outer,0,0=0/b2a6852d2f96/b2a6852d2f96|0|back-wall@cave-floor,0,0 back-wall-lower@cave-floor,0,0 back-wall-upper@cave-floor,0,0 chamber-cells@cave-floor,0,0 chamber-shaft-cells@cave-floor,0,0 deep-east-lower@cave-floor,0,0 deep-east-upper@cave-floor,0,0 deep-north-lower@cave-floor,0,0 deep-north-upper@cave-floor,0,0 deep-south-lower@cave-floor,0,0 deep-south-upper@cave-floor,0,0 deep-west-lower@cave-floor,0,0 deep-west-upper@cave-floor,0,0 east-wall@cave-floor,0,0 east-wall-lower@cave-floor,0,0 east-wall-upper@cave-floor,0,0 mouth@cave-floor,0,0 mouth-bottom@cave-floor,0,0 mouth-return@cave-floor,0,0 mouth-return-lower@cave-floor,0,0 mouth-return-upper@cave-floor,0,0 mouth-top@cave-floor,0,0 outside-ramp@cave-floor,0,0 ramp-east@cave-floor,0,0 ramp-east-lower@cave-floor,0,0 ramp-east-upper@cave-floor,0,0 ramp-west@cave-floor,0,0 ramp-west-lower@cave-floor,0,0 ramp-west-upper@cave-floor,0,0 rim-seam@cave-floor,0,0 shaft-cells@cave-floor,0,0 shaft-east@cave-floor,0,0 shaft-east-lower@cave-floor,0,0 shaft-east-upper@cave-floor,0,0 shaft-link@cave-floor,0,0 shaft-north@cave-floor,0,0 shaft-north-lower@cave-floor,0,0 shaft-north-upper@cave-floor,0,0 shaft-south@cave-floor,0,0 shaft-south-lower@cave-floor,0,0 shaft-south-upper@cave-floor,0,0 shaft-top@cave-floor,0,0 shaft-west@cave-floor,0,0 shaft-west-lower@cave-floor,0,0 shaft-west-upper@cave-floor,0,0 west-wall@cave-floor,0,0 west-wall-lower@cave-floor,0,0 west-wall-upper@cave-floor,0,0 shaft-bottom@deep-ceiling,0,0 deep-cells@deep-floor,0,0 deep-east@deep-floor,0,0 deep-north@deep-floor,0,0 deep-shaft-cells@deep-floor,0,0 deep-south@deep-floor,0,0 deep-west@deep-floor,0,0
+7-4	read|cave-ceiling,0,0=0/4eb1ab2c7d90/4eb1ab2c7d90|0|back-wall@cave-floor,0,0 back-wall-lower@cave-floor,0,0 back-wall-upper@cave-floor,0,0 chamber-cells@cave-floor,0,0 chamber-shaft-cells@cave-floor,0,0 deep-east-lower@cave-floor,0,0 deep-east-upper@cave-floor,0,0 deep-north-lower@cave-floor,0,0 deep-north-upper@cave-floor,0,0 deep-south-lower@cave-floor,0,0 deep-south-upper@cave-floor,0,0 deep-west-lower@cave-floor,0,0 deep-west-upper@cave-floor,0,0 east-wall@cave-floor,0,0 east-wall-lower@cave-floor,0,0 east-wall-upper@cave-floor,0,0 mouth@cave-floor,0,0 mouth-bottom@cave-floor,0,0 mouth-return@cave-floor,0,0 mouth-return-lower@cave-floor,0,0 mouth-return-upper@cave-floor,0,0 mouth-top@cave-floor,0,0 outside-ramp@cave-floor,0,0 ramp-east@cave-floor,0,0 ramp-east-lower@cave-floor,0,0 ramp-east-upper@cave-floor,0,0 ramp-west@cave-floor,0,0 ramp-west-lower@cave-floor,0,0 ramp-west-upper@cave-floor,0,0 shaft-cells@cave-floor,0,0 shaft-east@cave-floor,0,0 shaft-east-lower@cave-floor,0,0 shaft-east-upper@cave-floor,0,0 shaft-link@cave-floor,0,0 shaft-north@cave-floor,0,0 shaft-north-lower@cave-floor,0,0 shaft-north-upper@cave-floor,0,0 shaft-south@cave-floor,0,0 shaft-south-lower@cave-floor,0,0 shaft-south-upper@cave-floor,0,0 shaft-top@cave-floor,0,0 shaft-west@cave-floor,0,0 shaft-west-lower@cave-floor,0,0 shaft-west-upper@cave-floor,0,0 west-wall@cave-floor,0,0 west-wall-lower@cave-floor,0,0 west-wall-upper@cave-floor,0,0 shaft-bottom@deep-ceiling,0,0 deep-cells@deep-floor,0,0 deep-east@deep-floor,0,0 deep-north@deep-floor,0,0 deep-shaft-cells@deep-floor,0,0 deep-south@deep-floor,0,0 deep-west@deep-floor,0,0 outside-outer@outer,0,0
+7-4	end|0|cave-ceiling,0,0 outer,0,0
+7-4	find1|0|0|-|||
+7-4	end|0|
+7-5	find0|0|0|-|cave-ceiling,0,0=0/4eb1ab2c7d90/4eb1ab2c7d90 cave-floor,0,0=0/6bef9f24d23f/6bef9f24d23f deep-ceiling,0,0=0/4dc050290c74/4dc050290c74 deep-floor,0,0=0/afe5dcf19c23/afe5dcf19c23 outer,0,0=0/b2a6852d2f96/b2a6852d2f96|cave-ceiling:-1,-1,0,1 cave-ceiling:0,-1,1,0 cave-floor:-1,-1,0,1 cave-floor:0,-1,1,0 deep-ceiling:-1,-1,0,1 deep-ceiling:0,-1,1,0 deep-floor:-1,-1,0,1 deep-floor:0,-1,1,0 outer:-1,-1,0,1 outer:0,-1,1,0|
+7-5	read|cave-ceiling,0,0=0/4eb1ab2c7d90/4eb1ab2c7d90|0|back-wall@cave-floor,0,0 back-wall-lower@cave-floor,0,0 back-wall-upper@cave-floor,0,0 chamber-cells@cave-floor,0,0 chamber-shaft-cells@cave-floor,0,0 deep-east-lower@cave-floor,0,0 deep-east-upper@cave-floor,0,0 deep-north-lower@cave-floor,0,0 deep-north-upper@cave-floor,0,0 deep-south-lower@cave-floor,0,0 deep-south-upper@cave-floor,0,0 deep-west-lower@cave-floor,0,0 deep-west-upper@cave-floor,0,0 east-wall@cave-floor,0,0 east-wall-lower@cave-floor,0,0 east-wall-upper@cave-floor,0,0 mouth@cave-floor,0,0 mouth-bottom@cave-floor,0,0 mouth-return@cave-floor,0,0 mouth-return-lower@cave-floor,0,0 mouth-return-upper@cave-floor,0,0 mouth-top@cave-floor,0,0 outside-ramp@cave-floor,0,0 ramp-east@cave-floor,0,0 ramp-east-lower@cave-floor,0,0 ramp-east-upper@cave-floor,0,0 ramp-west@cave-floor,0,0 ramp-west-lower@cave-floor,0,0 ramp-west-upper@cave-floor,0,0 shaft-cells@cave-floor,0,0 shaft-east@cave-floor,0,0 shaft-east-lower@cave-floor,0,0 shaft-east-upper@cave-floor,0,0 shaft-link@cave-floor,0,0 shaft-north@cave-floor,0,0 shaft-north-lower@cave-floor,0,0 shaft-north-upper@cave-floor,0,0 shaft-south@cave-floor,0,0 shaft-south-lower@cave-floor,0,0 shaft-south-upper@cave-floor,0,0 shaft-top@cave-floor,0,0 shaft-west@cave-floor,0,0 shaft-west-lower@cave-floor,0,0 shaft-west-upper@cave-floor,0,0 west-wall@cave-floor,0,0 west-wall-lower@cave-floor,0,0 west-wall-upper@cave-floor,0,0 shaft-bottom@deep-ceiling,0,0 deep-cells@deep-floor,0,0 deep-east@deep-floor,0,0 deep-north@deep-floor,0,0 deep-shaft-cells@deep-floor,0,0 deep-south@deep-floor,0,0 deep-west@deep-floor,0,0 outside-outer@outer,0,0
+7-5	read|deep-ceiling,0,0=0/4dc050290c74/4dc050290c74|0|back-wall@cave-floor,0,0 back-wall-lower@cave-floor,0,0 back-wall-upper@cave-floor,0,0 chamber-cells@cave-floor,0,0 chamber-shaft-cells@cave-floor,0,0 deep-east-lower@cave-floor,0,0 deep-east-upper@cave-floor,0,0 deep-north-lower@cave-floor,0,0 deep-north-upper@cave-floor,0,0 deep-south-lower@cave-floor,0,0 deep-south-upper@cave-floor,0,0 deep-west-lower@cave-floor,0,0 deep-west-upper@cave-floor,0,0 east-wall@cave-floor,0,0 east-wall-lower@cave-floor,0,0 east-wall-upper@cave-floor,0,0 shaft-cells@cave-floor,0,0 shaft-east@cave-floor,0,0 shaft-east-lower@cave-floor,0,0 shaft-east-upper@cave-floor,0,0 shaft-link@cave-floor,0,0 shaft-north@cave-floor,0,0 shaft-north-lower@cave-floor,0,0 shaft-north-upper@cave-floor,0,0 shaft-south@cave-floor,0,0 shaft-south-lower@cave-floor,0,0 shaft-south-upper@cave-floor,0,0 shaft-top@cave-floor,0,0 shaft-west@cave-floor,0,0 shaft-west-lower@cave-floor,0,0 shaft-west-upper@cave-floor,0,0 west-wall@cave-floor,0,0 west-wall-lower@cave-floor,0,0 west-wall-upper@cave-floor,0,0 deep-cells@deep-floor,0,0 deep-east@deep-floor,0,0 deep-north@deep-floor,0,0 deep-shaft-cells@deep-floor,0,0 deep-south@deep-floor,0,0 deep-west@deep-floor,0,0 outside-outer@outer,0,0
+7-5	read|outer,0,0=0/b2a6852d2f96/b2a6852d2f96|0|back-wall@cave-floor,0,0 back-wall-lower@cave-floor,0,0 back-wall-upper@cave-floor,0,0 chamber-cells@cave-floor,0,0 chamber-shaft-cells@cave-floor,0,0 deep-east-lower@cave-floor,0,0 deep-east-upper@cave-floor,0,0 deep-north-lower@cave-floor,0,0 deep-north-upper@cave-floor,0,0 deep-south-lower@cave-floor,0,0 deep-south-upper@cave-floor,0,0 deep-west-lower@cave-floor,0,0 deep-west-upper@cave-floor,0,0 east-wall@cave-floor,0,0 east-wall-lower@cave-floor,0,0 east-wall-upper@cave-floor,0,0 mouth@cave-floor,0,0 mouth-bottom@cave-floor,0,0 mouth-return@cave-floor,0,0 mouth-return-lower@cave-floor,0,0 mouth-return-upper@cave-floor,0,0 mouth-top@cave-floor,0,0 outside-ramp@cave-floor,0,0 ramp-east@cave-floor,0,0 ramp-east-lower@cave-floor,0,0 ramp-east-upper@cave-floor,0,0 ramp-west@cave-floor,0,0 ramp-west-lower@cave-floor,0,0 ramp-west-upper@cave-floor,0,0 rim-seam@cave-floor,0,0 shaft-cells@cave-floor,0,0 shaft-east@cave-floor,0,0 shaft-east-lower@cave-floor,0,0 shaft-east-upper@cave-floor,0,0 shaft-link@cave-floor,0,0 shaft-north@cave-floor,0,0 shaft-north-lower@cave-floor,0,0 shaft-north-upper@cave-floor,0,0 shaft-south@cave-floor,0,0 shaft-south-lower@cave-floor,0,0 shaft-south-upper@cave-floor,0,0 shaft-top@cave-floor,0,0 shaft-west@cave-floor,0,0 shaft-west-lower@cave-floor,0,0 shaft-west-upper@cave-floor,0,0 west-wall@cave-floor,0,0 west-wall-lower@cave-floor,0,0 west-wall-upper@cave-floor,0,0 shaft-bottom@deep-ceiling,0,0 deep-cells@deep-floor,0,0 deep-east@deep-floor,0,0 deep-north@deep-floor,0,0 deep-shaft-cells@deep-floor,0,0 deep-south@deep-floor,0,0 deep-west@deep-floor,0,0
+7-5	end|0|cave-ceiling,0,0 cave-floor,0,0 deep-ceiling,0,0 deep-floor,0,0 outer,0,0
+7-5	find1|0|0|-|cave-ceiling,0,0=0/4eb1ab2c7d90/4eb1ab2c7d90 cave-floor,0,0=0/6bef9f24d23f/6bef9f24d23f deep-ceiling,0,0=0/4dc050290c74/4dc050290c74 deep-floor,0,0=0/afe5dcf19c23/afe5dcf19c23 outer,0,0=0/b2a6852d2f96/b2a6852d2f96|cave-ceiling:-1,-1,0,1 cave-ceiling:0,-1,1,0 cave-floor:-1,-1,0,1 cave-floor:0,-1,1,0 deep-ceiling:-1,-1,0,1 deep-ceiling:0,-1,1,0 deep-floor:-1,-1,0,1 deep-floor:0,-1,1,0 outer:-1,-1,0,1 outer:0,-1,1,0|
+7-5	end|0|cave-ceiling,0,0 cave-floor,0,0 deep-ceiling,0,0 deep-floor,0,0 outer,0,0
+8-0	find0|0|0|-|||
+8-0	read|unknown,0,0=1|0|
+8-0	read|floor,-1,-1=0/a5d67a1a1f7b/a5d67a1a1f7b|0|outside-cells-0--1@floor,0,-1 outside-cells--1-0@floor,-1,0 outside-cells-0-0@floor,0,0
+8-0	read|floor,-1,-1=0/a5d67a1a1f7b/a5d67a1a1f7b|0|outside-cells-0--1@floor,0,-1 outside-cells--1-0@floor,-1,0 outside-cells-0-0@floor,0,0
+8-0	end|0|floor,-1,-1 unknown,0,0
+8-0	find1|0|0|-|||
+8-0	end|0|
+8-1	find0|2|0|MaxCandidatePatches,1,0|||
+8-1	read|limit|MaxCandidatePatches|1|0
+8-1	read|limit|MaxCandidatePatches|1|0
+8-1	end|0|
+8-1	find1|2|0|MaxCandidatePatches,1,0|||
+8-1	end|0|
+8-2	find0|0|0|-|||
+8-2	read|floor,-1,0=0/a14f7c63a004/a14f7c63a004|0|outside-cells--1--1@floor,-1,-1 outside-cells-0--1@floor,0,-1 outside-cells-0-0@floor,0,0
+8-2	end|0|floor,-1,0
+8-2	find1|0|0|-|||
+8-2	end|0|
+8-3	find0|0|0|-|floor,-1,-1=0/a5d67a1a1f7b/a5d67a1a1f7b floor,0,-1=0/3da0bd47f7f2/3da0bd47f7f2 floor,-1,0=0/a14f7c63a004/a14f7c63a004 floor,0,0=0/f8d41ced26f8/f8d41ced26f8||
+8-3	read|floor,0,0=0/f8d41ced26f8/f8d41ced26f8|0|outside-cells--1--1@floor,-1,-1 outside-cells-0--1@floor,0,-1 outside-cells--1-0@floor,-1,0
+8-3	end|0|floor,-1,-1 floor,0,-1 floor,-1,0 floor,0,0
+8-3	find1|0|0|-|floor,-1,-1=0/a5d67a1a1f7b/a5d67a1a1f7b floor,0,-1=0/3da0bd47f7f2/3da0bd47f7f2 floor,-1,0=0/a14f7c63a004/a14f7c63a004 floor,0,0=0/f8d41ced26f8/f8d41ced26f8||
+8-3	end|0|floor,-1,-1 floor,0,-1 floor,-1,0 floor,0,0
+8-4	find0|0|0|-|floor,-1,-1=0/a5d67a1a1f7b/a5d67a1a1f7b floor,0,-1=0/3da0bd47f7f2/3da0bd47f7f2 floor,-1,0=0/a14f7c63a004/a14f7c63a004 floor,0,0=0/f8d41ced26f8/f8d41ced26f8|floor:-5,-2,-1,3 floor:-1,-2,0,-1 floor:-1,1,0,3 floor:1,-2,4,3 floor:0,-2,1,-1 floor:0,1,1,3|
+8-4	read|floor,-3,0=1|0|
+8-4	read|floor,-1,0=0/a14f7c63a004/a14f7c63a004|0|outside-cells--1--1@floor,-1,-1 outside-cells-0--1@floor,0,-1 outside-cells-0-0@floor,0,0
+8-4	read|floor,0,0=0/f8d41ced26f8/f8d41ced26f8|0|outside-cells--1--1@floor,-1,-1 outside-cells-0--1@floor,0,-1 outside-cells--1-0@floor,-1,0
+8-4	end|0|floor,-1,-1 floor,0,-1 floor,-3,0 floor,-1,0 floor,0,0
+8-4	find1|0|0|-|floor,-1,-1=0/a5d67a1a1f7b/a5d67a1a1f7b floor,0,-1=0/3da0bd47f7f2/3da0bd47f7f2 floor,-1,0=0/a14f7c63a004/a14f7c63a004 floor,0,0=0/f8d41ced26f8/f8d41ced26f8|floor:-5,-2,-1,3 floor:-1,-2,0,-1 floor:-1,1,0,3 floor:1,-2,4,3 floor:0,-2,1,-1 floor:0,1,1,3|
+8-4	end|0|floor,-1,-1 floor,0,-1 floor,-1,0 floor,0,0
+8-5	find0|0|0|-|||
+8-5	read|floor,-3,-1=1|0|
+8-5	read|floor,-1,-1=0/a5d67a1a1f7b/a5d67a1a1f7b|0|outside-cells-0--1@floor,0,-1 outside-cells--1-0@floor,-1,0 outside-cells-0-0@floor,0,0
+8-5	end|0|floor,-3,-1 floor,-1,-1
+8-5	find1|0|0|-|||
+8-5	end|0|
+9-0	find0|0|0|-|floor,-1,-1=0/df701ff4341e/df701ff4341e floor,0,-1=0/9455c0ba6665/9455c0ba6665 floor,-1,0=0/15c40c56d9bf/15c40c56d9bf floor,0,0=0/7a6988a8cb02/7a6988a8cb02||
+9-0	read|floor,-1,0=0/15c40c56d9bf/15c40c56d9bf|0|outside-cells--1--1@floor,-1,-1 outside-cells-0--1@floor,0,-1 outside-cells-0-0@floor,0,0
+9-0	read|floor,0,-1=0/9455c0ba6665/9455c0ba6665|0|outside-cells--1--1@floor,-1,-1 outside-cells--1-0@floor,-1,0 outside-cells-0-0@floor,0,0
+9-0	end|0|floor,-1,-1 floor,0,-1 floor,-1,0 floor,0,0
+9-0	find1|0|0|-|floor,-1,-1=0/df701ff4341e/df701ff4341e floor,0,-1=0/9455c0ba6665/9455c0ba6665 floor,-1,0=0/15c40c56d9bf/15c40c56d9bf floor,0,0=0/7a6988a8cb02/7a6988a8cb02||
+9-0	end|0|floor,-1,-1 floor,0,-1 floor,-1,0 floor,0,0
+9-1	find0|0|0|-||floor:-6,-2,-1,7 floor:-1,-2,0,-1 floor:-1,1,0,7 floor:1,-2,1562499975479293,7 floor:0,-2,1,-1 floor:0,1,1,7|
+9-1	read|unknown,0,-1=1|0|
+9-1	end|0|unknown,0,-1
+9-1	find1|0|0|-||floor:-6,-2,-1,7 floor:-1,-2,0,-1 floor:-1,1,0,7 floor:1,-2,1562499975479293,7 floor:0,-2,1,-1 floor:0,1,1,7|
+9-1	end|0|
+9-2	find0|0|0|-|floor,-1,-1=0/df701ff4341e/df701ff4341e floor,0,-1=0/9455c0ba6665/9455c0ba6665 floor,-1,0=0/15c40c56d9bf/15c40c56d9bf floor,0,0=0/7a6988a8cb02/7a6988a8cb02|floor:-1,-1562499975479293,0,-1 floor:0,-1562499975479293,1,-1|
+9-2	end|0|floor,-1,-1 floor,0,-1 floor,-1,0 floor,0,0
+9-2	find1|0|0|-|floor,-1,-1=0/df701ff4341e/df701ff4341e floor,0,-1=0/9455c0ba6665/9455c0ba6665 floor,-1,0=0/15c40c56d9bf/15c40c56d9bf floor,0,0=0/7a6988a8cb02/7a6988a8cb02|floor:-1,-1562499975479293,0,-1 floor:0,-1562499975479293,1,-1|
+9-2	end|0|floor,-1,-1 floor,0,-1 floor,-1,0 floor,0,0
+9-3	find0|0|0|-|floor,-1,-1=0/df701ff4341e/df701ff4341e floor,0,-1=0/9455c0ba6665/9455c0ba6665 floor,-1,0=0/15c40c56d9bf/15c40c56d9bf floor,0,0=0/7a6988a8cb02/7a6988a8cb02||
+9-3	read|floor,0,-1=0/9455c0ba6665/9455c0ba6665|0|outside-cells--1--1@floor,-1,-1 outside-cells--1-0@floor,-1,0 outside-cells-0-0@floor,0,0
+9-3	read|floor,0,0=0/7a6988a8cb02/7a6988a8cb02|0|outside-cells--1--1@floor,-1,-1 outside-cells-0--1@floor,0,-1 outside-cells--1-0@floor,-1,0
+9-3	read|floor,0,0=0/7a6988a8cb02/7a6988a8cb02|0|outside-cells--1--1@floor,-1,-1 outside-cells-0--1@floor,0,-1 outside-cells--1-0@floor,-1,0
+9-3	end|0|floor,-1,-1 floor,0,-1 floor,-1,0 floor,0,0
+9-3	find1|0|0|-|floor,-1,-1=0/df701ff4341e/df701ff4341e floor,0,-1=0/9455c0ba6665/9455c0ba6665 floor,-1,0=0/15c40c56d9bf/15c40c56d9bf floor,0,0=0/7a6988a8cb02/7a6988a8cb02||
+9-3	end|0|floor,-1,-1 floor,0,-1 floor,-1,0 floor,0,0
+9-4	find0|0|0|-|floor,-1,0=0/15c40c56d9bf/15c40c56d9bf floor,0,0=0/7a6988a8cb02/7a6988a8cb02||
+9-4	read|unknown,0,0=1|0|
+9-4	read|floor,-1,-1=0/df701ff4341e/df701ff4341e|0|outside-cells-0--1@floor,0,-1 outside-cells--1-0@floor,-1,0 outside-cells-0-0@floor,0,0
+9-4	end|0|floor,-1,-1 floor,-1,0 floor,0,0 unknown,0,0
+9-4	find1|0|0|-|floor,-1,0=0/15c40c56d9bf/15c40c56d9bf floor,0,0=0/7a6988a8cb02/7a6988a8cb02||
+9-4	end|0|floor,-1,0 floor,0,0
+9-5	find0|2|0|MaxPageReads,7,6|||
+9-5	read|limit|MaxPageReads|7|6
+9-5	end|0|floor,-2,0
+9-5	find1|2|0|MaxPageReads,7,6|||
+9-5	end|0|
+10-0	find0|2|0|MaxCandidatePatches,6,5|||
+10-0	read|floor,0,-1=0/3da0bd47f7f2/3da0bd47f7f2|0|outside-cells--1--1@floor,-1,-1 outside-cells--1-0@floor,-1,0 outside-cells-0-0@floor,0,0
+10-0	end|0|floor,0,-1
+10-0	find1|2|0|MaxCandidatePatches,6,5|||
+10-0	end|0|
+10-1	find0|0|0|-|floor,-1,-1=0/a5d67a1a1f7b/a5d67a1a1f7b floor,0,-1=0/3da0bd47f7f2/3da0bd47f7f2 floor,-1,0=0/a14f7c63a004/a14f7c63a004 floor,0,0=0/9b5769d7f45c/9b5769d7f45c upper,0,-1=0/d1a7a9aedc82/d1a7a9aedc82 upper,0,0=0/757f92ef72fb/757f92ef72fb|floor:-6,-7,-1,6 floor:-1,-7,0,-1 floor:-1,1,0,6 floor:1,-7,7,6 floor:0,-7,1,-1 floor:0,1,1,6 upper:-6,-7,0,6 upper:1,-7,7,6 upper:0,-7,1,-1 upper:0,1,1,6|
+10-1	end|0|floor,-1,-1 floor,0,-1 floor,-1,0 floor,0,0 upper,0,-1 upper,0,0
+10-1	find1|0|0|-|floor,-1,-1=0/a5d67a1a1f7b/a5d67a1a1f7b floor,0,-1=0/3da0bd47f7f2/3da0bd47f7f2 floor,-1,0=0/a14f7c63a004/a14f7c63a004 floor,0,0=0/9b5769d7f45c/9b5769d7f45c upper,0,-1=0/d1a7a9aedc82/d1a7a9aedc82 upper,0,0=0/757f92ef72fb/757f92ef72fb|floor:-6,-7,-1,6 floor:-1,-7,0,-1 floor:-1,1,0,6 floor:1,-7,7,6 floor:0,-7,1,-1 floor:0,1,1,6 upper:-6,-7,0,6 upper:1,-7,7,6 upper:0,-7,1,-1 upper:0,1,1,6|
+10-1	end|0|floor,-1,-1 floor,0,-1 floor,-1,0 floor,0,0 upper,0,-1 upper,0,0
+10-2	find0|0|0|-||floor:-3,-7,-1,7 floor:-1,-7,0,-1 floor:-1,1,0,7 floor:1,-7,4687500148739,7 floor:0,-7,1,-1 floor:0,1,1,7 upper:-3,-7,0,7 upper:1,-7,4687500148739,7 upper:0,-7,1,-1 upper:0,1,1,7|
+10-2	end|0|
+10-2	find1|0|0|-||floor:-3,-7,-1,7 floor:-1,-7,0,-1 floor:-1,1,0,7 floor:1,-7,4687500148739,7 floor:0,-7,1,-1 floor:0,1,1,7 upper:-3,-7,0,7 upper:1,-7,4687500148739,7 upper:0,-7,1,-1 upper:0,1,1,7|
+10-2	end|0|
+10-3	find0|0|0|-|upper,0,-1=0/d1a7a9aedc82/d1a7a9aedc82 upper,0,0=0/757f92ef72fb/757f92ef72fb|floor:-1,-2,0,-1 floor:0,-2,1,-1 upper:-1,-2,0,1 upper:0,-2,1,-1|
+10-3	read|floor,-1,-1=0/a5d67a1a1f7b/a5d67a1a1f7b|0|outside-cells-0--1@floor,0,-1 outside-cells--1-0@floor,-1,0 outside-cells-0-0@floor,0,0
+10-3	read|upper,0,-1=0/d1a7a9aedc82/d1a7a9aedc82|0|outside-cells-0--1@floor,0,-1 outside-cells-0-0@floor,0,0
+10-3	end|0|floor,-1,-1 upper,0,-1 upper,0,0
+10-3	find1|0|0|-|upper,0,-1=0/d1a7a9aedc82/d1a7a9aedc82 upper,0,0=0/757f92ef72fb/757f92ef72fb|floor:-1,-2,0,-1 floor:0,-2,1,-1 upper:-1,-2,0,1 upper:0,-2,1,-1|
+10-3	end|0|upper,0,-1 upper,0,0
+10-4	find0|0|0|-|||
+10-4	read|unknown,-1,-1=1|0|
+10-4	end|0|unknown,-1,-1
+10-4	find1|0|0|-|||
+10-4	end|0|
+10-5	find0|0|0|-|floor,0,0=0/9b5769d7f45c/9b5769d7f45c upper,0,0=0/757f92ef72fb/757f92ef72fb||
+10-5	end|0|floor,0,0 upper,0,0
+10-5	find1|0|0|-|floor,0,0=0/9b5769d7f45c/9b5769d7f45c upper,0,0=0/757f92ef72fb/757f92ef72fb||
+10-5	end|0|floor,0,0 upper,0,0
+11-0	find0|2|0|MaxCandidatePatches,1,0|||
+11-0	end|0|
+11-0	find1|2|0|MaxCandidatePatches,1,0|||
+11-0	end|0|
+11-1	find0|0|0|-|flood-roof,0,0=0/74d947e1481c/74d947e1481c|flood-roof:-5,-7,0,4 flood-roof:1,-7,7,4 flood-roof:0,-7,1,0 flood-roof:0,1,1,4|
+11-1	read|flood-roof,0,0=0/74d947e1481c/74d947e1481c|0|flooded-cave-cells-0-0@flood-floor,0,0 flooded-cave-east@flood-floor,0,0 flooded-cave-east-lower@flood-floor,0,0 flooded-cave-east-upper@flood-floor,0,0 flooded-cave-north@flood-floor,0,0 flooded-cave-north-lower@flood-floor,0,0 flooded-cave-north-upper@flood-floor,0,0 flooded-cave-south@flood-floor,0,0 flooded-cave-south-lower@flood-floor,0,0 flooded-cave-south-upper@flood-floor,0,0 flooded-cave-west@flood-floor,0,0 flooded-cave-west-lower@flood-floor,0,0 flooded-cave-west-upper@flood-floor,0,0 sea-cells-0-0@seabed,0,0
+11-1	read|seabed,0,0=0/b2044386eb32/b2044386eb32|0|flooded-cave-cells-0-0@flood-floor,0,0 flooded-cave-east@flood-floor,0,0 flooded-cave-east-lower@flood-floor,0,0 flooded-cave-east-upper@flood-floor,0,0 flooded-cave-north@flood-floor,0,0 flooded-cave-north-lower@flood-floor,0,0 flooded-cave-north-upper@flood-floor,0,0 flooded-cave-south@flood-floor,0,0 flooded-cave-south-lower@flood-floor,0,0 flooded-cave-south-upper@flood-floor,0,0 flooded-cave-west@flood-floor,0,0 flooded-cave-west-lower@flood-floor,0,0 flooded-cave-west-upper@flood-floor,0,0
+11-1	end|0|flood-roof,0,0 seabed,0,0
+11-1	find1|0|0|-|flood-roof,0,0=0/74d947e1481c/74d947e1481c|flood-roof:-5,-7,0,4 flood-roof:1,-7,7,4 flood-roof:0,-7,1,0 flood-roof:0,1,1,4|
+11-1	end|0|flood-roof,0,0
+11-2	find0|0|0|-|flood-floor,0,0=0/48cc7429a171/48cc7429a171 flood-roof,0,0=0/74d947e1481c/74d947e1481c seabed,0,0=0/b2044386eb32/b2044386eb32|flood-floor:-6,-5,0,5 flood-floor:0,-5,1,0 flood-floor:0,1,1,5 flood-roof:-6,-5,0,5 flood-roof:0,-5,1,0 flood-roof:0,1,1,5 seabed:-6,-5,0,5 seabed:0,-5,1,0 seabed:0,1,1,5|
+11-2	read|unknown,0,0=1|0|
+11-2	end|0|flood-floor,0,0 flood-roof,0,0 seabed,0,0 unknown,0,0
+11-2	find1|0|0|-|flood-floor,0,0=0/48cc7429a171/48cc7429a171 flood-roof,0,0=0/74d947e1481c/74d947e1481c seabed,0,0=0/b2044386eb32/b2044386eb32|flood-floor:-6,-5,0,5 flood-floor:0,-5,1,0 flood-floor:0,1,1,5 flood-roof:-6,-5,0,5 flood-roof:0,-5,1,0 flood-roof:0,1,1,5 seabed:-6,-5,0,5 seabed:0,-5,1,0 seabed:0,1,1,5|
+11-2	end|0|flood-floor,0,0 flood-roof,0,0 seabed,0,0
+11-3	find0|overflow
+11-3	read|flood-floor,0,0=0/48cc7429a171/48cc7429a171|0|sea-cells-0-0@seabed,0,0
+11-3	end|0|flood-floor,0,0
+11-3	find1|overflow
+11-3	end|0|
+11-4	find0|0|0|-|seabed,0,0=0/b2044386eb32/b2044386eb32|flood-floor:-1,0,0,1 flood-roof:-1,0,0,1 seabed:-1,0,0,1|
+11-4	end|0|seabed,0,0
+11-4	find1|0|0|-|seabed,0,0=0/b2044386eb32/b2044386eb32|flood-floor:-1,0,0,1 flood-roof:-1,0,0,1 seabed:-1,0,0,1|
+11-4	end|0|seabed,0,0
+11-5	find0|0|0|-|seabed,0,0=0/b2044386eb32/b2044386eb32|flood-floor:-1,0,0,1 flood-roof:-1,0,0,1 seabed:-1,0,0,1|
+11-5	end|0|seabed,0,0
+11-5	find1|0|0|-|seabed,0,0=0/b2044386eb32/b2044386eb32|flood-floor:-1,0,0,1 flood-roof:-1,0,0,1 seabed:-1,0,0,1|
+11-5	end|0|seabed,0,0

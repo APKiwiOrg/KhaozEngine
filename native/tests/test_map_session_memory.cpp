@@ -39,7 +39,12 @@ TEST_SUITE_BEGIN("map_session_allocations");
 TEST_CASE("a session reports every failed allocation and leaves the map whole for the next one") {
     const std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
     const auto scope = whole_map(roles);
-    const auto place = text_of(fs::path("fixtures/map/maps/stacked/tiled"));
+    const auto stacked = fs::path("fixtures/map/maps/stacked");
+    const auto place = text_of(stacked / "tiled");
+    const auto document = bytes_of(stacked / "whole.json");
+    bool one_file = false;
+    SUBCASE("of a folder") {}
+    SUBCASE("of one file") { one_file = true; }
     std::unique_ptr<open_map> map;
     std::optional<std::size_t> patches;
     const auto find_all = [&]() -> bool {
@@ -62,7 +67,7 @@ TEST_CASE("a session reports every failed allocation and leaves the map whole fo
             // What a failed session had begun to read must not change the next answer.
             if (map)
                 REQUIRE_FALSE(find_all());
-            map = opened(open_map::from_folder(place));
+            map = opened(one_file ? open_map::from_memory(document) : open_map::from_folder(place));
         },
         find_all);
     CHECK(patches.value_or(0) > 1);

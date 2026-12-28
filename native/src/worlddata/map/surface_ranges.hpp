@@ -15,5 +15,8 @@ namespace khaoz::worlddata::map {
 [[nodiscard]] exact_status slot_range(patch_key_view key, surface_slot_rect& slots) noexcept;
 /// MapSurfaceRanges.Rectangle: the lattice cells of a patch.
 [[nodiscard]] exact_status patch_cells(const surface_patch_view& patch, surface_slot_rect& cells) noexcept;
+/// MapSurfaceRanges.World: the ground under these lattice cells.
+[[nodiscard]] exact_status world_of(surface_slot_rect cells, const ground_frame& frame,
+                                    membership_rect& world) noexcept;
 
 } // namespace khaoz::worlddata::map

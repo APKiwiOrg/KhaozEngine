@@ -1,6 +1,8 @@
 #include "map_open_folder.hpp"
 #include "map_page_trace.hpp"
 #include "worlddata/common/sha256.hpp"
+#include "worlddata/map/resident_pages.hpp"
+#include "worlddata/map/surface_incidence.hpp"
 #include "worlddata/map/surface_scope.hpp"
 #include "worlddata/map/surface_session.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
@@ -341,6 +343,71 @@ void restore(const fs::path& folder, folder_files wanted) {
     }
 }
 
+/// A map of the questions, brought into its folder or as the bytes of one file.
+struct asked_map {
+    std::string name;
+    fs::path folder;
+    folder_files files;
+    std::string document;
+
+    asked_map(std::string_view asked, const fs::path& work) : name(asked) {
+        constexpr std::string_view one_file = "-file";
+        if (name.ends_with(one_file)) {
+            const auto whole = name.substr(0, name.size() - one_file.size());
+            document = whole == "dense" ? bytes_of("fixtures/map/session-document.json")
+                                        : bytes_of(fs::path("fixtures/map/maps") / whole / "whole.json");
+            return;
+        }
+        folder = work / name;
+        files = files_of_map(name);
+        restore(folder, files);
+    }
+
+    [[nodiscard]] std::unique_ptr<open_map> open() const {
+        return opened(files.empty() ? open_map::from_memory(document) : open_map::from_folder(text_of(folder)));
+    }
+};
+
+using index_rows = std::map<surface_page_key, surface_index_entry, surface_detail::key_less>;
+
+void add_rows(const directory_content& directory, index_rows& rows) {
+    for (const auto& cell : directory.indexes) {
+        // The pages were read before, so nobody asks for a file.
+        const auto page = cell->get([]() -> std::variant<index_cell::content, bool> { return false; });
+        REQUIRE(std::holds_alternative<index_cell::content>(page));
+        for (const auto& entry : (*std::get_if<index_cell::content>(&page))->entries)
+            CHECK(rows.emplace(entry.key, entry).second);
+    }
+}
+
+std::shared_ptr<const resident_pages> resident_of(const open_map& map) {
+    auto pages = resident_pages_of(map.lease().picture());
+    REQUIRE(std::holds_alternative<std::shared_ptr<const resident_pages>>(pages));
+    return std::move(*std::get_if<std::shared_ptr<const resident_pages>>(&pages));
+}
+
+std::string shown_beside(const surface_index_entry& entry) {
+    const auto record = [](const surface_incident_record& row) { return row.id + "@" + shown(row.anchor.view()); };
+    return shown(entry.key.view()) + "=" + joined(entry.incident_records, record) + "|" +
+           joined(entry.space_ids, [](const std::string& id) { return id; });
+}
+
+/// The answer of the trace for a map whose records reach other patches.
+std::string records_beside(const open_map& map) {
+    const auto pages = resident_pages_of(map.lease().picture());
+    if (const auto* refused = std::get_if<refusal>(&pages)) {
+        CHECK(refused->reason == refusal_reason::geometry_not_representable);
+        return "overflow";
+    }
+    index_rows rows;
+    for (const auto& directory : (*std::get_if<std::shared_ptr<const resident_pages>>(&pages))->directories)
+        add_rows(*directory, rows);
+    std::string text;
+    for (const auto& [key, entry] : rows)
+        text.append(text.empty() ? "" : ";").append(shown_beside(entry));
+    return text;
+}
+
 } // namespace
 
 TEST_SUITE_BEGIN("map_session_seeds");
@@ -349,36 +416,79 @@ TEST_CASE("a session finds and reads what C# finds and reads") {
     const auto answers = lines_of("fixtures/map/session-answers.tsv");
     scratch_folder work;
     std::size_t row = 0;
-    std::string current;
-    folder_files files;
+    std::optional<asked_map> asked;
     int map_index = -1;
     int index = 0;
     for (const auto& line : lines_of("fixtures/map/session-questions.tsv")) {
         const auto fields = split(line, '\t');
         REQUIRE(fields.size() == 11);
-        if (fields[0] != current) {
-            current = fields[0];
-            files = files_of_map(current);
+        if (!asked || fields[0] != asked->name) {
+            asked.emplace(fields[0], work.path);
             ++map_index;
             index = 0;
-            restore(work.path / current, files);
         }
         const auto name = std::to_string(map_index) + "-" + std::to_string(index++);
         CAPTURE(name);
-        const auto folder = work.path / current;
         const bool damaged = fields[10] != "-";
         if (damaged)
-            damage(folder, fields[10]);
+            damage(asked->folder, fields[10]);
         const scope_text scope{std::span(fields).subspan(1, 8)};
-        const auto map = opened(open_map::from_folder(text_of(folder)));
+        const auto map = asked->open();
         for (const auto& text : answer(*map, scope, fields[9])) {
             REQUIRE(row < answers.size());
             CHECK(std::string(name).append("\t").append(text) == answers[row++]);
         }
         if (damaged)
-            restore(folder, files);
+            restore(asked->folder, asked->files);
     }
     CHECK(row == answers.size());
+}
+
+TEST_CASE("the index of a one-file map says what C# wrote into the pages of the same map") {
+    scratch_folder work;
+    for (const std::string name : {"dense", "cave", "river", "rooms", "shore", "stacked"}) {
+        CAPTURE(name);
+        const auto tiled = name == "dense"
+                               ? asked_map(name, work.path).open()
+                               : opened(open_map::from_folder(text_of(fs::path("fixtures/map/maps") / name / "tiled")));
+        const std::array roles{surface_role::support_floor, surface_role::ceiling, surface_role::paint_override};
+        space_scope scope;
+        scope.minimum = {-5000, -5000};
+        scope.maximum = {5000, 5000};
+        scope.limits.page_reads = 1000;
+        scope.roles = roles;
+        auto session = surface_session::open(tiled->lease(), scope);
+        REQUIRE(std::holds_alternative<std::unique_ptr<surface_session>>(session));
+        const auto found = (*std::get_if<std::unique_ptr<surface_session>>(&session))->find();
+        REQUIRE(std::get_if<found_patches>(&found) != nullptr);
+        REQUIRE(std::get_if<found_patches>(&found)->status == find_status::complete);
+
+        index_rows written;
+        const auto lease = tiled->lease();
+        for (std::size_t i = 0; i < lease.picture().pages.directory().size(); ++i) {
+            const auto page =
+                lease.directory(i)->get([]() -> std::variant<directory_cell::content, bool> { return false; });
+            REQUIRE(std::holds_alternative<directory_cell::content>(page));
+            add_rows(**std::get_if<directory_cell::content>(&page), written);
+        }
+        index_rows made;
+        const auto document = asked_map(name + "-file", work.path).open();
+        for (const auto& directory : resident_of(*document)->directories)
+            add_rows(*directory, made);
+
+        REQUIRE(made.size() == written.size());
+        for (const auto& [key, entry] : made) {
+            CAPTURE(shown(key.view()));
+            const auto& wanted = written.at(key);
+            CHECK(entry.cells == wanted.cells);
+            CHECK(entry.min_height_units == wanted.min_height_units);
+            CHECK(entry.max_height_units == wanted.max_height_units);
+            CHECK(entry.semantic_sha256 == wanted.semantic_sha256);
+            CHECK(entry.dependencies == wanted.dependencies);
+            CHECK(entry.record_ids == wanted.record_ids);
+            CHECK(shown_beside(entry) == shown_beside(wanted));
+        }
+    }
 }
 
 TEST_CASE("a scope has C#'s digest or its first refusal") {
@@ -393,6 +503,18 @@ TEST_CASE("a scope has C#'s digest or its first refusal") {
         const auto digest = scope_digest(scope.value);
         REQUIRE(std::holds_alternative<std::string>(digest));
         CHECK(*std::get_if<std::string>(&digest) == fields[8]);
+    }
+}
+
+TEST_SUITE_END();
+
+TEST_SUITE_BEGIN("map_incidence_seeds");
+
+TEST_CASE("a record is known on every other patch that its shape touches") {
+    for (const auto& line : lines_of("fixtures/map/session-incidence.tsv")) {
+        const auto fields = split(line, '\t');
+        REQUIRE(fields.size() == 2);
+        CHECK(records_beside(*opened(open_map::from_memory(fields[0]))) == fields[1]);
     }
 }
 

@@ -1,5 +1,6 @@
 #include "surface_ranges.hpp"
 
+#include <algorithm>
 #include <limits>
 
 namespace khaoz::worlddata::map {
@@ -70,6 +71,17 @@ exact_status patch_cells(const surface_patch_view& patch, surface_slot_rect& cel
     const auto x = slot_x * slot_cells_per_side + patch.rectangle.min_x;
     const auto z = slot_z * slot_cells_per_side + patch.rectangle.min_z;
     cells = {x, z, x + patch.rectangle.width, z + patch.rectangle.depth};
+    return exact_status::ok;
+}
+
+exact_status world_of(surface_slot_rect cells, const ground_frame& frame, membership_rect& world) noexcept {
+    exact_xz first;
+    exact_xz second;
+    if (const auto status = frame_world(frame, {cells.min_x, cells.min_z, 1}, first); status != exact_status::ok)
+        return status;
+    if (const auto status = frame_world(frame, {cells.max_x, cells.max_z, 1}, second); status != exact_status::ok)
+        return status;
+    world = {{first.x, std::min(first.z, second.z)}, {second.x, std::max(first.z, second.z)}};
     return exact_status::ok;
 }
 

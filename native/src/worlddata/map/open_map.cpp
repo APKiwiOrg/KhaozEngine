@@ -270,7 +270,10 @@ map_lease open_map::show(const file_facts& file) {
                                                           std::move(*std::get_if<surface_storage_index>(&pages)),
                                                           {},
                                                           {},
+                                                          {},
                                                           {}});
+    if (file.form == root_form::document)
+        next->resident = std::make_shared<const content_cell<resident_pages>>(cell_memory::always);
     const auto last = store_.lease_current();
     draft_tiles(*last, *next);
     draft_directory(*last, *next);

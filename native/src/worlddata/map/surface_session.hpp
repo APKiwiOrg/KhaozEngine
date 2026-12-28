@@ -76,8 +76,9 @@ class surface_session {
     using record_rows = std::optional<std::span<const surface_incident_record>>;
     template <typename Content> using page_result = std::variant<std::shared_ptr<const Content>, surface_patch_status>;
 
-    surface_session(map_lease lease, const space_scope& scope);
+    surface_session(map_lease lease, const space_scope& scope, std::shared_ptr<const resident_pages> resident);
 
+    [[nodiscard]] const surface_storage_index& pages() const noexcept;
     [[nodiscard]] page_result<directory_content> directory(const directory_page_ref& page);
     [[nodiscard]] page_result<index_content> index(std::string_view surface, const directory_content& pages,
                                                    std::size_t row);
@@ -88,6 +89,8 @@ class surface_session {
     [[nodiscard]] patch_answer answer(patch_key_view key);
 
     map_lease lease_;
+    /// The pages of a one-file map, which need no file.
+    std::shared_ptr<const resident_pages> resident_;
     std::vector<surface_role> roles_;
     std::set<std::string, std::less<>> spaces_;
     space_scope scope_;

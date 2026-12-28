@@ -58,7 +58,7 @@ internal static class MapSurfaceSessionFolder
         return document;
     }
 
-    static MapSurfacePatch Flat(MapPatchKey key, int x, int z, int width, int depth, int height) => new()
+    internal static MapSurfacePatch Flat(MapPatchKey key, int x, int z, int width, int depth, int height) => new()
     {
         Key = key,
         CellMinX = x,

@@ -53,6 +53,8 @@ struct map_surface {
     const root_surface* row;
 };
 
+struct resident_pages;
+
 /// What a generation is, apart from the files it names. The numbers stand in the order of the root's lists.
 struct map_picture {
     std::shared_ptr<const map_root> root;
@@ -66,6 +68,8 @@ struct map_picture {
     /// In the ordinal order of their names.
     std::vector<map_surface> surfaces;
     surface_storage_index pages;
+    /// The index that a one-file map does not carry, made for the first question. Null for a tiled map.
+    std::shared_ptr<const content_cell<resident_pages>> resident;
     std::vector<std::uint32_t> tiles;
     std::vector<std::uint32_t> directory;
     std::vector<std::uint32_t> patches;

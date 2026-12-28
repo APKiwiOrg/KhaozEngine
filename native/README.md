@@ -3783,13 +3783,23 @@ shape touches a patch that the session gave.
 `check_scope` and `scope_digest` in [surface_scope.hpp](src/worlddata/map/surface_scope.hpp) are the checks of
 C#'s `MapSurfaceScope` and its `Digest`, which is the name of a request.
 
+A one-file map carries no pages. [resident_pages.hpp](src/worlddata/map/resident_pages.hpp) makes them for the
+first question to a generation, as C#'s `BuildResidentIndex` does, with the patches of the root in their cells.
+[surface_incidence.hpp](src/worlddata/map/surface_incidence.hpp) finds the records whose shape touches another
+patch, in exact numbers. It follows a link to each record once, where C# follows every path, and finds the same
+patches. Native code also stops at 2^26 units of work, about a second, and at 2^20 rows, with `MaxIncidenceWork`
+and `MaxIncidentRows`. C# has no such limit. A coordinate that leaves the exact numbers is
+`GeometryNotRepresentable` here and an overflow exception in C#.
+
 One difference from C# is wanted. When two rows of a damaged directory name the same page file, the page fits at
 most one of them and is corrupt for the other. C# keeps a page by its hash and checks it for the row that asks
 first, so its answer for the second depends on what was read before.
 
-`worlddata.MapSessionSeeds` asks 130 questions of six maps, two in three with damaged files, and holds every
-answer, limit, page count and reserved key against `session-answers.tsv`. `MapSurfaceSessionTraceTests` writes the
-files with `KE_MAP_SESSION_OUTPUT`.
+`worlddata.MapSessionSeeds` asks 130 questions of six tiled maps, two in three with damaged files, and 66 of the
+same maps as one file. It holds every answer, limit, page count and reserved key against `session-answers.tsv`, and
+the index of each one-file map against the pages that C# wrote for the same map. `worlddata.MapIncidenceSeeds` holds
+the records beside each patch of 48 made maps against `session-incidence.tsv`. `MapSurfaceSessionTraceTests` writes
+the files with `KE_MAP_SESSION_OUTPUT`.
 
 **Water**
 

@@ -37,6 +37,7 @@ worlddata.MapWaterSeeds
 worlddata.MapFoliageSeeds
 worlddata.MapTileSeeds
 worlddata.MapSessionSeeds
+worlddata.MapIncidenceSeeds
 worlddata.MapGroundSeeds
 worlddata.MapPlantSeeds
 worlddata.Json

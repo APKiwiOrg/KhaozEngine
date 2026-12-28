@@ -22,6 +22,8 @@ public sealed class MapSurfaceSessionTraceTests
     const int DirectedCases = IndexEdits + 3;
     const int MapCases = 8;
     const int ScopeCases = 60;
+    const int DocumentCases = 6;
+    const int IncidenceCases = 48;
 
     [Fact]
     public void SessionAnswersMatchNativeFixtures()
@@ -36,19 +38,35 @@ public sealed class MapSurfaceSessionTraceTests
 
             var questions = new StringBuilder();
             var answers = new StringBuilder();
+            var known = new Known[Maps.Length];
             for (int map = 0; map < Maps.Length; map++)
             {
                 string folder = Path.Combine(work, Maps[map]);
                 string files = map == 0 ? lines : MapSurfaceSessionFolder.Lines(MapPageTrace.Fixture("maps/" + Maps[map] + "/tiled"));
                 MapSurfaceSessionFolder.Restore(folder, files);
-                var known = new Known(folder);
+                known[map] = new Known(folder);
                 for (int index = 0; index < (map == 0 ? DenseCases : MapCases); index++)
                 {
-                    Question question = map == 0 && index < DirectedCases ? Question.Directed(known, index) : Question.Make(known, map, index);
+                    Question question = map == 0 && index < DirectedCases ? Question.Directed(known[map], index) : Question.Make(known[map], map, index);
                     questions.Append(question).Append('\n');
                     MapSurfaceSessionFolder.Damage(folder, question.Damages);
-                    foreach (string row in Answer(folder, question)) answers.Append(map).Append('-').Append(index).Append('\t').Append(row).Append('\n');
+                    foreach (string row in Answer(MapStoredSurfaceSource.Open(folder), question)) answers.Append(map).Append('-').Append(index).Append('\t').Append(row).Append('\n');
                     if (question.Damages.Length != 0) MapSurfaceSessionFolder.Restore(folder, files);
+                }
+            }
+            string document = MapSurfaceIncidenceCase.Text(MapSurfaceSessionFolder.Dense());
+            Compare("session-document.json", document);
+            for (int map = 0; map < Maps.Length; map++)
+            {
+                // The same maps as one file, where nothing can be missing.
+                MapDocumentSurfaceSource source = MapDocumentSurfaceSource.Capture(map == 0 ? MapDocumentFile.LoadText(document)
+                    : MapDocumentFile.Load(MapPageTrace.Fixture("maps/" + Maps[map] + "/whole.json")));
+                int place = Maps.Length + map;
+                for (int index = 0; index < (map == 0 ? DocumentCases * DocumentCases : DocumentCases); index++)
+                {
+                    Question question = Question.Make(known[map], place, index) with { Damages = "" };
+                    questions.Append(question).Append('\n');
+                    foreach (string row in Answer(source, question)) answers.Append(place).Append('-').Append(index).Append('\t').Append(row).Append('\n');
                 }
             }
             Compare("session-questions.tsv", questions.ToString());
@@ -79,6 +97,18 @@ public sealed class MapSurfaceSessionTraceTests
         static string Whole(long? value) => value?.ToString(CultureInfo.InvariantCulture) ?? "-";
     }
 
+    [Fact]
+    public void RecordsBesideAPatchMatchNativeFixture()
+    {
+        var rows = new StringBuilder();
+        for (int index = 0; index < IncidenceCases; index++)
+        {
+            MapDocument document = MapSurfaceIncidenceCase.Make(index);
+            rows.Append(MapSurfaceIncidenceCase.Text(document, backwards: index % 2 == 1)).Append('\t').Append(MapSurfaceIncidenceCase.Answer(document)).Append('\n');
+        }
+        Compare("session-incidence.tsv", rows.ToString());
+    }
+
     static void Compare(string name, string text)
     {
         string? output = Environment.GetEnvironmentVariable("KE_MAP_SESSION_OUTPUT");
@@ -86,9 +116,8 @@ public sealed class MapSurfaceSessionTraceTests
         else Assert.Equal(File.ReadAllText(MapPageTrace.Fixture(name)).ReplaceLineEndings("\n"), text);
     }
 
-    static IEnumerable<string> Answer(string folder, Question question)
+    static IEnumerable<string> Answer(IMapSurfaceAcquisitionSource source, Question question)
     {
-        MapStoredSurfaceSource source = MapStoredSurfaceSource.Open(folder);
         for (int pass = 0; pass < 2; pass++)
         {
             using IMapSurfaceAcquisitionSession session = source.OpenAcquisition(question.Scope.Make());
@@ -271,6 +300,6 @@ public sealed class MapSurfaceSessionTraceTests
             return FormattableString.Invariant($"ei{page}~{before}~{after}");
         }
 
-        public override string ToString() => string.Join('\t', Maps[Map], Scope, Reads.Length == 0 ? "-" : string.Join(' ', Reads.Select(Key)), Damages.Length == 0 ? "-" : Damages);
+        public override string ToString() => string.Join('\t', Map < Maps.Length ? Maps[Map] : Maps[Map - Maps.Length] + "-file", Scope, Reads.Length == 0 ? "-" : string.Join(' ', Reads.Select(Key)), Damages.Length == 0 ? "-" : Damages);
     }
 }

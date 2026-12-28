@@ -1,5 +1,8 @@
 #include "map_open_folder.hpp"
 #include "worlddata/map/content_cell.hpp"
+#include "worlddata/map/refusal_error.hpp"
+#include "worlddata/map/surface_incidence.hpp"
+#include "worlddata/map/surface_session.hpp"
 
 #include <doctest/doctest.h>
 
@@ -242,6 +245,49 @@ TEST_CASE("a one-file map reloads its patches and keeps the old ones for an old 
     CHECK(next.picture().snapshot_id != snapshot);
     CHECK(first.embedded_patch(0) == patch);
     CHECK(patch->data().key.surface_id == same.embedded_patch(0)->data().key.surface_id);
+}
+
+TEST_CASE("a one-file map makes its index for the first question or says why it cannot") {
+    const std::array roles{surface_role::support_floor};
+    space_scope scope;
+    scope.maximum = {1, 1};
+    scope.roles = roles;
+    const auto document = bytes_of("fixtures/map/session-document.json");
+    const auto map = opened(open_map::from_memory(document));
+    CHECK(std::holds_alternative<std::unique_ptr<surface_session>>(surface_session::open(map->lease(), scope)));
+
+    const auto broken = opened(
+        open_map::from_memory(with(document, R"("vertex":{"surfaceId":"floor")", R"("vertex":{"surfaceId":"cellar")")));
+    const auto refused = surface_session::open(broken->lease(), scope);
+    REQUIRE(std::holds_alternative<refusal>(refused));
+    CHECK(std::get_if<refusal>(&refused)->reason == refusal_reason::reference_missing);
+    CHECK(std::get_if<refusal>(&refused)->surface_id().view() == "cellar");
+}
+
+TEST_CASE("the records beside a patch cost no more than their limits") {
+    const auto map = opened(open_map::from_file(text_of(public_map("cave") / "whole.json")));
+    const auto lease = map->lease();
+    std::vector<ground_surface> surfaces;
+    for (const auto& surface : lease.picture().surfaces)
+        surfaces.push_back(surface.ground);
+    const resident_records records(lease.picture().root->patches(), surfaces);
+    std::int64_t rows = 0;
+    for (const auto& list : incident_rows(records))
+        rows += static_cast<std::int64_t>(list.size());
+    REQUIRE(rows > 1);
+    CHECK_NOTHROW((void)incident_rows(records, {.rows = rows}));
+    const auto over = [&](const incidence_limits& limits) {
+        try {
+            (void)incident_rows(records, limits);
+        } catch (const refusal_error& error) {
+            CHECK(error.detail.reason == refusal_reason::work_capacity_exceeded);
+            return std::string(error.detail.budget().view()) + " " + std::to_string(error.detail.actual_count()) + "/" +
+                   std::to_string(error.detail.limit());
+        }
+        return std::string();
+    };
+    CHECK(over({.rows = rows - 1}) == "MaxIncidentRows " + std::to_string(rows) + "/" + std::to_string(rows - 1));
+    CHECK(over({.work = 0}).starts_with("MaxIncidenceWork "));
 }
 
 TEST_CASE("a map that cannot be opened names its file") {

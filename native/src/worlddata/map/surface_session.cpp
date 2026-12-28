@@ -1,7 +1,8 @@
 #include "surface_session.hpp"
 
-#include "map_text.hpp"
+#include "exact_checked.hpp"
 #include "refusal_error.hpp"
+#include "resident_pages.hpp"
 #include "surface_ranges.hpp"
 #include "surface_scope.hpp"
 
@@ -23,21 +24,9 @@ struct limit_reached final : std::exception {
     refusal detail;
 };
 
-/// C#'s MapExactOverflowException.
-struct not_exact final : std::exception {
-    explicit not_exact(exact_status value) noexcept : status(value) {}
-
-    exact_status status;
-};
-
 void require(const std::optional<refusal>& reached) {
     if (reached)
         throw limit_reached(*reached);
-}
-
-void require(exact_status status) {
-    if (status != exact_status::ok)
-        throw not_exact(status);
 }
 
 template <typename Keys> void require_room(const Keys& keys, std::int32_t limit) {
@@ -107,32 +96,16 @@ std::string_view text_of(const std::vector<std::byte>& bytes) noexcept {
 
 /// The first field in which the index and the patch disagree, as MapStoredSurfaceSource.Payload compares them.
 std::string_view differing_field(const surface_patch_view& patch, const surface_index_entry& entry) {
-    surface_slot_rect cells{};
-    require(patch_cells(patch, cells));
-    if (cells != entry.cells)
+    const auto actual = index_entry_of(patch);
+    if (actual.cells != entry.cells)
         return "Cells";
-    const auto [low, high] = std::ranges::minmax(patch.heights);
-    if (low != entry.min_height_units)
+    if (actual.min_height_units != entry.min_height_units)
         return "MinHeightUnits";
-    if (high != entry.max_height_units)
+    if (actual.max_height_units != entry.max_height_units)
         return "MaxHeightUnits";
-
-    std::vector<patch_key_view> owners;
-    owners.reserve(patch.corner_dependencies.size());
-    for (const auto& dependency : patch.corner_dependencies)
-        owners.push_back(dependency.owner);
-    std::ranges::sort(owners, surface_detail::key_less{});
-    const auto repeated = std::ranges::unique(owners);
-    owners.erase(repeated.begin(), repeated.end());
-    if (!std::ranges::equal(owners, entry.dependencies, {}, {}, &surface_page_key::view))
+    if (actual.dependencies != entry.dependencies)
         return "Dependencies";
-
-    std::vector<std::string_view> records;
-    records.reserve(patch.records.size());
-    for (const auto& record : patch.records)
-        records.push_back(record.id);
-    std::ranges::sort(records, ordinal_less{});
-    return std::ranges::equal(records, entry.record_ids) ? std::string_view() : "RecordIds";
+    return actual.record_ids == entry.record_ids ? std::string_view() : "RecordIds";
 }
 
 using patch_read = std::variant<patch_cell::content, surface_storage_failure>;
@@ -177,9 +150,10 @@ patch_read read_payload(const surface_folder_source& files, const surface_index_
 
 } // namespace
 
-surface_session::surface_session(map_lease lease, const space_scope& scope)
-    : lease_(std::move(lease)), roles_(scope.roles.begin(), scope.roles.end()), scope_(scope),
-      budget_(scope.limits.page_reads), files_(lease_.picture().folder) {
+surface_session::surface_session(map_lease lease, const space_scope& scope,
+                                 std::shared_ptr<const resident_pages> resident)
+    : lease_(std::move(lease)), resident_(std::move(resident)), roles_(scope.roles.begin(), scope.roles.end()),
+      scope_(scope), budget_(scope.limits.page_reads), files_(lease_.picture().folder) {
     scope_.roles = roles_;
     if (scope.space_ids)
         spaces_.insert(scope.space_ids->begin(), scope.space_ids->end());
@@ -189,17 +163,27 @@ surface_session_result surface_session::open(map_lease lease, const space_scope&
     if (auto refused = check_scope(scope))
         return *std::move(refused);
     try {
-        return std::unique_ptr<surface_session>(new surface_session(std::move(lease), scope));
+        auto resident = resident_pages_of(lease.picture());
+        if (const auto* refused = std::get_if<refusal>(&resident))
+            return *refused;
+        return std::unique_ptr<surface_session>(new surface_session(
+            std::move(lease), scope, std::move(*std::get_if<std::shared_ptr<const resident_pages>>(&resident))));
     } catch (...) {
         return refusal(reason::out_of_memory);
     }
 }
 
+const surface_storage_index& surface_session::pages() const noexcept {
+    return resident_ ? resident_->index : lease_.picture().pages;
+}
+
 surface_session::page_result<directory_content> surface_session::directory(const directory_page_ref& page) {
     using content = directory_cell::content;
     using answer = std::variant<content, surface_patch_status>;
-    const auto& all = lease_.picture().pages.directory();
-    const auto* cell = lease_.directory(static_cast<std::size_t>(&page - all.data()));
+    const auto row = static_cast<std::size_t>(&page - pages().directory().data());
+    if (resident_)
+        return resident_->directories[row];
+    const auto* cell = lease_.directory(row);
     return cell->get([&]() -> answer {
         require(budget_.before_read());
         auto read = files_.read(surface_file_kind::directory, page.sha256);
@@ -330,7 +314,7 @@ void surface_session::find_on(const map_surface& surface, const membership_rect&
         }
         return std::nullopt;
     };
-    require(lease_.picture().pages.visit_covering(id, slots, &budget_, visit));
+    require(pages().visit_covering(id, slots, &budget_, visit));
     for (const auto& range : empty.ranges())
         result.known_empty.push_back({std::string(id), range});
 }
@@ -401,7 +385,7 @@ patch_answer surface_session::answer(patch_key_view key) {
         }
         return std::nullopt;
     };
-    const auto stopped = lease_.picture().pages.visit_covering(key.surface_id, slot, &budget_, visit);
+    const auto stopped = pages().visit_covering(key.surface_id, slot, &budget_, visit);
     if (result.status != surface_patch_status::known_empty)
         return result;
     require(stopped);

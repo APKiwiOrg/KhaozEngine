@@ -336,7 +336,7 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
         }
         var view = room || effective || limits is not null || poses.Count != 0
             ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(surfaces, poses,
-                new string('0', 64), [new MapStoreyDoc(1, "storey", "Storey", null)]), limits)
+                new string('0', 64), [new MapStoreyDoc(fault == "storey-version" ? 2 : 1, "storey", "Storey", fault == "storey-owner" ? "other" : null)]), limits)
             : MapScopedSurfaces.CompleteView(surfaces);
         var points = new MapExactXz[5];
         long shift = wide ? 4 : 0;

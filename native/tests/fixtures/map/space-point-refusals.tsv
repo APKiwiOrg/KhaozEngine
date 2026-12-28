@@ -3,3 +3,17 @@ source-bad-top	6|refused|122|field_path=5665727469636573|record_id=746f70
 source-good-top	4|refused|103|patch=666c6f6f72,-7,-18|budget=4d6178436f6e7465787450617463686573|actual_count=1|limit=0|surface_id=666c6f6f72
 source-second	4|refused|103|patch=6365696c696e67,-7,-18|budget=4d6178436f6e7465787450617463686573|actual_count=2|limit=1|surface_id=6365696c696e67
 source-first-of-two	4|refused|103|patch=666c6f6f72,-7,-18|budget=4d6178436f6e7465787450617463686573|actual_count=1|limit=0|surface_id=666c6f6f72
+missing-storey	2|refused|46|field_path=53746f7265794964|record_id=726f6f6d2d707269736d|subject_kind=73746f726579|entity_id=6d697373696e67|space_id=642d726f6f6d
+storey-version	6|refused|37|field_path=53746f7265792e5061796c6f616456657273696f6e|record_id=726f6f6d2d707269736d|actual_version=2|resolution_status=2|supported_versions=1|subject_kind=73746f726579|entity_id=73746f726579|instance_id=|space_id=642d726f6f6d
+storey-owner	6|refused|44|field_path=53746f7265792e496e7374616e63654964|actual_text=6f74686572|record_id=726f6f6d2d707269736d|resolution_status=2|subject_kind=73746f726579|entity_id=73746f726579|instance_id=|space_id=642d726f6f6d
+null-instance	6|refused|44|field_path=53746f7265792e496e7374616e63654964|record_id=726f6f6d2d707269736d|resolution_status=2|subject_kind=73746f726579|entity_id=73746f726579|space_id=642d726f6f6d
+wrong-parent	2|refused|154|record_id=726f6f6d2d707269736d|space_id=642d726f6f6d|related_record_id=632d6f757473696465
+unbound-patch	unprepared|refused|104|patch=666c6f6f72,-6,-18|operation=56616c6964617465645061746368
+unbound-cell	unprepared|refused|104|patch=666c6f6f72,-7,-18|operation=4661636573|slot_cell=1454
+unbound-opening	unprepared|refused|104|patch=6365696c696e67,26,56|record_id=6f70656e696e67|operation=4f70656e696e67|slot_cell=788
+unbound-source	unprepared|refused|104|patch=666c6f6f72,-7,-18|operation=56616c6964617465645061746368
+unbound-source-cell	unprepared|refused|104|patch=666c6f6f72,-7,-18|operation=4661636573|slot_cell=1454
+span-patch	unprepared|refused|104|patch=666c6f6f72,-7,-18|operation=56616c6964617465645061746368
+span-cell	unprepared|refused|104|patch=666c6f6f72,-7,-18|operation=4661636573|slot_cell=1454
+span-posed-patch	unprepared|refused|104|patch=666c6f6f72,-7,-18|operation=4c6f63616c436f6d70696c6564
+span-posed-cell	-

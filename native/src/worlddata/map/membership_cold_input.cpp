@@ -127,7 +127,7 @@ bound_result plan_bound(const fp::FpScope& fp, const map_effective_view& view, c
         if (const auto* failure = std::get_if<membership_cold_failure>(&checked))
             return *failure;
     } else if (shared->validated(read) == nullptr) {
-        return unprepared_membership(view, {read, slot}, "ValidatedPatch");
+        return unprepared_patch(view, read, "ValidatedPatch");
     }
     if (opening != nullptr) {
         if (opening->patch != key || std::ranges::find(opening->slot_cells, slot) == opening->slot_cells.end()) {
@@ -163,9 +163,8 @@ std::optional<membership_cold_failure> admit_source(const map_effective_view& vi
     }
     if (shared != nullptr) {
         const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
-        return shared->validated(read) != nullptr
-                   ? std::nullopt
-                   : std::optional{unprepared_membership(view, {read, 0}, "ValidatedPatch")};
+        return shared->validated(read) != nullptr ? std::nullopt
+                                                  : std::optional{unprepared_patch(view, read, "ValidatedPatch")};
     }
     const auto limit = point_context_patches(view.scope.limits);
     auto checked = validate_membership_patch(view, key, out.validated, limit, "ValidatedPatch");

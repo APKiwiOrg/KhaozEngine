@@ -222,6 +222,12 @@ membership_cold_failure unprepared_membership(const map_effective_view& view, me
     return {membership_status::context_unprepared, with_reason(detail).reason()};
 }
 
+membership_cold_failure unprepared_patch(const map_effective_view& view, std::size_t read,
+                                         std::string_view operation) noexcept {
+    const auto detail = refusal(context_demand_unprepared).patch(view.reads[read].key).operation(operation);
+    return {membership_status::context_unprepared, with_reason(detail).reason()};
+}
+
 std::variant<membership_bound_context, membership_cold_failure>
 membership_bound_context::prepare(const map_effective_view& view, std::span<const membership_bound_request> requests,
                                   membership_context_limits limits, membership_patch_validation validated) try {

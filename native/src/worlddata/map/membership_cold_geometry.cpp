@@ -82,7 +82,7 @@ exact_point surface_chain_point(const fp::FpScope& fp, const membership_bound_co
     const auto index = static_cast<std::size_t>(read - context.view().reads.data());
     const auto* validated = context.validated(index);
     if (validated == nullptr)
-        throw unprepared_membership(context.view(), {index, 0}, "ValidatedPatch");
+        throw unprepared_patch(context.view(), index, "ValidatedPatch");
     const auto anchored = submission_anchor_of(*validated);
     const auto* anchor = std::get_if<submission_anchor>(&anchored);
     if (anchor == nullptr)
@@ -156,7 +156,7 @@ std::optional<exact_value> cold_bound_height(const fp::FpScope& fp, const member
     if (bound.legacy) {
         const auto* ground = context.validated(request.cell.read);
         if (ground == nullptr)
-            throw unprepared_membership(context.view(), request.cell, "ValidatedPatch");
+            throw unprepared_patch(context.view(), request.cell.read, "ValidatedPatch");
         const auto pose = pose_for(context.surface(ground->surface().id)->pose);
         if (pose)
             return cold_value(cold_geometry(posed_legacy_height(fp, *ground, *pose, request.cell.slot, point)));
@@ -225,6 +225,22 @@ int cold_bound_direction(const fp::FpScope& fp, const membership_bound_context& 
             break;
     }
     return first;
+}
+
+std::optional<exact_value> cold_span_height(const fp::FpScope& fp, const membership_bound_context& context,
+                                            membership_cell_demand cell, exact_xz point, std::int32_t offset_units) {
+    if (context.validated(cell.read) == nullptr)
+        throw unprepared_patch(context.view(), cell.read, "ValidatedPatch");
+    const auto pose = pose_for(context.surface(context.view().reads[cell.read].key.surface_id)->pose);
+    const auto* shape = context.local(cell);
+    if (shape == nullptr) {
+        if (!pose)
+            throw unprepared_membership(context.view(), cell, "Faces");
+        if (context.physical_patch(cell.read) == nullptr)
+            throw unprepared_patch(context.view(), cell.read, "LocalCompiled");
+        return std::nullopt;
+    }
+    return cold_value(cold_geometry(surface_span_height(fp, *shape, pose_ptr(pose), cell.slot, point, offset_units)));
 }
 
 exact_value cold_chain_height(const fp::FpScope& fp, const membership_bound_context& context,

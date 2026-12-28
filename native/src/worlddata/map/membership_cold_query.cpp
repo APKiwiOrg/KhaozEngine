@@ -207,7 +207,11 @@ class cold_kernel_input {
                 : storey->version != 1                ? "Storey.PayloadVersion"
                                                       : "Storey.InstanceId");
             failure.space_id = record.space.id;
+            if (record.storey_id)
+                failure.detail.entity_id(*record.storey_id);
             if (storey != view.building.storeys.end()) {
+                if (record.instance_id)
+                    failure.detail.instance_id(*record.instance_id);
                 failure.detail.resolution_status(invalid_resolution);
                 if (storey->version != 1)
                     failure.detail.actual_version(storey->version).supported_versions({1});
@@ -452,13 +456,8 @@ void resolve(const fp::FpScope& fp, const membership_cold_view& input, const mem
                  2U) == 0)
                 continue;
             const auto read = static_cast<std::size_t>(view.read(key) - view.reads.data());
-            const auto* shape = context.local({read, slot});
-            if (shape == nullptr)
-                throw unprepared_membership(view, {read, slot}, "Faces");
-            const auto pose = pose_for(surface->pose);
             const auto span = [&](std::int32_t offset) {
-                const auto height =
-                    cold_value(cold_geometry(surface_span_height(fp, *shape, pose_ptr(pose), slot, xz, offset)));
+                const auto height = cold_span_height(fp, context, {read, slot}, xz, offset);
                 if (!height)
                     throw missing_bound(indoor.id);
                 return *height;

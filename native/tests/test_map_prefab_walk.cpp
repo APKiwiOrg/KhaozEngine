@@ -1,5 +1,5 @@
-#include "map_root_trace.hpp"
 #include "common/fp_scope.hpp"
+#include "map_root_trace.hpp"
 #include "worlddata/map/prefab_child_codec.hpp"
 #include "worlddata/map/prefab_walk.hpp"
 
@@ -10,6 +10,7 @@
 #include <new>
 #include <optional>
 #include <ostream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -34,8 +35,11 @@ struct trace {
             rows += '-';
             return;
         }
-        rows.append(value->surface_id).append("~").append(std::to_string(value->slot_x))
-            .append("~").append(std::to_string(value->slot_z));
+        rows.append(value->surface_id)
+            .append("~")
+            .append(std::to_string(value->slot_x))
+            .append("~")
+            .append(std::to_string(value->slot_z));
     }
 
     static std::optional<refusal> occurrence(void* context, const prefab_occurrence& value) noexcept {
@@ -43,12 +47,21 @@ struct trace {
         try {
             const auto path = value.path.text();
             out.separator();
-            out.rows.append(path.view()).append("~").append(value.kind).append("~").append(value.id).append("~")
+            out.rows.append(path.view())
+                .append("~")
+                .append(value.kind)
+                .append("~")
+                .append(value.id)
+                .append("~")
                 .append(std::to_string(static_cast<std::uint8_t>(value.role)))
-                .append(value.space ? "~1~-~" : "~0~-~").append(value.record ? value.record->id : "-").append("~");
+                .append(value.space ? "~1~-~" : "~0~-~")
+                .append(value.record ? value.record->id : "-")
+                .append("~");
             out.key(value.patch);
             return std::nullopt;
         } catch (const std::bad_alloc&) {
+            return refusal(refusal_reason::out_of_memory);
+        } catch (const std::length_error&) {
             return refusal(refusal_reason::out_of_memory);
         }
     }
@@ -57,8 +70,15 @@ struct trace {
         auto& out = *static_cast<trace*>(context);
         try {
             out.separator();
-            out.rows.append("annotation~").append(value.scope).append("~").append(value.kind).append("~").append(value.id);
+            out.rows.append("annotation~")
+                .append(value.scope)
+                .append("~")
+                .append(value.kind)
+                .append("~")
+                .append(value.id);
         } catch (const std::bad_alloc&) {
+            out.exhausted = true;
+        } catch (const std::length_error&) {
             out.exhausted = true;
         }
     }
@@ -84,14 +104,16 @@ std::optional<refusal> support(prefab_wire::dto_reading& reading, const json_val
     return walk_prefab_support(surfaces, patches, space, {&out, trace::occurrence});
 }
 
-std::string answer(std::string_view input, std::string_view mode) {
+enum class walk_input : std::uint8_t { child, resource };
+
+std::string answer(std::string_view input, walk_input mode) {
     try {
         const khaoz::fp::FpScope scope;
         prefab_wire::texts strings;
         prefab_wire::dto_reading reading{scope, strings};
         const auto root = json_value::document(input);
         trace out;
-        if (mode == "child") {
+        if (mode == walk_input::child) {
             const auto child = read_child(reading, root);
             if (const auto error = walk_prefab_child(child, {&out, trace::occurrence}))
                 return map_root_trace::refusal_row(*error);
@@ -124,7 +146,8 @@ void compare_trace(const char* filename) {
         const auto input = line.substr(mode_end + 1, input_end - mode_end - 1);
         const auto expected = line.substr(input_end + 1);
         CAPTURE(name);
-        CHECK(answer(input, mode) == (expected == "-" ? std::string_view{} : expected));
+        const auto kind = mode == "child" ? walk_input::child : walk_input::resource;
+        CHECK(answer(input, kind) == (expected == "-" ? std::string_view{} : expected));
         ++cases;
     }
     CHECK(cases > 0);

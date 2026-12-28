@@ -28,8 +28,10 @@ std::vector<prefab_identity_placement> owners(const map_tile_lists& lists) {
     if (lists.placements) {
         result.reserve(lists.placements->size());
         for (const auto& placement : *lists.placements) {
-            REQUIRE(placement.has_value());
-            result.push_back({lists.view(placement->id).value_or(std::string_view{}), placement->numeric_id});
+            if (placement)
+                result.push_back({lists.view(placement->id).value_or(std::string_view{}), placement->numeric_id});
+            else
+                FAIL("ownership trace contains a null placement");
         }
     }
     return result;
@@ -48,6 +50,7 @@ numeric_ownership_result numbers(const map_root& root, std::span<prefab_identity
     const auto input = json_value::document(options);
     const auto mark = member_named(input, "mark");
     REQUIRE(mark.has_value());
+    const auto high_water = mark ? integer(*mark) : 0;
     const auto require_mark = member_named(input, "require");
     if (const auto changes = member_named(input, "placements"))
         changes->for_each_element([&](std::size_t index, const json_value& value) {
@@ -55,7 +58,7 @@ numeric_ownership_result numbers(const map_root& root, std::span<prefab_identity
             placements[index].numeric_id = integer(value);
         });
     const auto* prefabs = root.prefabs();
-    return validate_numeric_ownership(prefabs ? &prefabs->data() : nullptr, integer(*mark), placements,
+    return validate_numeric_ownership(prefabs ? &prefabs->data() : nullptr, high_water, placements,
                                       !require_mark || require_mark->boolean());
 }
 

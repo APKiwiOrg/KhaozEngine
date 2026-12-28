@@ -9,19 +9,28 @@ namespace {
 
 using role = prefab_occurrence_role;
 
-void edge(const walk& visit, prefab_path path, const surface_edge_ref& value,
-          std::string_view patch, std::string_view from, std::string_view to) {
-    visit.key(path, patch, value.patch);
-    visit.vertex(path, from, value.from);
-    visit.vertex(path, to, value.to);
+struct edge_fields {
+    std::string_view patch;
+    std::string_view from;
+    std::string_view to;
+};
+
+void edge(const walk& visit, prefab_path path, const surface_edge_ref& value, edge_fields fields) {
+    visit.key(path, fields.patch, value.patch);
+    visit.vertex(path, fields.from, value.from);
+    visit.vertex(path, fields.to, value.to);
 }
 
-void bound(const walk& visit, prefab_path path, const bound_ref& value,
-           std::string_view surface, std::string_view opening) {
+struct bound_fields {
+    std::string_view surface;
+    std::string_view opening;
+};
+
+void bound(const walk& visit, prefab_path path, const bound_ref& value, bound_fields fields) {
     if (value.surface_id)
-        visit.text(path.field(surface), "Surface", *value.surface_id, role::surface_text);
+        visit.text(path.field(fields.surface), "Surface", *value.surface_id, role::surface_text);
     if (value.opening)
-        visit.ref(path, opening, *value.opening);
+        visit.ref(path, fields.opening, *value.opening);
 }
 
 void refs(const walk& visit, prefab_path path, std::string_view list, std::span<const record_ref> values) {
@@ -39,8 +48,8 @@ struct record_walker {
     prefab_path path;
 
     void operator()(const surface_seam& value) const {
-        edge(visit, path, value.first, "/first/patch", "/first/from", "/first/to");
-        edge(visit, path, value.second, "/second/patch", "/second/from", "/second/to");
+        edge(visit, path, value.first, {"/first/patch", "/first/from", "/first/to"});
+        edge(visit, path, value.second, {"/second/patch", "/second/from", "/second/to"});
         ordered(value.pairs, path, "/pairs", patch_wire::pair_order, [&](prefab_path item, const vertex_pair& pair) {
             visit.vertex(item, "/first", pair.first);
             visit.vertex(item, "/second", pair.second);
@@ -50,9 +59,8 @@ struct record_walker {
     void operator()(const boundary_chain& value) const {
         if (value.source_patch)
             visit.key(path, "/sourcePatch", *value.source_patch);
-        in_order(value.vertices, path, "/vertices", [&](prefab_path item, const chain_vertex& entry) {
-            visit.vertex(item, "/vertex", entry.vertex);
-        });
+        in_order(value.vertices, path, "/vertices",
+                 [&](prefab_path item, const chain_vertex& entry) { visit.vertex(item, "/vertex", entry.vertex); });
     }
 
     void operator()(const wall_strip& value) const {
@@ -99,8 +107,8 @@ struct record_walker {
     void operator()(const space_footprint& value) const {
         visit.ref(path, "/space", value.space, true);
         visit.key(path, "/lattice", value.lattice);
-        bound(visit, path, value.lower, "/lower/surfaceId", "/lower/opening");
-        bound(visit, path, value.upper, "/upper/surfaceId", "/upper/opening");
+        bound(visit, path, value.lower, {"/lower/surfaceId", "/lower/opening"});
+        bound(visit, path, value.upper, {"/upper/surfaceId", "/upper/opening"});
     }
 };
 
@@ -117,8 +125,8 @@ void walk::key(prefab_path path, std::string_view name, patch_key_view value) co
 
 void walk::ref(prefab_path path, std::string_view name, record_ref value, bool space) const {
     emit({path.field(name, "/id"), "Record", value.id, role::record_id, value, value.anchor, space});
-    emit({path.field(name, "/anchor/surfaceId"), "Surface", value.anchor.surface_id, role::record_anchor,
-          value, value.anchor, space});
+    emit({path.field(name, "/anchor/surfaceId"), "Surface", value.anchor.surface_id, role::record_anchor, value,
+          value.anchor, space});
 }
 
 void walk::vertex(prefab_path path, std::string_view name, const lattice_vertex& value) const {

@@ -3,11 +3,14 @@
 #include "map_write.hpp"
 #include "prefab_walk.hpp"
 
+#include <exception>
 #include <utility>
 
 namespace khaoz::worlddata::map::prefab_walk_detail {
 
-struct stopped {
+struct stopped : std::exception {
+    explicit stopped(refusal value) noexcept : detail(std::move(value)) {}
+
     refusal detail;
 };
 
@@ -35,9 +38,8 @@ void in_order(std::span<const T> rows, prefab_path path, std::string_view list, 
 
 template <typename T, typename Compare, typename Emit>
 void ordered(std::span<const T> rows, prefab_path path, std::string_view list, Compare compare, Emit emit) {
-    if (rows.size() < 2 || std::ranges::is_sorted(rows, [&](const T& left, const T& right) {
-            return compare(left, right) < 0;
-        })) {
+    if (rows.size() < 2 ||
+        std::ranges::is_sorted(rows, [&](const T& left, const T& right) { return compare(left, right) < 0; })) {
         in_order(rows, path, list, emit);
         return;
     }

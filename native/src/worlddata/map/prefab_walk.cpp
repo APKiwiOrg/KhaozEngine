@@ -69,9 +69,10 @@ void patch(const walk& visit, prefab_path path, const surface_patch_view& value)
     visit.key(path, "/key", value.key);
     ordered(value.corner_dependencies, path, "/cornerDependencies", corner_order,
             [&](prefab_path item, const corner_dependency& row) { visit.key(item, "/owner/patch", row.owner); });
-    ordered(value.records, path, "/records",
-            [](const topology_record& a, const topology_record& b) { return ordinal_compare(a.id, b.id); },
-            [&](prefab_path item, const topology_record& row) { visit.record(item, row); });
+    ordered(
+        value.records, path, "/records",
+        [](const topology_record& a, const topology_record& b) { return ordinal_compare(a.id, b.id); },
+        [&](prefab_path item, const topology_record& row) { visit.record(item, row); });
 }
 
 int patch_order(const surface_patch& a, const surface_patch& b) noexcept {
@@ -144,6 +145,10 @@ std::optional<refusal> walk_prefab_child(const prefab_child& child, prefab_occur
         return std::nullopt;
     } catch (stopped& stop) {
         return std::move(stop.detail);
+    } catch (const std::bad_variant_access&) {
+        refusal error(refusal_reason::operation_kind_unsupported);
+        error.child_key_kind(child.key.kind).child_key(child.key.key);
+        return error;
     } catch (const std::bad_alloc&) {
         return refusal(refusal_reason::out_of_memory);
     } catch (const std::length_error&) {
@@ -157,9 +162,10 @@ std::optional<refusal> walk_prefab_support(std::span<const prefab_surface> surfa
                                            prefab_occurrence_visitor visitor) noexcept {
     try {
         const walk visit{visitor};
-        ordered(surfaces, prefab_path{}, "/surfaces",
-                [](const prefab_surface& a, const prefab_surface& b) { return ordinal_compare(a.id, b.id); },
-                [&](prefab_path item, const prefab_surface& row) { surface(visit, item, row); });
+        ordered(
+            surfaces, prefab_path{}, "/surfaces",
+            [](const prefab_surface& a, const prefab_surface& b) { return ordinal_compare(a.id, b.id); },
+            [&](prefab_path item, const prefab_surface& row) { surface(visit, item, row); });
         std::optional<patch_key_view> previous;
         std::optional<patch_key_view> duplicate;
         ordered(patches, prefab_path{}, "/patches", patch_order, [&](prefab_path item, const surface_patch& row) {

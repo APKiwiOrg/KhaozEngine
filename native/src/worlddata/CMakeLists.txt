@@ -1285,6 +1285,7 @@ endif()
 
 target_sources(khaoz_native_worlddata_objects PRIVATE
     map/scene_capture_checks.cpp map/scene_demand.cpp map/scene_foliage_capture.cpp map/scene_generation.cpp
+    map/scene_foliage_index.cpp map/scene_foliage_metadata.cpp
     map/scene_merge.cpp map/scene_owner_capture.cpp map/scene_owners.cpp map/scene_spatial_index.cpp)
 foreach(source map/scene_demand.cpp map/scene_foliage_capture.cpp map/scene_generation.cpp
                map/scene_owner_capture.cpp map/scene_spatial_index.cpp)
@@ -1297,7 +1298,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_scene_generation_memory.cpp")
     khaoz_add_doctest(worlddata.MapSceneGeneration 1 --test-suite=map_scene_generation)
     khaoz_add_doctest(worlddata.MapSceneDemand 2 --test-suite=map_scene_demand)
-    khaoz_add_doctest(worlddata.MapSceneGenerationAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.MapSceneGenerationAllocations 2 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=map_scene_generation_allocations)
     set_tests_properties(worlddata.MapSceneGeneration worlddata.MapSceneDemand worlddata.MapSceneGenerationAllocations
         PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -1305,4 +1306,15 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()
+endif()
+
+if(BUILD_TESTING)
+    set(foliage_metadata_test "${PROJECT_SOURCE_DIR}/tests/test_map_scene_foliage_metadata.cpp")
+    target_sources(khaoz_native_map_seed_tests PRIVATE "${foliage_metadata_test}")
+    set_property(SOURCE "${foliage_metadata_test}" APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+    khaoz_add_doctest(worlddata.MapSceneFoliageMetadataSeeds 1 TARGET khaoz_native_map_seed_tests
+        --test-suite=map_scene_foliage_metadata_seeds)
+    set_tests_properties(worlddata.MapSceneFoliageMetadataSeeds PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+    configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/scene-foliage-metadata.tsv"
+                   "${PROJECT_BINARY_DIR}/fixtures/map/scene-foliage-metadata.tsv" COPYONLY)
 endif()

@@ -98,7 +98,8 @@ class scene_capture {
             stored ? std::string(digest_value(root_.native_digest())) : scene_value(scene_metadata_root_digest(root_));
 
         auto registry = scene_value(prefab_identity_registry::start(root_));
-        scene_foliage_capture foliage(root_.foliage(), output_.assets().graph(), output_.contents_, scan_);
+        scene_foliage_capture foliage(root_.foliage(), output_.assets().graph(), output_.contents_, scan_,
+                                      output_.foliage_);
         scene_owner_capture owners(picture_.root, output_.assets_, output_.root_digest_, world, output_.contents_,
                                    scan_, foliage);
         capture_native(owners, *registry, world, foliage);

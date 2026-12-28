@@ -4264,6 +4264,13 @@ context can produce a complete answer again.
 
 **Map foliage**
 
+Scene generations retain per-patch support-floor bounds, first surface poses, placement and layer
+proxies, and exceptional-owner seat poses. The layer indexes return the managed candidate counts
+and owner order. Floor searches grow their read rectangle until it reaches no new surface and
+visit newly reached buckets as it grows.
+
+The metadata trace compares 72 window queries over whole, tiled and loaded tiled public map inputs.
+
 The inline reader retains density in 32 by 32 byte chunks. The manifest reader retains pack and chunk
 references and checks their counts, lengths, digests and offsets. Both root digests cover the same
 authored projection with the raw density digest for each chunk. The projection preserves authored layer

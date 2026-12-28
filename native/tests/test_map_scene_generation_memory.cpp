@@ -58,3 +58,37 @@ TEST_CASE("a refused capture drops its draft and the same map can be captured ag
     CHECK(repeated.scope_digest == complete.scope_digest);
     CHECK(repeated.required.size() == complete.required.size());
 }
+
+TEST_CASE("an interrupted foliage index can be captured again from the same generation" *
+          doctest::test_suite("map_scene_generation_allocations")) {
+    const auto opened = open_map::from_file("fixtures/map/maps/shore/whole.json");
+    REQUIRE(std::holds_alternative<std::unique_ptr<open_map>>(opened));
+    const auto& map = *std::get<std::unique_ptr<open_map>>(opened);
+    const auto verified = verify_assets(source(*map.lease().picture().root, "shore"));
+    REQUIRE(std::holds_alternative<std::shared_ptr<const verified_assets>>(verified));
+    const auto assets = std::get<std::shared_ptr<const verified_assets>>(verified);
+    const auto baseline = scene_generation::capture(map, assets);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(baseline));
+    constexpr foliage_bounds bounds{0, 0, 4, 4};
+    const auto& before = std::get<std::shared_ptr<const scene_generation>>(baseline)->foliage_metadata();
+    const auto candidates = before.placement_candidates(bounds);
+    REQUIRE(candidates > 0);
+
+    bool clean = true;
+    counted::fail_each_allocation([] {},
+                                  [&] {
+                                      const auto live = counted::live_bytes();
+                                      const auto failed = [&] {
+                                          const auto result = scene_generation::capture(map, assets);
+                                          const auto* failure = std::get_if<scene_capture_failure>(&result);
+                                          return failure && failure->status == scene_status::out_of_memory;
+                                      }();
+                                      clean &= live == counted::live_bytes();
+                                      return failed;
+                                  });
+    CHECK(clean);
+    const auto retried = scene_generation::capture(map, assets);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const scene_generation>>(retried));
+    const auto& after = std::get<std::shared_ptr<const scene_generation>>(retried)->foliage_metadata();
+    CHECK(after.placement_candidates(bounds) == candidates);
+}

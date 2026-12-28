@@ -192,9 +192,11 @@ TEST_CASE("content resolution returns the real path and keeps parent steps under
     REQUIRE(std::holds_alternative<std::filesystem::path>(at_root));
     CHECK(std::get<std::filesystem::path>(at_root) == std::get<std::filesystem::path>(content));
     check_reason(resolve_content_path(world, world, u"../alias"), io_reason::unsafe_path);
+    check_reason(resolve_content_path(world, world, u"../missing"), io_reason::unsafe_path);
+    check_reason(resolve_content_path(root, world, u"missing"), io_reason::file_missing);
     check_reason(resolve_content_path(root, world, u"/catalog"), io_reason::unsafe_path);
     check_reason(resolve_content_path(root, fixture.path, u"root/catalog"), io_reason::unsafe_path);
-    check_reason(resolve_content_path(root, world, u"../catalog/"), io_reason::unsafe_path);
+    check_reason(resolve_content_path(root, world, u"../catalog/"), io_reason::directory_missing);
 }
 
 TEST_CASE("only name-surrogate reparse tags redirect the Windows folder walk" * doctest::test_suite("folder_read")) {

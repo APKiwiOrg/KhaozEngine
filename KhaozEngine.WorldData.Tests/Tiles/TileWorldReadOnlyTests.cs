@@ -72,7 +72,7 @@ public sealed class TileWorldReadOnlyTests
                 return (entry.FullName, entry.LinkTarget, entry.LastWriteTimeUtc, file?.Length, digest);
             }).ToArray();
 
-    private static void WithReadOnlyPermissions(string world, Action read)
+    internal static void WithReadOnlyPermissions(string world, Action read)
     {
         if (OperatingSystem.IsWindows())
         {

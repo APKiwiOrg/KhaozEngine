@@ -369,6 +369,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_world_file.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_region_file.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_detached_file.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_save_recovery.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
         "${PROJECT_SOURCE_DIR}/tests/tiles_region_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp"
@@ -493,6 +494,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesWorldFile 9 --test-suite=tiles_world_file)
     khaoz_add_doctest(worlddata.TilesRegionFile 12 --test-suite=tiles_region_file)
     khaoz_add_doctest(worlddata.TilesDetachedFile 5 --test-suite=tiles_detached_file)
+    khaoz_add_doctest(worlddata.TilesSaveRecovery 3 --test-suite=tiles_save_recovery)
     khaoz_add_doctest(worlddata.TilesMetadata 3 --test-suite=tiles_metadata)
     khaoz_add_doctest(worlddata.TilesRegions 2 --test-suite=tiles_regions)
     khaoz_add_doctest(worlddata.TilesSchema 1 --test-suite=tiles_schema)

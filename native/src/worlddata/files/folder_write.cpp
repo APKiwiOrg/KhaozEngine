@@ -88,15 +88,17 @@ result<locked_folder> locked_folder::acquire(const std::filesystem::path& caller
         auto path = std::filesystem::absolute(caller_path);
         if (path.native().find(std::filesystem::path::value_type{}) != std::filesystem::path::string_type::npos)
             return path_error(operation::open_folder);
-        std::error_code creation_failure;
-        if (create)
-            std::filesystem::create_directories(path, creation_failure);
         auto opened = open_directory(path);
-        if (const auto* failure = std::get_if<error>(&opened)) {
-            return creation_failure
-                       ? system_failure(operation::create_folder, static_cast<std::uint32_t>(creation_failure.value()))
-                       : *failure;
+        if (const auto* failure = std::get_if<error>(&opened);
+            failure && create && failure->reason == io_reason::directory_missing) {
+            const auto created = create_lock_directory(path);
+            opened = open_directory(path);
+            if (const auto* creation_error = std::get_if<error>(&created);
+                creation_error && std::holds_alternative<error>(opened))
+                return *creation_error;
         }
+        if (const auto* failure = std::get_if<error>(&opened))
+            return *failure;
         const auto& root = std::get<opened_file>(opened);
         auto identity = identify_directory(root);
         if (const auto* failure = std::get_if<error>(&identity))

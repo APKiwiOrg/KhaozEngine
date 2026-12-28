@@ -11,6 +11,7 @@ struct lease_file {
 };
 
 durability platform_durability() noexcept;
+outcome create_lock_directory(const std::filesystem::path& path);
 result<lease_file> acquire_lease(const opened_file& directory, const std::filesystem::path& name);
 outcome create_subdirectory(const opened_file& parent, const std::filesystem::path& name);
 result<opened_file> create_exclusive(const opened_file& parent, const std::filesystem::path& name);

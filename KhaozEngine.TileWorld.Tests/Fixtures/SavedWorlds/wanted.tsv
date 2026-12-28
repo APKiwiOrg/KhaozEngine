@@ -1,5 +1,12 @@
 # Differences that a change is meant to make: key, control answer, candidate answer, separated by tabs.
 */.tileworld-save.lock	no answer	empty file
+# A stale carried hash is refused while the original world remains readable.
+base/written by hand and unloaded/saved	saved	refused TileWorldException ActualHash=02d68c24709b6e2f10e936f44d02b89c6828afcebcb9b0b8df1d91e0958b68e1 ExpectedHash=51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json
+base/written by hand and unloaded/saved/world.json	written 395 831055fcc1b6377c9c88345ed31ebf84686d76b4f5379912b12c69d418d4e3bf	left 147 1aafbb35653038f800ebcc1db67e0172fea491d9e65f4f306d020f479fda2873
+base/written by hand and unloaded/what a load says	refused TileWorldException ActualHash=02d68c24709b6e2f10e936f44d02b89c6828afcebcb9b0b8df1d91e0958b68e1 ExpectedHash=51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json	loads 29b92e15f109c0b8361731454acfc89c6addff986f85ea673f87936c3b4ef0cc, saved again differs in regions/r_0_0.json (57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910), world.json (395 831055fcc1b6377c9c88345ed31ebf84686d76b4f5379912b12c69d418d4e3bf)
+base/written by hand and unloaded/what a load says/saved again	no answer	saved
+base/written by hand and unloaded/what a load says/saved again/regions/r_0_0.json	no answer	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+base/written by hand and unloaded/what a load says/saved again/world.json	no answer	new 395 831055fcc1b6377c9c88345ed31ebf84686d76b4f5379912b12c69d418d4e3bf
 # The previous prefab scratch path is foreign to the writer now.
 prefabs/stopped/a folder where the file has to go/prefab.json.tmp	new 132 12284200512056a5f2e4b6ffb9fd61231d29a3f2fad12853bd1d2891d1a419fb	no answer
 prefabs/stopped/a folder where the first copy has to go	refused by the system	saved

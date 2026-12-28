@@ -14,13 +14,13 @@ internal sealed unsafe class TileSaveLock : IDisposable
     private TileSaveLock(string directory, bool create)
     {
         Directory = directory;
-        string absolute = Path.GetFullPath(directory);
+        AbsoluteDirectory = Path.GetFullPath(directory);
         TileFileHandle.RequireExports();
         try
         {
-            fixed (char* path = absolute)
+            fixed (char* path = AbsoluteDirectory)
             {
-                var input = TileFileHandle.PathView(path, absolute.Length);
+                var input = TileFileHandle.PathView(path, AbsoluteDirectory.Length);
                 ulong token;
                 khaoz_tiles_folder_id folder;
                 uint exclusive;
@@ -40,6 +40,7 @@ internal sealed unsafe class TileSaveLock : IDisposable
     }
 
     internal string Directory { get; }
+    internal string AbsoluteDirectory { get; }
     internal bool Exclusive { get; }
 
     internal static TileSaveLock Acquire(string directory, bool create) => new(directory, create);
@@ -49,11 +50,11 @@ internal sealed unsafe class TileSaveLock : IDisposable
         var mode = verify ? KHAOZ_TILES_FINISH_VERIFY : KHAOZ_TILES_FINISH_REPAIR;
         khaoz_tiles_save_reply reply;
         int status = khaoz_tiles_finish_save(token, (uint)mode, &reply);
-        TileNativeRefusal.ThrowIfFileFailed(status, reply.refusal, TileWorldFile.ManifestPath(Directory),
-            preferNativeSource: true);
+        TileNativeRefusal.ThrowIfSaveFailed(status, reply.refusal, this);
         if (reply.outcome != (uint)KHAOZ_TILES_SAVE_SAVED)
             throw new InvalidDataException("Native tiles returned an unsupported save recovery result.");
-        return new TileWorldFinishSaveResult(checked((int)reply.promoted), checked((int)reply.removed));
+        return new TileWorldFinishSaveResult(checked((int)reply.promoted), checked((int)reply.removed),
+            checked((int)reply.leftover));
     });
 
     public void Dispose() => _handle.Dispose();

@@ -39,7 +39,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_resolve_content_path(const khaoz_tiles_file_
             refusal_detail failure;
             const auto source = file_source(*name, {});
             const auto status =
-                refuse_file_read(failure, *error, KHAOZ_TILES_REASON_WORLD_FILE_PATH_UNSAFE, source, false);
+                refuse_file_read(failure, *error, KHAOZ_TILES_REASON_CATALOG_READ_FAILED, source, false);
             if (failure.reason == KHAOZ_TILES_REASON_WORLD_FILE_PATH_UNSAFE)
                 failure.field = "contentRoot";
             return input_result(status, failure, *refusal);

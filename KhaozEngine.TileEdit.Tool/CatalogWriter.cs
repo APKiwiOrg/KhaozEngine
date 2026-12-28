@@ -92,10 +92,15 @@ public static class CatalogWriter
     public static byte[]? Prepare(string path, IReadOnlyDictionary<string, float> heights)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return PrepareAbsolute(path, Path.GetFullPath(path), heights);
+    }
+
+    private static byte[]? PrepareAbsolute(string path, string destination, IReadOnlyDictionary<string, float> heights)
+    {
         byte[] before;
         try
         {
-            using var stream = File.OpenRead(path);
+            using var stream = File.OpenRead(destination);
             long length = stream.Length;
             if (length > TileWriteBudget.CatalogBytes)
                 throw TileWriteBudget.Limit(path, "bytes", length, TileWriteBudget.CatalogBytes);
@@ -127,9 +132,11 @@ public static class CatalogWriter
     /// <exception cref="TileWorldException">As <see cref="Prepare"/>. Nothing is written then.</exception>
     public static bool WriteCollisionHeights(string path, IReadOnlyDictionary<string, float> heights)
     {
-        byte[]? after = Prepare(path, heights);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        string destination = Path.GetFullPath(path);
+        byte[]? after = PrepareAbsolute(path, destination, heights);
         if (after is null) return false;
-        TileWorldFile.WriteAtomic(path, after);
+        TileWorldFile.WriteAtomic(destination, after, shortScratchName: true);
         return true;
     }
 

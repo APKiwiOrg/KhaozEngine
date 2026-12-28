@@ -93,8 +93,18 @@ result<std::filesystem::path> resolve_content_path(const std::filesystem::path& 
                                                    std::u16string_view reference) {
     try {
         auto resolved = resolve_content(root, directory, reference);
-        if (auto* failure = std::get_if<error>(&resolved); failure && failure->reason != io_reason::out_of_memory)
-            failure->reason = io_reason::unsafe_path;
+        if (auto* failure = std::get_if<error>(&resolved)) {
+            switch (failure->reason) {
+            case io_reason::file_missing:
+            case io_reason::directory_missing:
+            case io_reason::access_denied:
+            case io_reason::out_of_memory:
+                break;
+            default:
+                failure->reason = io_reason::unsafe_path;
+                break;
+            }
+        }
         return resolved;
     } catch (const std::bad_alloc&) {
         return path_error(operation::open_file, io_reason::out_of_memory);

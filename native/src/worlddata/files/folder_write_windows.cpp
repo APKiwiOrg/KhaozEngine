@@ -1,3 +1,4 @@
+#include "file_windows.hpp"
 #include "folder_windows.hpp"
 #include "folder_write_os.hpp"
 #include "windows_reparse.hpp"
@@ -128,6 +129,27 @@ result<bool> visit_batch(std::span<const std::byte> batch,
 } // namespace
 
 durability platform_durability() noexcept { return durability::process_exit; }
+
+outcome create_lock_directory(const std::filesystem::path& path) {
+    const auto normalized = path.lexically_normal().make_preferred();
+    auto current = path_anchor(normalized);
+    if (current.empty())
+        return path_error(operation::create_folder, io_reason::directory_missing);
+    auto component = normalized.begin();
+    for (auto anchor_part = current.begin(); anchor_part != current.end(); ++anchor_part)
+        ++component;
+    for (; component != normalized.end(); ++component) {
+        if (component->empty())
+            continue;
+        current /= *component;
+        if (!CreateDirectoryW(extended_path(current).c_str(), nullptr)) {
+            const auto code = GetLastError();
+            if (code != ERROR_ALREADY_EXISTS)
+                return system_failure(operation::create_folder, code);
+        }
+    }
+    return {};
+}
 
 result<lease_file> acquire_lease(const opened_file& directory, const std::filesystem::path& name) {
     const auto writable = require_writable_directory(directory);

@@ -69,7 +69,7 @@ public sealed class TileEditSession
         {
             using var lease = TileSaveLock.Acquire(path, create: true);
             WarnIfUnlocked(path, lease.Exclusive);
-            if (ManifestEntryExists(path))
+            if (ManifestEntryExists(lease.AbsoluteDirectory))
                 throw new TileWorldException(TileWorldRefusal.SessionWorldExists,
                     $"{path}: a world already exists there ({TileWorldFile.ManifestPath(path)}). Open it, or " +
                     "choose a different directory.")
@@ -85,15 +85,15 @@ public sealed class TileEditSession
             foreach (string entry in catalogPaths) doc.CatalogPaths.Add(entry);
             doc.GetOrCreateRegion(new RegionCoord(0, 0));
 
-            string root = ContentRoot(path, contentRoot);
-            IReadOnlyList<string> resolved = TileEditContentPaths.Catalogs(path, root, catalogPaths);
+            string root = ContentRoot(lease.AbsoluteDirectory, contentRoot);
+            IReadOnlyList<string> resolved = TileEditContentPaths.Catalogs(lease.AbsoluteDirectory, root, catalogPaths);
             TileWorldCatalogs catalogs = TileWorldCatalogs.Load(resolved);
             // Validated before the first byte lands, so a bad header (a plane count a region cannot carry, a
             // tile size no load would accept) fails with the validator's message rather than half a world.
             TileWorldValidator.ValidateOrThrow(doc, catalogs);
             TileWorldFile.SaveLocked(doc, lease, force: true);
 
-            OpenLocked(doc, catalogs, path, root, resolved);
+            OpenLocked(doc, catalogs, lease.AbsoluteDirectory, root, resolved);
             return new OpenResult(_path!, doc.Id, doc.DisplayName, BuildSummaryLocked());
         }
     }
@@ -193,6 +193,11 @@ public sealed class TileEditSession
         catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.WorldFilePathUnsafe)
         {
             return [new TileWorldIssue(TileWorldClearance.MeshCode, ex.Message, null, null)];
+        }
+        catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.CatalogReadFailed)
+        {
+            string message = TileEditContentPaths.MeshReadError(settings.MeshRoot, ex);
+            return [new TileWorldIssue(TileWorldClearance.MeshCode, message, null, null)];
         }
         if (!Directory.Exists(root))
             return new[]

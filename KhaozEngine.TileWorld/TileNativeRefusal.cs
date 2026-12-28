@@ -36,8 +36,10 @@ internal static class TileNativeRefusal
     internal static void ThrowIfFileFailed(int status, in khaoz_tiles_refusal value) => Check(status, value, fileOperation: true);
 
     internal static void ThrowIfFileFailed(int status, in khaoz_tiles_refusal value, string sourceName,
-        RegionCoord? requestedRegion = null, bool preferNativeSource = false) =>
-        Check(status, value, fileOperation: true, sourceName, requestedRegion, preferNativeSource: preferNativeSource);
+        RegionCoord? requestedRegion = null) => Check(status, value, fileOperation: true, sourceName, requestedRegion);
+
+    internal static void ThrowIfSaveFailed(int status, in khaoz_tiles_refusal value, TileSaveLock lease) =>
+        Check(status, value, fileOperation: true, TileWorldFile.ManifestPath(lease.Directory), saveLease: lease);
 
     internal static void ThrowIfDetachedFileFailed(int status, in khaoz_tiles_refusal value, string sourceName,
         string absolutePath, khaoz_tiles_file_data_kind kind) =>
@@ -49,7 +51,7 @@ internal static class TileNativeRefusal
 
     private static void Check(int status, in khaoz_tiles_refusal value, bool fileOperation,
         string? sourceName = null, RegionCoord? requestedRegion = null, string? diagnosticPath = null,
-        khaoz_tiles_file_data_kind detachedKind = default, TileFileHandle? diagnosticCapture = null, bool preferNativeSource = false)
+        khaoz_tiles_file_data_kind detachedKind = default, TileFileHandle? diagnosticCapture = null, TileSaveLock? saveLease = null)
     {
         using TileStoreHandle? detail = value.detail == 0
             ? null
@@ -121,7 +123,12 @@ internal static class TileNativeRefusal
                 TileDetachedFile.Diagnose(diagnosticPath, detachedKind, worldFields.Text(KHAOZ_TILES_FIELD_FIELD)),
             _ => null,
         };
-        var refusal = worldFields.World(value, preferNativeSource ? null : sourceName, diagnostic, diagnosticPath);
+        if (saveLease is not null && worldFields.Text(KHAOZ_TILES_FIELD_SOURCE) is { } nativeSource)
+        {
+            string relative = Path.GetRelativePath(saveLease.AbsoluteDirectory, nativeSource);
+            sourceName = relative == "." ? saveLease.Directory : Path.Combine(saveLease.Directory, relative);
+        }
+        var refusal = worldFields.World(value, sourceName, diagnostic, diagnosticPath);
         if (counts && (refusal.ActualPlaneCount is null || refusal.ExpectedPlaneCount is null))
             throw new InvalidOperationException("Native tiles returned a plane count refusal without its counts.");
         throw refusal;

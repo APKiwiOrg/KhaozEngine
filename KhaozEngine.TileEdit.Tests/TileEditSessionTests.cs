@@ -111,6 +111,22 @@ public class TileEditSessionTests
         }
     }
 
+    [Fact]
+    public void A_missing_catalog_inside_the_content_root_is_a_file_read_refusal()
+    {
+        using var tmp = new TempDir();
+        var document = new TileWorldDocument { Id = "missing" };
+        document.CatalogPaths.Add("missing.json");
+        TileWorldFile.Save(document, tmp.Path);
+
+        var refusal = Assert.Throws<TileWorldException>(() => new TileEditSession().Open(tmp.Path));
+
+        Assert.Equal(TileWorldRefusal.CatalogReadFailed, refusal.Reason);
+        Assert.Equal("missing.json", refusal.SourceName);
+        Assert.Null(refusal.Field);
+        Assert.IsType<FileNotFoundException>(refusal.InnerException);
+    }
+
     [Theory]
     [InlineData(false, TileWorldRefusal.ManifestReadFailed)]
     [InlineData(true, TileWorldRefusal.SessionOpenFailed)]

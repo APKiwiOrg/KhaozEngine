@@ -77,8 +77,9 @@ public sealed class TileCatalogResolutionTests
     [NativeTheory]
     [InlineData("/catalog.json")]
     [InlineData(@"C:\catalog.json")]
+    [InlineData("../missing.json")]
     [InlineData(null)]
-    public void CatalogReferencesRejectRootedAndNullEntries(string? reference)
+    public void CatalogReferencesRejectRootedNullAndEscapingEntries(string? reference)
     {
         using var fixture = World([reference]);
         string world = Path.Combine(fixture.Directory, "world");

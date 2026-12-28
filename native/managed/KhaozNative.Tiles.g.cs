@@ -2799,7 +2799,7 @@ internal partial struct khaoz_tiles_save_reply
     public uint removed;
 
     [NativeTypeName("uint32_t")]
-    public uint reserved;
+    public uint leftover;
 
     public khaoz_tiles_refusal refusal;
 }

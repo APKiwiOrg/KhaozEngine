@@ -20,6 +20,10 @@ internal sealed class ArchetypeMeshHeights(string root)
         {
             return (null, $"mesh '{meshRef}' does not name a usable path: {ex.Message}");
         }
+        catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.CatalogReadFailed)
+        {
+            return (null, TileEditContentPaths.MeshReadError(meshRef, ex));
+        }
 
         if (!_byPath.TryGetValue(path, out var result))
             _byPath[path] = result = ReadTop(path);

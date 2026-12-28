@@ -164,6 +164,7 @@ public sealed class TileWorldSaveTests
         TileWorldFile.Save(doc, fixture.Directory);
         string link = Path.Combine(fixture.Directory, relative);
         string target = link + ".original";
+        byte[] original = File.ReadAllBytes(TileWorldFile.RegionPath(fixture.Directory, First));
         if (relative == "regions")
         {
             Directory.Move(link, target);
@@ -175,9 +176,99 @@ public sealed class TileWorldSaveTests
             File.CreateSymbolicLink(link, target);
         }
         doc.Id = "replacement";
+        doc.SetMarker("changed", 1, 1, 0);
         var refusal = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(doc, fixture.Directory, force: true));
         Assert.Equal(TileWorldRefusal.WorldFilePathUnsafe, refusal.Reason);
         Assert.Equal("original", TileWorldFile.Load(fixture.Directory).Id);
+        Assert.Equal(original, File.ReadAllBytes(TileWorldFile.RegionPath(fixture.Directory, First)));
+        Assert.NotNull(relative == "regions" ? new DirectoryInfo(link).LinkTarget : new FileInfo(link).LinkTarget);
+    }
+
+    [NativeTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Save_rechecks_a_carried_region_when_another_source_published_a_different_hash(bool staged, bool retainedOldBytes)
+    {
+        using var fixture = new TileFormatParityTests.ManifestFile([]);
+        string directory = fixture.Directory;
+        var original = new TileWorldDocument { Id = "shared", PlaneCount = 1 };
+        original.GetOrCreateRegion(First);
+        original.GetOrCreateRegion(Second);
+        original.SetMarker("first version", 0, 0, 0);
+        TileWorldFile.Save(original, directory);
+
+        var earlier = TileWorldSource.Open(directory);
+        var edited = Assert.IsType<TileRegion>(earlier.EnsureLoaded(Second));
+        earlier.Document.SetMarker("pending edit", Second.OriginX, 0, 0);
+        var other = TileWorldFile.Load(directory);
+        other.SetMarker("other writer", 1, 1, 0);
+        string firstFile = TileWorldFile.RegionPath(directory, First);
+        byte[] firstBytes = File.ReadAllBytes(firstFile);
+        string oldHash = TileWorldHash.OfRegionBytes(firstBytes);
+        TileWorldFile.Save(other, directory);
+        string newHash = TileWorldHash.OfRegionBytes(File.ReadAllBytes(firstFile));
+        string stagingFile = $"{firstFile}.{newHash}.new";
+        if (staged) File.Move(firstFile, stagingFile);
+        if (staged || retainedOldBytes) File.WriteAllBytes(firstFile, firstBytes);
+        if (!retainedOldBytes)
+            Assert.Equal(staged, TileWorldFile.Load(directory).Source!.UsedStagedRegion);
+        byte[] manifest = File.ReadAllBytes(fixture.Path);
+        byte[] secondBytes = File.ReadAllBytes(TileWorldFile.RegionPath(directory, Second));
+
+        if (retainedOldBytes)
+        {
+            TileWorldFile.Save(earlier.Document, directory);
+            Assert.False(edited.Dirty);
+            var saved = TileWorldFile.Load(directory);
+            Assert.Single(saved.GetRegion(First)!.Markers);
+            Assert.Equal("pending edit", Assert.Single(saved.GetRegion(Second)!.Markers).Name);
+            return;
+        }
+
+        var failure = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(earlier.Document, directory));
+
+        Assert.Equal(TileWorldRefusal.RegionHashMismatch, failure.Reason);
+        Assert.Equal(First, failure.Region);
+        Assert.Equal(oldHash, failure.ExpectedHash);
+        Assert.Equal(newHash, failure.ActualHash);
+        Assert.True(edited.Dirty);
+        Assert.Equal(manifest, File.ReadAllBytes(fixture.Path));
+        Assert.Equal(secondBytes, File.ReadAllBytes(TileWorldFile.RegionPath(directory, Second)));
+        Assert.Equal(newHash, TileWorldHash.OfRegionBytes(File.ReadAllBytes(firstFile)));
+        Assert.False(File.Exists(stagingFile));
+        var reloaded = TileWorldFile.Load(directory);
+        Assert.Contains(reloaded.GetRegion(First)!.Markers, marker => marker.Name == "other writer");
+        Assert.Empty(reloaded.GetRegion(Second)!.Markers);
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Finish_preserves_an_unlisted_normal_region_left_by_an_interrupted_add_or_delete(bool deleted)
+    {
+        using var fixture = new TileFormatParityTests.ManifestFile([]);
+        var document = new TileWorldDocument { Id = "world", PlaneCount = 1 };
+        document.GetOrCreateRegion(First);
+        var unlisted = deleted ? document.GetOrCreateRegion(Second) : new TileRegion(Second, 1);
+        unlisted.Markers.Add(new TileMarker { Name = "authored", X = Second.OriginX });
+        string file = TileWorldFile.RegionPath(fixture.Directory, Second);
+        byte[] bytes = TileRegionFile.PreviewCanonical(unlisted);
+        TileWorldFile.Save(document, fixture.Directory);
+        if (deleted)
+        {
+            Assert.True(document.DeleteRegion(Second));
+            TileWorldFile.Save(document, fixture.Directory);
+        }
+        File.WriteAllBytes(file, bytes);
+
+        TileWorldFinishSaveResult finished = TileWorldFiles.FinishSave(fixture.Directory);
+
+        Assert.Equal(0, finished.RemovedFiles);
+        Assert.Equal(bytes, File.ReadAllBytes(file));
+        Assert.Null(TileWorldFile.Load(fixture.Directory).GetRegion(Second));
+        TileWorldFile.Save(document, fixture.Directory);
+        Assert.False(File.Exists(file));
     }
 
     [NativeFact]
@@ -196,21 +287,18 @@ public sealed class TileWorldSaveTests
     [NativeFact]
     public void Opening_a_read_only_world_works_after_the_save_lock_is_refused()
     {
-        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess) return;
+        if (!OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess) return;
         using var fixture = new TileFormatParityTests.ManifestFile([]);
         var doc = new TileWorldDocument { Id = "original" };
         TileWorldFile.Save(doc, fixture.Directory);
         doc.Id = "replacement";
-        var previous = File.GetUnixFileMode(fixture.Directory);
-        File.SetUnixFileMode(fixture.Directory, previous & ~UnixFileMode.UserWrite);
-        try
+        TileWorldReadOnlyTests.WithReadOnlyPermissions(fixture.Directory, () =>
         {
             Assert.Throws<UnauthorizedAccessException>(() => File.WriteAllText(Path.Combine(fixture.Directory, "probe"), ""));
             var refusal = Assert.Throws<TileWorldException>(() => TileWorldFile.Save(doc, fixture.Directory));
             Assert.Equal(TileWorldRefusal.WorldSaveLockUnavailable, refusal.Reason);
             Assert.Equal("original", TileWorldFile.Load(fixture.Directory).Id);
-        }
-        finally { File.SetUnixFileMode(fixture.Directory, previous); }
+        });
     }
 
     [NativeFact]

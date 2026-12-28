@@ -111,13 +111,30 @@ result<lease_file> make_flock_lease(opened_file file, int code) noexcept {
     return lease_file{std::move(file), *std::get_if<bool>(&exclusivity)};
 }
 
+outcome create_lock_directory(const std::filesystem::path& path) {
+    std::error_code failure;
+    std::filesystem::create_directories(path, failure);
+    if (failure)
+        return system_failure(operation::create_folder, static_cast<std::uint32_t>(failure.value()));
+    return {};
+}
+
 result<lease_file> acquire_lease(const opened_file& directory, const std::filesystem::path& name) {
-    if (retry_interrupted([&] { return faccessat(descriptor_of(directory), ".", W_OK, AT_EACCESS); }) == -1)
+    const int parent = descriptor_of(directory);
+    if (retry_interrupted([&] { return faccessat(parent, ".", W_OK, AT_EACCESS); }) == -1)
         return last_failure(operation::lock);
-    const int descriptor = retry_interrupted([&] {
-        return openat(descriptor_of(directory), name.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK,
-                      0666);
-    });
+    constexpr unsigned flags = O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
+    const auto open_existing = [&] {
+        return retry_interrupted([&] { return openat(parent, name.c_str(), static_cast<int>(flags)); });
+    };
+    int descriptor = open_existing();
+    if (descriptor == -1 && errno == ENOENT) {
+        // Simultaneous nonexclusive O_CREAT can return ENOENT on Darwin.
+        constexpr auto create_flags = static_cast<int>(flags | static_cast<unsigned>(O_CREAT | O_EXCL));
+        descriptor = retry_interrupted([&] { return openat(parent, name.c_str(), create_flags, 0666); });
+        if (descriptor == -1 && (errno == EEXIST || errno == ENOENT))
+            descriptor = open_existing();
+    }
     if (descriptor == -1)
         return last_failure(operation::lock);
     auto file = file_handle_access::take(descriptor);

@@ -93,15 +93,24 @@ public class McpAdapterTests
         string normal = TileWorldFile.RegionPath(directory, region);
         string staged = $"{normal}.{file.Hash}.new";
         File.Move(normal, staged);
+        string manifestScratch = Path.Combine(directory, $"world.json.{new string('a', 32)}.tmp");
+        string regionScratch = $"{normal}.{new string('b', 32)}.tmp";
+        File.WriteAllText(manifestScratch, "partial");
+        File.WriteAllText(regionScratch, "partial");
+        File.WriteAllText(Path.Combine(directory, "foreign.tmp"), "independent");
         await using var harness = await McpHarness.StartAsync(cts.Token);
 
         var reply = await harness.CallAsync("world_finish_save", cts.Token, ("path", directory));
 
         Assert.NotEqual(true, reply.IsError);
-        Assert.Equal(1, Deserialize<TileWorldFinishSaveResult>(reply).PromotedRegions);
+        var finished = Deserialize<TileWorldFinishSaveResult>(reply);
+        Assert.Equal(1, finished.PromotedRegions);
+        Assert.Equal(2, finished.LeftoverScratchFiles);
         Assert.False(harness.Services.GetRequiredService<TileEditSession>().HasDocument);
         Assert.True(File.Exists(normal));
         Assert.False(File.Exists(staged));
+        Assert.True(File.Exists(manifestScratch));
+        Assert.True(File.Exists(regionScratch));
     }
 
     [Fact]

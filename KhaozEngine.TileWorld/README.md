@@ -450,6 +450,7 @@ bytes. It stays true for that instance, and a server can log the signal.
 
 `TileWorldFiles.FinishSave(directory)` takes the writer lock, promotes recoverable staged files and verifies every
 region against the manifest under its normal file name. Its result reports the promotion and removal counts.
+It also reports writer scratch files that remain. FinishSave leaves unlisted normal region files in place.
 Finish a staged save before copying or committing the world.
 
 Manifest loading distinguishes read, JSON, format-version, migration and field admission failures through

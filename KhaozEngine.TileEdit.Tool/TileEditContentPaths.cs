@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using KhaozEngine.Primitives;
 using KhaozEngine.TileWorld;
 
@@ -19,6 +20,11 @@ internal static class TileEditContentPaths
         catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.WorldFilePathUnsafe) { throw WithOption(ex); }
     }
 
+    internal static string MeshReadError(string reference, TileWorldException refusal) =>
+        refusal.InnerException is FileNotFoundException or DirectoryNotFoundException
+            ? $"mesh '{reference}' was not found."
+            : $"mesh '{reference}' could not be read. {refusal.InnerException?.Message}";
+
     private static TileWorldException WithOption(TileWorldException cause) =>
         new(TileWorldRefusal.WorldFilePathUnsafe,
             $"{cause.SourceName}: use a relative content path within the root. For sibling content, start ke-tileedit with --content-root <directory>.",
@@ -37,6 +43,12 @@ internal sealed class TileEditClearanceMesh(string contentRoot, string meshRoot)
         {
             mesh = null;
             error = ex.Message;
+            return false;
+        }
+        catch (TileWorldException ex) when (ex.Reason == TileWorldRefusal.CatalogReadFailed)
+        {
+            mesh = null;
+            error = TileEditContentPaths.MeshReadError(meshRef, ex);
             return false;
         }
     }

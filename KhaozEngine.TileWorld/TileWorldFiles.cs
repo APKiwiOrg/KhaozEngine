@@ -8,8 +8,8 @@ namespace KhaozEngine.TileWorld;
 /// <summary>A region coordinate and its hash as listed in a saved world.</summary>
 public readonly record struct TileWorldFileRegion(RegionCoord Region, string? Hash);
 
-/// <summary>The number of staged regions promoted and obsolete files removed during recovery.</summary>
-public readonly record struct TileWorldFinishSaveResult(int PromotedRegions, int RemovedFiles);
+/// <summary>Counts promoted regions, removed staging files and leftover scratch files.</summary>
+public readonly record struct TileWorldFinishSaveResult(int PromotedRegions, int RemovedFiles, int LeftoverScratchFiles);
 
 /// <summary>A read-only view of a saved world manifest and the matching region files.</summary>
 public sealed partial class TileWorldFiles

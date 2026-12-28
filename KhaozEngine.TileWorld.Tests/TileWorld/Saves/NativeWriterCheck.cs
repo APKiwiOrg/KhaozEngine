@@ -55,7 +55,9 @@ internal sealed class NativeWriterCheck
     /// <summary>The key of each file that a finished save wrote, as the receipt has it.</summary>
     public static IEnumerable<string> WrittenFiles(IReadOnlyDictionary<string, string> answers) => answers
         .Where(row => row.Value.StartsWith("new ", StringComparison.Ordinal) || row.Value.StartsWith("written ", StringComparison.Ordinal))
-        .Select(row => row.Key).Where(key => answers[StepOf(answers, key)] == "saved");
+        .Select(row => (File: row.Key, Step: StepOf(answers, row.Key)))
+        .Where(row => answers[row.Step] == "saved" && row.File != row.Step + "/.tileworld-save.lock")
+        .Select(row => row.File);
 
     /// <summary>The save that a file belongs to: the nearest row above it.</summary>
     public static string StepOf(IReadOnlyDictionary<string, string> answers, string file)
@@ -117,6 +119,9 @@ internal sealed class NativeWriterCheck
         ArgumentException { ParamName: "directory" } => "blank directory",
         TileWorldException { Reason: TileWorldRefusal.WorldStaleRegionDeleteFailed, InnerException: { } inner }
             when SaveRefusal.IsSystem(inner) => "filesystem deletion",
+        TileWorldException { Reason: TileWorldRefusal.WorldSaveLockUnavailable, InnerException: { } inner }
+            when SaveRefusal.IsSystem(inner) => "filesystem write",
+        TileWorldException { Reason: TileWorldRefusal.RegionHashMismatch } => "carried region changed on disk",
         _ when SaveRefusal.IsSystem(refusal) => "filesystem write",
         NullReferenceException when previous is not null && previous.Regions?.Contains(null!) != false => "old region list",
         _ => null,

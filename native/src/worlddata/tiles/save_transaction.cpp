@@ -15,6 +15,60 @@
 namespace khaoz::worlddata::tiles {
 namespace {
 
+template <class Operation>
+auto file_operation(Operation operation, files::operation step) noexcept -> decltype(operation()) {
+    try {
+        return operation();
+    } catch (const std::bad_alloc&) {
+        return files::error{files::io_reason::out_of_memory, step, 0, {}, {}};
+    } catch (...) {
+        return files::error{files::io_reason::io, step, 0, {}, {}};
+    }
+}
+
+} // namespace
+
+save_step_result locked_save_file_ops::execute(const save_step& step, std::span<const std::byte>) noexcept {
+    if (step.kind == save_file_step::promote_region) {
+        using rename = files::result<files::rename_result>;
+        const auto result =
+            file_operation([&]() -> rename { return folder_.promote_region(*step.source, *step.destination); },
+                           files::operation::rename);
+        if (const auto* effect = std::get_if<files::rename_result>(&result))
+            return {effect->effect, effect->failure};
+        return {files::rename_effect::unknown, *std::get_if<files::error>(&result)};
+    }
+    const auto result = file_operation(
+        [&]() -> files::outcome {
+            switch (step.kind) {
+            case save_file_step::flush_file:
+                return folder_.flush_existing(step.folder, *step.source, step.guarantee);
+            case save_file_step::flush_directory:
+                return folder_.flush_directory(step.folder, step.guarantee);
+            case save_file_step::remove:
+                return folder_.remove_regular(step.folder, *step.source);
+            default:
+                return files::error{files::io_reason::invalid_state, files::operation::write, 0, {}, {}};
+            }
+        },
+        files::operation::write);
+    const auto* failure = std::get_if<files::error>(&result);
+    return {files::rename_effect::unchanged, failure ? std::optional{*failure} : std::nullopt};
+}
+
+files::result<files::file_bytes> locked_save_file_ops::read(files::folder_part part, const files::entry_name& name,
+                                                            files::read_limit limit) noexcept {
+    return file_operation([&] { return folder_.read(part, name, limit); }, files::operation::read);
+}
+
+files::outcome
+locked_save_file_ops::visit(files::folder_part part,
+                            const std::function<bool(std::u16string_view, files::entry_kind)>& entry) noexcept {
+    return file_operation([&] { return folder_.visit(part, entry); }, files::operation::list);
+}
+
+namespace {
+
 using files::entry_kind;
 using files::entry_name;
 using files::folder_part;
@@ -120,6 +174,22 @@ bool matches_name(std::u16string_view name, std::u16string_view expected) {
         name, expected, [](char16_t lhs, char16_t rhs) { return static_cast<char16_t>(lower_ascii(lhs)) == rhs; });
 }
 
+bool scratch_name(std::u16string_view name, std::u16string_view prefix) {
+    constexpr std::size_t guid_digits = 32;
+    return name.size() == prefix.size() + guid_digits + 4 && name.starts_with(prefix) && name.ends_with(u".tmp") &&
+           name.substr(prefix.size(), guid_digits).find_first_not_of(u"0123456789abcdef") == name.npos;
+}
+
+bool region_scratch(std::u16string_view name) {
+    constexpr std::size_t suffix_size = 1 + 32 + 4;
+    if (name.size() <= suffix_size || name[name.size() - suffix_size] != u'.')
+        return false;
+    const auto prefix = name.substr(0, name.size() - suffix_size);
+    const auto region = owned_region(prefix);
+    return region && region->exact && region->staged_hash.empty() &&
+           scratch_name(name, name.substr(0, prefix.size() + 1));
+}
+
 bool damaged(const files::error& failure) noexcept {
     return failure.reason == io_reason::file_missing || failure.reason == io_reason::directory_missing ||
            failure.reason == io_reason::limit_exceeded || failure.reason == io_reason::not_regular;
@@ -183,6 +253,8 @@ bool recovery::preflight() {
     const auto root = fs_.visit(folder_part::root, [&](std::u16string_view name, entry_kind kind) {
         if (kind == entry_kind::link && matches_name(name, manifest_name))
             unsafe_root = name_of(name);
+        if (kind == entry_kind::file && (scratch_name(name, u"world.json.") || scratch_name(name, u".tilewrite-")))
+            ++reply_.leftover;
         return !unsafe_root;
     });
     if (const auto* failure = std::get_if<files::error>(&root))
@@ -194,8 +266,10 @@ bool recovery::preflight() {
         if (const auto owned = owned_region(name)) {
             if (kind == entry_kind::link)
                 unsafe_region.emplace(name_of(name), owned->key);
-            staged_ = staged_ || !owned->staged_hash.empty();
+            staged_ = staged_ || (owned->exact && !owned->staged_hash.empty());
         }
+        if (kind == entry_kind::file && (region_scratch(name) || scratch_name(name, u".tilewrite-")))
+            ++reply_.leftover;
         return !unsafe_region;
     });
     if (const auto* failure = std::get_if<files::error>(&regions)) {
@@ -323,15 +397,11 @@ bool recovery::clean(const manifest& world) {
             if (kind != entry_kind::file)
                 return true;
             const auto own = owned_region(name);
-            if (!own || !own->exact)
+            if (!own || !own->exact || own->staged_hash.empty())
                 return true;
             const auto* row = world.find_region(own->key.rx, own->key.rz);
-            if (own->staged_hash.empty()) {
-                if (verify_ && !row)
-                    remove.emplace_back(name_of(name), own->key);
-            } else if (!row || expected_hash(*row) != hash_text(own->staged_hash)) {
+            if (!row || expected_hash(*row) != hash_text(own->staged_hash))
                 remove.emplace_back(name_of(name), own->key);
-            }
             return remove.size() < batch;
         });
         if (const auto* failure = std::get_if<files::error>(&listed))
@@ -373,10 +443,13 @@ khaoz_tiles_save_reply recovery::run() {
         for (const auto& row : rows)
             if (!verify_normal(required_row(row)))
                 return reply_;
+        if (!barrier())
+            return reply_;
     }
     if (regions_exist_ && !clean(world))
         return reply_;
-    if (barred_ && !perform({save_file_step::flush_directory, folder_part::regions, nullptr, nullptr, plan_.guarantee}))
+    const auto directory = regions_exist_ ? folder_part::regions : folder_part::root;
+    if (barred_ && !perform({save_file_step::flush_directory, directory, nullptr, nullptr, plan_.guarantee}))
         return reply_;
     reply_.outcome = KHAOZ_TILES_SAVE_SAVED;
     return reply_;

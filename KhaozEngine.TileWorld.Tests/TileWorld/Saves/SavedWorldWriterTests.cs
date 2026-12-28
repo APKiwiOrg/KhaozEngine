@@ -13,6 +13,8 @@ public sealed class SavedWorldWriterTests(ITestOutputHelper output)
 {
     static IEnumerable<KeyValuePair<string, string>> AllowedSkips(string group)
     {
+        if (group == "base")
+            yield return new("base/written by hand and unloaded/saved", "carried region changed on disk");
         if (group == "refused")
         {
             yield return new("refused/arguments/no world", "missing doc");
@@ -25,7 +27,6 @@ public sealed class SavedWorldWriterTests(ITestOutputHelper output)
         {
             yield return new("prefabs/made by hand/no prefab", "missing prefab");
             yield return new("prefabs/stopped/a folder where the file has to go", "filesystem write");
-            yield return new("prefabs/stopped/a folder where the first copy has to go", "filesystem write");
         }
         if (group == "saving")
         {

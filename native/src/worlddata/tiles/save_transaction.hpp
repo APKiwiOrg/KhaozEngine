@@ -46,6 +46,20 @@ class save_file_ops {
                                  const std::function<bool(std::u16string_view, files::entry_kind)>& entry) noexcept = 0;
 };
 
+class locked_save_file_ops final : public save_file_ops {
+  public:
+    explicit locked_save_file_ops(files::locked_folder& folder) : folder_(folder) {}
+
+    save_step_result execute(const save_step& step, std::span<const std::byte> bytes) noexcept override;
+    files::result<files::file_bytes> read(files::folder_part part, const files::entry_name& name,
+                                          files::read_limit limit) noexcept override;
+    files::outcome visit(files::folder_part part,
+                         const std::function<bool(std::u16string_view, files::entry_kind)>& entry) noexcept override;
+
+  private:
+    files::locked_folder& folder_;
+};
+
 [[nodiscard]] khaoz_tiles_save_reply finish_recovery(const prepared_recovery& plan, khaoz_tiles_finish_mode mode,
                                                      save_file_ops& files) noexcept;
 

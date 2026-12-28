@@ -1907,7 +1907,7 @@ typedef struct khaoz_tiles_save_reply {
     uint32_t outcome;
     uint32_t promoted;
     uint32_t removed;
-    uint32_t reserved;
+    uint32_t leftover;
     khaoz_tiles_refusal refusal;
 } khaoz_tiles_save_reply;
 

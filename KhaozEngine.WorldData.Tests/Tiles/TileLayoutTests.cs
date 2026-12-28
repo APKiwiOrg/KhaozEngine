@@ -67,7 +67,7 @@ public sealed unsafe class TileLayoutTests
             (nameof(khaoz_tiles_save_reply.outcome), 0),
             (nameof(khaoz_tiles_save_reply.promoted), 4),
             (nameof(khaoz_tiles_save_reply.removed), 8),
-            (nameof(khaoz_tiles_save_reply.reserved), 12),
+            (nameof(khaoz_tiles_save_reply.leftover), 12),
             (nameof(khaoz_tiles_save_reply.refusal), 16));
         CheckLayout<khaoz_tiles_catalog_source>(40, 8,
             (nameof(khaoz_tiles_catalog_source.byte_size), 0),

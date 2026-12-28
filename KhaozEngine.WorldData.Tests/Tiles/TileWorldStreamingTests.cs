@@ -12,6 +12,33 @@ namespace KhaozEngine.Tests.WorldData;
 public sealed class TileWorldStreamingTests
 {
     [NativeFact]
+    public void A_relative_save_lease_keeps_its_original_destination_after_the_working_directory_changes()
+    {
+        using var first = new TileFormatParityTests.ManifestFile([]);
+        using var elsewhere = new TileFormatParityTests.ManifestFile([]);
+        string target = Path.Combine(first.Directory, "world");
+        string bystander = Path.Combine(elsewhere.Directory, "world");
+        var document = MakeWorld(target, "original");
+        MakeWorld(bystander, "unrelated");
+        var otherFiles = TileWorldFiles.Open(bystander);
+        document.Id = "edited original";
+        string original = Environment.CurrentDirectory;
+        try
+        {
+            Environment.CurrentDirectory = first.Directory;
+            using var lease = TileSaveLock.Acquire("world", create: false);
+            Environment.CurrentDirectory = elsewhere.Directory;
+
+            TileWorldFile.SaveLocked(document, lease, force: true);
+        }
+        finally { Environment.CurrentDirectory = original; }
+
+        Assert.Equal("edited original", TileWorldFile.Load(target).Id);
+        Assert.Equal(otherFiles.ManifestText, TileWorldFiles.Open(bystander).ManifestText);
+        Assert.Equal("unrelated", TileWorldFile.Load(bystander).Id);
+    }
+
+    [NativeFact]
     public void AStreamAndRawViewKeepTheOpenedRevisionAndTheResolvedDirectory()
     {
         using var first = new TileFormatParityTests.ManifestFile([]);

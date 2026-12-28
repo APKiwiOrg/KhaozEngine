@@ -67,6 +67,19 @@ public class CatalogWriterTests
     static readonly IReadOnlyDictionary<string, float> Nothing = new Dictionary<string, float>();
 
     [Fact]
+    public void A_long_catalog_name_can_be_replaced()
+    {
+        using var temp = new TempDir();
+        string path = temp.Sub(new string('c', 220) + ".json");
+        File.WriteAllText(path, OneLine);
+
+        Assert.True(CatalogWriter.WriteCollisionHeights(path, new Dictionary<string, float> { ["wall"] = 2.5f }));
+
+        Assert.Equal(2.5f, TileWorldCatalogs.Load([path]).Archetype("wall")!.CollisionHeight);
+        Assert.Single(Directory.EnumerateFiles(temp.Path));
+    }
+
+    [Fact]
     public void Adding_a_height_that_exceeds_the_catalog_limit_preserves_the_original()
     {
         using var temp = new TempDir();
